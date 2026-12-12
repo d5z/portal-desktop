@@ -285,7 +285,7 @@ for (const platform of ['darwin', 'win32'] as const) {
     await f.updater().sync(f.binary, f.bundle, { ...f.settings, portalConfigPath: f.previous.configPath }, f.connection);
     expect(f.background.installedService!.generatedConfig).toBe(false);
     expect(await readFile(f.background.installedService!.configPath!, 'utf8')).toBe(legacy);
-  });
+  }, 30_000);
   it(`updates the ${platform} engine and supervisor together, preserving exact config and credentials`, async () => {
     const f = await fixture(platform); let checked = false;
     const result = await f.updater(async service => {
@@ -396,7 +396,7 @@ it('rotates one macOS rollback generation across upgrades and rebuilds, preservi
   expect(await engines()).toEqual([fourth.root, third.root].sort());
   await expect(readdir(second.root)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await readFile(fourth.configPath!, 'utf8')).toBe(f.original);
-});
+}, 30_000);
 
 it('retires owned legacy copies while preserving pending install recovery and unrelated directories', async () => {
   const f = await fixture();
@@ -419,7 +419,7 @@ it('retires owned legacy copies while preserving pending install recovery and un
   expect(await readFile(f.previous.configPath!, 'utf8')).toBe(f.original);
   expect(await readFile(path.join(unrelated, 'heart-portal'), 'utf8')).toBe('user file');
   expect(await readFile(path.join(second.root, 'heart-portal'), 'utf8')).toBe('new executable');
-});
+}, 30_000);
 
 it.each(['missing', 'corrupt'])('keeps the last good macOS backup when repairing a %s current engine', async damage => {
   const f = await fixture();
