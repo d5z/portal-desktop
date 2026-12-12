@@ -63,6 +63,8 @@ try{
   await page.keyboard.press('Escape');
   await tip.waitFor({state:'detached'});
   assert.ok(await input.evaluate(node => node === document.activeElement));
+  // Leave the dismissed menu before entering the trigger again.
+  await page.mouse.move(0, 0);
   await send.hover();
   await tip.waitFor();
   await page.mouse.move(0, 0);
