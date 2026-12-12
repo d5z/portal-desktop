@@ -1,0 +1,229 @@
+.overviewHead,
+.overviewTitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.goalPlanHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+
+  > div {
+    min-width: 0;
+  }
+  h3 {
+    margin-top: 4px;
+    font-size: var(--font-heading);
+    line-height: var(--lh-heading);
+    overflow-wrap: anywhere;
+  }
+  > button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    font-size: var(--font-xs);
+  }
+}
+.goalPlanMeta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  color: var(--text-muted, var(--secondary));
+  font-size: var(--font-xs);
+}
+.goalBrief {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 8px;
+
+  .goalSummary {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text);
+    line-height: var(--lh-reading);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  ol {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) fit-content(46%);
+    align-items: baseline;
+    gap: 0 8px;
+    padding-block: 4px;
+    font-size: var(--font-sm);
+    line-height: var(--lh-reading);
+    overflow-wrap: anywhere;
+
+    > small {
+      font-size: var(--font-xs);
+    }
+  }
+  .stepTitle {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  li > [aria-hidden] {
+    background: var(--neutral-inset);
+    border-radius: var(--radius-compact);
+    min-width: 20px;
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.overviewHead {
+  justify-content: space-between;
+  button {
+    flex: none;
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+  }
+}
+.overviewTitle {
+  min-width: 0;
+  h3 {
+    margin: 0;
+    font-size: var(--font-heading);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+}
+.plan > .planBody > label.reviewSetting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  select {
+    width: auto;
+    max-width: 100%;
+  }
+}
+.overviewSummary {
+  p {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  p[data-folded='true'] {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  button {
+    padding-inline: 0;
+    font-size: var(--font-xs);
+  }
+}
+.inlineEditor {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-block: 4px 8px;
+  padding: 12px;
+  border-inline-start: 2px solid var(--border);
+  background: var(--bg-soft);
+  .planBody {
+    padding: 0;
+    gap: 8px;
+    overflow: visible;
+  }
+  footer {
+    border: 0;
+    padding: 8px 0 0;
+  }
+  footer button:first-child:not(:nth-last-child(2)) {
+    margin-inline-end: auto;
+  }
+}
+@container (max-width: 380px) {
+  .goalBrief li > small {
+    grid-column: 2 / -1;
+  }
+  .plan[data-inline='true'] > footer > small {
+    flex: 1 0 100%;
+  }
+  .plan[data-inline='true'] > footer > button {
+    padding-inline: var(--space-sm);
+  }
+}
+
+@container (min-width: 420px) {
+  .inlineEditor .planBody {
+    grid-template-columns: 1fr 1fr;
+    label {
+      grid-column: 1 / -1;
+    }
+    label:has(select) {
+      grid-column: auto;
+    }
+  }
+}
+.plan .nodes {
+  overflow: hidden;
+  border: 1px solid var(--border, var(--line));
+  border-radius: var(--radius-md);
+  > div {
+    border: 0;
+  }
+  button {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    align-items: start;
+    gap: 4px;
+    padding: 12px 12px 8px;
+    border: 1px solid var(--border, var(--line));
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    text-align: start;
+  }
+  small {
+    justify-self: start;
+    padding: 1px 4px;
+    border-radius: var(--radius-xs);
+    color: var(--secondary);
+    background: var(--surface);
+  }
+  button[data-included='false'] {
+    border-style: dashed;
+    color: var(--text-muted, var(--secondary));
+  }
+  strong {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  span {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: var(--font-xs);
+    color: var(--text-muted, var(--secondary));
+  }
+}
+.plan > fieldset[hidden] {
+  display: none;
+}

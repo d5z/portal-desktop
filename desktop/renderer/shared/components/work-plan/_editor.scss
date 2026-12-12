@@ -1,0 +1,404 @@
+.plan {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border, var(--line));
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--font-ui);
+  line-height: var(--lh-ui);
+  white-space: normal;
+
+  h3,
+  p {
+    margin: 0;
+  }
+  > h3 {
+    font-size: var(--font-reading);
+  }
+  small,
+  p {
+    color: var(--text-muted, var(--secondary));
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-compact);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  button:hover,
+  button[aria-pressed='true'] {
+    background: var(--hover-overlay, var(--hover));
+  }
+  button:disabled {
+    opacity: var(--opacity-disabled);
+    cursor: default;
+  }
+  :is(button, summary, input, select, textarea):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 12px;
+    border-top: 1px solid var(--border, var(--line));
+    padding: 12px 16px;
+  }
+  footer label.check,
+  .planBody label.check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-inline-end: auto;
+  }
+  footer button:last-child {
+    background: var(--text);
+    color: var(--bg);
+    padding: 8px 12px;
+  }
+}
+.rowDialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100% - 28px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border, var(--line));
+  border-radius: var(--radius-dialog);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--dialog-shadow);
+  &::backdrop {
+    background: var(--scrim-subtle);
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 28px);
+  }
+}
+.modalHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border, var(--line));
+  font-size: var(--font-md);
+  button {
+    font-size: var(--font-heading);
+    line-height: 1;
+  }
+}
+.planBody {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  align-content: start;
+  gap: 16px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  label {
+    display: grid;
+    gap: 4px;
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+  }
+  input:not([type='checkbox']),
+  select,
+  textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--border, var(--line));
+    border-radius: var(--radius-compact);
+    background: var(--bg);
+    color: var(--text);
+    font-size: var(--font-ui);
+  }
+  textarea {
+    resize: vertical;
+  }
+  .planTitle input {
+    font-size: var(--font-lg);
+    font-weight: 600;
+  }
+  section {
+    min-width: 0;
+  }
+  section header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  h3 {
+    margin-right: auto;
+    font-size: var(--font-ui);
+  }
+  section header button,
+  summary {
+    font-size: var(--font-sm);
+  }
+  summary {
+    cursor: pointer;
+  }
+  details[open] summary {
+    margin-bottom: 8px;
+  }
+}
+.plan > .planBody {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+}
+.questionnaire {
+  nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-soft, var(--surface));
+  }
+  nav button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 36px;
+    padding: 4px 8px;
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+    font-weight: 550;
+  }
+  nav button[aria-pressed='true'] {
+    color: var(--text);
+    background: var(--bg);
+    box-shadow: var(--selection-shadow);
+  }
+}
+.questionBody {
+  padding-top: 4px;
+  h4 {
+    margin: 0;
+    font-size: var(--font-md);
+    line-height: var(--lh-ui);
+    overflow-wrap: anywhere;
+  }
+  p {
+    margin-top: 4px;
+    font-size: var(--font-sm);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .questionBody {
+    animation: question-in 140ms ease-out;
+  }
+}
+@keyframes question-in {
+  from {
+    opacity: 0.5;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.plan .options {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  button,
+  label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 36px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border: 1px solid var(--border, var(--line));
+    border-radius: var(--radius-sm);
+    text-align: start;
+    line-height: var(--lh-heading);
+    overflow-wrap: anywhere;
+  }
+  button:hover:enabled {
+    background: var(--bg-soft, var(--surface));
+  }
+  button[aria-pressed='true'],
+  label[data-custom='true'] {
+    border-color: var(--text);
+    background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  }
+  .choiceMark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: 15px;
+    height: 15px;
+    border: 1px solid var(--text-muted, var(--secondary));
+    border-radius: var(--radius-circle);
+  }
+  button[aria-pressed='true'] .choiceMark {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--bg);
+  }
+  label {
+    color: var(--text-muted, var(--secondary));
+  }
+  label:focus-within {
+    outline: 2px solid var(--focus-ring);
+  }
+  label input:not([type='checkbox']) {
+    flex: 1;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    outline: 0;
+  }
+}
+.plan .disclosure {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  text-align: start;
+  small {
+    margin-inline-start: auto;
+  }
+  svg {
+    color: var(--text-muted, var(--secondary));
+  }
+  &[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+}
+.questionNext {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--font-sm);
+  }
+}
+.answerList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 0;
+  margin: 2px 0 0;
+  list-style: none;
+  li {
+    min-width: 0;
+  }
+  button {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    background: var(--bg-soft);
+    font-size: var(--font-sm);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+}
+.stepPreview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+.planRows {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .planSelection {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+  }
+  .planSelection input {
+    flex: none;
+    inline-size: 14px;
+    block-size: 14px;
+    margin: 0;
+    appearance: auto;
+    accent-color: var(--accent);
+    background: none;
+
+    &::before {
+      content: none;
+    }
+  }
+  > li > small {
+    align-self: start;
+    min-inline-size: 24px;
+    padding-block: 4px;
+    line-height: 22px;
+  }
+  > li + li {
+    border-top: 1px solid var(--border, var(--line));
+  }
+  > li > button {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 28px;
+    padding: 4px 0;
+    line-height: 22px;
+    text-align: left;
+  }
+  > li > button > span {
+    display: grid;
+  }
+  strong {
+    font-weight: 520;
+    overflow-wrap: anywhere;
+  }
+  > li > button > :first-child {
+    flex: 1;
+  }
+  > li > button > svg {
+    flex: none;
+    margin-block-start: 4px;
+    color: var(--text-muted, var(--secondary));
+  }
+}

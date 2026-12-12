@@ -1,0 +1,237 @@
+.proposalReceipt {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, var(--line));
+  border-radius: var(--radius-lg);
+  background: var(--chat-reply-surface, var(--bg));
+  color: var(--text);
+  font-size: var(--font-sm);
+  line-height: 20px;
+
+  > svg {
+    flex: none;
+    color: var(--secondary);
+  }
+
+  > div {
+    min-width: 0;
+  }
+
+  h3 {
+    margin: 0;
+    font: inherit;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+  > button {
+    flex: none;
+    min-height: 28px;
+    margin-inline-start: auto;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-compact);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    &:hover {
+      background: var(--hover-overlay, var(--hover));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 1px;
+    }
+  }
+}
+.confirmation {
+  box-sizing: border-box;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--font-xs);
+  }
+  header > span {
+    color: var(--text-muted, var(--secondary));
+  }
+  h3 {
+    margin: 4px 0;
+    font-size: var(--font-body);
+    line-height: var(--lh-heading);
+  }
+  p,
+  dd {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+  details {
+    margin-block-start: 8px;
+    font-size: var(--font-sm);
+  }
+  > .liveTasks {
+    margin-block-start: 8px;
+
+    button,
+    button > svg:not([data-work-stage-mark]),
+    summary,
+    time {
+      color: inherit;
+    }
+  }
+  summary {
+    padding-block: 4px;
+    cursor: pointer;
+  }
+  dl {
+    display: grid;
+    gap: 12px;
+    margin: 8px 0 0;
+  }
+  details p {
+    margin-block-start: 8px;
+  }
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin-block-start: 4px;
+  }
+}
+.linkedPlanSummary {
+  color: var(--text-dim, var(--secondary));
+  font-size: var(--font-sm);
+}
+.linkedTaskName {
+  overflow-wrap: anywhere;
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+
+  > small {
+    color: var(--text-muted, var(--secondary));
+  }
+}
+.split {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 8px;
+  border-block: 1px solid var(--border, var(--line));
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  h3 {
+    margin: 0;
+    font-size: var(--font-ui);
+    overflow-wrap: anywhere;
+  }
+  small,
+  summary,
+  dt {
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+  }
+  p,
+  dd {
+    margin: 4px 0 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  dl {
+    margin: 8px 0 0;
+  }
+  summary {
+    cursor: pointer;
+  }
+}
+.liveTasks {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+
+  > li[data-related] {
+    margin-inline-start: 12px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--border, var(--line));
+  }
+  button {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-compact);
+    background: none;
+    color: var(--text);
+    text-align: start;
+    &:enabled {
+      cursor: pointer;
+    }
+    &:enabled:hover {
+      background: var(--hover-overlay, var(--hover));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus-ring);
+    }
+    > svg:not([data-work-stage-mark]) {
+      color: var(--text-muted, var(--secondary));
+    }
+  }
+  strong {
+    overflow-wrap: anywhere;
+    font-size: var(--font-sm);
+    font-weight: 550;
+  }
+  summary,
+  time {
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+  }
+  ol {
+    padding-left: 20px;
+    font-size: var(--font-xs);
+  }
+  details {
+    margin: 0 0 0 30px;
+  }
+}
+.state {
+  flex: none;
+  color: var(--secondary, var(--text-dim));
+  font-size: var(--font-xs);
+
+  &[data-stage='review'] {
+    color: var(--work-running, var(--yellow));
+  }
+  &[data-stage='blocked'] {
+    color: var(--error, var(--red));
+  }
+}

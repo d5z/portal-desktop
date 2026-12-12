@@ -44,6 +44,6 @@
 @use './styles/settings/portal' as settings-portal;
 @use './styles/settings/controls';
 @use './styles/settings/services';
-@use './styles/settings/connectors';
+@use '../connectors/styles/settings' as connector-settings;
 @use './styles/settings/navigation' as settings-navigation;
 @use '../shared/styles/segmented-tabs';

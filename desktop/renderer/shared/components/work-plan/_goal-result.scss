@@ -1,0 +1,177 @@
+.confirmation[data-work-confirmation] {
+  overflow: clip;
+  padding: 12px 14px;
+  border: 1px solid var(--border, var(--line));
+  border-radius: var(--radius-xl);
+  background: var(--chat-reply-surface, var(--bg));
+  box-shadow: var(--panel-shadow);
+  color: var(--text);
+
+  &:has(.goalResultHeader) {
+    padding: 0;
+  }
+}
+
+.goalResultHeader {
+  padding: 14px 16px;
+
+  > p {
+    margin: 4px 0 0 26px;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+  }
+}
+
+.goalResultIdentity {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+
+  small,
+  > svg {
+    color: var(--text-muted, var(--secondary));
+  }
+  small {
+    font-size: var(--font-xs);
+  }
+  h3 {
+    margin: 2px 0 0;
+  }
+
+  > button {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-compact);
+    background: transparent;
+    color: var(--secondary);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-overlay, var(--hover));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus-ring);
+    }
+  }
+}
+
+.goalResultBody {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border-block-start: 1px solid var(--border, var(--line));
+
+  .confirmedProject {
+    min-width: 0;
+    margin: 0;
+
+    > summary {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 8px;
+      padding: 4px 8px;
+      border-radius: var(--radius-compact);
+      min-height: 32px;
+      color: var(--text);
+
+      &:hover {
+        background: var(--hover-overlay, var(--hover));
+      }
+
+      strong {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      small,
+      svg {
+        color: var(--text-muted, var(--secondary));
+      }
+    }
+
+    &[open] > summary > svg:first-child {
+      rotate: 90deg;
+    }
+
+    > ul {
+      margin: 4px 0 4px 24px;
+      padding-inline-start: 8px;
+      border-inline-start: 1px solid var(--border, var(--line));
+    }
+  }
+
+  .confirmedDirect {
+    margin-inline-start: 12px;
+
+    > h4 {
+      margin: 4px 0 4px 8px;
+      color: var(--secondary);
+      font-size: var(--font-xs);
+      font-weight: 550;
+    }
+  }
+
+  .state[data-signal] {
+    padding-inline: 4px;
+    border: 1px solid var(--border, var(--line));
+    border-radius: var(--radius-pill);
+    color: var(--yellow, var(--secondary));
+  }
+}
+
+.confirmationRequirements {
+  > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    list-style: none;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+
+  > summary:hover {
+    color: var(--text);
+  }
+
+  &[open] > summary > svg {
+    rotate: 90deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liveTasks details {
+    &::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 180ms cubic-bezier(0.16, 1, 0.3, 1),
+        content-visibility 180ms allow-discrete;
+    }
+
+    &[open]::details-content {
+      block-size: auto;
+    }
+  }
+
+  :is(.confirmedProject, .confirmationRequirements) > summary > svg:first-child {
+    transition: rotate var(--ui-motion-surface) var(--ui-ease);
+  }
+}
+
+.goalResultHeader ~ .confirmationRequirements {
+  margin: 0;
+  padding: 2px 12px;
+  border-block-start: 1px solid var(--border, var(--line));
+  color: var(--secondary);
+}
