@@ -1,3 +1,7 @@
+import type { ChatState } from '../models/chat';
+import { inCurrentScene } from '../models/scenes';
+import { splitSchedulingHint } from '../models/scheduling';
+import { originalMessageText } from './message-content';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
@@ -332,4 +336,43 @@ export function FloatingComposer({
         </>}
     </section>
   </div>, popup.document.body);
+}
+
+export function summarizeFloatingTurn(state: ChatState): FloatingActivity {
+  const items = state.items.filter(item => inCurrentScene(item, state.currentScene));
+  const submitted = items.findLastIndex(item => item.kind === 'message' && item.role === 'user' && !item.queued);
+  const turn = submitted >= 0 ? items.slice(submitted) : items;
+  const prompt = items[submitted];
+  const reply = turn.findLast(item => item.kind === 'message' && item.role === 'being' && !item.interim && item.text.trim());
+  const run = turn.findLast(item => item.kind === 'run');
+  const running = state.streaming || state.thinking || state.attachmentPending;
+  const phase = running || state.stopping ? 'running'
+    : run?.outcome === 'error' || run?.outcome === 'timeout' ? 'failed'
+    : run?.outcome === 'stopped' ? 'stopped' : reply || run?.end ? 'completed' : 'idle';
+  const status = state.stopping ? '正在停止' : state.attachmentPending ? '正在处理附件'
+    : phase === 'running' ? '进行中' : phase === 'failed' ? '执行失败'
+    : phase === 'stopped' ? '已停止' : phase === 'completed' ? '已完成' : '就绪';
+  const steps: FloatingActivity['steps'] = [];
+  if (prompt?.kind === 'message') {
+    steps.push({ id: prompt.id, kind: 'prompt', title: '你的消息', text: originalMessageText(prompt) || '附件消息' });
+  }
+  for (const item of turn) {
+    if (item.kind !== 'run') continue;
+    item.entries.forEach((entry, index) => {
+      const id = `${item.id}:${entry.id ?? `${entry.ts ?? ''}:${index}`}`;
+      if (entry.type === 'think') {
+        const text = entry.text || entry.preview;
+        if (text?.trim()) steps.push({ id, kind: 'thought', title: '思考过程', text });
+      } else if (entry.type === 'tool') {
+        const label = entry.label || entry.name || '工具';
+        const stepStatus = entry.error ? '失败' : entry.done ? '完成' : item.end ? '结果未确认' : '进行中';
+        steps.push({ id, kind: 'tool', title: '执行过程', text: label, status: stepStatus });
+      }
+    });
+  }
+  if (reply?.kind === 'message' && (phase !== 'running' || reply.streaming)) {
+    steps.push({ id: reply.id, kind: 'reply', title: phase === 'running' ? '正在回复' : '结论',
+      text: splitSchedulingHint(originalMessageText(reply)).text });
+  }
+  return { status, phase, steps };
 }

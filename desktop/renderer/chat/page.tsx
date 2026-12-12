@@ -4,8 +4,7 @@ import { chatConnectorResources } from '../shared/services/connector-resources';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { attachmentProcessing } from './attachments/components/processing';
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from '@dnd-kit/modifiers';
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { HomeFileAction } from '../shared/components/being-files';
 import { FileName } from '../shared/components/file-name';
 import { beingFileBlocks } from '../../shared/being-files';
@@ -27,8 +26,7 @@ import { useChatShortcuts } from './hooks/use-chat-shortcuts';
 import { LocalFileAction, requestLocalFilePreview } from '../shared/components/local-file-link';
 import { SbsControl } from "../shared/components/sbs-control";
 import {useHistoryWindow} from './hooks/use-history-window';
-import { AttachmentMessageContent, AttachmentMessageStatus, hasAttachmentMessage, isPreviewImage, originalMessageText } from "./components/message-content";
-import { attachmentContentURL } from './attachments/services/view';
+import { AttachmentMessageContent, AttachmentMessageStatus, hasAttachmentMessage, originalMessageText } from "./components/message-content";
 import { ImageGenerationAnswer } from './components/image-generation';
 import { SurfaceContext } from '../shared/intelligent-ui/surface-view';
 import { SurfaceTimeline } from '../shared/intelligent-ui/surfaces';
@@ -72,11 +70,11 @@ import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { CodeClipboard, isImageOnlyMarkdown, WorkTaskTitles } from "../shared/components/markdown";
 import { type ComposerHandle } from "../shared/components/rich-composer";
 import { ChatComposer } from "./components/composer";
-import { FloatingComposer, useFloatingComposer, type FloatingActivity } from './components/floating-composer';
+import { FloatingComposer, useFloatingComposer, summarizeFloatingTurn } from './components/floating-composer';
 import { MessageHoverRow } from './components/message-hover-row';
 import { ComposerSend } from "./components/composer-send";
 import { ComposerAddMenu } from './components/composer-add-menu';
-import { ComposerQueueContent } from './components/composer-queue-content';
+import { QueueRow, canEditQueuedMessage } from './components/composer-queue-row';
 import { parseComposerCommands } from './models/composer-commands';
 import {useMessageMenu} from '../shared/components/message-menu';
 import {startsTimeGroup,messageTimeLabel,fullMessageTime} from '../shared/lib/message-time';
@@ -123,115 +121,6 @@ export function ChatApp({ connection, keywordNavigation = true, mobileWeb = fals
     </ChatErrorBoundary>
   );
 }
-function canEditQueuedMessage(item: Message) {
-  return (!item.queuePhase || item.queuePhase === 'queued') && !hasAttachmentMessage(item) && !!item.editQueued;
-}
-
-function QueueRow({ item, index, reorderable, allowInterrupt, onEdit }: {
-  item: Message; index: number; reorderable: boolean; allowInterrupt: boolean;
-  onEdit?: (item: Message) => void;
-}) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: item.id, disabled: { draggable: !reorderable, droppable: !reorderable } });
-  const status = item.queueNotice || (item.queuePhase === 'preparing' ? '正在处理附件' : item.queuePhase === 'sending' ? '正在发送' : '');
-  const failed = (item.queueNotice && item.queueNoticeTone === 'error') || item.queuePhase === 'failed' || !!item.retry;
-  const unconfirmed = item.queuePhase === 'sending' && !!item.queueNotice;
-  const working = !failed && !unconfirmed && (item.queuePhase === 'preparing' || item.queuePhase === 'sending');
-  const parts = item.attachmentViews?.flatMap(view => view.parts.filter(part => part.type === 'attachment')) ?? [];
-  const files = item.attachmentUploads?.length ? item.attachmentUploads : parts;
-  const fileNames = files.map(file => file.name);
-  const imageCount = files.filter(file => isPreviewImage(file.mime)).length;
-  const imageUpload = item.attachmentUploads?.find(file => isPreviewImage(file.mime));
-  const imagePart = parts.find(part => isPreviewImage(part.mime));
-  let attachmentProgress = '';
-  if (working && item.queuePhase === 'preparing') {
-    const upload = !parts.length && item.attachmentUploads?.find(file => file.progress?.phase !== 'complete');
-    const parse = parts.find(part => !['ready', 'failed', 'unavailable'].includes(part.parse_status));
-    if (upload) {
-      const progress = upload.progress;
-      const total = progress?.total || upload.size;
-      attachmentProgress = progress?.phase === 'confirming' ? '确认中'
-        : progress?.phase === 'uploading' && total > 0 ? `上传 ${Math.min(99, Math.floor(progress.loaded / total * 100))}%` : '上传中';
-    } else if (parse || (!parts.length && files.length)) {
-      attachmentProgress = parse?.progress?.total ? `解析 ${parse.progress.completed}/${parse.progress.total}` : '解析中';
-    }
-  }
-  const text = originalMessageText(item).trim();
-  const label = text.replace(/\s+/g, ' ') || (imageCount ? `${imageCount} 张图片` : fileNames.join('、'));
-  return <div ref={setNodeRef} className={`composer-queue-item${isDragging ? ' dragging' : ''}`} role="listitem"
-    aria-label={[label, ...fileNames.filter(name => !label.includes(name))].filter(Boolean).join('，') || undefined}
-    style={{ transform: CSS.Translate.toString(transform), transition }}
-    data-queue-id={item.id} data-queue-dragging={isDragging || undefined} data-working={working || undefined}>
-    {reorderable ? <button ref={setActivatorNodeRef} className="composer-queue-drag-handle" type="button"
-      aria-label={`调整顺序：${label}`} {...attributes} {...listeners}>
-      <Icon name="chat-grip" width="14" height="14" />
-    </button> : <span className="composer-queue-leading" aria-hidden="true">
-      <Icon name={working ? 'chat-busy' : 'chat-queue'} width="14" height="14" />
-    </span>}
-    <ComposerQueueContent text={text} summary={label} names={fileNames} position={index + 1} dragging={isDragging} progress={attachmentProgress}
-      status={status && (failed ? <ErrorIndicator description={status} /> : unconfirmed &&
-        <span className="composer-queue-status" role="status" title={status} aria-label={status}>送达未确认</span>)}
-      image={imageUpload?.blob ? { blob: imageUpload.blob } : imagePart ? { src: attachmentContentURL(item.attachmentEndpoint || '', imagePart.attachment_id, true) } : undefined} />
-    {status && !failed && !unconfirmed && <span className="composer-queue-announcement" role="status">{attachmentProgress || status}</span>}
-    <div className="composer-queue-row-actions">
-      {item.retry ? <button type="button" className="composer-queue-steer" disabled={item.queueBusy} aria-label={item.retryLabel || '重试'}
-        onClick={() => void item.retry?.()}><Icon name="chat-retry" width="14" height="14" />重试</button>
-        : allowInterrupt && !working && !unconfirmed && item.canInterruptQueued && <ChatActionTooltip content="发给正在运行的任务">
-          <button type="button" className="composer-queue-steer" aria-label="引导"
-            onClick={() => void item.interruptQueued?.()}><Icon name="turn-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />引导</button>
-        </ChatActionTooltip>}
-      {!working && !unconfirmed && onEdit && canEditQueuedMessage(item) && <button type="button" data-queue-edit data-warm-tooltip="编辑消息"
-        aria-label={`编辑消息：${label}`} disabled={item.queueBusy} onClick={() => onEdit(item)}>
-        <Icon name="chat-edit" width="14" height="14" />
-      </button>}
-      {item.cancelQueued && (item.queuePhase !== 'sending' || !item.queueBusy) && <button type="button"
-        data-warm-tooltip={item.queuePhase === 'sending' ? '移除待发记录' : '取消排队'}
-        aria-label={`${item.queuePhase === 'sending' ? '移除待发记录' : '取消排队'}：${label}`}
-        disabled={item.queueBusy && item.queuePhase !== 'preparing'} onClick={() => item.cancelQueued?.()}>
-        <Icon name="chat-close" width="14" height="14" />
-      </button>}
-    </div>
-  </div>;
-}
-function summarizeFloatingTurn(state: ChatState): FloatingActivity {
-  const items = state.items.filter(item => inCurrentScene(item, state.currentScene));
-  const submitted = items.findLastIndex(item => item.kind === 'message' && item.role === 'user' && !item.queued);
-  const turn = submitted >= 0 ? items.slice(submitted) : items;
-  const prompt = items[submitted];
-  const reply = turn.findLast(item => item.kind === 'message' && item.role === 'being' && !item.interim && item.text.trim());
-  const run = turn.findLast(item => item.kind === 'run');
-  const running = state.streaming || state.thinking || state.attachmentPending;
-  const phase = running || state.stopping ? 'running'
-    : run?.outcome === 'error' || run?.outcome === 'timeout' ? 'failed'
-    : run?.outcome === 'stopped' ? 'stopped' : reply || run?.end ? 'completed' : 'idle';
-  const status = state.stopping ? '正在停止' : state.attachmentPending ? '正在处理附件'
-    : phase === 'running' ? '进行中' : phase === 'failed' ? '执行失败'
-    : phase === 'stopped' ? '已停止' : phase === 'completed' ? '已完成' : '就绪';
-  const steps: FloatingActivity['steps'] = [];
-  if (prompt?.kind === 'message') {
-    steps.push({ id: prompt.id, kind: 'prompt', title: '你的消息', text: originalMessageText(prompt) || '附件消息' });
-  }
-  for (const item of turn) {
-    if (item.kind !== 'run') continue;
-    item.entries.forEach((entry, index) => {
-      const id = `${item.id}:${entry.id ?? `${entry.ts ?? ''}:${index}`}`;
-      if (entry.type === 'think') {
-        const text = entry.text || entry.preview;
-        if (text?.trim()) steps.push({ id, kind: 'thought', title: '思考过程', text });
-      } else if (entry.type === 'tool') {
-        const label = entry.label || entry.name || '工具';
-        const stepStatus = entry.error ? '失败' : entry.done ? '完成' : item.end ? '结果未确认' : '进行中';
-        steps.push({ id, kind: 'tool', title: '执行过程', text: label, status: stepStatus });
-      }
-    });
-  }
-  if (reply?.kind === 'message' && (phase !== 'running' || reply.streaming)) {
-    steps.push({ id: reply.id, kind: 'reply', title: phase === 'running' ? '正在回复' : '结论',
-      text: splitSchedulingHint(originalMessageText(reply)).text });
-  }
-  return { status, phase, steps };
-}
-
 // Mutable message identities survive history reconciliation. The revision
 // invalidates settled rows when their data or surrounding controls change.
 const TranscriptRow = memo(function TranscriptRow({ item, index, render }: {

@@ -33,7 +33,10 @@ try {
     import {createRoot} from 'react-dom/client';
     import {SubagentModelSettings} from './desktop/renderer/subagent/components/model-settings';
     import './desktop/renderer/app/styles.scss';
-    const app={snapshot:{settings:{hasToken:true,endpoint:${JSON.stringify(endpoint)}}},api:window.beings,closeSubagentSettings(){},applySnapshot(){}};
+    import { AppModel } from './desktop/renderer/app/models/app';
+    const app = new AppModel(window.beings);
+    app.snapshot = { settings: { hasToken: true, endpoint: ${JSON.stringify(endpoint)} } };
+    app.applySnapshot = () => {};
     createRoot(document.getElementById('root')).render(<div className="workspace-body" style={{height:'100vh'}}><main className="workspace-stage">本机模型网络验证</main><SubagentModelSettings app={app}/></div>);
   `},bundle:true,platform:'browser',jsx:'automatic',outfile:path.join(assets,'ui.js')});
   await build({entryPoints:['desktop/preload/preload.ts'],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:path.join(root,'preload.cjs')});

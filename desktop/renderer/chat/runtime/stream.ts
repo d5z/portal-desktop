@@ -1,6 +1,11 @@
 import { createStreamScheduler } from './scheduler';
 import { PROGRESS_EVENTS, STALL_MS, STALL_GIVEUP_MS, isProgressEvent, makeStallTracker } from './progress';
-import { readLlmResponse } from "../services/llm-response";
+import { createChatTransport } from './transport';
+import { createComposerFiles } from './composer-files';
+import { createModelSettings } from './model-settings';
+import {
+  createHistoryReconciler, formatTime, formatHistoryTime, visibleMessageText, historyIdentity, type SpeechFragment,
+} from '../history/reconcile';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { parseComposerCommands } from '../models/composer-commands';
 import { workTaskReferences } from '../../shared/lib/navigation';
@@ -9,20 +14,15 @@ import { ChatEventDecoder } from './sse';
 import { withComposerCommandContext, usesIntelligentUICommand } from '../services/composer-command-context';
 import { newToolActivity, completeToolActivity } from '../models/tool-activity';
 import { stripLocalFileContext, stripClientMessageContext } from '../services/local-file-context';
-import {registerAttachmentSource} from '../attachments/services/source';
-import { MAX_ATTACHMENT_BYTES, LEGACY_WEB_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
-import { messageReferences } from '../attachments/services/messages';
 import { validateIntelligentUIContext } from "../../shared/intelligent-ui/context";
 import { HistoryCache, normalizeHistoryRows, type HistoryMessage } from "../history/history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 import type { ChatConnectorRecord } from '../../../shared/chat-connectors';
-import { HOME_CHAT_PATH } from '../../../shared/home';
 import { inCurrentScene, messageScene, MESSAGE_GROUP_GAP_MS, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
-import type { ActivityEntry, Attachment, ChatItem, ChatSendOptions, ChatState, ConfigResult, LlmConfig, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
+import type { ActivityEntry, Attachment, ChatItem, ChatSendOptions, ChatState, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
 type ActiveStream = { stream_id: string; finished: boolean; origin?: string; scene_id?: string | null };
 type RoutedEvent = Record<string, unknown> & { session_id?: string };
-type SendSnapshot = { draft: string; files: Attachment[] };
 export type StreamRuntime = ReturnType<typeof createStreamRuntime>;
 interface StreamOptions extends RuntimeOptions {
   nextId(): number;
@@ -44,8 +44,8 @@ interface StreamOptions extends RuntimeOptions {
 export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const lifetimeController = new AbortController();
   const lifetime = lifetimeController.signal;
-  const { setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, sleepAbortable } =
-    createStreamScheduler(lifetime);
+  const scheduler = createStreamScheduler(lifetime);
+  const { setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, sleepAbortable } = scheduler;
   function listen(target: EventTarget, event: string, handler: EventListener) {
     target?.addEventListener?.(event, handler, { signal: lifetime });
   }
@@ -64,75 +64,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       if (!lifetime.aborted) state.changed();
     });
   }
-  const params = new URL(location.href).searchParams;
-  const homeSession = location.protocol === 'beings:' ? params.get('home_session') : null;
-  const homeChat = homeSession !== null;
-  const API_URL =
-    location.protocol === "beings:"
-      ? "beings://chat"
-      : options.connection?.api || params.get("api") || location.origin;
-  const LOOM_TOKEN =
-    location.protocol === "beings:" ? "" : options.connection?.token ?? params.get("token") ?? "";
-  const RELAY_SECRET =
-    location.protocol === "beings:"
-      ? ""
-      : options.connection?.relaySecret || params.get("relay_secret") || params.get("secret") || LOOM_TOKEN;
-  function apiUrl(path: any) {
-    return `${API_URL}${homeChat ? HOME_CHAT_PATH : ''}${path}${LOOM_TOKEN ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(LOOM_TOKEN) : ""}`;
-  }
+  const transport = createChatTransport(state, options, lifetime);
+  const { apiUrl, fetch, traceNetwork, configHeaders, homeChat, cacheEndpoint } = transport;
   const historyLimit = () => Math.min(homeChat ? 100 : Infinity, chatHistoryLimit(state.historyLimit));
-  let chatRequestRevision = 0, chatRequestsInFlight = 0;
-  function traceNetwork(event: string, details: Record<string, unknown>) {
-    // Metadata only: never log URLs with credentials, message bodies or tool arguments.
-    console.info('[chat-network]', JSON.stringify({event, at: new Date().toISOString(), sceneId: state.currentScene.sceneId || null, ...details}));
-  }
-  const fetch = async (input: any, init: any = {}) => {
-    lifetime.throwIfAborted();
-    const signal = init.signal
-      ? AbortSignal.any([init.signal, lifetime])
-      : lifetime;
-    const requestScene = new Headers(init.headers).get("X-Portal-Scene-Id") || state.currentScene.sceneId;
-    const report =
-      init.method === "POST" &&
-      new URL(input, location.href).pathname === "/api/chat/stream"
-        ? await options.beforeSend?.(JSON.parse(init.body).message || "")
-        : undefined;
-    // Keep sends and model settings bound to this frame's Being during a connection change.
-    const path = new URL(input, location.href).pathname;
-    if (homeChat) {
-      const headers = new Headers(init.headers);
-      headers.set('X-Home-Session', homeSession);
-      init = { ...init, headers };
-    } else if (location.protocol === "beings:" && params.get("history_scope")) {
-      const headers = new Headers(init.headers);
-      headers.set("X-Portal-Being-Endpoint", params.get("history_scope")!);
-      if (path === "/api/chat/stream" && requestScene)
-        headers.set("X-Portal-Scene-Id", requestScene);
-      init = { ...init, headers };
-    }
-    const chatSend = path.endsWith('/api/chat/stream') && init.method === 'POST';
-    const traced = chatSend || path.endsWith('/api/stream/active') || path.endsWith('/api/stop');
-    const startedAt = Date.now();
-    if (chatSend) { chatRequestRevision++; chatRequestsInFlight++; }
-    if (traced) traceNetwork('request', {path, method: init.method || 'GET', after: new URL(input, location.href).searchParams.get('after')});
-    try {
-      const response = await globalThis.fetch(input, { ...init, signal });
-      if (homeChat && response.status === 401) options.onHomeConflict?.();
-      else if (homeChat && response.status === 409) {
-        const data = await response.clone().json().catch(() => undefined);
-        if (/^heart_(?:not_configured|.*conflict|.*binding)/.test(data?.error || '')) options.onHomeConflict?.();
-      }
-      if (traced) traceNetwork('response', {path, status: response.status, durationMs: Date.now() - startedAt});
-      report?.(response.ok);
-      return response;
-    } catch (error: any) {
-      if (traced) traceNetwork('network-error', {path, kind: error?.name});
-      report?.(false);
-      throw error;
-    } finally {
-      if (chatSend) chatRequestsInFlight--;
-    }
-  };
   const prefetch: Record<string, any> = {};
   async function takePrefetch(key: any) {
     const pending = prefetch[key];
@@ -140,84 +74,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     try {
       return pending ? await pending : null;
     } catch {
-      return null;
-    }
-  }
-  function configHeaders() {
-    return {
-      "Content-Type": "application/json",
-      ...(RELAY_SECRET ? { "X-Relay-Secret": RELAY_SECRET } : {}),
-    };
-  }
-  let configStatusTimer: any = null,
-    configReadRevision = 0;
-  function setConfigStatus(text: any, className = "") {
-    clearTimeout(configStatusTimer);
-    state.configStatus = text;
-    state.configStatusClass = className;
-    changed();
-  }
-  async function loadLlmConfig() {
-    const revision = ++configReadRevision,
-      sbsRevision = sbsConfigRevision;
-    state.configLoading = true;
-    changed();
-    try {
-      const res = await fetch(apiUrl("/api/llm/config"), { cache: "no-store" });
-      const cfg = await readLlmResponse<LlmConfig>(res);
-      if (!res.ok) throw new Error(cfg.error || "无法读取模型设置，请检查 Being 连接。");
-      if (revision !== configReadRevision) return;
-      state.config = cfg;
-      if (
-        sbsRevision === sbsConfigRevision &&
-        typeof cfg.sbs_enabled === "boolean"
-      )
-        setSbsEnabled(cfg.sbs_enabled, false);
-    } catch (e: any) {
-      if (!lifetime.aborted && revision === configReadRevision)
-        setConfigStatus(e.message, "error");
-    } finally {
-      if (revision === configReadRevision) {
-        state.configLoading = false;
-        changed();
-      }
-    }
-  }
-  async function applyConfigChange(patch: any) {
-    ++configReadRevision;
-    state.configLoading = false;
-    setConfigStatus("正在应用设置…", "applying");
-    try {
-      const res = await fetch(apiUrl("/api/llm/config"), {
-        method: "PATCH",
-        headers: configHeaders(),
-        body: JSON.stringify(patch),
-      });
-      const data = await readLlmResponse<ConfigResult>(res);
-      if (data.needs_key) {
-        setConfigStatus(data.error || "请填写该服务商的 API 密钥。", "error");
-        return { ...data, ok: false, http_status: data.http_status || res.status };
-      }
-      if (!res.ok || !data.ok) {
-        if (data.rolled_back && data.config) {
-          state.config = data.config;
-          if (typeof patch.model === "string") state.beingModel.confirm(data.config);
-        }
-        setConfigStatus(data.error || "设置未能保存，请稍后重试。", "error");
-        return { ...data, ok: false, http_status: data.http_status || res.status };
-      }
-      if (data.config) {
-        state.config = data.config;
-        if (typeof patch.model === "string") state.beingModel.confirm(data.config);
-      }
-      setConfigStatus(
-        data.rolled_back ? "已恢复上次可用配置" : "设置已更新",
-        "success",
-      );
-      configStatusTimer = setTimeout(() => setConfigStatus(""), 3000);
-      return data;
-    } catch (e: any) {
-      if (!lifetime.aborted) setConfigStatus(e.message, "error");
       return null;
     }
   }
@@ -261,10 +117,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (!streaming && message.persistedText !== undefined) message.text = message.persistedText;
     changed();
   }
-  type SpeechFragment = { message: any; text: string };
   let progressBubbles: SpeechFragment[] = [];
-  const handledPersisted = new Set<number>();
-  const pendingPersistedGroups = new Map<number, { fragments: SpeechFragment[]; persisted: any }>();
   function anchorRunToMessage(message: Message) {
     if (!currentRun || currentRun.end || currentRun.sceneId !== message.sceneId) return;
     const previous = state.items.find((item: ChatItem) => item.id === currentRun.progressMessageId);
@@ -397,8 +250,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const HEALTH_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000, 30000, 60000];
   const HEALTH_OK_INTERVAL_MS = 15000;
   const jitter = (ms: any) => Math.round(ms * (0.75 + Math.random() * 0.5));
-  let pendingFiles: Attachment[] = [];
-  const pendingFileReads = new Set();
+  const composer = createComposerFiles(state, lifetime, updateSendButton, addMessage);
+  const { prepareSend, waitForPendingFiles, handleFiles, removePending, clearComposer } = composer;
   let preparingSend = false;
   let toolCount = 0,
     connectTime: any = null;
@@ -431,103 +284,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     return streamStatus || "connected";
   }
 
-  // ── SBS switch: the dot is the switch ──
-  // The dot already carries the connection state (colour); SBS rides on top of it
-  // as liveliness — breathing when the being's own heartbeat runs, dim and still
-  // when it only wakes for you. applyDotClass publishes both layers together.
-  let sbsEnabled = state.sbsEnabled;
-  let sbsTransition = ""; // '' | 'waking' | 'sleeping'
-  let sbsTransitionTimer: any = null;
-  let sbsToggling = false;
-  let sbsConfigRevision = 0;
-  let sbsLoading: Promise<boolean | undefined> | null = null;
-
-  function applyDotClass() {
-    if (options.historyOwner?.()) sbsEnabled = state.sbsEnabled;
-    state.sbsEnabled = sbsEnabled;
-    state.dotClass = [
-      effectiveDotClass(),
-      sbsTransition ||
-        (!sbsEnabled && effectiveDotClass() !== "thinking" ? "sbs-off" : ""),
-    ]
-      .filter(Boolean)
-      .join(" ");
-    changed();
-  }
-
-  // `animate` is false on load — a dot that ripples every time you open Loom
-  // would be announcing a state change that did not happen.
-  function setSbsEnabled(enabled: any, animate: any) {
-    const changed = enabled !== sbsEnabled;
-    sbsEnabled = enabled;
-    sbsConfigRevision++;
-    state.sbsKnown = true;
-    options.onSbs?.(enabled);
-    clearTimeout(sbsTransitionTimer);
-    if (!animate || !changed) {
-      sbsTransition = "";
-      applyDotClass();
-      return;
-    }
-    sbsTransition = enabled ? "waking" : "sleeping";
-    applyDotClass();
-    // Keyframe durations live in CSS (#status-dot.waking / .sleeping); these must
-    // match, otherwise the class is dropped mid-animation and the dot snaps.
-    sbsTransitionTimer = setTimeout(
-      () => {
-        sbsTransition = "";
-        applyDotClass();
-      },
-      enabled ? 600 : 800,
-    );
-  }
-
-  async function toggleSbs() {
-    if (homeChat) return;
-    if (sbsToggling) return;
-    sbsToggling = true;
-    try {
-      const next = !sbsEnabled;
-      const data = await applyConfigChange({
-        sbs_enabled: next ? "on" : "off",
-      });
-      // Trust the server's echo, not our optimistic guess: a rejected patch must
-      // leave the dot showing what the being is actually doing.
-      if (data && data.ok && typeof data.config?.sbs_enabled === "boolean") {
-        setSbsEnabled(data.config.sbs_enabled, true);
-      }
-    } finally {
-      sbsToggling = false;
-    }
-  }
-
-  function loadSbsState(): Promise<boolean | undefined> {
-    if (homeChat) return Promise.resolve(undefined);
-    const owner = options.historyOwner?.();
-    if (owner) return owner.loadSbsState();
-    // Initial loading and the desktop refresh can ask together. Share that read,
-    // and never let an older response undo a newer confirmed config change.
-    if (sbsLoading) return sbsLoading;
-    const revision = sbsConfigRevision;
-    sbsLoading = (async () => {
-      try {
-        const res = await fetch(apiUrl("/api/llm/config"), {
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const cfg = await readLlmResponse<LlmConfig>(res);
-        if (revision !== sbsConfigRevision) return sbsEnabled;
-        if (typeof cfg.sbs_enabled !== "boolean") return;
-        setSbsEnabled(cfg.sbs_enabled, false);
-        return cfg.sbs_enabled;
-      } catch (_: any) {
-        return undefined;
-      } finally {
-        sbsLoading = null;
-      }
-    })();
-    return sbsLoading;
-  }
+  const { applyDotClass, loadLlmConfig, applyConfigChange, toggleSbs, loadSbsState } =
+    createModelSettings(state, options, lifetime, transport, scheduler, changed, effectiveDotClass);
 
   function setStatus(state: any) {
     streamStatus = state;
@@ -964,128 +722,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     changed();
   }
 
-  function formatTime() {
-    return formatMessageTime(new Date());
-  }
-  function formatHistoryTime(iso: any) {
-    return formatMessageTime(new Date(iso), iso);
-  }
-  function formatMessageTime(date: any, fallback = "") {
-    if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return fallback;
-    const pad = (value: any) => String(value).padStart(2, "0");
-    const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-    const today = new Date();
-    if (date.getFullYear() === today.getFullYear() &&
-        date.getMonth() === today.getMonth() &&
-        date.getDate() === today.getDate()) return time;
-    return `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日 ${time}`;
-  }
-  function visibleMessageText(role: string, text: string) {
-    return role === "user" ? stripSceneTransition(stripClientMessageContext(text)).trim() : cleanContent(text);
-  }
-
-  function handleFiles(fileList: Iterable<File>) {
-    for (const file of fileList) {
-      if (pendingFiles.length >= 100) { addMessage('system', '每条消息最多添加 100 个附件'); break; }
-      if (!file.size) { addMessage('system', '不能添加空文件：' + file.name); continue; }
-      const desktop = location.protocol === 'beings:';
-      const maxBytes = desktop ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
-      if (file.size > maxBytes) {
-        addMessage('system', `每个附件最大 ${maxBytes / 1024 / 1024} MiB：${file.name}`);
-        continue;
-      }
-      if (desktop) {
-        const pending = {name:file.name, type:file.type, size:file.size, base64:'', blob:file, previewUrl:undefined as string | undefined,sourceToken:undefined as string | undefined};
-        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
-          pending.previewUrl = URL.createObjectURL(file);
-        }
-        const reading=registerAttachmentSource(file).then(token=>{pending.sourceToken=token;}).catch(()=>{});
-        pendingFileReads.add(reading);void reading.finally(()=>pendingFileReads.delete(reading));
-        pendingFiles.push(pending); renderPendingFiles(); continue;
-      }
-      const pending = {
-        name: file.name,
-        type: file.type,
-        size: file.size,
-        base64: "",
-        loading: true,
-      };
-      pendingFiles.push(pending);
-      renderPendingFiles();
-      const reader = new FileReader();
-      let fail = () => {};
-      const reading = new Promise<void>((resolve) => {
-        let settled = false;
-        const finish = () => {
-          if (settled) return;
-          settled = true;
-          resolve();
-        };
-        reader.onload = () => {
-          if (!lifetime.aborted && pendingFiles.includes(pending)) {
-            const result = typeof reader.result === "string" ? reader.result : "";
-            pending.base64 = result.split(",")[1] || result;
-            pending.loading = false;
-            renderPendingFiles();
-          }
-          finish();
-        };
-        fail = () => {
-          if (!lifetime.aborted) {
-            pendingFiles = pendingFiles.filter((item) => item !== pending);
-            renderPendingFiles();
-            addMessage("system", "⚠ 无法读取附件：" + file.name);
-          }
-          finish();
-        };
-        reader.onerror = fail;
-        reader.onabort = finish;
-      });
-      pendingFileReads.add(reading);
-      const abort = () => reader.abort();
-      lifetime.addEventListener("abort", abort, { once: true });
-      reading.finally(() => {
-        lifetime.removeEventListener("abort", abort);
-        pendingFileReads.delete(reading);
-      });
-      try { reader.readAsDataURL(file); }
-      catch { fail(); }
-    }
-  }
-  async function waitForPendingFiles() {
-    while (pendingFileReads.size)
-      await Promise.allSettled([...pendingFileReads]);
-  }
-  async function prepareSend(filesOverride?: Attachment[] | null, snapshot?: SendSnapshot | null) {
-    if (Array.isArray(filesOverride)) return true;
-    const draftBeforeRead = snapshot?.draft ?? state.draft;
-    const filesBeforeRead = snapshot?.files ?? [...pendingFiles];
-    if (pendingFileReads.size) await waitForPendingFiles();
-    if (state.draft !== draftBeforeRead || pendingFiles.length !== filesBeforeRead.length ||
-        filesBeforeRead.some((file, index) => pendingFiles[index] !== file)) {
-      addMessage("system", "草稿或附件已变更，请确认后重新发送。");
-      return false;
-    }
-    return true;
-  }
-  function renderPendingFiles() {
-    state.files = [...pendingFiles];
-    updateSendButton();
-  }
-  function removePending(idx: any) {
-    const [removed] = pendingFiles.splice(idx, 1);
-    if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
-    renderPendingFiles();
-  }
-
-  function clearComposer() {
-    state.draft = "";
-    state.composer.intelligentUI = false;
-    for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
-    pendingFiles = [];
-    renderPendingFiles();
-  }
-
   async function sendRequest(init: RequestInit & { signal: AbortSignal }, retry: boolean, target?: Message) {
     const url = apiUrl("/api/chat/stream");
     if (!retry) return fetch(url, init);
@@ -1325,7 +961,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       activeStreamPollTimer = null;
     }
     const recoveryEpoch = ++writerEpoch; // Invalidate every older reader.
-    const recoveryRequest = chatRequestRevision;
+    const recoveryRequest = transport.revision;
     const reader = currentAbortController;
     if (reader && !reader.signal.aborted) {
       externalCutover = { streamId: currentStreamId, localSeq: liveSeq };
@@ -1347,7 +983,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
     const previousItems = historyChecked ? null : new Set(state.items);
     if (!historyChecked) await reconcileHistory();
-    if (lifetime.aborted || writerEpoch !== recoveryEpoch || chatRequestRevision !== recoveryRequest) return false;
+    if (lifetime.aborted || writerEpoch !== recoveryEpoch || transport.revision !== recoveryRequest) return false;
     const finalReply = findPendingReply();
     const recovered = !!finalReply || !!previousItems && state.items.some(item => item.kind === "message" && item.role === "being"
       && !item.interim && !previousItems.has(item) && inCurrentScene(item, partialMessage || state.activeScene));
@@ -1404,9 +1040,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   async function runPendingRecovery() {
     const r = pendingRecovery;
     if (!r) return "idle";
-    const epoch = writerEpoch, request = chatRequestRevision;
+    const epoch = writerEpoch, request = transport.revision;
     const p = await probeStream(r.streamId, r.localSeq);
-    if (lifetime.aborted || pendingRecovery !== r || writerEpoch !== epoch || chatRequestRevision !== request) return "idle";
+    if (lifetime.aborted || pendingRecovery !== r || writerEpoch !== epoch || transport.revision !== request) return "idle";
     if (p.verdict === "unreachable") {
       setConnState(navigator.onLine === false ? "offline" : "reconnecting");
       return "unreachable"; // Keep the recovery request until the next successful health check.
@@ -1426,7 +1062,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (!replayingSettledReply) markProgress(type, data, source);
     switch (type) {
       case "meta":
-        acceptPersisted(data);
+        acceptPersisted(data.persisted, currentStreamId, progressBubbles, streamMessage, streamText);
         break;
       case "content_block_delta":
         if (typeof data.delta !== 'string' && data.delta?.text) appendStreamText(data.delta.text, proactive);
@@ -1751,7 +1387,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     return false;
   }
 
-  async function spliceSend(text: any, files = pendingFiles, sendOptions: any = {}) {
+  async function spliceSend(text: any, files = composer.snapshot(), sendOptions: any = {}) {
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
     const interruptedOrigin = options.activeAutonomousOrigin?.();
@@ -1830,7 +1466,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     try { validateIntelligentUIContext(usesIntelligentUICommand(text || "") || !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction); }
     catch (error) { addMessage('system', error instanceof Error ? error.message : '智能 UI 上下文无效，未发送'); return; }
 
-    if (!Array.isArray(filesOverride) && pendingFileReads.size) {
+    if (!Array.isArray(filesOverride) && composer.reading) {
       preparingSend = true;
       try {
         if (!await prepareSend(filesOverride)) return;
@@ -1844,7 +1480,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       return;
     }
     if (isStreaming) {
-      await spliceSend(text, filesOverride || [...pendingFiles], sendOptions);
+      await spliceSend(text, filesOverride || composer.snapshot(), sendOptions);
       return;
     }
     // A new turn supersedes the previous terminal activity marker. Keep the
@@ -1865,7 +1501,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     const fromQueue = Array.isArray(filesOverride) && !isManualRetry;
     const filesToSend = Array.isArray(filesOverride)
       ? filesOverride
-      : [...pendingFiles];
+      : composer.snapshot();
     if (!msg && !filesToSend.length) return;
     if (!isManualRetry) msg = options.prepareMessage?.(msg || `[${filesToSend.length} file(s)]`) ?? msg;
     const requestMessage = stripLocalFileContext(isManualRetry && typeof sendOptions.requestMessage === "string" ? sendOptions.requestMessage : withComposerCommandContext(sendOptions.requestMessage ??
@@ -2165,13 +1801,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
     const sid = currentStreamId || lastStreamId;
     if (isStreaming && sid) {
-      const epoch = writerEpoch, seq = liveSeq, request = chatRequestRevision;
+      const epoch = writerEpoch, seq = liveSeq, request = transport.revision;
       const p = await probeStream(sid, seq);
       // Replay may finish or a newer reader may take over while this query is
       // in flight. A late "finished" verdict must not reopen the old run with
       // its already completed tool entries.
       if (lifetime.aborted || !isStreaming || writerEpoch !== epoch || liveSeq !== seq ||
-          chatRequestRevision !== request || (currentStreamId || lastStreamId) !== sid) return;
+          transport.revision !== request || (currentStreamId || lastStreamId) !== sid) return;
       await applyProbeVerdict(p, sid, seq);
       return;
     }
@@ -2260,7 +1896,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   let stopAttempt: { request: number; at: number; historyFloor: number; run: any; confirmed: boolean; confirm: () => void } | undefined;
   function acceptStopMarker(marker: any) {
     const attempt = stopAttempt;
-    if (!attempt || lifetime.aborted || attempt.request !== chatRequestRevision || !marker.stopMarker ||
+    if (!attempt || lifetime.aborted || attempt.request !== transport.revision || !marker.stopMarker ||
         !marker.historySeq || marker.historySeq <= attempt.historyFloor ||
         !Number.isFinite(marker.createdAt) || marker.createdAt < Math.floor(attempt.at / 1000) * 1000 ||
         !echoScenesMatch(marker, attempt.run || state.currentScene)) return;
@@ -2274,7 +1910,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (!isStreaming || state.stopping) return;
     const targetStreamId = currentStreamId;
     const targetReader = currentAbortController;
-    const targetRequest = chatRequestRevision;
+    const targetRequest = transport.revision;
     const targetRun = currentRun;
     const markStoppedRun = () => {
       if (!targetRun || !state.items.includes(targetRun)) return;
@@ -2285,9 +1921,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       targetRun.hint = '';
       targetRun.waitingForReply = false;
     };
-    const sameTurn = () => !lifetime.aborted && isStreaming && chatRequestRevision === targetRequest && (targetStreamId
+    const sameTurn = () => !lifetime.aborted && isStreaming && transport.revision === targetRequest && (targetStreamId
       ? currentStreamId === targetStreamId
-      : !currentStreamId && currentAbortController === targetReader && chatRequestRevision === targetRequest);
+      : !currentStreamId && currentAbortController === targetReader && transport.revision === targetRequest);
     const attempt = { request: targetRequest, at: Date.now(), historyFloor: lastHistorySeq, run: targetRun, confirmed: false, confirm: () => {} };
     attempt.confirm = () => {
       if (attempt.confirmed) return;
@@ -2298,7 +1934,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       }
       // A late acknowledgement must not abort a newer reader/turn.
       const endedTarget = !lifetime.aborted && targetStreamId && !isStreaming &&
-        chatRequestRevision === targetRequest && currentRun === targetRun;
+        transport.revision === targetRequest && currentRun === targetRun;
       if (!sameTurn() && !endedTarget) {
         // Servers may close SSE before delivering the HTTP stop receipt. Update
         // only the captured run, even if another turn is already streaming.
@@ -2387,7 +2023,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     // bubble must survive until its persisted row can take over its identity.
     state.items = state.items.filter((item: any) => item.queued ||
       (item.kind === "message" && item.role === "user" && !item.historySeq));
-    localEchoes = localEchoes.filter(echo => state.items.includes(echo.message));
+    history.prune();
     currentRun = null;
     state.thinking = false;
     lastRole = null;
@@ -2399,13 +2035,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
   let lastHistorySeq = 0;
   let reconcileInFlight: any = null;
-  const cacheEndpoint = location.protocol === "beings:"
-    ? params.get("chat_cache_scope") || params.get("history_scope") || ""
-    : params.get("history_scope") || API_URL;
   const historyCache = new HistoryCache(cacheEndpoint);
   let historyCacheSeeded = false;
   let historyCachePending: any[] = [];
-  const recentHistory = new Map<number, any>();
+  const recentHistory = new Map<number, HistoryMessage>();
   function cacheHistory(messages: HistoryMessage[], cursor: number) {
     const sources = new Map<number, boolean>();
     for (const item of state.items as ChatItem[]) {
@@ -2430,337 +2063,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     historyCachePending = [];
   }
 
-  // Local echoes waiting for their history sequence.
-  let localEchoes: any[] = [];
-  const ECHO_SCENE_FALLBACK_MS = 2 * 60 * 1000;
-  function normalizeEcho(text: any, role = "being") {
-    const body = visibleMessageText(role, text || "");
-    return role === "user" ? body.replace(/\r\n/g, "\n") : body.replace(/\s+/g, " ").trim();
-  }
-  function echoScene(echo: any) {
-    return echo.message || echo.scene || {};
-  }
-  function echoTimesMatch(message: any, history: any) {
-    const localTime = Number(message?.createdAt);
-    const historyTime = Number(history?.createdAt);
-    return !Number.isFinite(localTime) || !Number.isFinite(historyTime) ||
-      Math.abs(localTime - historyTime) <= ECHO_SCENE_FALLBACK_MS;
-  }
-  // A persistence acknowledgement identifies a row, not the whole breath.
-  // Ambiguous progress boundaries deliberately retain the legacy text fallback.
-  function acceptPersisted(data: any) {
-    const p = data.persisted;
-    if (!p || p.kind !== "self" || !Number.isSafeInteger(p.seq) || p.seq <= 0 ||
-        typeof p.stream_id !== "string" || !p.stream_id ||
-        !["final", "act_talk", "partial"].includes(p.from) || handledPersisted.has(p.seq)) return;
-    if (currentStreamId && currentStreamId !== p.stream_id) return;
-    const progress = progressBubbles.filter(({ message }) =>
-      (!message.historySeq || message.historySeq === p.seq) && state.items.includes(message));
-    const current = streamMessage && (!streamMessage.historySeq || streamMessage.historySeq === p.seq) ? streamMessage : null;
-    const fragments = [...progress, ...(current ? [{ message: current, text: streamText }] : [])];
-    // Process speech and yielded partials can persist several tool-separated
-    // fragments together, even when the last event already released the bubble.
-    // Keep the exact raw fragments until history verifies this seq's coverage.
-    if ((p.from !== "final" || !current) && fragments.length > 1) {
-      registerPersistedGroup(fragments, p);
-      rememberPersisted(p.seq);
-      return;
-    }
-    const candidates = p.from === "final" && current ? [current] : fragments.map(fragment => fragment.message);
-    if (candidates.length !== 1) return;
-    const message = candidates[0];
-    message.persistedFrom = p.from;
-    message.persistedStreamId = p.stream_id;
-    message.interim = p.from !== "final";
-    bindPersisted(message, p.seq);
-    // Some final rows cover all speech around tools; others contain only the
-    // last fragment. Keep the tail binding, but let the exact durable row verify
-    // whole-reply coverage before removing any earlier, unpersisted fragments.
-    if (p.from === "final" && fragments.length > 1) registerPersistedGroup(fragments, p);
-    rememberPersisted(p.seq);
-  }
-  function rememberPersisted(seq: number) {
-    handledPersisted.add(seq);
-    while (handledPersisted.size > 1000) handledPersisted.delete(handledPersisted.values().next().value!);
-  }
-  function registerPersistedGroup(fragments: SpeechFragment[], persisted: any): void {
-    const owner = options.historyOwner?.();
-    if (owner) return owner.registerPersistedGroup(fragments, persisted);
-    pendingPersistedGroups.set(persisted.seq, { fragments, persisted });
-    while (pendingPersistedGroups.size > 40) pendingPersistedGroups.delete(pendingPersistedGroups.keys().next().value!);
-    // History may already have advanced past this seq, including rows skipped
-    // while the scene was live. Resolve now rather than waiting for another page.
-    const existing = state.items.find((item): item is Message => item.kind === "message" && item.historySeq === persisted.seq);
-    const row = recentHistory.get(persisted.seq) || (existing && {
-      seq: persisted.seq, role: "assistant", content: existing.text,
-    });
-    if (row) mergePersistedHistory(row);
-  }
-  function persistedGroupTextMatches(fragments: SpeechFragment[], content: string) {
-    const body = normalizeEcho(content);
-    const texts = fragments.map(fragment => normalizeEcho(fragment.text));
-    if (!texts.length || texts.some(text => !text)) return false;
-    // Active-stream replay can start halfway through a reply (even halfway
-    // through its first visible paragraph). The acknowledgement already pins
-    // this group to one durable seq: verify the visible suffix, not an absent
-    // prefix. Still require every fragment, in order, through the end of the row.
-    for (let start = body.indexOf(texts[0]); start >= 0; start = body.indexOf(texts[0], start + 1)) {
-      let remaining = body.slice(start);
-      let matches = true;
-      for (const text of texts) {
-        remaining = remaining.trimStart();
-        if (!remaining.startsWith(text)) { matches = false; break; }
-        remaining = remaining.slice(text.length);
-      }
-      if (matches && !remaining.trim()) return true;
-    }
-    return false;
-  }
-  function resolvePersistedGroup(row: any) {
-    const group = pendingPersistedGroups.get(Number(row.seq));
-    if (!group || row.role === "user") return;
-    const { fragments, persisted } = group;
-    // Do not erase independently persisted speech, other scenes, or a group
-    // whose boundaries cannot be confirmed from this exact history row.
-    if (fragments.some(({ message }) => !state.items.includes(message) ||
-        (message.historySeq && message.historySeq !== persisted.seq)) ||
-        !persistedGroupTextMatches(fragments, row.content)) return;
-    pendingPersistedGroups.delete(persisted.seq);
-    const first = fragments[0].message;
-    const members = new Set(fragments.map(fragment => fragment.message));
-    const fragmentIds = new Set(fragments.map(fragment => fragment.message.id));
-    moveMessageReferences(fragmentIds, first.id);
-    for (const message of members) {
-      // Detached references can still be touched by the pending animation/stop;
-      // give them their identity too so they cannot register another local echo.
-      message.historySeq = persisted.seq;
-      message.persistedStreamId = persisted.stream_id;
-      message.persistedFrom = persisted.from;
-      message.interim = persisted.from !== 'final';
-      message.streaming = false;
-    }
-    state.items = state.items.filter((item: any) => item === first ||
-      (!members.has(item) && item.historySeq !== persisted.seq));
-    localEchoes = localEchoes.filter(echo => !members.has(echo.message));
-  }
-  function bindPersisted(message: any, seq: number): void {
-    const owner = options.historyOwner?.();
-    if (owner) return owner.bindPersisted(message, seq);
-    const existing = state.items.find((item): item is Message => item !== message && item.kind === "message" && item.historySeq === seq);
-    message.historySeq = seq;
-    if (existing) {
-      moveMessageReferences(new Set([existing.id]), message.id);
-      state.items = state.items.filter((item: any) => item !== existing);
-    }
-    const row = recentHistory.get(seq);
-    if (row) {
-      mergePersistedHistory(row);
-      if (message.proactive !== undefined && row.proactive !== message.proactive) cacheHistory([row], lastHistorySeq);
-    }
-    else if (existing) {
-      applyHistoryIdentity(message, existing);
-      message.persistedText = existing.text;
-      if (!message.streaming) {
-        message.text = existing.text;
-        if (message.role === 'user') options.onUserTextChanged(message);
-      }
-    }
-    localEchoes = localEchoes.filter(echo => echo.message !== message && echo.message !== existing);
-    orderHistoryItem(message);
-    changed();
-  }
-  function mergePersistedHistory(row: any) {
-    resolvePersistedGroup(row);
-    const message = state.items.find((item): item is Message => item.kind === "message" &&
-      item.historySeq === Number(row.seq) && item.role === (row.role === "user" ? "user" : "being"));
-    if (!message) return false;
-    applyHistoryIdentity(message, historyIdentity(row));
-    message.historyContentError = row.role !== 'user' && !row.content.trim() && !message.text.trim();
-    if (row.content.trim()) {
-      message.persistedText = visibleMessageText(row.role, row.content);
-      if (!message.streaming && message.text !== message.persistedText) {
-        message.text = message.persistedText;
-        if (message.role === 'user') options.onUserTextChanged(message);
-      }
-    }
-    changed();
-    return true;
-  }
-  function historyEchoFor(role: any, texts: string[], scene: any, message: any) {
-    // A previous reply may have identical text. Only a row added after this
-    // live fragment can be its history echo; never steal an older reply's row.
-    const localIndex = state.items.indexOf(message);
-    const candidates = state.items.map((item: any, index: any) => ({ item, index })).filter(({ item, index }: any) =>
-      index > localIndex && item !== message && item.kind === "message" && item.historySeq && !item.persistedStreamId &&
-      item.role === role && texts.includes(normalizeEcho(item.text, role)));
-    const exact = [...candidates].reverse().find(({ item }: any) => echoScenesMatch(item, message || scene));
-    if (exact) return exact.item;
-    if (role !== "being" || !message) return null;
-
-    // A server can assign the canonical scene id while a reply is still live.
-    // Only relax scene matching for the one persisted row appended after this
-    // exact recent bubble; never collapse arbitrary equal text across scenes.
-    const fallback = candidates.filter(({ item, index }: any) =>
-      index > localIndex && echoTimesMatch(message, item));
-    return fallback.length === 1 ? fallback[0].item : null;
-  }
-  function noteLocalEcho(role: any, text: any, scene: any = state.activeScene, localMessage: any = null, aliases: string[] = []): void {
-    const owner = options.historyOwner?.();
-    if (owner) return owner.noteLocalEcho(role, text, scene, localMessage, aliases);
-    if (localMessage?.historySeq) return;
-    const t = normalizeEcho(text, role);
-    if (!t) return;
-    const texts = [t, ...aliases.map(alias => normalizeEcho(alias, role)).filter(Boolean)];
-    const message = localMessage || [...state.items].reverse().find(item => item.kind === "message" && item.role === role && item.sceneId === scene.sceneId && normalizeEcho(item.text, role) === t);
-    // History can win the race against message_stop. In that order the normal
-    // history -> local echo matcher has not been registered yet, so reconcile
-    // the already-rendered persisted row back into the live bubble here.
-    const history = historyEchoFor(role, texts, scene, message);
-    if (history && message) {
-      applyHistoryIdentity(message, history);
-      moveMessageReferences(new Set([history.id]), message.id);
-      state.items = state.items.filter((item: any) => item !== history);
-      changed();
-      return;
-    }
-    localEchoes.push({ role, texts, scene: { ...scene }, message, notedAt: Date.now(), historyFloor: lastHistorySeq });
-    if (localEchoes.length > 40) localEchoes.shift();
-  }
-  function moveMessageReferences(from: Set<string>, to: string) {
-    for (const item of state.items as ChatItem[]) {
-      if (item.kind === 'run' && item.progressMessageId && from.has(item.progressMessageId)) {
-        item.progressMessageId = to;
-      } else if (item.kind === 'message' && item.statusMessageId && from.has(item.statusMessageId)) {
-        item.statusMessageId = to;
-      }
-    }
-  }
-  function echoScenesMatch(a: any = {}, b: any = {}) {
-    if (!a.sceneId || !b.sceneId || a.sceneId === b.sceneId) return true;
-    return a.legacySceneId === b.sceneId || b.legacySceneId === a.sceneId;
-  }
-  function applyHistoryIdentity(message: any, history: any) {
-    if (!message || !history) return;
-    if (message.proactive === undefined && typeof history.proactive === 'boolean') message.proactive = history.proactive;
-    if (history.historySeq) message.historySeq = history.historySeq;
-    if (history.connectorRecords) {
-      const records = new Map<string, ChatConnectorRecord>();
-      for (const record of history.connectorRecords) records.set(record.key, record);
-      for (const record of message.connectorRecords ?? []) records.set(record.key, record);
-      message.connectorRecords = [...records.values()];
-    }
-    if (history.persistedFrom) {
-      message.persistedFrom = history.persistedFrom;
-      message.interim = history.persistedFrom !== 'final';
-    }
-    if (history.timestamp) message.timestamp = history.timestamp;
-    if (Number.isFinite(history.createdAt)) message.createdAt = history.createdAt;
-    // Keep the live canonical scene when the server row uses its known legacy
-    // alias. A missing live scene can safely adopt the persisted one.
-    if (!message.sceneId && history.sceneId) {
-      message.sceneId = history.sceneId;
-      message.sceneLabel = history.sceneLabel;
-    } else if (message.sceneId && history.sceneId && message.sceneId !== history.sceneId && !message.legacySceneId) {
-      message.legacySceneId = history.sceneId;
-    }
-    orderHistoryItem(message);
-  }
-  function orderHistoryItem(message: ChatItem & { historySeq?: number }) {
-    const items: (ChatItem & { historySeq?: number })[] = state.items;
-    let index = items.indexOf(message);
-    if (index < 0 || !message.historySeq) return;
-    const seq = message.historySeq;
-    function previousHistoryIndex(before: number) {
-      for (let i = before - 1; i >= 0; i--) {
-        const previousSeq = items[i].historySeq;
-        if (previousSeq && previousSeq < seq) return i;
-      }
-      return -1;
-    }
-    // History seq remains authoritative for persisted items.
-    const misplaced = items.some((item, i) => item.historySeq &&
-      (i < index ? item.historySeq > seq : i > index && item.historySeq < seq));
-    if (misplaced) {
-      items.splice(index, 1);
-      const next = items.findIndex(item => item.historySeq && item.historySeq > seq);
-      index = next >= 0 ? next : previousHistoryIndex(items.length) + 1;
-      items.splice(index, 0, message);
-    }
-
-    // Weixin uses a scene per inbound turn. Live activity for that scene can
-    // arrive before its user history row, even after the run has finished.
-    if (message.kind === "message" && message.role === "user" && message.sceneId?.startsWith("wx-turn-")) {
-      const activity = items.findIndex((item, i) => i < index && item.sceneId === message.sceneId &&
-        (item.kind === "run" || (item.kind === "message" && item.role === "being")));
-      if (activity < 0) return;
-      const previous = previousHistoryIndex(index);
-      const target = Math.max(activity, previous + 1);
-      if (target < index) {
-        items.splice(index, 1);
-        items.splice(target, 0, message);
-      }
-    }
-  }
-  function consumeLocalEcho(role: any, text: any, scene: any, history: any) {
-    if (role === 'user') {
-      const body = visibleMessageText(role, text || '');
-      const ids = messageReferences(body);
-      if (ids.length) {
-        const matching = state.items.filter((item): item is Message => item.kind === 'message' && item.role === 'user' && !item.historySeq &&
-          !!item.attachmentViews?.some(view => ids.includes(view.message_id)));
-        if (matching.length) {
-          const item = matching[0]; item.text = body; item.queued = false;
-          options.onUserTextChanged(item);
-          const views = new Map(matching.flatMap(m => m.attachmentViews || []).map(view => [view.message_id, view]));
-          item.attachmentViews = ids.flatMap(id => views.get(id) ?? []);
-          applyHistoryIdentity(item, history);
-          state.items = state.items.filter((other: any) => other === item || !matching.includes(other));
-          changed(); return true;
-        }
-      }
-    }
-    const t = normalizeEcho(text, role);
-    if (!t) return false;
-    const candidates = localEchoes.map((echo, index) => ({ echo, index })).filter(({ echo }) =>
-      !echo.message?.historySeq && state.items.includes(echo.message) && echo.role === role && echo.texts.includes(t) &&
-      // Full rebuilds also revisit old identical user text. It cannot confirm a
-      // submission made after that history cursor was already observed.
-      (role !== "user" || !history.historySeq || history.historySeq > echo.historyFloor));
-    // A progress update and the final answer can legitimately have equal text.
-    candidates.sort((a, b) => Number(!!a.echo.message?.interim) - Number(!!b.echo.message?.interim));
-    const exact = candidates.find(({ echo }) => echoScenesMatch(scene, echoScene(echo)));
-    let match = exact;
-    if (!match && role === "being") {
-      const fallback = candidates.filter(({ echo }) =>
-        echo.message && !echo.message.historySeq &&
-        Date.now() - echo.notedAt <= ECHO_SCENE_FALLBACK_MS &&
-        echoTimesMatch(echo.message, history));
-      if (fallback.length === 1) match = fallback[0];
-    }
-    if (!match) return false;
-    const { echo, index } = match;
-    if (echo.message) {
-      if (scene.sceneId && !echo.message.sceneId) Object.assign(echo.message, scene);
-      applyHistoryIdentity(echo.message, history);
-      changed();
-    }
-    localEchoes.splice(index, 1);
-    return true;
-  }
-
-  function historyIdentity(message: any, scene = messageScene(message)) {
-    const time = message.at ? new Date(message.at).getTime() : undefined;
-    return {
-      ...scene,
-      proactive: message.proactive,
-      interim: message.from === "partial" || message.from === "act_talk",
-      persistedFrom: ["final", "partial", "act_talk"].includes(message.from) ? message.from : undefined,
-      historySeq: Number(message.seq) || undefined,
-      connectorRecords: message.connectorRecords,
-      timestamp: formatHistoryTime(message.at),
-      createdAt: Number.isFinite(time) ? time : undefined,
-    };
-  }
+  const history = createHistoryReconciler(state, options, recentHistory, () => lastHistorySeq, cacheHistory, changed);
+  const {
+    noteLocalEcho, bindPersisted, registerPersistedGroup, acceptPersisted,
+    echoScenesMatch, orderHistoryItem, applyHistoryIdentity, mergePersistedHistory, consumeLocalEcho,
+  } = history;
 
   function addHistoryMessage(message: any) {
     if (message.role !== 'user' && !message.content.trim()) {
@@ -2940,32 +2247,15 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         return 0;
       }
       let added = 0;
-      let toCache = [];
       if (lifetime.aborted) return 0;
 
       if (!incremental && !preserve) {
         resetMessages();
-        toCache = msgs;
-        await renderHistoryBatched(toCache);
-        added = toCache.length;
+        await renderHistoryBatched(msgs);
+        added = msgs.length;
       } else {
         if (cursorSyncInFlight) await cursorSyncInFlight;
-        const fresh = msgs.filter((m) => (Number(m.seq) || 0) > lastHistorySeq);
-        insertCachedHistory(msgs.filter(m => m.seq <= lastHistorySeq));
-        toCache = msgs;
-        for (const m of fresh) {
-          if (isHistoryMarker(m)) {
-            addBreathMarker(m.content, formatHistoryTime(m.at), historyIdentity(m));
-            added++;
-            continue;
-          }
-          const role = m.role === "user" ? "user" : "being";
-          const scene = messageScene(m);
-          if (mergePersistedHistory(m) || consumeLocalEcho(role, m.content, scene, historyIdentity(m, scene))) continue;
-          addHistoryMessage(m);
-          added++;
-        }
-        if (added) changed();
+        added = appendHistoryRows(msgs);
       }
 
       if (msgs.length) {
@@ -2975,7 +2265,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         );
       }
       if (!incremental) historyCacheSeeded = true;
-      cacheHistory(toCache, lastHistorySeq);
+      cacheHistory(msgs, lastHistorySeq);
       if (state.historyLoadFailed) { state.historyLoadFailed = false; changed(); }
       return added;
     } catch (e: any) {
@@ -2986,6 +2276,24 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   // Reconcile persisted local echoes and retain simultaneous messages from other scenes.
+  function appendHistoryRows(rows: HistoryMessage[]) {
+    insertCachedHistory(rows.filter(row => row.seq <= lastHistorySeq));
+    let added = 0;
+    for (const row of rows) {
+      if (row.seq <= lastHistorySeq) continue;
+      if (isHistoryMarker(row)) {
+        addBreathMarker(row.content, formatHistoryTime(row.at), historyIdentity(row));
+      } else {
+        const role = row.role === 'user' ? 'user' : 'being';
+        const scene = messageScene(row);
+        if (mergePersistedHistory(row) || consumeLocalEcho(role, row.content, scene, historyIdentity(row, scene))) continue;
+        addHistoryMessage(row);
+      }
+      added++;
+    }
+    return added;
+  }
+
   let cursorSyncInFlight: any = null;
   function syncHistoryCursor(): Promise<void> {
     const owner = options.historyOwner?.();
@@ -3006,24 +2314,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       if (!msgs) return;
       if (lifetime.aborted) return;
       if (msgs.length) {
-        const fresh = msgs.filter(m => (Number(m.seq) || 0) > lastHistorySeq);
-        insertCachedHistory(msgs.filter(m => m.seq <= lastHistorySeq));
-        lastHistorySeq = Math.max(
-          lastHistorySeq,
-          ...msgs.map((m) => Number(m.seq) || 0),
-        );
-        for (const m of fresh) {
-          const scene = messageScene(m);
-          if (isHistoryMarker(m)) addBreathMarker(m.content, formatHistoryTime(m.at), historyIdentity(m));
-          else {
-            const role = m.role === "user" ? "user" : "being";
-            // Only an exact persisted identity or a matched local echo can consume
-            // history. A live scene may also contain older, unseen replies.
-            if (!mergePersistedHistory(m) && !consumeLocalEcho(role, m.content, scene, historyIdentity(m, scene))) {
-              addHistoryMessage(m);
-            }
-          }
-        }
+        appendHistoryRows(msgs);
+        lastHistorySeq = Math.max(lastHistorySeq, ...msgs.map(m => m.seq));
         changed();
         cacheHistory(msgs, lastHistorySeq);
       }
@@ -3167,7 +2459,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   function discoverActiveStream(data: any) {
-    if (lifetime.aborted || isStreaming || chatRequestsInFlight || !data?.stream_id) return;
+    if (lifetime.aborted || isStreaming || transport.inFlight || !data?.stream_id) return;
     traceNetwork('active', {streamId: data.stream_id, origin: data.origin, activeSceneId: data.scene_id ?? null,
       finished: data.finished, nextSeq: data.next_seq, eventCount: data.events?.length || 0});
     if (data.finished) return;
@@ -3178,14 +2470,14 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   function captureActivity() {
-    return {epoch: writerEpoch, request: chatRequestRevision, reply: pendingReply, seq: liveSeq,
-      progress: lastProgressTime, streamId: currentStreamId, busy: chatRequestsInFlight > 0};
+    return {epoch: writerEpoch, request: transport.revision, reply: pendingReply, seq: liveSeq,
+      progress: lastProgressTime, streamId: currentStreamId, busy: transport.inFlight > 0};
   }
   const STALE_STREAM_GRACE_MS = 30000;
   async function reconcileActivity(data: ActiveStream | null, snapshot: ReturnType<typeof captureActivity>, status: number) {
     // An old idle response must never reset a newer POST, reader or live event.
-    const isCurrent = () => !lifetime.aborted && !snapshot.busy && !chatRequestsInFlight && snapshot.epoch === writerEpoch &&
-      snapshot.request === chatRequestRevision && snapshot.reply === pendingReply &&
+    const isCurrent = () => !lifetime.aborted && !snapshot.busy && !transport.inFlight && snapshot.epoch === writerEpoch &&
+      snapshot.request === transport.revision && snapshot.reply === pendingReply &&
       snapshot.streamId === currentStreamId && snapshot.seq === liveSeq && snapshot.progress === lastProgressTime;
     if (!isCurrent()) return;
     const id = currentStreamId || pendingRecovery?.streamId;
@@ -3217,7 +2509,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (now - (reply.idleSince ?? now) < 60000) return;
     await reconcileHistory({preserve: true});
     if (lifetime.aborted || pendingReply !== reply || writerEpoch !== snapshot.epoch ||
-        chatRequestRevision !== snapshot.request || isStreaming || chatRequestsInFlight) return;
+        transport.revision !== snapshot.request || isStreaming || transport.inFlight) return;
     reply.diagnostics.history = {at: Date.now(), failed: !!state.historyLoadFailed};
     reply.diagnostics.active = {at: now, status, state: data ? 'finished' : 'idle',
       streamId: data?.stream_id, sceneId: data ? messageScene(data).sceneId : undefined};
@@ -3229,7 +2521,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
   function replayStream(data: any) {
     if (options.routeReplay?.(data)) return;
-    if (lifetime.aborted || chatRequestsInFlight || isStreaming) return;
+    if (lifetime.aborted || transport.inFlight || isStreaming) return;
     // If the stream already finished, its content is in history — skip replay to avoid duplicates
     if (data.finished) return;
     // This runtime may only own the replay transport. Event scene IDs, not
@@ -3610,12 +2902,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     writerEpoch++;
     lifetimeController.abort();
     currentAbortController?.abort();
-    for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
   }
   return {
     start,
     waitForPendingFiles,
-    captureSendSnapshot: () => ({ draft: state.draft, files: [...pendingFiles] }),
+    captureSendSnapshot: () => ({ draft: state.draft, files: composer.snapshot() }),
     prepareSend,
     isBusy: () => (isStreaming && !replayTransportOnly && !autonomousStream) || !!pendingReply || !!pendingRecovery || preparingSend,
     isSceneStreaming: () => isStreaming && !autonomousStream && !replayTransportOnly && !replyRunSettled,
@@ -3650,7 +2941,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     catch (error) { addMessage('system', error instanceof Error ? error.message : '智能 UI 上下文无效，未发送'); return null; }
 
       const msg = (text || "").trim();
-      const files = Array.isArray(filesOverride) ? [...filesOverride] : [...pendingFiles];
+      const files = Array.isArray(filesOverride) ? [...filesOverride] : composer.snapshot();
       if (!msg && !files.length) return null;
       // An unsent draft must not change the active turn's grouping or run position.
       const message: Message = { ...state.currentScene, kind: "message", id: `message-${options.nextId()}`,
