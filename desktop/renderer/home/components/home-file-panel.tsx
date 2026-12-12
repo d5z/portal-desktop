@@ -16,10 +16,10 @@ export function HomeFilePanel({ store, openerPort }: { store: HomeLibrary; opene
 function SelectedFilePanel({ model, openerPort }: { model: HomeLibrary; openerPort?: MessagePort }) {
   const [source, setSource] = useState(false);
   const selected = model.selected!;
-  const html = /\.html?$/i.test(selected.path);
+  const extension = selected.name.split('.').pop()?.toLowerCase() || '';
   return <FilePreviewPanel portal name={selected.name} path={selected.path} onClose={() => model.closePreview()} openerPort={openerPort}
     actions={<>
-      {html && model.preview && <FilePreviewModes source={source} onChange={setSource} />}
+      {model.preview && <FilePreviewModes extension={extension} source={source} onChange={setSource} />}
       <IconButton className="file-preview-icon" label="下载文件" disabled={model.busy} onClick={() => void model.download(selected.path)}><Icon name="download-wide" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>
     </>}>
       {model.error && <p className={styles.previewFeedback} role="alert">{model.error}</p>}

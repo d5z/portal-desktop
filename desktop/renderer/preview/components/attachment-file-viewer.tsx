@@ -93,19 +93,22 @@ export function AttachmentFileViewer({frame,children,scope}:{frame:RefObject<HTM
     if(ticket===sequence.current)setRevealError(message);
   };
   return <LocalFileAction.Provider value={openLocal}>{children}<DrawerPresence open={!!(file || localPath)}>{(file || localPath) && <FilePreviewPanel key={localPath || file?.id} name={name} path={file?.path || localPath || undefined} onClose={close} portal openerElement={localPath && !localOpenerPort ? localOpener.current : undefined} openerPort={localPath ? localOpenerPort : file?.openerPort}
-    actions={localPath ? <>
-      {html && <FilePreviewModes source={source} onChange={setSource} />}
-      <IconButton className="file-preview-icon" label="刷新" disabled={busy} onClick={()=>void loadLocal(localPath,localOpenerPort)}><Icon name="refresh-library" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>
-      {revealable && <IconButton className="file-preview-icon" label="打开所在文件夹" onClick={()=>void reveal()}><Icon name="directory" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
-    </> : undefined}>
+    actions={<>
+      {file && <FilePreviewModes extension={file.extension} source={source} onChange={setSource} />}
+      {localPath && <IconButton className="file-preview-icon" label="刷新" disabled={busy} onClick={()=>void loadLocal(localPath,localOpenerPort)}><Icon name="refresh-library" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
+      {localPath && revealable && <IconButton className="file-preview-icon" label="打开所在文件夹" onClick={()=>void reveal()}><Icon name="directory" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
+    </>}>
     {file && !localPath && <div className="client-file-actions"><span>{file.segments?'内容预览 · 不保留原版排版':'原文件预览'}</span><AttachmentDownload key={JSON.stringify([file.endpoint,file.id])} request={request} endpoint={file.endpoint} id={file.id} name={file.name}>下载原件</AttachmentDownload></div>}
-    {localPath && html && !source && <div className="client-file-actions"><span>预览中填写的数据不会保留。需要保存数据时，请打开所在文件夹，用浏览器打开原文件。</span></div>}
+    {localPath && html && !source && <div className="client-file-actions file-preview-notice">
+      <Icon name="chat-info" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <span>预览不会保存输入。需要保存时，请用浏览器打开原文件。</span>
+    </div>}
     {localPath && revealError && <ErrorIndicator description={revealError} retry={{ label: '重新打开所在文件夹', run: () => void reveal() }} />}
     {busy && <div className="client-file-body" role="status">正在读取本地文件…</div>}
     {error && <div className="client-file-body"><ErrorIndicator description={error}
       retry={localPath ? { label: '重试读取', run: () => void loadLocal(localPath,localOpenerPort) } : undefined} /></div>}
     {file && (html && !source ? <iframe key={file.id} title="HTML 文件预览" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerPolicy="no-referrer" src={file.url}/> :
       file.blob?.type.startsWith('image/') ? <FileImage blob={file.blob} name={file.name}/> :
-      file.extension==='xlsx'?<XlsxPreview key={file.id} blob={file.blob!}/>:file.extension==='pptx'?<PptxPreview key={file.id} blob={file.blob!}/>:file.extension==='pdf'?<PdfPreview key={file.id} blob={file.blob!}/>:<div className="client-file-body">{file.segments?file.segments.map((s,i)=><section key={i}>{s.label && <h3>{s.label}</h3>}<Markdown content={s.text} intelligentUI={false}/></section>):<TextFile extension={file.extension} text={file.text || ''}/>}</div>)}
+      file.extension==='xlsx'?<XlsxPreview key={file.id} blob={file.blob!}/>:file.extension==='pptx'?<PptxPreview key={file.id} blob={file.blob!}/>:file.extension==='pdf'?<PdfPreview key={file.id} blob={file.blob!}/>:<div className="client-file-body">{file.segments?file.segments.map((s,i)=><section key={i}>{s.label && <h3>{s.label}</h3>}<Markdown content={s.text} intelligentUI={false}/></section>):<TextFile source={source} extension={file.extension} text={file.text || ''}/>}</div>)}
   </FilePreviewPanel>}</DrawerPresence></LocalFileAction.Provider>;
 }

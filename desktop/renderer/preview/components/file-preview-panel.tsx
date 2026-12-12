@@ -1,3 +1,5 @@
+import { FileName } from '../../shared/components/file-name';
+import { FileTypeIcon } from '../../shared/components/file-type-icon';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkspaceDrawer } from "../../shared/components/workspace-drawer";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -37,11 +39,13 @@ export function FilePreviewPanel({ name, path, onClose, actions, children, porta
     };
   }, [openerElement, openerPort]);
   const content = <WorkspaceDrawer ref={panel} onReplace={onClose} tabIndex={-1} style={{ '--file-preview-width': `${width}px` } as CSSProperties}
-    className={`client-file-viewer${maximized ? ' maximized' : ''}`} aria-label={`文件预览：${name}`}>
+    className={`client-file-viewer file-preview-panel${maximized ? ' maximized' : ''}`} aria-label={`文件预览：${name}`}>
     <PanelResizeHandle panel={panel} label="调整附件预览宽度" width={width} onResize={setWidth} initial={640} min={280} max={1200} reserve={280} disabled={maximized} />
-    <header>
-      <IconButton className="file-preview-layout-toggle" label={maximized ? '恢复对话' : '展开全部'} aria-pressed={maximized} onClick={() => setMaximized(value => !value)}><Icon name="panel-expand" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" /></IconButton>
-      <strong title={path || name}>{name}</strong>{actions}
+    <header className="file-preview-toolbar">
+      <FileTypeIcon path={name} compact />
+      <FileName name={name} title={path || name} />
+      {actions}
+      <IconButton className="file-preview-layout-toggle" label={maximized ? '恢复对话' : '展开全部'} aria-pressed={maximized} onClick={() => setMaximized(value => !value)}><Icon name={maximized ? 'panel-expand' : 'expand'} width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" /></IconButton>
       <IconButton className="file-preview-icon" label="关闭文件预览" onClick={onClose}><Icon name="close" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" /></IconButton>
     </header>
     {children}
@@ -50,7 +54,10 @@ export function FilePreviewPanel({ name, path, onClose, actions, children, porta
 }
 
 
-export function FilePreviewModes({ source, onChange }: { source: boolean; onChange: (source: boolean) => void }) {
+export function FilePreviewModes({ extension, source, onChange }: {
+  extension: string; source: boolean; onChange: (source: boolean) => void;
+}) {
+  if (!['html', 'htm', 'md', 'markdown', 'csv', 'json'].includes(extension)) return null;
   return <SegmentedTabs choice className="file-preview-modes" label="文件显示方式" value={source ? "source" : "preview"}
     options={[{ value: "preview", label: "预览" }, { value: "source", label: "源码" }]}
     onChange={value => onChange(value === "source")} />;

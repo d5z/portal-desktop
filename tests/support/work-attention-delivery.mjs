@@ -40,7 +40,16 @@ export async function runWorkResults({ app, page, root }) {
   const linkedPath = path.join(root, '展览复盘.md');
   await writeFile(notesPath, '# 展览布置\n\n入口左侧预留签到台。');
   await writeFile(archivePath, '本地归档测试');
-  await writeFile(linkedPath, '# 本地展览复盘正文');
+  const report = [
+    '# 本地展览复盘正文',
+    '本次展览共开放三天，接待 **426 人**。周六下午的访客最多，入口排队时间从 12 分钟降到了 5 分钟。',
+    '## 展区反馈',
+    '| 展区 | 到访人数 | 现场反馈 |\n| --- | ---: | --- |\n| 社区记忆 | 186 | 老照片最受欢迎 |\n| 城市声音 | 144 | 高峰时耳机不足 |\n| 儿童工坊 | 96 | 周末场次约满 |',
+    '> 西门增设的无障碍入口缩短了入场路线。下次可以把引导牌移到路口，让访客提早看到。',
+    '## 下一场的准备',
+    '1. 给声音展区增配四副耳机。\n2. 在周六下午增开一场亲子手作活动。\n3. 将现场导览和报名入口合并到一张海报上。',
+  ].join('\n\n');
+  await writeFile(linkedPath, report);
   const newest = { ...older, id: 'exhibit-v2', at, deliveryVersion: 2, summary: '# Result',
     files: [files[1], { path: notesPath, source: notesPath, name: '展览布置说明.md' }, { path: archivePath, source: archivePath, name: '展览物料.zip' }] };
   const text = { ...base, id: 'exhibit-text', at: at + 2_000, title: '展览现场校对', summary: '入口说明已核对。\n\n西门可作为无障碍入口。' };
@@ -204,7 +213,25 @@ export async function runWorkResults({ app, page, root }) {
   await row(linked.id).getByText('展览筹备任务', { exact: true }).waitFor();
   await linkedAttachment.click();
   await page.getByRole('heading', { name: '本地展览复盘正文', exact: true }).waitFor();
+  const documentPanel = page.getByRole('complementary', { name: '文件预览：展览复盘.md' });
+  const documentBody = documentPanel.locator('.client-file-body');
+  await documentPanel.getByRole('table').waitFor();
   await capture('project-results-linked-report');
+  await documentPanel.getByRole('radio', { name: '源码' }).click();
+  assert.equal(await documentBody.locator('pre').textContent(), report);
+  await documentPanel.getByRole('radio', { name: '预览' }).click();
+  await documentPanel.getByRole('button', { name: '展开全部' }).click();
+  const measure = await documentBody.locator('.reading-text').evaluate(el => el.clientWidth);
+  assert(measure > 600 && measure <= 800);
+  await documentPanel.getByRole('button', { name: '恢复对话' }).click();
+  await page.setViewportSize({ width: 420, height: 730 });
+  await page.evaluate(() => window.workApp.setTheme('dark'));
+  await page.locator('html[data-theme="dark"]').waitFor();
+  await capture('report-dark-narrow');
+  assert(await documentPanel.locator('header').evaluate(el => el.scrollWidth === el.clientWidth && el.querySelector('strong').clientWidth > 80));
+  assert(await documentBody.evaluate(el => el.scrollWidth === el.clientWidth));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => window.workApp.setTheme('light'));
   await closeFile();
   assert.deepEqual(await visibleIds(), [newest.id, newest.id, newest.id, older.id]);
   await entry.click();

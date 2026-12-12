@@ -118,8 +118,52 @@ body > .client-file-viewer {
   display: block;
 }
 
-.file-preview-modes {
-  flex: none;
+.file-preview-panel {
+  container: preview / inline-size;
+}
+
+.client-file-viewer > .file-preview-toolbar {
+  padding-inline: 16px 8px;
+  gap: 3px;
+
+  .attachment-filename {
+    display: flex;
+    margin-inline: 5px 12px;
+    font-weight: 550;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    > span + span {
+      flex: none;
+      max-width: 40%;
+      color: var(--secondary);
+    }
+  }
+
+  .file-preview-modes {
+    --segment-padding: 3px 10px;
+    --segments-inset: 2px;
+
+    flex: none;
+    margin-inline-end: 6px;
+  }
+}
+
+@container preview (width < 410px) {
+  .client-file-viewer > .file-preview-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 10px;
+    gap: 4px 2px;
+
+    .file-preview-modes {
+      order: 1;
+      flex-basis: 100%;
+      margin: 0;
+    }
+  }
 }
 
 .client-file-actions {
@@ -130,6 +174,20 @@ body > .client-file-viewer {
   font-size: var(--font-xs);
   color: var(--secondary);
   flex: none;
+}
+
+.file-preview-notice {
+  align-items: center;
+  justify-content: start;
+  gap: 7px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  line-height: var(--lh-ui);
+
+  > svg {
+    flex: none;
+  }
 }
 
 .client-file-actions .attachment-download {
@@ -155,11 +213,76 @@ body > .client-file-viewer {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 24px;
+  padding: clamp(16px, 5cqw, 36px);
   user-select: text;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+
+  > .reading-text,
+  > section {
+    max-width: 48em;
+    margin: 0 auto;
+    font-size: var(--font-md);
+    line-height: var(--lh-relaxed);
+  }
+
+  .reading-text {
+    :is(h1, h2, h3) {
+      margin-block: 1.4em 0.55em;
+      font-weight: 600;
+      line-height: var(--lh-heading);
+      text-wrap: pretty;
+    }
+    > :first-child {
+      margin-top: 0;
+    }
+    h1 {
+      font-size: var(--font-xl);
+    }
+    h2 {
+      font-size: var(--font-lg);
+    }
+    h3 {
+      font-size: var(--font-body);
+    }
+    :is(ul, ol) {
+      padding-inline-start: 1.5em;
+    }
+    li + li {
+      margin-top: 4px;
+    }
+    blockquote {
+      padding: 4px 14px;
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+      background: var(--surface);
+
+      > :last-child {
+        margin-bottom: 0;
+      }
+    }
+    :not(pre) > code {
+      padding: 2px 5px;
+      border-radius: var(--radius-xs);
+      background: var(--code);
+      font-size: var(--font-sm);
+    }
+    img {
+      max-width: 100%;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      margin-block: 16px;
+    }
+    table {
+      display: table;
+    }
+  }
 }
 
-.client-file-body pre {
+.client-file-body > pre,
+.file-json pre {
+  margin: 0;
+  tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
@@ -167,31 +290,55 @@ body > .client-file-viewer {
     monospace;
 }
 
-.client-file-body > img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: auto;
+.file-preview-image {
+  display: flex;
+  background: var(--surface);
+  scrollbar-gutter: auto;
+
+  > img {
+    margin: auto;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    box-shadow: var(--panel-shadow);
+  }
 }
 
 .client-file-body table {
-  border-collapse: collapse;
+  width: 100%;
+  min-width: min-content;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--font-sm);
+  line-height: var(--lh-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.client-file-body th {
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.client-file-body > table th {
+  position: sticky;
+  top: 0;
 }
 
 .client-file-body td,
 .client-file-body th {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: pre-wrap;
+  overflow-wrap: normal;
 }
 
 .client-file-body section {
   padding: 4px 0;
 }
 
-.client-file-body section h3 {
+.client-file-body section > h3 {
   font-size: var(--font-xs);
   color: var(--secondary);
 }
@@ -208,7 +355,9 @@ body > .client-file-viewer {
 }
 
 .file-json-children {
-  margin-left: 20px;
+  margin-inline-start: 6px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--line);
 }
 
 .file-json span {

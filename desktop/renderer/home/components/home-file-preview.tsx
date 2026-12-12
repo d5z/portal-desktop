@@ -18,7 +18,7 @@ export function HomeFileContent({ file, source }: { file: HomeFilePreview; sourc
   return <>
     {html && !source ? <iframe ref={frame} className={styles.html} title="云端 HTML 预览" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerPolicy="no-referrer" src="beings://preview/runtime.html" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'home:html-preview', html: text }, '*')} /> :
       <Suspense fallback={<div className={styles.previewLoading} role="status"><span aria-hidden="true" /><span>正在加载预览…</span></div>}>
-        {blob ? (imageType ? <FileImage blob={blob} name={file.name} /> : extension === 'pdf' ? <Pdf blob={blob} /> : extension === 'xlsx' ? <Xlsx blob={blob} /> : <Pptx blob={blob} />) : <div className="client-file-body">{textExtensions.has(extension) ? <TextFile extension={extension} text={text} /> : <p>暂不支持此格式的在线预览，请下载后查看。</p>}</div>}
+        {blob ? (imageType ? <FileImage blob={blob} name={file.name} /> : extension === 'pdf' ? <Pdf blob={blob} /> : extension === 'xlsx' ? <Xlsx blob={blob} /> : <Pptx blob={blob} />) : <div className="client-file-body">{textExtensions.has(extension) ? <TextFile source={source} extension={extension} text={text} /> : <p>暂不支持此格式的在线预览，请下载后查看。</p>}</div>}
       </Suspense>}
   </>;
 }
