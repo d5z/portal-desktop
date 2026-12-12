@@ -523,7 +523,7 @@ it('follows a newly named Work task even when its dispatch receipt has no link',
 it('follows the new branches of a named goal before and after the dispatch receipt', () => {
   const request = { kind: 'message', role: 'user', sceneId: 'main', id: 'revision', createdAt: 100,
     timestamp: '', label: '', streaming: false, consecutive: false, text: '给「官网交付」补一轮改稿' } as const;
-  const goal = { id: 'goal_d5', title: '官网交付', createdAt: 10, stage: 'in_progress' } as const;
+  const goal = { id: 'goal_website', title: '官网交付', createdAt: 10, stage: 'in_progress' } as const;
   const first = { id: 'work_a', goalId: goal.id, title: '导览卡', createdAt: 110, stage: 'in_progress' } as const;
   const second = { ...first, id: 'work_b', goalId: '', goalIds: [goal.id], title: '案例卡', createdAt: 112 };
   const progress = { records: [], targets: [goal, first, second, { ...first, id: 'work_old', createdAt: 20 },

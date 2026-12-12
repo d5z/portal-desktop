@@ -30,7 +30,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   api.onWorkBlockersChanged=fn=>{changed=fn;return()=>{};};
   window.decisions=[];
   window.blockExecution=()=>{pending=[
-    {id:'budget',executor:'codex',title:'D5 渲染器官网',reason:'Budget exceeded'},
+    {id:'budget',executor:'codex',title:'产品官网',reason:'Budget exceeded'},
     {id:'environment',itemId:'work_fixture',sceneId:'scene-main',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
     {id:'pending',executor:'internal',title:'等待执行回执',reason:'尚未收到执行器回执。',checkOnly:true}
   ];changed();};
@@ -77,7 +77,7 @@ try {
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url);
   await page.evaluate(()=>window.blockExecution());
-  const blocked=page.getByRole('dialog',{name:'D5 渲染器官网'});
+  const blocked=page.getByRole('dialog',{name:'产品官网'});
   await blocked.getByText('Budget exceeded',{exact:true}).waitFor();
   assert.equal(await blocked.getByRole('button',{name:'确定'}).isDisabled(),true);
   assert.equal(await blocked.evaluate(dialog=>document.activeElement===dialog.querySelector('h2')),true);

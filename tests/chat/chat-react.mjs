@@ -13,7 +13,7 @@ let seq = 1;
 const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
 for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
-const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
+const websitePlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
 history[15].proactive = true;
 history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({
   kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',steps:[
@@ -29,12 +29,12 @@ history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n
   ],
 }) + '\n```\n\n首页和议程页可以并行制作。';
 history[16].content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
-history[18].content = `/work 请为 [@D5 官网](beings://work/${d5PlanId}#plan) 安排任务`;
+history[18].content = `/work 请为 [@产品官网](beings://work/${websitePlanId}#plan) 安排任务`;
 history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
-  kind: 'goal', title: '搭建 D5 渲染器官网', summary: '交付可直接在浏览器预览的官网原型。', criteria: ['可离线打开'],
+  kind: 'goal', title: '搭建产品官网', summary: '交付可直接在浏览器预览的官网原型。', criteria: ['可离线打开'],
   questions: [
     {question:'官网需要包含哪些页面或板块？',detail:'页面范围决定网站的导航结构和这次交付的内容。',options:['单页落地页','多页面站点','先完成首页与产品介绍']},
-    {question:'首要展示什么内容？',options:['产品功能','渲染案例']},
+    {question:'首要展示什么内容？',options:['产品功能','应用案例']},
     {question:'网站如何交付？',options:['可离线浏览的文件','线上预览地址']},
   ],
   steps: [{title:'制作官网',instruction:'交付静态首页',executor:'',after:0},{title:'检查布局',instruction:'核对移动端布局',executor:'internal',after:1}],
@@ -274,16 +274,16 @@ try {
   await detailsMode.press('Enter');
   assert.equal(await briefMode.getAttribute('aria-expanded'),'true');
   assert(await briefMode.evaluate(button=>document.activeElement===button));
-  assert.equal(await plan.getByLabel('目标名称',{exact:true}).inputValue(),'搭建 D5 渲染器官网');
+  assert.equal(await plan.getByLabel('目标名称',{exact:true}).inputValue(),'搭建产品官网');
   assert.equal(await plan.getByLabel('预期结果').inputValue(),'交付可直接在浏览器预览的官网原型。');
   assert(await sectionButton.isVisible());
   const originalFooter=await plan.getByRole('button',{name:'创建目标',exact:true}).elementHandle();
-  await plan.screenshot({path:'test-results/work-plan-inline-d5.png',animations:'disabled'});
+  await plan.screenshot({path:'test-results/work-plan-inline-website.png',animations:'disabled'});
   await page.setViewportSize({width:1100,height:850});
   assert(await plan.getByRole('button',{name:'下一题 · Q2'}).isDisabled());
   await plan.getByRole('button',{name:/单页落地页/}).click();
   await plan.getByRole('button',{name:'下一题 · Q2'}).click();
-  await plan.getByLabel('自定义答案').fill('优先展示建筑案例');
+  await plan.getByLabel('自定义答案').fill('优先展示使用案例');
   await plan.getByRole('button',{name:'下一题 · Q3'}).click();
   await plan.getByRole('button',{name:'Q1',exact:true}).click();
   assert.equal(await plan.getByRole('button',{name:/单页落地页/}).getAttribute('aria-pressed'),'true');
@@ -296,16 +296,16 @@ try {
   assert(await plan.getByRole('button',{name:/2. 检查布局/}).isVisible());
   assert(await plan.getByRole('button',{name:'Q1',exact:true}).isVisible());
   await scopeButton.click();
-  const savedAnswer=plan.getByRole('button',{name:/Q2.*优先展示建筑案例/});
+  const savedAnswer=plan.getByRole('button',{name:/Q2.*优先展示使用案例/});
   await savedAnswer.click();
-  assert.equal(await plan.getByLabel('自定义答案').inputValue(),'优先展示建筑案例');
+  assert.equal(await plan.getByLabel('自定义答案').inputValue(),'优先展示使用案例');
   await scopeButton.click();
   assert(await savedAnswer.isVisible());
   assert(await plan.getByRole('button',{name:'创建目标',exact:true}).evaluate((el,footer)=>el===footer,originalFooter));
   await plan.locator('..').screenshot({animations:'disabled',path:'test-results/work-plan-conversation.png'});
-  await plan.getByLabel('预期结果').fill('交付可离线浏览的 D5 官网。');
+  await plan.getByLabel('预期结果').fill('交付可离线浏览的产品官网。');
   await briefMode.click();
-  await plan.getByText('交付可离线浏览的 D5 官网。',{exact:true}).waitFor();
+  await plan.getByText('交付可离线浏览的产品官网。',{exact:true}).waitFor();
   assert.equal(await plan.getByRole('textbox').count(),0);
   await detailsMode.click();
   assert(await savedAnswer.isVisible());
@@ -372,14 +372,14 @@ try {
   await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
   await plan.getByRole('status').waitFor();
   const preparedPlan = await frame.locator('#input').innerText();
-  assert.match(preparedPlan,/搭建 D5 渲染器官网/);
-  assert.equal(await frame.locator('#input').getByText('@D5 官网',{exact:true}).count(),1);
-  assert.match(preparedPlan,/交付可离线浏览的 D5 官网/);
+  assert.match(preparedPlan,/搭建产品官网/);
+  assert.equal(await frame.locator('#input').getByText('@产品官网',{exact:true}).count(),1);
+  assert.match(preparedPlan,/交付可离线浏览的产品官网/);
   assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待任务 1、2/);
   assert.match(preparedPlan,/可选，人工确认/);
   assert.match(preparedPlan,/断网打开首页后可跳转至案例/);
   assert.match(preparedPlan,/已选：单页落地页/);
-  assert.match(preparedPlan,/自定义：优先展示建筑案例/);
+  assert.match(preparedPlan,/自定义：优先展示使用案例/);
   assert.match(preparedPlan,/已跳过/);
   assert.match(preparedPlan,/Codex｜等待任务 1/);
   assert.match(preparedPlan,/检查手机和桌面布局并附截图/);

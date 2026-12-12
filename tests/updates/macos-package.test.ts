@@ -53,7 +53,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_MAC_PACKAG
         expect(await fileSha256(path.join(current, 'Contents', file)), file)
           .toBe(await fileSha256(path.join(packaged, 'Contents', file)));
       }
-      const handoff = await stageInstaller(path.join(root, 'profile'), version, 'd5z/portal-desktop', path.join(current, 'Contents/MacOS/Portal Desktop'),
+      const handoff = await stageInstaller(path.join(root, 'profile'), version, 'example/portal-desktop', path.join(current, 'Contents/MacOS/Portal Desktop'),
         (async (url: string | URL | Request) => new Response(String(url).endsWith('SHA256SUMS.txt') ? sums : Readable.toWeb(createReadStream(archive)) as ReadableStream)) as typeof fetch);
       const stage = (await readdir(path.dirname(current))).find(name => name.startsWith('.portal-desktop-update-'))!;
       const unpacked = path.join(path.dirname(current), stage, `${productName}.app`);

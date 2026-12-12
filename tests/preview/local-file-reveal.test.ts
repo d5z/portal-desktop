@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { revealLocalFile } from '../../desktop/renderer/shared/services/local-file-reveal';
 
-const path = '/Users/d5/portal-desktop Workspace/qimen-study/奇门遁甲.html';
+const path = '/Users/tester/portal-desktop Workspace/qimen-study/奇门遁甲.html';
 describe('reveal local file errors', () => {
   it('asks for a full restart when preload or main IPC is missing', async () => {
     expect(await revealLocalFile({}, path)).toContain('完全退出并重新启动');

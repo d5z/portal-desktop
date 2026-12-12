@@ -120,17 +120,17 @@ review: try {
           if (content.startsWith('排队')) return Response.json({queued:true},{status:202});
           const row = {seq:history.length+1,role:'user',content,scene_id:body.scene_id,at:new Date().toISOString()}; history.push(row);
           let reply = '回复：'+content;
-          if (content.startsWith('/work 帮我做 D5 官网')) {
-            const proposal={kind:'goal',title:'D5 官网交付',summary:'交付可预览的官网',criteria:['可离线预览'],questions:[{question:'页面范围',options:['单页','多页']}],steps:[
+          if (content.startsWith('/work 帮我做产品官网')) {
+            const proposal={kind:'goal',title:'产品官网交付',summary:'交付可预览的官网',criteria:['可离线预览'],questions:[{question:'页面范围',options:['单页','多页']}],steps:[
               {title:'制作首页',instruction:'交付静态首页',executor:'internal',after:0},
               {title:'检查布局',instruction:'检查移动端',executor:'internal',after:1},
               {title:'制作下载页',instruction:'提供下载入口',executor:'internal',after:0}]};
             reply='先确认交付范围。'+String.fromCharCode(10,10,96,96,96)+'work-plan'+String.fromCharCode(10)+JSON.stringify(proposal)+String.fromCharCode(10,96,96,96);
-          } else if (content.startsWith('/work 我已确认') && content.includes('D5 官网交付')) {
-            const splitRef=content.match(/D5 官网交付 → ([a-f0-9]{24})/)[1];
+          } else if (content.startsWith('/work 我已确认') && content.includes('产品官网交付')) {
+            const splitRef=content.match(/产品官网交付 → ([a-f0-9]{24})/)[1];
             const call=async (name,fields)=>JSON.parse(await work.context(name+' '+JSON.stringify(fields),undefined,body.scene_id));
-            const goal=await call('create-goal',{title:'D5 官网可预览',outcome:'可交付的单页官网',status:'active',acceptanceCriteria:['可离线预览'],splitRef});
-            const projectDir=require('node:path').join(${JSON.stringify(directory)},'D5 官网');
+            const goal=await call('create-goal',{title:'产品官网可预览',outcome:'可交付的单页官网',status:'active',acceptanceCriteria:['可离线预览'],splitRef});
+            const projectDir=require('node:path').join(${JSON.stringify(directory)},'产品官网');
             await require('node:fs/promises').mkdir(projectDir,{recursive:true});
             const {project}=await call('add-project',{directory:projectDir,goal_id:goal.id});
             const create=async fields=>call('create',{...fields,projectId:project.id,executor:'internal',acceptanceCriteria:['桌面和手机可预览'],splitRef});
@@ -139,16 +139,16 @@ review: try {
             globalThis.fixture.splitTask=check; globalThis.fixture.homeTask=home;
             reply='已创建 [制作首页](beings://work/'+home.id+') 和 [检查布局](beings://work/'+check.id+')。';
           }
-          if(content.startsWith('/work 给 D5 官网做首页预览')) {
-            reply=String.fromCharCode(96,96,96)+'work-plan'+String.fromCharCode(10)+JSON.stringify({kind:'task',title:'D5 首页预览',summary:'一个可浏览的首页',questions:[{question:'页面范围',options:['首页']}],steps:[]})+String.fromCharCode(10,96,96,96);
+          if(content.startsWith('/work 给产品官网做首页预览')) {
+            reply=String.fromCharCode(96,96,96)+'work-plan'+String.fromCharCode(10)+JSON.stringify({kind:'task',title:'产品首页预览',summary:'一个可浏览的首页',questions:[{question:'页面范围',options:['首页']}],steps:[]})+String.fromCharCode(10,96,96,96);
           }
-          if(content.startsWith('/work 我已确认以下任务方案，请按此创建：D5 首页预览')) {
-            const splitRef=content.match(/D5 首页预览 → ([a-f0-9]{24})/)[1];
-            const item=JSON.parse(await work.context('create '+JSON.stringify({title:'D5 首页预览',specification:'一个可浏览的首页',projectId:globalThis.fixture.homeTask.projectId,splitRef}),undefined,body.scene_id));
-            reply='已创建 [D5 首页预览](beings://work/'+item.id+')。';
+          if(content.startsWith('/work 我已确认以下任务方案，请按此创建：产品首页预览')) {
+            const splitRef=content.match(/产品首页预览 → ([a-f0-9]{24})/)[1];
+            const item=JSON.parse(await work.context('create '+JSON.stringify({title:'产品首页预览',specification:'一个可浏览的首页',projectId:globalThis.fixture.homeTask.projectId,splitRef}),undefined,body.scene_id));
+            reply='已创建 [产品首页预览](beings://work/'+item.id+')。';
           }
-          if(content.startsWith('/work 规划 D5 发布目标') || content.startsWith('/work 请为目标「D5 发布」补全')) {
-            const plan={kind:'goal',title:'D5 发布',summary:'发布可访问的官网',questions:[],criteria:content.startsWith('/work 请为目标')?['官网可访问']:[],
+          if(content.startsWith('/work 规划网站发布目标') || content.startsWith('/work 请为目标「网站发布」补全')) {
+            const plan={kind:'goal',title:'网站发布',summary:'发布可访问的官网',questions:[],criteria:content.startsWith('/work 请为目标')?['官网可访问']:[],
               steps:content.startsWith('/work 请为目标')?[{title:'准备站点',instruction:'生成页面',executor:'internal',after:0},{title:'发布站点',instruction:'部署并验证',executor:'internal',after:1}]:[]};
             reply=String.fromCharCode(96,96,96)+'work-plan'+String.fromCharCode(10)+JSON.stringify(plan)+String.fromCharCode(10,96,96,96);
           }
@@ -566,7 +566,7 @@ review: try {
   await chat.locator('#send-btn').click();
   assert((await viewRequest).postDataJSON().message.includes(`通过 portal_exec 调用 @work ${itemIds[0]} 读取当前对象`));
   await chat.locator('.message.being').filter({hasText:'回复：右侧这个任务进度如何'}).last().waitFor();
-  await compose.fill('/work 帮我做 D5 官网');
+  await compose.fill('/work 帮我做产品官网');
   await chat.locator('#send-btn').click();
   const proposal=chat.getByRole('region',{name:'Being 工作计划'}).last();
   assert.equal(await proposal.locator('dialog[open]').count(),0);
@@ -577,7 +577,7 @@ review: try {
   const progressResponse=page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200);
   await proposal.getByRole('button',{name:'返回简要',exact:true}).click();
   await proposal.getByRole('button',{name:'创建目标',exact:true}).click();
-  const planReceipt=chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'D5 官网交付'});
+  const planReceipt=chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'产品官网交付'});
   await planReceipt.getByRole('status').filter({hasText:'已发给 Being'}).waitFor();
   assert(await planReceipt.getByRole('region',{name:'范围选择'}).isHidden());
   assert.equal(await planReceipt.getByRole('button').count(),1);
@@ -619,8 +619,8 @@ review: try {
   await splitRequirements.getByText('已选：单页',{exact:false}).waitFor();
   assert.match(await splitRequirements.innerText(),/未纳入的任务[\s\S]*制作下载页/);
   const linkedTargets = split.getByRole('list',{name:'关联目标和任务'});
-  await split.getByRole('button',{name:'打开目标 D5 官网可预览'}).waitFor();
-  const projectSummary = split.locator('details:has(> ul[aria-label="关联目标和任务"]) > summary').filter({hasText:'D5 官网'});
+  await split.getByRole('button',{name:'打开目标 产品官网可预览'}).waitFor();
+  const projectSummary = split.locator('details:has(> ul[aria-label="关联目标和任务"]) > summary').filter({hasText:'产品官网'});
   await projectSummary.waitFor();
   if (!await projectSummary.evaluate(summary => summary.parentElement.open)) await projectSummary.press('Enter');
   for (const title of ['制作首页','检查布局'])
@@ -646,10 +646,10 @@ review: try {
   assert.equal(await chat.getByRole('region',{name:'编排动态'}).count(),0);
   await split.getByText('查看方案详情与选择').click();
   await mkdir('test-results/work',{recursive:true});
-  await split.screenshot({path:'test-results/work/d5-chat-live-split.png'});
+  await split.screenshot({path:'test-results/work/website-chat-live-split.png'});
   await toggle.click();
   await detail.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
-  await detail.screenshot({path:'test-results/work/d5-chat-activity.png'});
+  await detail.screenshot({path:'test-results/work/website-chat-activity.png'});
   await compose.fill('保留我的下一条草稿');
   const layoutLink=receipt.locator('[data-work-task]').filter({hasText:'检查布局'});
   await compose.click();
@@ -680,7 +680,7 @@ review: try {
   await questionCard.getByLabel('你的答复').fill('滨江剧院，先放夜景图');
   await frame.evaluate(el=>{el.style.width='320px';});
   assert(await questionCard.evaluate(el => el.scrollWidth <= el.clientWidth));
-  await questionPreview.screenshot({path:'test-results/work/d5-chat-question-narrow.png'});
+  await questionPreview.screenshot({path:'test-results/work/website-chat-question-narrow.png'});
   await frame.evaluate((el,width)=>{el.style.width=width;},frameWidth);
   const answered = questionResponse();
   await questionCard.getByLabel('你的答复').press('Enter');
@@ -772,8 +772,8 @@ review: try {
   assert.equal(staleAcceptance.status,409);
   assert.match(staleAcceptance.contentType,/application\/json/);
   assert.deepEqual(staleAcceptance.body,{error:'交付结果已变化，请查看最新结果再验收。'});
-  await peek.getByText('D5 官网 / 制作首页').waitFor();
-  await peek.screenshot({path:'test-results/work/d5-chat-task-window.png'});
+  await peek.getByText('产品官网 / 制作首页').waitFor();
+  await peek.screenshot({path:'test-results/work/website-chat-task-window.png'});
   await peek.getByLabel('给 Being 的补充').fill('把移动端检查结果补到原任务');
   const followup=page.waitForRequest(request=>request.url().endsWith('/api/chat/stream')&&request.postData()?.includes('把移动端检查结果补到原任务'));
   await peek.getByRole('button',{name:'发给 Being'}).click();
@@ -826,8 +826,8 @@ review: try {
   },original);
   await dock.getByRole('button',{name:'任务进度，1 项进行中'}).waitFor();
   assert.match(await dock.evaluate(()=>window.dockFlight || ''),/translate\(.+px, .+px\) scale\(0\.7\)/);
-  await dock.screenshot({path:'test-results/work/d5-chat-run-dock.png'});
-  await page.screenshot({path:'test-results/work/d5-chat-run-context.png'});
+  await dock.screenshot({path:'test-results/work/website-chat-run-dock.png'});
+  await page.screenshot({path:'test-results/work/website-chat-run-context.png'});
   await toggle.click();
   await detail.getByRole('status').filter({hasText:'进行中'}).waitFor();
   await detail.getByText('1/2 已完成',{exact:true}).waitFor();
@@ -903,13 +903,13 @@ review: try {
   await submitted.getByRole('button',{name:'编辑原草案'}).click();
   const reopened = chat.getByRole('region',{name:'Being 工作计划'}).filter({has:chat.getByRole('button',{name:'返回提交记录'})});
   const goalName = reopened.getByLabel('目标名称');
-  assert.equal(await goalName.inputValue(),'D5 官网交付');
-  await goalName.fill('D5 可预览官网');
+  assert.equal(await goalName.inputValue(),'产品官网交付');
+  await goalName.fill('可预览的产品官网');
   await reopened.getByRole('button',{name:'返回提交记录'}).click();
-  await submitted.getByRole('heading',{name:'D5 官网交付'}).waitFor();
+  await submitted.getByRole('heading',{name:'产品官网交付'}).waitFor();
   assert.equal(await chat.locator('.message.user').count(),messageCount);
   await submitted.getByRole('button',{name:'编辑原草案'}).click();
-  assert.equal(await goalName.inputValue(),'D5 可预览官网');
+  assert.equal(await goalName.inputValue(),'可预览的产品官网');
   await reopened.getByRole('button',{name:'返回提交记录'}).click();
   await compose.fill('/work 整理访谈纪要');
   await chat.locator('#send-btn').click();
@@ -933,22 +933,22 @@ review: try {
   await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'访谈摘要'}).waitFor();
   await dock.getByRole('button',{name:'任务进度，1 项待办'}).waitFor();
   await chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'访谈摘要'}).getByRole('status').filter({hasText:'已发给 Being'}).waitFor();
-  await compose.fill('/work 给 D5 官网做首页预览');
+  await compose.fill('/work 给产品官网做首页预览');
   await chat.locator('#send-btn').click();
   const quick=chat.getByRole('region',{name:'Being 工作计划'}).filter({hasText:'一个可浏览的首页'});
-  await quick.getByRole('heading',{name:'D5 首页预览'}).waitFor();
+  await quick.getByRole('heading',{name:'产品首页预览'}).waitFor();
   assert.equal(await quick.getByRole('button',{name:'编排画布'}).count(),0);
-  const direct=page.waitForRequest(r=>r.url().endsWith('/api/chat/stream')&&r.postData()?.includes('请按此创建：D5 首页预览'));
+  const direct=page.waitForRequest(r=>r.url().endsWith('/api/chat/stream')&&r.postData()?.includes('请按此创建：产品首页预览'));
   await quick.getByRole('button',{name:'创建任务',exact:true}).click();
   assert.match((await direct).postDataJSON().message,/页面范围[\s\S]*已跳过/);
-  await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'D5 首页预览'}).waitFor();
+  await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'产品首页预览'}).waitFor();
   await dock.getByRole('button',{name:'任务进度，1 项待办'}).waitFor();
-  const singleTargets=await application.evaluate(async (_,scene)=>JSON.parse(await globalThis.fixture.work.context('progress',undefined,scene)).records.find(r=>r.title==='D5 首页预览').targets,original);
+  const singleTargets=await application.evaluate(async (_,scene)=>JSON.parse(await globalThis.fixture.work.context('progress',undefined,scene)).records.find(r=>r.title==='产品首页预览').targets,original);
   assert.equal(singleTargets.length,1);
   assert.match(singleTargets[0].id,/^work_/);
-  await compose.fill('/work 规划 D5 发布目标');
+  await compose.fill('/work 规划网站发布目标');
   await chat.locator('#send-btn').click();
-  const partial=chat.getByRole('region',{name:'Being 工作计划'}).filter({hasText:'D5 发布'}).first();
+  const partial=chat.getByRole('region',{name:'Being 工作计划'}).filter({hasText:'网站发布'}).first();
   await partial.getByRole('button',{name:'编辑目标',exact:true}).waitFor();
   assert.equal(await partial.getByRole('textbox').count(),0);
   await partial.getByRole('button',{name:'让 Being 完善目标计划'}).click();
@@ -963,7 +963,7 @@ review: try {
   await stepEditor.getByLabel('任务名称').fill('发布并检查官网');
   await stepEditor.getByRole('button',{name:'保存'}).click();
   await canvas.getByRole('button',{name:/等待任务 1.*发布并检查官网/}).waitFor();
-  await complete.screenshot({path:'test-results/work/d5-chat-plan-canvas.png'});
+  await complete.screenshot({path:'test-results/work/website-chat-plan-canvas.png'});
 
   await chooseScene(createdId);
   await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,createdId);
@@ -1001,5 +1001,5 @@ review: try {
   await application.evaluate(() => { globalThis.fixture.activeStream = undefined; });
   await restoredHistory.getByRole('button',{name:'发布讨论',exact:true}).waitFor();
   await restarted.getByRole('group',{name:'对话列表',exact:true}).screenshot({path:'test-results/work/chat-scene-status-restart.png'});
-  console.log('PASS: chat history and scene statuses across restart, D5 plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
+  console.log('PASS: chat history and scene statuses across restart, website plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
 } finally { await application?.close(); await rm(directory,{recursive:true,force:true}); }

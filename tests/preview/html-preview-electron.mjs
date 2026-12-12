@@ -16,7 +16,7 @@ await new Promise(resolve => web.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${web.address().port}`;
 const html = `<!doctype html><html><head><link rel="stylesheet" href="${origin}/style.css"></head><body><h1>Interactive preview</h1>
 <a href="https://example.test/plain">普通链接</a><a target="_blank" href="https://example.test/blank">新窗口链接</a><a target="_top" href="https://example.test/top">顶层链接</a>
-<a href="#section">页内跳转</a><h2 id="section">目标段落</h2><a href="case.html">浏览渲染案例</a>
+<a href="#section">页内跳转</a><h2 id="section">目标段落</h2><a href="case.html">浏览应用案例</a>
 <button onclick="window.open('https://example.test/script')">脚本打开</button><button onclick="location.href='https://example.test/location'">页面跳转</button>
 <form action="https://example.test/form" target="_blank"><button>提交表单</button></form><p id="isolation"></p><p id="network"></p>
 <script src="${origin}/script.js"></script><script>isolation.textContent=typeof window.beings;try{parent.document.body.dataset.compromised='yes'}catch{isolation.textContent+=':isolated'};fetch('${origin}/data').then(r=>r.text()).then(t=>network.textContent=t);</script></body></html>`;
@@ -67,7 +67,7 @@ try {
     assert.deepEqual(await application.evaluate(() => globalThis.opened), []);
     assert.equal(await page.locator('body').getAttribute('data-compromised'), null);
     if (url === local) {
-      await preview.getByRole('link', { name: '浏览渲染案例' }).click();
+      await preview.getByRole('link', { name: '浏览应用案例' }).click();
       await preview.getByRole('heading', { name: '光之峡谷' }).waitFor();
       assert.equal(page.url(), 'beings://desktop/');
       await preview.getByRole('link', { name: '返回预览' }).click();

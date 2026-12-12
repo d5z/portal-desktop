@@ -1269,7 +1269,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     const fields: WorkItemFields = { title: 'Primary', description: 'Initial requirements', projectId: project.id,
       executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
     execFileSync('git', ['-C', root, 'init', '-q']);
-    execFileSync('git', ['-C', root, '-c', 'user.name=Work', '-c', 'user.email=work@localhost', 'commit', '--allow-empty', '-qm', 'D5 baseline']);
+    execFileSync('git', ['-C', root, '-c', 'user.name=Work', '-c', 'user.email=work@localhost', 'commit', '--allow-empty', '-qm', 'website baseline']);
     const quote = '交付一个可以离线打开的首页。';
     const splitRef = await network.saveSplit(endpoint, 'scene', { title: '官网', body: quote + '\n另一项任务负责案例页。' });
     const primary = JSON.parse(await network.context('create ' + JSON.stringify({ ...fields, isolated: true, splitRef, quote }), undefined, 'scene'));
@@ -1282,7 +1282,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       extraChildren.push(await command('create', { ...fields, title, parentId: parent.id, stage: 'done' }));
     }
     const waiting = JSON.parse(await network.context('create ' + JSON.stringify({ ...fields, title: 'Dependency' }), undefined, 'scene'));
-    const draftStep = await command('create', { ...fields, title: 'D5 官网移动端验收' });
+    const draftStep = await command('create', { ...fields, title: '产品官网移动端验收' });
     const timed = await command('create', { ...fields, title: 'Timed' });
     const rule = { executor: 'deepseek', instruction: 'Check the output' };
     await expect(command('automate', { item_id: primary.id, scene_id: 'unknown', handoff: rule })).rejects.toThrow('当前客户端对话');
@@ -1641,7 +1641,7 @@ it('restores independent chat split choices and task progress after restart, inc
   try {
     const original = open();
     const body = '【范围选择】\n页面范围\n自定义：先做产品首页\n\n【未纳入的步骤】\n多页导航\n\n【纳入的步骤】\n交付首页\n\n【执行方式】\n先建成待办。';
-    const incoming = `/work 我已确认以下任务方案，请按此创建：D5 官网\n\n${body}`;
+    const incoming = `/work 我已确认以下任务方案，请按此创建：产品官网\n\n${body}`;
     const splits = submittedWorkSplits(incoming + '\n\n' + incoming.replace('先做产品首页', '已跳过') + '\n\n[客户端斜杠功能上下文]\ntransport instructions');
     expect(splits).toHaveLength(2);
     expect(splits[0].body).toBe(body);

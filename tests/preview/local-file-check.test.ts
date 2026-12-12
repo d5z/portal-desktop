@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkLocalFiles } from '../../desktop/renderer/shared/services/local-file-check';
 
 describe('local file check compatibility', () => {
-  const path = '/Users/d5/portal-desktop Workspace/qimen-study/奇门遁甲.html';
+  const path = '/Users/tester/portal-desktop Workspace/qimen-study/奇门遁甲.html';
   it('uses metadata checks without reading contents on current clients', async () => {
     const previewLocalFile=vi.fn();
     expect(await checkLocalFiles({checkLocalFiles:async()=>[true,false],previewLocalFile},[path,'missing.html'])).toEqual([true,false]);

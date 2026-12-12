@@ -630,9 +630,9 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   try {
     await mkdir(path.join(home, 'town-bridge'));
     await writeFile(path.join(home, 'town-bridge/host.json'), JSON.stringify({ version: 1, pid: process.pid, url: 'http://127.0.0.1:' + address.port + '/connect' }));
-    await adapter.send('d5', 'update homepage');
+    await adapter.send('website', 'update homepage');
     const frame = (value: object) => [...wss.clients][0].send(JSON.stringify({ type: 'item', streamId: 'town-events', value }));
-    const ask = (eventId: string, agentId = 'd5') => frame({ type: 'waterfall', event: 'approval/request', eventId, agentId, request: { toolName: 'write', callId: 'tool-1', reason: 'save homepage' } });
+    const ask = (eventId: string, agentId = 'website') => frame({ type: 'waterfall', event: 'approval/request', eventId, agentId, request: { toolName: 'write', callId: 'tool-1', reason: 'save homepage' } });
     for (const [id, allow] of [['allow', true], ['deny', false]] as const) {
       ask(id);
       await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('index.html'));
@@ -648,10 +648,10 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     ask('other', 'native-app');
     await vi.waitFor(() => expect(decisions.get('other')).toEqual({ kind: 'next' }));
     expect(dialogs.current()).toBeNull();
-    const original = (await adapter.read('d5')).turns!.at(-1)!.task.id;
-    await adapter.send('d5', '', original);
+    const original = (await adapter.read('website')).turns!.at(-1)!.task.id;
+    await adapter.send('website', '', original);
     expect(prompt).toEqual([]);
-    await expect(adapter.send('d5', '', original + '-old')).rejects.toMatchObject({status:409});
+    await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
   } finally {
     adapter.close(); wss.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
