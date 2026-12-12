@@ -1,3 +1,4 @@
+import { llmPaths } from '../../../shared/llm';
 import type { Settings } from '../../../shared/types';
 import { resolveSubagentModel } from './subagent-model';
 import type { DshModelCompatibility } from '../../../shared/dsh-plugins';
@@ -7,7 +8,7 @@ import type { DshModelCompatibility } from '../../../shared/dsh-plugins';
 export async function inspectBeingModel(connected: boolean, request: (request: Request) => Promise<Response>): Promise<DshModelCompatibility> {
   if (!connected) return { supported: false, message: '尚未连接 Being，无法使用其当前模型。' };
   try {
-    const response = await request(new Request('beings://chat/api/llm/config', { signal: AbortSignal.timeout(10000) }));
+    const response = await request(new Request('beings://chat' + llmPaths.config, { signal: AbortSignal.timeout(10000) }));
     if (!response.ok) return { supported: false, message: `无法读取 Being 当前模型（HTTP ${response.status}）；无法使用 Being 模型生成。` };
     const config = await response.json();
     if (typeof config.model !== 'string' || !config.model.trim()) return { supported: false, message: 'Being 尚未配置当前模型。' };

@@ -1,3 +1,4 @@
+import { llmPaths } from '../../../shared/llm';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkspaceDrawer } from '../../shared/components/workspace-drawer';
 import { SettingsItem, type SettingsDetail } from '../../shared/components/settings-surface';
@@ -117,7 +118,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         state.changed();
         try {
           if (!app.hasToken) throw new Error('当前连接无法配置 Being 模型。');
-          const response = await beingModelRequest(endpoint, '/api/llm/config');
+          const response = await beingModelRequest(endpoint, llmPaths.config);
           const config = await readLlmResponse<LlmConfig>(response);
           if (!response.ok) throw new Error(config.error || '无法读取 Being 模型配置。');
           if (request === revision) {
@@ -135,7 +136,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         state.configLoading = false;
         try {
           if (!app.hasToken) throw new Error('当前连接无法配置 Being 模型。');
-          const response = await beingModelRequest(endpoint, '/api/llm/config', {
+          const response = await beingModelRequest(endpoint, llmPaths.config, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
           });
           const data = await readLlmResponse<ConfigResult>(response);

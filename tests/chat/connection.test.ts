@@ -1,9 +1,17 @@
+import { llmCatalogPath } from '../../desktop/shared/llm';
 import { describe, expect, it } from 'vitest';
 import { parseConnection, redact } from '../../desktop/main/chat/connection';
 import { upstreamRequest, ChatProxy } from '../../desktop/main/chat/proxy';
 
 const connection = parseConnection('https://echo.example/alice/?token=fixture-token&relay_secret=relay-key');
 describe('connection and credential boundary', () => {
+  it('keeps the catalog route as one query parameter through the proxy', () => {
+    const route = 'local / 中文&route=second';
+    const request = new Request('beings://chat' + llmCatalogPath(route));
+    const url = new URL(upstreamRequest(request, connection).url);
+    expect(url.pathname).toBe('/alice/api/llm/models');
+    expect(url.searchParams.getAll('route')).toEqual([route]);
+  });
   it('normalizes endpoint without exposing credentials', () => {
     expect(connection.endpoint).toBe('https://echo.example/alice');
     expect(connection.link).toBe('https://echo.example/alice/?token=fixture-token');

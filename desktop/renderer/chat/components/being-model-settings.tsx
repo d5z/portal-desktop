@@ -1,3 +1,4 @@
+import { llmCatalogPath, llmPaths } from '../../../shared/llm';
 import { EmptyResults } from '../../shared/components/empty-results';
 import type { SettingsDetail } from "../../shared/components/settings-surface";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -169,7 +170,7 @@ export function BeingModelSettings({
     const revision = beingModel.confirmedRevision;
     setRouteLoading(true);
     setRouteError("");
-    runtime.request!("/api/llm/routes", { cache: "no-store", signal })
+    runtime.request!(llmPaths.routes, { cache: "no-store", signal })
       .then(async (response) => {
         if (signal.aborted) return;
         if (modelRoutesUnsupported(response.status)) {
@@ -199,7 +200,7 @@ export function BeingModelSettings({
     modelRead.current = controller;
     const { signal } = controller;
     const slow = setTimeout(() => setSlowRoute(catalogRoute), 5000);
-    runtime.request!(`/api/llm/models?route=${encodeURIComponent(catalogRoute)}`, {
+    runtime.request!(llmCatalogPath(catalogRoute), {
       cache: "no-store",
       signal,
     })
@@ -292,7 +293,7 @@ export function BeingModelSettings({
     setBusy(true);
     setFailure(null);
     try {
-      const response = await runtime.request!("/api/llm/keys", {
+      const response = await runtime.request!(llmPaths.keys, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ route: route.id, api_key: key.trim() }),

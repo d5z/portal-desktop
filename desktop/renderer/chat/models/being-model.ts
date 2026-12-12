@@ -1,3 +1,4 @@
+import { llmCatalogPath, llmPaths } from '../../../shared/llm';
 import { Store } from "../../shared/models/store";
 import { readLlmResponse } from "../services/llm-response";
 
@@ -51,7 +52,7 @@ export class BeingModel extends Store {
     this.read = controller;
     const { signal } = controller;
     try {
-      const routes = await request("/api/llm/routes", { signal });
+      const routes = await request(llmPaths.routes, { signal });
       let current: ActiveBeingModel | null | undefined;
       if (routes.ok) {
         const data = await readLlmResponse<{ current?: ActiveBeingModel | null }>(routes);
@@ -60,7 +61,7 @@ export class BeingModel extends Store {
         throw new Error("无法读取模型线路。");
       }
       if (current === undefined) {
-        const config = await request("/api/llm/config", { signal });
+        const config = await request(llmPaths.config, { signal });
         if (!config.ok) throw new Error("无法读取模型配置。");
         current = await readLlmResponse<ActiveBeingModel>(config);
       }
@@ -68,7 +69,7 @@ export class BeingModel extends Store {
       this.setCurrent(current);
       const { provider, model, name } = this.current || {};
       if (!provider || !model || name) return;
-      const catalog = await request(`/api/llm/models?route=${encodeURIComponent(provider)}`, { signal });
+      const catalog = await request(llmCatalogPath(provider), { signal });
       if (!catalog.ok) return;
       const { models } = await readLlmResponse<{ models?: { id: string; name?: string }[] }>(catalog);
       if (!signal.aborted && Array.isArray(models)) this.rememberCatalog(provider, models);

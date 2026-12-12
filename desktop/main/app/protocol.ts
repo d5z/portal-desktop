@@ -1,3 +1,4 @@
+import { llmMethods } from '../../shared/llm';
 import { HOME_CHAT_PATH } from '../../shared/home';
 import type { HomeChat } from '../home/chat';
 import { connectorResourceMethods } from '../../shared/connector-resources';
@@ -55,14 +56,15 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
       await response.body?.cancel();
       return Response.json({ error: '插件会话或 Being 已切换。' }, { status: 409, headers: cors });
     }
-    if (url.hostname === 'chat' && ['/api/llm/config', '/api/llm/routes', '/api/llm/models', '/api/llm/keys'].includes(url.pathname)) {
+    const methods = url.hostname === 'chat' && llmMethods[url.pathname];
+    if (methods) {
       const shell = new URL(shellURL());
       const origin = `${shell.protocol}//${shell.host}`;
       const source = request.headers.get('Origin');
       if (source && source !== origin && source !== 'beings://chat') return new Response(null, { status: 403 });
       const headers = { 'Access-Control-Allow-Origin': source || origin, Vary: 'Origin' };
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
-        ...headers, 'Access-Control-Allow-Methods': 'GET, PATCH, POST', 'Access-Control-Allow-Headers': 'Content-Type, X-Portal-Being-Endpoint',
+        ...headers, 'Access-Control-Allow-Methods': methods.join(', '), 'Access-Control-Allow-Headers': 'Content-Type, X-Portal-Being-Endpoint',
       } });
       const response = await proxy.handle(request);
       const resultHeaders = new Headers(response.headers);

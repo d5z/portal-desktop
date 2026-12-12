@@ -1,3 +1,4 @@
+import { llmPaths } from '../../../shared/llm';
 import type { ChatState, ConfigResult, LlmConfig, RuntimeOptions } from '../models/chat';
 import { readLlmResponse } from '../services/llm-response';
 import type { createStreamScheduler } from './scheduler';
@@ -27,7 +28,7 @@ export function createModelSettings(
     state.configLoading = true;
     changed();
     try {
-      const res = await fetch(apiUrl("/api/llm/config"), { cache: "no-store" });
+      const res = await fetch(apiUrl(llmPaths.config), { cache: "no-store" });
       const cfg = await readLlmResponse<LlmConfig>(res);
       if (!res.ok) throw new Error(cfg.error || "无法读取模型设置，请检查 Being 连接。");
       if (revision !== configReadRevision) return;
@@ -52,7 +53,7 @@ export function createModelSettings(
     state.configLoading = false;
     setConfigStatus("正在应用设置…", "applying");
     try {
-      const res = await fetch(apiUrl("/api/llm/config"), {
+      const res = await fetch(apiUrl(llmPaths.config), {
         method: "PATCH",
         headers: configHeaders(),
         body: JSON.stringify(patch),
@@ -164,7 +165,7 @@ export function createModelSettings(
     const revision = sbsConfigRevision;
     sbsLoading = (async () => {
       try {
-        const res = await fetch(apiUrl("/api/llm/config"), {
+        const res = await fetch(apiUrl(llmPaths.config), {
           cache: "no-store",
         });
         if (!res.ok) return;

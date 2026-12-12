@@ -15,6 +15,11 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('permits the shell %s p
   const preflight = await handle(new Request('beings://chat/api/llm/config', {method:'OPTIONS',headers:{Origin:origin}}));
   expect(preflight.status).toBe(204);
   expect(preflight.headers.get('access-control-allow-origin')).toBe(origin);
+  expect(preflight.headers.get('access-control-allow-methods')).toBe('GET, PATCH');
+  for (const [resource, allowed] of [['routes', 'GET'], ['models', 'GET'], ['keys', 'POST']]) {
+    const result = await handle(new Request('beings://chat/api/llm/' + resource, {method:'OPTIONS', headers:{Origin:origin}}));
+    expect(result.headers.get('access-control-allow-methods')).toBe(allowed);
+  }
   expect(upstream).not.toHaveBeenCalled();
   const response = await handle(new Request('beings://chat/api/llm/config', {method:'PATCH',headers:{Origin:origin},body:'{"thinking":"high"}'}));
   expect(response.status).toBe(429);

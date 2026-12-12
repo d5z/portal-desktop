@@ -1,3 +1,4 @@
+import { llmMethods, llmPaths } from '../../shared/llm';
 import { randomUUID } from 'node:crypto';
 import { ATTACHMENT_TRANSFER_TIMEOUT_MS } from '../../shared/attachment-limits';
 import {attachmentError} from '../../shared/attachment-error';
@@ -9,11 +10,10 @@ import type { ChatScene } from '../../shared/types';
 import { workCommandHint, workPageHint } from '../../shared/work/domain';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 
-const routes: Record<string, string[]> = {
+const routes: Record<string, readonly string[]> = {
   '/health': ['GET'], '/api/status': ['GET'], '/api/history': ['GET'],
   '/api/stream/active': ['GET'], '/api/chat/stream': ['POST'], '/api/stop': ['POST'],
-  '/api/llm/config': ['GET', 'PATCH'],
-  '/api/llm/routes': ['GET'], '/api/llm/models': ['GET'], '/api/llm/keys': ['POST'],
+  ...llmMethods,
 };
 export function upstreamRequest(request: Request, connection: Connection) {
   const local = new URL(request.url);
@@ -25,7 +25,7 @@ export function upstreamRequest(request: Request, connection: Connection) {
     const value = local.searchParams.get(key);
     if (value !== null && /^\d{1,16}$/.test(value)) url.searchParams.set(key, value);
   }
-  if (local.pathname === '/api/llm/models') {
+  if (local.pathname === llmPaths.models) {
     const route = local.searchParams.get('route');
     if (route && route.length <= 256) url.searchParams.set('route', route);
   }
@@ -165,12 +165,12 @@ export class ChatProxy {
     let notice: { key: string; sequence: number } | undefined;
     try {
       let body: ArrayBuffer | string | undefined = ['POST', 'PATCH'].includes(request.method) ? await request.arrayBuffer() : undefined;
-      if (body && ['/api/llm/config', '/api/llm/keys'].includes(local.pathname)) {
+      if (body && (local.pathname === llmPaths.config || local.pathname === llmPaths.keys)) {
         let input;
         try { input = JSON.parse(new TextDecoder().decode(body)); }
         catch { clearTimeout(timeout); cleanup(); return Response.json({ error: '无效的模型请求。' }, { status: 400 }); }
         const valid = input && typeof input === 'object' && !Array.isArray(input) && body.byteLength <= 16384 &&
-          (local.pathname === '/api/llm/keys'
+          (local.pathname === llmPaths.keys
             ? typeof input.route === 'string' && input.route.length > 0 && input.route.length <= 256 &&
               typeof input.api_key === 'string' && input.api_key.trim().length > 0
             : Object.entries(input).every(([key, value]) => ['model', 'provider', 'base_url', 'api', 'api_key', 'thinking', 'temperature', 'rollback', 'sbs_enabled'].includes(key) && ['string', 'number', 'boolean'].includes(typeof value)));
