@@ -43,10 +43,11 @@ async function step(name, file, args, cwd = process.cwd(), env = process.env) {
   await persist();
   if (status === 'failed') {
     const message = `${name} 失败，详见 test-results/${name}.log`;
+    const prefix = process.env.GITHUB_ACTIONS === 'true' ? `::error title=${name}::` : '';
+    console.error(prefix + message);
     // Build failures invalidate downstream fixtures. Independent test failures
     // must still collect the remaining checks, then fail the overall run.
     if (['typecheck', 'prepare-desktop', 'package'].includes(name)) throw new Error(message);
-    console.error(message);
   }
 }
 const npm = (name, args = []) => {

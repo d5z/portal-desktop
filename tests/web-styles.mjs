@@ -136,8 +136,14 @@ try {
       // Both ends of the list remain reachable in the smaller scroll container.
       for (const key of ['ArrowUp', 'ArrowDown']) {
         await input.press(key);
-        const menu = await commands.boundingBox(), option = await commands.getByRole('option', { selected: true }).boundingBox();
-        assert.ok(option.y >= menu.y - 1 && option.y + option.height <= menu.y + menu.height + 1);
+        await chat.waitForFunction(key => {
+          const menu = document.querySelector('.composer-slash-menu');
+          const options = menu.querySelectorAll('[role="option"]');
+          const target = options[key === 'ArrowUp' ? options.length - 1 : 0];
+          const bounds = menu.getBoundingClientRect(), option = target.getBoundingClientRect();
+          return target.getAttribute('aria-selected') === 'true'
+            && option.top >= bounds.top - 1 && option.bottom <= bounds.bottom + 1;
+        }, key);
       }
     }
     await commands.getByRole('option', { selected: true }).click();

@@ -108,10 +108,11 @@ try {
   const header=dialog.locator(':scope > header');
   const htmlFrame=dialog.locator('iframe[title="云端 HTML 预览"]');
   const headerBounds=await header.boundingBox();
-  assert(headerBounds.height<=48,'Preview controls should occupy a single compact row');
+  const source=await header.getByRole('radio',{name:'源码',exact:true}).boundingBox();
+  const save=await header.getByRole('button',{name:'下载文件',exact:true}).boundingBox();
+  assert(source.y>=save.y+save.height && source.y+source.height<=headerBounds.y+headerBounds.height,
+    'Narrow previews put the mode switch below the file actions without clipping');
   assert(Math.abs((await htmlFrame.boundingBox()).y-headerBounds.y-headerBounds.height)<2,'HTML starts immediately below the toolbar');
-  assert.equal(await header.getByRole('radio',{name:'源码',exact:true}).count(),1);
-  assert.equal(await header.getByRole('button',{name:'下载文件',exact:true}).count(),1);
   assert(await header.evaluate(el=>el.scrollWidth<=el.clientWidth),'Toolbar must fit the narrow viewport');
   await page.screenshot({animations:'disabled',path:'output/playwright/being-files-preview-narrow.png'});
   await page.evaluate(()=>document.documentElement.dataset.theme='dark');
@@ -120,6 +121,7 @@ try {
 
   await page.setViewportSize({width:1000,height:760});
   await page.screenshot({animations:'disabled',path:'output/playwright/being-files-preview.png'});
+  assert((await header.boundingBox()).height<=48,'Wide preview controls should occupy a single compact row');
   const stageBounds=await page.locator('.workspace-stage').boundingBox();
   const panelBounds=await dialog.boundingBox();
   const handle=dialog.getByRole('separator');

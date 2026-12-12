@@ -1,6 +1,8 @@
 name: Windows Portal recovery
 on:
   push:
+    # Tag pushes ignore path filters. The release workflow already runs these checks.
+    branches: ['**']
     paths:
       - '.github/workflows/windows-portal-recovery.yml'
       - 'desktop/main/portal/windows-orphan.ps1'

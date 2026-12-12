@@ -126,12 +126,6 @@ try {
   }, value);
   const frame = () => page.frames().find(frame => frame.url().startsWith(origin + '/loom'));
   const request = () => page.evaluate(() => window.sbsApp.post({ type: 'beings:sbs-request' }));
-  const requestFreshRead = async () => {
-    const before = reads.length;
-    // A request can share an in-flight startup/focus read of the previous value.
-    // Once it settles, require a new GET before asserting the changed fixture.
-    await until(async () => { await request(); return reads.length > before; });
-  };
   await page.goto(origin);
   // Hosted Windows runners can take longer to mount the generated chat frame
   // after navigation; wait for its initial config request before checking SBS.
@@ -239,9 +233,13 @@ try {
   holdReads = true;
   await until(async () => { await request(); return pendingReads.length > 0; });
   enabled = false;
+  // Settle the shared read before requesting the changed value. Polling with
+  // extra GETs can otherwise race the model settings read in the next step.
+  const beforeRelease = await page.evaluate(() => window.sbsStates.length);
+  holdReads = false; release(pendingReads);
+  await page.waitForFunction(index => window.sbsStates.length > index, beforeRelease);
   const beforeRequest = reads.length;
-  setTimeout(() => { holdReads = false; release(pendingReads); }, 100);
-  await requestFreshRead(); await confirmed(false);
+  await request(); await confirmed(false);
   assert.ok(reads.length > beforeRequest, 'SBS request reads the server instead of the memory snapshot');
 
   // Ordinary Loom config reads and focus refreshes also notify the shell.
@@ -289,7 +287,9 @@ try {
   assert.equal(await button.isDisabled(), true);
   assert.equal(await button.getAttribute('aria-checked'), 'false');
   status = 200; malformed = true;
-  await requestFreshRead();
+  const beforeMalformed = await page.evaluate(() => window.sbsStates.length);
+  await request();
+  await page.waitForFunction(index => window.sbsStates.length > index && window.sbsStates.at(-1).known === false, beforeMalformed);
   assert.equal(await button.getAttribute('aria-checked'), 'false');
   malformed = false; enabled = true;
   await page.getByRole('button', { name: '刷新 Being 对话', exact: true }).click();

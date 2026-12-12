@@ -1466,6 +1466,7 @@ workTest: try {
     break workTest;
   }
   if (workPlugin) {
+    await page.setViewportSize({width:1024,height:656});
     const goal = await callWork('create-goal', {title:'社区资料整理',outcome:'发布可浏览的资料目录',acceptanceCriteria:['目录可离线打开'],status:'active'});
     const {project} = await callWork('add-project', {name:'社区资料',goal_id:goal.id});
     const pending = await callWork('create', {title:'选定目录版式',projectId:project.id});
@@ -1495,6 +1496,7 @@ workTest: try {
     await openNativeView('全部任务');
     const nativeTasks = page.getByRole('region',{name:'任务列表',exact:true});
     const display = page.getByRole('dialog',{name:'显示设置',exact:true});
+    await page.getByRole('button',{name:'页面工具',exact:true}).click();
     await page.getByRole('button',{name:'显示',exact:true}).click();
     await display.getByRole('switch',{name:'已完成任务',exact:true}).check();
     await display.getByRole('switch',{name:'已取消任务',exact:true}).check();
@@ -1626,6 +1628,8 @@ workTest: try {
     assert.deepEqual(errors, []);
     break workTest;
   }
+  // Hosted desktops can clamp BrowserWindow to the compact toolbar layout.
+  await page.setViewportSize({width:1280,height:900});
   for (const [executor, allow] of [['Codex 执行器',true], ['DeepSeek Harness',false]]) {
     const decision=app.evaluate(({BrowserWindow},title)=>{
       BrowserWindow.getAllWindows()[0].hide();
@@ -1663,14 +1667,16 @@ workTest: try {
   const displaySettings=page.getByRole('button',{name:'显示',exact:true});
   const displayMenu=page.getByRole('dialog',{name:'显示设置',exact:true});
   const viewMode=displayMenu.getByRole('radiogroup',{name:'任务展示方式'});
+  const goalDisplay=page.getByRole('button',{name:'显示目标任务',exact:true});
   const chooseLayout=async name=>{
+    await displaySettings.or(goalDisplay).first().waitFor();
     if (await displaySettings.isVisible()) {
       await displaySettings.click();
       await viewMode.getByRole('radio',{name,exact:true}).click();
       await page.keyboard.press('Escape');
       await displayMenu.waitFor({state:'hidden'});
     } else {
-      await page.getByRole('button',{name:'显示目标任务',exact:true}).click();
+      await goalDisplay.click();
       await page.getByRole('dialog',{name:'显示目标任务',exact:true}).getByRole('radio',{name,exact:true}).click();
     }
   };
@@ -1937,7 +1943,7 @@ workTest: try {
   assert.equal(await workflowExecutor.inputValue(),'internal');
   await flowPreview.getByRole('button',{name:'编辑执行节点'}).click();
   assert(await workflowExecutor.evaluate(el=>el===document.activeElement));
-  await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).fill('交付可离线打开的 D5 官网原型');
+  await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).fill('交付可离线打开的产品官网原型');
   assert.equal(await availableExecutors.locator('[aria-current="true"]').getAttribute('data-executor'),'internal');
   assert.equal(await availableExecutors.locator('[data-executor="deepseek"][data-highlighted="true"]').count(),0);
   await workflowReviewer.selectOption('codex');
@@ -1954,7 +1960,7 @@ workTest: try {
     await orchestration.getByRole('button',{name:'保存编排',exact:true}).waitFor();
     return response.request().postDataJSON();
   };
-  assert.deepEqual(await saveWorkflow(),{executor:'internal',instruction:'交付可离线打开的 D5 官网原型',handoff:{executor:'codex',instruction:'检查交付是否符合验收标准'},portalCallback:true});
+  assert.deepEqual(await saveWorkflow(),{executor:'internal',instruction:'交付可离线打开的产品官网原型',handoff:{executor:'codex',instruction:'检查交付是否符合验收标准'},portalCallback:true});
   await motionStatus.filter({hasText:/^审核中$/}).waitFor();
   const reviewRing=flowPreview.locator('[data-orchestration-step="reviewer"] [data-flow-progress]');
   await page.waitForFunction(ring=>{
@@ -2015,12 +2021,12 @@ workTest: try {
   await openOrchestration();
   assert.equal(await workflowReviewer.inputValue(),'codex');
   assert(await workflowCallback.isChecked());
-  assert.equal(await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).inputValue(),'交付可离线打开的 D5 官网原型');
+  assert.equal(await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).inputValue(),'交付可离线打开的产品官网原型');
   await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).fill('');
   await page.setViewportSize({width:1280,height:1000});
   await orchestration.getByRole('radio',{name:'自定义任务',exact:true}).click();
   const canvas=orchestration.getByRole('region',{name:'Being 工作计划'});
-  await canvas.getByLabel('计划标题').fill('搭建 D5 渲染器官网');
+  await canvas.getByLabel('计划标题').fill('搭建产品官网');
   await canvas.getByRole('button',{name:'添加任务'}).click();
   const stepEditor=page.getByRole('dialog',{name:'编辑初始任务'});
   await stepEditor.getByLabel('任务名称').fill('搭建首页');
@@ -2034,7 +2040,7 @@ workTest: try {
   await stepEditor.getByRole('group',{name:'前置任务'}).getByRole('checkbox').check();
   await stepEditor.getByRole('button',{name:'保存'}).click();
   await canvas.getByRole('button',{name:'编排画布'}).click();
-  await canvas.screenshot({path:path.join(output,'d5-work-plan.png')});
+  await canvas.screenshot({path:path.join(output,'website-work-plan.png')});
   await orchestration.getByRole('radio',{name:'项目规则',exact:true}).click();
   await workflowReviewer.selectOption('');
   await workflowExecutor.selectOption('');
@@ -3628,7 +3634,7 @@ workTest: try {
   await page.evaluate(()=>{
     const app=window.workApp;
     app.workspace.scenes.configure('Willow','fixture-being');
-    app.chatSource='beings://chat/?revision=d5-work-fixture';
+    app.chatSource='beings://chat/?revision=website-work-fixture';
     app.chatLoading=false;
     window.statusShareRequests=[];
     const post=app.post;
@@ -3642,15 +3648,15 @@ workTest: try {
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now()+1000));
   const command=(name,fields)=>app.evaluate((_electron,args)=>globalThis.beingWorkCommand(args),name+' '+JSON.stringify(fields));
-  const d5Directory=path.join(root,'D5 官网');
-  await mkdir(d5Directory);
-  const d5=await page.evaluate(directory=>window.workApp.work.request('',{directory},'projects'),d5Directory);
-  const splitRef=await app.evaluate(()=>globalThis.fixtureSplit({ title:'D5 官网交付',body:'【范围选择】\n页面结构\n可选：单页 ／ 多页\n已选：单页\n\n【纳入的步骤】\n首页、案例、下载\n\n【执行方式】\n先建成待办。' }));
-  const d5Goal=await command('create-goal',{splitRef,title:'搭建 D5 渲染器官网',outcome:'可预览的产品官网',acceptanceCriteria:['首页可打开'],status:'active'});
-  await command('link-project',{project_id:d5.id,goal_id:d5Goal.id});
-  const d5Fields={splitRef,description:'',projectId:d5.id,executor:'internal',stage:'todo',priority:'none',labels:[],dueDate:'',parentId:''};
+  const websiteDirectory=path.join(root,'产品官网');
+  await mkdir(websiteDirectory);
+  const website=await page.evaluate(directory=>window.workApp.work.request('',{directory},'projects'),websiteDirectory);
+  const splitRef=await app.evaluate(()=>globalThis.fixtureSplit({ title:'产品官网交付',body:'【范围选择】\n页面结构\n可选：单页 ／ 多页\n已选：单页\n\n【纳入的步骤】\n首页、案例、下载\n\n【执行方式】\n先建成待办。' }));
+  const websiteGoal=await command('create-goal',{splitRef,title:'搭建产品官网',outcome:'可预览的产品官网',acceptanceCriteria:['首页可打开'],status:'active'});
+  await command('link-project',{project_id:website.id,goal_id:websiteGoal.id});
+  const websiteFields={splitRef,description:'',projectId:website.id,executor:'internal',stage:'todo',priority:'none',labels:[],dueDate:'',parentId:''};
   const homeSpec=[
-    '首页使用现有的 D5 Render 产品素材，包含产品介绍、渲染案例与下载入口，检查桌面和手机两种宽度。',
+    '首页使用现有的产品素材，包含产品介绍、应用案例与下载入口，检查桌面和手机两种宽度。',
     '产品介绍需要让首次访问的用户理解产品面向的行业与使用场景，保留产品名称和入口文案。',
     '案例页给出一张建筑效果图，说明场景、渲染方式与交付效果，并提供返回首页的链接。',
     '站内页面、图片和样式均使用相对路径，将整个目录移动到另一台电脑后仍可离线预览。',
@@ -3658,42 +3664,42 @@ workTest: try {
     '交付前重新解压压缩包，核对两页标题、案例图片与链接；交付清单应包含页面、资源和预览说明。',
   ].join('\n');
   const legacyCriterion='在一台断网的电脑上解压交付包，打开首页，点击案例入口并返回首页。再将窗口缩窄至手机宽度，确认两页的导航仍可操作，所有按钮文字都显示完整。';
-  const home=await command('create',{...d5Fields,title:'制作 D5 首页',description:'交付可离线预览的首页与渲染案例页，两页可以往返。',specification:homeSpec,acceptanceCriteria:['C1 首页与案例页可往返（必选，Being 核验）：能进入案例并返回首页。通过条件：点击两个入口。','C2（必选，人工确认）：移动端无横向溢出',legacyCriterion]});
-  const cases=await command('create',{...d5Fields,title:'整理案例展示',parentId:home.id,quote:'首页、案例、下载'});
+  const home=await command('create',{...websiteFields,title:'制作产品首页',description:'交付可离线预览的首页与应用案例页，两页可以往返。',specification:homeSpec,acceptanceCriteria:['C1 首页与案例页可往返（必选，Being 核验）：能进入案例并返回首页。通过条件：点击两个入口。','C2（必选，人工确认）：移动端无横向溢出',legacyCriterion]});
+  const cases=await command('create',{...websiteFields,title:'整理案例展示',parentId:home.id,quote:'首页、案例、下载'});
   const [invalidQuote]=await Promise.all([
     page.waitForResponse(res=>res.url()==='beings://desktop/api/work/items' && res.request().method()==='POST'),
     page.evaluate(fields=>window.workApp.work.workRequest('items','POST',fields,'work','scene-main').catch(()=>{}),
-      {...d5Fields,title:'摘录校验',quote:'没有出现在方案中的要求'}),
+      {...websiteFields,title:'摘录校验',quote:'没有出现在方案中的要求'}),
   ]);
   assert.equal(invalidQuote.status(),400);
   assert.match(invalidQuote.headers()['content-type'],/application\/json/);
   assert.match((await invalidQuote.json()).error,/逐字引用/);
-  const download=await command('create',{...d5Fields,title:'制作下载入口',executor:'codex'});
+  const download=await command('create',{...websiteFields,title:'制作下载入口',executor:'codex'});
   await page.clock.runFor(100);
   await openAllTasks();
-  const d5List=taskList.getByRole('region',{name:'D5 官网',exact:true});
-  await d5List.locator('[data-work-item="'+home.id+'"]').waitFor();
-  await command('update',{...d5Fields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'blocked',executor:'deepseek'});
+  const websiteList=taskList.getByRole('region',{name:'产品官网',exact:true});
+  await websiteList.locator('[data-work-item="'+home.id+'"]').waitFor();
+  await command('update',{...websiteFields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'blocked',executor:'deepseek'});
   await page.clock.runFor(100);
-  await d5List.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
-  const d5GroupToggle=d5List.getByRole('heading').getByRole('button');
+  await websiteList.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
+  const websiteGroupToggle=websiteList.getByRole('heading').getByRole('button');
   const townGroup=taskList.getByRole('region',{name:'Town-Client',exact:true});
-  await d5GroupToggle.press('Space');
-  assert.equal(await d5GroupToggle.getAttribute('aria-expanded'),'false');
-  assert(await d5List.getByRole('list').isHidden());
+  await websiteGroupToggle.press('Space');
+  assert.equal(await websiteGroupToggle.getAttribute('aria-expanded'),'false');
+  assert(await websiteList.getByRole('list').isHidden());
   assert(await townGroup.getByRole('list').isVisible());
   await setTaskSearch('整理案例展示');
-  await d5List.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
-  await d5GroupToggle.click();
-  assert(await d5List.getByRole('list').isHidden());
+  await websiteList.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
+  await websiteGroupToggle.click();
+  assert(await websiteList.getByRole('list').isHidden());
   await setTaskSearch('');
-  assert.equal(await d5GroupToggle.getAttribute('aria-expanded'),'false');
-  await d5List.getByRole('button',{name:'进入项目「D5 官网」',exact:true}).click();
-  await header.getByRole('heading',{name:'D5 官网',exact:true}).waitFor();
+  assert.equal(await websiteGroupToggle.getAttribute('aria-expanded'),'false');
+  await websiteList.getByRole('button',{name:'进入项目「产品官网」',exact:true}).click();
+  await header.getByRole('heading',{name:'产品官网',exact:true}).waitFor();
   await openAllTasks();
-  assert.equal(await d5GroupToggle.getAttribute('aria-expanded'),'false');
-  await d5GroupToggle.press('Enter');
-  await d5List.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
+  assert.equal(await websiteGroupToggle.getAttribute('aria-expanded'),'false');
+  await websiteGroupToggle.press('Enter');
+  await websiteList.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
   await openSidebar();
   const filterProjects=drawerSearch;
   if (!await filterProjects.isVisible()) await sidebar.getByRole('button',{name:'搜索',exact:true}).click();
@@ -3705,11 +3711,11 @@ workTest: try {
   await sidebar.getByText('没有搜索结果',{exact:true}).waitFor();
   await sidebar.getByRole('button',{name:'清除搜索',exact:true}).click();
   assert(await filterProjects.evaluate(input=>document.activeElement===input));
-  const d5Sidebar = sidebar.getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: 'D5 官网', exact: true });
+  const websiteSidebar = sidebar.getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: '产品官网', exact: true });
   const projectList = sidebar.getByRole('navigation', { name: '项目列表' });
   assert.equal(await projectList.locator('[data-work-tree-item="'+cases.id+'"]').count(), 0);
-  await page.screenshot({path:path.join(output,'d5-project-list.png')});
-  await d5Sidebar.click();
+  await page.screenshot({path:path.join(output,'website-project-list.png')});
+  await websiteSidebar.click();
   assert.equal(await taskList.locator('[data-work-item]').count(),3);
   await taskList.getByRole('region',{name:'已阻塞',exact:true}).locator('[data-work-item="'+cases.id+'"]').waitFor();
   await command('automate',{item_id:download.id,wakeup:{kind:'task_done',itemId:home.id,enabled:true,executor:'internal',instruction:'首页完成后核对下载入口'}});
@@ -3720,7 +3726,7 @@ workTest: try {
   await board.locator('[data-work-item="'+home.id+'"]').waitFor();
   assert.equal(await board.locator('[data-work-item]').count(),1);
   await page.getByRole('button',{name:'清除关键词',exact:true}).waitFor();
-  await header.getByRole('heading',{name:'D5 官网',exact:true}).waitFor();
+  await header.getByRole('heading',{name:'产品官网',exact:true}).waitFor();
   await setTaskSearch('');
   const todoLane=board.getByRole('region',{name:'待办',exact:true});
   const homeCard=board.locator('[data-work-item="'+home.id+'"]');
@@ -3732,7 +3738,7 @@ workTest: try {
   assert.equal(await board.getByRole('button',{name:/新建任务$/}).count(),0);
   await newItem();
   const laneEditor=page.getByRole('dialog',{name:'新建任务',exact:true});
-  assert.equal(await laneEditor.getByRole('button',{name:'项目',exact:true}).getAttribute('data-value'),d5.id);
+  assert.equal(await laneEditor.getByRole('button',{name:'项目',exact:true}).getAttribute('data-value'),website.id);
   await laneEditor.getByRole('button',{name:'取消',exact:true}).click();
   const boardHandle=homeCard.locator('xpath=ancestor::li[1]').locator('[data-task-drag-handle]');
   const destinationLane=board.locator('[data-board-lane="in_progress"]');
@@ -3789,7 +3795,7 @@ workTest: try {
   const subtasks=taskDetail.getByRole('region',{name:'子任务',exact:true});
   const taskOverview=taskDetail.getByRole('region',{name:'任务要求',exact:true});
   assert((await taskActions.boundingBox()).y < (await taskOverview.boundingBox()).y);
-  await page.screenshot({path:path.join(output,'d5-detail-reading-order.png'),animations:'disabled'});
+  await page.screenshot({path:path.join(output,'website-detail-reading-order.png'),animations:'disabled'});
   await page.emulateMedia({reducedMotion:null});
   assert((await taskOverview.innerText()).includes(homeSpec));
   await header.getByRole('heading',{name:home.title,exact:true}).scrollIntoViewIfNeeded();
@@ -3802,14 +3808,14 @@ workTest: try {
   await criteriaList.getByText('移动端无横向溢出',{exact:true}).waitFor();
   await criteriaList.getByText(legacyCriterion,{exact:true}).waitFor();
   await page.clock.runFor(200);
-  await criteriaList.screenshot({path:path.join(output,'d5-acceptance-expanded.png')});
+  await criteriaList.screenshot({path:path.join(output,'website-acceptance-expanded.png')});
   const splitHistory=taskDetail.locator('details[data-task-history]');
   if (await splitHistory.getAttribute('open') === null) await splitHistory.locator(':scope > summary').click();
   const splitRecord=taskDetail.getByRole('region',{name:'方案确认记录'});
   await splitRecord.getByText('查看方案详情与选择').click();
   await splitRecord.getByText(/已选：单页/).waitFor();
   await splitRecord.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
-  await splitRecord.screenshot({path:path.join(output,'d5-work-split-record.png')});
+  await splitRecord.screenshot({path:path.join(output,'website-work-split-record.png')});
   const routing=taskDetail.getByRole('region',{name:'执行设置与编排',exact:true});
   await selectMenuAction('任务操作','高级执行设置');
   const routingFacts = await routing.locator('dl').boundingBox();
@@ -3822,9 +3828,9 @@ workTest: try {
   assert.equal((await lastDraft()).sceneId,'scene-main');
   await routing.getByRole('button',{name:'编排画布',exact:true}).click();
   const scopedCanvas=page.getByRole('dialog',{name:'任务编排',exact:true});
-  assert.equal(await scopedCanvas.getByLabel('项目',{exact:true}).inputValue(),d5.id);
+  assert.equal(await scopedCanvas.getByLabel('项目',{exact:true}).inputValue(),website.id);
   assert.equal(await scopedCanvas.getByLabel('项目',{exact:true}).locator('option').count(),1);
-  await scopedCanvas.getByRole('button',{name:/1. 制作 D5 首页/}).click();
+  await scopedCanvas.getByRole('button',{name:/1. 制作产品首页/}).click();
   assert.equal(await stepEditor.getByLabel('任务名称').inputValue(),home.title);
   await stepEditor.getByLabel('交付要求',{exact:true}).fill('交付可预览的首页');
   await stepEditor.getByRole('button',{name:'保存'}).click();
@@ -3837,7 +3843,7 @@ workTest: try {
   await scopedCanvas.getByRole('button',{name:'准备创建',exact:true}).click();
   await scopedCanvas.waitFor({state:'hidden'});
   const planDraft=await lastDraft();
-  assert(planDraft.text.includes(home.id+'#plan') && planDraft.text.includes(d5.id+'#project'));
+  assert(planDraft.text.includes(home.id+'#plan') && planDraft.text.includes(website.id+'#project'));
   assert.match(planDraft.text,/Codex｜等待任务 1/);
   const parentRecord=await callWork(home.id);
   assert.equal(parentRecord.child_count,1);
@@ -3847,39 +3853,39 @@ workTest: try {
   assert.equal(childRecord.parentId,home.id);
   const subtaskSummaries=await command('read-item',{item_id:home.id,section:'subtasks'});
   assert.deepEqual(subtaskSummaries.entries.map(row=>row.id),[cases.id]);
-  await command('update',{...d5Fields,item_id:home.id,title:home.title,stage:'in_progress'});
-  await command('update',{...d5Fields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'review'});
+  await command('update',{...websiteFields,item_id:home.id,title:home.title,stage:'in_progress'});
+  await command('update',{...websiteFields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'review'});
   await page.clock.runFor(100);
   await taskDetail.getByRole('button',{name:'让 Being 查看进度',exact:true}).waitFor();
   assert.equal(await taskDetail.getByRole('button',{name:'任务状态',exact:true}).getAttribute('data-value'),'in_progress');
   await splitRecord.getByRole('button',{name:/整理案例展示.*待审核/}).waitFor();
   assert.equal(await splitChat.getAttribute('aria-expanded'),'true');
   const scope=await page.evaluate(()=>window.workApp.workspace.scenes.current.scope);
-  assert(scope.includes(d5.id) && scope.includes(home.id) && scope.includes('状态 进行中'));
-  await header.getByRole('button',{name:d5Goal.title,exact:true}).click();
-  const d5TaskDisclosure=goalView.getByRole('button',{name:'展开 D5 官网 的任务',exact:true});
-  if (await d5TaskDisclosure.getAttribute('aria-expanded') === 'false') await d5TaskDisclosure.click();
-  const goalProjectTasks=goalView.getByRole('list',{name:'D5 官网的任务',exact:true});
+  assert(scope.includes(website.id) && scope.includes(home.id) && scope.includes('状态 进行中'));
+  await header.getByRole('button',{name:websiteGoal.title,exact:true}).click();
+  const websiteTaskDisclosure=goalView.getByRole('button',{name:'展开 产品官网 的任务',exact:true});
+  if (await websiteTaskDisclosure.getAttribute('aria-expanded') === 'false') await websiteTaskDisclosure.click();
+  const goalProjectTasks=goalView.getByRole('list',{name:'产品官网的任务',exact:true});
   await goalProjectTasks.locator('[data-task-stage=review] [data-work-item="'+cases.id+'"]').waitFor();
-  await command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'blocked'});
+  await command('update',{...websiteFields,item_id:download.id,title:download.title,stage:'blocked'});
   await page.clock.runFor(100);
   await goalProjectTasks.locator('[data-task-stage=blocked] [data-work-item="'+download.id+'"]').click();
   await header.getByRole('heading',{name:download.title,exact:true}).waitFor();
   assert.equal(await routing.getByRole('group',{name:'编排操作'}).isVisible(),false);
-  await command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'todo'});
+  await command('update',{...websiteFields,item_id:download.id,title:download.title,stage:'todo'});
   await page.clock.runFor(100);
-  await header.getByRole('button',{name:d5Goal.title,exact:true}).click();
-  const d5GoalTasks=goalView.getByRole('list',{name:'D5 官网的任务',exact:true});
-  assert.equal(await d5GoalTasks.locator('[data-work-item]').count(),3);
+  await header.getByRole('button',{name:websiteGoal.title,exact:true}).click();
+  const websiteGoalTasks=goalView.getByRole('list',{name:'产品官网的任务',exact:true});
+  assert.equal(await websiteGoalTasks.locator('[data-work-item]').count(),3);
   if (await versionDisclosure.getAttribute('aria-expanded') === 'false') await versionDisclosure.click();
   await goalView.getByRole('button',{name:'让 Being 编排',exact:true}).click();
-  assert((await lastDraft()).text.includes(d5Goal.id+'#plan'));
+  assert((await lastDraft()).text.includes(websiteGoal.id+'#plan'));
   await goalView.getByRole('button',{name:'编排画布',exact:true}).click();
   assert.equal(await scopedCanvas.getByLabel('项目',{exact:true}).locator('option').count(),1);
-  assert.equal(await scopedCanvas.getByLabel('计划标题').inputValue(),d5Goal.title);
+  assert.equal(await scopedCanvas.getByLabel('计划标题').inputValue(),websiteGoal.title);
   await scopedCanvas.getByRole('button',{name:'关闭',exact:true}).click();
   await chooseGoalStage('待审核');
-  assert.equal(await d5GoalTasks.locator('[data-work-item]').count(),1);
+  assert.equal(await websiteGoalTasks.locator('[data-work-item]').count(),1);
   await chooseLayout('看板');
   const goalBoard=goalView.getByRole('region',{name:'任务看板',exact:true});
   assert.equal(await goalBoard.locator('[data-board-lane]').count(),1);
@@ -3887,21 +3893,21 @@ workTest: try {
   await chooseLayout('列表');
   await goalView.getByRole('button',{name:'与 Being 一起看',exact:true}).click();
   assert((await lastDraft()).text.includes('待审核'));
-  assert((await lastDraft()).text.includes(d5Goal.id+'#read'));
+  assert((await lastDraft()).text.includes(websiteGoal.id+'#read'));
   await chooseGoalStage('待办');
   // Pausing auto-start keeps the prerequisite. Remove it before finishing the task manually.
-  await assert.rejects(command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'done'}),/等待「制作 D5 首页」验收完成/);
+  await assert.rejects(command('update',{...websiteFields,item_id:download.id,title:download.title,stage:'done'}),/等待「制作产品首页」验收完成/);
   await command('automate',{item_id:download.id,wakeup:null});
-  await command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'done'});
+  await command('update',{...websiteFields,item_id:download.id,title:download.title,stage:'done'});
   await page.clock.runFor(100);
   await goalView.getByText('当前没有「待办」的任务。',{exact:true}).waitFor();
   await chooseGoalStage('全部');
-  await d5GoalTasks.locator('[data-task-stage=done] [data-work-item="'+download.id+'"]').waitFor();
+  await websiteGoalTasks.locator('[data-task-stage=done] [data-work-item="'+download.id+'"]').waitFor();
   assert.equal(await goalProgress.getByRole('progressbar').getAttribute('aria-valuetext'),'1 / 2 项已完成');
-  await page.screenshot({path:path.join(output,'d5-goal-tasks.png')});
-  await d5GoalTasks.getByRole('button',{name:/整理案例展示/}).click();
+  await page.screenshot({path:path.join(output,'website-goal-tasks.png')});
+  await websiteGoalTasks.getByRole('button',{name:/整理案例展示/}).click();
   await header.getByRole('button',{name:'返回上一页',exact:true}).click();
-  await d5GoalTasks.waitFor();
+  await websiteGoalTasks.waitFor();
   await splitChat.click();
   await page.setViewportSize({width:460,height:800});
   // Wait until the split pane finishes collapsing before measuring the narrow layout.
@@ -3924,7 +3930,7 @@ workTest: try {
     const name = ring.closest('li').querySelector('button').getBoundingClientRect();
     return Math.abs(bounds.top + bounds.height / 2 - name.top - name.height / 2) < 1;
   }), 'project progress stays next to its name');
-  await page.screenshot({path:path.join(output,'d5-goal-narrow.png')});
+  await page.screenshot({path:path.join(output,'website-goal-narrow.png')});
   await selectMenuAction('目标操作','编辑目标');
   const editGoal=page.getByRole('dialog',{name:'编辑目标'});
   const longOutcome=homeSpec.repeat(2);
@@ -3934,17 +3940,17 @@ workTest: try {
   await outcomeRegion.getByText(longOutcome,{exact:true}).waitFor();
   assert.equal(await outcomeRegion.innerText(),longOutcome);
   if (await versionDisclosure.getAttribute('aria-expanded') === 'false') await versionDisclosure.click();
-  await goalVersions.getByText(d5Goal.outcome,{exact:true}).waitFor();
+  await goalVersions.getByText(websiteGoal.outcome,{exact:true}).waitFor();
   await versionDisclosure.click();
   assert(await goalView.evaluate(el=>el.scrollWidth===el.clientWidth));
   await page.setViewportSize({width:1440,height:900});
-  await header.getByRole('heading',{name:d5Goal.title,exact:true}).waitFor();
-  await goalView.screenshot({path:path.join(output,'d5-goal-summary.png')});
+  await header.getByRole('heading',{name:websiteGoal.title,exact:true}).waitFor();
+  await goalView.screenshot({path:path.join(output,'website-goal-summary.png')});
   await header.getByRole('button',{name:'目标',exact:true}).click();
-  const indexedGoal=goalView.getByRole('button',{name:d5Goal.title,exact:true});
-  const completion=indexedGoal.locator('xpath=ancestor::li[1]').getByRole('button',{name:`修改「${d5Goal.title}」状态`,exact:true});
+  const indexedGoal=goalView.getByRole('button',{name:websiteGoal.title,exact:true});
+  const completion=indexedGoal.locator('xpath=ancestor::li[1]').getByRole('button',{name:`修改「${websiteGoal.title}」状态`,exact:true});
   assert.equal(await completion.getAttribute('aria-description'),'未完成 · 1 / 2 项已完成');
-  await goalView.screenshot({path:path.join(output,'d5-goal-index.png')});
+  await goalView.screenshot({path:path.join(output,'website-goal-index.png')});
   const [attentionResponse]=await Promise.all([
     page.waitForResponse(res=>res.url()==='beings://desktop/api/work/attention' && res.request().method()==='GET'),
     (async()=>{
@@ -4022,7 +4028,7 @@ workTest: try {
   await page.clock.runFor(800);
   await page.screenshot({path:path.join(output,'being-work-narrow.png'),animations:'disabled'});
   await indexedGoal.press('Enter');
-  await d5GoalTasks.getByRole('button',{name:/^制作 D5 首页/}).click();
+  await websiteGoalTasks.getByRole('button',{name:/^制作产品首页/}).click();
   await taskDetail.getByRole('button',{name:/^(添加说明|编辑说明)$/}).click();
   await taskDetail.getByRole('textbox',{name:'说明',exact:true}).fill(longOutcome);
   const [descriptionSaved]=await Promise.all([
@@ -4036,7 +4042,7 @@ workTest: try {
   assert.equal(await savedDescription.innerText(),longOutcome);
   assert(await taskDetail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await header.getByRole('heading',{name:home.title}).scrollIntoViewIfNeeded();
-  await page.screenshot({path:path.join(output,'d5-task-summary-narrow.png')});
+  await page.screenshot({path:path.join(output,'website-task-summary-narrow.png')});
   assert.deepEqual(errors,[]);
   const confirmed=async(verb,fields,allow=true)=>{
     const pending=callWork(verb,fields);
@@ -4071,20 +4077,20 @@ workTest: try {
     projectDetail=JSON.parse(content);
   }
   assert.equal(projectDetail.project.rules.instruction,'执行器默认规则');
-  const changedGoal=await callWork('update-goal',{goal_id:d5Goal.id,status:'done'});
-  assert.equal(changedGoal.title,d5Goal.title);
+  const changedGoal=await callWork('update-goal',{goal_id:websiteGoal.id,status:'done'});
+  assert.equal(changedGoal.title,websiteGoal.title);
   assert.equal(changedGoal.status,'done');
-  const rereadGoal=await page.evaluate(id=>window.workApp.work.workRequest('goals/'+id),d5Goal.id);
+  const rereadGoal=await page.evaluate(id=>window.workApp.work.workRequest('goals/'+id),websiteGoal.id);
   assert.equal(rereadGoal.status,'done');
-  await page.evaluate(id=>window.workApp.work.openGoals(id),d5Goal.id);
+  await page.evaluate(id=>window.workApp.work.openGoals(id),websiteGoal.id);
   const closedGoal=page.getByRole('region',{name:'事项目标',exact:true});
   await closedGoal.getByText('目标已结项，仍有未完成任务',{exact:true}).waitFor();
   await closedGoal.screenshot({path:path.join(output,'goal-closed.png'),animations:'disabled'});
-  const statusLabel=`修改「${d5Goal.title}」状态`;
+  const statusLabel=`修改「${websiteGoal.title}」状态`;
   await closedGoal.getByRole('button',{name:statusLabel,exact:true}).click();
   await closedGoal.getByRole('listbox',{name:statusLabel,exact:true}).getByRole('option',{name:'未完成',exact:true}).click();
   await closedGoal.getByRole('region',{name:'目标总览',exact:true}).getByRole('img',{name:'未完成',exact:true}).waitFor();
-  assert.equal((await page.evaluate(id=>window.workApp.work.workRequest('goals/'+id),d5Goal.id)).status,'active');
+  assert.equal((await page.evaluate(id=>window.workApp.work.workRequest('goals/'+id),websiteGoal.id)).status,'active');
   assert.deepEqual(await callWork('session-visibility',{task_id:'sub_report',projectVisible:false}),{id:'sub_report',projectVisible:false});
   await callWork('session-visibility',{task_id:'sub_report',projectVisible:true});
   assert((await callWork('connections')).some(row=>row.id==='codex'));

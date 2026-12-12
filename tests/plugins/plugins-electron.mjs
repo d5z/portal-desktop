@@ -23,7 +23,8 @@ let app, server;
 async function run() {
   const plugin = quickstart ? path.join(temporary, 'my-plugin') : path.resolve(process.env.STARMAP_PLUGIN_DIR);
   if (quickstart) {
-    const guide = (await readFile('DEVELOPER-API-SDK.md', 'utf8')).split('## Grove 插件 SDK')[1].split('### TypeScript')[0];
+    const guide = (await readFile('DEVELOPER-API-SDK.md', 'utf8')).replaceAll('\r\n', '\n')
+      .split('## Grove 插件 SDK')[1].split('### TypeScript')[0];
     await mkdir(plugin);
     for (const [format, file] of [['json', 'desktop.plugin.json'], ['html', 'index.html']]) {
       const source = guide.split('```' + format + '\n')[1].split('```')[0];
