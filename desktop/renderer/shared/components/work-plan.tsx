@@ -7,7 +7,7 @@ import { agvExecutor } from '../../../shared/work/executor';
 import styles from './work-plan.module.scss';
 
 type Question = { question: string; detail?: string; options: string[] };
-type Step = { title: string; instruction: string; executor: string; after: number };
+type Step = { title: string; instruction: string; executor: string; after: number[] };
 type Criterion = { title: string; detail?: string; method?: 'agent' | 'human'; evidence?: string; required?: boolean };
 type Plan = { title: string; summary: string; kind: 'task' | 'goal'; reviewer?: string; constraints?: string; criteria?: (string | Criterion)[]; questions: Question[]; steps: Step[] };
 type RowEditor = { kind: 'step'; index: number; value: Step } | { kind: 'criterion'; index: number; value: Criterion };
@@ -15,7 +15,7 @@ const executors: Record<string, string> = { '': '由 Being 选择', internal: '�
 
 // Older conversations used one string per criterion.
 export function readWorkPlan(text: string): Plan | undefined {
-  let plan: Plan;
+  let plan: Omit<Plan, 'steps'> & { steps: (Omit<Step, 'after'> & { after: number | number[] })[] };
   try { plan = JSON.parse(text); } catch { return; }
   if (!plan || !['task', 'goal'].includes(plan.kind) || typeof plan.title !== 'string' || !plan.title.trim() ||
     (plan.criteria !== undefined && (!Array.isArray(plan.criteria) || !plan.criteria.every(c => typeof c === 'string' ||
@@ -24,9 +24,19 @@ export function readWorkPlan(text: string): Plan | undefined {
     (plan.reviewer !== undefined && typeof plan.reviewer !== 'string') || (plan.constraints !== undefined && typeof plan.constraints !== 'string') || typeof plan.summary !== 'string' || !Array.isArray(plan.questions) || plan.questions.length > 3 ||
     !plan.questions.every(q => q && typeof q.question === 'string' && (q.detail === undefined || typeof q.detail === 'string') && Array.isArray(q.options) &&
       q.options.length && q.options.every(o => typeof o === 'string' && o.trim())) ||
-    !Array.isArray(plan.steps) || !plan.steps.every((s, i) => s && typeof s.title === 'string' &&
-      typeof s.instruction === 'string' && typeof s.executor === 'string' && Number.isInteger(s.after) && s.after >= 0 && s.after <= i)) return;
-  return plan;
+    !Array.isArray(plan.steps)) return;
+  const steps: Step[] = [];
+  for (const [index, step] of plan.steps.entries()) {
+    if (!step || typeof step.title !== 'string' || typeof step.instruction !== 'string' || typeof step.executor !== 'string') return;
+    const after = Array.isArray(step.after) ? step.after : step.after === 0 ? [] : [step.after];
+    if (!after.every(n => Number.isInteger(n) && n > 0 && n <= index)) return;
+    steps.push({ ...step, after: [...new Set(after)] });
+  }
+  return { ...plan, steps };
+}
+
+function dependencyLabel(after: number[]) {
+  return after.length ? '等待任务 ' + after.join('、') : '未指定依赖';
 }
 
 export function WorkPlanLoading() {
@@ -75,7 +85,8 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   const brief = chatGoal && !editingOverview;
   const standalone = plan.kind === 'task' && !manual && !steps.length && editor?.kind !== 'step';
   const included = steps.filter(s => s.included);
-  const missing = included.find(s => s.after && !steps[s.after - 1].included);
+  const missing = included.find(s => s.after.some(n => !steps[n - 1].included));
+  const missingNumbers = missing?.after.filter(n => !steps[n - 1].included).join('、');
   const valid = !!title.trim() && (!steps.length || included.length > 0 || plan.kind === 'goal') && !missing && included.every(s => s.title.trim() && s.instruction.trim());
   const incompleteGoal = !manual && plan.kind === 'goal' && (!summary.trim() || !criteria.some(c => c.title.trim()));
   const submitted = !manual && (confirmed || receipt === '已发给 Being');
@@ -93,7 +104,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     const decisions = plan.questions.map((q, i) => [q.question, q.detail, '可选：' + q.options.join(' ／ '),
       !answers[i].value.trim() ? '已跳过' : (answers[i].custom ? '自定义：' : '已选：') + answers[i].value.trim()].filter(Boolean).join('\n'));
     const stepText = (s: Step, i: number) =>
-      `${i + 1}. ${s.title}｜${names[s.executor]}｜${s.after ? '等待任务 ' + s.after : '未指定依赖'}\n${s.instruction}`;
+      `${i + 1}. ${s.title}｜${names[s.executor]}｜${dependencyLabel(s.after)}\n${s.instruction}`;
     const reference = scope?.();
     const message = [incompleteGoal ? `/work 请为目标「${title.trim()}」补全预期成果与验收标准，返回完整计划供我确认。${reference || ''}` : reference ? `/work 我已确认 ${reference} 的执行编排：${title.trim()}`
       : '/work 我已确认以下' + kind + '方案，请按此创建：' + title.trim(), reference && '【编排对象】\n' + kind, standalone ? '【任务交付】\n' + (summary.trim() || title.trim()) : summary.trim(),
@@ -121,12 +132,12 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   };
   const columns: number[][] = [], ranks: number[] = [], links: [number, number][] = [];
   steps.forEach((step, index) => {
-    const rank = step.after ? ranks[step.after - 1] + 1 : 0;
+    const rank = Math.max(0, ...step.after.map(n => ranks[n - 1] + 1));
     ranks.push(rank);
     (columns[rank] ??= []).push(index);
-    if (step.after) links.push([step.after - 1, index]);
+    for (const n of step.after) links.push([n - 1, index]);
   });
-  const editStep = (i: number) => setEditor({ kind: 'step', index: i, value: steps[i] || { title: '', instruction: '', after: 0, executor: '' } });
+  const editStep = (i: number) => setEditor({ kind: 'step', index: i, value: steps[i] || { title: '', instruction: '', after: [], executor: '' } });
   const editCriterion = (i: number) => setEditor({ kind: 'criterion', index: i, value: criteria[i] || { title: '' } });
   const saveRow = () => {
     if (!editor) return;
@@ -148,8 +159,16 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
           <label>交付要求<textarea aria-label="交付要求" rows={3} required value={editor.value.instruction} onChange={e => setEditor({ ...editor, value: { ...editor.value, instruction: e.target.value } })} /></label>
           <label>执行器<select aria-label="执行器" value={editor.value.executor} onChange={e => setEditor({ ...editor, value: { ...editor.value, executor: e.target.value } })}>
             {Object.entries(names).filter(([id]) => !id || !available || available.includes(id) || editor.value.executor === id).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
-          <label>前置任务<select aria-label="前置任务" value={editor.value.after} onChange={e => setEditor({ ...editor, value: { ...editor.value, after: Number(e.target.value) } })}>
-            <option value={0}>未指定依赖</option>{steps.slice(0, editor.index).map((s, i) => <option value={i + 1} key={i}>{i + 1}. {s.title}</option>)}</select></label>
+          {editor.index > 0 && <div className={styles.prerequisites} role="group" aria-label="前置任务">
+            <small>前置任务 · 勾选的任务全部验收后开工</small>
+            {steps.slice(0, editor.index).map((s, i) => <label key={i} className={styles.check}>
+              <input type="checkbox" checked={editor.value.after.includes(i + 1)} onChange={e => {
+                const selected = editor.value.after;
+                const after = e.target.checked ? [...selected, i + 1].sort((a, b) => a - b) : selected.filter(n => n !== i + 1);
+                setEditor({ ...editor, value: { ...editor.value, after } });
+              }} />{i + 1}. {s.title}
+            </label>)}
+          </div>}
         </> : <>
           <label>标准标题<input aria-label="标准标题" autoFocus required value={editor.value.title} onChange={e => setEditor({ ...editor, value: { ...editor.value, title: e.target.value } })} /></label>
           <label>补充说明<textarea aria-label="补充说明" rows={2} value={editor.value.detail || ''} onChange={e => setEditor({ ...editor, value: { ...editor.value, detail: e.target.value } })} /></label>
@@ -160,7 +179,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
         </>}</div>
         <footer>{(editor.kind === 'step' ? editor.index < steps.length : editor.index < criteria.length) && <button type="button" onClick={() => {
           if (editor.kind === 'criterion') setCriteria(criteria.filter((_, i) => i !== editor.index));
-          else setSteps(steps.filter((_, i) => i !== editor.index).map(s => ({ ...s, after: s.after === editor.index + 1 ? 0 : s.after > editor.index + 1 ? s.after - 1 : s.after })));
+          else setSteps(steps.filter((_, i) => i !== editor.index).map(s => ({ ...s, after: s.after.filter(n => n !== editor.index + 1).map(n => n > editor.index + 1 ? n - 1 : n) })));
           setEditor(undefined);
         }}>删除此项</button>}
           <button type="button" onClick={() => setEditor(undefined)}>取消</button>
@@ -198,7 +217,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
         return <li key={number} value={number}>
           <span aria-hidden="true">{number}</span>
           <span className={styles.stepTitle}>{step.title}</span>
-          <small>{[names[step.executor], step.after && '等待任务 ' + step.after].filter(Boolean).join(' · ')}</small>
+          <small>{[names[step.executor], step.after.length > 0 && dependencyLabel(step.after)].filter(Boolean).join(' · ')}</small>
         </li>;
       })}</ol>}
       {(included.length > 3 || criteria.length > 0 || plan.questions.length > 0) && <small>{[
@@ -207,7 +226,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
         plan.questions.length > 0 && `范围问题已答 ${answered}/${plan.questions.length}`,
       ].filter(Boolean).join(' · ')}</small>}
       {!title.trim() && <p role="status">请在详情中填写目标名称。</p>}
-      {missing ? <p role="status">「{missing.title}」依赖任务 {missing.after}，请在详情中勾选前置任务或修改依赖。</p>
+      {missing ? <p role="status">「{missing.title}」依赖任务 {missingNumbers}，请在详情中勾选前置任务或修改依赖。</p>
         : steps.length > 0 && !included.length && <p role="status">未选择初始任务，由 Being 按目标动态拓展。</p>}
       {editor && <p role="status">请在详情中保存或取消正在编辑的内容。</p>}
     </div>}
@@ -275,12 +294,12 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
           {!steps.length ? <p>由 Being 根据目标和执行结果动态拓展任务，也可以先添加已明确的任务。</p> : canvas ? <div className={styles.nodes}>
             <WorkGraph columns={columns} edges={links} label="任务依赖图" relation="dependency" edgeEnabled={(from, to) => steps[from].included && steps[to].included} renderNode={i =>
               <button type="button" disabled={!!editor} onClick={() => editStep(i)} data-included={steps[i].included}>
-                <small>{steps[i].after ? '等待任务 ' + steps[i].after : '未指定依赖'}</small><strong>{i + 1}. {steps[i].title}</strong>
+                <small>{dependencyLabel(steps[i].after)}</small><strong>{i + 1}. {steps[i].title}</strong>
                 <span>{names[steps[i].executor]}<Icon name="chat-edit" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></span>
               </button>} />
           </div> : <ol className={styles.planRows}>{steps.map((s, i) => {
             const details = [!s.included && !manual && '未纳入', (manual || s.executor) && names[s.executor],
-              s.after > 0 && `等待「${steps[s.after - 1].title}」`].filter(Boolean).join(' · ');
+              s.after.length > 0 && '等待' + s.after.map(n => `「${steps[n - 1].title}」`).join('、')].filter(Boolean).join(' · ');
             return <li key={i}>
               <label className={styles.planSelection}><input type="checkbox" aria-label={`纳入任务 ${i + 1} ${s.title}`} checked={s.included}
                 onChange={e => setSteps(steps.map((v, n) => n === i ? { ...v, included: e.target.checked } : v))} /></label>
@@ -293,7 +312,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
             })}</ol>}
           {!manual && editor?.kind === 'step' && (canvas || editor.index === steps.length) && rowForm}
           {steps.length > 0 && !included.length && <p role="status">{plan.kind === 'goal' ? '未选择初始任务，由 Being 按目标动态拓展。' : '至少勾选一个任务，或删除任务后交给 Being 安排。'}</p>}
-          {missing && <p role="status">「{missing.title}」依赖任务 {missing.after}，请勾选前置任务或修改依赖。</p>}
+          {missing && <p role="status">「{missing.title}」依赖任务 {missingNumbers}，请勾选前置任务或修改依赖。</p>}
         </>}
       </section>}
       {(criteria.length > 0 || !standalone) && <details open={manual || undefined}>

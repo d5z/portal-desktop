@@ -16,7 +16,12 @@ for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('bei
 const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
 history[15].proactive = true;
 history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({
-  kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',steps:[],
+  kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',steps:[
+    {title:'制作首页',instruction:'交付首页',executor:'',after:0},
+    {title:'制作议程',instruction:'交付议程页',executor:'',after:0},
+    {title:'检查首页',instruction:'检查首页布局',executor:'',after:1},
+    {title:'打包手册',instruction:'汇总两页',executor:'',after:[2,3]},
+  ],
   questions:[
     {question:'这条推送应该在哪个范围显示？',options:['全部对话','仅当前场景']},
     {question:'手册需要包含哪些内容？',options:['首页和议程']},
@@ -236,6 +241,33 @@ try {
   assert.equal(await agendaAnswer.getAttribute('aria-pressed'),'true');
   await reopenedPlan.getByRole('button',{name:'Q1',exact:true}).click();
   assert.equal(await reopenedPlan.getByRole('button',{name:'全部对话',exact:true}).getAttribute('aria-pressed'),'true');
+  await reopenedPlan.getByRole('button',{name:/^初始任务/}).click();
+  await reopenedPlan.getByRole('button',{name:'编排画布'}).click();
+  const graph = reopenedPlan.getByLabel('任务依赖图');
+  await graph.getByRole('button',{name:/等待任务 2、3.*打包手册/}).waitFor();
+  assert.equal(await graph.locator('path[data-relation="dependency"]').count(),3);
+  for (const width of [510, 1200]) {
+    await page.setViewportSize({width,height:850});
+    await reopenedPlan.locator('[data-direction="'+(width===510?'vertical':'horizontal')+'"]').waitFor();
+    await graph.screenshot({animations:'disabled',path:`test-results/work-plan-multi-${width}.png`});
+    assert(await graph.evaluate(el=>{
+      const svg=el.querySelector('svg');
+      if(svg.clientHeight!==svg.parentElement.clientHeight)return false;
+      const cards=[...el.querySelectorAll('button')].map(b=>b.getBoundingClientRect());
+      return [...el.querySelectorAll('path[data-relation]')].every(path=>{
+        const matrix=path.getScreenCTM();
+        for(let i=0;i<path.getTotalLength();i+=4){
+          const {x,y}=path.getPointAtLength(i).matrixTransform(matrix);
+          if(cards.some(r=>x>r.left+1 && x<r.right-1 && y>r.top+1 && y<r.bottom-1))return false;
+        }
+        return true;
+      });
+    }),`依赖线被裁剪或穿过卡片（${width}px）`);
+  }
+  await reopenedPlan.getByRole('button',{name:'任务清单'}).click();
+  await reopenedPlan.getByRole('button',{name:'2. 制作议程'}).click();
+  await reopenedPlan.getByRole('button',{name:'删除此项'}).click();
+  await reopenedPlan.getByText('等待「检查首页」',{exact:true}).waitFor();
   await reopenedPlan.getByRole('button',{name:'返回提交记录'}).click();
   await submittedPlan.getByRole('heading',{name:'河岸开放日手册'}).waitFor();
   await page.setViewportSize({width:1100,height:1200});
@@ -297,9 +329,17 @@ try {
   await plan.getByRole('button',{name:/添加任务/}).click();
   await stepForm.getByLabel('任务名称').fill('发布预览');
   await stepForm.getByLabel('交付要求').fill('提供预览地址');
-  assert.equal(await stepForm.getByLabel('前置任务').inputValue(),'0');
-  await stepForm.getByLabel('前置任务').selectOption('2');
+  const prerequisites=stepForm.getByRole('group',{name:'前置任务'});
+  assert.equal(await prerequisites.getByRole('checkbox',{checked:true}).count(),0);
+  await prerequisites.getByLabel('2. 检查布局').check();
+  await prerequisites.getByLabel('1. 制作官网').check();
   await stepForm.getByRole('button',{name:'保存'}).click();
+  const layout=plan.getByLabel('纳入任务 2 检查布局');
+  await layout.uncheck();
+  await plan.getByText(/「发布预览」依赖任务 2/).waitFor();
+  assert(await plan.getByRole('button',{name:'创建并开工'}).isDisabled());
+  await layout.check();
+  assert(await plan.getByRole('button',{name:'创建并开工'}).isEnabled());
   await plan.locator('summary').filter({hasText:'验收标准'}).click();
   await plan.getByRole('button',{name:/可离线打开/}).click();
   const criterionForm=plan.getByRole('form',{name:'编辑验收标准'});
@@ -335,7 +375,7 @@ try {
   assert.match(preparedPlan,/搭建 D5 渲染器官网/);
   assert.equal(await frame.locator('#input').getByText('@D5 官网',{exact:true}).count(),1);
   assert.match(preparedPlan,/交付可离线浏览的 D5 官网/);
-  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待任务 2/);
+  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待任务 1、2/);
   assert.match(preparedPlan,/可选，人工确认/);
   assert.match(preparedPlan,/断网打开首页后可跳转至案例/);
   assert.match(preparedPlan,/已选：单页落地页/);

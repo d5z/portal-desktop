@@ -73,7 +73,7 @@ export function WorkGraph<K extends string | number>({ columns, edges, label, re
     }}
     onLostPointerCapture={() => { drag.current = null; }}>
     {availableWidth > 0 && <div className={styles.graph} style={{ width: (vertical ? cross : length) + (hasLoop ? gutter : 0), height: vertical ? length : cross }}>
-      <svg aria-hidden="true" width="100%" height="100%">
+      <svg aria-hidden="true" width="100%" style={{ height: '100%' }}>
         <defs><marker id={marker} viewBox="0 0 8 8" refX="4" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse">
           <circle cx="4" cy="4" r="2.7" fill="var(--bg)" stroke="context-stroke" strokeWidth="1.4" />
         </marker></defs>
@@ -89,11 +89,18 @@ export function WorkGraph<K extends string | number>({ columns, edges, label, re
             const end = vertical ? b.y : b.x;
             const from = vertical ? a.x + width / 2 : a.y + height / 2;
             const to = vertical ? b.x + width / 2 : b.y + height / 2;
-            const mid = (start + end) / 2;
-            const radius = Math.min(9, Math.abs(to - from) / 2, (end - start) / 2);
-            const bend = Math.sign(to - from) * radius;
             const point = (along: number, across: number) => vertical ? across + ' ' + along : along + ' ' + across;
-            path = `M${point(start, from)} L${point(mid - radius, from)} Q${point(mid, from)} ${point(mid, from + bend)} L${point(mid, to - bend)} Q${point(mid, to)} ${point(mid + radius, to)} L${point(end, to)}`;
+            if (end - start > gap) {
+              // Skip intermediate ranks in the outside gutter, clear of their cards.
+              const lane = from < cross / 2 ? gutter / 2 : cross - gutter / 2;
+              const exit = start + gap / 3, entry = end - gap / 3;
+              path = `M${point(start, from)} L${point(exit, from)} L${point(exit, lane)} L${point(entry, lane)} L${point(entry, to)} L${point(end, to)}`;
+            } else {
+              const mid = (start + end) / 2;
+              const radius = Math.min(9, Math.abs(to - from) / 2, (end - start) / 2);
+              const bend = Math.sign(to - from) * radius;
+              path = `M${point(start, from)} L${point(mid - radius, from)} Q${point(mid, from)} ${point(mid, from + bend)} L${point(mid, to - bend)} Q${point(mid, to)} ${point(mid + radius, to)} L${point(end, to)}`;
+            }
           }
           return <path key={id + '/' + target} data-relation={relation} data-enabled={edgeEnabled?.(id, target)} data-active={highlighted === id || highlighted === target}
             d={path} fill="none" strokeWidth="1.5" markerStart={'url(#' + marker + ')'} markerEnd={'url(#' + marker + ')'} />;

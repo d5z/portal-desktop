@@ -3,7 +3,7 @@ import WarmTooltip from '../../shared/components/react-bits/WarmTooltip';
 import styles from './progress.module.scss';
 
 const scopes = {
-  goal: { label: '任务完成进度', basis: '统计项目归属及直接关联的任务' },
+  goal: { label: '一级任务完成进度', basis: '统计目标下的一级任务，子任务在父任务中单独统计' },
   project: { label: '任务完成进度', basis: '统计项目中的任务' },
   subtasks: { label: '子任务完成进度', basis: '统计当前任务的直属子任务' },
   round: { label: '任务完成进度', basis: '统计浮层中展示的任务' },
@@ -38,6 +38,7 @@ export function WorkProgress({ completion, scope, size = 16, iconOnly }: {
     <span className={styles.progress} data-work-progress={scope} role="progressbar"
       aria-label={label} aria-valuemin={0} aria-valuenow={completed} aria-valuemax={denominator} aria-valuetext={counts} tabIndex={0}>
       <WorkProgressRing size={size} fraction={completed / denominator} />
+      {!iconOnly && scope === 'goal' && <span>一级任务</span>}
       {!iconOnly && <span>{counts}</span>}
     </span>
   </WarmTooltip>;

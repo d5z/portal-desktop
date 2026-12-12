@@ -2030,8 +2030,8 @@ workTest: try {
   await stepEditor.getByLabel('任务名称').fill('验收官网');
   await stepEditor.getByLabel('交付要求').fill('检查桌面和手机布局');
   await stepEditor.getByLabel('执行器',{exact:true}).selectOption('codex');
-  assert.equal(await stepEditor.getByLabel('前置任务').inputValue(),'0');
-  await stepEditor.getByLabel('前置任务').selectOption('1');
+  assert.equal(await stepEditor.getByRole('checkbox',{name:'1. 搭建首页'}).isChecked(),false);
+  await stepEditor.getByRole('group',{name:'前置任务'}).getByRole('checkbox').check();
   await stepEditor.getByRole('button',{name:'保存'}).click();
   await canvas.getByRole('button',{name:'编排画布'}).click();
   await canvas.screenshot({path:path.join(output,'d5-work-plan.png')});
@@ -3832,7 +3832,7 @@ workTest: try {
   await stepEditor.getByLabel('任务名称').fill('验收下载入口');
   await stepEditor.getByLabel('执行器',{exact:true}).selectOption('codex');
   await stepEditor.getByLabel('交付要求',{exact:true}).fill('验收首页的下载入口');
-  await stepEditor.getByLabel('前置任务').selectOption('1');
+  await stepEditor.getByRole('group',{name:'前置任务'}).getByRole('checkbox').check();
   await stepEditor.getByRole('button',{name:'保存'}).click();
   await scopedCanvas.getByRole('button',{name:'准备创建',exact:true}).click();
   await scopedCanvas.waitFor({state:'hidden'});

@@ -270,7 +270,7 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
         {project || item ? <div hidden={!custom}><WorkPlan key={project?.id || item?.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
             plan={{ kind: target && !item ? 'goal' : 'task', title: target?.title || '',
               summary: target && 'outcome' in target ? target.outcome : '', criteria: target?.acceptanceCriteria, questions: [],
-              steps: item ? [{ title: item.title, instruction: item.specification || item.description, executor: item.executor, after: 0 }] : [] }}
+              steps: item ? [{ title: item.title, instruction: item.specification || item.description, executor: item.executor, after: [] }] : [] }}
             scope={target && (() => workDraftLink(target.title, target.id, { kind: 'plan' }))}
             prepare={message => prepare(message, project).then(close)} /></div>
           : <p className={styles.hint}>{target ? '请先在这个目标下添加或关联项目。' : '创建项目后，就可以配置任务编排。'}</p>}
