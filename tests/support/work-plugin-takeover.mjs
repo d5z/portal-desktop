@@ -91,8 +91,16 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   await page.frameLocator('iframe[title="HTML 文件预览"]').getByRole('heading', { name: '事项归档预览' }).waitFor();
   await page.screenshot({ path: path.join(output, 'work-plugin-takeover.png'), animations: 'disabled' });
   await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
+  await page.locator('iframe[title="HTML 文件预览"]').waitFor({ state: 'detached' });
 
-  await nav.getByRole('button', { name: '导入 / 同步', exact: true }).click();
+  // Closing the preview resizes the plugin frame. Use keyboard navigation
+  // while its pointer coordinates are changing and verify the actual read.
+  const [catalog] = await Promise.all([
+    page.waitForResponse(row => row.url().endsWith('/api/work/imports?view=overview') && row.request().method() === 'GET'),
+    nav.getByRole('button', { name: '导入 / 同步', exact: true }).press('Enter'),
+  ]);
+  assert.equal(catalog.status(), 200);
+  assert((await catalog.json()).sessions.some(session => session.id === 'agent_codex_history'));
   await plugin.getByRole('checkbox', { name: /长会话性能检查/ }).check();
   const importResponse = page.waitForResponse(row => row.url().includes('/api/work/imports?view=overview') && row.request().method() === 'PATCH');
   await plugin.getByRole('button', { name: '同步所选内容', exact: true }).click();
