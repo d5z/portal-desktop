@@ -1275,7 +1275,7 @@ export function Work({ app }: { app: AppModel }) {
             delegate={project => void delegate(project)} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url).catch(app.toastError)}
             projectMenu={(value, actions) => projectMenuProps(value, false, actions)} taskMenu={taskMenuProps} toastError={app.toastError} rowRuns={rowRuns} attentionById={attentionById} />
             : work.goalId ? <div className={styles.empty}><p role="alert">找不到这个事项目标。</p></div>
-            : <WorkGoalList key={endpoint} work={work} planWithBeing={planNewGoal} host={taskToolbarHost} menu={goalMenuProps} toastError={app.toastError} />
+            : <WorkGoalList key={endpoint} work={work} planWithBeing={planNewGoal} host={taskToolbarHost} menu={goalMenuProps} />
           : resultsView && !work.importing ? <WorkResultsPanel key={projectPage?.id || 'all'} work={work} scopeProjectId={projectPage?.id} host={taskToolbarHost}
             searchResult={projectPage ? undefined : searchResult} clearSearchResult={clearSearchResult}
             openPlace={openPlace} openArtifact={url => void app.api.openBrowser(url).catch(app.toastError)}

@@ -1,6 +1,6 @@
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
 import type { WorkSceneProgress, WorkTaskOverview } from '../../../shared/work/split';
-import { workLaunchSession, workThreads } from '../../../shared/work/view';
+import { workLaunchSession, workSessionStages, workThreads } from '../../../shared/work/view';
 import { workQueueNotice, workStages } from '../../../shared/work/domain';
 
 export const runLabels: Record<SceneTask['status'], string> = {
@@ -26,6 +26,38 @@ export interface WorkProgressRow {
   action: string;
 }
 
+export function openWorkQuestion(task: WorkTaskOverview) {
+  if (task.stage !== 'done' && task.stage !== 'cancelled') return task.questions?.find(q => q.status === 'open');
+}
+
+export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): WorkProgressRow {
+  const { id, title, stage, execution, dispatch, result } = task;
+  const executor = live?.executor || task.executor;
+  const base = { id, title, task, sessionId: execution?.taskId, executor: executor && (executorLabels[executor] || executor) };
+  if (stage === 'done' || stage === 'cancelled') return { ...base, signal: 'finished', status: workStages[stage],
+    action: stage === 'done' && result?.status === 'done' ? '查看交付' : '处理任务' };
+  if (dispatch === 'queued') return { ...base, signal: 'waiting', status: runLabels.queued, runStatus: 'queued',
+    executor: executorLabels.internal, detail: workQueueNotice, action: '查看任务' };
+
+  const question = openWorkQuestion(task);
+  const runStatus = execution?.runId ? live?.status ?? execution.status ?? 'unknown' : execution?.status;
+  const outcome = stage === 'blocked' && result && workSessionStages[result.status] === 'blocked' ? result.status : runStatus;
+  const failed = outcome && workSessionStages[outcome] === 'blocked';
+  const attention = question || task.decision || failed || dispatch === 'failed' || stage === 'blocked' || stage === 'review';
+  const unknown = dispatch === 'unconfirmed' || runStatus === 'unknown' || stage === 'in_progress' && !runStatus && dispatch !== 'starting';
+  const status = question ? '待答复' : failed ? runLabels[outcome] : dispatch === 'failed' ? '执行失败'
+    : stage === 'blocked' || stage === 'review' ? workStages[stage] : task.decision ? '待判断'
+    : task.waitingFor ? '等待前置' : unknown ? '状态待核对' : dispatch === 'starting' ? '正在启动'
+    : stage === 'in_progress' && runStatus === 'running' ? workStages.in_progress
+    : runStatus && isActiveTaskStatus(runStatus) ? runLabels[runStatus]
+    : stage === 'in_progress' && runStatus ? runLabels[runStatus] : workStages[stage];
+  return { ...base, status, runStatus,
+    signal: attention ? 'attention' : unknown ? 'unknown' : runStatus === 'running' ? 'running' : 'waiting',
+    detail: question?.prompt || task.decision || task.waitingFor ||
+      (stage === 'review' && result?.status !== 'done' ? '暂无可审核交付' : undefined),
+    action: question ? '答复问题' : stage === 'review' && result?.status === 'done' ? '审核交付' : '处理任务' };
+}
+
 export function workProgressRows(progress: WorkSceneProgress | null | undefined, sessions: SceneTask[], sceneId?: string) {
   const tasks = new Map((progress?.targets || []).filter(task => task.id.startsWith('work_')).map(task => [task.id, task]));
   const linkedRuns = new Set([...tasks.values()].flatMap(({ execution }) => [
@@ -35,32 +67,11 @@ export function workProgressRows(progress: WorkSceneProgress | null | undefined,
   const included = new Set(progress?.records.at(-1)?.targets.map(row => row.id) || []);
   const sessionsById = new Map(sessions.map(session => [session.id, session]));
   for (const task of tasks.values()) {
-    const closed = task.stage === 'done' || task.stage === 'cancelled';
-    const question = !closed && task.questions?.find(q => q.status === 'open');
-    if (task.dispatch === 'queued') {
-      rows.push({ id: task.id, title: task.title, task, signal: 'waiting', status: runLabels.queued, runStatus: 'queued',
-        executor: executorLabels.internal, detail: workQueueNotice, action: '查看任务' });
-      continue;
-    }
-    const execution = task.execution;
-    const live = execution?.taskId ? sessionsById.get(execution.taskId) : undefined;
-    const runStatus = execution?.runId ? live?.status ?? execution.status ?? 'unknown' : execution?.status;
-    const running = runStatus && isActiveTaskStatus(runStatus);
-    const failure = task.dispatch === 'failed' || task.stage === 'blocked' || !!runStatus &&
-      ['failed', 'interrupted', 'budget_exhausted', 'timeout'].includes(runStatus);
-    const unknown = task.dispatch === 'unconfirmed' || runStatus === 'unknown' || task.stage === 'in_progress' && !runStatus && task.dispatch !== 'starting';
-    const waiting = task.dispatch === 'pending' || task.dispatch === 'starting';
-    const stageLabel = closed ? workStages[task.stage] : question ? '待答复' : task.stage === 'review' ? '待审核'
-      : failure && task.stage === 'blocked' ? '已阻塞' : failure ? '执行失败'
-      : unknown ? '状态待核对' : running ? runLabels[runStatus] : waiting ? task.dispatch === 'starting' ? '派发确认中' : '待派发' : workStages[task.stage];
-    if (!question && !failure && !running && !unknown && !waiting && task.stage !== 'review' && !task.result && !included.has(task.id)) continue;
-    rows.push({ id: task.id, title: task.title, status: stageLabel, task, sessionId: execution?.taskId, runStatus,
-      executor: executorLabels[live?.executor || task.executor || ''] || live?.executor || task.executor,
-      signal: closed ? 'finished' : question || failure || task.stage === 'review' ? 'attention'
-        : unknown ? 'unknown' : running ? 'running' : 'waiting',
-      detail: question ? question.prompt : task.decision || task.waitingFor ||
-        (runStatus && (question || task.stage === 'review' || failure) ? runLabels[runStatus] : undefined),
-      action: question ? '答复问题' : task.stage === 'review' ? '查看交付' : '查看任务' });
+    const live = task.execution?.taskId ? sessionsById.get(task.execution.taskId) : undefined;
+    const row = workTaskProgress(task, live);
+    if (row.signal === 'waiting' && !task.dispatch && !task.waitingFor && !row.runStatus && !task.result && !included.has(task.id)) continue;
+    if (row.signal === 'finished' && !task.result && !included.has(task.id)) continue;
+    rows.push(row);
   }
   for (const thread of workThreads(sessions.filter(row => sceneId && row.sceneId === sceneId))) {
     if (thread.tasks.some(turn => linkedRuns.has(turn.id) || (turn.parentTaskId && linkedRuns.has(turn.parentTaskId)))) continue;

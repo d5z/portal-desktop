@@ -3658,7 +3658,7 @@ workTest: try {
     '交付前重新解压压缩包，核对两页标题、案例图片与链接；交付清单应包含页面、资源和预览说明。',
   ].join('\n');
   const legacyCriterion='在一台断网的电脑上解压交付包，打开首页，点击案例入口并返回首页。再将窗口缩窄至手机宽度，确认两页的导航仍可操作，所有按钮文字都显示完整。';
-  const home=await command('create',{...d5Fields,title:'制作 D5 首页',description:'交付可离线预览的首页与渲染案例页，两页可以往返。',specification:homeSpec,acceptanceCriteria:['C1 首页与案例页可往返（必选，Being 核验）：能进入案例并返回首页。通过条件：点击两个入口。','移动端无横向溢出',legacyCriterion]});
+  const home=await command('create',{...d5Fields,title:'制作 D5 首页',description:'交付可离线预览的首页与渲染案例页，两页可以往返。',specification:homeSpec,acceptanceCriteria:['C1 首页与案例页可往返（必选，Being 核验）：能进入案例并返回首页。通过条件：点击两个入口。','C2（必选，人工确认）：移动端无横向溢出',legacyCriterion]});
   const cases=await command('create',{...d5Fields,title:'整理案例展示',parentId:home.id,quote:'首页、案例、下载'});
   const [invalidQuote]=await Promise.all([
     page.waitForResponse(res=>res.url()==='beings://desktop/api/work/items' && res.request().method()==='POST'),
@@ -3798,6 +3798,8 @@ workTest: try {
   await criteriaList.getByText('首页与案例页可往返',{exact:true}).waitFor();
   await criteriaList.getByText('Being 核验',{exact:true}).waitFor();
   await criteriaList.getByText('点击两个入口。',{exact:false}).waitFor();
+  assert.equal(await criteriaList.getByText('C2',{exact:true}).count(),1);
+  await criteriaList.getByText('移动端无横向溢出',{exact:true}).waitFor();
   await criteriaList.getByText(legacyCriterion,{exact:true}).waitFor();
   await page.clock.runFor(200);
   await criteriaList.screenshot({path:path.join(output,'d5-acceptance-expanded.png')});
@@ -3887,6 +3889,9 @@ workTest: try {
   assert((await lastDraft()).text.includes('待审核'));
   assert((await lastDraft()).text.includes(d5Goal.id+'#read'));
   await chooseGoalStage('待办');
+  // Pausing auto-start keeps the prerequisite. Remove it before finishing the task manually.
+  await assert.rejects(command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'done'}),/等待「制作 D5 首页」验收完成/);
+  await command('automate',{item_id:download.id,wakeup:null});
   await command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'done'});
   await page.clock.runFor(100);
   await goalView.getByText('当前没有「待办」的任务。',{exact:true}).waitFor();
@@ -3899,7 +3904,8 @@ workTest: try {
   await d5GoalTasks.waitFor();
   await splitChat.click();
   await page.setViewportSize({width:460,height:800});
-  assert(await goalView.evaluate(element=>element.scrollWidth===element.clientWidth));
+  // Wait until the split pane finishes collapsing before measuring the narrow layout.
+  await page.waitForFunction(el=>el.scrollWidth===el.clientWidth,await goalView.elementHandle());
   await chooseLayout('看板');
   assert(await goalBoard.evaluate(el=>el.scrollWidth>el.clientWidth));
   assert(await goalView.evaluate(el=>el.scrollWidth===el.clientWidth));
@@ -4074,8 +4080,11 @@ workTest: try {
   const closedGoal=page.getByRole('region',{name:'事项目标',exact:true});
   await closedGoal.getByText('目标已结项，仍有未完成任务',{exact:true}).waitFor();
   await closedGoal.screenshot({path:path.join(output,'goal-closed.png'),animations:'disabled'});
-  await callWork('update-goal',{goal_id:d5Goal.id,status:'active'});
+  const statusLabel=`修改「${d5Goal.title}」状态`;
+  await closedGoal.getByRole('button',{name:statusLabel,exact:true}).click();
+  await closedGoal.getByRole('listbox',{name:statusLabel,exact:true}).getByRole('option',{name:'未完成',exact:true}).click();
   await closedGoal.getByRole('region',{name:'目标总览',exact:true}).getByRole('img',{name:'未完成',exact:true}).waitFor();
+  assert.equal((await page.evaluate(id=>window.workApp.work.workRequest('goals/'+id),d5Goal.id)).status,'active');
   assert.deepEqual(await callWork('session-visibility',{task_id:'sub_report',projectVisible:false}),{id:'sub_report',projectVisible:false});
   await callWork('session-visibility',{task_id:'sub_report',projectVisible:true});
   assert((await callWork('connections')).some(row=>row.id==='codex'));

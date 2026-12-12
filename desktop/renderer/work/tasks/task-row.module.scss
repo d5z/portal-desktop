@@ -140,6 +140,10 @@
     content: '';
   }
 
+  &[data-signal='waiting'] {
+    --task-signal: var(--secondary);
+  }
+
   &[data-signal='blocked'] {
     --task-signal: var(--error);
   }

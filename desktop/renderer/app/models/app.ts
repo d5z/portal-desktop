@@ -63,7 +63,9 @@ export class AppModel extends Store {
     const homeName = this.homeState?.beingName?.trim();
     const profile = homeName === 'My Being' ? '' : homeName;
     if (this.homeOnly) return profile || this.homeState?.chatBeingId || 'Being';
-    return this.chatBeingName || this.town.displayName?.trim() || profile || this.snapshot?.settings.being.trim() || 'Being';
+    const id = this.snapshot?.settings.being.trim();
+    const name = this.chatBeingName?.trim();
+    return (name !== id && name) || this.town.displayName?.trim() || profile || id || 'Being';
   }
   private updateHome(state: HomeState) {
     if (this.homeState?.revision !== undefined && state.revision !== undefined && state.revision <= this.homeState.revision) return;

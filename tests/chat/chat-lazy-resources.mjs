@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 const bundle=await build({plugins: [{ name: 'attachment-protocol-fixture', setup(builder) {
   // Plain Chromium serves the Electron attachment request over the fixture's HTTP origin.
-  builder.onLoad({ filter: /attachment-view\.ts$/ }, async args => ({
+  builder.onLoad({ filter: /attachments[\\/]services[\\/]view\.ts$/ }, async args => ({
     loader: 'ts', contents: (await readFile(args.path, 'utf8')).replaceAll("'beings://chat'", 'location.origin'),
   }));
 } }], stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`

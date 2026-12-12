@@ -301,16 +301,10 @@ export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | 
   }
 }
 
-export function workTaskWait(item: WorkItem, items: WorkItem[]) {
-  if (item.stage === 'done' || item.stage === 'cancelled') return;
-  const question = item.questions?.find(row => row.status === 'open');
-  if (question) return '待你答复 · ' + question.prompt;
-  if (workQueuedLaunch(item)) return workQueueNotice;
-  if (item.stage === 'todo' || item.stage === 'backlog') return workDependencyWait(item, items);
-  if (item.stage === 'review') {
-    const delivery = workLatestDelivery(item);
-    if (delivery) return '待核对交付 v' + delivery.deliveryVersion;
-  }
+/** A dependency gates the first launch, not follow-ups on an existing run. */
+export function workPendingDependency(item: WorkItem, items: WorkItem[]) {
+  if (!item.wakeup || item.runIds.length || item.stage === 'done' || item.stage === 'cancelled') return;
+  return workDependencyWait(item, items);
 }
 
 export function workQuestionMatchesRun(item: WorkItem, resume: NonNullable<WorkQuestion['resume']>) {

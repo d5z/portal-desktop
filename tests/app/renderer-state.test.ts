@@ -105,6 +105,8 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   expect(app.beingDisplayName).toBe('willow');
   app.town.live = { ...live(), display: '柳树' };
   expect(app.beingDisplayName).toBe('柳树');
+  app.chatBeingName = 'willow';
+  expect(app.beingDisplayName).toBe('柳树');
   app.chatBeingName = '春柳';
   app.applySnapshot(state(), true);
   expect(app.beingDisplayName).toBe('春柳');

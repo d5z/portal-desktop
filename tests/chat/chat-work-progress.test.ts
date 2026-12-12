@@ -37,6 +37,18 @@ it('shows one row for an executing task with an Ask and ignores questions on clo
   ]);
 });
 
+it('distinguishes dependency waits from the executor queue and ignores stale dispatch after closure', () => {
+  const targets = [
+    task('next', { waitingFor: '等待清单验收', prerequisiteId: 'work_list' }),
+    task('queued', { dispatch: 'queued' }),
+    task('closed', { stage: 'cancelled', dispatch: 'queued' }),
+  ];
+  expect(workProgressRows({ targets, records: [] }, [], 'one')).toMatchObject([
+    { id: 'work_next', signal: 'waiting', status: '等待前置', detail: '等待清单验收' },
+    { id: 'work_queued', signal: 'waiting', status: '已排队', runStatus: 'queued' },
+  ]);
+});
+
 it('keeps the independent thread visible during a follow-up and hides it after completion', () => {
   const root = session('sub_root', { status: 'done', brief: '清点文档' });
   const followup = session('sub_next', { parentTaskId: root.id, createdAt: 3 });

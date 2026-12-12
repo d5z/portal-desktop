@@ -25,6 +25,7 @@ import { WorkMaterialLink } from '../components/artifacts';
 import { WorkButton, WorkIconButton } from '../components/button';
 import { WorkChoiceList, WorkFieldPicker, WorkPopover } from '../components/picker';
 import styles from '../work.module.scss';
+import { GoalStatusPicker } from './goal-list';
 import detail from './goal-details.module.scss';
 
 function GoalSection({ work, title, summary, icon, defaultOpen, children }: {
@@ -181,9 +182,9 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
     <div className={styles.goalContent}>
       <section className={detail.overview} aria-label="目标总览">
         <header className={detail.identity}>
-          <span className={detail.status} data-state={goal.status} title={goalStateLabel[goal.status]}>
+          <GoalStatusPicker work={work} goal={goal} description={completion.label} className={detail.status}>
             <WorkIcon name={goal.status === 'done' ? 'check' : 'goal'} width="20" height="20" role="img" aria-hidden={false} aria-label={goalStateLabel[goal.status]} />
-          </span>
+          </GoalStatusPicker>
           <h2>{goal.title}</h2>
           <WorkIconButton icon="edit" compact label="编辑目标" aria-haspopup="dialog" onClick={() => work.editGoal(goal)} />
           <WorkIconButton icon="more" compact label="目标操作" {...goalMenu} onClick={goalMenu.onContextMenu} />

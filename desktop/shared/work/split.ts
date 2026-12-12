@@ -47,6 +47,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   decision?: string;
   questions?: WorkItem['questions'];
   waitingFor?: string;
+  prerequisiteId?: string;
   result?: Pick<WorkResult, 'id' | 'at' | 'status' | 'summary'> & { files: Pick<WorkDeliveryFile, 'name' | 'path'>[] };
 }
 

@@ -122,17 +122,22 @@
 @media (prefers-reduced-motion: no-preference) {
   .panel {
     opacity: 0;
+    transform-origin: top right;
+    translate: 0 -4px;
     transition:
       opacity 90ms ease-in,
+      translate 90ms cubic-bezier(0.16, 1, 0.3, 1),
       display 90ms allow-discrete,
       overlay 90ms allow-discrete;
 
     &:popover-open {
       opacity: 1;
-      transition-duration: 140ms;
+      translate: none;
+      transition-duration: 160ms;
 
       @starting-style {
         opacity: 0;
+        translate: 0 -4px;
       }
     }
 

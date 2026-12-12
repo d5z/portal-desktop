@@ -44,9 +44,15 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
   // Most turns have no scheduling metadata. Avoid matching every historical
   // run to a user (and allocating another timeline) on each streamed frame.
   if (!tasks.length && !users.some(user => splitSchedulingHint(user.text).hint)) return items;
-  const owner = (sceneId: string | undefined, at: number) => users
-    .filter(user => (sceneId ? user.sceneId === sceneId : currentScene?.sceneId ? user.sceneId === currentScene.sceneId : true) && user.createdAt != null && user.createdAt <= at)
-    .sort((a, b) => b.createdAt! - a.createdAt!)[0];
+  const owner = (sceneId: string | undefined, at: number) => {
+    const scope = sceneId || currentScene?.sceneId;
+    let latest: Message | undefined;
+    for (const user of users) {
+      if (scope && user.sceneId !== scope || user.createdAt == null || user.createdAt > at) continue;
+      if (!latest || user.createdAt > latest.createdAt!) latest = user;
+    }
+    return latest;
+  };
   const groups = new Map<string, { user: Message; hint: string; tasks: SceneTask[]; run?: Run; replies: Message[] }>();
   const explicitDispatches = new Map<string, Message>();
   const launchKeys = new Map(progress?.targets.flatMap(task => task.launchReferences?.map(launch =>

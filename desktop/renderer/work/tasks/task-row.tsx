@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { SceneTask } from '../../../shared/subagent';
 import StatusMark from '../../shared/components/react-bits/status-mark/StatusMark';
-import { workQueuedLaunch, workStages, type workCompletion, type WorkAttentionEntry, type WorkItem, type WorkStage } from '../../../shared/work/domain';
+import { workPendingDependency, workQueuedLaunch, workStages, type workCompletion, type WorkAttentionEntry, type WorkItem, type WorkStage } from '../../../shared/work/domain';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workStatus, type WorkModel } from '../models/work';
 import { showTaskField, type TaskDisplay } from '../models/task-view';
@@ -34,10 +34,11 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, stageGroup
   const [completing, setCompleting] = useState(false);
   const editable = item.id.startsWith('work_');
   const closed = item.stage === 'done' || item.stage === 'cancelled';
-  const question = (item.questions ?? attention?.questions)?.find(question => question.status === 'open');
+  const question = closed ? undefined : (item.questions ?? attention?.questions)?.find(question => question.status === 'open');
   const queued = workQueuedLaunch(item);
-  const signal = queued ? undefined : question ? '待你答复' : item.stage === 'review' ? '待你审核' : item.stage === 'blocked' ? '已阻塞' : undefined;
-  const signalDetail = question?.prompt || (item.stage === 'blocked' ? attention?.reason : undefined);
+  const waiting = workPendingDependency(item, work.snapshot?.items ?? []);
+  const signal = queued ? undefined : question ? '待你答复' : item.stage === 'review' ? '待你审核' : item.stage === 'blocked' ? '已阻塞' : waiting ? '等待前置' : undefined;
+  const signalDetail = question?.prompt || waiting || (item.stage === 'blocked' ? attention?.reason : undefined);
   const canComplete = !closed && !queued && !signal && !item.runIds.length;
   const stageGroupedCard = !!(collection && card && stageGrouped && editable);
   const currentRun = run?.status ?? item.executions?.at(-1)?.status;
@@ -74,7 +75,7 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, stageGroup
     }
   }
 
-  const signalMark = signal && (!stageGrouped || question) && <span className={styles.judgment} data-signal={question ? 'question' : item.stage}
+  const signalMark = signal && (!stageGrouped || question || waiting) && <span className={styles.judgment} data-signal={question ? 'question' : waiting ? 'waiting' : item.stage}
       role="img" aria-label={signalDetail ? signal + ' · ' + signalDetail : signal} data-warm-tooltip={signalDetail || signal}>
       <span>{signal}</span>
     </span>;

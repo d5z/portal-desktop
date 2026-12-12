@@ -4,7 +4,7 @@ import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
-import { workQueueNotice, workQueuedLaunch, workAcceptedDelivery, workNeedsAttention, workProjectProgress, workReviewExecution, workDependencyWait, workPriorities, workRunQuestions, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work/domain';
+import { workQueueNotice, workQueuedLaunch, workAcceptedDelivery, workNeedsAttention, workProjectProgress, workReviewExecution, workPendingDependency, workPriorities, workRunQuestions, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work/domain';
 import { workSessionStages, workStatus, type WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { IconButton } from '../../shared/components/icon-button';
@@ -307,8 +307,8 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const launchExecutor = assignedExecutor || availableExecutors.find(agent => launchChoice?.itemId === item?.id && agent.id === launchChoice?.executor)?.id || availableExecutors[0]?.id;
   const ready = work.canExecute(launchExecutor);
   const showDirectStart = item && (item.stage === 'todo' || item.stage === 'blocked' || (item.stage === 'in_progress' && !item.runIds.length));
-  const waitingForDependency = showDirectStart && !item.runIds.length && workDependencyWait(item, items);
-  const progressWait = item?.stage === 'backlog' ? workDependencyWait(item, items) : waitingForDependency;
+  const progressWait = item && workPendingDependency(item, items);
+  const waitingForDependency = showDirectStart && progressWait;
   const canStart = showDirectStart && !waitingForDependency && !busy && !awaitingDispatch && sceneId && (!item.isolated || itemProject?.directory) && !runs?.some(row => row.task && isActiveTaskStatus(row.task.status));
   const setupNotice = waitingForDependency || showDirectStart && (item.isolated && !itemProject?.directory ? '独立 Git 工作树需要项目文件夹。' : !ready
     ? item.executor ? '任务指定的执行器当前不可用。'

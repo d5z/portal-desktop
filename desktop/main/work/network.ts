@@ -10,7 +10,7 @@ import { localFileReference, type LocalFileRevealResult } from '../../shared/loc
 import type { PermissionMode } from '../../shared/security';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
 import {
-  workAcceptedDelivery, workAttentionItems, workBlockingQuestion, workCompletion, workDependencyWait, workDirectoryKey,
+  workAcceptedDelivery, workAttentionItems, workBlockingQuestion, workCompletion, workDependencyWait, workPendingDependency, workDirectoryKey,
   workDispatchReply, workFailure, workFailureReason, workQueueNotice, workQueuedLaunch, workGoalProgress, workGoalRevision, workGoalTasks, workLatestDelivery,
   workPlanVersionHeader, workPlanVersionToken, workProjectProgress, workQuestionMatchesRun, workReviewExecution,
   workRunQuestions, workStages, workStatusSummary, workSubtaskProgress, workTaskRequirements,
@@ -773,6 +773,8 @@ export class WorkNetwork {
     const closing = items.filter(item => item.stage !== stage);
     for (const item of closing) {
       if (stage === 'done') {
+        const waiting = workPendingDependency(item, data.items);
+        if (waiting) throw new AgentError(waiting, 409);
         if (workQueuedLaunch(item)) throw new AgentError('任务尚在排队，请先等待执行或取消任务。', 409);
         if (workRunQuestions(item).length)
           throw new AgentError('请等阻塞问题处理完、原会话续跑完成后再验收或完成任务。', 409);
@@ -1707,8 +1709,8 @@ export class WorkNetwork {
     if (['starting', 'unconfirmed'].includes(current.launches?.at(-1)?.status || ''))
       throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
     if (workBlockingQuestion(current)) throw new AgentError('请先答复当前执行的阻塞问题。', 409);
-    if (!automatic && !current.runIds.length) {
-      const waiting = workDependencyWait(current, data.items);
+    if (!automatic) {
+      const waiting = workPendingDependency(current, data.items);
       if (waiting) throw new AgentError(waiting, 409);
     }
     const confirmedFailure = current.launches?.some(row => row.id === dispatchId && row.status === 'failed');
@@ -1961,6 +1963,7 @@ export class WorkNetwork {
         } : undefined;
         const progress = 'stage' in row ? { subtaskProgress: workCompletion(childrenByParent.get(row.id) || []) }
           : { progress: workGoalProgress(data.items, row.id, projects) };
+        const waitingFor = 'stage' in row ? workPendingDependency(row, data.items) : undefined;
         const launch = 'stage' in row ? row.launches?.at(-1)?.status : undefined;
         const dispatch = launch === 'queued' ? launch : 'stage' in row && row.dispatch && !row.dispatch.error && row.dispatch.expiresAt > Date.now()
           ? 'pending' as const : launch !== 'started' ? launch : undefined;
@@ -1970,7 +1973,8 @@ export class WorkNetwork {
           parent: 'parentId' in row ? taskNames.get(row.parentId) : undefined, description: ('description' in row ? row.description || row.specification : row.outcome)?.slice(0, 600),
           criteria: row.acceptanceCriteria, currentPlanVersion, deliveryPlanVersion: delivery && (delivery.planVersion ?? 1), unresolvedChecks: delivery?.reviews?.filter(check => check.verdict !== 'pass').length,
           decision: blockers.get(row.id), questions: 'questions' in row ? row.questions : undefined,
-          waitingFor: 'stage' in row && (row.stage === 'todo' || row.stage === 'backlog') && row.wakeup ? workDependencyWait(row, data.items) : undefined,
+          waitingFor, prerequisiteId: waitingFor && 'stage' in row && row.wakeup?.kind === 'task_done' && taskNames.has(row.wakeup.itemId)
+            ? row.wakeup.itemId : undefined,
           result: result && { id: result.id, at: result.at, status: result.status, summary: result.summary.slice(0, 1200), files: result.files?.map(({ name, path }) => ({ name, path })) || [] } };
       });
     return { records, targets };

@@ -1,5 +1,5 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
-import { useId, useRef, useState, type ComponentProps } from 'react';
+import { useId, useRef, useState, type ReactNode, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import type { WorkGoal } from '../../../shared/work/domain';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -16,16 +16,24 @@ import toolbar from '../tasks/task-toolbar.module.scss';
 const goalStatuses = ['active', 'done'] as const;
 const goalStatusChoices = goalStatuses.map(value => ({ value, label: goalStateLabel[value] }));
 
-export function WorkGoalList({ work, host, menu, planWithBeing, toastError }: {
+export function GoalStatusPicker({ work, goal, description, className, children }: {
+  work: WorkModel; goal: WorkGoal; description: string; className: string; children: ReactNode;
+}) {
+  return <WorkFieldPicker iconOnly className={className} label={`修改「${goal.title}」状态`} value={goal.status}
+    description={description} options={goalStatusChoices} width={152}
+    onChange={status => work.saveGoal(goal.id, { status }, goal.version)}>
+    {children}
+  </WorkFieldPicker>;
+}
+
+export function WorkGoalList({ work, host, menu, planWithBeing }: {
   planWithBeing: () => void;
   work: WorkModel; host?: HTMLDivElement | null;
   menu: (goal: WorkGoal) => Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
-  toastError: (error: unknown) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayId = useId();
-  const [saving, setSaving] = useState(false);
   const { filter, sort, group } = work.goalList;
   const update = (fields: Partial<WorkModel['goalList']>) => {
     Object.assign(work.goalList, fields);
@@ -37,23 +45,14 @@ export function WorkGoalList({ work, host, menu, planWithBeing, toastError }: {
   const groups = group ? goalStatuses.map(status => ({
     label: goalStateLabel[status], rows: visible.filter(goal => goal.status === status),
   })).filter(section => section.rows.length) : [{ label: '', rows: visible }];
-  const changeStatus = async (goal: WorkGoal, status: WorkGoal['status']) => {
-    setSaving(true);
-    try { await work.saveGoal(goal.id, { status }, goal.version); }
-    catch (error) { toastError(error); }
-    finally { setSaving(false); }
-  };
-
   const renderRows = (rows: WorkGoal[]) => <ul className={list.rows}>
     {rows.map(goal => {
       const { progress } = goalWork(goal.id, work.projects, work.snapshot?.items || []);
       const actions = menu(goal);
       return <li className={list.row} key={goal.id} data-work-goal={goal.id} data-described={!!goal.outcome || undefined}>
-        <WorkFieldPicker iconOnly className={list.state} label={`修改「${goal.title}」状态`} value={goal.status}
-          description={progress.label} options={goalStatusChoices} disabled={saving} width={152}
-          onChange={status => changeStatus(goal, status)}>
+        <GoalStatusPicker work={work} goal={goal} description={progress.label} className={list.state}>
           <WorkProgressRing size={20} fraction={progress.denominator ? progress.completed / progress.denominator : 0} checked={goal.status === 'done'} />
-        </WorkFieldPicker>
+        </GoalStatusPicker>
         <button type="button" className={list.identity} aria-labelledby={goal.id + '-title'} {...actions} onClick={() => {
           const { scrollTop, scrollLeft } = panel.current!;
           work.viewScroll.set(work.viewKey + ':page', { top: scrollTop, left: scrollLeft });

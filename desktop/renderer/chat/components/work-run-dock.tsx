@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type ToggleEvent } from 'react';
 import { animate } from 'motion/mini';
-import { workQueueNotice, workCompletion, workStages, type WorkStage } from '../../../shared/work/domain';
+import { workCompletion, type WorkStage } from '../../../shared/work/domain';
 import { workSessionStages } from '../../../shared/work/view';
 import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work/split';
 import { WorkStageMark } from '../../shared/components/work-stage-mark';
 import { Icon, type IconName } from '../../shared/icons/icon';
 import { markdownText } from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
-import { runLabels, type WorkProgressRow } from '../models/work-progress';
+import { openWorkQuestion, workTaskProgress, type WorkProgressRow } from '../models/work-progress';
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = { blocked: 6, review: 5, in_progress: 4, todo: 3, backlog: 2, done: 1, cancelled: 0 } as const;
@@ -18,41 +18,18 @@ type DockRow = {
   session?: boolean; action?: string;
 };
 
-function openQuestion(task: WorkTaskOverview) {
-  return task.stage !== 'done' && task.stage !== 'cancelled' ? task.questions?.find(q => q.status === 'open') : undefined;
-}
-
 function taskRow(task: WorkTaskOverview, activity?: WorkProgressRow): DockRow {
-  const { id, title, stage } = task;
+  const { id, title, stage, result } = task;
   if (id.startsWith('goal_')) return { id, title, phase: stage === 'done' ? 'done' : 'waiting',
     status: stage === 'done' ? '已结项' : '已创建', icon: 'rail-goal' };
-  if (stage === 'done' || stage === 'cancelled') return { id, title, phase: stage, stage, status: workStages[stage],
-    action: stage === 'done' && task.result?.status === 'done' ? '查看交付' : '处理任务' };
-
-  if (task.dispatch === 'queued') return { id, title, phase: 'waiting', stage, status: runLabels.queued, detail: workQueueNotice, action: '查看任务' };
-  const question = openQuestion(task);
-  const runStatus = activity?.runStatus ?? task.execution?.status;
-  const resultStatus = stage === 'blocked' ? task.result?.status : undefined;
-  const outcome = resultStatus && workSessionStages[resultStatus] === 'blocked' ? resultStatus : runStatus;
-  const failed = task.dispatch === 'failed' || !!outcome && workSessionStages[outcome] === 'blocked';
-  const review = stage === 'review' && task.result?.status === 'done';
-  const attention = question || task.decision || review || failed || stage === 'blocked' || activity?.signal === 'attention';
-  const running = stage === 'in_progress' && runStatus === 'running';
-  const status = question ? '待答复' : failed ? outcome && workSessionStages[outcome] === 'blocked' ? runLabels[outcome] : '执行失败' : stage === 'blocked' ? workStages.blocked
-    : stage === 'review' ? workStages.review : task.decision ? '待判断' : task.waitingFor ? '等待前置'
-    : runStatus === 'queued' ? '已排队' : running ? workStages.in_progress
-    : task.dispatch === 'pending' ? workStages.todo : task.dispatch === 'starting' ? '正在启动'
-    : stage === 'in_progress' || task.dispatch === 'unconfirmed'
-      ? activity?.status || (runStatus && runStatus !== 'unknown' ? runLabels[runStatus] : '状态待核对') : workStages[stage];
-  const failureDetail = failed && task.result && workSessionStages[task.result.status] === 'blocked'
-    ? markdownText(cleanContent(task.result.summary)).trim() : '';
-  return { id, title, status, phase: attention ? 'attention' : running ? 'running' : 'waiting',
-    stage: failed ? 'blocked' : stage,
-    icon: question ? 'lucide-message-circle-question-mark' : failed || stage === 'blocked' ? 'chat-error' : review ? 'chat-file' : undefined,
-    detail: question?.prompt || task.decision || failureDetail ||
-      (stage === 'review' && !review ? '暂无可审核交付' : undefined),
-    action: question ? '答复问题' : review ? '审核交付' : '处理任务',
-  };
+  const { status, signal, detail, action } = activity ?? workTaskProgress(task);
+  const phase = stage === 'done' || stage === 'cancelled' ? stage
+    : signal === 'attention' || signal === 'running' ? signal : 'waiting';
+  const failure = phase === 'attention' && result && workSessionStages[result.status] === 'blocked';
+  return { id, title, status, phase, stage, action,
+    icon: phase !== 'attention' ? undefined : openWorkQuestion(task) ? 'lucide-message-circle-question-mark'
+      : stage === 'review' ? 'chat-file' : 'chat-error',
+    detail: detail || (failure ? markdownText(cleanContent(result.summary)).trim() : undefined) };
 }
 
 export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, progress, activityRows, unavailable, refresh, open, intervene, discuss }: {
@@ -78,8 +55,8 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const steps = (activeTasks.length ? activeTasks : targets).filter(row => row.id.startsWith('work_') && (!stepIds || stepIds.includes(row.id)));
   const pendingSteps = steps.some(row => row.stage !== 'done' && row.stage !== 'cancelled');
   const task = goal?.stage === 'done' && !pendingSteps ? goal : steps.reduce<typeof goal>((current, next) => {
-    const pendingAnswer = openQuestion(next);
-    const currentAnswer = current && openQuestion(current);
+    const pendingAnswer = openWorkQuestion(next);
+    const currentAnswer = current && openWorkQuestion(current);
     if (current && !!pendingAnswer !== !!currentAnswer) return pendingAnswer ? next : current;
     if (current && focusOrder[current.stage] !== focusOrder[next.stage]) return focusOrder[next.stage] > focusOrder[current.stage] ? next : current;
     const at = Math.max(next.history?.at(-1)?.at || 0, next.result?.at || 0);

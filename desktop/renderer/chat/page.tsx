@@ -1273,7 +1273,7 @@ export function ChatView({
             scrollLock.current = true;
             void runtime.send(`${workDraftLink(peekTask.title, peekTask.id, { kind: 'continue' })} ${message}`, [], { preserveComposer: true, onAdmission });
           }}
-          openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
+          openWork={id => { setPeek(undefined); openPlace({ view: 'work', id }); }}
           openDelivery={resultId => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id, resultId }); }}
           discuss={() => continueWork(peekTask.title, peekTask.id)}
           openSource={peekTask.chatSource ? async () => {

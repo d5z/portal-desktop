@@ -13,6 +13,7 @@ function WorkSplitTasks({ targets, overviews, open, grouped = false }: {
   return <ul className={styles.liveTasks} aria-label="关联目标和任务">{targets.map(target => {
     const overview = byId.get(target.id);
     const unanswered = grouped && target.stage !== 'done' && target.stage !== 'cancelled' && overview?.questions?.some(question => question.status === 'open');
+    const waiting = overview?.waitingFor;
     const signal = grouped && (unanswered ? '待你答复' : overview?.decision ? '待你判断' : undefined);
     return <li key={target.id} data-related={!!overview?.goalId && goalIds.has(overview.goalId) || undefined}>
       <button type="button" disabled={!open} data-work-task={grouped ? target.id : undefined} onClick={() => open?.(target.id)}>
@@ -20,9 +21,10 @@ function WorkSplitTasks({ targets, overviews, open, grouped = false }: {
           : <WorkStageMark stage={target.stage} />}
         <span className={styles.linkedTaskName}>
           <strong>{target.title}</strong>
+          {waiting && <small title={waiting}>{waiting}</small>}
           {!grouped && overview?.project && <small>{overview.project}</small>}
         </span>
-        <span className={styles.state} data-stage={target.stage} data-signal={signal || undefined}>{signal || workStages[target.stage]}</span>
+        <span className={styles.state} data-stage={target.stage} data-signal={signal || undefined}>{signal || (overview?.dispatch === 'queued' ? '排队中' : waiting ? '等待前置' : workStages[target.stage])}</span>
       </button>
       {!!target.history?.length && <details><summary>状态记录</summary><ol>{target.history.map((event, index) =>
         <li key={index}><time>{new Date(event.at).toLocaleString()}</time> {workStages[event.from]} → {workStages[event.to]}</li>)}</ol></details>}
@@ -54,7 +56,7 @@ function WorkGoalResult({ goal, targets, overviews, summary, open }: {
       <div className={styles.goalResultIdentity}>
         <Icon name="rail-goal" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" />
         <div>
-          <small>目标{projects.size > 0 && <> · {projects.size} 个项目</>}{associated.length > 0 && <> · {associated.length} 项任务</>}</small>
+          <small>目标{goal.stage === 'done' && ' · 已结项'}{projects.size > 0 && <> · {projects.size} 个项目</>}{associated.length > 0 && <> · {associated.length} 项任务</>}</small>
           <h3>{goal.title}</h3>
         </div>
         {open && <button type="button" aria-label={'打开目标 ' + goal.title} onClick={() => open(goal.id)}>

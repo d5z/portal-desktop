@@ -69,6 +69,11 @@ export async function runWorkProgressDock({ page }) {
   assert.deepEqual(await ids(ordinary), [...parallel, todo, done].map(item => item.id));
   await panel.getByText('1/5 已完成', { exact: true }).waitFor();
 
+  const dependent = task('dependent', '汇总研究结论', 'todo', { waitingFor: '等待「整理用户研究」验收完成。', prerequisiteId: running.id });
+  await publish([running, dependent]);
+  await ordinary.getByText('等待前置', { exact: true }).waitFor();
+  await ordinary.getByText(dependent.waitingFor, { exact: true }).waitFor();
+
   await publish([done, todo, question, review, blocked, failed, cancelled, running], [session, linked]);
   await summary('4 项需要你');
   await attention.getByRole('heading', { name: '需要你 · 4' }).waitFor();

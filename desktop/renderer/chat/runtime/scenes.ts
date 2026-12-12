@@ -453,13 +453,15 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
     // after a stage reply for a later fast task. Inspect every pending result.
     // Refresh loses the live submission/confirmation timestamps. Recover the
     // latest turn from this scene's messages instead of reviving all old failures.
-    const messages = tasks.length ? (state.items || []).filter((item): item is Message => item.kind === 'message' &&
-      item.sceneId === session.local.currentScene.sceneId && !item.queued).reverse() : [];
-    const latestUser = messages.find(item => item.role === 'user');
+    const sceneId = session.local.currentScene.sceneId;
+    const messages = tasks.length ? state.items || [] : [];
+    const latestUser = messages.findLast((item): item is Message => item.kind === 'message' &&
+      item.sceneId === sceneId && !item.queued && item.role === 'user');
     const submittedAt = Math.max(session.submittedAt || 0, latestUser?.createdAt || 0);
     const currentTasks = tasks.filter(task => submittedAt && task.createdAt >= submittedAt);
-    const finalReply = messages.find(item => item.role === 'being' &&
-      !item.streaming && !item.interim && (item.createdAt || 0) >= submittedAt);
+    const finalReply = currentTasks.length ? messages.findLast((item): item is Message => item.kind === 'message' &&
+      item.sceneId === sceneId && !item.queued && item.role === 'being' &&
+      !item.streaming && !item.interim && (item.createdAt || 0) >= submittedAt) : undefined;
     const repliedAt = Math.max(session.runtime.replyCompletedAt(), finalReply?.createdAt || 0);
     if (currentTasks.some(task => ['failed','interrupted','budget_exhausted','timeout'].includes(task.status) &&
         (!task.endedAt || task.endedAt > repliedAt))) return 'task-failed';

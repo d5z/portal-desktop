@@ -19,7 +19,7 @@
     overflow-wrap: anywhere;
   }
 
-  > button {
+  > button:not(.status) {
     margin-block-start: 2px;
     color: var(--secondary);
   }
@@ -34,7 +34,11 @@
   background: color-mix(in srgb, currentcolor 8%, var(--bg));
   color: var(--work-link);
 
-  &[data-state='done'] {
+  &:hover {
+    background: color-mix(in srgb, currentcolor 14%, var(--bg));
+  }
+
+  &[data-value='done'] {
     color: var(--green);
   }
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { openWorkQuestion } from '../models/work-progress';
 import { workQueueNotice, workStages, type WorkStage } from '../../../shared/work/domain';
 import { agvExecutor } from '../../../shared/work/executor';
 import type { WorkTaskOverview } from '../../../shared/work/split';
@@ -18,23 +19,24 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
   openDelivery?: (id: string) => void; discuss?: () => void; openSource?: () => Promise<void>; unavailable?: boolean;
   answerQuestion: (id: string, action: QuestionAction, answer?: string) => Promise<void>;
   acceptDelivery: (resultId: string) => Promise<void>;
-  task: WorkTaskOverview; close: () => void; openWork: () => void;
+  task: WorkTaskOverview; close: () => void; openWork: (id: string) => void;
   send: (message: string, admitted: (ok: boolean) => void) => void;
 }) {
   const isGoal = task.id.startsWith('goal_');
-  const action = isGoal ? '查看目标进度' : task.waitingFor ? '查看前置任务' : nextAction[task.stage];
-  const { result } = task;
+  const action = isGoal ? '查看目标进度' : nextAction[task.stage];
+  const { result, prerequisiteId } = task;
   const [note, setNote] = useState('');
   const [pending, setPending] = useState<'send' | 'accept'>();
   const [error, setError] = useState('');
   const sending = !!pending;
+  const message = note.trim();
   const queued = task.dispatch === 'queued';
   const review = !queued && task.stage === 'review' && result?.status === 'done';
   const outdated = review && task.deliveryPlanVersion !== task.currentPlanVersion;
   const submit = () => {
     setPending('send');
     setError('');
-    send(note.trim() || action, ok => {
+    send(message || action, ok => {
       setPending(undefined);
       if (ok) close(); else setError('未能发送，补充内容已保留。');
     });
@@ -54,7 +56,7 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
   return <Dialog open busy={sending} onClose={close} className={styles.preview} aria-label={isGoal ? '目标小窗' : '任务小窗'}>
     <header className={styles.previewHeader}>
       <div className={styles.previewIdentity}>
-        <span className={styles.state} data-stage={task.stage}>{queued ? '排队中' : workStages[task.stage]}</span>
+        <span className={styles.state} data-stage={task.stage}>{queued ? '排队中' : task.waitingFor ? '等待前置' : workStages[task.stage]}</span>
         <h2>{task.title}</h2>
         {(task.project || task.parent || task.executor) && <div className={styles.previewMeta}>
           {(task.project || task.parent) && <span>{[task.project, task.parent].filter(Boolean).join(' / ')}</span>}
@@ -99,12 +101,13 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
     <footer className={styles.previewActions}>
       {review && openDelivery && !outdated
         ? <button className={styles.previewButton} type="button" disabled={sending} onClick={() => openDelivery(result.id)}>打开交付与验收</button>
-        : <button className={styles.previewButton} type="button" disabled={sending} onClick={openWork}>{outdated ? '按当前要求复核交付' : '在事项中打开'}</button>}
-      {!(queued && !note.trim()) && (review && !note.trim()
-        ? !outdated && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending || unavailable || !!task.unresolvedChecks}
-          onClick={() => void accept(result.id)}>{pending === 'accept' ? '正在验收…' : '验收通过'}</button>
-        : <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`}
-          type="button" disabled={sending || unavailable} onClick={submit}>{pending === 'send' ? '正在发送…' : note.trim() ? '发给 Being' : action}</button>)}
+        : <button className={styles.previewButton} type="button" disabled={sending} onClick={() => openWork(task.id)}>{outdated ? '按当前要求复核交付' : '在事项中打开'}</button>}
+      {!message && prerequisiteId && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending}
+          onClick={() => openWork(prerequisiteId)}>查看前置任务</button>}
+      {!message && review && !outdated && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending || unavailable || !!task.unresolvedChecks}
+          onClick={() => void accept(result.id)}>{pending === 'accept' ? '正在验收…' : '验收通过'}</button>}
+      {(message || (!queued && !task.waitingFor && !review)) && <button className={openWorkQuestion(task) ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`}
+          type="button" disabled={sending || unavailable} onClick={submit}>{pending === 'send' ? '正在发送…' : message ? '发给 Being' : action}</button>}
     </footer>
   </Dialog>;
 }
