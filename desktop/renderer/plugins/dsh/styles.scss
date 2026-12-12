@@ -417,6 +417,14 @@ body[data-town-dsh] #chat-view {
   background: transparent;
 }
 
+body[data-town-dsh-theme] .workspace-rail {
+  --rail-surface: var(--sidebar);
+}
+
+body[data-town-dsh-wallpaper] #chat-frame {
+  background: transparent;
+}
+
 body[data-town-dsh-wallpaper] {
   --bg: transparent;
 

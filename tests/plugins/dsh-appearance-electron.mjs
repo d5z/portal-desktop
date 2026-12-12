@@ -34,7 +34,7 @@ const themes = async () => { await manager();await page.getByRole('button',{name
 const closeManager = async () => { await page.waitForFunction(()=>!document.querySelector('#third-party-plugins')?.hasAttribute('aria-busy')); await page.getByRole('button',{name:'关闭客户端设置',exact:true}).click(); await page.locator('#client-settings-dialog').waitFor({state:'hidden'}); };
 const appearance = async () => { await settings();await page.getByRole('tab',{name:'外观与阅读',exact:true}).click(); };
 const palette = () => page.evaluate(() => {
-  const body=getComputedStyle(document.body), rail=getComputedStyle(document.querySelector('.workspace-rail'));
+  const body=getComputedStyle(document.body), rail=getComputedStyle(document.querySelector('.rail-navigation'));
   const keys=['--bg','--surface','--control','--text','--secondary','--selected','--line'];
   return {scheme:document.documentElement.dataset.theme,dsDark:document.body.hasAttribute('data-ds-dark-theme'),colorScheme:getComputedStyle(document.documentElement).colorScheme,
     rail:rail.backgroundColor,tokens:Object.fromEntries(keys.map(k=>[k,body.getPropertyValue(k).trim()]))};
@@ -69,7 +69,7 @@ try {
     assert.equal(after.colorScheme,scheme);
     assert.equal(await chat.evaluate(()=>document.documentElement.dataset.theme),scheme);
     assert.equal(await chat.evaluate(()=>document.documentElement.style.getPropertyValue('--bg')),after.tokens['--bg']);
-    assert.equal(await page.locator('#theme-'+scheme).getAttribute('aria-pressed'),'true');
+    assert.equal(await page.getByRole('combobox',{name:'主题预设'}).inputValue(),'plugin');
     assert.equal(after.rail,sidebar,'sidebar must use the chosen theme');
     assert.equal(await page.locator('#client-settings-dialog').evaluate(el=>getComputedStyle(el).backgroundColor),control,'settings must use the chosen theme');
     await page.locator('#reading-size').press('Home');await page.getByText('13 px',{exact:true}).waitFor();
