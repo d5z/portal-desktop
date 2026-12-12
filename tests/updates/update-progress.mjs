@@ -16,7 +16,7 @@ const bundle = await build({ stdin: { contents: `
     checkUpdates: () => {
       window.checks = (window.checks || 0) + 1;
       return new Promise((resolve, reject) => {
-        window.finishCheck = phase => resolve({ ...app.update, phase, latestVersion: '0.2.0', message: phase === 'current' ? '当前已是最新正式版本。' : phase === 'unavailable' ? '无法连接更新服务' : '发现新版本' });
+        window.finishCheck = phase => resolve({ ...app.updates.state, phase, latestVersion: '0.2.0', message: phase === 'current' ? '当前已是最新正式版本。' : phase === 'unavailable' ? '无法连接更新服务' : '发现新版本' });
         window.failCheck = () => reject(new Error('检查更新 IPC 中断'));
       });
     },
@@ -35,13 +35,13 @@ const bundle = await build({ stdin: { contents: `
     installUpdate: async () => { window.installations = (window.installations || 0) + 1; },
   });
   app.startup = 'ready';
-  app.update = { phase: 'idle', currentVersion: '0.1.0', message: '尚未检查更新', releaseUrl: '' };
+  app.updates.state = { phase: 'idle', currentVersion: '0.1.0', message: '尚未检查更新', releaseUrl: '' };
   // Exercise the real update subscription/bootstrap while isolating unrelated services.
   app.plugins.refresh = async () => {};
   app.plugins.start = app.workspace.start = app.town.start = () => () => {};
   app.initialize = async () => {};
   app.start();
-  window.updateActivity = activity => { app.update = { ...app.update, activity }; app.changed(); if (activity?.phase === 'ready') finishDownload?.(); };
+  window.updateActivity = activity => { app.updates.state = { ...app.updates.state, activity }; app.changed(); if (activity?.phase === 'ready') finishDownload?.(); };
   window.failDownload = () => failDownload(new Error('下载失败，请重试'));
   window.app = app;
   createRoot(document.getElementById('root')).render(<Topbar model={app} />);
@@ -77,18 +77,18 @@ try {
   assert.equal(await page.evaluate(() => window.app.toastMessage), '当前已是最新正式版本。');
   // A delayed bootstrap snapshot must not overwrite a completed live check.
   await page.evaluate(async () => {
-    window.sendUpdate({ ...window.app.update, phase: 'current' });
-    window.finishInitialUpdate({ ...window.app.update, phase: 'checking' });
+    window.sendUpdate({ ...window.app.updates.state, phase: 'current' });
+    window.finishInitialUpdate({ ...window.app.updates.state, phase: 'checking' });
     await Promise.resolve();
   });
-  assert.equal(await page.evaluate(() => window.app.update.phase), 'current');
+  assert.equal(await page.evaluate(() => window.app.updates.state.phase), 'current');
   await page.getByRole('button', { name: '检查更新', exact: true }).click();
   await page.evaluate(() => {
-    window.sendUpdate({ ...window.app.update, phase: 'checking' });
+    window.sendUpdate({ ...window.app.updates.state, phase: 'checking' });
     window.failCheck();
   });
   await page.getByRole('button', { name: '检查更新', exact: true, disabled: false }).waitFor();
-  assert.equal(await page.evaluate(() => window.app.update.phase), 'unavailable');
+  assert.equal(await page.evaluate(() => window.app.updates.state.phase), 'unavailable');
   // An ordinary network failure must also allow retry on this same page.
   await page.getByRole('button', { name: '检查更新', exact: true }).click();
   await page.evaluate(() => window.finishCheck('unavailable'));

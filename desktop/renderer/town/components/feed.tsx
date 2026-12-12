@@ -10,7 +10,8 @@ import {
   type FeedFilters,
   type FeedMessage,
 } from "../models/feed";
-import { TownModel, list, str, type Data } from "../models/town";
+import { TownModel } from '../models/town';
+import { list, str, type Data } from '../models/data';
 import { sceneExcerpt } from "../../shared/models/scene";
 import { collectMentionNames } from '../models/mentions';
 import {useMessageMenu} from '../../shared/components/message-menu';

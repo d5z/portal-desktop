@@ -332,15 +332,15 @@ try {
     console.log('PASS: stable settings bounds, close target, viewport containment and Escape dismissal.');
     break testRun;
   }
-  await page.evaluate(()=>{const app=window.fixtureApp;app.update={phase:'available',currentVersion:'0.1.7',latestVersion:'0.1.8'};app.changed();});
+  await page.evaluate(()=>{const app=window.fixtureApp;app.updates.state={phase:'available',currentVersion:'0.1.7',latestVersion:'0.1.8'};app.changed();});
   const updateButton=page.locator('.rail-update #client-update');
   await updateButton.waitFor();
   assert.equal(await page.locator('#conversation-options').getAttribute('open'),null);
   const updateBox=await updateButton.boundingBox(),settingsBox=await page.locator('#options-trigger').boundingBox();
   assert.ok(updateBox.y+updateBox.height<settingsBox.y,'Update icon must sit above settings');
-  await page.evaluate(()=>{const app=window.fixtureApp;app.update={...app.update,activity:{phase:'downloading',version:'0.1.8',received:40,total:100}};app.changed();});
+  await page.evaluate(()=>{const app=window.fixtureApp;app.updates.state={...app.updates.state,activity:{phase:'downloading',version:'0.1.8',received:40,total:100}};app.changed();});
   assert.equal(await updateButton.getAttribute('aria-busy'),'true');
-  await page.evaluate(()=>{const app=window.fixtureApp;app.update={phase:'current',currentVersion:'0.1.7'};app.changed();});
+  await page.evaluate(()=>{const app=window.fixtureApp;app.updates.state={phase:'current',currentVersion:'0.1.7'};app.changed();});
   assert.equal(await updateButton.count(),0);
   const rail = page.getByRole('navigation',{name:'主导航'});
   assert.equal(await rail.getByRole('button',{name:'卷轴',exact:true}).count(),0);

@@ -1,6 +1,6 @@
 import { SplitChatToggle } from '../../shared/components/split-chat-toggle';
 import type { ReactNode } from "react";
-import { definitions } from "../../town/models/town";
+import { definitions } from '../../town/models/views';
 import { NavigationControls } from "../../shared/components/navigation-controls";
 
 export function PlaceHeading({ view, title, actions, navigate, onBack, onForward, chatExpanded, onToggleChat, onClose = () => navigate("chat") }: {

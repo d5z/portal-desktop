@@ -1,6 +1,7 @@
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { feedDisplayName, feedReplyAuthor, mailReply, type FeedMessage } from "../models/feed";
-import { str, type TownModel } from "../models/town";
+import { str } from '../models/data';
+import { type TownModel } from '../models/town';
 import { Markdown, markdownText } from "../../shared/components/markdown";
 import { mentionText, type MentionNames } from "../models/mentions";
 import { MentionText } from "./mention-text";

@@ -1,6 +1,6 @@
 import { groveEntryKind, type InstalledPlugin, type PluginManifest } from '../../../shared/plugins';
 import type { LocalApp, LocalKit } from '../../../shared/types';
-import type { Data } from './town';
+import type { Data } from './data';
 const str = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 
 export interface ToolEntry { key: string; kind: 'app' | 'kit' | 'plugin'; name: string; description: string; local: boolean; kit?: LocalKit; plugin?: InstalledPlugin; official?: PluginManifest; app?: LocalApp; remote?: Data }

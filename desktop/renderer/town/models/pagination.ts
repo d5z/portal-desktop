@@ -1,5 +1,6 @@
 import type { DesktopAPI, TownQuery, TownResult } from '../../../shared/types';
-import type { Data, TownModel } from './town';
+import type { Data } from './data';
+import type { TownModel } from './town';
 import { toolEntries } from './tool-library';
 import { groveEntryKind } from '../../../shared/plugins';
 

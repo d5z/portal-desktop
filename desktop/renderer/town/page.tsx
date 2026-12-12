@@ -5,17 +5,9 @@ import { Icon } from '../shared/icons/icon';
 import { CodeClipboard } from '../shared/components/markdown';
 import { ToolsLibrary } from './components/tools-library';
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  TownModel,
-  date,
-  definitions,
-  firesideMemberCount,
-  firesideMemberDetails,
-  firesideMembers,
-  list,
-  str,
-  type Data,
-} from "./models/town";
+import { TownModel } from './models/town';
+import { date, firesideMemberCount, firesideMemberDetails, firesideMembers, list, str, type Data } from './models/data';
+import { definitions } from './models/views';
 import { useModel } from "../shared/hooks/use-model";
 import { SegmentedTabs } from "../shared/components/segmented-tabs";
 import {

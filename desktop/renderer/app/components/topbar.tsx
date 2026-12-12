@@ -85,12 +85,12 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const scene = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene : undefined;
   const sessions = app.snapshot?.chatSessions ?? [];
   const canCreateScene = app.canCreateChatScene;
-  const checkingUpdate = app.updateChecking || app.update?.phase === "checking";
-  const updateActivity = app.update?.activity;
+  const checkingUpdate = app.updates.checking || app.updates.state?.phase === "checking";
+  const updateActivity = app.updates.state?.activity;
   const localStatus = portalStatus(app.snapshot);
   const downloadUpdate = () => {
     toggle(false, true);
-    void app.downloadClientUpdate();
+    void app.updates.download();
   };
   return (
     <header className={`topbar ${styles.bar}`}>
@@ -130,7 +130,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
         </IconButton>}
         {createPortal(<div className="rail-update">
         <UpdateProgress
-          state={app.update}
+          state={app.updates.state}
           onDownload={downloadUpdate}
           onCancel={() => void app.run(() => app.api.cancelUpdate())}
           onInstall={() => void app.run(() => app.api.installUpdate())}
@@ -231,16 +231,16 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                   if (updateActivity?.phase === "ready") {
                     toggle(false, true);
                     void app.run(() => app.api.installUpdate());
-                  } else if (app.update?.phase === "available") {
+                  } else if (app.updates.state?.phase === "available") {
                     downloadUpdate();
-                  } else void app.checkClientUpdates();
+                  } else void app.updates.check();
                 }}
               >
                 <Icon name="menu-update" className="options-icon" /><span>{updateActivity?.phase === "ready" ? "安装更新"
                   : updateActivity ? updateActivity.phase === "installing" ? "正在安装…" : "正在下载更新…"
                   : checkingUpdate ? "正在检查更新…"
-                  : app.update?.phase === "available" ? "下载更新" : "检查更新"}</span>
-                {app.update?.phase === "available" && <small>v{app.update.latestVersion}</small>}
+                  : app.updates.state?.phase === "available" ? "下载更新" : "检查更新"}</span>
+                {app.updates.state?.phase === "available" && <small>v{app.updates.state.latestVersion}</small>}
               </button>
               <button type="button" id="open-changelog"
                 onClick={() => void app.run(() => app.api.openBrowser(`${TOWN_ORIGIN}/changelog?group=desktop`))}>
@@ -259,7 +259,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                   <Icon name="menu-sign-out" className="options-icon" /><span>退出登录</span>
                 </button>}
               <span id="client-version" aria-label="当前客户端版本">
-                {app.update?.currentVersion ? `v${app.update.currentVersion}` : "正在读取版本…"}
+                {app.updates.state?.currentVersion ? `v${app.updates.state.currentVersion}` : "正在读取版本…"}
               </span>
             </div> : <div id="options-secondary">
               <button

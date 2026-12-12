@@ -1,3 +1,4 @@
+import { ClientUpdates } from './client-updates';
 import type { ChatConnectorReauthorization } from '../../../shared/chat-connectors';
 import type { ConnectorContext } from '../../../shared/connector-resources';
 import type { HomeConnectorCatalogItem, HomeConnectorDetail, HomeAction, HomeState } from '../../../shared/home';
@@ -13,7 +14,6 @@ import type {
   ClientStartup,
   NotificationPreferences,
   NotificationSettings,
-  UpdateState,
 } from "../../../shared/types";
 import type { ChatSceneActivity } from "../../../shared/chat-activity";
 import { Store, errorText } from "../../shared/models/store";
@@ -286,48 +286,7 @@ export class AppModel extends Store {
     return this.sceneCreationEnabled && Boolean(this.hasToken && this.snapshot?.chatSessions?.length);
   }
   chatHistoryLimit = DEFAULT_CHAT_HISTORY_LIMIT;
-  update?: UpdateState;
-  updateChecking = false;
-  private updateRevision = 0;
-  async checkClientUpdates() {
-    if (this.updateChecking || this.update?.phase === "checking" || this.update?.activity) return;
-    this.updateChecking = true;
-    ++this.updateRevision;
-    this.changed();
-    try {
-      const state = await this.api.checkUpdates();
-      if (!this.update?.activity) this.update = state;
-      if (state.phase !== "available") this.toast(state.message);
-    } catch (error) {
-      // An IPC rejection may arrive after the main process broadcast checking.
-      // Release that UI state so a second click can retry without reloading.
-      if (this.update?.phase === "checking" && !this.update.activity) {
-        this.update = { ...this.update, phase: "unavailable", latestVersion: undefined,
-          message: "更新检查未完成，请再次点击检查更新。" };
-      }
-      this.toast(error);
-    } finally {
-      this.updateChecking = false;
-      this.changed();
-    }
-  }
-  async downloadClientUpdate() {
-    if (this.update?.phase !== "available" || !this.update.latestVersion || this.update.activity) return;
-    const activity: NonNullable<UpdateState["activity"]> = { phase: "metadata", version: this.update.latestVersion };
-    this.update = { ...this.update, activity };
-    this.changed();
-    try {
-      await this.api.downloadUpdate();
-    } catch (error) {
-      this.toast(error);
-    } finally {
-      // Main-process progress replaces this immediate pending state.
-      if (this.update?.activity === activity) {
-        this.update = { ...this.update, activity: undefined };
-        this.changed();
-      }
-    }
-  }
+  readonly updates: ClientUpdates;
   portalAction: "start" | "stop" | "restart" | "force" | null = null;
   portalError = "";
   logsLoading = false;
@@ -403,6 +362,7 @@ export class AppModel extends Store {
   readonly plugins: PluginsModel;
   constructor(readonly api: DesktopAPI) {
     super();
+    this.updates = new ClientUpdates(api, this.changed, this.toast);
     this.plugins = new PluginsModel(api?.plugins, this.navigate, {
       notice: text => this.toast(text), post: message => this.post(message),
       scene: () => this.snapshot?.chatScene?.scene_id || '', ready: () => Boolean(this.chatSource && !this.chatLoading),
@@ -428,7 +388,6 @@ export class AppModel extends Store {
   start() {
     void this.plugins.refresh();
     let active = true;
-    const updateRevision = this.updateRevision;
     const cleanupWorkspace = this.workspace.start();
     const stopHome = this.api.home?.subscribe(state => this.updateHome(state));
     if (!this.api) {
@@ -494,24 +453,8 @@ export class AppModel extends Store {
           if (active) this.applySnapshot(next);
         });
       }),
-      this.api.onUpdate((state) => {
-        if (!active) return;
-        ++this.updateRevision;
-        this.update = state;
-        this.changed();
-      }),
+      this.updates.start(),
     ];
-    void this.api
-      .updateState()
-      .then((state) => {
-        if (active && this.updateRevision === updateRevision) {
-          this.update = state;
-          this.changed();
-        }
-      })
-      .catch((error) => {
-        if (active) this.toast(error);
-      });
     void this.initialize();
     return () => {
       active = false;

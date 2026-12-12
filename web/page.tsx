@@ -2,7 +2,8 @@ import { EmptyResults } from '../desktop/renderer/shared/components/empty-result
 import { useEffect, useRef, useState } from "react";
 import { installWebViewport } from "./viewport";
 import { Town } from "../desktop/renderer/town/page";
-import { TownModel, definitions } from "../desktop/renderer/town/models/town";
+import { TownModel } from '../desktop/renderer/town/models/town';
+import { definitions } from '../desktop/renderer/town/models/views';
 import { TownAuth } from "../desktop/renderer/town/components/auth";
 import { TownComposer } from "../desktop/renderer/town/components/composer";
 import { SceneStore } from "../desktop/renderer/shared/models/scene";

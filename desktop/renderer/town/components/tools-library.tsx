@@ -1,6 +1,7 @@
 import { EmptyResults } from '../../shared/components/empty-results';
 import { useEffect, useState } from 'react';
-import { TownModel, str } from '../models/town';
+import { TownModel } from '../models/town';
+import { str } from '../models/data';
 import { CatalogDetail, LocalKitDetail, Pagination } from './catalog';
 import { PLUGIN_CAPABILITIES, officialWorkPluginPath, pluginUpgradeAvailable } from '../../../shared/plugins';
 import type { ToolEntry } from '../models/tool-library';

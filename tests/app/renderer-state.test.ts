@@ -1,11 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { AppModel } from "../../desktop/renderer/app/models/app";
-import {
-  TownModel,
-  firesideMemberCount,
-  firesideMemberDetails,
-  firesideMembers,
-} from "../../desktop/renderer/town/models/town";
+import { TownModel } from '../../desktop/renderer/town/models/town';
+import { firesideMemberCount, firesideMemberDetails, firesideMembers } from '../../desktop/renderer/town/models/data';
 import { WorkspaceModel } from "../../desktop/renderer/app/models/workspace";
 import { SceneStore } from "../../desktop/renderer/shared/models/scene";
 import {
