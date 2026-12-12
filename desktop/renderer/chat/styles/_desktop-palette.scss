@@ -1253,12 +1253,15 @@
     background: var(--chat-reply-surface);
     border: 0;
     padding: var(--chat-prompt-frame-padding);
-    border-radius: var(--radius-pill);
+    border-radius: var(--chat-prompt-radius);
     box-shadow: var(--chat-prompt-shadow);
   }
 
-  &[data-theme='dark'] #input-area {
-    box-shadow: inset 0 0 1px 0 color-mix(in srgb, var(--chat-ink) 20%, transparent);
+  #input-area:focus-within {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--focus-ring) 50%, var(--chat-edge)),
+      0 0 0 3px color-mix(in srgb, var(--focus-ring) 8%, transparent),
+      var(--panel-shadow);
   }
 
   #app #input-area {

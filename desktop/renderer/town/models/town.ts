@@ -1181,6 +1181,7 @@ export class TownModel extends Store {
         status: "ready",
         scope: "已加载的详情片段；不代表已阅读",
       });
+      if (this.directId && this.catalogView()) this.catalogUpdatedAt = Date.now();
       this.detail = {
         query: lastQuery,
         fragments: [

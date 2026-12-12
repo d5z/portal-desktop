@@ -1,4 +1,4 @@
-# Town Plugin SDK package 1.9
+# Town Plugin SDK 1.10.0
 
 TypeScript types for the host-injected `window.grove`. This package has no runtime and is not published to npm.
 
@@ -12,6 +12,14 @@ For standalone CI, vendor a fixed copy inside the plugin repository and depend o
 
 All APIs, permissions, minimum versions, examples and publishing instructions are maintained in the [developer guide](../../DEVELOPER-API-SDK.md#grove-插件-sdk). The type contract is [index.d.ts](index.d.ts).
 
+## Work questions and delivery receipts
+
+Set `minSdkVersion` to `1.10.0` if you use the following fields. Use `work.read` to retrieve `questions` from `grove.work.items.get(id)`. Use `work.write` for `grove.work.items.updateQuestion(id, input)`. The actions are `answer`, `defer` and `reopen`. A question’s `notification` tracks delivery of its answer. A result’s `portalCallback` tracks delivery of the result. Check the task stage and accepted result ID for acceptance.
+
+See [Work contracts](work.d.ts) and the [question handling example](../../DEVELOPER-API-SDK.md#任务问答与回执).
+
+## Earlier versions
+
 SDK 1.4 adds opt-in plugin agent contracts and Being-scoped records through `grove.agent`. Plugin behavior is discovered through the existing authenticated Portal `@plugins` client command. It does not modify Being prompts, normal chat messages, or the core agent loop. See [agent.d.ts](agent.d.ts) and the developer guide.
 
 SDK 1.5 adds clickable HTTP(S) links and `grove.ui.openExternal()` (`external.open` capability), plus unrestricted HTTP(S) API access (`network` capability). Use browser `fetch` for CORS-enabled endpoints or `grove.network.fetch()` for host requests without browser CORS restrictions. No domain allowlist is required.
@@ -24,7 +32,7 @@ Grove SDK 1.8 adds `work.write` for creating and editing goals and tasks, linkin
 
 Grove SDK 1.9 adds `contributes.workView` for an enabled plugin to provide the Work surface. Declare `work.read` and `work.view` to receive Work links and report the current selection. The host can navigate to a source message or preview an archived delivery file. Declare `work.import` to show and update the current Being’s external session selection.
 
-The DSH subset includes local commands, sidebar tabs, default shortcuts, Town scene navigation, settings navigation, host-selected OpenAI-compatible streaming text/image generation, image storage and credential resolution. Installed service providers take precedence. See [DSH compatibility](../DSH-COMPATIBILITY.md) and [dsh-pet support and limitations](../../docs/dsh-pet-compatibility.md) before depending on an API. The host types describe Town's supported subset; continue using the upstream DSH packages for Cordis Context augmentation.
+The DSH subset includes local commands, sidebar tabs, default shortcuts, Town scene navigation, settings navigation, host-selected OpenAI-compatible streaming text/image generation, image storage and credential resolution. Installed service providers take precedence. See [DSH compatibility](../DSH-COMPATIBILITY.md) before depending on an API. The host types describe Town's supported subset; continue using the upstream DSH packages for Cordis Context augmentation.
 
 Image references use Harness's `sha256:<64 lowercase hex>` identifier. Pass this ID unchanged to `attachments.imageHostPath`; the host resolves the local object path. The original dsh-pet attachment route is tested both immediately after upload and after a cold host restart.
 

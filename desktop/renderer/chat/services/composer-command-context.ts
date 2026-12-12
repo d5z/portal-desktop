@@ -3,7 +3,7 @@ import { beingThemeDraftPrompt, type BeingThemeProposal } from '../../../shared/
 import { parseComposerCommands } from '../models/composer-commands';
 import { stripSceneTransition } from '../models/scenes';
 import { withIntelligentUIContext } from '../../shared/intelligent-ui/context';
-import { workCommandHint, workPageHint, workDispatchReply, workStages, type WorkStage } from '../../../shared/work';
+import { workCommandHint, workPageHint, workDispatchReply, workStages, type WorkStage } from '../../../shared/work/domain';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
 import type { ChatSendOptions } from '../models/chat';
 

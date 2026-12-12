@@ -1,7 +1,7 @@
 import { startupPluginNotice } from './issue';
 import { LocalRemote } from './remote';
 import { installInteractions, type SidebarTab } from './interactions';
-import type { ChatSceneActivity } from '../../../shared/types';
+import type { ChatSceneActivity } from '../../../shared/chat-activity';
 import settingsPluginsURL from '@deepseek-ai/dsh-client-ui-settings-plugins/client?url';
 import settingsURL from '@deepseek-ai/dsh-client-ui-settings/client?url';
 import TimerService from '@deepseek-ai/cordis-plugin-timer';

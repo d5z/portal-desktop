@@ -1,14 +1,14 @@
 import { dispatchShortcuts, useKeyboard } from '../shared/shortcuts';
 import { runGlobalShortcut } from './services/global-shortcuts';
-import { Work } from './components/work';
-import { WorkspaceDrawer, DrawerPresence } from "../shared/components/workspace-drawer";
-import { HomeFileViewer } from './components/home-file-viewer';
+import { Work } from '../work/page';
+import { WorkspaceDrawer, DrawerPresence, SidePanelContext } from "../shared/components/workspace-drawer";
+import { HomeFileViewer } from '../home/components/home-file-viewer';
 import { IconButton } from '../shared/components/icon-button';
 import { Icon } from '../shared/icons/icon';
 import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
-import {AttachmentFileViewer} from './components/attachment-file-viewer';
-import {AttachmentImageViewer} from './components/attachment-image-viewer';
+import {AttachmentFileViewer} from '../preview/components/attachment-file-viewer';
+import {AttachmentImageViewer} from '../preview/components/attachment-image-viewer';
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { AppModel } from "./models/app";
 import { useModel } from "../shared/hooks/use-model";
@@ -30,16 +30,16 @@ import { KitInstall } from "../town/components/kit-install";
 import { KitDelete } from "../town/components/kit-delete";
 import { ChatSearch } from "./components/search";
 import { ClientSettings } from "./components/settings";
-import { SubagentModelSettings } from "./components/subagent-model-settings";
-import { SubagentTasks } from "./components/subagent-tasks";
+import { SubagentModelSettings } from "../subagent/components/model-settings";
+import { SubagentTasks } from "../subagent/components/tasks";
 import { Diagnostics } from "./components/diagnostics";
-import { WorkBlockerDialog } from './components/work-blocker-dialog';
+import { WorkBlockerDialog } from '../work/components/blocker-dialog';
 import { PermissionSettings, ToolApprovalDialog } from './components/permissions';
 import { EditContextMenu } from "../shared/components/context-menu";
 import { CodeClipboard } from "../shared/components/clipboard";
 import { PlaceHeading } from "./components/navigation";
 import { Plugins, PluginCommands, PluginSlots, PluginSidebar, PluginFrame } from '../plugins/page';
-import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../shared/work-location';
+import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../shared/work/location';
 import logo from "../../../resources/branding/logo.png";
 import logoWhite from "../../../resources/branding/logo-white.png";
 export function App({ model }: { model: AppModel }) {
@@ -91,6 +91,7 @@ export function App({ model }: { model: AppModel }) {
     if (event.key === 'Escape' && !event.isComposing && !document.querySelector('dialog[open]') && app.workspace.open) app.workspace.toggle(false);
   });
   return (
+    <SidePanelContext.Provider value={app.occupySidePanel}>
     <HomeFileViewer api={app.api.home} frame={frame} scope={app.chatSource} onNotice={app.toast}>
       <CodeClipboard.Provider value={app.api.copyText}>
       <AttachmentFileViewer scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`} frame={frame}>
@@ -132,12 +133,12 @@ export function App({ model }: { model: AppModel }) {
           {app.api.platform === 'darwin' && <div className="workspace-window-drag" aria-hidden="true" />}
           <WorkspaceNavigation app={app} />
           <div className="workspace-stage">
-            <div className={`workspace-content${app.view !== "chat" && app.chatSplitOpen ? " split-chat" : ""}`}>
-            <WorkspaceDrawer as="section" fluid ref={chatPanel} id="chat-view" className="view" open={app.view === "chat" || app.chatSplitOpen}
+            <div className={`workspace-content${app.view !== "chat" && app.chatSplitVisible ? " split-chat" : ""}`}>
+            <WorkspaceDrawer as="section" edge="left" animateOnMount={false} ref={chatPanel} id="chat-view" className="view" open={app.view === "chat" || app.chatSplitVisible}
               style={{ "--chat-pane-width": `${chatWidth}px` } as import("react").CSSProperties}>
               <Topbar model={app} />
               <SceneRibbon model={app.workspace} />
-              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
+              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitVisible} />
               <div
                 id="welcome"
                 className={app.homeState?.authenticated ? undefined : 'welcome-login'}
@@ -220,6 +221,7 @@ export function App({ model }: { model: AppModel }) {
       </AttachmentFileViewer>
       </CodeClipboard.Provider>
     </HomeFileViewer>
+    </SidePanelContext.Provider>
   );
 }
 // Keep the rendered destination stable while its drawer exits. The model can
@@ -242,7 +244,7 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
             <Icon name="more-filled" />
           </IconButton>}
         </>}
-        chatExpanded={app.chatSplitOpen}
+        chatExpanded={app.chatSplitVisible}
         onToggleChat={app.toggleChatSplit}
         navigate={app.navigate}
         onBack={view !== "ui-examples" && (app.settingsRoute === "portal" || app.town.returnView) ? app.returnFromPlace : undefined}
@@ -282,17 +284,17 @@ function WorkPlace({ app }: { app: AppModel }) {
   }, [app, viewingPlugin]);
   const visibleId = app.workLocation.page === 'results' ? app.workLocation.taskId : app.workLocation.id;
   useEffect(() => {
-    if (!viewingPlugin || app.view !== 'work' || !app.chatSplitOpen || !app.chatSource || app.chatLoading || !visibleId) return;
+    if (!viewingPlugin || app.view !== 'work' || !app.chatSplitVisible || !app.chatSource || app.chatLoading || !visibleId) return;
     const kind = isWorkProjectId(visibleId) ? 'project' : workGoalId.test(visibleId) || workItemId.test(visibleId) || workSessionId.test(visibleId) ? 'read' : '';
     if (!kind) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
     app.post({ type: 'beings:work-view', revision, href: `beings://work/${visibleId}#${kind}` });
     return () => app.post({ type: 'beings:work-view', revision, href: '' });
-  }, [app, viewingPlugin, visibleId, app.view, app.chatSplitOpen, app.chatSource, app.chatLoading, app.snapshot?.chatScene?.scene_id]);
+  }, [app, viewingPlugin, visibleId, app.view, app.chatSplitVisible, app.chatSource, app.chatLoading, app.snapshot?.chatScene?.scene_id]);
   if (!provider || !plugins.api) return <Work app={app} />;
   const view = provider.manifest.contributes.workView!;
   return <>
-    <PlaceHeading view="work" title="事项" chatExpanded={app.chatSplitOpen} onToggleChat={app.toggleChatSplit} navigate={app.navigate} onClose={app.closePlace} />
+    <PlaceHeading view="work" title="事项" chatExpanded={app.chatSplitVisible} onToggleChat={app.toggleChatSplit} navigate={app.navigate} onClose={app.closePlace} />
     <section className="plugin-page view" aria-label="事项插件">
       <PluginFrame key={`${provider.manifest.id}:${provider.sha256}:${view}:${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.town.live?.generation}`}
         api={plugins.api} model={plugins} id={provider.manifest.id} view={view} theme={app.colorScheme} title={provider.manifest.name}

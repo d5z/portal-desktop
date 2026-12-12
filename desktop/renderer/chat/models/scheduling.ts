@@ -1,10 +1,10 @@
-import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work/split';
 import { workTaskReferences } from '../../shared/lib/navigation';
 import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatItem, Message, Run } from './chat';
-import type { SceneTask } from '../../../shared/types';
+import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
 import type { MessageScene } from './scenes';
-import { workLaunchSession } from '../../../shared/work-view';
+import { workLaunchSession } from '../../../shared/work/view';
 
 /** Keep the latest proposal in each scene available across follow-up questions. Shared proposals are submitted from the main scene. */
 export function submittedPlanReceipts(items: ChatItem[], mainSceneId?: string) {
@@ -108,7 +108,7 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
     }
     const receipts = group.tasks.filter(task => {
       if (!task.sceneId) return true;
-      if (!task.endedAt) return task.status === 'queued' || task.status === 'running';
+      if (!task.endedAt) return isActiveTaskStatus(task.status);
       return task.callback && task.callback !== 'suppressed' && !workLaunchSession.test(task.session || '') &&
         !(task.callback === 'sent' && group.replies.some(reply => task.resultPreview &&
           (reply.createdAt ?? 0) >= task.endedAt! && reply.text.includes(task.resultPreview)));

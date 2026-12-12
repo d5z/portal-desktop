@@ -1,13 +1,13 @@
 dialog {
   padding: 0;
   width: 580px;
-  max-height: 90vh;
+  max-height: calc(100dvh - 32px);
   overflow: hidden;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-dialog);
   color: var(--text);
-  box-shadow: 0 24px 100px #0003;
+  box-shadow: var(--dialog-shadow);
 }
 
 dialog::backdrop {
@@ -27,7 +27,7 @@ dialog[open]:has(
   ) {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - clamp(24px, 6dvh, 48px));
   max-width: calc(100vw - 24px);
 }
 
@@ -111,8 +111,32 @@ input:not([type='checkbox']):where(:not(.dsh-plugin-content *)) {
 }
 
 input::placeholder {
-  color: var(--muted);
-  font-size: var(--font-xs);
+  color: var(--secondary);
+  font-size: inherit;
+}
+
+:where(.dialog-body, .field-row)
+  > :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
+  box-sizing: border-box;
+  min-height: var(--field-height);
+  padding: 7px 11px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--field-radius);
+  background: var(--field-surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 20px;
+
+  &:hover:enabled {
+    border-color: color-mix(in srgb, var(--field-edge) 68%, var(--secondary));
+  }
+
+  &:focus {
+    border-color: var(--focus-ring);
+    background: var(--bg);
+    box-shadow: 0 0 0 3px var(--field-highlight);
+    outline: 2px solid transparent;
+  }
 }
 
 /* Shared native select: the picker stays above dialogs and scroll containers. */
@@ -147,7 +171,7 @@ select:open {
 }
 
 select:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -185,9 +209,7 @@ select::picker(select) {
   border-radius: var(--radius-lg);
   background: var(--control);
   color: var(--text);
-  box-shadow:
-    0 12px 36px #15251b24,
-    0 2px 8px #15251b12;
+  box-shadow: var(--popover-shadow);
   font: inherit;
   font-size: var(--font-xs);
 }

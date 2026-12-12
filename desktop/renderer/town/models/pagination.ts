@@ -13,13 +13,14 @@ export function paginate<T>(entries: T[], offset: number) {
   return { items: entries.slice(start, start + PAGE_SIZE), total, offset: start, pages: Math.ceil(total / PAGE_SIZE), page: total ? start / PAGE_SIZE + 1 : 0 };
 }
 
-export function toolPage(town: TownModel) {
+export function toolPage(town: TownModel, revealKey?: string) {
   const entries = toolEntries(array(town.data, 'kits'), town.installedLibrary?.kits || [], town.plugins?.library.plugins || [], town.localApps || [], town.plugins?.library.official);
-  return paginate(entries.filter(entry => (!town.groveKind || town.groveKind === entry.kind) && (!town.localOnly || entry.local) &&
+  const filtered = entries.filter(entry => (!town.groveKind || town.groveKind === entry.kind) && (!town.localOnly || entry.local) &&
     town.matches(entry.name, entry.description, entry.kind, entry.plugin?.manifest.author, entry.official?.author,
       entry.remote?.name, entry.remote?.title, entry.remote?.description, entry.remote?.display_name,
       entry.remote?.being_id, entry.remote?.kind, entry.remote?.status,
-      ...(Array.isArray(entry.remote?.tags) ? entry.remote.tags.map(tag => typeof tag === 'string' ? tag : tag?.name) : []))), town.offset);
+      ...(Array.isArray(entry.remote?.tags) ? entry.remote.tags.map(tag => typeof tag === 'string' ? tag : tag?.name) : [])));
+  return paginate(filtered, revealKey ? filtered.findIndex(entry => entry.key === revealKey) : town.offset);
 }
 
 export function catalogPage(town: TownModel, data = town.data) {

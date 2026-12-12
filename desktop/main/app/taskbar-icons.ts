@@ -2,7 +2,7 @@ import { app, BrowserWindow, screen } from 'electron';
 import { spawn } from 'node:child_process';
 import { brandingPath } from './branding';
 import { refreshSystemTheme, watchSystemTheme } from './system-theme';
-import { windowsEnvironment, windowsExecutable } from '../portal/windows';
+import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 
 // Keep the HICONs alive in one hidden worker. Electron's setIcon also replaces
 // ICON_SMALL, making a white taskbar logo disappear on a light window caption.

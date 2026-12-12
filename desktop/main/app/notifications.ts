@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatSceneActivity, NotificationPreferences, NotificationSettings, NotificationTarget } from '../../shared/types';
+import type { ChatSceneActivity } from '../../shared/chat-activity';
+import type { NotificationPreferences, NotificationSettings, NotificationTarget } from '../../shared/types';
 
 const defaults: NotificationPreferences = { enabled: false, mail: false, firesides: false, bonfire: false, scenes: false };
 export interface NativeNotification {

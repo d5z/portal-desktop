@@ -1,12 +1,12 @@
 import { ConnectorWorkspaceFile } from '../../shared/components/connector-workspace-file';
-import type { SceneTask } from '../../../shared/types';
+import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
 import StatusMark from '../../shared/components/react-bits/status-mark/StatusMark';
 import { Icon } from '../../shared/icons/icon';
 import { SceneScheduling } from './scheduling';
 import { LocalFileLink } from '../../shared/components/local-file-link';
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ActivityEntry, ChatItem, Message, ReplyWaitDiagnostics, Run } from "../models/chat";
-import { CHAT_SCENE_ACTIVITY_LABELS } from "../../../shared/types";
+import { CHAT_SCENE_ACTIVITY_LABELS } from "../../../shared/chat-activity";
 import { ChatStatusRow } from './status-row';
 const duration = (seconds: number) =>
   seconds < 60
@@ -171,7 +171,7 @@ function DetailedChatActivity({
 }) {
   const [open, setOpen] = useState(false),
     [now, setNow] = useState(Date.now);
-  const passive = run.waitingForReply && !run.scheduling?.tasks.some(task => task.status === 'running' || task.status === 'queued');
+  const passive = run.waitingForReply && !run.scheduling?.tasks.some(task => isActiveTaskStatus(task.status));
   const status = run.status || run.outcome || (passive ? "waiting" : "thinking");
   const settledSummary = !!run.end && (status === 'done' || superseded);
   const showElapsed = !passive && status !== 'reconnecting';

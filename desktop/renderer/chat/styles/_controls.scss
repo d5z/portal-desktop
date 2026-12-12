@@ -1,6 +1,5 @@
 /* ═══ Button Base Classes ═══ */
 
-/* Icon button — 用于 header, input area 的图标按钮 */
 .btn-icon {
   background: none;
   border: none;
@@ -23,7 +22,6 @@
   background: var(--hover-overlay);
 }
 
-/* Ghost button — 有边框的轻量按钮 */
 .btn-ghost {
   background: none;
   cursor: pointer;
@@ -40,7 +38,6 @@
   background: var(--hover-overlay);
 }
 
-/* Primary button — accent 色实心按钮 */
 .btn-primary {
   background: var(--accent);
   color: var(--text);
@@ -62,7 +59,6 @@
   cursor: default;
 }
 
-/* Close button — 统一的关闭按钮 */
 .btn-close {
   cursor: pointer;
   color: var(--text-muted);

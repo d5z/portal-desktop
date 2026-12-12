@@ -46,16 +46,6 @@ export function Browser({ model: app }: { model: AppModel }) {
     },
     [sendBounds],
   );
-  useLayoutEffect(() => {
-    if (!state.open) return;
-    const current = panel.current;
-    window.dispatchEvent(new CustomEvent('beings:side-panel-open', { detail: current }));
-    const replace = (event: Event) => {
-      if ((event as CustomEvent).detail !== current) void app.run(() => app.api.browserAction('close'));
-    };
-    window.addEventListener('beings:side-panel-open', replace);
-    return () => window.removeEventListener('beings:side-panel-open', replace);
-  }, [app, state.open]);
   useEffect(() => {
     if (!app.api) return;
     let active = true,
@@ -125,6 +115,7 @@ export function Browser({ model: app }: { model: AppModel }) {
       ref={panel}
       aria-label="内置浏览器"
       open={state.open}
+      onReplace={() => void app.run(() => app.api.browserAction('close'))}
       style={{ width }}
     >
       <PanelResizeHandle panel={panel} label="调整浏览器宽度" width={width} onResize={setWidth} initial={640} min={280} max={1200} reserve={280} disabled={!state.open} onDraggingChange={setDragging} />

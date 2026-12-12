@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, lstat, mkdir, readFile, stat } from 'node:fs/promises';
-import { removeFile as rm } from '../portal/file-operations';
+import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
 import { BackgroundPortal, atomic, contentHash, fingerprint, portalBinaryName, unixRunner, windowsRunner, type Service } from '../portal/background';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
 import { readPortalJson } from '../portal/read-json';
-import { portalConfig } from '../portal/supervisor';
+import { portalConfig } from '../portal/config';
 import { ensurePortalRuntime, installedPortalRuntime, portalRuntimeId } from '../portal/task-runtime';
 import { parse as parseToml } from 'smol-toml';
 import type { InstallIntent } from './client-install';

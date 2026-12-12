@@ -52,12 +52,13 @@ export function registerPluginsIpc(options: PluginInstallHost & {
   const { handle, exclusive, registry, fetcher } = options;
   handle('beings:plugins-list', () => registry.list());
   handle('beings:plugins-import', () => exclusive(async () => {
-    const window = options.window(); if (!window) return false;
+    const window = options.window(); if (!window) return;
     const choice = await dialog.showOpenDialog(window, { title: '选择包含 desktop.plugin.json 的插件目录', properties: ['openDirectory'] });
-    if (choice.canceled || !choice.filePaths[0]) return false;
+    if (choice.canceled || !choice.filePaths[0]) return;
     const bundle = await readPlugin(choice.filePaths[0]);
-    if (!await reviewPlugin(window, bundle, '本地目录')) return false;
-    await registry.install(bundle, { kind: 'local' }); return true;
+    if (!await reviewPlugin(window, bundle, '本地目录')) return;
+    await registry.install(bundle, { kind: 'local' });
+    return bundle.manifest.id;
   }));
   handle('beings:plugins-install', (id: string) => exclusive(async () => {
     const detail = await new TownClient(() => '', fetcher).query({ kind: 'kit', id });

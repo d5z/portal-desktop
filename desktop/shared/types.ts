@@ -1,3 +1,6 @@
+import type { ChatSceneActivity } from './chat-activity';
+import type { SubagentConfig, SubagentSetup, SubagentStatus, SceneTaskSnapshot, SubagentTaskDetail } from './subagent';
+export { isChatSceneActivityMap } from './chat-activity';
 import type { TownQuery, TownResult } from '../../plugins/sdk';
 export type { TownKind, TownQuery, TownResult } from '../../plugins/sdk';
 export interface UpdateState {
@@ -28,12 +31,12 @@ export interface Settings {
   portalConfigPath?: string;
   portalEnvironmentPath?: string;
 }
-export interface SubagentSetup { enabled?: boolean; base_url?: string; api?: string; provider: string; model: string; api_key: string; thinking: string }
 export interface SaveSettings {
   permissionMode?: import('./security').PermissionMode;
   subagentEnabled?: boolean;
   subagentSetup?: SubagentSetup;
   subagentInherit?: boolean;
+  subagentConcurrency?: number;
   subagentDefaultThinking?: import('./subagent-model').DefaultThinking;
   connectionLink?: string;
   workspace: string;
@@ -51,78 +54,6 @@ export interface PortalState { phase: PortalPhase; pid?: number; managed?: boole
 export interface BackgroundState { supported: boolean; installed: boolean; enabled: boolean; running: boolean; existing: boolean; label?: string; pid?: number; message: string }
 export interface ChatScene { scene_id: string; scene_meta: { client: string; scene_label: string; portal_name?: string; portal_status?: PortalPhase } }
 export interface RecentChatMessage { seq: number; role: 'user' | 'being' | 'assistant'; content: string; at: string; scene_id: string; scene_label: string }
-export type ChatSceneActivity = 'queued' | 'thinking' | 'replying' | 'working' | 'waiting' | 'reconnecting' | 'timeout' | 'done' | 'error' | 'send-failed' | 'task-failed' | 'result-ready' | 'callback-failed' | 'stopped';
-export const CHAT_SCENE_ACTIVITY_LABELS: Record<ChatSceneActivity, string> = {
-  queued: '排队中', thinking: '思考中', replying: '回复中', working: '执行中', waiting: '等待回复',
-  reconnecting: '恢复连接中', timeout: '等待超时', done: '已回复', error: '执行异常', stopped: '已停止',
-  'send-failed': '消息未发送', 'task-failed': '后台任务失败', 'result-ready': '子任务已有结果', 'callback-failed': '子任务回传未确认',
-};
-export function isChatSceneActivityMap(activity: unknown): activity is Record<string, ChatSceneActivity> {
-  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) return false;
-  const entries = Object.entries(activity);
-  return entries.length <= 500 && entries.every(([id, status]) => id.length > 0 && id.length <= 256 &&
-    typeof status === 'string' && Object.hasOwn(CHAT_SCENE_ACTIVITY_LABELS, status));
-}
-export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, string>> = {
-  'send-failed': '有附件消息未能发送。打开对话，在输入框上方查看原因，重试附件处理或删除排队消息。',
-  'task-failed': '后台任务未完成。打开对话的执行详情查看原因；需要继续时，请让 Being 修正后重试。',
-  error: '本轮执行遇到异常。打开对话查看错误详情；修正原因后再重试。',
-  timeout: '尚未收到回复。打开对话核对执行记录和连接状态，确认后再重试。',
-};
-export interface WorkProject {
-  executor?: string; nativeId?: string; id: string; name: string;
-  /** Empty for projects used to organize goals and tasks without a filesystem workspace. */
-  directory: string;
-  createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules;
-}
-export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
-export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
-export interface WorkSnapshot extends SceneTaskSnapshot {
-  splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[];
-  importedTaskIds?: string[];
-  removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage;
-  goalTaskDeliveries?: Record<string, import('./work').WorkTaskDelivery>;
-  recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean;
-}
-export const CALLBACK_STATES = ['pending', 'sent', 'failed', 'suppressed', 'unconfirmed'] as const;
-export type TaskCallbackState = typeof CALLBACK_STATES[number];
-export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; nativeOpen?: { label: string; target?: 'work' | 'history' }; activeTurnId?: string; latestTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
-export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
-export interface SubagentStep {
-  at: number;
-  itemId?: string;
-  requestId?: string;
-  kind: 'started' | 'thinking' | 'tool' | 'tool-result' | 'message' | 'turn-end' | 'finished';
-  phase?: 'commentary' | 'final_answer';
-  callId?: string;
-  name?: string;
-  input?: string;
-  attachments?: import('./work-attachments').WorkAttachment[];
-  output?: string;
-  failed?: boolean;
-}
-export interface SubagentTaskDetail { records?: unknown[]; taskId: string; steps: SubagentStep[]; turns?: { task: SceneTask; steps: SubagentStep[] }[] }
-export interface SubagentConfig extends Omit<SubagentSetup, 'api_key'> {
-  inherit_model: boolean;
-  default_thinking?: import('./subagent-model').DefaultThinking;
-  validated_at?: number;
-  api_key_configured: boolean;
-}
-export interface SubagentStatus {
-  enabled: boolean;
-  inheritModel: boolean;
-  configured: boolean;
-  provider: string;
-  model: string;
-  thinking: string;
-  apiKeyConfigured: boolean;
-  baseUrl?: string;
-  api?: string;
-  ready: boolean;
-  health: 'ok' | 'warning' | 'error';
-  message: string;
-  lastTask?: SceneTask;
-}
 export interface Snapshot { settings: Settings; portal: PortalState; background?: BackgroundState; chatScene?: ChatScene; chatSessions?: ChatScene[]; notice?: string }
 export interface ClientStartup { supported: boolean; enabled: boolean; message: string }
 export interface NotificationPreferences { enabled: boolean; mail: boolean; firesides: boolean; bonfire: boolean; scenes: boolean }

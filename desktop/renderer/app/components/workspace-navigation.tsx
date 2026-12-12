@@ -16,8 +16,8 @@ import { createPortal } from "react-dom";
 import { PanelResizeHandle, usePanelWidth } from "../../shared/components/panel-resize";
 import type { AppModel } from "../models/app";
 import { useModel } from "../../shared/hooks/use-model";
-import { BeingComputer } from "./being-computer";
-import { BeingLibrary } from "./home-library";
+import { BeingComputer } from "../../home/components/being-computer";
+import { BeingLibrary } from "../../home/components/home-library";
 import { beingMonogram } from '../lib/being-monogram';
 
 const beingTabs = [["profile", "详情"], ["library", "资料库"], ["computer", "电脑"]] as const;
@@ -88,7 +88,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
   const chatKeys = shortcutKeys('chat', bindings), searchKeys = shortcutKeys('search', bindings);
   const town = useModel(app.town), plugins = useModel(app.plugins);
   const beingId = (app.snapshot?.settings.being || "").trim();
-  const name = app.homeState?.beingName || town.displayName?.trim() || beingId || "Being";
+  const name = app.beingDisplayName;
   const [pins, setPins] = useState(readPinnedNavigation);
   const [order, setOrder] = useState<string[]>(() => {
     try { const saved = JSON.parse(localStorage.getItem("beings:navigation-order") || "null");
@@ -180,7 +180,7 @@ function RetainedBeingTab({ active, children }: { active: boolean; children: Rea
 }
 
 export function BeingInfo({ app }: { app: AppModel }) {
-  const town = useModel(app.town);
+  useModel(app.town);
   const panel = useRef<HTMLElement>(null);
   const [width, setWidth] = usePanelWidth("being", 320);
   const [browserHost, setBrowserHost] = useState<HTMLElement | null>(null);
@@ -193,7 +193,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
   const closePrivacy = () => { setPrivacyOpen(false); requestAnimationFrame(() => privacyEntry.current?.focus()); };
   useEffect(() => { if (privacyOpen) privacyBack.current?.focus(); }, [privacyOpen]);
   const beingId = (app.snapshot?.settings.being || "").trim();
-  const name = town.displayName?.trim() || beingId || "Being";
+  const name = app.beingDisplayName;
   const { initial, palette } = beingMonogram(name, beingId);
   const status = !app.beingConnected ? "未连接" : ({online:"已连接",connecting:"连接中",reconnecting:"重连中",offline:"已离线",degraded:"连接不稳定"}[app.connection] || "正在确认连接");
   const hidden = !app.beingInfoOpen || app.view !== "chat" || (app.subagentSettingsOpen && !app.settingsRoute);

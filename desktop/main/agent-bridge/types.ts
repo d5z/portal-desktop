@@ -1,7 +1,7 @@
-import type { SceneTask, SubagentStep, SubagentTaskDetail, WorkProject } from '../../shared/types';
-import type { WorkModelSelection } from '../../shared/work';
-import type { WorkAgentDescriptor, WorkAgentRuntime } from '../../shared/work-executor';
-import type { WorkModelGroup } from '../../shared/work-executors';
+import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent';
+import type { WorkModelGroup, WorkProject } from '../../shared/work/types';
+import type { WorkModelSelection } from '../../shared/work/domain';
+import type { WorkAgentDescriptor, WorkAgentRuntime } from '../../shared/work/executor';
 
 export type AgentDescriptor = WorkAgentDescriptor;
 export interface AgentSnapshot { projects: WorkProject[]; tasks: SceneTask[] }
@@ -35,7 +35,3 @@ export interface AgentAdapter {
   native?(request: Request, lifecycle: AgentNativeLifecycle): Promise<Response>;
   close(): void;
 }
-export class AgentError extends Error {
-  constructor(message: string, readonly status = 502, readonly body = JSON.stringify({ error: message }), readonly contentType = 'application/json') { super(message); }
-}
-export const agentTaskId = (agent: string, id: string) => `agent_${agent}_${id}`;

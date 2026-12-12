@@ -2,6 +2,7 @@ import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { useEffect, useSyncExternalStore, useMemo, useRef, useLayoutEffect, useState, type CSSProperties, type RefObject } from "react";
+import { submittedWorkSplits } from "../../../shared/work/split";
 import { splitSchedulingHint } from "../models/scheduling";
 import { markdownText } from "../../shared/components/markdown";
 import {firstAfter} from '../models/scroll-position';
@@ -55,7 +56,8 @@ export function ChatIndex({
     return users.map(item => ({
       id: item.id,
       messageId: item.id,
-      text: markdownText(splitSchedulingHint(item.text).text).slice(0, 240) || '附件消息',
+      text: submittedWorkSplits(item.text).map(split => '确认方案 · ' + split.title).join('、')
+        || markdownText(splitSchedulingHint(item.text).text).slice(0, 240) || '附件消息',
     }));
   }, [signature]);
   const nav = useRef<HTMLElement>(null),

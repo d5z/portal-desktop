@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { access, cp, mkdir, readdir, realpath, stat } from 'node:fs/promises';
-import { renameFile as rename, removeFile as rm } from './file-operations';
+import { renameFile as rename, removeFile as rm } from '../platform/file-operations';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { readPortalJson } from './read-json';

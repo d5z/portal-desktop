@@ -1,6 +1,7 @@
-import type { SceneTask, SubagentStep } from '../../shared/types';
+import type { SceneTask, SubagentStep } from '../../shared/subagent';
 import { JsonRpcProcess } from './json-rpc';
-import { AgentError, type AgentCliTurn } from './types';
+import { AgentError } from './protocol';
+import type { AgentCliTurn } from './types';
 
 type Update =
   | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk'; content: { type: string; text?: string } }

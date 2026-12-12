@@ -5,7 +5,7 @@ import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import { ComposerExamples } from './composer-examples';
 import { composerEditorExtensions, type WorkReferencePresentation } from './composer-command-extension';
 import type { ChatState } from '../models/chat';
-import { canUseComposerCommand, composerCommandQuery, insertComposerCommand, matchingComposerCommands, type ComposerCommandId } from '../models/composer-commands';
+import { composerCommandQuery, insertComposerCommand, matchingComposerCommands, type ComposerCommandId } from '../models/composer-commands';
 import { workDraftLink } from '../../shared/lib/navigation';
 
 /** Keep keystrokes out of the history render path; send always reads the live draft. */
@@ -47,7 +47,6 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
   const active = Math.min(selected, optionCount - 1);
   const select = (command: ComposerCommandId | 'example') => {
     if (command === 'example') { setDismissed(state.draft); onExamples?.(); return; }
-    if (!canUseComposerCommand(command, state)) { setDismissed(state.draft); return; }
     focusAfterSelection.current = true;
     state.draft = insertComposerCommand(state.draft, command);
     state.changed();

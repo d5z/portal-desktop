@@ -1,5 +1,5 @@
 import type { PermissionMode } from '../../shared/security';
-import { AgentError } from './types';
+import { AgentError } from './protocol';
 
 // Native “on request” approval is not Town's approval before every tool call.
 export const externalApprovalNotice = '当前为「每次询问」。此执行器尚不支持客户端逐条工具审批，可同步和查看会话；执行任务请使用内置 Subagent。';

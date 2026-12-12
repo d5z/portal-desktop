@@ -63,12 +63,13 @@ export function sceneItems(items: ChatItem[], scope: HistoryScope, current: Mess
   // Keep handoff markers for stream/history reconciliation, outside the transcript.
   if (items.some(item => item.kind === 'separator' && item.handoffMarker))
     items = items.filter(item => !(item.kind === 'separator' && item.handoffMarker));
-  const representedStops = new Set(items.flatMap(item => item.kind === 'run' && item.stopHistorySeq ? [item.stopHistorySeq] : []));
-  const lastUserByScene = new Map(items.flatMap((item, index) =>
-    item.kind === 'message' && item.role === 'user' ? [[item.sceneId, index] as const] : []));
-  if (items.some(item => item.kind === 'separator' && item.stopMarker))
+  if (items.some(item => item.kind === 'separator' && item.stopMarker)) {
+    const representedStops = new Set(items.flatMap(item => item.kind === 'run' && item.stopHistorySeq ? [item.stopHistorySeq] : []));
+    const lastUserByScene = new Map(items.flatMap((item, index) =>
+      item.kind === 'message' && item.role === 'user' ? [[item.sceneId, index] as const] : []));
     items = items.filter((item, index) => !(item.kind === 'separator' && item.stopMarker &&
-    (representedStops.has(item.historySeq!) || (lastUserByScene.get(item.sceneId) ?? -1) > index)));
+      (representedStops.has(item.historySeq!) || (lastUserByScene.get(item.sceneId) ?? -1) > index)));
+  }
   if (scope === "all") return items;
   // The SBS switch controls shared reply content, independently of header activity.
   const shared = (item: ChatItem) => isGlobalBeingMessage(item) ||

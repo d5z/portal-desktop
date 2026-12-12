@@ -10,7 +10,7 @@ import { capabilityFor, eventCapability, type PluginServices } from './services'
 import type { PluginEvent } from '../../shared/plugins';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import { pluginWorkRequest } from './work';
-import { pluginWorkLocation } from '../../shared/work-location';
+import { pluginWorkLocation } from '../../shared/work/location';
 
 const MAX_HTML = 8 * 1024 * 1024;
 const MAX_DATA = 1024 * 1024;

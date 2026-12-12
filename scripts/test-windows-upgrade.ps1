@@ -1,6 +1,6 @@
 param(
   [string]$Node = (Get-Command node -ErrorAction Stop).Source,
-  [string]$Test = 'tests/windows-upgrade-e2e.mjs',
+  [string]$Test = 'tests/updates/windows-upgrade-e2e.mjs',
   [string]$CompletionFile,
   [switch]$ThroughTask,
   [switch]$InspectToken

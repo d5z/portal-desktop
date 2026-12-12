@@ -2,13 +2,14 @@ import { open, readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { parse } from 'smol-toml';
-import type { PortalState, SubagentConfig, SubagentStatus, SceneTaskSnapshot } from '../../shared/types';
+import type { PortalState } from '../../shared/types';
+import { isActiveTaskStatus, type SubagentConfig, type SubagentStatus, type SceneTaskSnapshot } from '../../shared/subagent';
 import path from 'node:path';
 
 export interface SubagentState { enabled: boolean; configured: boolean; ready: boolean; state_dir: string }
 
 export function subagentHealth(config: SubagentConfig, snapshot: SceneTaskSnapshot, phase: PortalState['phase']): SubagentStatus {
-  const lastTask = snapshot.tasks.filter(task => task.status !== 'running' && task.status !== 'queued' &&
+  const lastTask = snapshot.tasks.filter(task => !isActiveTaskStatus(task.status) &&
     (!config.validated_at || (task.endedAt || task.createdAt) >= config.validated_at))
     .sort((a, b) => (b.endedAt || b.createdAt) - (a.endedAt || a.createdAt))[0];
   const configured = Boolean(config.provider && config.model);

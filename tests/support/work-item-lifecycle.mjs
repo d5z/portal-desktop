@@ -139,7 +139,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await version.getByText(nextTitle, { exact: true }).waitFor();
   await historyToggle.click();
   await detail.getByRole('button', { name: '标记完成', exact: true }).click();
-  await detail.getByRole('img', { name: '已完成', exact: true }).waitFor();
+  await detail.getByRole('button', { name: '任务状态', exact: true }).filter({ hasText: '已完成' }).waitFor();
   assert.equal((await read(simple.id)).stage, 'done');
   assert.deepEqual((await read(simple.id)).runIds, []);
   const holdTaskListRefresh = () => page.evaluate(() => {
@@ -214,7 +214,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await createDialog.waitFor({ state: 'hidden' });
   await createTask.click();
   await createDialog.getByLabel('标题', { exact: true }).fill('第二份交接清单');
-  await createDialog.getByLabel('描述', { exact: true }).fill('核对第二批交付');
+  await createDialog.getByRole('textbox', { name: '描述', exact: true }).fill('核对第二批交付');
   await createDialog.getByRole('button', { name: '标签', exact: true }).click();
   await createLabels.getByRole('option', { name: '现场', exact: true }).click();
   await labelSearch.fill('志愿者');
@@ -225,7 +225,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await createDialog.locator('summary').filter({ hasText: '更多属性' }).click();
   await createDialog.getByLabel('执行器', { exact: true }).selectOption('internal');
   assert.equal(await createDialog.getByLabel('标题', { exact: true }).inputValue(), '第二份交接清单');
-  assert.equal(await createDialog.getByLabel('描述', { exact: true }).inputValue(), '核对第二批交付');
+  assert.equal(await createDialog.getByRole('textbox', { name: '描述', exact: true }).inputValue(), '核对第二批交付');
   await createDialog.locator('form').evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
   await createDialog.waitFor({ state: 'hidden' });
   const batch = (await request('items')).filter(item => item.title.endsWith('份交接清单'));
@@ -270,6 +270,11 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await detail.getByText('活动与历史', { exact: true }).waitFor();
   // Preview and full detail use the same document scroll and editable draft.
   await taskScroll.evaluate(element => { element.scrollTop = 170; });
+  const titleLocation = await taskScroll.evaluate(el => {
+    const title = el.querySelector('[data-task-text="title"]').getBoundingClientRect();
+    return [el.scrollTop, title.top - el.getBoundingClientRect().top];
+  });
+  assert(titleLocation[0] > 100 && titleLocation[1] >= 0 && titleLocation[1] < 20, 'The peek title stays readable while scrolling. ' + JSON.stringify(titleLocation));
   await detail.getByRole('button', { name: '打开完整任务', exact: true }).click();
   assert(Math.abs(await taskScroll.evaluate(element => element.scrollTop) - 170) <= 48);
   await detail.getByRole('button', { name: '编辑说明', exact: true }).click();

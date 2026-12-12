@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LocalCommands } from './commands';
-import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/types';
+import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/chat-activity';
 
 type Row = { owner: string; fiber: Fiber; schema: any; base: any; revision: number; autoGenerate: boolean };
 const forbidden = new Set(['__proto__', 'constructor', 'prototype']);

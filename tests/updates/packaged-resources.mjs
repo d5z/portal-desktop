@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createServer as createProxyServer } from 'node:http';
+import { createServer } from 'node:https';
+import { connect } from 'node:net';
+import { X509Certificate } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { parse } from 'parse5';
+import { desktopExecutable } from '../support/desktop.mjs';
+import { launchDesktop } from '../support/electron-lifecycle.mjs';
+
+const profile = await mkdtemp(path.join(os.tmpdir(), 'portal packaged resources '));
+const options = { executablePath: await desktopExecutable(), cwd: profile, env: {
+  ...process.env, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1',
+} };
+let app, server, proxy;
+try {
+  app = await launchDesktop(options);
+  assert(await app.evaluate(({ app }) => app.isPackaged));
+  // Follow each document's actual links through the packaged protocol, including
+  // Vite's hashed bundle names and the chat origin's resource allowlist.
+  const urls = new Set(['beings://desktop/', 'beings://chat/', 'beings://chat/iui-runtime.html',
+    'beings://desktop/client-context-host.html', 'beings://desktop/pptx-preview.html',
+    'beings://desktop/pdf.worker.min.js', 'beings://desktop/pdf-cmaps/Adobe-GB1-UCS2.bcmap',
+    'beings://desktop/pdf-fonts/FoxitSerif.pfb']);
+  for (const url of urls) {
+    const html = await app.evaluate(async ({ net }, url) => {
+      const response = await net.fetch(url);
+      if (!response.ok) throw Error(url + ': HTTP ' + response.status);
+      if (response.headers.get('content-type')?.startsWith('text/html')) return response.text();
+      if (!(await response.arrayBuffer()).byteLength) throw Error('Empty packaged resource: ' + url);
+    }, url);
+    if (!html) continue;
+    const nodes = [parse(html)];
+    for (const node of nodes) {
+      nodes.push(...(node.childNodes || []));
+      const target = node.attrs?.find(attr => (node.tagName === 'link' && attr.name === 'href') ||
+        (['script', 'iframe'].includes(node.tagName) && attr.name === 'src'))?.value;
+      if (target && new URL(target, url).protocol === 'beings:') urls.add(new URL(target, url).href);
+    }
+  }
+  console.log('PASS packaged desktop, chat and preview resource URLs:', urls.size);
+  // Seed an explicit Loom connection so chat can open while Home starts up.
+  const [connection, home] = await app.evaluate(({ safeStorage }) => [
+    { link: 'http://127.0.0.1:1/test/?token=fixture', directLoom: true },
+    { version: 1, tokens: { access: 'fixture', refresh: 'fixture', expires: Date.now() + 3600000, subject: 'fixture' } },
+  ].map(value => safeStorage.encryptString(JSON.stringify(value)).toString('base64')));
+  const jpeg = Buffer.from(await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(4, 255), { width: 1, height: 1 }).toJPEG(90).toString('base64')), 'base64');
+  await app.close(); app = undefined;
+  await writeFile(path.join(profile, 'connection.json'), JSON.stringify({ version: 1, settings: { backgroundEnabled: false, autoStart: false, workspace: profile }, credential: connection }));
+  await writeFile(path.join(profile, 'home-session.json'), JSON.stringify({ credential: home }));
+
+  // Both the Node Home API and the Chromium viewer connect only to this fixture.
+  const host = 'home.beings.town';
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'cert.pem', '-days', '1', '-subj', '/CN=' + host], { cwd: profile, stdio: 'ignore' });
+  const cert = await readFile(path.join(profile, 'cert.pem'), 'utf8');
+  const computer = { id: 'computer', being_profile_id: 'p', generation: 1, status: 'running' };
+  const api = {
+    // A restored Home session refreshes its OAuth token to look up the native binding.
+    '/native/oauth/token': { access_token: 'fixture', refresh_token: 'fixture', token_type: 'Bearer', expires_in: 3600 },
+    '/v1/me': { being: { id: 'p', being_id: 'test' }, storage: { status: 'ready' }, computer_enabled: true },
+    '/v1/me/heart': { configured: true, heart_being_id: 'test', origin: 'http://127.0.0.1:1' },
+    '/v1/me/computer': computer, '/v1/me/computer/browser': { ready: true },
+    '/v1/me/computer/desktop-ticket': { ticket: 'fixture', connect_url: 'https://' + host + '/desktop/connect?ticket=fixture', expires_at: new Date(Date.now() + 120000).toISOString() },
+    '/desktop/computer/browser/state': { ready: true, can_control: false },
+  };
+  server = createServer({ cert, key: await readFile(path.join(profile, 'key.pem')) }, (req, res) => {
+    if (req.url === '/desktop/connect?ticket=fixture') res.writeHead(302, { Location: '/desktop/computer/', 'Set-Cookie': 'bh_desktop=fixture; HttpOnly; Secure; SameSite=Strict; Path=/desktop; Max-Age=120' }).end();
+    else if (req.url === '/desktop/computer/browser/frame') res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(jpeg);
+    else if (Object.hasOwn(api, req.url)) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(api[req.url]));
+    else res.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  // Route the main process's first Home request to the fixture, before the window opens.
+  proxy = createProxyServer();
+  proxy.on('connect', (request, socket, head) => {
+    if (request.url !== `${host}:443`) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    const upstream = connect(port, '127.0.0.1', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    socket.on('error', () => upstream.destroy());
+    socket.on('close', () => upstream.destroy());
+    upstream.on('error', () => socket.destroy());
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
+  app = await launchDesktop({ ...options,
+    env: { ...options.env, NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl,
+      NO_PROXY: '', no_proxy: '', NODE_EXTRA_CA_CERTS: path.join(profile, 'cert.pem') },
+    args: ['--no-proxy-server', '--host-resolver-rules=MAP ' + host + ' 127.0.0.1:' + port],
+  });
+  const page = await app.firstWindow();
+  await app.evaluate(({ app }, { host, fingerprint }) => {
+    const { X509Certificate } = process.getBuiltinModule('node:crypto');
+    app.on('session-created', jar => jar.setCertificateVerifyProc((request, done) => done(
+      request.hostname === host && new X509Certificate(request.certificate.data).fingerprint256 === fingerprint ? 0 : -3
+    )));
+  }, { host, fingerprint: new X509Certificate(cert).fingerprint256 });
+  const homeState = await page.evaluate(() => window.beings.home.refresh());
+  assert.equal(homeState.binding, 'matched', homeState.error);
+  await page.waitForFunction(async () => (await window.beings.home.state()).desktopAccess === 'linked');
+  await page.frameLocator('#chat-frame').locator('#input').waitFor({ state: 'attached' });
+  // Exercise the shipped PdfPreview, worker and dynamically imported decoders.
+  // A canvas can render successfully while PDF.js silently omits failed images,
+  // so require the fixture's white/black pixels, not just a visible preview.
+  const pdfErrors = [];
+  page.on('console', message => {
+    if (/Unable to decode image|#getJsModule|failed to initialize|Content Security Policy/i.test(message.text())) {
+      pdfErrors.push(message.text()); console.error('Packaged PDF:', message.text());
+    }
+  });
+  const chat = page.frames().find(frame => frame.url().startsWith('beings://chat/'));
+  const screenshots = path.resolve('test-results/packaged-pdf');
+  await mkdir(screenshots, { recursive: true });
+  for (const name of ['ccitt', 'jbig2', 'jpeg2000']) {
+    const bytes = [...await readFile(new URL(`../fixtures/pdf-decoders/${name}.pdf`, import.meta.url))];
+    await chat.evaluate(({ name, bytes }) => parent.postMessage({
+      type: 'beings:file-preview', id: name, name: name + '.pdf', extension: 'pdf',
+      blob: new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }),
+      revision: new URLSearchParams(location.search).get('revision'),
+    }, 'beings://desktop'), { name, bytes });
+    await page.getByRole('complementary', { name: `文件预览：${name}.pdf`, exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('.pdf-page canvas');
+      if (!canvas?.width || !canvas.height) return false;
+      const context = canvas.getContext('2d');
+      const white = context.getImageData(Math.floor(canvas.width / 4), Math.floor(canvas.height / 2), 1, 1).data;
+      const black = context.getImageData(Math.floor(canvas.width * 3 / 4), Math.floor(canvas.height / 2), 1, 1).data;
+      return white[0] > 245 && white[1] > 245 && white[2] > 245 && white[3] === 255 &&
+        black[0] < 10 && black[1] < 10 && black[2] < 10 && black[3] === 255;
+    }, null, { timeout: 15000 });
+    assert.deepEqual(pdfErrors, [], `${name}: PDF decoding must not emit errors`);
+    await page.locator('.client-file-viewer').screenshot({ path: path.join(screenshots, name + '.png'), animations: 'disabled' });
+    await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
+    await page.locator('.client-file-viewer').waitFor({ state: 'detached' });
+    console.log(`PASS packaged PDF ${name}: production preview and decoded image pixels.`);
+  }
+  await page.evaluate(() => { window.viewerPhase = 'closed'; window.beings.home.subscribe(state => { window.viewerPhase = state.viewer; }); });
+  const opened = await page.evaluate(() => window.beings.home.action('open'));
+  assert(!opened.error, opened.error);
+  await page.waitForFunction(() => ['page', 'error', 'expired'].includes(window.viewerPhase), null, { timeout: 20000 });
+  assert.equal(await page.evaluate(() => window.viewerPhase), 'page', 'Packaged Home viewer must paint a frame');
+  console.log('PASS packaged Home: production open action, local document, preload and first frame.');
+} finally {
+  if (app) await app.close();
+  if (proxy) await new Promise(resolve => proxy.close(resolve));
+  if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  await rm(profile, { recursive: true, force: true });
+}

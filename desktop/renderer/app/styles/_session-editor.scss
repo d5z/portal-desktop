@@ -194,7 +194,15 @@
 }
 
 .plugin-resource-menu summary {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  -webkit-app-region: no-drag;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--hover);
+  }
 }
 
 .plugin-resource-menu > div {
@@ -211,8 +219,9 @@
   padding: 14px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px #0002;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--popover-shadow);
+  -webkit-app-region: no-drag;
 }
 
 .plugin-resource-menu p {

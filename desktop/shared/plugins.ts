@@ -91,7 +91,7 @@ export interface DesktopPluginAPI {
   onHostRequest?(callback: (request: PluginHostRequest) => void): () => void;
   replyHostRequest?(id: string, value?: unknown, error?: string): Promise<void>;
   list(): Promise<PluginLibrary>;
-  importLocal(): Promise<boolean>;
+  importLocal(): Promise<string | undefined>;
   installGrove(id: string): Promise<boolean>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   remove(id: string): Promise<boolean>;

@@ -11,11 +11,6 @@ export const composerCommands = [
 export type ComposerCommand = typeof composerCommands[number];
 export type ComposerCommandId = ComposerCommand['id'];
 
-/** The client always provisions subagent from the current Being model. */
-export function canUseComposerCommand(_command: ComposerCommandId, _state?: { subagentConfigured?: boolean; subagentEnabled?: boolean }, _onConfigureSubagent?: () => void): boolean {
-  return true;
-}
-
 function findCommand(token: string) {
   return composerCommands.find(command => [command.id, ...command.aliases].some(name => name.toLowerCase() === token.toLowerCase()));
 }

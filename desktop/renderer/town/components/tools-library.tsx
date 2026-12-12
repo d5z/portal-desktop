@@ -22,6 +22,17 @@ function PluginLibrary({ town }: { town: TownModel }) {
     dshRuntime.managerNavigate = () => { town.pluginKind = 'dsh'; setKind('dsh'); };
     return () => { dshRuntime.managerNavigate = undefined; dshRuntime.closeManager(); };
   }, [town]);
+  const { plugins } = town;
+  const importLocal = async () => {
+    const api = plugins?.api;
+    if (!api) return;
+    const id = await plugins.act(() => api.importLocal());
+    if (!id) return;
+    town.setSearch('');
+    const page = toolPage(town, `plugin:${id}`);
+    town.offset = page.offset;
+    town.selectTool(page.items.find(entry => entry.plugin?.manifest.id === id));
+  };
   return <div className="plugin-library">
     <SegmentedTabs className="plugin-library-tabs" label="插件类型" value={kind}
       options={([['town', '官方插件'], ['dsh', '第三方插件']] as const)
@@ -29,7 +40,13 @@ function PluginLibrary({ town }: { town: TownModel }) {
       onChange={value => { town.pluginKind = value; setKind(value); }} />
     <div id="plugin-library-dsh" role="tabpanel" aria-labelledby="plugin-type-dsh" hidden={kind !== 'dsh'}>{kind === 'dsh' && <div className="dsh-library-host" ref={dshRuntime.setManagerHost} />}</div>
     <div id="plugin-library-town" role="tabpanel" aria-labelledby="plugin-type-town" hidden={kind !== 'town'}>
-      <div className="town-plugin-toolbar"><p>管理 Town 插件与本地扩展</p><input type="search" aria-label="搜索 Town 插件" placeholder="搜索 Town 插件…" value={town.search} onChange={event => town.setSearch(event.target.value)} /><label className="tools-local-filter"><input type="checkbox" checked={town.localOnly} onChange={event => town.setLocalOnly(event.target.checked)} />仅本机存在</label>{town.plugins?.api && <button className="primary" disabled={town.plugins.busy} onClick={() => void town.plugins!.act(async () => { if (await town.plugins!.api!.importLocal()) town.selectTool(); })}>导入插件目录</button>}{town.plugins && <button className="secondary" onClick={() => town.plugins!.showCommands(true)}>快捷操作</button>}</div>
+      <div className="town-plugin-toolbar">
+        <p>管理 Town 插件与本地扩展</p>
+        <input type="search" aria-label="搜索 Town 插件" placeholder="搜索 Town 插件…" value={town.search} onChange={event => town.setSearch(event.target.value)} />
+        <label className="tools-local-filter"><input type="checkbox" checked={town.localOnly} onChange={event => town.setLocalOnly(event.target.checked)} />仅本机存在</label>
+        {plugins?.api && <button className="primary" disabled={plugins.busy} onClick={importLocal}>导入插件目录</button>}
+        {plugins && <button className="secondary" onClick={() => plugins.showCommands(true)}>快捷操作</button>}
+      </div>
       <ToolCatalog town={town} /><div className="plugin-library-pagination"><Pagination town={town} /></div>
     </div>
   </div>;

@@ -12,7 +12,9 @@ import {
 } from 'react';
 import './workspace-drawer.scss';
 
-const DrawerContext = createContext<{ open: boolean; onExited?: () => void }>({ open: true });
+export const SidePanelContext = createContext<((dismiss: () => void) => () => void) | null>(null);
+const visible = { open: true };
+const DrawerContext = createContext<{ open: boolean; onExited?: () => void }>(visible);
 const duration = 340;
 
 /** Retain one root drawer and its contents until the actual exit completes. */
@@ -46,13 +48,31 @@ type DrawerRecord = {
   node: HTMLElement;
   open: boolean;
   size: number;
+  crossSize: number;
   gap: number;
   vertical: boolean;
+  overlay: boolean;
   motion?: Animation;
   finish: () => void;
-  fluid: boolean;
   edge: 'left' | 'right';
 };
+function measureDrawer(item: DrawerRecord, keepAxis = false) {
+  const { node, edge } = item;
+  const css = getComputedStyle(node);
+  if (item.open) item.overlay = css.position === 'absolute' || css.position === 'fixed';
+  if (!keepAxis)
+    item.vertical = !item.overlay && getComputedStyle(node.parentElement!).flexDirection.startsWith('column');
+  const box = node.getBoundingClientRect();
+  const margin = item.vertical
+    ? edge === 'left' ? 'marginBottom' : 'marginTop'
+    : edge === 'left' ? 'marginRight' : 'marginLeft';
+  return {
+    size: item.vertical ? box.height : box.width,
+    crossSize: item.vertical ? box.width : box.height,
+    gap: item.open ? parseFloat(css[margin]) : 0,
+  };
+}
+
 const drawers = new Set<DrawerRecord>();
 const pending = new Set<DrawerRecord>();
 // Measure all destination widths before starting any animation. Sibling drawers
@@ -64,10 +84,16 @@ function schedule(record: DrawerRecord) {
   queueMicrotask(() => {
     if (!pending.size) return;
     const changed = new Set(pending);
-    const changedParents = new Set([...pending].map((item) => item.node.parentElement));
+    const parents = new Map<HTMLElement, boolean>();
+    for (const item of changed) {
+      const parent = item.node.parentElement!;
+      parents.set(parent, item.open || !!parents.get(parent));
+    }
     for (const item of drawers) {
-      if (changedParents.has(item.node.parentElement) && (item.size > 0 || item.open))
-        pending.add(item);
+      if (!item.size && !item.open && !item.motion) continue;
+      const parent = item.node.parentElement!;
+      if (parents.has(parent) || (!parent.closest('[data-workspace-drawer]') &&
+          [...parents.keys()].some(root => root.contains(parent)))) pending.add(item);
     }
     const moving = [...pending];
     pending.clear();
@@ -86,9 +112,7 @@ function schedule(record: DrawerRecord) {
       const fullSize = item.node.hasAttribute('data-drawer-surface')
         ? parseFloat(css.getPropertyValue('--drawer-full-size'))
         : size;
-      const paddingStart = size ? css[item.vertical ? 'paddingTop' : 'paddingLeft'] : '0px';
-      const paddingEnd = size ? css[item.vertical ? 'paddingBottom' : 'paddingRight'] : '0px';
-      return { size, fullSize, gap, transform, paddingStart, paddingEnd, animated };
+      return { size, fullSize, gap, transform, animated, vertical: item.vertical };
     });
     // Finish every read before changing layout. A reversal must sample all
     // siblings at the same instant, before cancelling any of their animations.
@@ -97,60 +121,48 @@ function schedule(record: DrawerRecord) {
       item.motion = undefined;
       delete item.node.dataset.drawerMotion;
       delete item.node.dataset.drawerSurface;
+      delete item.node.dataset.drawerTargetWidth;
       item.node.hidden = !item.open;
     }
-    const targets = moving.map((item) => {
-      const node = item.node,
-        css = getComputedStyle(node);
-      const overlay = css.position === 'absolute' || css.position === 'fixed';
-      item.vertical =
-        !overlay && getComputedStyle(node.parentElement!).flexDirection.startsWith('column');
-      const size = item.open ? node.getBoundingClientRect()[item.vertical ? 'height' : 'width'] : 0;
-      const gap = item.open
-        ? parseFloat(
-            css[item.vertical ? 'marginTop' : item.edge === 'left' ? 'marginRight' : 'marginLeft'],
-          )
-        : 0;
-      return {
-        size,
-        gap,
-        overlay,
-        paddingStart: item.open ? css[item.vertical ? 'paddingTop' : 'paddingLeft'] : '0px',
-        paddingEnd: item.open ? css[item.vertical ? 'paddingBottom' : 'paddingRight'] : '0px',
-      };
-    });
+    // Keep the outgoing split axis if an outer panel crosses its breakpoint.
+    // A returning split starts from the last measured size on its new axis.
+    const targets = moving.map(item => measureDrawer(item, !parents.get(item.node.parentElement!)));
     moving.forEach((item, index) => {
       const node = item.node,
         start = starts[index],
         target = targets[index];
+      if (start.vertical !== item.vertical) {
+        start.size = item.crossSize;
+        start.gap = 0;
+      }
       node.hidden = false;
       if (
         matchMedia('(prefers-reduced-motion: reduce)').matches ||
         (!start.size && !target.size) ||
-        (!start.animated &&
-          (item.fluid || !changed.has(item)) &&
-          start.size === target.size &&
-          start.gap === target.gap)
+        (!start.animated && start.size === target.size && start.gap === target.gap)
       ) {
         item.finish();
         return;
       }
-      node.dataset.drawerMotion = target.overlay
+      node.dataset.drawerMotion = item.overlay
         ? 'overlay'
         : item.vertical
           ? 'vertical'
           : 'horizontal';
       node.dataset.animating = 'true';
-      // Keep the actual surface at its final measure so container queries and
-      // text wrapping stay stable. Only its occupied slot and translation change.
-      if (!item.fluid && !target.overlay) {
+      // A visible sibling resizes in place. Only entering or exiting drawers
+      // need a full-size surface translated through a clipped slot.
+      if (!changed.has(item) && item.open && !item.overlay && !item.vertical) {
+        node.dataset.drawerTargetWidth = String(target.size);
+      }
+      if (!item.overlay && (changed.has(item) || !item.open)) {
         node.dataset.drawerSurface = 'true';
         node.style.setProperty(
           '--drawer-full-size',
           `${item.open ? target.size : start.fullSize}px`,
         );
       }
-      const frames = target.overlay
+      const frames = item.overlay
         ? [
             {
               transform:
@@ -166,26 +178,8 @@ function schedule(record: DrawerRecord) {
             },
           ]
         : [
-            {
-              '--drawer-size': `${start.size}px`,
-              '--drawer-gap': `${start.size ? start.gap : 0}px`,
-              ...(item.fluid
-                ? {
-                    [item.vertical ? 'paddingTop' : 'paddingLeft']: start.paddingStart,
-                    [item.vertical ? 'paddingBottom' : 'paddingRight']: start.paddingEnd,
-                  }
-                : {}),
-            },
-            {
-              '--drawer-size': `${target.size}px`,
-              '--drawer-gap': `${target.gap}px`,
-              ...(item.fluid
-                ? {
-                    [item.vertical ? 'paddingTop' : 'paddingLeft']: target.paddingStart,
-                    [item.vertical ? 'paddingBottom' : 'paddingRight']: target.paddingEnd,
-                  }
-                : {}),
-            },
+            { '--drawer-size': `${start.size}px`, '--drawer-gap': `${start.gap}px` },
+            { '--drawer-size': `${target.size}px`, '--drawer-gap': `${target.gap}px` },
           ];
       item.motion = node.animate(frames, {
         duration,
@@ -203,7 +197,8 @@ export function WorkspaceDrawer({
   open: requestedOpen,
   as: Element = 'aside',
   ref: providedRef,
-  fluid = false,
+  animateOnMount = true,
+  onReplace,
   edge = 'right',
   children,
   onPointerDownCapture,
@@ -213,7 +208,8 @@ export function WorkspaceDrawer({
   open?: boolean;
   as?: 'aside' | 'section' | 'div';
   ref?: RefObject<HTMLElement | null>;
-  fluid?: boolean;
+  animateOnMount?: boolean;
+  onReplace?: () => void;
   edge?: 'left' | 'right';
 }) {
   const context = useContext(DrawerContext);
@@ -226,28 +222,38 @@ export function WorkspaceDrawer({
     },
     [ref],
   );
+  const occupy = useContext(SidePanelContext);
+  const replace = useRef(onReplace);
+  replace.current = onReplace;
+  const exclusive = !!onReplace;
+  useLayoutEffect(() => {
+    if (!open || !exclusive) return;
+    const dismiss = () => replace.current?.();
+    window.dispatchEvent(new Event('beings:side-panel-open'));
+    window.addEventListener('beings:side-panel-open', dismiss);
+    const release = occupy?.(dismiss);
+    return () => {
+      window.removeEventListener('beings:side-panel-open', dismiss);
+      release?.();
+    };
+  }, [open, exclusive, occupy]);
   const [retained, setRetained] = useState(open);
   const record = useRef<DrawerRecord | null>(null);
   useLayoutEffect(() => {
     const node = ref.current!;
-    const css = getComputedStyle(node);
-    const vertical =
-      css.position !== 'absolute' &&
-      css.position !== 'fixed' &&
-      getComputedStyle(node.parentElement!).flexDirection.startsWith('column');
     const item: DrawerRecord = {
       node,
       open,
-      size: fluid && open ? node.getBoundingClientRect()[vertical ? 'height' : 'width'] : 0,
+      size: 0,
+      crossSize: 0,
       gap: 0,
-      vertical,
-      fluid,
+      vertical: false,
+      overlay: false,
       edge,
       finish: () => {
         if (!item.open) {
           node.hidden = true;
-          item.size = 0;
-          item.gap = 0;
+          item.size = item.crossSize = item.gap = 0;
           setRetained(false);
           return;
         }
@@ -255,38 +261,20 @@ export function WorkspaceDrawer({
         item.motion = undefined;
         delete node.dataset.drawerMotion;
         delete node.dataset.drawerSurface;
+        delete node.dataset.drawerTargetWidth;
         delete node.dataset.animating;
         node.style.removeProperty('--drawer-full-size');
-        item.size = node.getBoundingClientRect()[item.vertical ? 'height' : 'width'];
-        item.gap = parseFloat(
-          getComputedStyle(node)[
-            item.vertical ? 'marginTop' : item.edge === 'left' ? 'marginRight' : 'marginLeft'
-          ],
-        );
+        measure();
         window.dispatchEvent(new Event('beings:drawer-motion'));
       },
     };
     record.current = item;
     drawers.add(item);
-    let resizeFrame = 0;
     const measure = () => {
-      resizeFrame = 0;
-      if (item.motion) return;
-      const css = getComputedStyle(node);
-      item.vertical =
-        css.position !== 'absolute' &&
-        css.position !== 'fixed' &&
-        getComputedStyle(node.parentElement!).flexDirection.startsWith('column');
-      item.size = node.getBoundingClientRect()[item.vertical ? 'height' : 'width'];
-      item.gap = item.size
-        ? parseFloat(
-            css[item.vertical ? 'marginTop' : item.edge === 'left' ? 'marginRight' : 'marginLeft'],
-          )
-        : 0;
+      if (!item.motion) Object.assign(item, measureDrawer(item));
     };
-    const observer = new ResizeObserver(() => {
-      if (!resizeFrame) resizeFrame = requestAnimationFrame(measure);
-    });
+    if (!animateOnMount && open) measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(node);
     // Idle drawers are already measured by ResizeObserver. Resize events only
     // need to interrupt a running transition, not remeasure every panel.
@@ -300,7 +288,6 @@ export function WorkspaceDrawer({
       drawers.delete(item);
       pending.delete(item);
       observer.disconnect();
-      cancelAnimationFrame(resizeFrame);
       item.motion?.cancel();
       window.removeEventListener('resize', settle);
       reduced.removeEventListener('change', settle);
@@ -309,7 +296,6 @@ export function WorkspaceDrawer({
   useLayoutEffect(() => {
     const item = record.current!;
     item.open = open;
-    item.fluid = fluid;
     if (open) setRetained(true);
     if (open || retained) {
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -348,7 +334,7 @@ export function WorkspaceDrawer({
         onKeyDownCapture?.(event);
       }}
     >
-      {children}
+      <DrawerContext.Provider value={visible}>{children}</DrawerContext.Provider>
     </Element>
   );
 }

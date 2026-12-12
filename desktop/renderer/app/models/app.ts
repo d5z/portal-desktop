@@ -1,14 +1,13 @@
 import type { ChatConnectorReauthorization } from '../../../shared/chat-connectors';
 import type { ConnectorContext } from '../../../shared/connector-resources';
 import type { HomeConnectorCatalogItem, HomeConnectorDetail, HomeAction, HomeState } from '../../../shared/home';
-import { WorkModel } from './work';
+import { WorkModel } from '../../work/models/work';
 import { BeingModel } from '../../chat/models/being-model';
-import { beingModelRequest } from '../services/being-model-network';
+import { beingModelRequest } from '../../subagent/services/being-model-network';
 import { portalStatus } from '../../portal/status';
 import type {
   DesktopAPI,
   Snapshot,
-  ChatSceneActivity,
   PortalState,
   SaveSettings,
   ClientStartup,
@@ -16,6 +15,7 @@ import type {
   NotificationSettings,
   UpdateState,
 } from "../../../shared/types";
+import type { ChatSceneActivity } from "../../../shared/chat-activity";
 import { Store, errorText } from "../../shared/models/store";
 import { ChatSceneStatuses } from '../../shared/models/chat-scene-statuses';
 import { renderedColorScheme, selectColorScheme, type ColorScheme } from '../../shared/color-scheme';
@@ -27,7 +27,7 @@ import { TownModel } from "../../town/models/town";
 import type { HistoryScope } from "../../chat/models/scenes";
 import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, validChatHistoryLimit } from '../../../shared/chat-history';
 import { LocalHistoryReader } from './local-history';
-import { isWorkProjectId, workItemId, workLocation } from '../../../shared/work-location';
+import { isWorkProjectId, workItemId, workLocation } from '../../../shared/work/location';
 import type { PluginWorkLocation } from '../../../../plugins/sdk';
 
 type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
@@ -58,6 +58,13 @@ export class AppModel extends Store {
   // Home chat can be connected while the account has no direct Being credential.
   get hasToken() { return !this.homeOnly && this.snapshot?.settings.hasToken === true; }
   get beingConnected() { return this.hasToken || !!this.homeChatScope; }
+  chatBeingName?: string;
+  get beingDisplayName() {
+    const homeName = this.homeState?.beingName?.trim();
+    const profile = homeName === 'My Being' ? '' : homeName;
+    if (this.homeOnly) return profile || this.homeState?.chatBeingId || 'Being';
+    return this.chatBeingName || this.town.displayName?.trim() || profile || this.snapshot?.settings.being.trim() || 'Being';
+  }
   private updateHome(state: HomeState) {
     if (this.homeState?.revision !== undefined && state.revision !== undefined && state.revision <= this.homeState.revision) return;
     if (this.homeState?.sessionVersion !== undefined && state.sessionVersion !== undefined &&
@@ -165,7 +172,22 @@ export class AppModel extends Store {
     this.post({ type: 'beings:ui-examples-return', text, revision: new URL(this.chatSource || 'https://invalid').searchParams.get('revision') });
   };
   chatSplitOpen = true;
-  toggleChatSplit = () => { this.chatSplitOpen = !this.chatSplitOpen; this.changed(); };
+  private dismissSidePanel?: () => void;
+  get chatSplitVisible() { return this.chatSplitOpen && !this.dismissSidePanel; }
+  occupySidePanel = (dismiss: () => void) => {
+    this.dismissSidePanel = dismiss;
+    this.changed();
+    return () => {
+      if (this.dismissSidePanel !== dismiss) return;
+      this.dismissSidePanel = undefined;
+      this.changed();
+    };
+  };
+  toggleChatSplit = () => {
+    this.chatSplitOpen = !this.chatSplitVisible;
+    this.dismissSidePanel?.();
+    this.changed();
+  };
   beingInfoOpen = false;
   toggleBeingInfo = () => {
     this.beingInfoOpen = !this.beingInfoOpen;
@@ -251,7 +273,7 @@ export class AppModel extends Store {
   diagnosticsOpen = false;
   searchOpen = false;
   search = "";
-  searchEntries: import("../../chat/services/conversation-search").SearchEntry[] = [];
+  searchEntries: import("../../chat/history/conversation-search").SearchEntry[] = [];
   searchLoading = false;
   searchError = "";
   readingSize = 16;
@@ -434,13 +456,13 @@ export class AppModel extends Store {
       this.changed();
     };
     media?.addEventListener('change', updateSystemTheme);
+    const syncPluginContext = () => this.plugins.updateContext(hostPluginContext(this));
     const cleanups = [
       () => media?.removeEventListener('change', updateSystemTheme),
       this.plugins.start(),
-      this.subscribe(() => this.plugins.updateContext(hostPluginContext(this))),
-      this.workspace.subscribe(() => this.plugins.updateContext(hostPluginContext(this))),
-      this.town.subscribe(() => this.plugins.updateContext(hostPluginContext(this))),
-      this.plugins.subscribe(() => this.town.changed()),
+      this.subscribe(syncPluginContext),
+      this.workspace.subscribe(syncPluginContext),
+      this.town.subscribe(syncPluginContext),
       cleanupWorkspace,
       () => stopHome?.(),
       this.town.start(),
@@ -575,6 +597,7 @@ export class AppModel extends Store {
     }
     reload ||= Boolean(this.snapshot && !sameBeing);
     if (!sameChat || reload) this.chatSbsSceneId = undefined;
+    if (!sameBeing || !hasToken) this.chatBeingName = undefined;
     // SBS belongs to the Being, not the selected room. The existing bridge
     // only publishes changes, so a scene switch must retain its last status.
     if (!sameBeing || reload) { this.chatSbsOrigin = undefined; this.chatSbsPhase = undefined; }
@@ -598,7 +621,7 @@ export class AppModel extends Store {
       this.connection = "connecting";
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       if (homeScope && !hasToken) {
-        this.chatSource = `beings://chat/?name=${encodeURIComponent(this.homeState?.beingName || 'Being')}&history_scope=${encodeURIComponent(homeScope)}&history_limit=${this.chatHistoryLimit}&home_session=${this.homeState?.sessionVersion}&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
+        this.chatSource = `beings://chat/?name=${encodeURIComponent(this.beingDisplayName)}&history_scope=${encodeURIComponent(homeScope)}&history_limit=${this.chatHistoryLimit}&home_session=${this.homeState?.sessionVersion}&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       } else {
         if (this.homeState?.desktopAccess === 'linked' && this.homeState.accountId)
           this.chatSource += `&chat_cache_scope=${encodeURIComponent(`loom:${encodeURIComponent(this.homeState.accountId)}:${encodeURIComponent(next.settings.endpoint)}`)}`;

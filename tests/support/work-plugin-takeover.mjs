@@ -117,7 +117,8 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   await send('/work 查看内置事项');
   await page.getByRole('region', { name: '任务列表', exact: true }).waitFor();
   await link.click();
-  await chat.getByRole('button', { name: '在事项中打开', exact: true }).click();
+  await chat.getByRole('dialog', { name: '任务小窗' }).getByRole('button', { name: '打开交付与验收' }).click();
+  await page.waitForFunction(id => window.workApp.work.deliveryResultId === id, runId);
   await page.getByRole('heading', { name: item.title, exact: true }).first().waitFor();
   await enable(true);
   await entry(item.id).getByRole('button', { name: '返回来源消息' }).waitFor();

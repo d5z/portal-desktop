@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { windowsEnvironment, windowsExecutable } from '../portal/windows';
+import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
-import { removeFile as rm } from '../portal/file-operations';
+import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
 import { command, windowsModulePath } from '../portal/background';
 import { macInstallLocation, validateMacApp } from './mac-package';

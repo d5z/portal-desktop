@@ -26,7 +26,7 @@ await writeFile(
   "out/web-static/web-config.json",
   JSON.stringify({ mode: "static", apiBase }, null, 2) + "\n",
 );
-await copyFile("web/OSS.md", "out/web-static/DEPLOY.md");
+await copyFile("web/README.md", "out/web-static/DEPLOY.md");
 await copyFile("LICENSE", "out/web-static/LICENSE");
 await copyFile(
   "desktop/renderer/shared/components/react-bits-stack/LICENSE.md",

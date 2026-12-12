@@ -1,4 +1,4 @@
-import { removeFile as rm } from './file-operations';
+import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
 import { PortalRuntimeError, portalFailureMessages, runtimeRenameDestination, type PortalFailureReason } from '../../shared/errors';
 import { atomic } from './background';

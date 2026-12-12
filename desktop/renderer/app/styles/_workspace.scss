@@ -60,7 +60,7 @@ html[data-platform='win32'] .workspace-stage .topbar {
   outline: 1px solid var(--panel-border);
   outline-offset: -1px;
   border-radius: var(--panel-radius);
-  box-shadow: none;
+  box-shadow: var(--panel-shadow);
   overflow: visible;
 }
 
@@ -134,6 +134,7 @@ body[data-view='chat'].has-topic #chat-view > .topbar {
 
 .workspace-rail .rail-button:is([aria-current='page'], [aria-expanded='true']) {
   background: var(--navigation-selected);
+  box-shadow: var(--selection-shadow);
   color: var(--text);
 }
 
@@ -142,7 +143,7 @@ body[data-view='chat'].has-topic #chat-view > .topbar {
 }
 
 .workspace-rail .rail-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -398,7 +399,7 @@ html[data-platform='darwin'] .workspace-stage .topbar {
     position: absolute;
     z-index: 80;
     inset: 0 0 0 auto;
-    box-shadow: -16px 0 48px #00000014;
+    box-shadow: var(--popover-shadow);
   }
 }
 
@@ -427,13 +428,11 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   outline-offset: -1px;
   border-radius: var(--panel-radius);
   background: var(--bg);
-  box-shadow: none;
+  box-shadow: var(--panel-shadow);
   overflow: clip;
 }
 
 .workspace-content:has(> #place-panel > [data-things-surface]) {
-  --panel-radius: var(--radius-lg);
-  --panel-border: var(--workspace-panel-border);
   --things-pane-edge: 1px;
   --things-pane-border: var(--things-pane-edge) solid var(--panel-border);
 
@@ -454,6 +453,7 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   }
 
   > #place-panel {
+    box-shadow: none;
     outline: none;
     border-radius: 0;
     background: transparent;
@@ -502,11 +502,11 @@ html[data-platform='darwin'] .workspace-stage .topbar {
 }
 
 @container stage (max-width:700px) {
-  .workspace-content {
+  .workspace-content:not(:has(> [data-drawer-motion='horizontal'])) {
     flex-direction: column;
   }
 
-  .workspace-content.split-chat > #place-panel {
+  .workspace-content.split-chat:not(:has(> [data-drawer-motion='horizontal'])) > #place-panel {
     margin-left: 0;
     margin-top: var(--panel-gap);
     flex: 1;
@@ -520,10 +520,8 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .workspace-content.split-chat > #chat-view {
-    animation: none;
-  }
+.workspace-content:has(> [data-drawer-motion='vertical']) {
+  flex-direction: column;
 }
 
 .workspace-content > #chat-view {
@@ -531,6 +529,13 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   flex-direction: column;
   overflow: visible;
   min-height: 0;
+}
+
+/* Keep shell selections out of embedded documents. Each document owns its text selection. */
+.workspace-rail,
+.workspace-content > #chat-view,
+.workspace-body iframe {
+  user-select: none;
 }
 
 .workspace-content #chat-frame {
@@ -553,6 +558,7 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   background: var(--rail-surface);
   outline: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
   outline-offset: -1px;
+  box-shadow: var(--control-shadow);
 }
 
 .rail-navigation {
@@ -567,7 +573,7 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   margin-block: auto;
   padding-block: 4px;
   gap: calc(var(--rail-icon-gap) / 2);
-  border-radius: 26px;
+  border-radius: var(--radius-pill);
   -webkit-app-region: no-drag;
 }
 

@@ -1,7 +1,8 @@
 import { app, dialog, shell, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import type { PluginEventTopic } from '../../../plugins/sdk';
-import type { ChatScene, SceneTaskSnapshot } from '../../shared/types';
+import type { ChatScene } from '../../shared/types';
+import type { SceneTaskSnapshot } from '../../shared/subagent';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
 import { isPackagedClient } from '../app/resources';

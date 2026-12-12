@@ -14,16 +14,7 @@
   display: none;
 }
 
-/* A supplementary panel takes the second column; do not create a third chat column. */
-.workspace-body:has(> .client-file-viewer, > #browser-panel:not([hidden]))
-  .workspace-content.split-chat
-  > #chat-view {
-  display: none;
-}
-
 .client-file-viewer {
-  --panel-radius: var(--radius-sm);
-
   position: relative;
   display: flex;
   flex-direction: column;

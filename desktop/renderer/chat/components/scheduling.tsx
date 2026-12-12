@@ -2,12 +2,12 @@ import { marked } from "marked";
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
 import { Fragment, memo, type ComponentProps } from 'react';
-import type { SceneTask } from '../../../shared/types';
+import { sceneTaskCounts, type SceneTask } from '../../../shared/subagent';
 import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
 import { WorkConfirmation } from '../../shared/components/work-split';
-import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work/split';
 import { CommandMessageMarkdown } from './command-message';
 import { placeFromURL, type PlaceTarget } from '../../shared/lib/navigation';
 
@@ -69,15 +69,12 @@ export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = fal
 const labels: Record<SceneTask['status'], string> = { queued: '等待执行', running: '后台执行中', done: '执行完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态同步中', budget_exhausted: '达到任务限额', timeout: '执行超时' };
 export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: string }) {
   if (!tasks.length && !hint) return null;
-  const active = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
-  const failed = tasks.filter(t => ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'timeout'].includes(t.status)).length;
-  const completed = tasks.filter(t => t.status === 'done').length;
-  const unknown = tasks.filter(t => t.status === 'unknown').length;
-  const summary = [active && `${active} 项进行中`, failed && `${failed} 项未完成`, unknown && `${unknown} 项状态待确认`, completed && `${completed}/${tasks.length} 项完成`].filter(Boolean).join(' · ') || '等待状态同步';
+  const { active, completed, unknown, unfinished } = sceneTaskCounts(tasks);
+  const summary = [active && `${active} 项进行中`, unfinished && `${unfinished} 项未完成`, unknown && `${unknown} 项状态待确认`, completed && `${completed}/${tasks.length} 项完成`].filter(Boolean).join(' · ') || '等待状态同步';
   return <section className="scene-scheduling scene-task-list" aria-label="对话调度">
     <header className="scene-task-header">
       <h4><span className={active ? 'scene-task-spinner' : ''} aria-hidden="true" />后台任务</h4>
-      <span className={`scene-task-summary${failed ? ' has-failures' : ''}`} role="status">
+      <span className={`scene-task-summary${unfinished ? ' has-failures' : ''}`} role="status">
         {summary}
       </span>
     </header>

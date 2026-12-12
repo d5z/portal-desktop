@@ -32,7 +32,12 @@
   height: var(--drawer-size) !important;
   min-height: 0 !important;
   max-height: none !important;
-  margin-top: var(--drawer-gap) !important;
+  &[data-drawer-edge='right'] {
+    margin-top: var(--drawer-gap) !important;
+  }
+  &[data-drawer-edge='left'] {
+    margin-bottom: var(--drawer-gap) !important;
+  }
 }
 
 [data-workspace-drawer][data-drawer-motion='overlay'] {
@@ -64,6 +69,14 @@
 [data-workspace-drawer][data-drawer-surface][data-drawer-motion='vertical'] {
   flex-basis: var(--drawer-full-size) !important;
   height: var(--drawer-full-size) !important;
-  margin-top: calc(var(--drawer-gap) + var(--drawer-size) - var(--drawer-full-size)) !important;
-  transform: translateY(calc(var(--drawer-full-size) - var(--drawer-size)));
+  &[data-drawer-edge='right'] {
+    margin-top: calc(var(--drawer-gap) + var(--drawer-size) - var(--drawer-full-size)) !important;
+    transform: translateY(calc(var(--drawer-full-size) - var(--drawer-size)));
+  }
+  &[data-drawer-edge='left'] {
+    margin-bottom: calc(
+      var(--drawer-gap) + var(--drawer-size) - var(--drawer-full-size)
+    ) !important;
+    transform: translateY(calc(var(--drawer-size) - var(--drawer-full-size)));
+  }
 }

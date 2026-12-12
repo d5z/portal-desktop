@@ -53,12 +53,8 @@
   --chat-time-divider-before: var(--space-xl);
   --chat-time-divider-after: var(--space-lg);
   --chat-history-preview-width: 288px;
-  --chat-prompt-shadow:
-    inset 0 0 0 1px var(--chat-edge), 0 2px 8px var(--chat-prompt-shadow-near),
-    0 4px 80px 8px var(--chat-prompt-shadow-far);
-  --chat-prompt-shadow-near: color-mix(in srgb, var(--chat-ink) 4%, transparent);
-  --chat-prompt-shadow-far: color-mix(in srgb, var(--chat-ink) 2.4%, transparent);
-  --chat-prompt-radius: var(--radius-bubble);
+  --chat-prompt-shadow: inset 0 0 0 1px var(--chat-edge), var(--panel-shadow);
+  --chat-prompt-radius: var(--radius-xl);
   --chat-prompt-inset: 8px;
   --chat-prompt-row-gap: var(--space-xs);
   --chat-prompt-control-size: 34px;

@@ -71,6 +71,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   const projectForm = page.getByRole('dialog', { name: '新建项目', exact: true });
   await projectForm.getByRole('textbox', { name: '项目名称' }).fill('本周生活');
   await projectForm.getByRole('button', { name: '创建项目', exact: true }).click();
+  await projectForm.waitFor({state: 'hidden'});
   await projectTree.getByRole('button', { name: '本周生活', exact: true }).waitFor();
   const project = await page.evaluate(() => window.workApp.work.projects.find(project => project.name === '本周生活'));
   await navigate(project.id);
@@ -95,7 +96,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   const iconButtons = toolbar.getByRole('button', { name: /^(筛选|显示)$/ });
   assert.deepEqual(await iconButtons.allTextContents(), ['', '']);
   assert.deepEqual(await iconButtons.locator('svg').evaluateAll(icons => icons.map(icon => icon.dataset.workIcon)), ['filter', 'display']);
-  assert.equal(await titleBar.getByRole('button', { name: /^(视图|搜索任务|筛选|显示)$/ }).count(), 0);
+  assert.equal(await titleBar.getByRole('button', { name: /^(视图|筛选|显示)$/ }).count(), 0);
   const viewsButton = contentToolbar.getByRole('button', { name: '视图', exact: true });
   assert.equal(await viewsButton.textContent(), '');
   assert.equal(await viewsButton.locator('svg').getAttribute('data-work-icon'), 'views');
@@ -107,7 +108,8 @@ export async function runWorkTaskViews({ page, reopen }) {
   const tabsBox = await contentToolbar.getByRole('tablist', { name: '项目视图' }).boundingBox();
   const filterBox = await iconButtons.first().boundingBox();
   const headerBox = await titleBar.boundingBox();
-  assert(filterBox.y >= headerBox.y + headerBox.height && filterBox.y >= tabsBox.y && filterBox.y + filterBox.height <= tabsBox.y + tabsBox.height);
+  assert.equal(tabsBox.y, headerBox.y + headerBox.height);
+  assert.equal(filterBox.y + filterBox.height / 2, tabsBox.y + tabsBox.height / 2);
   await capture('00-task-create-entry');
   await createTask.click();
   assert(await create.getByRole('button', { name: '创建任务' }).isDisabled());
@@ -195,13 +197,14 @@ export async function runWorkTaskViews({ page, reopen }) {
       return { height, left, icon: button.querySelector('svg')?.getBoundingClientRect().left };
     }));
   assert(navigationRows.length > 0 && navigationRows.every(row =>
-    row.height === 28 && row.left === navigationRows[0].left && row.icon === navigationRows[0].icon),
-  'sidebar links use a single 28px row and a common icon column');
+    row.height === 32 && row.left === navigationRows[0].left && row.icon === navigationRows[0].icon),
+  'sidebar links use a single 32px row and a common icon column');
   const projectLink = projectTree.getByRole('button', { name: project.name, exact: true });
-  assert.equal((await projectLink.boundingBox()).height, 28);
+  assert.equal((await projectLink.boundingBox()).height, 32);
   assert.equal((await sidebarIcon.boundingBox()).x, navigationRows[0].icon);
-  assert.equal((await page.getByRole('group', { name: '当前页面工具栏' }).boundingBox()).height, 44);
-  await page.mouse.move(400, 380);
+  assert(await contentToolbar.evaluate(toolbar => Boolean(toolbar.closest('header')?.querySelector('#view-title'))));
+  assert.equal(await titleBar.getByRole('button', { name: /^(视图|筛选|显示)$/ }).count(), 3);
+  await page.mouse.move(40, 680);
   await capture('project-task-columns-light');
   const projectEntry = projectGroup.getByRole('button', { name: `进入项目「${project.name}」`, exact: true });
   const projectTask = task(projectGroup, first.id);
@@ -228,8 +231,18 @@ export async function runWorkTaskViews({ page, reopen }) {
   const groupToggle = projectGroup.getByRole('heading').getByRole('button');
   await groupToggle.click();
   await taskIcon.waitFor({ state: 'hidden' });
-  await groupToggle.click();
+  assert.equal(await list.evaluate(node => node.matches(':active-view-transition')), false);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await groupToggle.press('Enter');
   await taskIcon.waitFor();
+  assert(await list.evaluate(node => node.matches(':active-view-transition')), 'group fold animates inside the list');
+  await groupToggle.press('Enter');
+  await taskIcon.waitFor({ state: 'hidden' });
+  await groupToggle.press('Enter');
+  await taskIcon.waitFor();
+  await page.waitForFunction(() => !document.querySelector('[aria-label="任务列表"]:active-view-transition'));
+  assert(await groupToggle.evaluate(node => node === document.activeElement));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const longTitle = '采购咖啡豆 · ' + '对照包装日期、常用冲煮方式及周末到店时间，确认下单后保存收据并记录下一次回购清单。'.repeat(3);
   await request('items/' + first.id, 'PATCH', { title: longTitle });
   await refresh();
@@ -250,12 +263,39 @@ export async function runWorkTaskViews({ page, reopen }) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await navigate(project.id);
 
+  const projectTabs = contentToolbar.getByRole('tablist', { name: '项目视图' });
+  const tabPositions = () => projectTabs.getByRole('tab').evaluateAll(tabs => tabs.map(tab => {
+    const { x, y, width, height } = tab.getBoundingClientRect();
+    return [x, y, width, height];
+  }));
+  for (const width of [1024, 830, 720, 610, 540, 460, 390, 360, 1440]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const positions = await tabPositions();
+    assert.equal(positions.length, 4);
+    const header = await titleBar.boundingBox();
+    assert.equal(positions[0][1], header.y + header.height);
+    assert(await projectTabs.evaluate(el => el.scrollWidth <= el.clientWidth), 'project tabs fit at ' + width);
+    assert(await contentToolbar.evaluate(el => el.scrollWidth <= el.clientWidth), 'project tools fit at ' + width);
+    assert(await titleBar.evaluate(el => el.scrollWidth <= el.clientWidth), 'project header fits at ' + width);
+    assert((await titleBar.locator('#view-title').boundingBox()).width >= 45, 'visible project name at ' + width);
+    for (const name of ['概览', '执行', '成果', '任务']) {
+      await projectTabs.getByRole('tab', { name, exact: true }).click();
+      await projectTabs.getByRole('tab', { name, exact: true, selected: true }).waitFor();
+      assert.deepEqual(await tabPositions(), positions, 'stationary tabs at ' + width + ' on ' + name);
+    }
+    if (width === 390 || width === 1440) {
+      await page.mouse.move(20, 500);
+      await capture('project-tabs-' + width);
+    }
+  }
   await openDisplay();
   assert.equal(await display.getByRole('button', { name: '负责人', exact: true }).count(), 0);
   for (const label of ['优先级', '标签', '执行信息'])
     await display.getByRole('button', { name: label, exact: true }).click();
   await page.keyboard.press('Escape');
   await property(list, first.id, 'priority').waitFor();
+  await page.mouse.move(10, 10);
   const emptyPriority = property(list, guarded.id, 'priority');
   assert.equal(await emptyPriority.evaluate(element => getComputedStyle(element).opacity), '0');
   assert.equal(await property(list, guarded.id, 'labels').count(), 0);
@@ -323,9 +363,14 @@ export async function runWorkTaskViews({ page, reopen }) {
   await capture('02-narrow-list-columns');
   await page.setViewportSize({ width: 1440, height: 900 });
   await openDisplay();
+  const beforeLayoutSwitch = await tabPositions();
   await display.getByRole('radio', { name: '看板', exact: true }).click();
+  assert.deepEqual(await tabPositions(), beforeLayoutSwitch, 'changing the layout leaves the tabs in place');
   await page.keyboard.press('Escape');
   await task(board, first.id).waitFor();
+  const boardBounds = await board.boundingBox();
+  const thirdLane = await board.locator('[data-board-lane]').nth(2).boundingBox();
+  assert(thirdLane.x + thirdLane.width <= boardBounds.x + boardBounds.width + 1);
   assert.equal(await board.getByRole('button', { name: /新建任务$/ }).count(), 0);
   const handle = row(board, first.id).locator('[data-task-drag-handle]');
   const destination = board.locator('[data-board-lane="in_progress"] > header');
@@ -339,15 +384,18 @@ export async function runWorkTaskViews({ page, reopen }) {
     assert.equal((await item(first.id)).stage, 'in_progress');
   } finally { await transfer.dispose(); }
   const cardTitle = task(board, first.id);
-  const normalCard = await cardTitle.boundingBox();
+  // The menu can scroll its lane into view. Compare the title within its card.
+  const cardLayout = () => cardTitle.evaluate(element => {
+    const { x, width } = element.getBoundingClientRect();
+    return { inset: x - element.closest('li').getBoundingClientRect().x, width };
+  });
+  const normalCard = await cardLayout();
   const selectTasks = async source => {
     await source.click({ button: 'right' });
     await page.getByRole('menu', { name: '任务操作', exact: true }).getByRole('menuitem', { name: '选择任务', exact: true }).click();
   };
   await selectTasks(cardTitle);
-  const selectingCard = await cardTitle.boundingBox();
-  assert.equal(selectingCard.x, normalCard.x);
-  assert.equal(selectingCard.width, normalCard.width);
+  assert.deepEqual(await cardLayout(), normalCard);
   await row(board, first.id).getByRole('checkbox', { name: '选择「' + first.title + '」' }).check();
   await page.getByRole('group', { name: '任务多选' }).getByRole('button', { name: '退出多选' }).click();
   await capture('03-board-after-drop');
@@ -387,7 +435,10 @@ export async function runWorkTaskViews({ page, reopen }) {
   const blocker = await request('items', 'POST', { projectId: project.id, title: '核对时间冲突', stage: 'blocked' });
   await refresh();
   await row(list, appointment.id).getByRole('img', { name: /1 \/ 1 项已完成/ }).waitFor();
-  await row(list, blocker.id).getByRole('img', { name: '已阻塞', exact: true }).waitFor();
+  const blockedRow = row(list, blocker.id);
+  await blockedRow.getByRole('button', { name: '任务阶段', exact: true }).waitFor();
+  assert.equal(await blockedRow.getByRole('button', { name: '任务阶段', exact: true }).getAttribute('data-value'), 'blocked');
+  assert.equal(await blockedRow.locator('[data-signal]').count(), 0, 'Stage grouping already identifies a blocked task.');
   assert.equal(await task(list, child.id).count(), 0);
   assert.equal(await task(list, first.id).count(), 0);
   await capture('04-list-with-attention');
@@ -761,5 +812,33 @@ export async function runWorkTaskViews({ page, reopen }) {
   await restoredSidebar.getByRole('heading', { name: '视图', exact: true }).waitFor({ state: 'hidden' });
   await restarted.locator('#view-title').getByText(project.name, { exact: true }).waitFor();
   assert.equal(await restarted.evaluate(async id => (await window.workApp.work.workRequest('items/' + id)).title, appointment.id), '预约体检');
+  await restarted.evaluate(async () => {
+    const { work } = window.workApp;
+    const project = await work.workRequest('projects', 'POST', { name: '网站原型' }, 'subagent');
+    const done = await work.workRequest('items', 'POST', { projectId: project.id, title: '发布网站首页', stage: 'done' });
+    await work.workRequest('items/' + done.id + '/artifacts', 'POST', { value: 'https://example.org/prototype' });
+    await work.refresh();
+    work.selectProject(project.id);
+  });
+  const hiddenTasks = restarted.getByText('已隐藏 1 项已完成任务', { exact: true });
+  await hiddenTasks.waitFor();
+  const restore = restarted.getByRole('button', { name: '显示任务', exact: true });
+  const displayMenu = restarted.getByRole('dialog', { name: '显示设置', exact: true });
+  await restarted.setViewportSize({ width: 1170, height: 720 });
+  await restarted.mouse.move(35, 460);
+  await restarted.screenshot({ path: path.join(output, 'project-hidden-tasks.png'), animations: 'disabled' });
+  for (const name of ['看板', '列表']) {
+    const initial = await restore.boundingBox();
+    await restarted.getByRole('button', { name: '显示', exact: true }).click();
+    await displayMenu.evaluate(node => Promise.all(node.getAnimations().map(effect => effect.finished)));
+    const anchor = await displayMenu.boundingBox();
+    await displayMenu.getByRole('radio', { name, exact: true }).click();
+    assert.deepEqual(await displayMenu.boundingBox(), anchor, 'the layout switcher stays anchored');
+    await restarted.keyboard.press('Escape');
+    assert.deepEqual(await restore.boundingBox(), initial, 'the explanation stays anchored when changing the layout');
+  }
+  await restore.click();
+  await restarted.getByRole('region', { name: '任务列表', exact: true }).getByText('发布网站首页', { exact: true }).waitFor();
+  assert.equal(await restarted.evaluate(() => window.workApp.work.taskView.display.showCancelled), false);
   console.log('PASS task layout, filters, saved view lifecycle, draft persistence, exact conditions, ordering, and deletion');
 }

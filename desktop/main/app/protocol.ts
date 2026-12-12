@@ -1,7 +1,7 @@
 import { HOME_CHAT_PATH } from '../../shared/home';
 import type { HomeChat } from '../home/chat';
 import { connectorResourceMethods } from '../../shared/connector-resources';
-import type { WorkNetwork } from '../portal/work-network';
+import type { WorkNetwork } from '../work/network';
 import type { DshPluginManager } from '../plugins/dsh/manager';
 import { app, dialog, protocol, session, shell } from 'electron';
 import type { LocalFilePreviews } from './local-file-preview';
@@ -13,7 +13,7 @@ import type { PluginRegistry } from '../plugins/registry';
 import { remoteImage } from '../chat/remote-image';
 import { HTML_PREVIEW_RUNTIME, htmlPreviewPolicy } from './html-preview';
 import type { ConnectorNetwork } from '../home/network';
-import type { SubagentModelNetwork } from '../portal/subagent-network';
+import type { SubagentModelNetwork } from '../subagent/network';
 import type { TownClient } from '../town/client';
 import { officialWorkPluginPath, pluginWorkAccessHeader } from '../../shared/plugins';
 

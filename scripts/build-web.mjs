@@ -4,7 +4,7 @@ import path from "node:path";
 import { viteModules, writeThirdPartyLicenses } from "./third-party-licenses.mjs";
 
 const result = await build({ configFile: path.resolve("vite.web.config.mjs") });
-for (const file of ["server.mjs", "proxy.mjs", "README.md", "OSS.md"])
+for (const file of ["server.mjs", "proxy.mjs", "README.md"])
   await copyFile(`web/${file}`, `out/web/${file}`);
 await copyFile("LICENSE", "out/web/LICENSE");
 await copyFile(

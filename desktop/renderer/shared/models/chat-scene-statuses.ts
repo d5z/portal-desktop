@@ -1,4 +1,5 @@
-import type { ChatScene, ChatSceneActivity } from '../../../shared/types';
+import type { ChatScene } from '../../../shared/types';
+import type { ChatSceneActivity } from '../../../shared/chat-activity';
 
 export class ChatSceneStatuses {
   live: Record<string, ChatSceneActivity> = {};

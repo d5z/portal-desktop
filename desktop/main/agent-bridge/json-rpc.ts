@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
 import WebSocket from 'ws';
-import { AgentError } from './types';
+import { AgentError } from './protocol';
 
 type Frame = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Connection = { write(frame: string): void; close(): void };

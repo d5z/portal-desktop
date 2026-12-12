@@ -1,5 +1,5 @@
 import type { ChatScene } from '../../shared/types';
-import { workCliCommand, workCommands } from '../portal/work-commands';
+import { workCliCommand, workCommands } from '../work/commands';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';

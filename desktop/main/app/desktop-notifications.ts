@@ -61,7 +61,7 @@ export async function createDesktopNotifications(options: {
       const entries = Object.entries(activity);
       const allowed = new Set(['queued', 'thinking', 'replying', 'working', 'waiting', 'reconnecting', 'timeout', 'done', 'error', 'stopped']);
       if (entries.length > 500 || !entries.every(([id, status]) => id.length > 0 && id.length <= 256 && typeof status === 'string' && allowed.has(status))) return;
-      notifications.receiveSceneActivity(endpoint, activity as Record<string, import('../../shared/types').ChatSceneActivity>);
+      notifications.receiveSceneActivity(endpoint, activity as Record<string, import('../../shared/chat-activity').ChatSceneActivity>);
     });
     handle('beings:notification-target', () => {
       const pending = pendingNotification;

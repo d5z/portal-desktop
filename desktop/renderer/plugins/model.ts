@@ -6,7 +6,7 @@ export class PluginsModel extends Store {
   library: PluginLibrary = { plugins: [], problems: [] };
   selected?: { id: string; view: string; command?: string; slot?: string; placement: 'page' | 'sidebar'; revision: number };
   context?: PluginWorkspaceContext;
-  private contextInput?: PluginHostContext;
+  private contextKey?: string;
   private contextQueue: Promise<unknown> = Promise.resolve();
   commandsOpen = false;
   private selectionRevision = 0;
@@ -91,9 +91,11 @@ export class PluginsModel extends Store {
     });
   }
   updateContext(input: PluginHostContext | undefined) {
-    if (!input) { this.context = undefined; this.contextInput = undefined; return; }
-    if (JSON.stringify(this.contextInput) === JSON.stringify(input)) return;
-    this.contextInput = input; this.context = input.context;
+    const key = JSON.stringify(input);
+    if (this.contextKey === key) return;
+    this.contextKey = key;
+    this.context = input?.context;
+    if (!input) { this.changed(); return; }
     this.contextQueue = this.contextQueue.catch(() => {}).then(() => this.api?.updateContext?.(input));
     void this.contextQueue.catch(() => {}); this.changed();
   }
@@ -132,10 +134,14 @@ export class PluginsModel extends Store {
     this.navigate('plugins'); this.changed();
   }
   manage() { this.selected = undefined; this.navigate('plugin-library'); this.changed(); }
-  async act(operation: () => Promise<unknown>) {
+  async act<T>(operation: () => Promise<T>) {
     if (this.busy) return;
     this.busy = true; this.error = ''; this.changed();
-    try { await operation(); await this.refresh(); }
+    try {
+      const result = await operation();
+      await this.refresh();
+      return result;
+    }
     catch (error) { this.error = errorText(error); }
     finally { this.busy = false; this.changed(); }
   }

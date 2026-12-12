@@ -18,8 +18,10 @@ export function useChatSession(connection?: RuntimeOptions['connection']) {
     const runtime = createChatRuntime(state, {
       connection,
       onSbs: bridge.onSbs,
+      onBeingName: name => bridge.send({ type: "beings:being-name", name }),
       onSceneActivity: activity => bridge.send({ type: "beings:scene-activity", activity }),
       onHistoryRows: bridge.observeHistory,
+      onWorkUncertain: sceneId => bridge.send({ type: 'beings:work-progress-refresh', sceneId }),
       onConnection: (value) =>
         bridge.send({ type: "beings:connection", state: value, notice: state.banner }),
       onHomeConflict: () => bridge.send({ type: 'beings:home-chat-conflict' }),

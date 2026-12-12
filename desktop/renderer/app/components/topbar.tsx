@@ -24,7 +24,7 @@ export function Topbar({ model }: { model: AppModel }) {
 }
 function ReadyTopbar({ model: app }: { model: AppModel }) {
   const settingsKeys = shortcutKeys('settings', useShortcutBindings());
-  const town = useModel(app.town);
+  useModel(app.town);
   const [expanded, setExpanded] = useState(false),
     [help, setHelp] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -81,7 +81,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
     };
   }, []);
   const hasToken = app.hasToken;
-  const beingName = app.homeState?.beingName || town.displayName || app.snapshot?.settings.being || "Being";
+  const beingName = app.beingDisplayName;
   const scene = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene : undefined;
   const sessions = app.snapshot?.chatSessions ?? [];
   const canCreateScene = app.canCreateChatScene;

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { access, chmod, copyFile, lstat, mkdir, open, readFile, readdir, realpath, rmdir } from 'node:fs/promises';
-import { renameFile as rename, removeFile as rm } from './file-operations';
+import { renameFile as rename, removeFile as rm } from '../platform/file-operations';
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { macExecutable, macRuntimeActivation, portalBinaryName, serviceDirectory, sh } from './executable';
@@ -8,11 +8,12 @@ export { portalBinaryName } from './executable';
 import os from 'node:os';
 import path from 'node:path';
 import { redact, redactLog, type Connection } from '../chat/connection';
-import { portalArguments, portalConfig } from './supervisor';
+import { portalArguments, portalConfig } from './config';
 import { readPortalSample, readPortalReady, portalSampleState } from './status';
 import type { BackgroundState, PortalState, Settings } from '../../shared/types';
 import { permissionMode } from '../../shared/security';
-import { windowsEnvironment, windowsExecutable, windowsSandboxCancellation } from './windows';
+import { windowsEnvironment, windowsExecutable } from '../platform/windows';
+import { windowsSandboxCancellation } from './windows';
 import { ensurePortalRuntime, installedPortalRuntime, isRuntimeId, portalRuntimeId, prunePortalRuntimes } from './task-runtime';
 import { windowsLogCopy } from './windows-log-copy';
 

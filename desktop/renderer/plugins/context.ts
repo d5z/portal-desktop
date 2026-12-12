@@ -8,7 +8,7 @@ export function hostPluginContext(app: AppModel): PluginHostContext | undefined 
   const snapshot = app.snapshot, live = town.live;
   if (!snapshot || !live) return;
   const scene = app.workspace.scenes.current;
-  const detail = view === town.view && !town.detailLoading && !town.detailError ? town.detail : undefined;
+  const detail = view === town.view && town.detail?.query.id === town.selectedId && !town.detailError ? town.detail : undefined;
   const first = detail?.fragments[0];
   const kind = view as PluginResourceKind;
   const selection = scene.view === view ? scene.selection : undefined;

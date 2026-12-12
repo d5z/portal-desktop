@@ -1,8 +1,10 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import type { SceneTask, WorkProject } from '../../shared/types';
-import { workDirectoryKey, type WorkModelSelection } from '../../shared/work';
-import type { WorkAgentConnection } from '../../shared/work-executor';
-import { AgentError, agentTaskId, type AgentAdapter, type AgentDescriptor, type AgentSnapshot } from './types';
+import type { SceneTask } from '../../shared/subagent';
+import type { WorkProject } from '../../shared/work/types';
+import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
+import type { WorkAgentConnection } from '../../shared/work/executor';
+import { AgentError, agentTaskId } from './protocol';
+import type { AgentAdapter, AgentDescriptor, AgentSnapshot } from './types';
 import { workExecutionDisabled } from './permissions';
 
 /** Add an adapter here; Work and Being need no executor-specific branches. */

@@ -4,7 +4,12 @@
   --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 12px;
-  --radius-card: 14px;
+  --radius-card: var(--radius-lg);
+  --field-height: 36px;
+  --field-radius: var(--radius-md);
+  --field-edge: color-mix(in srgb, var(--text) 5%, var(--line));
+  --field-surface: color-mix(in srgb, var(--text) 2%, var(--bg));
+  --field-highlight: color-mix(in srgb, var(--focus-ring) 16%, transparent);
   --radius-xl: 16px;
   --radius-surface: 18px;
   --radius-dialog: 20px;
@@ -41,13 +46,25 @@
   --opacity-primary-hover: 0.88;
   --opacity-primary-pressed: 0.75;
   --overlay-hover-strength: 4%;
-  --selection-shadow: 0 1px 3px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 22%));
+  --control-shadow: 0 1px 2px light-dark(rgb(24 36 58 / 7%), rgb(0 0 0 / 22%));
+  --selection-shadow:
+    0 0 0 1px light-dark(rgb(24 36 58 / 6%), rgb(255 255 255 / 7%)),
+    0 1px 4px light-dark(rgb(24 36 58 / 9%), rgb(0 0 0 / 20%));
+  --panel-shadow:
+    var(--control-shadow), 0 4px 14px -6px light-dark(rgb(24 36 58 / 10%), rgb(0 0 0 / 24%));
+  --popover-shadow:
+    0 2px 5px light-dark(rgb(24 36 58 / 6%), rgb(0 0 0 / 22%)),
+    0 10px 30px -5px light-dark(rgb(24 36 58 / 14%), rgb(0 0 0 / 38%));
+  --dialog-shadow:
+    0 4px 12px light-dark(rgb(24 36 58 / 8%), rgb(0 0 0 / 26%)),
+    0 24px 72px -12px light-dark(rgb(24 36 58 / 24%), rgb(0 0 0 / 48%));
+  --focus-ring: var(--theme-accent, light-dark(#3267bd, #95baff));
   --switch-track-off: light-dark(#767676, #626262);
   --switch-track-on: var(--theme-accent, #2f86f6);
   --switch-thumb: #fafafa;
   --switch-thumb-shadow: 0 0 0 1px rgb(0 0 0 / 55%), 0 1px 2px rgb(0 0 0 / 24%);
   --scrim-subtle: rgb(0 0 0 / 20%);
-  --scrim-modal: light-dark(rgb(0 0 0 / 28%), rgb(0 0 0 / 40%));
+  --scrim-modal: light-dark(rgb(20 27 40 / 25%), rgb(0 0 0 / 46%));
   --scrim-media: rgb(25 25 27 / 86%);
   --fade-reading-edge: 20px;
 }

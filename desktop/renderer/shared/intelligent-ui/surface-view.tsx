@@ -45,7 +45,7 @@ export function SurfaceArtifact({ messageId, blockId, source, streaming, ...acti
       } : undefined}
       onContinue={actions.onContinue ? text => {
         if (!latest || selectedRevision !== null) return;
-        // Generated buttons and nested apps must opt into the same context as “修改”.
+        // Generated buttons and nested apps opt into the same context as the edit action.
         if (activate()) actions.onEdit?.();
         actions.onContinue?.(text);
       } : undefined}

@@ -241,7 +241,7 @@
   white-space: normal;
 }
 
-#messages .message.being .message-bubble-body:has([data-work-plan]) {
+#messages .message.being .message-bubble-body:has([data-work-plan], [data-work-proposal]) {
   flex: 1 1 100%;
   max-width: min(100%, 820px);
 
@@ -260,11 +260,6 @@
   max-width: 100%;
   > [data-work-confirmation] {
     width: 100%;
-    padding: 12px 14px;
-    border: 1px solid var(--border, var(--line));
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--text);
   }
 }
 

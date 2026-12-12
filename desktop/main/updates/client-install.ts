@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { removeFile as rm } from '../portal/file-operations';
+import { removeFile as rm } from '../platform/file-operations';
 import { readPortalJson } from '../portal/read-json';
 import { atomic, BackgroundPortal, type Service } from '../portal/background';
 import type { Connection } from '../chat/connection';

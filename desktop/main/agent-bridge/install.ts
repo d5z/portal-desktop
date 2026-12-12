@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { x as extract } from 'tar';
-import { agvExecutor } from '../../shared/work-executor';
+import { agvExecutor } from '../../shared/work/executor';
 import { runInstallCommand } from '../kits/install';
 import { antigravityProcessEnvironment, probeWorkCLI, workCLIPath } from './cli';
-import { AgentError } from './types';
+import { AgentError } from './protocol';
 
 const agyManifestOrigin = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app';
 const agyReleasePrefix = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/';

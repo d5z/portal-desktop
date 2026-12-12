@@ -1,6 +1,7 @@
 import type { PluginBeingContext, PluginCapability, PluginManifest } from '../../shared/plugins';
 import { townRoute } from '../../shared/town-client';
-import type { TownQuery, TownResult, SceneTaskSnapshot } from '../../shared/types';
+import type { TownQuery, TownResult } from '../../shared/types';
+import type { SceneTaskSnapshot } from '../../shared/subagent';
 import type { PluginEventTopic, PluginTaskSnapshot, PluginWorkspaceContext } from '../../../plugins/sdk';
 import { createHash } from 'node:crypto';
 import type { ChatProxy } from '../chat/proxy';

@@ -83,7 +83,7 @@ export async function runWorkProgressDock({ page }) {
   await ordinary.getByRole('button', { name: session.brief, exact: true }).waitFor();
   assert.equal(await panel.getByText(linked.brief, { exact: true }).count(), 0);
   await panel.getByText('1/7 已完成', { exact: true }).waitFor();
-  await panel.getByRole('button', { name: '在 Things 中打开' }).waitFor();
+  await panel.getByRole('button', { name: '在事项中打开', exact: true }).waitFor();
   await shot('02-attention-light');
 
   async function setTheme(theme) {
@@ -113,8 +113,19 @@ export async function runWorkProgressDock({ page }) {
   await page.waitForFunction(id => window.workApp.workLocation.page === 'sessions' && window.workApp.workLocation.id === id, session.id);
   await page.evaluate(() => window.workApp.closePlace());
   await publish([done], [{ ...session, status: 'unknown' }]);
-  await summary('1 项已完成');
-  await publish([done, cancelled], [{ ...session, status: 'failed' }]);
+  await summary('会话状态待核对');
+  const failedSession = { ...session, status: 'failed', error: '附件暂时不可用' };
+  await publish([done, cancelled], [failedSession]);
+  await summary('会话执行异常');
+  await publish([], [failedSession]);
+  await summary('会话执行异常');
+  await toggle.click();
+  await attention.getByText(failedSession.error, { exact: true }).waitFor();
+  await shot('03-session-failure');
+  await attention.getByRole('button', { name: session.brief, exact: true }).click();
+  await page.waitForFunction(id => window.workApp.workLocation.id === id, session.id);
+  await page.evaluate(() => window.workApp.closePlace());
+  await publish([done, cancelled], [{ ...session, status: 'done' }]);
   await dock.waitFor({ state: 'hidden' });
 
   const many = Array.from({ length: 18 }, (_, index) => task('long_' + index, '任务 ' + (index + 1) + ' · ' + longTitle, 'todo', { dispatch: 'pending' }));
@@ -201,9 +212,13 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await input.fill('保留已有目标草稿');
   await page.locator('#toggle-split-chat').click();
   await input.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: '更多事项操作', exact: true }).click();
-  await page.getByRole('dialog', { name: '更多事项操作', exact: true })
-    .getByRole('button', { name: '让 Being 创建目标', exact: true }).click();
+  if (process.argv.includes('--work-chat-collaboration-plan')) {
+    await page.getByRole('button', { name: '与 Being 规划目标', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: '更多事项操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '更多事项操作', exact: true })
+      .getByRole('button', { name: '让 Being 创建目标', exact: true }).click();
+  }
   await input.getByText('我想达成的目标是：', { exact: true }).waitFor();
   assert.equal(await input.evaluate(element => element.editor.getMarkdown()), '/work 保留已有目标草稿\n\n我想达成的目标是：');
   assert.equal(requests.length, 0);
@@ -220,6 +235,8 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
     const proposal = chat.getByRole('region', { name: 'Being 工作计划' }).last();
     assert.equal((await callWork('goals')).length, 0);
     assert.equal(nativeWrites().length, 0);
+    await proposal.getByRole('button', { name: '创建并开工', exact: true }).waitFor();
+    await shot('08-plan-overview');
     await proposal.getByRole('button', { name: '编辑目标' }).click();
     await proposal.getByLabel('纳入任务 2 制作报名流程说明').uncheck();
     await proposal.getByRole('button', { name: '创建并开工', exact: true }).waitFor();
@@ -258,6 +275,19 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
     assert.equal(nativeWrites().length, 0);
     const confirmation = chat.getByRole('region', { name: '方案确认记录', exact: true });
     await confirmation.getByRole('heading', { name: '社区活动准备', exact: true }).waitFor();
+    const submittedPlan = chat.getByRole('region', { name: '已提交的方案' });
+    await submittedPlan.getByRole('heading', { name: '社区活动准备' }).waitFor();
+    assert(await proposal.isHidden());
+    assert.equal(await submittedPlan.locator('[data-work-confirmation]').count(), 0);
+    assert(await confirmation.evaluate(el => {
+      const token = document.createElement('div');
+      token.style.backgroundColor = 'var(--chat-reply-surface, var(--bg))';
+      el.append(token);
+      const expected = getComputedStyle(token).backgroundColor;
+      token.remove();
+      return getComputedStyle(el).backgroundColor === expected && el.scrollWidth <= el.clientWidth + 1;
+    }), 'A confirmation uses the readable card surface, including inside the user bubble.');
+    await chat.getByRole('button', { name: /跳转到提问 .*确认方案 · 社区活动准备$/ }).waitFor({ state: 'attached' });
     const branch = confirmation.locator('summary').filter({ hasText: projectName });
     const confirmedTask = confirmation.getByRole('button', { name: /汇总旧活动名单/ });
     await branch.waitFor();
@@ -316,6 +346,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
 
   const draft = '先保留这段草稿，晚上再发。';
   await input.fill(draft);
+  assert.equal(await input.evaluate(element => element.editor.getMarkdown()), draft);
   await chat.locator('#file-input').setInputFiles({ name: '待发送附件.txt', mimeType: 'text/plain', buffer: Buffer.from('原草稿附件') });
   const attachment = chat.getByRole('button', { name: '移除 待发送附件.txt' });
   await attachment.waitFor();

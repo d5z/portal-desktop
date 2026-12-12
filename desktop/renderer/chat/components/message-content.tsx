@@ -1,12 +1,12 @@
-import {AttachmentImageUpload} from './attachment-image-upload';
-import {attachmentProcessing} from './attachment-processing';
+import {AttachmentImageUpload} from '../attachments/components/image-upload';
+import {attachmentProcessing} from '../attachments/components/processing';
 import {formatBytes} from '../../shared/lib/format-bytes';
 import { Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import type { Message } from '../models/chat';
-import { attachmentMessageReader, messageReferences, type AttachmentMessage } from '../services/attachment-messages';
-import { viewRequest } from '../services/attachment-view';
-import { AttachmentCard } from './attachments';
-import { AttachmentImageGallery } from './attachment-image';
+import { attachmentMessageReader, messageReferences, type AttachmentMessage } from '../attachments/services/messages';
+import { viewRequest } from '../attachments/services/view';
+import { AttachmentCard } from '../attachments/components/attachments';
+import { AttachmentImageGallery } from '../attachments/components/image';
 import { useNearViewport } from '../../shared/hooks/use-near-viewport';
 import { CommandMessageText } from './command-message';
 import { ChatStatusRow } from './status-row';

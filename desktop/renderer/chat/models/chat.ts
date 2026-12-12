@@ -2,6 +2,7 @@ import { UISnapshotStore } from '../../shared/intelligent-ui/snapshots';
 import { readIntelligentUIPreference, saveIntelligentUIPreference } from "../../shared/intelligent-ui/context";
 import { Store } from "../../shared/models/store";
 import { BeingModel } from "./being-model";
+import { appendComposerDraft } from "./composer-commands";
 import { messageScene, type HistoryScope, type MessageScene } from "./scenes";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 
@@ -17,7 +18,7 @@ export interface Attachment {
   /** Composer-only object URL; excluded from persisted queue rows. */
   previewUrl?: string;
   loading?: boolean;
-  uploadProgress?: import('../services/attachment-transfer').UploadProgress;
+  uploadProgress?: import('../attachments/services/transfer').UploadProgress;
   sourceToken?: string;
   uploadKey?: string;
   attachmentId?: string;
@@ -34,7 +35,7 @@ export interface Message extends MessageScene {
   replyId?: string;
   /** Original message IDs represented by a combined display bubble. */
   sourceMessageIds?: string[];
-  subagentReceipts?: import("../../../shared/types").SceneTask[];
+  subagentReceipts?: import("../../../shared/subagent").SceneTask[];
   role: "user" | "being" | "system";
   /** Transport-confirmed source. Older history can omit this. */
   proactive?: boolean;
@@ -53,9 +54,9 @@ export interface Message extends MessageScene {
   persistedText?: string;
   label: string;
   consecutive: boolean;
-  attachmentViews?: import("../services/attachment-messages").AttachmentMessage[];
+  attachmentViews?: import("../attachments/services/messages").AttachmentMessage[];
   attachmentEndpoint?: string;
-  attachmentUploads?: {name:string; size:number; mime?:string; blob?:Blob; progress?: import('../services/attachment-transfer').UploadProgress}[];
+  attachmentUploads?: {name:string; size:number; mime?:string; blob?:Blob; progress?: import('../attachments/services/transfer').UploadProgress}[];
   retry?: () => void | Promise<void>;
   retryLabel?: string;
   notice?: 'stop';
@@ -128,15 +129,17 @@ export interface Run extends MessageScene {
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */
   replyConfirmed?: boolean;
-  status?: import("../../../shared/types").ChatSceneActivity;
-  scheduling?: { hint: string; tasks: import("../../../shared/types").SceneTask[] };
+  status?: import("../../../shared/chat-activity").ChatSceneActivity;
+  scheduling?: { hint: string; tasks: import("../../../shared/subagent").SceneTask[] };
   stopHistorySeq?: number;
   outcome?: "stopped" | "error" | "timeout" | "done";
 }
 export type ChatItem =
   | Message
   | Run
-  | ({ kind: "separator"; id: string; text: string; historySeq?: number; marker?: boolean; handoffMarker?: boolean; stopMarker?: boolean } & MessageScene);
+  | ({ kind: "separator"; id: string; text: string; historySeq?: number; createdAt?: number;
+       marker?: boolean; handoffMarker?: boolean; stopMarker?: boolean;
+       continuationMarker?: boolean; continuationTurn?: string; interruptStartedAt?: number } & MessageScene);
 export interface Preset {
   base_url?: string;
   api?: string;
@@ -181,7 +184,17 @@ export interface Soul {
   [key: string]: unknown;
 }
 export class ChatState extends Store {
-  constructor(readonly beingModel = new BeingModel()) { super(); }
+  // Text and reasoning frames update live rows only. Every other notification
+  // invalidates the settled rows as well, including history reconciliation.
+  historyRevision = 0;
+  readonly frameChanged = this.changed;
+  constructor(readonly beingModel = new BeingModel()) {
+    super();
+    this.changed = () => {
+      this.historyRevision++;
+      this.frameChanged();
+    };
+  }
 
   historyLoading = true;
   historyRefreshing = false;
@@ -192,7 +205,7 @@ export class ChatState extends Store {
     const selected = this.uiSnapshotStore.record(scene, text, active);
     if (selected !== undefined) this.intelligentUISnapshots[scene] = selected;
   }
-  workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null; unavailable?: boolean };
+  workSplits?: { sceneId: string; progress: import('../../../shared/work/split').WorkSceneProgress | null; unavailable?: boolean };
   visibleWorkCommand = '';
   desktopThemeContext?: import('../../../shared/being-theme').BeingThemeProposal;
   workPluginActive = false;
@@ -203,14 +216,23 @@ export class ChatState extends Store {
     try { return JSON.parse(this.intelligentUISnapshots[this.currentScene.sceneId || 'global'] || '{}').title || ''; }
     catch { return ''; }
   }
-  intelligentUIForMessage = false;
+  // The selected scene and its stream refer to the same draft, including the
+  // one-message UI choice. Switching scenes only changes this reference.
+  composer = { text: "", intelligentUI: false };
+  get draft() { return this.composer.text; }
+  set draft(value: string) { this.composer.text = value; }
+  appendDraft(text: string) {
+    this.draft = appendComposerDraft(this.draft, text);
+    this.changed();
+  }
+  get intelligentUIForMessage() { return this.intelligentUIEnabled && this.composer.intelligentUI; }
   setIntelligentUIForMessage(enabled: boolean) {
-    this.intelligentUIForMessage = this.intelligentUIEnabled && enabled;
+    this.composer.intelligentUI = this.intelligentUIEnabled && enabled;
     this.changed();
   }
   setIntelligentUIEnabled(enabled: boolean) {
     this.intelligentUIEnabled = enabled;
-    if (!enabled) this.intelligentUIForMessage = false;
+    if (!enabled) this.composer.intelligentUI = false;
     saveIntelligentUIPreference(enabled);
     this.changed();
   }
@@ -219,7 +241,7 @@ export class ChatState extends Store {
   subagentReady = false;
   subagentConfigured?: boolean;
   subagentEnabled?: boolean;
-  sceneTasks: import('../../../shared/types').SceneTask[] = [];
+  sceneTasks: import('../../../shared/subagent').SceneTask[] = [];
   sceneNames: Record<string, string> = {};
   currentScene: MessageScene = { ...messageScene(Object.fromEntries(new URLSearchParams(location.search))), ...(new URLSearchParams(location.search).get("scene_strict") === "1" ? { strict: true } : {}) };
   readonly mainSceneId = new URLSearchParams(location.search).get('main_scene_id');
@@ -248,7 +270,6 @@ export class ChatState extends Store {
   }
   name = new URLSearchParams(location.search).get("name") || "being";
   soul: Soul = {};
-  draft = "";
   files: Attachment[] = [];
   queued = 0;
   sendWillQueue = false;
@@ -282,7 +303,7 @@ export interface ChatSendOptions {
 }
 
 export interface ChatRuntime {
-  updateSceneTasks(tasks: import("../../../shared/types").SceneTask[], subagentReady?: boolean): void;
+  updateSceneTasks(tasks: import("../../../shared/subagent").SceneTask[], subagentReady?: boolean): void;
   start(): Promise<void>;
   selectScene(scene: MessageScene, scope?: HistoryScope): Promise<void>;
   dispose(): void;
@@ -296,7 +317,7 @@ export interface ChatRuntime {
   ): Promise<ConfigResult | null>;
   toggleSbs(): Promise<void>;
   loadSbsState(): Promise<boolean | undefined>;
-  revealHistory(rows: import("../services/history-cache").HistoryMessage[]): void;
+  revealHistory(rows: import("../history/history-cache").HistoryMessage[]): void;
   rememberConnectorRecord(seq: number, record: import('../../../shared/chat-connectors').ChatConnectorRecord): void;
   loadOlderHistory(before?: number): Promise<number>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
@@ -306,10 +327,12 @@ export interface ChatRuntime {
 }
 export interface RuntimeOptions {
   connection?: { api: string; token: string; relaySecret?: string };
-  onSceneActivity?(activity: Record<string, import("../../../shared/types").ChatSceneActivity>): void;
-  onHistoryRows?(rows: import('../services/history-cache').HistoryMessage[]): void;
+  onSceneActivity?(activity: Record<string, import("../../../shared/chat-activity").ChatSceneActivity>): void;
+  onHistoryRows?(rows: import('../history/history-cache').HistoryMessage[]): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
+  onBeingName?(name: string): void;
+  onWorkUncertain?(sceneId?: string): void;
   onHomeConflict?(): void;
   beforeSend?(text: string): Promise<((ok: boolean) => void) | undefined>;
 }

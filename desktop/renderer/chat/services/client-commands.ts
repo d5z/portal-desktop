@@ -1,4 +1,4 @@
-import type { HistoryMessage } from './history-cache';
+import type { HistoryMessage } from '../history/history-cache';
 
 export interface SceneSummary {
   sceneId: string;

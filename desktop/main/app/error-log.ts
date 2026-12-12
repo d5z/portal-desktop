@@ -2,7 +2,7 @@ import { appendFile, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/pr
 import path from 'node:path';
 import { redact } from '../chat/connection';
 import { PortalRuntimeError, publicErrorMessage } from '../../shared/errors';
-import { Win32FileError } from '../portal/file-operations';
+import { Win32FileError } from '../platform/file-operations';
 
 export class ClientErrorLog {
   readonly directory: string;

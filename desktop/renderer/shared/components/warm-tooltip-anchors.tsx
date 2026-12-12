@@ -65,7 +65,7 @@ export function WarmTooltipAnchors({ rootRef, appearance, getSide, selector = '[
     };
     const canShow = (trigger: HTMLElement) => root.contains(trigger)
       && !trigger.matches(':disabled, [aria-disabled="true"], details[open] > summary')
-      && !trigger.closest('[inert], [data-sorting]')
+      && !trigger.closest('[inert], [data-sorting], [data-animating]')
       && !root.querySelector('[data-queue-dragging]')
       && (!trigger.hasAttribute('data-warm-tooltip-overflow')
         || trigger.scrollWidth > trigger.clientWidth || trigger.scrollHeight > trigger.clientHeight);
@@ -112,6 +112,7 @@ export function WarmTooltipAnchors({ rootRef, appearance, getSide, selector = '[
         reset();
       }
     }, options);
+    root.ownerDocument.defaultView?.addEventListener('beings:drawer-motion', () => hide(true), options);
     root.ownerDocument.defaultView?.addEventListener('blur', () => { hide(true); reset(); }, options);
     return () => { listeners.abort(); hide(true); };
   }, [rootRef, selector, tooltipId, delay]);

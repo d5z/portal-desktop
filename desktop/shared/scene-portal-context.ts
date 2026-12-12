@@ -1,6 +1,6 @@
 import type { ChatScene, PortalPhase } from './types';
 import { HOME_DEV } from './home';
-import { workDispatchReply } from './work';
+import { workDispatchReply } from './work/domain';
 
 const noticePattern = /^【客户端场景与 Portal：[^\r\n】]*】\r?\n\r?\n/;
 const transitionPattern = /^【新消息来自 scene「[^」\r\n]{1,256}」】\r?\n\r?\n/;

@@ -294,8 +294,8 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
   assert.equal(await answerB.inputValue(), '周五 16:00，无障碍入口。');
   const split = page.locator('#toggle-split-chat');
   if (await split.getAttribute('aria-expanded') === 'true') await split.click();
-  assert.equal(await page.locator('#view-title').evaluate(node => getComputedStyle(node.closest('header')).borderBottomWidth), '0px');
-  assert.equal(await filters.evaluate(node => getComputedStyle(node.parentElement).borderBottomWidth), '1px');
+  assert.equal(await page.locator('#view-title').evaluate(node => getComputedStyle(node.closest('header')).borderBottomWidth), '1px');
+  assert(await filters.evaluate(node => node.parentElement.querySelector('[data-work-scroll="attention-list"]') !== null));
   await capture('01-queue-light');
 
   await app.evaluate((_electron, id) => { globalThis.fixtureUnavailableAsk = id; }, second.id);

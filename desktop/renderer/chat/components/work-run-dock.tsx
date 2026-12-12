@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type ToggleEvent } from 'react';
 import { animate } from 'motion/mini';
-import { workCompletion, workStages, type WorkStage } from '../../../shared/work';
-import { workSessionStages } from '../../../shared/work-view';
-import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
+import { workQueueNotice, workCompletion, workStages, type WorkStage } from '../../../shared/work/domain';
+import { workSessionStages } from '../../../shared/work/view';
+import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work/split';
 import { WorkStageMark } from '../../shared/components/work-stage-mark';
 import { Icon, type IconName } from '../../shared/icons/icon';
 import { markdownText } from '../../shared/components/markdown';
@@ -29,6 +29,7 @@ function taskRow(task: WorkTaskOverview, activity?: WorkProgressRow): DockRow {
   if (stage === 'done' || stage === 'cancelled') return { id, title, phase: stage, stage, status: workStages[stage],
     action: stage === 'done' && task.result?.status === 'done' ? '查看交付' : '处理任务' };
 
+  if (task.dispatch === 'queued') return { id, title, phase: 'waiting', stage, status: runLabels.queued, detail: workQueueNotice, action: '查看任务' };
   const question = openQuestion(task);
   const runStatus = activity?.runStatus ?? task.execution?.status;
   const resultStatus = stage === 'blocked' ? task.result?.status : undefined;
@@ -89,7 +90,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const taskRows = (steps.length ? steps : task ? [task] : []).map(entry => taskRow(entry, activityById.get(entry.id)));
   const entryIds = [...taskRows.map(row => row.id), ...independent.map(row => row.id)];
   const finished = taskRows.every(row => row.phase === 'done' || row.phase === 'cancelled') &&
-    independent.every(row => row.signal === 'attention' || row.signal === 'finished');
+    independent.every(row => row.signal === 'finished');
   const hidden = finished || closedEntries.has('1') || entryIds.every(id => closedEntries.has(id));
   const run = task?.stage === 'in_progress' ? task.execution?.runId : undefined;
   const previousRun = useRef<string | undefined>(undefined);
@@ -133,8 +134,8 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     : sessionRunning ? { text: '会话进行中', icon: 'terminal' }
     : taskWaiting.length ? { text: taskWaiting.length + (taskWaiting.every(row => row.stage === 'todo' || row.stage === 'backlog') ? ' 项待办' : ' 项未完成'), stage: 'todo' }
     : sessionQueued ? { text: '会话已排队', icon: 'terminal' }
-    : completion.completed ? { text: completion.completed + ' 项已完成', icon: 'chat-check' }
     : independent.length ? { text: '会话状态待核对', icon: 'terminal' }
+    : completion.completed ? { text: completion.completed + ' 项已完成', icon: 'chat-check' }
     : { text: '目标已创建', icon: 'rail-goal' };
   const rows = [...taskRows, ...independent.map((row): DockRow => ({
     id: row.id, title: row.title, status: row.status, icon: 'terminal', session: true,
@@ -214,7 +215,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
       </div>
       <footer className={styles.footer}>
         {openScope && <button className={styles.openWork} type="button" onClick={() => navigate(openScope, open)}>
-          在 Things 中打开 <Icon name="chat-external-link" width="12" height="12" />
+          在事项中打开 <Icon name="chat-external-link" width="12" height="12" />
         </button>}
         <details className={styles.secondary} ref={secondaryActions}>
           <summary className={styles.iconButton} aria-label="更多操作" title="更多操作"><Icon name="chat-more" width="16" height="16" /></summary>

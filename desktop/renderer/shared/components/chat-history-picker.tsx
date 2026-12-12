@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
-import { CHAT_SCENE_ACTIVITY_LABELS, type ChatScene, type ChatSceneActivity } from '../../../shared/types';
+import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/chat-activity';
+import type { ChatScene } from '../../../shared/types';
 import { publicErrorMessage } from '../../../shared/errors';
 import { Icon } from '../icons/icon';
 import { Dialog } from './dialog';

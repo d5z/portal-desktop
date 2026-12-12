@@ -3,23 +3,22 @@ import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/sho
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppModel } from "../models/app";
 import { validPlaceTarget } from "../../shared/lib/navigation";
-import { isChatSceneActivityMap } from "../../../shared/types";
+import { isChatSceneActivityMap } from "../../../shared/chat-activity";
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
-import type { WorkSceneProgress } from '../../../shared/work-split';
-import type { WorkGoal, WorkItem } from '../../../shared/work';
+import type { WorkSceneProgress, WorkTaskOverview } from '../../../shared/work/split';
+import type { WorkGoal, WorkItem } from '../../../shared/work/domain';
 import { readBeingThemeProposal } from '../../../shared/being-theme';
 import { activeDesktopTheme } from '../../../shared/desktop-theme';
 import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat-connectors';
-import { chatConnectorIcons, enableChatConnectorBatch, runChatConnectorAction } from '../services/chat-connectors';
+import { chatConnectorIcons, enableChatConnectorBatch, runChatConnectorAction } from '../../connectors/services/chat-connectors';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
   app: AppModel,
   frame: RefObject<HTMLIFrameElement | null>,
 ) {
-  const visibleQuestions = useRef(new Set<string>());
-  const visibleWorkSources = useRef(new Map<string, NonNullable<WorkItem['chatSource']>>());
+  const visibleTasks = useRef(new Map<string, WorkTaskOverview>());
   const refreshWorkProgress = useRef<() => void>(undefined);
   // Follow the model so disconnect/reload resets clear the pet's work status too.
   useEffect(() => { dshRuntime.updateActivity(app.chatSceneActivity); }, [app.chatSceneActivity]);
@@ -72,7 +71,7 @@ export function useChatBridge(
   useEffect(() => {
     if (app.homeOnly) return;
     let disposed = false;
-    const forward = (snapshot: import('../../../shared/types').SceneTaskSnapshot) => {
+    const forward = (snapshot: import('../../../shared/subagent').SceneTaskSnapshot) => {
       if (!disposed && snapshot.endpoint === app.snapshot?.settings.endpoint) app.post({ type: 'beings:scene-tasks', ...snapshot,
         revision: new URL(frame.current?.src || 'https://invalid').searchParams.get('revision') });
     };
@@ -87,31 +86,36 @@ export function useChatBridge(
     const sceneId = app.snapshot?.chatScene?.scene_id, endpoint = app.work.endpoint;
     if (!app.hasToken || !app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
-    let sequence = 0;
+    let disposed = false;
+    let pending = false;
+    let changed = false;
     const refresh = async () => {
-      const request = ++sequence;
-      try {
-        const progress = await app.work.workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId);
-        if (request === sequence) {
-          visibleQuestions.current = new Set(progress.targets.flatMap(task => task.questions?.map(q => task.id + '/' + q.id) || []));
-          visibleWorkSources.current = new Map(progress.targets.flatMap(task => task.chatSource ? [[task.id, task.chatSource] as const] : []));
+      if (pending) return;
+      pending = true;
+      do {
+        changed = false;
+        try {
+          const progress = await app.work.workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId);
+          if (disposed || changed) continue;
+          visibleTasks.current = new Map(progress.targets.map(task => [task.id, task]));
           app.post({ type: 'beings:work-splits', revision, sceneId, progress });
-        }
-      } catch {
-        if (request === sequence) {
-          visibleQuestions.current.clear();
+        } catch {
+          if (disposed || changed) continue;
+          visibleTasks.current.clear();
           app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
         }
-      }
+      } while (changed && !disposed);
+      pending = false;
     };
-    refreshWorkProgress.current = () => { void refresh(); };
+    const invalidate = () => { changed = true; void refresh(); };
+    refreshWorkProgress.current = invalidate;
     void refresh();
-    const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
+    const stop = app.api.onWorkChanged?.(changedEndpoint => { if (changedEndpoint === endpoint) invalidate(); });
     const target = frame.current;
     target?.addEventListener('load', refresh);
     window.addEventListener('focus', refresh);
     return () => {
-      sequence++; visibleQuestions.current.clear(); visibleWorkSources.current.clear(); stop?.();
+      disposed = true; visibleTasks.current.clear(); stop?.();
       target?.removeEventListener('load', refresh);
       refreshWorkProgress.current = undefined;
       window.removeEventListener('focus', refresh);
@@ -257,15 +261,22 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:work-source' && typeof message.itemId === 'string') {
-        const source = visibleWorkSources.current.get(message.itemId);
+        const source = visibleTasks.current.get(message.itemId)?.chatSource;
         if (source) void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
         return;
       }
-      if (message.type === 'beings:work-question' && message.sceneId === app.snapshot?.chatScene?.scene_id) {
-        const finish = (error?: string) => app.post({ type: 'beings:work-question-result', id: message.id, revision: message.revision, error });
-        if (!visibleQuestions.current.has(message.itemId + '/' + message.questionId)) { finish('问题已变化，请重新查看。'); return; }
-        void app.work.workRequest(`items/${message.itemId}/questions`, 'POST', { id: message.questionId, action: message.action, answer: message.answer })
-          .then(() => finish(), failure => finish((failure as Error).message));
+      if (message.type === 'beings:work-decision' && message.sceneId === app.snapshot?.chatScene?.scene_id) {
+        const task = visibleTasks.current.get(message.itemId);
+        const finish = (error?: string) => app.post({ type: 'beings:work-decision-result', id: message.id, revision: message.revision, error });
+        const fail = (failure: Error) => { refreshWorkProgress.current?.(); finish(failure.message); };
+        if (message.kind === 'accept') {
+          if (!task?.result || task.result.id !== message.resultId) { finish('交付已变化，请查看最新结果。'); return; }
+          void app.work.acceptDelivery(task.id, task.result.id, message.expectedVersion).then(() => finish(), fail);
+        } else if (message.kind === 'answer') {
+          if (!task?.questions?.some(question => question.id === message.questionId)) { finish('问题已变化，请重新查看。'); return; }
+          void app.work.workRequest(`items/${task.id}/questions`, 'POST', { id: message.questionId, action: message.action, answer: message.answer })
+            .then(() => finish(), fail);
+        }
         return;
       }
       if (message.type === 'beings:work-titles-request' && app.work.endpoint) {
@@ -397,6 +408,11 @@ export function useChatBridge(
       if (message.type === "beings:sbs-state") {
         if (typeof message.enabled === "boolean") app.setSbsEnabled(message.enabled);
         else if (message.known === false) app.setSbsEnabled();
+        return;
+      }
+      if (message.type === 'beings:being-name' && typeof message.name === 'string' && app.hasToken) {
+        app.chatBeingName = message.name;
+        app.changed();
         return;
       }
       if (message.type === 'beings:sbs-activity') {

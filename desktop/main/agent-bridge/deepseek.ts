@@ -6,10 +6,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
-import type { SceneTask, SubagentTaskDetail } from '../../shared/types';
-import type { WorkModelSelection } from '../../shared/work';
-import { deepseekUploadPath, type DeepSeekImageRef, type WorkAttachment } from '../../shared/work-attachments';
-import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
+import type { SceneTask, SubagentTaskDetail } from '../../shared/subagent';
+import type { WorkModelSelection } from '../../shared/work/domain';
+import { deepseekUploadPath, type DeepSeekImageRef, type WorkAttachment } from '../../shared/work/attachments';
+import { AgentError, agentTaskId } from './protocol';
+import type { AgentAdapter, AgentNativeLifecycle } from './types';
 import { installDeepSeekDiscovery } from './deepseek-discovery';
 
 type Workspace = { workspaceId: string; title: string; path: string; createdAt: string; sessionIds: string[] };

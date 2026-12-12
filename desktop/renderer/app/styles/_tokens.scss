@@ -3,18 +3,16 @@
 :root {
   color-scheme: light;
 
-  --bg: var(--neutral-main);
+  --bg: var(--workspace-panel);
   --sidebar: var(--neutral-workspace);
-  --workspace-frame: #f2f2f2;
-  --workspace-frame-border: #e8e8e8;
+  --workspace-frame: #e9ecf1;
+  --workspace-frame-border: var(--neutral-border);
   --workspace-rail-width: 76px;
   --workspace-chat-min-width: 300px;
   --workspace-content-min-width: 320px;
   --panel-gap: var(--space-sm);
   --panel-radius: var(--radius-xl);
-  --panel-border: var(--neutral-border);
-  --panel-shadow: 0 2px 6px #1c24300a, 0 1px 2px #1c243006;
-  --popover-shadow: 0 8px 28px #1c243018, 0 2px 6px #1c24300a;
+  --panel-border: var(--workspace-panel-border);
   --surface: var(--neutral-workspace);
   --text: var(--neutral-text);
   --secondary: var(--neutral-secondary);
@@ -25,7 +23,7 @@
   --pressed: color-mix(in srgb, var(--neutral-text) 8%, transparent);
   --selected: var(--neutral-inset);
   --navigation-hover: color-mix(in srgb, var(--text) var(--overlay-hover-strength), transparent);
-  --navigation-selected: color-mix(in srgb, var(--text) 7%, transparent);
+  --navigation-selected: light-dark(var(--neutral-main), var(--neutral-raised));
   --control: var(--neutral-main);
   --button-text: var(--neutral-0);
   --code: var(--neutral-inset);
@@ -44,9 +42,8 @@
   color-scheme: dark;
 
   --bg: var(--neutral-workspace);
-  --workspace-frame: var(--neutral-900);
+  --workspace-frame: #121315;
   --workspace-frame-border: var(--neutral-750);
-  --popover-shadow: 0 8px 28px #0005, 0 2px 6px #0003;
   --surface: var(--neutral-main);
   --hover: #ffffff12;
   --pressed: #ffffff20;
@@ -83,6 +80,6 @@
 #client-settings-dialog,
 #being-info,
 #place-panel {
-  --utility-group: color-mix(in srgb, var(--text) 4%, transparent);
+  --utility-group: color-mix(in srgb, var(--text) 3.5%, var(--bg));
   --utility-divider: color-mix(in srgb, var(--text) 10%, transparent);
 }

@@ -1,5 +1,5 @@
 import type { PluginWorkRequestGrant } from '../../shared/plugins';
-import { workGoalId, workItemId, workResultId, workSessionId } from '../../shared/work-location';
+import { workGoalId, workItemId, workResultId, workSessionId } from '../../shared/work/location';
 
 const taskFields = ['title', 'description', 'projectId', 'goalIds', 'executor', 'priority', 'labels', 'dueDate', 'parentId', 'goal', 'specification', 'acceptanceCriteria'];
 const goalFields = ['title', 'outcome', 'acceptanceCriteria', 'status'];

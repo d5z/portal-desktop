@@ -2,8 +2,8 @@ import type { SaveSettings, Snapshot } from '../../shared/types';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
 import type { PortalController } from './controller';
-import { validateSubagentSetup } from './subagent-setup';
-import type { SubagentModelNetwork } from './subagent-network';
+import { validateSubagentSetup } from '../subagent/setup';
+import type { SubagentModelNetwork } from '../subagent/network';
 
 import { defaultThinkingLevels } from '../../shared/subagent-model';
 
@@ -20,6 +20,8 @@ export function registerPortalIpc(options: {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('无效的设置。');
     if (input.subagentEnabled !== undefined && typeof input.subagentEnabled !== 'boolean') throw new Error('无效的 subagent 开关状态');
     if (input.subagentInherit !== undefined && typeof input.subagentInherit !== 'boolean') throw new Error('无效的 subagent 模型来源');
+    if (input.subagentConcurrency !== undefined && (!Number.isSafeInteger(input.subagentConcurrency) || input.subagentConcurrency < 1))
+      throw new Error('并发任务数必须是正整数。');
     if (input.subagentDefaultThinking !== undefined && (input.subagentInherit !== true || !defaultThinkingLevels.includes(input.subagentDefaultThinking))) throw new Error('请选择默认模型的思考强度。');
     if (input.subagentInherit === false && !input.subagentSetup || input.subagentInherit === true && input.subagentSetup) throw new Error('请选择默认自部署模型或保存完整自定义配置。');
     if (input.subagentSetup) {

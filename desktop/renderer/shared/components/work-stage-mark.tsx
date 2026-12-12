@@ -1,4 +1,4 @@
-import type { WorkStage } from '../../../shared/work';
+import type { WorkStage } from '../../../shared/work/domain';
 import { Icon } from '../icons/icon';
 import styles from './work-stage-mark.module.scss';
 

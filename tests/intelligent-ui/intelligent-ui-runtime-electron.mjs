@@ -1,0 +1,123 @@
+// Exercise the actual desktop scheme and response CSP, not a permissive file fixture.
+import { build } from '../../scripts/renderer-build.mjs';
+import { browserAssets } from '../support/browser-assets.mjs';
+import { _electron } from 'playwright';
+import electron from 'electron';
+import { mkdtemp, rm, cp, copyFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const dir = await mkdtemp(path.join(tmpdir(), 'town-iui-runtime-'));
+const replyDoc = {version:1,title:'对话生成的动态计数器',state:{},body:[{id:'custom',type:'app',code:`
+let count=0, time=0;
+function draw(){ui.render({version:1,title:'自定义互动',state:{},body:[{id:'count',type:'metric',label:'点击次数',value:count},{id:'clock',type:'metric',label:'动画时间',value:time},{id:'add',type:'button',action:'event',label:'增加一次'}]});}
+ui.onEvent(e=>{if(e.key==='add'){count++;draw();}});ui.onTick(t=>{time=t;draw();});draw();`}]};
+const reply = '```intelligent-ui\n'+JSON.stringify(replyDoc)+'\n```';
+let app;
+try {
+  const main = path.join(dir, 'main.cjs');
+  await cp('desktop/generated',path.join(dir,'assets'),{recursive:true});
+  await writeFile(path.join(dir,'preload.js'),'// Isolated regression fixture.');
+  await writeFile(path.join(dir,'assets','index.html'), '<!doctype html><link rel="stylesheet" href="shell.css"><div id="root"></div><script src="shell.js"></script>');
+  await build({plugins:[browserAssets()],stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+    import {createRoot} from 'react-dom/client';
+    import {App} from './desktop/renderer/app/page';
+    import {AppModel} from './desktop/renderer/app/models/app';
+    import './desktop/renderer/app/styles.scss';
+    const model = new AppModel({platform:'darwin',appearance:async theme=>theme || 'light',browserBounds:async()=>{},browserState:async()=>({open:false,address:'',tabs:[]}),onBrowser:()=>()=>{},beingModelConfig:async()=>({presets:[]})});
+    model.start=()=>()=>{}; model.startup='ready';
+    model.town.show=view=>{model.town.view=view;model.town.visible=view!=='chat';model.town.changed();};
+    model.applySnapshot({settings:{hasToken:true,endpoint:'https://fixture.test',being:'Fixture'},portal:{phase:'stopped',logs:[]},kits:[],chatScene:{scene_id:'runtime-test',scene_meta:{scene_label:'示例测试'}}});
+    window.fixtureApp=model;
+    createRoot(document.getElementById('root')).render(<App model={model}/>);
+  `},bundle:true,platform:'browser',format:'iife',loader:{'.png':'dataurl'},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env.DEV':'false'},outfile:path.join(dir,'assets','shell.js')});
+  await build({stdin:{contents:`
+import {app,BrowserWindow,protocol} from 'electron';
+import {createMainWindow} from './desktop/main/app/window';
+import {registerLocalProtocol} from './desktop/main/app/protocol';
+protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
+app.setPath('userData',${JSON.stringify(path.join(dir,'profile'))});
+app.whenReady().then(()=>{
+ registerLocalProtocol(${JSON.stringify(path.join(dir,'assets'))}, {handle(request){const p=new URL(request.url).pathname;
+ if(p==='/api/chat/stream') {
+ const reply=${JSON.stringify(reply)};
+ const event=(name,data)=>new TextEncoder().encode('event: '+name+'\\ndata: '+JSON.stringify(data)+'\\n\\n');
+ return new Response(new ReadableStream({start(controller){controller.enqueue(event('content_block_delta',{delta:{text:reply.slice(0,120)}}));setTimeout(()=>{controller.enqueue(event('content_block_delta',{delta:{text:reply.slice(120)}}));controller.enqueue(event('message_stop',{}));controller.close();},100);}}),{headers:{'Content-Type':'text/event-stream'}});
+ }
+ return p==='/api/stream/active'?new Response(null,{status:204}):Response.json(p==='/api/history'?{messages:[]}:{sbs_enabled:false,being_name:'Fixture',presets:[]});}});
+ globalThis.externalNavigations=[];
+ createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:url=>globalThis.externalNavigations.push(url),onBrowser:()=>{},onClosed:()=>{}});
+});`,resolveDir:process.cwd(),loader:'ts'},outfile:main,bundle:true,platform:'node',format:'cjs',external:['electron']});
+  app = await _electron.launch({executablePath:electron,args:[main]});
+  const window=await app.firstWindow();window.setDefaultTimeout(30000);
+  await window.emulateMedia({reducedMotion:'reduce'});
+  window.on('console',msg=>{if(msg.type()==='error') console.error(msg.text());});
+  window.on('pageerror',error=>console.error(error.message));
+  const page=await (await window.locator('#chat-frame').elementHandle()).contentFrame();
+  await page.getByRole('textbox',{name:'message input'}).fill('保留草稿');
+  await window.getByRole('button',{name:'篝火',exact:true}).click();
+  await window.getByRole('button',{name:'展开对话',exact:true}).click();
+  const bonfireBounds=await window.locator('#place-panel').boundingBox();
+  await window.getByRole('button',{name:'回到对话',exact:true}).click();
+  await page.getByRole('textbox',{name:'message input'}).fill('/智能');
+  await page.getByRole('option',{name:'交互示例',exact:true}).click();
+  await window.getByRole('heading',{name:'智能交互示例',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-slot="ui-examples-panel"]').count(),0,'Desktop must not render a second panel inside chat');
+  const preview=await (await window.locator('.ui-examples-frame').elementHandle()).contentFrame();
+  const placeBounds=await window.locator('#place-panel').boundingBox();
+  assert.ok(Math.abs(placeBounds.x-bonfireBounds.x)<2 && Math.abs(placeBounds.width-bonfireBounds.width)<2,'Examples reuse the bonfire place panel layout');
+  assert.equal(await page.getByRole('textbox',{name:'message input'}).textContent(),'/智能');
+  await window.getByRole('button',{name:'收起对话',exact:true}).click();
+  assert.equal(await window.locator('#chat-view').isVisible(),false);
+  await window.getByRole('button',{name:'展开对话',exact:true}).click();
+  await preview.getByLabel('选择交互示例').waitFor();
+  await window.screenshot({path:'test-results/intelligent-ui-shared-sidebar.png'});
+  await preview.getByLabel('选择交互示例').selectOption('simulation');
+  await preview.locator('.iui-app svg').waitFor().catch(async error=>{console.error(await preview.locator('body').innerText());throw error;});
+  assert.equal(await preview.getByText('正在准备交互体验…',{exact:true}).count(),0);
+  const scene=preview.locator('.iui-app svg');
+  const initial=await scene.innerHTML();
+  await preview.waitForFunction(html=>document.querySelector('.iui-app svg')?.innerHTML!==html,initial);
+  await preview.getByRole('button',{name:'暂停',exact:true}).click();
+  await preview.getByRole('button',{name:'播放',exact:true}).waitFor();
+  await preview.getByRole('button',{name:'重新启动',exact:true}).click();
+  await preview.locator('.iui-app svg').waitFor().catch(async error=>{console.error(await preview.locator('body').innerText());throw error;});
+  // A blocked/missing runtime must end loading and allow recovery.
+  await rm(path.join(dir,'assets','iui-runtime.html'));
+  await preview.getByRole('button',{name:'重新启动',exact:true}).click();
+  await preview.getByText(/本地计算未能启动/).waitFor().catch(async error=>{console.error(await preview.locator('body').innerText());throw error;});
+  assert.equal(await preview.getByText('正在准备交互体验…',{exact:true}).count(),0);
+  await copyFile('web/public/iui-runtime.html',path.join(dir,'assets','iui-runtime.html'));
+  await preview.getByRole('button',{name:'重新启动',exact:true}).click();
+  await preview.locator('.iui-app svg').waitFor().catch(async error=>{console.error(await preview.locator('body').innerText());throw error;});
+  await window.getByRole('button',{name:'回到对话',exact:true}).click();
+  await page.getByRole('textbox',{name:'message input'}).fill('/ui');
+  await page.getByRole('option',{name:'交互示例',exact:true}).click();
+  const previewAgain=await (await window.locator('.ui-examples-frame').elementHandle()).contentFrame();
+  await previewAgain.getByLabel('选择交互示例').selectOption('meal');
+  await window.evaluate(()=>{window.fixtureApp.theme='dark';window.fixtureApp.changed();});
+  await previewAgain.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+  const divider=window.getByRole('separator',{name:'调整并排对话宽度'}), dividerBox=await divider.boundingBox();
+  const before=await window.locator('#chat-view').boundingBox();
+  await window.mouse.move(dividerBox.x+dividerBox.width/2,dividerBox.y+dividerBox.height/2);
+  await window.mouse.down();await window.mouse.move(dividerBox.x-70,dividerBox.y+dividerBox.height/2,{steps:8});await window.mouse.up();
+  await window.waitForFunction(width=>document.querySelector('#chat-view').getBoundingClientRect().width<width-30,before.width);
+  const after=await window.locator('#chat-view').boundingBox();
+  assert.ok(after.width<before.width-30,'The shared divider resizes chat and examples');
+  const continueButton=previewAgain.getByRole('button',{name:'继续细化食谱与预算 →',exact:true});
+  await continueButton.scrollIntoViewIfNeeded();
+  await continueButton.focus();
+  await continueButton.press('Enter');
+  await window.locator('.ui-examples-frame').waitFor({state:'detached'});
+  assert.match(await page.getByRole('textbox',{name:'message input'}).evaluate(el => el.value ?? el.editor.getMarkdown()),/^\/ui\s/,'Continuing retains the existing draft');
+  assert.equal(await page.locator('.message.user').count(),0,'Preview and continue never send automatically');
+  await page.getByRole('textbox',{name:'message input'}).fill('生成一个可以点击并显示动画时间的计数器');
+  await page.getByRole('button',{name:'添加附件和工具'}).click();
+  await page.getByRole('menuitem',{name:/智能 UI/}).click();
+  await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  await page.locator('.message.being .iui-app').getByRole('button',{name:'增加一次'}).click();
+  await page.waitForFunction(()=>document.querySelector('.message.being .iui-app .iui-metric output')?.textContent==='1');
+  assert.equal(await page.getByText('正在准备交互体验…',{exact:true}).count(),0);
+  assert.deepEqual(await app.evaluate(()=>globalThis.externalNavigations),[]);
+  console.log('PASS: shared bonfire place panel, + and slash entry, draft preservation, split toggle/resize, theme, continue, actual beings scheme/CSP, animation and blocked-runtime recovery.');
+} finally { await app?.close(); await rm(dir,{recursive:true,force:true}); }

@@ -4,9 +4,9 @@ import {attachmentError} from '../../shared/attachment-error';
 import { attachmentRoute, handleAttachment } from './attachments';
 import { handleImageGeneration, imageGenerationRoute } from './image-generations';
 import type { Connection } from './connection';
-import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
 import type { ChatScene } from '../../shared/types';
-import { workCommandHint, workPageHint } from '../../shared/work';
+import { workCommandHint, workPageHint } from '../../shared/work/domain';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 
 const routes: Record<string, string[]> = {

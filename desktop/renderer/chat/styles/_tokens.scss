@@ -2,7 +2,7 @@
 @use '../../shared/styles/neutral-palette';
 
 :root {
-  --bg: var(--neutral-main);
+  --bg: var(--workspace-panel);
   --composer-surface: var(--neutral-main);
   --bg-soft: var(--neutral-workspace);
   --bg-softer: var(--neutral-inset);
@@ -27,8 +27,8 @@
   --accent-tint: #00000004;
   --accent-border: #a9ccee;
   --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
-  --shadow-panel: -24px 0 60px rgb(0 0 0 / 25%);
-  --shadow-modal: 0 24px 80px rgb(0 0 0 / 35%);
+  --shadow-panel: var(--popover-shadow);
+  --shadow-modal: var(--dialog-shadow);
   --transition-fast: color 0.2s, background 0.2s;
   --transition-full: color 0.2s, background 0.2s, border-color 0.2s, opacity 0.2s;
   --transition-slide: 0.25s ease;
@@ -42,7 +42,7 @@
 
   color-scheme: light;
 
-  --pressed-overlay: #416f5029;
+  --pressed-overlay: color-mix(in srgb, var(--text) 9%, transparent);
   --chat-reply: var(--neutral-workspace);
 }
 
@@ -55,8 +55,8 @@
   --accent: #a5cef6;
   --accent-rgb: 165, 206, 246;
   --green: #8bb79a;
-  --hover-overlay: #b2cfb31f;
-  --pressed-overlay: #b2cfb333;
+  --hover-overlay: rgb(255 255 255 / 7%);
+  --pressed-overlay: rgb(255 255 255 / 12%);
   --surface-tint: #ffffff02;
   --accent-tint: #ffffff08;
   --accent-border: #597b9e;

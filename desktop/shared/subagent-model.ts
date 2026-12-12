@@ -1,4 +1,4 @@
-import type { SubagentSetup } from './types';
+import type { SubagentSetup } from './subagent';
 
 export const defaultThinkingLevels = ['off', 'low', 'medium', 'high'] as const;
 export type DefaultThinking = typeof defaultThinkingLevels[number];

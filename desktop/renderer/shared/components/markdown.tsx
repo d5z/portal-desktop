@@ -191,9 +191,70 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
   </div></MarkdownReferenceScope>;
 });
 
+type MarkdownTextProps = MarkdownProps & { withinFileReceipt?: boolean };
+
+// Incoming packets change the target. Only the revealed prefix needs to reach
+// the parser, including on the first render of a large packet.
+function MarkdownText(props: MarkdownTextProps) {
+  const { content: source, streaming: receiving = false, chat, previewMarkdownCode = true } = props;
+  // Static rendering has no paint loop and must include the full source.
+  const [content, setContent] = useState(() =>
+    typeof window !== 'undefined' && chat && receiving && previewMarkdownCode ? '' : source);
+  const reveal = useRef({ source: '', text: '', position: 0, receiving: false,
+    frame: null as number | null, previous: 0, speed: 0 });
+  useLayoutEffect(() => {
+    const progress = reveal.current;
+    return () => {
+      if (progress.frame !== null) cancelAnimationFrame(progress.frame);
+      progress.frame = null;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const progress = reveal.current;
+    const animate = chat && previewMarkdownCode && (receiving || progress.receiving) &&
+      source.startsWith(progress.source) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    progress.source = source;
+    progress.receiving = receiving;
+    if (!animate) {
+      if (progress.frame !== null) cancelAnimationFrame(progress.frame);
+      progress.frame = null;
+      progress.text = source;
+      progress.position = source.length;
+      setContent(source);
+      return;
+    }
+    if (!progress.text && source) {
+      progress.position = source.codePointAt(0)! > 0xffff ? 2 : 1;
+      progress.text = source.slice(0, progress.position);
+      setContent(progress.text);
+    }
+    if (progress.text === source) return;
+    // Keep one clock across rAF deliveries. Replacing the pending callback on
+    // every packet would discard the time since the previous paint.
+    progress.speed = Math.max(0.06, (source.length - progress.position) / 240);
+    if (progress.frame !== null) return;
+    progress.previous = performance.now();
+    progress.frame = requestAnimationFrame(tick);
+    function tick(now: number) {
+      const { source, previous, speed } = progress;
+      progress.position = Math.min(source.length, progress.position + Math.max(0, now - previous) * speed);
+      progress.previous = Math.max(previous, now);
+      let end = Math.floor(progress.position);
+      const last = source.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff && end < source.length) end--;
+      if (end !== progress.text.length) {
+        progress.text = source.slice(0, end);
+        setContent(progress.text);
+      }
+      progress.frame = end < source.length ? requestAnimationFrame(tick) : null;
+    }
+  }, [source, receiving, chat, previewMarkdownCode]);
+  return <MarkdownBody {...props} content={content} streaming={receiving || content !== source} />;
+}
+
 /** Markdown tokens become React elements. Raw HTML has no execution/rendering path. */
-const MarkdownText = memo(function MarkdownText({
-  content: source,
+const MarkdownBody = memo(function MarkdownBody({
+  content,
   className = "reading-text",
   onPlace,
   chat = false,
@@ -204,55 +265,10 @@ const MarkdownText = memo(function MarkdownText({
   renderLocalImage,
   previewMarkdownCode = true,
   intelligentUI = false,
-  streaming: receiving = false,
+  streaming = false,
   withinFileReceipt = false,
-}: MarkdownProps & { withinFileReceipt?: boolean }) {
+}: MarkdownTextProps) {
   const captionSlot = useContext(MessageCaptionSlot);
-  const [content, setContent] = useState(source);
-  const reveal = useRef({ source: '', text: '', position: 0, receiving: false });
-  useLayoutEffect(() => {
-    const progress = reveal.current;
-    // Smooth only live chat prose. History, replacements and nested Markdown
-    // previews stay immediate; previews already receive the revealed source.
-    const animate = chat && previewMarkdownCode && (receiving || progress.receiving) &&
-      source.startsWith(progress.source) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    progress.source = source;
-    progress.receiving = receiving;
-    if (!animate) {
-      progress.text = source;
-      progress.position = source.length;
-      setContent(source);
-      return;
-    }
-    // Show the first character before paint, even when the first packet is large.
-    if (!progress.text && source) {
-      progress.position = source.codePointAt(0)! > 0xffff ? 2 : 1;
-      progress.text = source.slice(0, progress.position);
-    }
-    setContent(progress.text);
-    if (progress.text === source) return;
-    // Keep fractional progress across packets and use elapsed time so speed is
-    // independent of refresh rate. Large bursts catch up within 240 ms, including
-    // the final packet, without pushing animation state into the chat store.
-    const speed = Math.max(0.06, (source.length - progress.position) / 240);
-    let previous = performance.now();
-    let frame = requestAnimationFrame(tick);
-    function tick(now: number) {
-      // A callback scheduled during this frame can receive its frame-start
-      // timestamp, which predates the effect's performance.now().
-      progress.position = Math.min(source.length, progress.position + Math.max(0, now - previous) * speed);
-      previous = Math.max(previous, now);
-      let end = Math.floor(progress.position);
-      // Do not expose half of an emoji's UTF-16 surrogate pair.
-      const last = source.charCodeAt(end - 1);
-      if (last >= 0xd800 && last <= 0xdbff && end < source.length) end--;
-      const text = source.slice(0, end);
-      if (text !== progress.text) { progress.text = text; setContent(text); }
-      if (end < source.length) frame = requestAnimationFrame(tick);
-    }
-    return () => cancelAnimationFrame(frame);
-  }, [source, receiving, chat, previewMarkdownCode]);
-  const streaming = receiving || content !== source;
   const previewLocalFile = useContext(LocalFileAction);
   const references = useContext(MarkdownReferences);
   const lex = useMemo(() => (source: string) => {

@@ -1,4 +1,4 @@
-import type { WorkDeliveryFile } from '../../../shared/work';
+import type { WorkDeliveryFile } from '../../../shared/work/domain';
 import { WorkIcon } from '../icons/work-icon';
 import { LocalFileLink } from './local-file-link';
 import styles from './work-artifact-file.module.scss';

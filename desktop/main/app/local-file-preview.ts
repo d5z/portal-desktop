@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { htmlPreviewPolicy, previewLinkScript } from './html-preview';
 import { localFileReference, type LocalFilePreview, type LocalFileRevealResult, type LocalFileCheckResult } from '../../shared/local-file';
 
-const textTypes = new Set(['html', 'htm', 'txt', 'md', 'markdown', 'csv', 'json', 'js', 'jsx', 'ts', 'tsx', 'css', 'py', 'yaml', 'yml', 'xml', 'log', 'sh', 'sql']);
+const textTypes = new Set(['html', 'htm', 'txt', 'md', 'markdown', 'csv', 'json', 'js', 'jsx', 'ts', 'tsx', 'css', 'py', 'rs', 'yaml', 'yml', 'xml', 'log', 'sh', 'sql']);
 const binaryTypes: Record<string, string> = {
   pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',

@@ -285,7 +285,7 @@ const api: DesktopAPI = {
   subagentTaskDetails: (endpoint, taskIds) => ipcRenderer.invoke('beings:subagent-task-details', endpoint, taskIds),
   recentChatHistory: endpoint => ipcRenderer.invoke('beings:recent-chat-history', endpoint),
   onSceneTasks: callback => {
-    const listener = (_event: unknown, snapshot: import('../shared/types').SceneTaskSnapshot) => callback(snapshot);
+    const listener = (_event: unknown, snapshot: import('../shared/subagent').SceneTaskSnapshot) => callback(snapshot);
     ipcRenderer.on('beings:scene-tasks', listener);
     return () => ipcRenderer.removeListener('beings:scene-tasks', listener);
   },

@@ -1,7 +1,7 @@
 import { validTownIdentity } from '../../../shared/town-identity';
-import { workStages, type WorkStage } from '../../../shared/work';
-import { isWorkProjectId, workGoalId, workItemId, workResultId, workSessionId } from '../../../shared/work-location';
-export { isWorkProjectId } from '../../../shared/work-location';
+import { workStages, type WorkStage } from '../../../shared/work/domain';
+import { isWorkProjectId, workGoalId, workItemId, workResultId, workSessionId } from '../../../shared/work/location';
+export { isWorkProjectId } from '../../../shared/work/location';
 
 export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: '事项' } as const;
 export type PlaceView = keyof typeof placeNames;

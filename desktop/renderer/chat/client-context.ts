@@ -1,5 +1,5 @@
 import type { ChatScene } from '../../shared/types';
-import { HistoryCache } from './services/history-cache';
+import { HistoryCache } from './history/history-cache';
 import { handleClientCommand } from './services/client-commands';
 
 // Runs in a sandboxed iframe with the same origin, session and top-level site as Loom.

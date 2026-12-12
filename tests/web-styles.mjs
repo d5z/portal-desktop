@@ -111,6 +111,44 @@ try {
       await page.screenshot({ path: `test-results/web-styles-${width}-${theme}.png` });
     }
   }
+  // A mobile keyboard changes the visual viewport while layout/dvh stay tall.
+  await page.setViewportSize({ width: 375, height: 800 });
+  const chat = await (await page.locator('iframe').elementHandle()).contentFrame();
+  const input = chat.getByRole('textbox', { name: '消息输入框' });
+  const commands = chat.getByRole('listbox', { name: '斜杠功能' });
+  await input.fill('/');
+  await commands.waitFor();
+  try {
+    for (const [height, offsetTop, event] of [[350, 0, 'resize'], [350, 70, 'scroll'], [300, 70, 'resize']]) {
+      await chat.evaluate(({ height, offsetTop, event }) => {
+        Object.defineProperties(visualViewport, {
+          height: { configurable: true, value: height },
+          offsetTop: { configurable: true, value: offsetTop },
+        });
+        visualViewport.dispatchEvent(new Event(event));
+      }, { height, offsetTop, event });
+      await chat.waitForFunction(() => {
+        const menu = document.querySelector('.composer-slash-menu').getBoundingClientRect();
+        const composer = document.querySelector('#input-area').getBoundingClientRect();
+        return menu.top >= visualViewport.offsetTop + 7 && menu.bottom <= composer.top
+          && menu.bottom <= visualViewport.offsetTop + visualViewport.height;
+      });
+      // Both ends of the list remain reachable in the smaller scroll container.
+      for (const key of ['ArrowUp', 'ArrowDown']) {
+        await input.press(key);
+        const menu = await commands.boundingBox(), option = await commands.getByRole('option', { selected: true }).boundingBox();
+        assert.ok(option.y >= menu.y - 1 && option.y + option.height <= menu.y + menu.height + 1);
+      }
+    }
+    await commands.getByRole('option', { selected: true }).click();
+    assert.equal((await input.evaluate(el => el.editor.getMarkdown())).trim(), '/connector');
+    assert.equal(await commands.count(), 0);
+  } finally {
+    await chat.evaluate(() => {
+      delete visualViewport.height; delete visualViewport.offsetTop;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+  }
   historyOffline = true;
   await page.reload();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();

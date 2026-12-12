@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { nativeTheme } from 'electron';
-import { windowsRoot } from '../portal/windows';
+import { windowsRoot } from '../platform/windows';
 
 const changes = new EventEmitter();
 export const refreshSystemTheme = () => { changes.emit('changed'); };

@@ -1,5 +1,5 @@
-import { workCompletion, workStages } from '../../../shared/work';
-import type { SubmittedWorkSplit, WorkSplitTarget, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
+import { workCompletion, workStages } from '../../../shared/work/domain';
+import type { SubmittedWorkSplit, WorkSplitTarget, WorkSplitView, WorkTaskOverview } from '../../../shared/work/split';
 import { Icon } from '../icons/icon';
 import { WorkStageMark } from './work-stage-mark';
 import styles from './work-plan.module.scss';
@@ -35,13 +35,14 @@ function WorkGoalResult({ goal, targets, overviews, summary, open }: {
 }) {
   const associated = overviews?.filter(task => task.id.startsWith('work_') &&
     (task.goalId === goal.id || task.goalIds?.includes(goal.id))) ?? [];
-  const projects = new Map<string, WorkSplitTarget[]>();
+  const projects = new Map<string, { name: string; tasks: WorkSplitTarget[] }>();
   const direct: WorkSplitTarget[] = [];
   for (const task of associated) {
     if (task.goalId === goal.id && task.project) {
-      const existing = projects.get(task.project);
-      if (existing) existing.push(task);
-      else projects.set(task.project, [task]);
+      const key = task.projectId || task.project;
+      const existing = projects.get(key);
+      if (existing) existing.tasks.push(task);
+      else projects.set(key, { name: task.project, tasks: [task] });
     } else direct.push(task);
   }
   const included = new Set([goal.id, ...associated.map(task => task.id)]);
@@ -63,11 +64,11 @@ function WorkGoalResult({ goal, targets, overviews, summary, open }: {
       {description && <p>{description}</p>}
     </div>
     {!!(projects.size || direct.length || other.length) && <div className={styles.goalResultBody}>
-      {Array.from(projects, ([project, tasks]) => <details key={project} className={styles.confirmedProject}>
+      {Array.from(projects, ([id, { name, tasks }]) => <details key={id} className={styles.confirmedProject}>
         <summary>
           <Icon name="chat-chevron-right" width="12" height="12" />
           <Icon name="lucide-folder" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          <strong>{project}</strong><small>{tasks.length} 项任务</small>
+          <strong>{name}</strong><small>{tasks.length} 项任务</small>
         </summary>
         <WorkSplitTasks targets={tasks} overviews={overviews} open={open} grouped />
       </details>)}
@@ -81,14 +82,15 @@ function WorkGoalResult({ goal, targets, overviews, summary, open }: {
 }
 
 function WorkRequirementsContent({ parts, single }: { parts: string[]; single: boolean }) {
-  return <><summary>{single ? '查看交付要求与选择' : '查看方案详情与选择'}</summary>
+  return <><summary>
+    <Icon name="chat-chevron-right" width="12" height="12" />{single ? '查看交付要求与选择' : '查看方案详情与选择'}</summary>
     {parts[0].trim() && <p>{parts[0].trim()}</p>}
     {parts.length > 1 && <dl>{parts.map((part, i) => i % 2 === 1 && <div key={i}><dt>{part}</dt><dd>{parts[i + 1]?.trim()}</dd></div>)}</dl>}
   </>;
 }
 
-export function WorkConfirmation({ split, fromProposal = false, onEdit, record, overviews, open }: {
-  split: SubmittedWorkSplit; fromProposal?: boolean; onEdit?: () => void; record?: WorkSplitView;
+export function WorkConfirmation({ split, record, overviews, open }: {
+  split: SubmittedWorkSplit; record?: WorkSplitView;
   overviews?: readonly WorkTaskOverview[]; open?: (id: string) => void;
 }) {
   const parts = split.body.split(/^【([^【】\n]+)】\n/gm);
@@ -100,18 +102,16 @@ export function WorkConfirmation({ split, fromProposal = false, onEdit, record, 
   const goals = targets.filter(target => target.id.startsWith('goal_'));
   const goal = goals.length === 1 ? goals[0] : undefined;
   const summary = (single ? parts[delivery + 1] : parts[0]).trim();
-  return <section data-work-confirmation={fromProposal ? undefined : ''} data-work-plan-title={record?.title} data-linked={linked || undefined}
-    className={'content ' + styles.confirmation} aria-label={fromProposal ? '已提交的方案' : single ? '任务确认记录' : '方案确认记录'}>
+  return <section data-work-confirmation="" data-work-plan-title={record?.title} data-linked={linked || undefined}
+    className={styles.confirmation} aria-label={single ? '任务确认记录' : '方案确认记录'}>
     {goal ? <WorkGoalResult goal={goal} targets={targets} overviews={overviews} summary={summary} open={open} /> : <>
-      <header><Icon name={single ? 'rail-work' : 'chat-check'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /><span>{fromProposal ? '方案已提交' : '已确认方案'}</span>
-        {onEdit && <button type="button" onClick={onEdit}>编辑原草案</button>}
+      <header><Icon name={single ? 'rail-work' : 'chat-check'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /><span>已确认方案</span>
       </header>
       <h3>{split.title}</h3>
       {linked && summary && <p className={styles.linkedPlanSummary}>{summary}</p>}
       {!linked && mode >= 0 && <p>{parts[mode + 1].trim()}</p>}
       {linked && <WorkSplitTasks targets={targets} overviews={overviews} open={open} />}
     </>}
-    {goal && onEdit && <header className={styles.confirmationRequirements}><button type="button" onClick={onEdit}>编辑原草案</button></header>}
     <details className={styles.confirmationRequirements}><WorkRequirementsContent parts={parts} single={single} /></details>
   </section>;
 }

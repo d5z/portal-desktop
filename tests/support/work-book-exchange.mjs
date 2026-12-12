@@ -150,7 +150,7 @@ export async function runBookExchange({
   await goalPreview.getByLabel('给 Being 的补充').waitFor();
   await goalPreview.getByRole('button', {name:'关闭目标小窗'}).click();
   await toggle.click();
-  await progressPanel.getByRole('button', {name:'在 Things 中打开'}).click();
+  await progressPanel.getByRole('button', {name:'在事项中打开',exact:true}).click();
   await page.waitForFunction(id => window.workApp.workLocation.page === 'goals' && window.workApp.workLocation.id === id, goal.id);
   await board.getByRole('button', { name: '历史与高级操作', exact: true }).click();
   await board.getByRole('button',{name:'查看原消息'}).click();
@@ -289,9 +289,39 @@ export async function runBookExchange({
   const checks = reviewDetail.getByRole('region',{name:'分项验收',exact:true});
   const checksToggle = checks.getByRole('button',{name:/^分项验收/});
   assert.equal(await checksToggle.getAttribute('aria-expanded'),'true');
-  await reviewDetail.getByRole('region', {name:'需要你处理', exact:true}).getByRole('button', {name:'查看交付', exact:true}).waitFor();
+  assert.equal(await reviewDetail.getByRole('button', {name:'查看交付', exact:true}).count(), 0);
+  assert.equal(await reviewDetail.getByRole('region', {name:'成果', exact:true}).getByText('待审阅', {exact:true}).count(), 0);
+  assert.equal(await reviewDetail.getByRole('button', {name:'任务状态', exact:true}).getAttribute('data-value'), 'review');
+  await checks.getByRole('button', {name:'要求修改', exact:true}).waitFor();
   await reviewDetail.getByRole('region', {name:'成果', exact:true}).locator('[data-current-delivery] ul li').first().waitFor();
   await page.screenshot({path:path.join(folder,'任务详情-待审核.png'), animations:'disabled'});
+  const disclosures = [reviewDetail.locator('summary[data-current-requirements]'),
+    reviewDetail.getByRole('button', { name: '执行设置与编排', exact: true }), reviewDetail.locator('[data-task-history] > summary')];
+  const positions = [];
+  for (const row of disclosures) {
+    await row.hover();
+    positions.push(await row.evaluate(el => {
+      const rect = el.getBoundingClientRect(), icon = el.querySelector('svg').getBoundingClientRect();
+      const range = new Range();
+      range.selectNodeContents(el.firstChild);
+      return { left: range.getBoundingClientRect().left - rect.left, right: rect.right - icon.right,
+        height: rect.height, radius: parseFloat(getComputedStyle(el).borderRadius), y: rect.y };
+    }));
+  }
+  assert(positions.every(p => p.left >= 7 && p.right >= 7 && p.radius >= 6 && p.height === positions[0].height), JSON.stringify(positions));
+  assert.equal(positions[1].y - positions[0].y, positions[2].y - positions[1].y);
+  const captureHover = async (row, name) => {
+    const clip = await reviewDetail.boundingBox();
+    await row.hover();
+    await row.evaluate(el => Promise.all(el.getAnimations().map(animation=>animation.finished)));
+    assert(await row.evaluate(el => el.matches(':hover') && getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'));
+    await page.screenshot({path: path.join(folder, name), clip});
+  };
+  await captureHover(disclosures[1], '详情悬停.png');
+  await page.evaluate(() => { window.workApp.theme = 'dark'; window.workApp.changed(); });
+  await page.locator('html[data-theme="dark"]').waitFor({state:'attached'});
+  await captureHover(disclosures[2], '详情悬停-深色.png');
+  await page.evaluate(() => { window.workApp.theme = 'light'; window.workApp.changed(); });
   const offlineCheck=checks.getByRole('listitem').filter({hasText:'断网也能打开'});
   const locationCheck=checks.getByRole('listitem').filter({hasText:'时间和地点在手机首屏'});
   await offlineCheck.getByRole('button',{name:'记录结论'}).click();
@@ -308,6 +338,8 @@ export async function runBookExchange({
   const title = await page.locator('#view-title').textContent();
   assert.equal(title, book.title);
   const requirements = reviewDetail.getByRole('region', {name:'任务要求', exact:true});
+  assert.equal(await requirements.getByRole('region', {name:'验收条件', exact:true}).count(), 0);
+  await requirements.locator('summary').filter({hasText:'现行要求'}).click();
   await requirements.getByRole('region', {name:'验收条件', exact:true}).getByText('断网也能打开', {exact:true}).waitFor();
   await page.getByRole('button', {name:'任务操作', exact:true}).click();
   await page.getByRole('menu', {name:'任务操作', exact:true}).getByRole('menuitem', {name:'高级执行设置', exact:true}).click();
@@ -315,8 +347,10 @@ export async function runBookExchange({
   const routingToggle = routing.getByRole('button', {name:'执行设置与编排', exact:true});
   assert.equal(await routingToggle.getAttribute('aria-expanded'),'true');
   await routing.getByRole('button', {name:'配置执行器与环境', exact:true}).waitFor();
-  const headings = await Promise.all(['成果', '现行要求', '执行设置与编排'].map(name =>
-    reviewDetail.getByRole('heading', { name: new RegExp('^' + name) }).boundingBox()));
+  const headings = await Promise.all([
+    reviewDetail.getByRole('heading', { name: '交付 v1' }).boundingBox(), requirements.locator('summary').boundingBox(),
+    routing.getByRole('heading', { name: /^执行设置与编排/ }).boundingBox(),
+  ]);
   assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
   await routingToggle.click();
   const fieldPositions = () => form.evaluate(el => [el.querySelector('select'), el.querySelector('textarea')]

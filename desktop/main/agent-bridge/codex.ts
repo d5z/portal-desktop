@@ -1,17 +1,19 @@
-import { codexWorkSandbox, isUnsupportedCodexMethod } from '../../shared/work-executor';
+import { codexWorkSandbox, isUnsupportedCodexMethod } from '../../shared/work/executor';
 import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import { externalApprovalNotice, externalExecNotice, requireExternalExecution } from './permissions';
 import { access, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import type { SceneTask, SubagentStep, SubagentTaskDetail, WorkProject } from '../../shared/types';
-import { workDirectoryKey, type WorkModelSelection } from '../../shared/work';
-import type { WorkAttachment } from '../../shared/work-attachments';
-import { codexDirectoryProjectId, directoryProject } from '../portal/work-projects';
+import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent';
+import type { WorkProject } from '../../shared/work/types';
+import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
+import type { WorkAttachment } from '../../shared/work/attachments';
+import { codexDirectoryProjectId, directoryProject } from './project-identity';
 import { localFileReference } from '../../shared/local-file';
 import { JsonRpcError, JsonRpcProcess } from './json-rpc';
-import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
+import { AgentError, agentTaskId } from './protocol';
+import type { AgentAdapter, AgentNativeLifecycle } from './types';
 import { probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
 
 type Item = { id: string; type: string; text?: string; phase?: SubagentStep['phase']; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; query?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };

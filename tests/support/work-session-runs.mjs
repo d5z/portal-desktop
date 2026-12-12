@@ -20,7 +20,7 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   await page.getByRole('dialog', { name: '更多事项操作' }).getByRole('button', { name: '执行记录', exact: true }).click();
   await view.getByRole('button', { name: /整理社区志愿者的联系清单/ }).waitFor();
   if (!baseline) {
-    const tools = view.getByRole('group', { name: '当前页面工具栏', exact: true }).getByRole('group', { name: '执行记录工具栏', exact: true });
+    const tools = page.getByRole('group', { name: '当前页面工具栏', exact: true }).getByRole('group', { name: '执行记录工具栏', exact: true });
     assert.equal(await tools.getByRole('button', { name: '搜索会话', exact: true }).count(), 0);
   }
   const capture = name => page.screenshot({ path: path.join(folder, name + '.png'), animations: 'disabled' });
@@ -98,6 +98,19 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   await capture('stop-confirmation');
   await confirmation.getByRole('button', { name: '继续运行', exact: true }).click();
   assert.equal(writes().length, 1);
+  sessionRunFixture.rejectStop = true;
+  await stop.click();
+  const rejected = page.waitForResponse(response => response.url() === 'beings://desktop/api/subagent/tasks/' + extra.id + '/cancel'
+    && response.request().method() === 'POST');
+  await confirmation.getByRole('button', { name: '确认停止', exact: true }).click();
+  const response = await rejected;
+  assert.equal(response.status(), 409);
+  assert.match(response.headers()['content-type'], /text\/plain/);
+  assert.equal(await response.text(), '本轮暂时无法停止');
+  await view.getByText('等待停止回执', { exact: true }).waitFor({ state: 'hidden' });
+  await status.getByText('执行中', { exact: true }).waitFor();
+  assert.equal(writes().length, 2);
+  sessionRunFixture.rejectStop = false;
   await stop.click();
   await confirmation.getByRole('button', { name: '确认停止', exact: true }).click();
   await view.getByText('等待停止回执', { exact: true }).waitFor();
@@ -108,8 +121,9 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   Object.assign(extra, { status: 'cancelled', endedAt: Date.now() });
   await refreshStatus('已取消');
   assert.equal(tasks.find(row => row.id === 'sub_active').status, 'running');
-  assert.equal(writes().filter(row => row.path.endsWith('/cancel')).length, 1);
-  console.log('PASS 停止仅发送到目标 Run；收到请求回执后继续核对，B 维持执行');
+  assert.deepEqual(writes().filter(row => row.path.endsWith('/cancel')).map(row => row.path),
+    Array(2).fill('/api/subagent/tasks/' + extra.id + '/cancel'));
+  console.log('PASS 停止被拒后可手动重试，收到请求回执后继续核对，B 维持执行');
 
   await back.click();
   await bRow.click();
@@ -124,7 +138,7 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   sessionRunFixture.offline = false;
   await refreshStatus('执行中');
   assert.equal(await composer.innerText(), 'B 请保留原格式。');
-  assert.equal(writes().length, 2);
+  assert.equal(writes().length, 3);
   await page.setViewportSize({ width: 1440, height: 860 });
   await back.click();
   await view.getByRole('button', { name: /检查模型连接与响应/ }).click();

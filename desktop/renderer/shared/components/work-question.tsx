@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { WorkQuestion } from '../../../shared/work';
+import type { WorkQuestion } from '../../../shared/work/domain';
 import { WorkIcon } from '../icons/work-icon';
 import styles from './work-question.module.scss';
 

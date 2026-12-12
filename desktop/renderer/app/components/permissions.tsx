@@ -1,5 +1,5 @@
 import { dropdownMenuPopover } from '../../shared/components/animate-ui/dropdown-menu-motion';
-import styles from './permissions.module.scss';
+import styles from '../../shared/components/permissions.module.scss';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Dialog } from '../../shared/components/dialog';
 import { PermissionIcon } from '../../shared/icons/permission';

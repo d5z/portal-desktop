@@ -1,0 +1,96 @@
+import { AgentError } from '../agent-bridge/protocol';
+import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent';
+import { workAcceptedDelivery, workLatestDelivery, type WorkBlocker, type WorkItem, type WorkResult } from '../../shared/work/domain';
+
+const pageBytes = 8192;
+
+export function workReadPage<T extends { id: string }>(rows: T[], after: string | null) {
+  const offset = after === null ? 0 : rows.findIndex(row => row.id === after) + 1;
+  if (after !== null && !offset) throw new AgentError('分页游标已失效，请重新读取第一页。', 400);
+  const entries: T[] = [];
+  for (const row of rows.slice(offset, offset + 20)) {
+    const next = [...entries, row];
+    if (Buffer.byteLength(JSON.stringify({ entries: next, next_cursor: row.id })) > pageBytes) break;
+    entries.push(row);
+  }
+  if (!entries.length && offset < rows.length) throw new AgentError('单条事项记录超过分页大小。', 413);
+  return { entries, next_cursor: offset + entries.length < rows.length ? entries.at(-1)!.id : null };
+}
+
+export function workReadExcerpt(text: string | undefined, limit: number) {
+  if (!text) return undefined;
+  const chars = Array.from(text.slice(0, limit * 2));
+  return chars.length > limit || text.length > limit * 2 ? chars.slice(0, limit).join('') + '…' : text;
+}
+
+// Split the text field, never serialized JSON. Each piece can stand alone in
+// the page, including escaped text, CJK characters and surrogate pairs.
+export function workReadText(id: string, field: string, value: string | undefined) {
+  const rows: { id: string; field: string; part: number; text: string }[] = [];
+  if (!value) return rows;
+  let start = 0;
+  while (start < value.length) {
+    let low = start, high = Math.min(start + 3000, value.length);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (Buffer.byteLength(JSON.stringify(value.slice(start, mid))) <= 3000) low = mid;
+      else high = mid - 1;
+    }
+    const end = low < value.length && /[\uD800-\uDBFF]/.test(value[low - 1]) ? low - 1 : low;
+    const part = rows.length;
+    rows.push({ id: `${id}:${part}`, field, part, text: value.slice(start, end) });
+    start = end;
+  }
+  return rows;
+}
+
+export function workReadLog(steps: SubagentStep[]) {
+  return steps.flatMap((step, index) => {
+    const id = String(index);
+    const meta = { step: index, kind: step.kind, at: step.at, name: workReadExcerpt(step.name, 100), call_id: step.callId, failed: step.failed };
+    const fields = [...workReadText(`${id}:input`, 'input', step.input), ...workReadText(`${id}:output`, 'output', step.output)];
+    return fields.length ? fields.map(field => ({ ...meta, ...field })) : [{ id, ...meta }];
+  });
+}
+
+export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, blocker?: WorkBlocker) {
+  const execution = item.executions?.at(-1);
+  const runId = item.activeRun?.taskId || item.runIds.at(-1) || execution?.taskId;
+  const session = runId ? tasks.get(runId) : undefined;
+  const recorded = execution?.taskId === runId ? execution : undefined;
+  const active = item.stage === 'in_progress' && item.activeRun;
+  const queued = item.launches?.at(-1)?.status === 'queued';
+  const latestStatus = queued ? 'queued' : active ? session?.status || 'submitted' : recorded?.status || session?.status || (runId ? 'unknown' : 'not_started');
+  const accepted = workAcceptedDelivery(item);
+  const delivery = accepted ?? workLatestDelivery(item);
+  const collecting = latestStatus === 'done' && !recorded && !!session;
+  const pendingDelivery = collecting || (latestStatus === 'done' && !delivery && item.stage === 'review');
+  const question = item.questions?.find(question => question.status === 'open');
+  const closed = item.stage === 'done' || item.stage === 'cancelled';
+  const attention = closed || queued ? null : question ? { kind: 'answer_question' as const, id: question.id, reason: workReadExcerpt(question.prompt, 200) }
+    : blocker || item.stage === 'blocked' ? { kind: 'inspect_blocker' as const, id: blocker?.id, reason: workReadExcerpt(blocker?.reason || session?.error, 200) }
+    : item.stage === 'review' && delivery ? { kind: 'review_delivery' as const, id: delivery.resultId }
+    : pendingDelivery ? { kind: 'check_delivery' as const, id: runId } : null;
+  return { id: item.id, title: workReadExcerpt(item.title, 120), goal: workReadExcerpt(item.goal || item.description, 180), stage: item.stage,
+    project_id: item.projectId, parent_id: item.parentId || undefined, goal_ids: item.goalIds || [], executor: item.executor || undefined, plan_version: item.planHistory?.at(-1)?.version || 1,
+    updated_at: item.updatedAt, work_url: `beings://work/${item.id}`,
+    ...(item.runGroups?.length && { run_groups: item.runGroups.slice(-5).reverse().map(group => ({ request_id: group.id, count: group.runs.length })) }),
+    latest_run: { id: queued ? undefined : runId, status: latestStatus, executor: queued ? 'internal' : session?.executor || recorded?.executor || item.executor || undefined,
+      ...(recorded && !active && { result_id: recorded.resultId }) },
+    delivery: delivery ? { status: accepted ? 'accepted' : 'available', id: delivery.resultId,
+      run_id: delivery.taskId, version: delivery.deliveryVersion, plan_version: delivery.planVersion } : { status: pendingDelivery ? 'pending' : 'none' }, attention };
+}
+
+export function workReadDelivery(result: WorkResult) {
+  return { id: result.id, run_id: result.taskId, item_id: result.workItemId, status: result.status,
+    at: result.at, version: result.deliveryVersion, plan_version: result.planVersion, files: result.files?.length || 0,
+    preview: workReadExcerpt(result.summary, 240) };
+}
+
+export function workRunLogPage(detail: SubagentTaskDetail | undefined, query: URLSearchParams) {
+  if (!detail) throw new AgentError('找不到执行记录。', 404);
+  const turnId = query.get('turn_id');
+  const turn = turnId ? detail.turns?.find(row => row.task.id === turnId) : detail.turns?.at(-1);
+  if (turnId && !turn && turnId !== detail.taskId) throw new AgentError('找不到指定的执行轮次。', 404);
+  return workReadPage(workReadLog(turn?.steps ?? detail.steps), query.get('cursor'));
+}

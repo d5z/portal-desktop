@@ -1,6 +1,6 @@
 import { app, dialog, net, type BrowserWindow } from 'electron';
 import { access, readFile } from 'node:fs/promises';
-import { removeFile as rm } from './file-operations';
+import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
 import type { SaveSettings } from '../../shared/types';
 import { BackgroundPoll } from '../app/background-poll';
@@ -17,8 +17,9 @@ import { PortalRuntimeError } from '../../shared/errors';
 import { atomic, BackgroundPortal, portalBinaryName } from './background';
 import { ExternalPortalObserver } from './external';
 import { OrphanPortalRecovery } from './orphan';
-import { readSubagentConfig, setSubagentEnabled, saveSubagentPreferences, syncSubagentModel } from './subagent-setup';
-import { portalConfig, PortalSupervisor } from './supervisor';
+import { readSubagentConfig, setSubagentEnabled, saveSubagentPreferences, syncSubagentModel } from '../subagent/setup';
+import { portalConfig } from './config';
+import { PortalSupervisor } from './supervisor';
 import { PortalTakeover } from './takeover';
 import { WindowsForcePortal } from './windows-force';
 /** Owns Portal startup, takeover, recovery and install shutdown as one state machine. */
@@ -202,7 +203,9 @@ export async function createPortalController(options: {
         if (home) store.settings = { ...store.settings, portalConfigPath: homeConfigPath };
       }
       if (input.subagentSetup || input.subagentInherit === true) {
-        const configPath = await saveSubagentPreferences(directory, store.settings, input.subagentSetup, store.connection!, modelRequest, input.subagentDefaultThinking, freshHomeConfig);
+        const configPath = await saveSubagentPreferences(directory, store.settings, input.subagentSetup, store.connection!, modelRequest, {
+          defaultThinking: input.subagentDefaultThinking, freshConfig: freshHomeConfig, maxConcurrent: input.subagentConcurrency,
+        });
         modelWritten = true;
         await store.save({ ...store.settings, portalConfigPath: configPath }, false);
       }
