@@ -9,9 +9,9 @@ import { prepareTaskWorktree } from '../../desktop/main/work/worktree';
 
 const exec = promisify(execFile);
 
-it('dispatches independent D5 tasks in separate Git branches and keeps their project and review files together', async () => {
+it('dispatches independent website tasks in separate Git branches and keeps their project and review files together', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'being-worktrees-')));
-  const project = path.join(directory, 'D5 官网');
+  const project = path.join(directory, '网站 项目');
   const git = (...args: string[]) => exec('git', ['-C', project, ...args]);
   const endpoint = 'test';
   const dispatches: string[] = [];
@@ -39,10 +39,14 @@ it('dispatches independent D5 tasks in separate Git branches and keeps their pro
     await writeFile(path.join(project, 'index.html'), 'baseline');
     await git('add', 'index.html');
     await git('-c', 'user.name=Tests', '-c', 'user.email=tests@localhost', 'commit', '-qm', 'baseline');
+    // Both git worktree add commands now need the shared repository config lock.
+    await git('config', 'branch.autoSetupMerge', 'always');
     await writeFile(path.join(project, 'index.html'), 'local edits');
-    expect((await Promise.all([run(home.id), run(examples.id)])).map(response => response.status)).toEqual([201, 201]);
-    expect(new Set(dispatches).size).toBe(2);
+    const responses = await Promise.all([run(home.id), run(examples.id)]);
     const snapshot = await network.snapshot();
+    const errors = snapshot.items!.map(item => item.launches?.at(-1)?.error).filter(Boolean);
+    expect(responses.map(response => response.status), errors.join('\n')).toEqual([201, 201]);
+    expect(new Set(dispatches).size).toBe(2);
     expect(snapshot.projects.map(p => p.id)).toEqual([projectId]);
     for (const item of snapshot.items!) {
       const workspace = item.workspace!;

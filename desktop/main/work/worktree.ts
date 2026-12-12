@@ -23,7 +23,25 @@ export async function linkedWorktreeCommonDir(directory: string) {
       workDirectoryKey(path.resolve(admin, backlink.trim())) === workDirectoryKey(gitFile)) return root;
 }
 
-export async function prepareTaskWorktree(project: string, item: Pick<WorkItem, 'id' | 'title' | 'workspace'>) {
+type WorktreeTask = Pick<WorkItem, 'id' | 'title' | 'workspace'>;
+const preparing = new Map<string, Promise<NonNullable<WorkItem['workspace']>>>();
+
+// Branch setup can write .git/config. Only serialize preparation in the same
+// project, leaving the tasks themselves free to run in parallel.
+export async function prepareTaskWorktree(project: string, item: WorktreeTask) {
+  const key = workDirectoryKey(project);
+  const previous = preparing.get(key);
+  const prepare = () => openTaskWorktree(project, item);
+  const current = previous ? previous.then(prepare, prepare) : prepare();
+  preparing.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (preparing.get(key) === current) preparing.delete(key);
+  }
+}
+
+async function openTaskWorktree(project: string, item: WorktreeTask) {
   const git = async (...args: string[]) => (await exec('git', ['-C', project, ...args], { windowsHide: true })).stdout;
   const top = await git('rev-parse', '--show-toplevel').catch(() => '');
   if (!top || path.relative(project, top.trimEnd()) !== '')
