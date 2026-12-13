@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { access, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import lock from './portal-runtime/lock.json' with { type: 'json' };
 
@@ -47,10 +48,18 @@ export async function preparePortalRuntime(destination = path.resolve('resources
       ]) {
         const archive = path.join(cache,name);
         let bytes = await readFile(archive).catch(error => {if(error.code==='ENOENT')return null;throw error;});
-        if (!bytes) {
-          const response = await fetch(url,{signal:AbortSignal.timeout(300000)});
-          if(!response.ok)throw new Error(`Runtime download failed: ${response.status} ${url}`);
-          bytes = Buffer.from(await response.arrayBuffer());
+        for (let attempt = 1; !bytes; attempt++) {
+          let response;
+          try {
+            response = await fetch(url, { signal: AbortSignal.timeout(300000) });
+            if (!response.ok) throw new Error(`Runtime download failed: ${response.status} ${url}`);
+            bytes = Buffer.from(await response.arrayBuffer());
+          } catch (error) {
+            const transient = error instanceof TypeError || error.name === 'TimeoutError' || response?.status >= 500;
+            if (!transient || attempt === 3) throw error;
+            console.warn(`Retrying ${name} after ${error.cause?.code ?? error.message}`);
+            await delay(attempt * 1000);
+          }
         }
         if(createHash('sha256').update(bytes).digest('hex')!==sha)throw new Error(`Runtime checksum mismatch: ${name}`);
         await writeFile(archive,bytes);
