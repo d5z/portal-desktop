@@ -92,19 +92,21 @@ export async function subagentRequest(ctx: WorkState, request: Request, runtime:
     return overview ? pluginWorkHistory(detail, headers) : Response.json(detail, { headers });
   }
   if (!id && request.method === 'GET' && request.headers.get('Cache-Control') === 'no-cache') ctx.host.bridge?.invalidate();
-  const snapshot = await workSnapshot(ctx);
-  if (snapshot.endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
+  // Portal owns existing Pi runs. Cancelling or continuing one must not wait on native executor discovery.
+  const snapshot = id?.startsWith('sub_') ? undefined : await workSnapshot(ctx);
+  const { endpoint, tasks } = snapshot ?? await ctx.host.readTasks();
+  if (endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
     throw new AgentError('Being 已切换，请重试。', 409);
   let startInput;
-  if (!id && request.method === 'GET') return Response.json(overview ? snapshot.tasks.map(pluginWorkSession) : snapshot, { headers });
-  if (!id && request.method === 'POST') {
+  if (!id && request.method === 'GET') return Response.json(overview ? tasks.map(pluginWorkSession) : snapshot, { headers });
+  if (!id && snapshot && request.method === 'POST') {
     const input = await request.json();
     if (!input || typeof input.brief !== 'string' || !input.brief.trim() || input.brief.length > 16000 || typeof input.scene_id !== 'string' || !ctx.host.sceneIds().includes(input.scene_id) || Object.keys(input).some(key => !['brief', 'workdir', 'scene_id', 'executor', 'modelSelection', 'attachments', 'file_receipts'].includes(key)))
       throw new AgentError('请提供任务说明和当前客户端对话。', 400);
     if (input.workdir !== undefined && (typeof input.workdir !== 'string' || !path.isAbsolute(input.workdir)))
       throw new AgentError('请提供有效的工作目录绝对路径。', 400);
     if (input.executor !== undefined && typeof input.executor !== 'string') throw new AgentError('执行器无效。', 400);
-    const modelSelection = workModelSelection(input.modelSelection, input.executor);
+    const modelSelection = workModelSelection(input.modelSelection, snapshot.agents?.find(agent => agent.id === input.executor));
     const requested = input.workdir ?? await ctx.projects.allocateExecutionDirectory(runtime.endpoint);
     const workdir = await executionDirectory(ctx, runtime.endpoint, requested, snapshot.projects);
     const managed = ctx.projects.isManagedDirectory(workdir);
@@ -134,7 +136,7 @@ export async function subagentRequest(ctx: WorkState, request: Request, runtime:
     }
     startInput = { ...input, workdir };
   }
-  const task = id ? snapshot.tasks.find(task => task.id === id) : undefined;
+  const task = id ? tasks.find(task => task.id === id) : undefined;
   if (id && !task) return Response.json({ error: '任务不存在。' }, { status: 404, headers });
   if (task && request.method === 'POST' && action === 'messages' && ['unknown', 'queued'].includes(task.status))
     throw new AgentError('请等执行状态明确后再续聊。', 409);
@@ -149,7 +151,7 @@ export async function subagentRequest(ctx: WorkState, request: Request, runtime:
     if (['workdir', 'directory', 'cwd'].some(key => Object.hasOwn(input ?? {}, key)))
       throw new AgentError('续聊和重试沿用原工作目录。', 400);
     if (task.workdir && ctx.projects.isManagedDirectory(task.workdir))
-      await executionDirectory(ctx, runtime.endpoint, task.workdir, snapshot.projects);
+      await executionDirectory(ctx, runtime.endpoint, task.workdir, snapshot?.projects);
     else if (task.workdir) await resolveExecutionDirectory(task.workdir);
   }
   if (task && request.method === 'POST' && action === 'retry') {
@@ -186,7 +188,7 @@ export async function subagentRequest(ctx: WorkState, request: Request, runtime:
   if (questionId !== undefined) delete input.scene_id;
   if (launch?.deferCallback) input.defer_callback = true;
   const continuing = task && (action === 'messages' || action === 'retry')
-    ? rootTaskId(task.id, new Map(snapshot.tasks.map(row => [row.id, row]))) : undefined;
+    ? rootTaskId(task.id, new Map(tasks.map(row => [row.id, row]))) : undefined;
   if (!continuing) return await portalRequest(ctx, runtime, url.pathname, input, request.signal, headers, launch);
   return await withContinuation(ctx, runtime.endpoint, continuing, async (owner, goal, answers) => {
     const versions = action === 'retry' ? { planVersion: owner?.runPlans?.[task!.id], goalRevision: owner?.runGoals?.[task!.id] }

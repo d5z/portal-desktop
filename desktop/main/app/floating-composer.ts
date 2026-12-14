@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from './events';
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow, screen, type HandlerDetails, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
 import type { FloatingComposerPlacement } from '../../shared/types';
@@ -32,7 +33,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
   let authorization: { name: string; expires: number } | undefined;
   let rememberedPosition: { x: number; y: number } | undefined;
   const notifyClosed = () => {
-    if (!shell.isDestroyed() && !shell.webContents.isDestroyed()) shell.webContents.send('beings:floating-composer-closed');
+    if (!shell.isDestroyed() && !shell.webContents.isDestroyed()) sendDesktopEvent(shell.webContents, 'beings:floating-composer-closed');
   };
 
   const launcherWidth = 88;
@@ -50,7 +51,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
     growUp = up;
     growLeft = left;
     if (!shell.isDestroyed() && !shell.webContents.isDestroyed()) {
-      shell.webContents.send('beings:floating-composer-placement', { growUp, growLeft, glass });
+      sendDesktopEvent(shell.webContents, 'beings:floating-composer-placement', { growUp, growLeft, glass });
     }
   };
   const recordMovement = (bounds: Rectangle) => {

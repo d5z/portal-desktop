@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isActiveTaskStatus } from '../../../shared/subagent';
-import { workAcceptedDelivery, workFailureReason, workQueuedLaunch, workLatestDelivery, workRunQuestions, workStages, type WorkItem, type WorkRule, type WorkWakeupTrigger } from '../../../shared/work/domain';
+import { workDependencyIds, workFailureReason, workPendingDependency, workQueuedLaunch, workRunQuestions, type WorkItem, type WorkRule, type WorkWakeupTrigger } from '../../../shared/work/domain';
 import { checkWorkDependencyCycle } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker, setWorkStage } from '../execution';
@@ -11,11 +11,14 @@ import { awaitingResult, eligibleRule } from './lifecycle';
 import type { WorkState } from '../runtime';
 
 export async function saveAutomation(ctx: WorkState, endpoint: string, item: WorkItem, input: unknown, headers: Record<string, string>, overview: boolean) {
-  const body = input as { scene_id?: unknown; handoff?: unknown; wakeup?: unknown } | null;
+  const body = input as { scene_id?: unknown; handoff?: unknown; wakeup?: unknown; dependsOn?: unknown } | null;
   const sceneId = body?.scene_id;
   if (typeof sceneId !== 'string' || !ctx.host.sceneIds().includes(sceneId)) throw new AgentError('请选择当前客户端对话。', 400);
-  if (!body || (!Object.hasOwn(body, 'handoff') && !Object.hasOwn(body, 'wakeup')))
-    throw new AgentError('请指定要配置的交接或唤醒。', 400);
+  if (!body || (!Object.hasOwn(body, 'handoff') && !Object.hasOwn(body, 'wakeup') && !Object.hasOwn(body, 'dependsOn')))
+    throw new AgentError('请指定前置任务、审核或自动启动设置。', 400);
+  const ids = body.dependsOn;
+  if (ids !== undefined && (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id)))
+    throw new AgentError('前置任务请传任务 ID 列表。', 400);
   const snapshot = await workSnapshot(ctx);
   const validate = (raw: unknown, review = false) => {
     const rule = raw as { executor?: unknown; instruction?: unknown };
@@ -39,12 +42,12 @@ export async function saveAutomation(ctx: WorkState, endpoint: string, item: Wor
   let wakeup: WorkItem['wakeup'];
   if (body.wakeup != null) {
     const trigger = body.wakeup as Partial<WorkWakeupTrigger> & { enabled?: boolean };
-    if (trigger.enabled !== undefined && typeof trigger.enabled !== 'boolean') throw new AgentError('请选择是否启用自动唤醒。', 400);
+    if (trigger.enabled !== undefined && typeof trigger.enabled !== 'boolean') throw new AgentError('请选择是否启用自动启动。', 400);
     const rule = validate(body.wakeup);
     if (trigger.kind === 'at' && typeof trigger.at === 'number' && Number.isFinite(trigger.at) && trigger.at > Date.now()) {
       wakeup = { ...rule, kind: 'at', at: trigger.at };
-    } else if (trigger.kind === 'children_done') {
-      wakeup = { ...rule, kind: 'children_done' };
+    } else if (trigger.kind === 'children_done' || trigger.kind === 'dependencies') {
+      wakeup = trigger.kind === 'dependencies' ? { ...rule, kind: 'dependencies' } : { ...rule, kind: 'children_done' };
     } else if (trigger.kind === 'task_done' && typeof trigger.itemId === 'string') {
       wakeup = { ...rule, kind: 'task_done', itemId: trigger.itemId };
     } else throw new AgentError('请选择未来时间、同项目的其他任务或全部子任务。', 400);
@@ -54,7 +57,7 @@ export async function saveAutomation(ctx: WorkState, endpoint: string, item: Wor
     const current = state.items.find(row => row.id === item.id)!;
     if (ctx.startingItems.has(endpoint + ':' + item.id)) throw new AgentError('任务正在启动，请稍后修改自动规则。', 409);
     if ((Object.hasOwn(body, 'handoff') && current.handoff?.status === 'starting') ||
-      (Object.hasOwn(body, 'wakeup') && current.wakeup?.status === 'starting'))
+      ((Object.hasOwn(body, 'wakeup') || ids) && current.wakeup?.status === 'starting'))
       throw new AgentError('请先核对自动派发回执，再修改规则。', 409);
     if ((handoff || wakeup) && current.projectId && !snapshot.projects.some(project => project.id === current.projectId))
       throw new AgentError('任务所属项目当前不可用，请检查项目关联。', 409);
@@ -66,13 +69,27 @@ export async function saveAutomation(ctx: WorkState, endpoint: string, item: Wor
       current.handoff = handoff || undefined;
       current.projectHandoffDisabled = !handoff;
     }
-    if (Object.hasOwn(body, 'wakeup')) {
-      if (wakeup?.kind === 'task_done' && !state.items.some(row => row.id === wakeup.itemId && row.projectId === current.projectId))
-        throw new AgentError('请选择同项目中的前置任务。', 400);
-      current.wakeup = wakeup;
-      if (wakeup) checkWorkDependencyCycle(current, state.items);
-    }
     const queued = workQueuedLaunch(current);
+    if (ids || Object.hasOwn(body, 'wakeup')) {
+      if (ids && (queued && !queued.recovery.automatic ||
+          ['starting', 'unconfirmed'].includes(current.launches?.at(-1)?.status || '')))
+        throw new AgentError('任务正在派发或排队，请先核对回执。', 409);
+      if (ids) {
+        current.dependsOn = ids.length ? [...new Set<string>(ids)] : undefined;
+        if (current.wakeup?.kind === 'task_done' && !Object.hasOwn(body, 'wakeup')) {
+          const { itemId, ...rule } = current.wakeup;
+          current.wakeup = ids.length ? { ...rule, kind: 'dependencies' } : undefined;
+        }
+      }
+      if (Object.hasOwn(body, 'wakeup')) current.wakeup = wakeup;
+      if (current.wakeup?.kind === 'task_done' && current.dependsOn?.length)
+        throw new AgentError('已有独立前置任务，请在执行设置中调整前置关系。', 400);
+      if (current.wakeup?.kind === 'dependencies' && !current.dependsOn?.length)
+        throw new AgentError('请至少选择一个前置任务，或同时移除自动启动规则。', 400);
+      if ((ids || wakeup) && workDependencyIds(current).some(id => !state.items.some(row => row.id === id && row.projectId === current.projectId)))
+        throw new AgentError('请选择同项目中的前置任务。', 400);
+      checkWorkDependencyCycle(current, state.items);
+    }
     const trigger = queued?.recovery.automatic;
     if (trigger && current[trigger]?.id !== queued.id) current.launches?.pop();
     current.updatedAt = Date.now();
@@ -98,6 +115,7 @@ export async function dispatchRules(ctx: WorkState, endpoint: string) {
     return launch ? [{ item, launch }] : [];
   }).sort((a, b) => a.launch.recovery.submittedAt - b.launch.recovery.submittedAt);
   const internal = queued.length && ctx.current().pid ? await ctx.host.readTasks() : undefined;
+  let accepting = internal?.endpoint === endpoint && internal.subagentReady;
   let running = internal?.tasks.filter(task => isActiveTaskStatus(task.status)).length ?? 0;
   const ordered = queued.length ? [...queued.map(row => row.item), ...state.items.filter(item => !workQueuedLaunch(item))] : state.items;
   for (const item of ordered) {
@@ -105,17 +123,16 @@ export async function dispatchRules(ctx: WorkState, endpoint: string) {
         workRunQuestions(item).length) continue;
     const queuedLaunch = workQueuedLaunch(item);
     if (queuedLaunch) {
-      if (internal?.endpoint !== endpoint || running >= queuedLaunch.capacity) continue;
+      if (!accepting || running >= queuedLaunch.capacity) continue;
       const { id, recovery, sceneId, fallback, replaces } = queuedLaunch;
-      if (recovery.automatic && !eligibleRule(item, state.items, state.results, recovery.automatic)) continue;
-      running++;
+      if (recovery.automatic ? !eligibleRule(item, state.items, state.results, recovery.automatic)
+        : workPendingDependency(item, state.items)) continue;
       if (!recovery.automatic) {
         await startItem(ctx, endpoint, item.id, sceneId, AbortSignal.timeout(30_000), {}, undefined, {
           queueKey: recovery.key, executor: recovery.executor, instruction: recovery.instruction,
           ...(item.dispatch?.id === id ? { dispatchId: id } : { requestId: id }),
           fallbackExecutor: fallback?.executor, replaces,
         }).catch(error => { if (!(error instanceof AgentError)) throw error; });
-        continue;
       }
     }
     for (const key of ['handoff', 'wakeup'] as const) {
@@ -126,20 +143,8 @@ export async function dispatchRules(ctx: WorkState, endpoint: string) {
       if (rule.status === 'armed') {
         if (!ctx.host.sceneIds().includes(rule.sceneId)) failure = '来源对话已不可用，请从当前对话重新启用。';
         else {
-          const dependency = item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '';
-          const related = key === 'handoff' ? [item] : state.items.filter(row =>
-            dependency ? row.id === dependency : item.wakeup?.kind === 'children_done' && row.parentId === item.id);
-          const context = related.map(row => {
-            const delivery = key === 'handoff' ? workLatestDelivery(row) : workAcceptedDelivery(row);
-            const taskId = row.activeRun?.taskId || row.runIds.at(-1);
-            const outcome = delivery ? state.results.find(result => result.id === delivery.resultId) : state.results.findLast(result => result.taskId === taskId);
-            const files = (delivery?.files || outcome?.files)?.map(file => key === 'handoff' ? file.source : file.path);
-            const input = files?.length ? files.join('\n') : outcome?.summary.slice(key === 'handoff' ? -1400 : -300);
-            if (key === 'handoff') return input ? '待审核交付：\n' + input : '';
-            return '前置任务「' + row.title + '」' + (input ? '交付：\n' + input : workStages[row.stage]);
-          }).join('\n');
           try {
-            const response = await startItem(ctx, endpoint, item.id, rule.sceneId, AbortSignal.timeout(30_000), {}, { key, rule, context }, queuedLaunch ? { queueKey: queuedLaunch.recovery.key } : undefined);
+            const response = await startItem(ctx, endpoint, item.id, rule.sceneId, AbortSignal.timeout(30_000), {}, { key, rule }, queuedLaunch ? { queueKey: queuedLaunch.recovery.key } : undefined);
             if (response.ok) continue;
             failure = await workFailureReason(response);
           } catch (error) {
@@ -166,6 +171,14 @@ export async function dispatchRules(ctx: WorkState, endpoint: string) {
           }
         }
       });
+    }
+    if (queuedLaunch) {
+      // A rejected launch used no slot. A fresh capacity refusal supersedes our ledger snapshot.
+      const saved = (await ctx.items.read(endpoint)).items.find(row => row.id === item.id);
+      const launch = saved?.launches?.find(row => row.id === queuedLaunch.id);
+      if (launch?.status === 'queued') {
+        if (launch.recovery.key !== queuedLaunch.recovery.key) accepting = false;
+      } else if (launch && launch.status !== 'failed') running++;
     }
   }
 }

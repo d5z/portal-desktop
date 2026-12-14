@@ -1,5 +1,5 @@
 import { workCompletion, workStages } from '../../../shared/work/domain';
-import type { SubmittedWorkSplit, WorkSplitTarget, WorkSplitView, WorkTaskOverview } from '../../../shared/work/split';
+import { workOverviewSignal, type SubmittedWorkSplit, type WorkSplitTarget, type WorkSplitView, type WorkTaskOverview } from '../../../shared/work/split';
 import { Icon } from '../icons/icon';
 import { WorkStageMark } from './work-stage-mark';
 import styles from './work-plan.module.scss';
@@ -12,9 +12,9 @@ function WorkSplitTasks({ targets, overviews, open, grouped = false }: {
   const goalIds = new Set(targets.filter(target => target.id.startsWith('goal_')).map(target => target.id));
   return <ul className={styles.liveTasks} aria-label="关联目标和任务">{targets.map(target => {
     const overview = byId.get(target.id);
-    const unanswered = grouped && target.stage !== 'done' && target.stage !== 'cancelled' && overview?.questions?.some(question => question.status === 'open');
+    const state = overview && workOverviewSignal(overview);
     const waiting = overview?.waitingFor;
-    const signal = grouped && (unanswered ? '待你答复' : overview?.decision ? '待你判断' : undefined);
+    const signal = grouped && (state?.kind === 'question' ? '待你答复' : state?.kind === 'blocked' && overview?.decision ? '待你判断' : undefined);
     return <li key={target.id} data-related={!!overview?.goalId && goalIds.has(overview.goalId) || undefined}>
       <button type="button" disabled={!open} data-work-task={grouped ? target.id : undefined} onClick={() => open?.(target.id)}>
         {goalIds.has(target.id) ? <Icon name="rail-goal" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
@@ -24,7 +24,7 @@ function WorkSplitTasks({ targets, overviews, open, grouped = false }: {
           {waiting && <small title={waiting}>{waiting}</small>}
           {!grouped && overview?.project && <small>{overview.project}</small>}
         </span>
-        <span className={styles.state} data-stage={target.stage} data-signal={signal || undefined}>{signal || (overview?.dispatch === 'queued' ? '排队中' : waiting ? '等待前置' : workStages[target.stage])}</span>
+        <span className={styles.state} data-stage={target.stage} data-signal={signal || undefined}>{signal || state?.label || workStages[target.stage]}</span>
       </button>
       {!!target.history?.length && <details><summary>状态记录</summary><ol>{target.history.map((event, index) =>
         <li key={index}><time>{new Date(event.at).toLocaleString()}</time> {workStages[event.from]} → {workStages[event.to]}</li>)}</ol></details>}

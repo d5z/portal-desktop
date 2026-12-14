@@ -18,9 +18,10 @@ import { workResultRows } from '../components/results';
 import base from '../work.module.scss';
 import styles from './overview.module.scss';
 
-export function WorkProjectOverview({ project, work, attachDirectory, copyDirectory, showTasks, showResults, showResult, taskMenu, toastError, rowRuns, attentionById }: {
+export function WorkProjectOverview({ project, work, sceneId, attachDirectory, copyDirectory, showTasks, showResults, showResult, taskMenu, toastError, rowRuns, attentionById }: {
   project: WorkProject;
   work: WorkModel;
+  sceneId: string;
   attachDirectory: () => void;
   copyDirectory: () => void;
   showTasks: () => void;
@@ -83,7 +84,7 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
             {filter ? <WorkButton compact variant="secondary" onClick={() => selectFilter(undefined)}>清除进度筛选</WorkButton>
               : <WorkButton compact variant="secondary" onClick={showTasks}>查看任务</WorkButton>}
           </header>
-          {!!current.length && <ul className={styles.overviewRows}>{current.map(item => <WorkTaskRow key={item.id} item={item} work={work}
+          {!!current.length && <ul className={styles.overviewRows}>{current.map(item => <WorkTaskRow key={item.id} item={item} work={work} sceneId={sceneId}
             run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')} attention={attentionById.get(item.id)}
             menu={taskMenu(item)} open={() => work.select(item.id)} reportError={toastError} />)}</ul>}
         </section>}

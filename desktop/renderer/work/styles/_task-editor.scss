@@ -177,6 +177,9 @@
     padding-block: 4px;
   }
 }
+.itemDialog:has(.itemEditor[data-create]) {
+  width: min(656px, calc(100dvw - 32px));
+}
 .itemEditor[data-create] {
   --task-field-height: var(--field-height);
   --task-section-inset: 12px;
@@ -251,6 +254,15 @@
     font-size: var(--font-sm);
     line-height: 1.5;
     resize: none;
+  }
+
+  .createExecutor select {
+    field-sizing: content;
+    max-width: 146px;
+    height: var(--task-field-height);
+    padding-block: 0;
+    font-size: var(--font-sm);
+    font-weight: 500;
   }
 
   button.taskChip {

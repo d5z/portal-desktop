@@ -20,7 +20,14 @@ export type TaskTextField = 'title' | 'description';
 type TaskTextDraft = { value: string; original: string; version: number; editing: boolean };
 export type TaskRequirementsDraft = { version: number; goal: string; specification: string; acceptanceCriteria: string[] };
 export type TaskDetailSection = 'task-workflow';
-type WorkAutomationDraft = { requireHumanAcceptance?: boolean; executor: string; instruction: string; trigger: WorkWakeupTrigger['kind']; dependency: string; at: string };
+export type WorkAutomationDraft = Partial<{
+  requireHumanAcceptance: boolean;
+  executor: string;
+  instruction: string;
+  trigger: Exclude<WorkWakeupTrigger['kind'], 'task_done'>;
+  dependsOn: string[];
+  at: string;
+}>;
 
 const emptyArtifactFilters = { task: '', project: '', session: '', extension: '', days: 0 };
 
@@ -860,7 +867,20 @@ export class WorkModel extends Store {
     });
     this.changed();
   }
-  async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
+  async startItem(target: WorkItem, sceneId: string, executor: string) {
+    const endpoint = this.endpoint;
+    const launch = target.launches?.at(-1);
+    const requestId = launch?.status === 'starting' || launch?.status === 'unconfirmed'
+      ? launch.id : target.runIds.length ? crypto.randomUUID() : undefined;
+    try {
+      await this.workRequest(`items/${target.id}/runs`, 'POST', {
+        scene_id: sceneId, request_id: requestId, executor: target.executor ? undefined : executor,
+      });
+    } finally {
+      if (this.endpoint === endpoint) await this.refresh({ changed: true });
+    }
+  }
+  async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number, launch?: { sceneId: string; executor: string }) {
     const endpoint = this.endpoint;
     const editor = this.itemEditor;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
@@ -869,7 +889,10 @@ export class WorkModel extends Store {
       await this.refresh({ changed: true });
       if (endpoint === this.endpoint && this.itemEditor === editor) {
         this.itemEditor = undefined;
-        if (!id && editor?.originGoal) this.openGoals(editor.originGoal);
+        if (!id && launch) {
+          this.select(item.id, '', !editor?.originGoal);
+          await this.startItem(item, launch.sceneId, launch.executor);
+        } else if (!id && editor?.originGoal) this.openGoals(editor.originGoal);
         else if (!id && this.itemId && item.parentId !== this.itemId) this.select(item.id);
         else this.changed();
       }

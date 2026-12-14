@@ -26,10 +26,18 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
       ...(typeof t.brief_head === 'string' ? { brief: redactSubagentText(t.brief_head, secrets).slice(0, 200) } : {}),
       ...(Number.isSafeInteger(t.turns) && t.turns >= 0 ? { turns: t.turns } : {}),
       // Render a short reason; keep the original provider response in diagnostics.
-      error: t.status === 'failed' ? (() => {
+      error: t.status === 'interrupted' ? '执行已中断，请先查看执行记录和已写入的文件，确认进度后再重试。'
+        : t.status === 'timeout' ? '任务已达到执行时限。请核对已有产物，缩小剩余任务范围后再继续。'
+        : t.status === 'failed' ? (() => {
         const raw = String(t.error || '').trim();
         const http = raw.match(/^(?:HTTP\s+)?([45]\d\d)\b[:\s-]*/i);
         const status = http?.[1];
+        if (/^subagent exited without a status/i.test(raw)) return '执行器意外退出，未确认任务完成。请先核对执行记录和已写入的文件，再重试。';
+        const idle = raw.match(/^The model made no progress for (\d+) seconds/i);
+        if (idle) return `模型已连续 ${idle[1]} 秒没有返回有效内容。请检查模型连接，核对已有进度后重试。`;
+        if (/^Context overflow recovery failed after one/i.test(raw)) return '压缩后仍超出模型上下文窗口。请缩短输入或将长材料放入文件，再继续执行。';
+        if (/^(Auto-compaction failed|Context overflow recovery failed):/i.test(raw))
+          return '上下文压缩失败，原会话已保留。请检查模型服务，核对已有进度后重试。';
         if (/oversized batch of unexecuted web calls/i.test(raw)) return '模型连续生成过多网页请求，切换为逐次检索后仍未能结束本轮。';
         if (/parallel_tool_calls/i.test(raw)) return '模型端点拒绝了逐次工具调用参数，请检查该端点的工具调用兼容性。';
         if (/returned tool protocol as final text again/i.test(raw)) return '模型在回复里写出了工具指令或报错。最后一步没有执行，任务已停止。可查看执行记录，再从已有结果重试。';
@@ -68,7 +76,7 @@ export class SceneTaskObserver {
   private timer?: ReturnType<typeof setTimeout>;
   private file = '';
   private generation = 0;
-  constructor(private publish: (tasks: SceneTask[]) => void, private scenes: () => Set<string>, private secrets: () => string[] = () => []) {}
+  constructor(private onChange: () => void, private scenes: () => Set<string>, private secrets: () => string[] = () => []) {}
   async configure(directory?: string) {
     if (!directory) { this.close(); this.file = ''; return []; }
     const file = path.join(directory, 'ledger.json');
@@ -82,14 +90,14 @@ export class SceneTaskObserver {
     const generation = this.generation;
     const refresh = (delay: number) => {
       if (this.timer || generation !== this.generation) return;
-      this.timer = setTimeout(async () => {
+      this.timer = setTimeout(() => {
         this.timer = undefined;
         const previouslyWatching = this.watchers.length > 0;
         for (const watcher of this.watchers.splice(0)) watcher.close();
         this.arm();
         if (!previouslyWatching && !this.watchers.length) return;
-        const tasks = await this.read();
-        if (generation === this.generation) this.publish(tasks);
+        // The subscriber reads the ledger once with the current Being and scene permissions.
+        this.onChange();
       }, delay);
       this.timer.unref();
     };

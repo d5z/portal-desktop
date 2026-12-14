@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { newWorkGoalFields, workPriorities, workRunQuestions, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work/domain';
+import { newWorkGoalFields, workPrerequisites, workPriorities, workRunQuestions, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work/domain';
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work/split';
 import { workGoalId } from '../../shared/work/location';
-import { agvExecutor } from '../../shared/work/executor';
+import type { WorkAgentDescriptor } from '../../shared/work/executor';
 import { AgentError } from '../agent-bridge/protocol';
 
 export interface PendingWorkResult {
@@ -56,12 +56,12 @@ export function nativeSourceScenes(data: WorkData) {
   return scenes;
 }
 
-export function workModelSelection(input: unknown, executor: string): WorkModelSelection | null | undefined {
+export function workModelSelection(input: unknown, agent?: WorkAgentDescriptor): WorkModelSelection | null | undefined {
   if (input === null || input === undefined) return input;
   const selection = input as Partial<WorkModelSelection>;
-  if (typeof selection.model !== 'string' || !selection.model.trim() || selection.model.length > 256 ||
-      (executor === 'deepseek' ? typeof selection.provider !== 'string' || !selection.provider.trim() || selection.provider.length > 256
-        : (executor !== 'codex' && executor !== agvExecutor.id) || selection.provider !== undefined))
+  if (!agent?.capabilities?.models || typeof selection.model !== 'string' || !selection.model.trim() || selection.model.length > 256 ||
+      (agent.id === 'deepseek' ? typeof selection.provider !== 'string' || !selection.provider.trim() || selection.provider.length > 256
+        : selection.provider !== undefined))
     throw new AgentError('请选择此执行器的有效模型。', 400);
   return { model: selection.model, ...(selection.provider !== undefined ? { provider: selection.provider } : {}) };
 }
@@ -77,7 +77,7 @@ export function requireWorkGoals(data: WorkData, ids: readonly string[] | undefi
     throw new AgentError('关联目标不存在或不属于当前 Being。', 404);
 }
 
-export function workItemFields(input: unknown): WorkItemFields {
+export function workItemFields(input: unknown, agents?: readonly WorkAgentDescriptor[]): WorkItemFields {
   const body = input as Partial<WorkItemFields> | null;
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
       typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
@@ -102,7 +102,7 @@ export function workItemFields(input: unknown): WorkItemFields {
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
     ...(body.acceptanceCriteria === undefined ? {} : { acceptanceCriteria: body.acceptanceCriteria.map(value => value.trim()).filter(Boolean) }),
-    ...(body.modelSelection === undefined ? {} : { modelSelection: workModelSelection(body.modelSelection, body.executor) }),
+    ...(body.modelSelection === undefined ? {} : { modelSelection: workModelSelection(body.modelSelection, agents?.find(agent => agent.id === body.executor)) }),
     stage: body.stage, priority: body.priority, labels: [...new Set(body.labels.map(label => label.trim()).filter(Boolean))],
     dueDate: body.dueDate, parentId: body.parentId };
 }
@@ -116,10 +116,7 @@ export function checkWorkDependencyCycle(item: WorkItem, items: WorkItem[]) {
     if (visited.has(current.id)) return;
     visited.add(current.id);
     path.push(current);
-    const rule = current.wakeup;
-    const next = rule?.kind === 'task_done' ? items.filter(row => row.id === rule.itemId && row.projectId === current.projectId)
-      : rule?.kind === 'children_done' ? items.filter(row => row.parentId === current.id) : [];
-    for (const dependency of next) {
+    for (const dependency of workPrerequisites(current, items)) {
       if (dependency.id === item.id)
         throw new AgentError('执行依赖形成循环：' + [...path, item].map(row => row.title).join(' → '), 409);
       visit(dependency);

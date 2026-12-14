@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { TownModel } from '../models/town';
 import { str } from '../models/data';
 import { CatalogDetail, LocalKitDetail, Pagination } from './catalog';
-import { PLUGIN_CAPABILITIES, officialWorkPluginPath, pluginUpgradeAvailable } from '../../../shared/plugins';
+import { PLUGIN_CAPABILITIES, officialPluginPathPrefix, pluginUpgradeAvailable } from '../../../shared/plugins';
 import type { ToolEntry } from '../models/tool-library';
 import type { PluginsModel } from '../../plugins/model';
 import { PluginCard } from '../../plugins/page';
@@ -119,7 +119,7 @@ function OfficialPluginDetail({ entry, plugins }: { entry: ToolEntry; plugins: P
   const current = entry.plugin;
   const update = !current || pluginUpgradeAvailable(release.version, current.manifest.version);
   const action = plugins.api && update && <button className="primary" disabled={plugins.busy} onClick={() => void plugins.act(async () => {
-    const response = await fetch(`beings://desktop${officialWorkPluginPath}`, { method: 'POST' });
+    const response = await fetch(`beings://desktop${officialPluginPathPrefix}${release.id}`, { method: 'POST' });
     if (!response.ok) throw new Error((await response.json()).error || `插件安装请求失败（${response.status}）`);
   })}>{current ? `更新至 v${release.version}` : '安装 Plugin'}</button>;
   if (current) return <PluginCard model={plugins} plugin={current} update={action} />;

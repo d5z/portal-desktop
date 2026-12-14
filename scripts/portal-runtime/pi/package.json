@@ -1,6 +1,7 @@
 {
   "name": "portal-pi-runtime",
   "private": true,
+  "license": "Apache-2.0",
   "dependencies": {
     "@mariozechner/pi-coding-agent": "0.65.2"
   }

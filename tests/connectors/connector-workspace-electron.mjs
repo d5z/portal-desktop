@@ -69,7 +69,7 @@ try {
           default: return new Response(null, {status:204});
         }
       } };
-      registerLocalProtocol(${JSON.stringify(directory)}, proxy, undefined, undefined, undefined, undefined, network);
+      registerLocalProtocol(${JSON.stringify(directory)}, proxy, { connectors: network });
       const window = new BrowserWindow({ width:1000, height:800, webPreferences:{preload:${JSON.stringify(preload)},sandbox:true,contextIsolation:true,nodeIntegration:false} });
       ipcMain.handle('fixture-access', event => {
         if (event.senderFrame !== window.webContents.mainFrame) throw Error('Fixture access is restricted to the shell');

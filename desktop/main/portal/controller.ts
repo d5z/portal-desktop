@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { app, dialog, net, type BrowserWindow } from 'electron';
 import { access, readFile } from 'node:fs/promises';
 import { removeFile as rm } from '../platform/file-operations';
@@ -370,7 +371,7 @@ export async function createPortalController(options: {
       portal.state = state;
     }
     const window = getWindow();
-    if (window && !window.isDestroyed()) window.webContents.send('beings:portal-state', state);
+    if (window && !window.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:portal-state', state);
     // A competing service can start between discovery and launch. Resolve that
     // race once through the same stop/start path, never from a retry timer.
     if (state.conflict && !handlingConflict && !takeover.holdMessage && !isQuitting()) {

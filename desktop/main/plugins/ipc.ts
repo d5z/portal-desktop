@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { downloadBundle, downloadKit, unpackKit } from '../kits/install';
 import { TownClient } from '../town/client';
-import { OFFICIAL_WORK_PLUGIN, groveEntryKind, pluginReleaseUrl, pluginUpgradeAvailable, PLUGIN_CAPABILITIES, type InstalledPlugin } from '../../shared/plugins';
+import { groveEntryKind, pluginReleaseUrl, pluginUpgradeAvailable, PLUGIN_CAPABILITIES, type InstalledPlugin } from '../../shared/plugins';
 import { PluginInstallConflict, PluginRegistry, readPlugin } from './registry';
 
 async function reviewPlugin(window: BrowserWindow, bundle: Awaited<ReturnType<typeof readPlugin>>, source: string, previous?: InstalledPlugin) {
@@ -26,18 +26,18 @@ interface PluginInstallHost {
   closeWindows?: (id: string) => void;
 }
 
-export async function installOfficialWork({ window: getWindow, registry, closeWindows }: PluginInstallHost) {
+export async function installOfficialPlugin(id: string, { window: getWindow, registry, closeWindows }: PluginInstallHost) {
   try {
-    const bundle = await registry.officialWork();
-    if (!bundle) return Response.json({ error: '当前客户端未提供官方事项示例。' }, { status: 404 });
-    const previous = (await registry.list()).plugins.find(plugin => plugin.manifest.id === OFFICIAL_WORK_PLUGIN);
+    const bundle = await registry.officialPlugin(id);
+    if (!bundle) return Response.json({ error: '当前客户端未提供此官方插件。' }, { status: 404 });
+    const previous = (await registry.list()).plugins.find(plugin => plugin.manifest.id === id);
     if (previous && !pluginUpgradeAvailable(bundle.manifest.version, previous.manifest.version))
       return Response.json({ error: '所安装的插件已是当前版本或更新版本。' }, { status: 409 });
     const window = getWindow();
     if (!window) return Response.json({ error: '请从客户端主窗口安装插件。' }, { status: 503 });
     if (!await reviewPlugin(window, bundle, '客户端内置官方插件', previous)) return Response.json({ installed: false });
     await registry.install(bundle, { kind: 'bundled' }, previous?.sha256 ?? null);
-    if (previous) closeWindows?.(OFFICIAL_WORK_PLUGIN);
+    if (previous) closeWindows?.(id);
     return Response.json({ installed: true, version: bundle.manifest.version }, { status: previous ? 200 : 201 });
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: error instanceof PluginInstallConflict ? 409 : 500 });

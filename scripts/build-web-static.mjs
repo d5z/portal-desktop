@@ -1,7 +1,7 @@
 import { build } from "vite";
 import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { viteModules, writeThirdPartyLicenses } from "./third-party-licenses.mjs";
+import { writeWebLicenses } from "./third-party-licenses.mjs";
 
 let apiBase = process.env.WEB_STATIC_API_BASE || "";
 if (apiBase) {
@@ -27,16 +27,7 @@ await writeFile(
   JSON.stringify({ mode: "static", apiBase }, null, 2) + "\n",
 );
 await copyFile("web/README.md", "out/web-static/DEPLOY.md");
-await copyFile("LICENSE", "out/web-static/LICENSE");
-await copyFile(
-  "desktop/renderer/shared/components/react-bits-stack/LICENSE.md",
-  "out/web-static/React-Bits-LICENSE.md",
-);
-await copyFile(
-  "desktop/renderer/shared/components/animate-ui.LICENSE.md",
-  "out/web-static/Animate-UI-LICENSE.md",
-);
-await writeThirdPartyLicenses("out/web-static/THIRD-PARTY-LICENSES.txt", viteModules(result));
+await writeWebLicenses("out/web-static", result);
 console.log(
   "Static files ready in out/web-static. Upload its contents to OSS.",
 );

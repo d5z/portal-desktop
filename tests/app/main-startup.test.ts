@@ -147,6 +147,7 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
     await fixture.startup;
     app.emit('before-quit', { preventDefault() {} });
     await vi.waitFor(() => expect(app.quit).toHaveBeenCalled());
+    vi.mocked(app.quit).mockReset();
     app.removeAllListeners(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs();
     await rm(fixture.directory, { recursive: true, force: true });
   }

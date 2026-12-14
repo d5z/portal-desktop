@@ -69,11 +69,46 @@ function contentText(value: unknown): string {
   }).join('\n');
 }
 
+const toolLabels: Record<string, string> = {
+  thinking: '在思考', remember: '在回忆', learn: '在反思', search_web: '在搜索',
+  browse_web: '在浏览', read_file: '在阅读', write_file: '在编写',
+  run_command: '在执行', list_files: '在查看', portal_exec: '在执行', act: '在行动',
+};
+
+function preview(text: string, limit: number) {
+  return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+}
+
+function toolArgument(raw: unknown): string {
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); }
+    catch { return ''; }
+  }
+  if (!raw || typeof raw !== 'object') return '';
+  const input = raw as Payload;
+  if (typeof input.query === 'string') return preview(input.query, 60);
+  const path = typeof input.path === 'string' ? input.path : input.file_path;
+  if (typeof path === 'string') return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+  if (typeof input.command === 'string') return preview(input.command, 50);
+  if (typeof input.url === 'string') {
+    try { return new URL(input.url).hostname; }
+    catch { return preview(input.url, 40); }
+  }
+  if (typeof input.topic === 'string') return preview(input.topic, 40);
+  if (typeof input.content === 'string') return preview(input.content, 40);
+  for (const value of Object.values(input)) {
+    if (typeof value === 'string' && value) return preview(value, 40);
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  }
+  return '';
+}
+
 export function newToolActivity(entries: ActivityEntry[], data: Payload, id: string, now: number): ActivityEntry | undefined {
   const toolCallId = callId(data);
   if (toolCallId && entries.some(entry => entry.type === 'tool' && entry.toolCallId === toolCallId)) return;
   const inputDetail = typeof data.input === 'string' ? data.input : data.input == null ? '' : JSON.stringify(data.input, null, 2);
-  return { type: 'tool', id, toolCallId, name: typeof data.name === 'string' ? data.name : 'tool',
+  const name = typeof data.name === 'string' ? data.name : 'tool';
+  return { type: 'tool', id, toolCallId, name, label: toolLabels[name] || '在行动', arg: toolArgument(data.input),
     ts: now, inputDetail: bounded(inputDetail) };
 }
 
@@ -175,7 +210,7 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
     } else entry.workspaceFile = workspaceFile;
   }
   const summary = (downloadReference ? detail : displaySummary || detail).trim().replace(/\s+/g, ' ');
-  entry.result = summary.length > 120 ? summary.slice(0, 119) + '…' : summary || (entry.error ? '工具执行失败，服务端未返回详情' : '');
+  entry.result = preview(summary, 120) || (entry.error ? '工具执行失败，服务端未返回详情' : '');
   entry.durationMs = nonnegative(metadata.duration_ms);
   entry.totalOutputBytes = nonnegative(metadata.total_output_bytes);
   entry.outputTruncated = metadata.truncated === true || detail.length > DETAIL_LIMIT;

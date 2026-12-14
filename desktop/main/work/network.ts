@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { SceneTask, SceneTaskSnapshot, SubagentTaskDetail } from '../../shared/subagent';
 import type { LocalFileRevealResult } from '../../shared/local-file';
 import type { PermissionMode } from '../../shared/security';
-import { workAttentionItems, workPlanVersionHeader, workReviewExecution, type WorkChatSource, type WorkResult } from '../../shared/work/domain';
+import { workReviewing, workAttentionItems, workPlanVersionHeader, workReviewExecution, type WorkChatSource, type WorkResult } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
 import type { WorkItems } from './items';
 import type { AgentBridge } from '../agent-bridge/registry';
@@ -198,7 +198,7 @@ export class WorkNetwork {
             ...workTaskSummary(item, byProject.get(item.projectId)?.rules),
             project: byProject.get(item.projectId)?.name,
             sourceSceneId: item.launches?.at(-1)?.sceneId || item.sourceSceneId,
-            latestResultId: delivery?.resultId, reason: blockers.get(item.id), questions: item.questions?.filter((q): q is typeof q & { status: 'open' | 'deferred' } => q.status !== 'answered'),
+            latestResultId: delivery?.resultId, reviewing: workReviewing(item) || undefined, reason: blockers.get(item.id), questions: item.questions?.filter((q): q is typeof q & { status: 'open' | 'deferred' } => q.status !== 'answered'),
             deliveryVersion: delivery?.deliveryVersion,
           };
         });

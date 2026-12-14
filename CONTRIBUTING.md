@@ -1,0 +1,109 @@
+# Contributing / 参与贡献
+
+[English](#english) · [简体中文](#简体中文)
+
+## English
+
+A reproducible issue, a documentation fix or a small plugin example is a good first contribution. You can write in English or Chinese.
+
+### Reproduce a problem
+
+Include the client version, OS and architecture, steps, expected result and what happened. For Web, include the browser and deployment mode. Replace Loom links, tokens, private messages and local paths with examples before sharing screenshots or logs. Report [security vulnerabilities](SECURITY.md) privately.
+
+### Make a change
+
+Use Node.js 22 (at least 22.13) or 24+. Start with the [quick checks](#checks), [desktop setup](README.md#run-from-source) or [plugin SDK](plugins/sdk/README.md).
+
+- Use the [architecture guide](docs/architecture.md#english) to find the feature that owns the behavior. Run `npm run check` before testing the affected flow.
+- Describe the problem and the user-visible change in the pull request. Include a regression test or steps to verify the result. Note any skipped checks and which external services you replaced.
+- Preserve upstream notices when importing code or assets. See the [checks](#checks) and [brand guidelines](BRAND_GUIDELINES.md#english). Contributions submitted for inclusion follow [Apache-2.0, section 5](LICENSE) unless explicitly stated otherwise or covered by a separate agreement.
+
+## 简体中文
+
+可以从补充复现步骤、修正文档或提供插件示例开始。中文和英文都可以。
+
+### 反馈问题
+
+请提供客户端版本、系统与处理器架构、复现步骤、预期和实际结果。网页版请附浏览器和部署方式。分享日志或截图前，用示例替换 Loom 链接、令牌、私人消息和本机路径。[安全漏洞](SECURITY.md)请私下报告。
+
+### 提交改动
+
+请使用 Node.js 22（至少 22.13）或 24 及以上版本。可从[快速检查](#checks)开始，桌面开发参考[源码运行说明](README_CN.md#从源码运行)，插件开发参考 [SDK](plugins/sdk/README.md)。
+
+- 从[架构指南](docs/architecture.md#简体中文)找到所属功能，遵循[开发约定](AGENTS.md)。先运行 `npm run check`，再验证受影响的流程。
+- 在 PR 里说明问题和用户能观察到的变化，提供回归测试或验证步骤，注明跳过的检查和使用替身的外部服务。
+- 引入外部代码或素材时保留来源和许可声明。请参阅[检查清单](#checks)和[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。除非另有明确声明或单独协议，提交给项目合入的贡献适用 [Apache-2.0 第 5 条](LICENSE)。
+
+## Checks
+
+The [shared CI job](.github/workflows/checks.yml) runs these checks without Rust, signing credentials or a native Electron download. To switch to desktop development, run `npm ci` again without the skip flag.
+
+以下命令在仓库根目录执行，适用于没有 Rust、签名证书和 Electron 二进制文件的环境。切换到桌面开发时，去掉跳过下载的变量，重新执行 `npm ci`。
+
+```sh
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
+npm run check
+npm test -- tests/web tests/repository.test.ts
+npm run test:distribution
+```
+
+| Change / 改动 | Local checks / 本地检查 |
+| --- | --- |
+| Desktop code / 桌面代码 | `npm run check`, `npm test` |
+| Module boundaries / 模块边界 | `npm run test:architecture` |
+| Desktop events and Connector routes / 桌面事件与连接器路由 | `npm test -- tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs` |
+| Renderer / 渲染层 | `npm run lint:react`, `npm run lint:styles`, `npm run check:styles`, `npm run format:styles:check` |
+| Web UI (Chrome) / 网页界面 | `npm run test:web-styles` |
+| Plugin types / 插件类型 | `npm run typecheck:sdk` |
+| Public plugin guide / 插件文档示例 | `npm run test:plugins-ui -- --quickstart`, `npm run test:plugins-packaged -- --quickstart` |
+| Web and SDK archives / Web 和 SDK 发行包 | `npm run test:distribution` |
+| Chat and Work / 对话与事项 | `npm run test:chat-sessions`, `npm run test:work-journey` |
+| Portal tools / Portal 工具 | `npm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
+| Work queue on macOS / macOS 执行队列 | `npm run build:portal`, `npm run test:subagent-runtime -- --work-default-directory` |
+| Context compaction on macOS / macOS 上下文压缩 | `npm run build:portal`, `npm run test:subagent-runtime -- --compaction-only` |
+| Desktop package / 桌面打包 | `npm run package` (macOS local test / macOS 本机测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package`) |
+
+The quickstart tests import the [SDK guide](DEVELOPER-API-SDK.md) example directly. For the optional multi-window suite, download [Starmap v1.3.0](https://github.com/chunqing-liu/starmap/tree/43b1ab438921cc1445d98975807b638f023118d2) separately. From the client checkout, replace the sample path with your local Starmap source directory.
+
+```sh
+STARMAP=/absolute/path/to/starmap
+npm --prefix "$STARMAP" ci
+npm --prefix "$STARMAP" run build
+STARMAP_PLUGIN_DIR="$STARMAP/dist" npm run test:plugins-packaged
+```
+
+带 `--quickstart` 的测试直接使用 SDK 文档示例。多窗口测试另需构建上述 Starmap 示例，设置 `STARMAP_PLUGIN_DIR` 为其 `dist` 绝对路径并去掉 `--quickstart`。这里的 `test:plugins-packaged` 使用生产渲染资源。验证实际安装包中的官方插件请先打包，再运行 `npm run test:work-plugin-install`。
+
+### CI and releases / 持续集成与发布
+
+Pushes to `main` and manual desktop tests use both repositories’ `main` branches. The client sets the Heart Portal branch in [.gitmodules](.gitmodules). To reproduce that pairing in a clean client checkout on `main`, run `git submodule update --init --remote -- heart-portal`. Pull requests test the merge result and its recorded submodule revision.
+
+主仓推送到 `main` 和手动桌面测试都使用两个仓库的 `main`。在干净的主仓 `main` 上用 `git submodule update --init --remote -- heart-portal` 可复现这组版本。PR 检查使用合并结果和其中记录的子模块版本。
+
+[Desktop CI](.github/workflows/desktop-tests.yml) runs `npm run test:all` on macOS and Windows. Hosted runners set `PORTAL_DESKTOP_TEST_BACKGROUND=0` to skip the macOS login service. For local macOS runs, use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run test:all`. Check `test-results/summary.md` for skipped coverage and failed steps.
+
+主分支和 PR 的桌面测试使用本地测试签名。macOS 本机运行全套测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run test:all`，报告在 `test-results/summary.md`。托管运行器用 `PORTAL_DESKTOP_TEST_BACKGROUND=0` 跳过真实登录服务。
+
+The [release workflow](.github/workflows/release.yml) checks the tagged commit, including its pinned Heart Portal revision. Push changes to the submodule repository before updating the client reference. Use the original push run ID to retry a build. [Retry publication](.github/workflows/publish-existing.yml) requires a run on the tagged commit with all three native builds successful. To retain that option, rerun the original push or dispatch the build from the original tag.
+
+发布前确认 Heart Portal 的改动已在子模块仓库可用，并更新客户端锁定的提交。仅在本机修改子模块的文件，其他贡献者和 CI 都无法取得改动。重试构建时用首次通过预检的推送记录，流程会核对标签与原提交。若要保留单独重发产物的能力，请重跑原始推送记录，或从原标签触发重试。重发要求三个平台在同次运行中成功，运行所在提交必须与标签一致。请勿在 PR 中提交证书或令牌。
+
+[Release targets](scripts/release-targets.json) define the build matrix and artifact names. Change `runner` when updating the CI image. Keep `target` stable for downloads and `legacy` for retrying complete older builds. For tags that predate the target file, rerun the original push workflow to rebuild.
+
+[发布平台表](scripts/release-targets.json)同时用于构建、重发和产物校验。升级运行环境只改 `runner`。保留 `target` 和 `legacy`，避免下载地址失效。重发需要同一次运行的一整套产物。若旧标签缺少平台表，需要重新构建时请在原推送记录中重跑。
+
+Use the major version tags for GitHub Actions and the stable Rust toolchain. [Dependabot](.github/dependabot.yml) groups weekly Action updates for review. Verify the upstream release and review changes to permissions and runner requirements before merging.
+
+GitHub Actions 跟随主版本标签，Rust 工具链使用 stable。运行编号由重试时提供，工作流编号从当前仓库查询，fork 无需修改。Dependabot 每周汇总更新建议，合并前请核对上游版本、权限和运行环境。可用 `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` 检查工作流，安装 ShellCheck 后还会检查内嵌脚本。
+
+### Dependency changes / 依赖变更
+
+The client and bundled Pi use separate lockfiles. Check both, then run the packaging tests for the affected runtime. Electron appears under `devDependencies` and ships in the application. Include it when reviewing advisories.
+
+客户端和内置 Pi 分别锁定依赖。根目录的生产依赖审计不包含 Electron 和 Pi。请分别核对下列报告，升级后用实际打包产物回归。涉及安全漏洞时按[安全报告流程](SECURITY.md)私下反馈。
+
+```sh
+npm audit
+npm audit --omit=dev
+npm audit --prefix scripts/portal-runtime/pi --omit=dev
+```

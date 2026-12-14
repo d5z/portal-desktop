@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import targets from './release-targets.json' with { type: 'json' };
 
-const [input, output, version] = process.argv.slice(2);
-if (!input || !output || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Usage: stage-release.mjs artifacts output X.Y.Z');
+const [input, output, version, layout] = process.argv.slice(2);
+if (!input || !output || !/^\d+\.\d+\.\d+$/.test(version) || (layout && !['target', 'legacy'].includes(layout))) {
+  throw new Error('Usage: stage-release.mjs artifacts output X.Y.Z [target|legacy]');
+}
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 async function files(root) {
   const result = [];
@@ -20,11 +23,13 @@ function exactlyOne(items, label) {
 }
 await mkdir(output, { recursive: true });
 if ((await readdir(output)).length) throw new Error('Release staging directory must be empty; refusing to include stale assets.');
-for (const [artifact, platform, arch, label] of [
-  ['portal-desktop-macos-14', 'darwin', 'arm64', 'macos-arm64'],
-  ['portal-desktop-macos-15-intel', 'darwin', 'x64', 'macos-x64'],
-  ['portal-desktop-windows-latest', 'win32', 'x64', 'windows-x64'],
-]) {
+// Older runs used runner labels. Require a complete set matching the successful jobs.
+const artifacts = (await readdir(input)).filter(name => name.startsWith('portal-desktop-'));
+const key = layout ?? (targets.every(t => artifacts.includes('portal-desktop-' + t.legacy)) ? 'legacy' : 'target');
+if (artifacts.length > targets.length) throw new Error('Unexpected extra release artifacts');
+for (const target of targets) {
+  const { platform, arch, target: label } = target;
+  const artifact = 'portal-desktop-' + target[key];
   const contents = await files(path.join(input, artifact));
   const metadata = exactlyOne(contents.filter(f => path.basename(f) === 'runtime-bundle.json'), 'runtime manifest');
   const bundle = JSON.parse(await readFile(metadata, 'utf8'));

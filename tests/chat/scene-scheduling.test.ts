@@ -32,6 +32,20 @@ it('keeps client-only unknown status out of Portal ledger results', () => {
   expect(publicSceneTasks({ tasks }, new Set(['a'])).map(task => task.status)).toEqual(['queued']);
 });
 
+it.each([
+  ['interrupted', 'Portal restarted while the task was running', '已写入的文件'],
+  ['timeout', '', '执行时限'],
+  ['failed', 'subagent exited without a status', '意外退出'],
+  ['failed', 'The model made no progress for 12 seconds.', '12 秒'],
+  ['failed', 'Auto-compaction failed: 400 private-response', '原会话已保留'],
+  ['failed', 'Context overflow recovery failed after one compact-and-retry attempt.', '缩短输入'],
+])('explains how to recover a %s run after %s', (status, error, action) => {
+  const task = { task_id: 'sub_stopped', scene_id: 'a', status, created_ms: 10, error };
+  const [row] = publicSceneTasks({ tasks: [task] }, new Set(['a']));
+  expect(row.error).toContain(action);
+  expect(row.error).not.toContain('private-response');
+});
+
 it('only exposes bounded, scene-scoped task status and generic auth errors', () => {
   const task = { task_id: 'task1', scene_id: 'a', status: 'failed', created_ms: 10, error: '401 secret-key', brief_head: 'private instructions' };
   expect(publicSceneTasks({ tasks: [task, {...task, scene_id:'other'}]}, new Set(['a']))).toEqual([
@@ -121,7 +135,8 @@ it('reads a ledger with 128 complete follow-up messages', async () => {
 });
 it('observes atomic ledger replacement without polling and stops on dispose', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(),'scene-task-watch-'));
-  const listener = vi.fn(); const observer = new SceneTaskObserver(listener,()=>new Set(['a']));
+  const listener = vi.fn();
+  const observer = new SceneTaskObserver(() => void observer.read().then(listener),()=>new Set(['a']));
   const task = {task_id:'task1',scene_id:'a',status:'running',created_ms:10};
   try {
     await writeFile(path.join(directory,'ledger.json'),JSON.stringify({tasks:[task]}));
@@ -146,7 +161,7 @@ it('publishes the first task when the Portal creates its state directory after s
   const root = await mkdtemp(path.join(os.tmpdir(),'scene-task-startup-'));
   const directory = path.join(root,'state');
   const listener = vi.fn();
-  const observer = new SceneTaskObserver(listener,()=>new Set(['a']));
+  const observer = new SceneTaskObserver(() => void observer.read().then(listener),()=>new Set(['a']));
   try {
     expect(await observer.configure(directory)).toEqual([]);
     await mkdir(directory);
@@ -481,7 +496,7 @@ it.each([
   } finally {runtime.dispose();}
 });
 
-it.each(['queued','thinking','replying','working','waiting','reconnecting'])('prioritizes the current %s stream over an old task ledger', status => {
+it.each(['queued','thinking','replying','working','waiting','reconnecting'] as const)('prioritizes the current %s stream over an old task ledger', status => {
   const state:any={items:[],currentScene:{sceneId:'a'},sceneTasks:[],changed:vi.fn()};
   const activity=vi.fn();
   const runtime=createSceneRuntime(state,{onSceneActivity:activity},()=>({

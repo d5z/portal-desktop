@@ -1,6 +1,6 @@
 # Town Plugin SDK 1.10.0
 
-TypeScript types for the host-injected `window.grove`. This package has no runtime and is not published to npm.
+TypeScript types for the host-injected `window.grove`. This package has no runtime and is not published to npm. It includes the [Apache-2.0 license](LICENSE) and [attribution notices](NOTICE). Keep both files when vendoring the SDK.
 
 From your plugin project, install this directory or an `npm pack` tarball:
 
@@ -10,13 +10,19 @@ npm install --save-dev /path/to/Town-Client/plugins/sdk
 
 For standalone CI, vendor a fixed copy inside the plugin repository and depend on `file:vendor/grove-plugin-sdk`, as [Starmap](https://github.com/chunqing-liu/starmap) does. Commit the lockfile.
 
-All APIs, permissions, minimum versions, examples and publishing instructions are maintained in the [developer guide](../../DEVELOPER-API-SDK.md#grove-插件-sdk). The type contract is [index.d.ts](index.d.ts).
+All APIs, permissions, minimum versions, examples and publishing instructions are maintained in the [developer guide](https://github.com/d5z/portal-desktop/blob/main/DEVELOPER-API-SDK.md#grove-插件-sdk). The type contract is [index.d.ts](index.d.ts).
+
+## Bundled plugins
+
+Keep the `id` in `desktop.plugin.json` stable across releases. The desktop client uses it to match upgrades and retain plugin data and settings.
+
+To ship a plugin with the desktop client, add its manifest ID and source directory to the [bundled plugin list](https://github.com/d5z/portal-desktop/blob/main/desktop/main/plugins/bundled.ts). Forge copies these directories into the app. The host checks each bundled manifest against the registered ID. Selecting a release in the Tools library sends `POST beings://desktop/api/plugins/{id}` and requires user confirmation before installation or upgrade.
 
 ## Work questions and delivery receipts
 
 Set `minSdkVersion` to `1.10.0` if you use the following fields. Use `work.read` to retrieve `questions` from `grove.work.items.get(id)`. Use `work.write` for `grove.work.items.updateQuestion(id, input)`. The actions are `answer`, `defer` and `reopen`. A question’s `notification` tracks delivery of its answer. A result’s `portalCallback` tracks delivery of the result. Check the task stage and accepted result ID for acceptance.
 
-See [Work contracts](work.d.ts) and the [question handling example](../../DEVELOPER-API-SDK.md#任务问答与回执).
+See [Work contracts](work.d.ts) and the [question handling example](https://github.com/d5z/portal-desktop/blob/main/DEVELOPER-API-SDK.md#任务问答与回执).
 
 ## Earlier versions
 
@@ -26,13 +32,13 @@ SDK 1.5 adds clickable HTTP(S) links and `grove.ui.openExternal()` (`external.op
 
 Package 1.6 adds the DSH compatibility types in [dsh.d.ts](dsh.d.ts), also exported from the package root. DSH services use a Cordis Context.
 
-Grove SDK 1.7 adds `grove.work` for reading the connected Being's goals, tasks, attention queue and paged results. Declare `work.read` and `minSdkVersion: "1.7.0"` in the manifest. Subscribe with `grove.work.onChange()`, then load the visible list again on each invalidation. See [the Work API types](work.d.ts) and the [Work example](../work-example).
+Grove SDK 1.7 adds `grove.work` for reading the connected Being's goals, tasks, attention queue and paged results. Declare `work.read` and `minSdkVersion: "1.7.0"` in the manifest. Subscribe with `grove.work.onChange()`, then load the visible list again on each invalidation. See [the Work API types](work.d.ts) and the [Work example](https://github.com/d5z/portal-desktop/tree/main/plugins/work-example).
 
 Grove SDK 1.8 adds `work.write` for creating and editing goals and tasks, linking registered projects and accepting a delivery. Declare `work.execute` to start a task and configure a dependency wake-up. Set `minSdkVersion: "1.8.0"` for these additions. Retain the original `requestId` to check an uncertain launch. When accepting a delivery, submit the result ID and task plan version that the user reviewed.
 
 Grove SDK 1.9 adds `contributes.workView` for an enabled plugin to provide the Work surface. Declare `work.read` and `work.view` to receive Work links and report the current selection. The host can navigate to a source message or preview an archived delivery file. Declare `work.import` to show and update the current Being’s external session selection.
 
-The DSH subset includes local commands, sidebar tabs, default shortcuts, Town scene navigation, settings navigation, host-selected OpenAI-compatible streaming text/image generation, image storage and credential resolution. Installed service providers take precedence. See [DSH compatibility](../DSH-COMPATIBILITY.md) before depending on an API. The host types describe Town's supported subset; continue using the upstream DSH packages for Cordis Context augmentation.
+The DSH subset includes local commands, sidebar tabs, default shortcuts, Town scene navigation, settings navigation, host-selected OpenAI-compatible streaming text/image generation, image storage and credential resolution. Installed service providers take precedence. See [DSH compatibility](https://github.com/d5z/portal-desktop/blob/main/plugins/DSH-COMPATIBILITY.md) before depending on an API. The host types describe Town's supported subset; continue using the upstream DSH packages for Cordis Context augmentation.
 
 Image references use Harness's `sha256:<64 lowercase hex>` identifier. Pass this ID unchanged to `attachments.imageHostPath`; the host resolves the local object path. The original dsh-pet attachment route is tested both immediately after upload and after a cold host restart.
 

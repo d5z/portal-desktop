@@ -1,8 +1,7 @@
+import { isSceneGroup, type SceneGroup } from "../desktop/shared/chat-scenes";
 import type { ChatScene } from "../desktop/shared/types";
-export interface WebScenes {
-  active: string;
+export interface WebScenes extends SceneGroup {
   scope: "current" | "all";
-  scenes: ChatScene[];
 }
 const key = (endpoint: string) => "town-web:scenes:" + endpoint;
 const validId = (id: unknown): id is string =>
@@ -33,19 +32,8 @@ export function loadScenes(
   if (
     !group ||
     !["current", "all"].includes(group.scope) ||
-    !Array.isArray(group.scenes) ||
-    !group.scenes.length ||
-    group.scenes.length > 500 ||
-    group.scenes.some(
-      (scene) =>
-        !validId(scene?.scene_id) ||
-        typeof scene.scene_meta?.scene_label !== "string" ||
-        !scene.scene_meta.scene_label.trim() ||
-        scene.scene_meta.scene_label.length > 128,
-    ) ||
-    !group.scenes.some((scene) => scene.scene_id === group.active) ||
-    new Set(group.scenes.map((scene) => scene.scene_id)).size !==
-      group.scenes.length
+    group.scenes?.length > 500 ||
+    !isSceneGroup(group, validId)
   )
     throw new Error("无法读取此 Being 的对话目录，请检查浏览器存储后重试。");
   return { ...group, active: group.scenes[0].scene_id, scope: "current" };

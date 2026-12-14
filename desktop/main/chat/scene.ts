@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { isSceneGroup, type SceneGroup } from '../../shared/chat-scenes';
 import type { ChatScene } from '../../shared/types';
 
 // A room belongs to this persistent desktop profile, independently of the
@@ -38,21 +39,16 @@ function sceneLabel(value: unknown): string {
   return label;
 }
 
-interface SessionGroup { active: string; scenes: ChatScene[] }
-
 /** Per-Being scene directory. Browsing never rewrites it. */
 export class ChatSessions {
-  private groups: Record<string, SessionGroup> = {};
+  private groups: Record<string, SceneGroup> = {};
   constructor(private directory: string, private fallback: ChatScene) {}
   async load() {
     try {
       const saved = JSON.parse(await readFile(path.join(this.directory, 'chat-sessions.json'), 'utf8'));
       if (saved.version !== 1 || !saved.groups || typeof saved.groups !== 'object' || Array.isArray(saved.groups)) throw new Error('对话目录无效');
-      for (const group of Object.values(saved.groups) as SessionGroup[]) {
-        if (!group || !Array.isArray(group.scenes) || !group.scenes.length || group.scenes.some(scene =>
-          !validSceneId(scene?.scene_id) ||
-          typeof scene.scene_meta?.scene_label !== 'string' || !scene.scene_meta.scene_label.trim() || scene.scene_meta.scene_label.length > 128) ||
-          new Set(group.scenes.map(scene => scene.scene_id)).size !== group.scenes.length || !group.scenes.some(scene => scene.scene_id === group.active)) throw new Error('对话目录无效');
+      for (const group of Object.values(saved.groups)) {
+        if (!isSceneGroup(group, validSceneId)) throw new Error('对话目录无效');
         group.active = group.scenes[0].scene_id;
       }
       this.groups = saved.groups;
@@ -109,7 +105,7 @@ export class ChatSessions {
       scenes: group.scenes.filter(scene => scene.scene_id !== id),
     });
   }
-  private async save(endpoint: string, group: SessionGroup) {
+  private async save(endpoint: string, group: SceneGroup) {
     const groups = { ...this.groups, [endpoint]: group };
     const file = path.join(this.directory, 'chat-sessions.json');
     await writeFile(file + '.tmp', JSON.stringify({ version: 1, groups }), { mode: 0o600 });

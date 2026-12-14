@@ -21,6 +21,7 @@ jobs:
       commit: ${{ steps.source.outputs.commit }}
       publish: ${{ steps.source.outputs.publish }}
       test_suffix: ${{ steps.source.outputs.test_suffix }}
+      targets: ${{ steps.validate.outputs.targets }}
     steps:
       - name: Resolve the tag and original commit
         id: source
@@ -33,9 +34,13 @@ jobs:
           tag=$GITHUB_REF_NAME
           commit=$GITHUB_SHA
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
-            gh run view "$SOURCE_RUN" --json headBranch,headSha,workflowName,event,jobs > "$RUNNER_TEMP/source.json"
-            jq -e '.event == "push" and .workflowName == "Build paired client release" and any(.jobs[]; .name == "preflight" and .conclusion == "success")' "$RUNNER_TEMP/source.json" >/dev/null
+            [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || exit 1
+            workflow_id=$(gh api "repos/$GH_REPO/actions/workflows/release.yml" --jq .id)
+            gh run view "$SOURCE_RUN" --json headBranch,headSha,workflowDatabaseId,event,jobs > "$RUNNER_TEMP/source.json"
+            jq -e --argjson workflow "$workflow_id" '
+              .workflowDatabaseId == $workflow and .event == "push" and
+              any(.jobs[]; .name == "preflight" and .conclusion == "success")
+            ' "$RUNNER_TEMP/source.json" >/dev/null
             tag=$(jq -r .headBranch "$RUNNER_TEMP/source.json")
             commit=$(jq -r .headSha "$RUNNER_TEMP/source.json")
           fi
@@ -49,10 +54,12 @@ jobs:
             echo '::error title=Invalid version tag::Use vX.Y.Z for a release or X.Y.Z-test[.N] for a test build.'
             exit 1
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "test_suffix=$test_suffix" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "commit=$commit"
+            echo "publish=$publish"
+            echo "test_suffix=$test_suffix"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ steps.source.outputs.tag }}
@@ -61,6 +68,7 @@ jobs:
         with:
           node-version: '22'
       - name: Validate the version and refuse published or moved tags
+        id: validate
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -89,18 +97,24 @@ jobs:
             echo "::error title=Duplicate release::$VERSION_TAG already has a GitHub Release; publish a new version instead"
             exit 1
           fi
-  build:
+          jq -r '"targets=\(tojson)"' scripts/release-targets.json >> "$GITHUB_OUTPUT"
+  checks:
     needs: preflight
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ needs.preflight.outputs.commit }}
+  build:
+    name: build (${{ matrix.target }})
+    needs: [preflight, checks]
     defaults:
       run:
         working-directory: client
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15-intel, windows-latest]
-    # Keep the original job/artifact IDs used by staging and publication retries.
-    runs-on: ${{ matrix.os == 'macos-14' && 'macos-15' || matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 120 || matrix.os == 'macos-15-intel' && 60 || 45 }}
+        include: ${{ fromJSON(needs.preflight.outputs.targets) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}
     steps:
@@ -163,6 +177,7 @@ jobs:
           key: ${{ steps.task-node-cache.outputs.cache-primary-key }}
       - name: Verify isolated Windows Python and Node task workflows
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           node tests/windows/windows-sandbox-cancellation-native.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -189,7 +204,9 @@ jobs:
         run: npm run test:packaged-runtime
       - name: Verify subagent with the bundled Portal runtime
         if: runner.os == 'macOS'
-        run: npm run test:subagent-runtime
+        run: |
+          npm run test:subagent-runtime
+          npm run test:subagent-runtime -- --work-default-directory
       - name: Verify cloud viewer resources inside ASAR
         if: runner.os == 'macOS'
         run: node tests/home/home-viewer-electron.mjs --packaged
@@ -230,7 +247,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: needs.preflight.outputs.publish == 'true'
         with:
-          name: portal-desktop-${{ matrix.os }}
+          name: portal-desktop-${{ matrix.target }}
           path: |
             client/out/make/
             client/resources/runtime-bundle.json
@@ -270,8 +287,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: portal-desktop-*
       - name: Validate all three platform packages and stage checksums
-        run: node scripts/stage-release.mjs artifacts release "$(node -p 'require("./package.json").version')"
+        run: node scripts/stage-release.mjs artifacts release "$(node -p 'require("./package.json").version')" target
       - name: Publish the complete paired release
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}

@@ -2,14 +2,23 @@
   "name": "@beings/grove-plugin-sdk",
   "version": "1.10.0",
   "description": "TypeScript contracts for the Grove desktop SDK and Town DSH compatibility services",
-  "license": "MIT",
+  "author": "Dimension 5 Pte. Ltd.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/d5z/portal-desktop.git",
+    "directory": "plugins/sdk"
+  },
+  "bugs": "https://github.com/d5z/portal-desktop/issues",
   "types": "index.d.ts",
   "files": [
     "index.d.ts",
     "agent.d.ts",
     "work.d.ts",
     "dsh.d.ts",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "peerDependencies": {
     "@types/node": ">=22"

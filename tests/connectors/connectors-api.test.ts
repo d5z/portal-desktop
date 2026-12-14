@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HomeConnectors } from '../../desktop/main/home/connectors';
-import { HomeError, homeErrorMessage } from '../../desktop/main/home/protocol';
-import { connectorNetworkPath } from '../../desktop/shared/home';
-
-function transport() {
-  return { request: vi.fn() } as unknown as { request: ReturnType<typeof vi.fn> };
-}
+import { homeErrorMessage } from '../../desktop/main/home/protocol';
+import { connectorListQuery, connectorNetworkPath } from '../../desktop/shared/home';
 
 describe('Home Connector transport', () => {
   it('binds local installation metadata to the Home session and keeps the raw detail body', async () => {
@@ -13,9 +9,10 @@ describe('Home Connector transport', () => {
     const body = JSON.stringify(published, null, 2);
     const client = { authenticated: true, sessionVersion: 1, request: vi.fn(async (_path, _init, read) => read(new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8' } }))) };
     const api = new HomeConnectors(client as never, vi.fn());
-    const response = await api.appDetailResponse('release');
+    const request = new Request('beings://desktop/api/v1/me/app-catalog/release');
+    const response = await api.request('app-detail', ['release'], new URLSearchParams(), request);
     expect(await response.text()).toBe(body);
-    const rendererDetail = await api.appDetail('release');
+    const rendererDetail = await (await api.request('app-detail', ['release'], new URLSearchParams(), request)).json();
     if (rendererDetail.kind === 'local_kit') rendererDetail.local_kit.install_manifest.name = 'renderer-altered';
     expect(api.localKitSource('release').local_kit.install_manifest.name).toBe('published-kit');
     client.sessionVersion++;
@@ -28,26 +25,24 @@ describe('Home Connector transport', () => {
     expect(homeErrorMessage(409, 'connector_account_identity_missing')).toContain('尚未识别第三方账号');
   });
 
-  it('resolves service-relative Connector icons against the Home origin', async () => {
-    const client = transport();
-    client.request.mockResolvedValueOnce(Response.json({ enabled: true, items: [{ icon_url: 'assets/connector-icons/github.svg', runtimes: ['local'], local_install_url: 'portal-kit://install?market=grove&release=release' }], next_after: null }));
-    client.request.mockResolvedValueOnce({ name: 'GitHub', icon_url: 'assets/connector-icons/github.svg', accounts: [], methods: [] });
+  it('does not send a pending write to the next signed-in account', async () => {
+    const client = { sessionVersion: 1, request: vi.fn() };
     const api = new HomeConnectors(client as never, vi.fn());
-    await expect(api.catalog()).resolves.toMatchObject({ items: [{ icon_url: 'https://home.beings.town/assets/connector-icons/github.svg', runtimes: ['local'], local_install_url: 'portal-kit://install?market=grove&release=release' }] });
-    await expect(api.detail('release')).resolves.toMatchObject({ icon_url: 'https://home.beings.town/assets/connector-icons/github.svg' });
+    const request = new Request('beings://desktop/api/v1/me/kit-installations/example/being-access', {
+      method: 'PUT', body: JSON.stringify({ enabled: true, expected_revision: 2 }),
+    });
+    const write = api.request('being-access', ['example'], new URLSearchParams(), request);
+    client.sessionVersion++;
+    await expect(write).rejects.toMatchObject({ status: 409, code: 'home_session_changed' });
+    expect(client.request).not.toHaveBeenCalled();
   });
 
-  it('keeps lifecycle request ids stable when a caller retries an operation', async () => {
-    const client = transport();
-    client.request.mockResolvedValue({});
-    const api = new HomeConnectors(client as never, vi.fn());
-    await api.lifecycle('installation', 'uninstall', 7, '00000000-0000-4000-8000-000000000001');
-    await api.lifecycle('installation', 'uninstall', 7, '00000000-0000-4000-8000-000000000001');
-    const bodies = client.request.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
-    expect(bodies).toEqual([
-      { action: 'uninstall', expected_revision: 7, request_id: '00000000-0000-4000-8000-000000000001' },
-      { action: 'uninstall', expected_revision: 7, request_id: '00000000-0000-4000-8000-000000000001' },
-    ]);
+  it('keeps the catalog byte limit on character boundaries and uses Home pagination names', () => {
+    const q = '文'.repeat(33);
+    expect(connectorListQuery('catalog', { q: '  ' + q + '😀' }).get('q')).toBe(q);
+    expect(connectorListQuery('legacy-catalog', { q: q + 'A' }).get('q')).toBe(q + 'A');
+    expect(connectorListQuery('installations', { after: 'next/page' }).toString()).toBe('limit=50&after=next%2Fpage');
+    expect(connectorListQuery('local-kit-history', {}).toString()).toBe('limit=12');
   });
 
   it('rejects missing connector route identifiers before constructing a request', () => {
@@ -55,31 +50,9 @@ describe('Home Connector transport', () => {
     expect(() => connectorNetworkPath('installation', [undefined])).toThrow('installation_id 无效');
   });
 
-  it.each([
-    ['kit_operation_changed', '应用状态已变化'],
-    ['kit_operation_in_progress', '尚未完成的安装或变更任务'],
-    ['kit_installation_removed', '此应用已断开'],
-    ['unknown_conflict', '当前状态与此操作冲突'],
-  ])('returns a rejected lifecycle result for %s without replaying the request', async (code, message) => {
-    const client = transport();
-    client.request.mockRejectedValue(new HomeError(409, code));
-    const api = new HomeConnectors(client as never, vi.fn());
-    await expect(api.lifecycle('installation', 'uninstall', 7, 'request')).resolves.toEqual({ accepted: false, message: expect.stringContaining(message) });
-    expect(client.request).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([0, 500])('keeps an uncertain lifecycle failure at HTTP %s as an error', async status => {
-    const client = transport();
-    const error = new HomeError(status, status ? 'internal' : 'network');
-    client.request.mockRejectedValue(error);
-    const api = new HomeConnectors(client as never, vi.fn());
-    await expect(api.lifecycle('installation', 'uninstall', 7, 'request')).rejects.toBe(error);
-    expect(client.request).toHaveBeenCalledTimes(1);
-  });
-
   it('rejects unsafe authorization links before opening the browser', async () => {
     const openExternal = vi.fn();
-    const api = new HomeConnectors(transport() as never, openExternal);
+    const api = new HomeConnectors({} as never, openExternal);
     await expect(api.openAuthorization('https://user:pass@example.com/oauth')).rejects.toThrow('授权地址无效');
     expect(openExternal).not.toHaveBeenCalled();
   });

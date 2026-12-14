@@ -66,7 +66,7 @@ export interface HomeConnectorCatalogItem {
   release_id: string;
   kit_id: string;
   name: string;
-  /** Absolute URL resolved by the main process from Home's service-relative icon URL. */
+  /** Absolute URL resolved from Home's service-relative icon URL. */
   icon_url?: string | null;
   version: string;
   description: string;
@@ -120,7 +120,7 @@ export interface HomeConnectorSkill { export: string; name: string; description:
 export interface HomeConnectorDetail {
   pairing?: 'weixin_qr' | null;
   name: string;
-  /** Absolute URL resolved by the main process from Home's service-relative icon URL. */
+  /** Absolute URL resolved from Home's service-relative icon URL. */
   icon_url?: string | null;
   skills: HomeConnectorSkill[];
   accounts: HomeConnectorAccount[];
@@ -159,44 +159,53 @@ export interface HomeConnectorToolChange {
   request_id: string; expected_revision: number; being_profile_id?: string; enabled: boolean; confirm_write: boolean;
 }
 export interface HomeConnectorEnableAll { tools: (Omit<HomeConnectorToolChange, 'enabled'> & { enabled: true })[] }
-export const CONNECTOR_NETWORK_METHODS = {
-  'app-detail': 'GET', 'local-kit-bundle': 'GET',
-  catalog: 'GET', 'legacy-catalog': 'GET', 'local-kit-history': 'GET', 'report-local-kit-history': 'POST', installations: 'GET', installation: 'GET', detail: 'GET',
-  'remove-account': 'POST', preview: 'POST', confirm: 'POST', state: 'GET', advance: 'POST', cancel: 'POST',
-  tools: 'GET', 'set-tool': 'PUT', 'being-access': 'PUT', 'get-being-access': 'GET', lifecycle: 'POST',
-} as const;
-/** Renderer-visible protocol paths mirror the corresponding Home API resource names. */
+/** Renderer-visible requests and main-process routing use the same Home resources. */
 export const CONNECTOR_NETWORK_ROUTES = {
-  'app-detail': '/api/v1/me/app-catalog/:release_id',
-  'local-kit-bundle': '/api/v1/local-kit-bundles/:release_id/:sha256',
-  catalog: '/api/v1/me/app-catalog', 'legacy-catalog': '/api/v1/me/kit-catalog', 'local-kit-history': '/api/v1/me/local-kit-history', 'report-local-kit-history': '/api/v1/me/local-kit-history', installations: '/api/v1/me/kit-installations',
-  installation: '/api/v1/me/kit-installations/:installation_id',
-  detail: '/api/v1/me/kit-releases/:release_id/connector',
-  'remove-account': '/api/v1/me/kit-releases/:release_id/connector-accounts/:connection_id/remove',
-  preview: '/api/v1/me/kit-releases/:release_id/connector-preview',
-  confirm: '/api/v1/me/kit-connector-enables/:intent_id/confirm',
-  state: '/api/v1/me/kit-connector-enables/:intent_id',
-  advance: '/api/v1/me/kit-connector-enables/:intent_id/advance',
-  cancel: '/api/v1/me/kit-connector-enables/:intent_id/cancel',
-  tools: '/api/v1/me/kit-installations/:installation_id/connector-tools',
-  'set-tool': '/api/v1/me/kit-installations/:installation_id/connector-tools',
-  'being-access': '/api/v1/me/kit-installations/:installation_id/being-access',
-  'get-being-access': '/api/v1/me/kit-installations/:installation_id/being-access',
-  lifecycle: '/api/v1/me/kit-installations/:installation_id/actions',
+  'app-detail': { method: 'GET', path: '/api/v1/me/app-catalog/:release_id' },
+  'local-kit-bundle': { method: 'GET', path: '/api/v1/local-kit-bundles/:release_id/:sha256' },
+  catalog: { method: 'GET', path: '/api/v1/me/app-catalog' },
+  'legacy-catalog': { method: 'GET', path: '/api/v1/me/kit-catalog' },
+  'local-kit-history': { method: 'GET', path: '/api/v1/me/local-kit-history' },
+  'report-local-kit-history': { json: ['source_id', 'version'], method: 'POST', path: '/api/v1/me/local-kit-history' },
+  installations: { method: 'GET', path: '/api/v1/me/kit-installations' },
+  installation: { method: 'GET', path: '/api/v1/me/kit-installations/:installation_id' },
+  detail: { method: 'GET', path: '/api/v1/me/kit-releases/:release_id/connector' },
+  'remove-account': { method: 'POST', path: '/api/v1/me/kit-releases/:release_id/connector-accounts/:connection_id/remove' },
+  preview: { json: ['connection_id', 'method', 'reauthorize'], method: 'POST', path: '/api/v1/me/kit-releases/:release_id/connector-preview' },
+  confirm: { json: ['adopt', 'values'], method: 'POST', path: '/api/v1/me/kit-connector-enables/:intent_id/confirm' },
+  state: { method: 'GET', path: '/api/v1/me/kit-connector-enables/:intent_id' },
+  advance: { method: 'POST', path: '/api/v1/me/kit-connector-enables/:intent_id/advance' },
+  cancel: { method: 'POST', path: '/api/v1/me/kit-connector-enables/:intent_id/cancel' },
+  tools: { method: 'GET', path: '/api/v1/me/kit-installations/:installation_id/connector-tools' },
+  'set-tool': { json: ['component_id', 'connection_id', 'export', 'contract_digest', 'request_id', 'expected_revision', 'being_profile_id', 'enabled', 'confirm_write'], method: 'PUT', path: '/api/v1/me/kit-installations/:installation_id/connector-tools' },
+  'being-access': { json: ['enabled', 'expected_revision'], method: 'PUT', path: '/api/v1/me/kit-installations/:installation_id/being-access' },
+  'get-being-access': { method: 'GET', path: '/api/v1/me/kit-installations/:installation_id/being-access' },
+  lifecycle: { json: ['action', 'expected_revision', 'request_id'], method: 'POST', path: '/api/v1/me/kit-installations/:installation_id/actions' },
 } as const;
-export function connectorNetworkPath(operation: keyof typeof CONNECTOR_NETWORK_ROUTES, args: unknown[]) {
-  const value = (name: string) => {
-    const value = args.shift();
+export type ConnectorOperation = keyof typeof CONNECTOR_NETWORK_ROUTES;
+
+/** Encode only the identifiers declared by this resource. */
+export function connectorNetworkPath(operation: ConnectorOperation, args: readonly unknown[]) {
+  let index = 0;
+  return CONNECTOR_NETWORK_ROUTES[operation].path.replace(/:(\w+)/g, (_, name: string) => {
+    const value = args[index++];
     if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} 无效。`);
     return encodeURIComponent(value);
-  };
-  let path: string = CONNECTOR_NETWORK_ROUTES[operation];
-  for (const name of ['installation_id', 'release_id', 'connection_id', 'intent_id', 'sha256']) {
-    const token = ':' + name;
-    if (path.includes(token)) path = path.replace(token, value(name));
-  }
-  return path;
+  });
 }
+
+export function connectorListQuery(operation: ConnectorOperation, query: { q?: string; after?: string }) {
+  const params = new URLSearchParams({ limit: operation === 'installations' ? '50' : '12' });
+  if ((operation === 'catalog' || operation === 'legacy-catalog') && query.q?.trim()) {
+    const bytes = new Uint8Array(100);
+    const text = query.q.trim();
+    const { read } = new TextEncoder().encodeInto(text, bytes);
+    params.set('q', text.slice(0, read));
+  }
+  if (query.after) params.set('after', query.after);
+  return params;
+}
+
 export interface HomeConnectorAPI {
   appDetail(releaseId: string): Promise<HomeAppDetail>;
   catalog(query?: { q?: string; after?: string }): Promise<HomeConnectorCatalogPage>;

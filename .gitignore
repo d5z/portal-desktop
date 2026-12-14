@@ -11,6 +11,8 @@ resources/heart-portal*
 test-results/
 .env*
 /.portal-home.local.json
+/.archify/
+/.playwright-cli/
 plugins/*/dist/
 output
 resources/runtime-bundle.json

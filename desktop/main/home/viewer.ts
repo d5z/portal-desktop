@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { BaseWindow, WebContentsView, session, ipcMain, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -47,7 +48,7 @@ export class HomeViewer {
     view.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
     const current = () => this.current === generation && !view.webContents.isDestroyed();
     const fail = (phase: 'error' | 'expired') => { if (current()) { log('viewer_failed', { phase }); this.close(); this.publish(phase); } };
-    const transport = new HomeTransport(jar, computerId, event => { if (current()) view.webContents.send('home-viewer:event', event); }, () => fail('expired'), undefined, log);
+    const transport = new HomeTransport(jar, computerId, event => { if (current()) sendDesktopEvent(view.webContents, 'home-viewer:event', event); }, () => fail('expired'), undefined, log);
     this.transport = transport;
     jar.cookies.on('changed', (_event, cookie, cause, removed) => {
       if (removed && !['overwrite', 'expired-overwrite'].includes(cause) && cookie.name === 'bh_desktop') fail('expired');
@@ -61,7 +62,7 @@ export class HomeViewer {
           case 'ready': this.presentation(); return;
           case 'painted': this.publish('page'); return;
           case 'failed': fail('error'); return;
-          case 'expand': if (this.bounds?.visible && this.bounds.presentation === 'preview') owner.webContents.send('beings:home-expand'); return;
+          case 'expand': if (this.bounds?.visible && this.bounds.presentation === 'preview') sendDesktopEvent(owner.webContents, 'beings:home-expand'); return;
           case 'state': return await transport.read();
           case 'control': return await transport.control(value);
           case 'input': return await transport.input(value);
@@ -124,7 +125,7 @@ export class HomeViewer {
     const b = this.bounds;
     const visible = !!b?.visible && !!this.owner?.isVisible() && !this.owner?.isMinimized();
     this.transport?.setActive(visible && b?.presentation === 'browser');
-    if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.send('home-viewer:event', {
+    if (this.view && !this.view.webContents.isDestroyed()) sendDesktopEvent(this.view.webContents, 'home-viewer:event', {
       type: 'presentation', preview: b?.presentation !== 'browser', visible, dark: b?.dark === true, palette: this.palette?.(),
     });
   }

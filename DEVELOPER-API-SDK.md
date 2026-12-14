@@ -377,7 +377,7 @@ declare global {
 | `being.tasks.read` | `being.tasks.list()`、`being.tasks.onChange(callback)` | 读取当前场景任务状态，监听变化 |
 | `work.read` | `work.goals.list()`、`work.items.list/get`、`work.attention.list()`、`work.results.list({ before })`、`work.onChange(callback)` | 读取当前 Being 的事项，监听变化 |
 | `work.write` | `work.goals.create/update`、`work.items.create/update/linkGoal/updateQuestion`、`work.projects.linkGoal`、`work.deliveries.accept` | 写入事项、关联登记项目、验收交付 |
-| `work.execute` | `work.runs.start`、`work.automation.setWakeup` | 派发任务，配置前置任务验收后的自动唤醒 |
+| `work.execute` | `work.runs.start`、`work.automation.setWakeup` | 派发任务，配置前置任务验收后的自动启动 |
 | `ui` | `ui.notice(text)`、`ui.navigate(view, id?)` | 显示通知、打开客户端页面或资源 |
 | `external.open` | `ui.openExternal(url)`、点击普通 HTTP/HTTPS 链接 | 在系统浏览器打开原文 |
 | `network` | 浏览器 `fetch` / WebSocket、`network.fetch(url, init?)` | 任意 HTTP/HTTPS API，无域名白名单 |
@@ -540,7 +540,7 @@ await showTasks();
 | `work.items.create(input)` / `update(id, patch)` / `get(id)` | `POST /api/work/items` / `PATCH 或 GET /api/work/items/{id}` | 创建待办，按要求版本编辑，读取当前可验收回执 |
 | `work.runs.start(id, { requestId, executor?, instruction? })` | `POST /api/work/items/{id}/runs` | 宿主绑定当前对话。同一次提交沿用 `requestId` |
 | `work.runs.status(id, requestId?)` | `GET /api/work/items/{id}/dispatch` | 用原 `requestId` 查询超时或未确认的派发 |
-| `work.automation.setWakeup(id, wakeup)` | `POST /api/work/items/{id}/automation` | 提交 `{ kind: 'task_done', itemId, executor, instruction }`，等前置任务验收后由宿主派发。传 `null` 清除规则 |
+| `work.automation.setWakeup(id, wakeup)` | `POST /api/work/items/{id}/automation` | 提交 `{ kind: 'task_done', itemId, executor, instruction }`，等前置任务验收后由宿主派发。传 `null` 清除规则。任务详情的 `dependsOn` 是独立的前置任务 ID 列表，清除自动启动规则会保留该列表。已有独立依赖时请在客户端编辑，插件的单任务规则不能覆盖它 |
 | `work.deliveries.accept(id, { resultId, expectedVersion })` | `POST /api/work/items/{id}/acceptance` | 提交用户实际核对的交付回执和任务要求版本 |
 
 表中路径使用 `beings://desktop`，插件查询和写入回执使用 `view=overview`。派发正文使用 `request_id`，宿主补充当前对话的 `scene_id`。验收时保留用户打开交付时读到的 `planVersion`。若请求返回 409，重新展示最新交付与要求，供用户再次核对。示例插件通过 `work.onChange()` 更新界面，已保存的规则和已提交的运行由宿主跟进。

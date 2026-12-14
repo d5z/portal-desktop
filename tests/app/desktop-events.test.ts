@@ -1,0 +1,78 @@
+import { EventEmitter } from 'node:events';
+import { afterEach, expect, it, vi } from 'vitest';
+import { sendDesktopEvent } from '../../desktop/main/app/events';
+import type { DesktopAPI } from '../../desktop/shared/types';
+import type { PluginWindowAPI } from '../../desktop/shared/plugins';
+import type { ViewerAPI } from '../../desktop/shared/home-viewer';
+
+const bridge = vi.hoisted(() => ({ exposeInMainWorld: vi.fn() }));
+const notifications = new EventEmitter();
+vi.mock('electron', () => ({ contextBridge: bridge, ipcRenderer: notifications, webUtils: {} }));
+
+const target = {
+  send(channel: string, ...payload: unknown[]) {
+    notifications.emit(channel, { sender: 'private electron event' }, ...payload);
+  },
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+  bridge.exposeInMainWorld.mockClear();
+  notifications.removeAllListeners();
+});
+
+it('forwards only public payloads and releases each subscription independently', async () => {
+  vi.stubGlobal('process', { ...process, isMainFrame: true });
+  await import('../../desktop/preload/preload');
+  const [name, api] = bridge.exposeInMainWorld.mock.calls[0] as [string, DesktopAPI];
+  expect(name).toBe('beings');
+  const changed = vi.fn();
+  const first = api.onChatSessionsChanged!(changed);
+  const second = api.onChatSessionsChanged!(changed);
+  const open = vi.fn();
+  const stop = api.onNotificationOpen(open);
+  sendDesktopEvent(target, 'beings:notification-open');
+  expect(open.mock.calls).toEqual([[]]);
+  first();
+  first();
+  sendDesktopEvent(target, 'beings:chat-sessions-changed', 'example', false);
+  expect(changed.mock.calls).toEqual([['example', false]]);
+  second();
+  stop();
+  expect(notifications.eventNames()).toEqual([]);
+});
+
+it('keeps plugin-window listeners separate from desktop capabilities', async () => {
+  vi.stubGlobal('process', { ...process, isMainFrame: true, argv: [...process.argv, '--beings-plugin-window'] });
+  await import('../../desktop/preload/preload');
+  expect(bridge.exposeInMainWorld).toHaveBeenCalledTimes(1);
+  const [name, api] = bridge.exposeInMainWorld.mock.calls[0] as [string, PluginWindowAPI];
+  expect(name).toBe('beingsPluginWindow');
+  expect(api).not.toHaveProperty('onPortal');
+  const theme = vi.fn();
+  const unsubscribe = api.onTheme(theme);
+  sendDesktopEvent(target, 'beings:plugin-window-theme', 'dark');
+  unsubscribe();
+  sendDesktopEvent(target, 'beings:plugin-window-theme', 'light');
+  expect(theme.mock.calls).toEqual([['dark']]);
+});
+
+it('removes the Home viewer stream listener without exposing the Electron event', async () => {
+  await import('../../desktop/preload/home-viewer');
+  const [name, api] = bridge.exposeInMainWorld.mock.calls[0] as [string, ViewerAPI];
+  expect(name).toBe('homeViewer');
+  const stream = vi.fn();
+  const stop = api.subscribe(stream);
+  const event = { type: 'stream', kind: 'open', id: 71 } as const;
+  sendDesktopEvent(target, 'home-viewer:event', event);
+  stop();
+  expect(stream.mock.calls).toEqual([[event]]);
+  expect(notifications.eventNames()).toEqual([]);
+});
+
+it('does not install the desktop bridge in a child frame', async () => {
+  vi.stubGlobal('process', { ...process, isMainFrame: false });
+  await import('../../desktop/preload/preload');
+  expect(bridge.exposeInMainWorld).not.toHaveBeenCalled();
+});

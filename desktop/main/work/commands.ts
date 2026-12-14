@@ -27,7 +27,7 @@ export const workCommands: Record<string, WorkCommand> = {
   assign: { method: 'PATCH', path: '/api/work/items/:item_id/assignee', args: 'assignee: {townId,display?} | null' },
   note: { method: 'POST', path: '/api/work/items/:item_id/notes', args: 'value' },
   artifact: { method: 'POST', path: '/api/work/items/:item_id/artifacts', args: 'value, result_id?' },
-  automate: { method: 'POST', path: '/api/work/items/:item_id/automation', requiresScene: true, args: `${sceneField}, wakeup? or handoff? (null to clear)` },
+  automate: { method: 'POST', path: '/api/work/items/:item_id/automation', requiresScene: true, args: `${sceneField}, dependsOn? (task IDs), wakeup? or handoff? (null to clear)` },
   run: { method: 'POST', path: '/api/work/items/:item_id/runs', requiresScene: true, args: `${sceneField}, executor?, fallback_executor?, instruction?, request_id?, dispatch_id?` },
   'run-parallel': { method: 'POST', path: '/api/work/items/:item_id/run-groups', requiresScene: true,
     args: `${sceneField}, request_id, runs: [{item_id, executor?, fallback_executor?, instruction?}] (2–12 direct children)` },
@@ -101,7 +101,7 @@ const workCliGroups = {
     artifact: ['artifact --input', '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。'],
     ask: ['ask --input', '记录需要用户决定的问题，可提供选项。已有执行必须等答复时传 blocking:true，答复后会在原对话收到回执。'],
     answer: ['answer --input', '按用户已给的决定记录答复，或暂缓、重开该问题。'],
-    automate: ['automate --input', '设置或清除审核交接或一次性唤醒。执行器复核后留给人验收时，handoff 传 executor、instruction 和 requireHumanAcceptance:true。'],
+    automate: ['automate --input', '传 dependsOn 保存全部同项目前置任务 ID，[] 清空。需自动启动时同时传 wakeup:{kind:"dependencies",executor,instruction}，传 wakeup:null 关闭自动启动。执行器复核后留给人验收时，handoff 传 executor、instruction 和 requireHumanAcceptance:true。'],
     delete: ['delete --input', '删除指定任务，按当前客户端权限处理。'],
   } },
   run: { description: '查看可用执行器，在任务上派发、续跑及读取运行日志。', actions: {

@@ -21,6 +21,16 @@ compareTree('.vite/build', path.join(vite, 'build'));
 compareTree('.vite/renderer', path.join(vite, 'renderer'));
 const publicRoot = path.join(vite, 'renderer', renderer);
 compareTree('desktop/generated', publicRoot);
+// The file comparison below alone would miss an entire omitted license bundle.
+for (const [file, notice] of [
+  [path.join(vite, 'build', 'MAIN-LICENSES.txt'), 'node_modules/ws/LICENSE'],
+  [path.join(publicRoot, 'RENDERER-LICENSES.txt'), 'node_modules/@deepseek-ai/dsh-client-ui-renderer/LICENSE'],
+  [path.join(publicRoot, 'RENDERER-LICENSES.txt'), 'scripts/licenses/qrcode-generator/LICENSE'],
+  [path.join(publicRoot, 'THIRD-PARTY-LICENSES.txt'), 'node_modules/echarts/NOTICE'],
+  [path.join(publicRoot, 'THIRD-PARTY-LICENSES.txt'), 'scripts/licenses/ahooks/LICENSE'],
+]) {
+  if (!fs.readFileSync(file).includes(fs.readFileSync(notice))) throw new Error(`${file} is missing ${notice}`);
+}
 for (const source of external) compareTree(source, path.join(resources, path.basename(source)));
 for (const [target, source] of expected) {
   const original = fs.readFileSync(source), packaged = fs.readFileSync(target);

@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from './events';
 import { parseConnection } from '../chat/connection';
 import { HomeClient } from '../home/client';
 import type { HomeChat } from '../home/chat';
@@ -158,7 +159,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       }
       publishPluginEvent('town.changed');
       desktopNotifications.reset(state);
-      if (lifecycle.window && !lifecycle.window.webContents.isDestroyed()) lifecycle.window.webContents.send('beings:town-live', state);
+      if (lifecycle.window && !lifecycle.window.webContents.isDestroyed()) sendDesktopEvent(lifecycle.window.webContents, 'beings:town-live', state);
     }, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townCredentials.display, target => notifications.receive(target), reportTownRequest);
     const town = new TownClient(() => store.connectionAllowed ? townCredentials.token : '', net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townLive.state.beingId || '', reportTownRequest);
     townLive.restart();
@@ -196,7 +197,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     dshPlugins = new DshPluginManager(path.join(directory, 'third-party-plugins'), path.join(assets, 'dsh-plugin-host.cjs'), bundledNpmCLI(), new URL(shellURL()).origin, nativeResource('node-bin'));
     dshPlugins.openClient = showWindow;
     dshPlugins.resolveModel = () => resolvePluginModel(directory, store.settings, !!store.connection, request => proxy.handle(request));
-    dshPlugins.onModelNotice = message => lifecycle.window?.webContents.send('beings:dsh-model-notice', message);
+    dshPlugins.onModelNotice = message => sendDesktopEvent(lifecycle.window?.webContents, 'beings:dsh-model-notice', message);
     // Plugin host startup must not delay the native window or Town's own IPC.
     // Its state endpoint waits for initialization, and mutations share its queue.
     void dshPlugins.initialize();
@@ -221,13 +222,13 @@ export function createDesktopApplication(options: DesktopOptions) {
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
     workNetwork.onChanged = endpoint => {
       if (endpoint !== store.connection?.endpoint) return;
-      lifecycle.window?.webContents.send('beings:work-changed', endpoint);
+      sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-changed', endpoint);
       publishPluginEvent('work.changed');
     };
     workNetwork.onBlockersChanged = (endpoint, newRequest) => {
       if (endpoint !== store.connection?.endpoint) return;
       if (newRequest) showWindow();
-      lifecycle.window?.webContents.send('beings:work-blockers-changed');
+      sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-blockers-changed');
     };
     const agentDirectory = path.join(directory, 'work-executors');
     const node = nativeResource('portal-runtime', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
@@ -245,7 +246,12 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
     workNetwork.chatSending = () => proxy.sending;
     let homeChat: HomeChat | undefined;
-    registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town, () => exclusive(desktopPlugins.installOfficialWork), () => homeChat);
+    registerLocalProtocol(assets, proxy, {
+      plugins, downloads: attachmentDownloads, localFiles, dshPlugins, shellURL, town,
+      connectors: connectorNetwork, subagent: subagentNetwork, work: workNetwork,
+      installOfficialPlugin: id => exclusive(() => desktopPlugins.installOfficialPlugin(id)),
+      homeChat: () => homeChat,
+    });
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () => JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
@@ -392,13 +398,15 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerKitsIpc({ handle, exclusive, window: () => lifecycle.window, store, kitInstaller, homeConnectors: desktopHome.connectors });
     desktopPlugins.registerIpc(handle, exclusive);
     registerDshIpc(handle, dshPlugins!, () => lifecycle.window);
+    const collectWork = () => void workNetwork.collectResults().catch(error => errorLog.report('work-results', error));
     const chatIpc = registerChatIpc({
       handle, directory, store, portal, proxy, chatSessions,
+      onSubagentAvailable: collectWork,
       window: () => lifecycle.window, publishPluginEvent: topic => publishPluginEvent(topic)
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;
     workNetwork.readDetails = chatIpc.taskDetails;
-    const collectWork = () => void workNetwork.collectResults().catch(error => errorLog.report('work-results', error));
+    // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);
     app.once('will-quit', () => clearInterval(workResultsTimer));
     installApplicationMenu(showWindow, () => {

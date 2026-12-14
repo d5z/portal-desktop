@@ -1,24 +1,39 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
 
-const root = path.resolve("desktop");
+const layers = ["desktop/main", "desktop/preload", "desktop/renderer", "desktop/shared", "web", "plugins/sdk"];
+const modulePath = (file: string) => path.relative(".", file).split(path.sep).join("/").replace(/^desktop\//, "");
+const webServer = /^web\/(?:server|proxy)(?:\.mjs|\.d\.mts)?$/;
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) return [];
     const file = path.join(directory, entry.name);
     return entry.isDirectory()
       ? sources(file)
-      : /\.(?:ts|tsx|js)$/.test(file)
+      : /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file)
         ? [file]
         : [];
   });
 }
+
+function typeOnly(node: ts.ImportDeclaration | ts.ExportDeclaration) {
+  const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+  if (clause?.isTypeOnly) return true;
+  if (ts.isImportDeclaration(node) && node.importClause?.name) return false;
+  const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+  return !!bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
+    bindings.elements.length > 0 && bindings.elements.every(item => item.isTypeOnly);
+}
+
 const runtimeInTypes: string[] = [];
-const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
-  sources(path.join(root, layer)).flatMap((file) => {
-    const imports: { specifier: string; typeOnly: boolean }[] = [];
+const graph = new Map<string, string[]>();
+const edges = layers.flatMap(directory => {
+  const layer = modulePath(directory);
+  return sources(path.resolve(directory)).flatMap((file) => {
+    const imports: { specifier: string; typeOnly: boolean; lazy?: boolean }[] = [];
     const source = ts.createSourceFile(
       file,
       readFileSync(file, "utf8"),
@@ -29,9 +44,8 @@ const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
       for (const statement of source.statements) {
         if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement) ||
             (ts.isModuleDeclaration(statement) && statement.flags & ts.NodeFlags.GlobalAugmentation) ||
-            (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) ||
-            (ts.isExportDeclaration(statement) && statement.isTypeOnly)) continue;
-        runtimeInTypes.push(path.relative(root, file) + ": " + statement.getText(source).slice(0, 80));
+            ((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && typeOnly(statement))) continue;
+        runtimeInTypes.push(modulePath(file) + ": " + statement.getText(source).slice(0, 80));
       }
     }
     function visit(node: ts.Node) {
@@ -39,21 +53,21 @@ const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
         (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
         node.moduleSpecifier &&
         ts.isStringLiteral(node.moduleSpecifier)
-      )
-        imports.push({
-          specifier: node.moduleSpecifier.text,
-          typeOnly: ts.isImportDeclaration(node)
-            ? !!node.importClause?.isTypeOnly
-            : node.isTypeOnly,
-        });
+      ) {
+        imports.push({ specifier: node.moduleSpecifier.text, typeOnly: typeOnly(node) });
+      }
+      if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) &&
+          ts.isStringLiteral(node.moduleReference.expression)) {
+        imports.push({ specifier: node.moduleReference.expression.text, typeOnly: node.isTypeOnly });
+      }
       if (
         ts.isCallExpression(node) &&
         (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-          node.expression.getText(source) === "require") &&
+          (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
         node.arguments[0] &&
-        ts.isStringLiteral(node.arguments[0])
+        ts.isStringLiteralLike(node.arguments[0])
       )
-        imports.push({ specifier: node.arguments[0].text, typeOnly: false });
+        imports.push({ specifier: node.arguments[0].text, typeOnly: false, lazy: node.expression.kind === ts.SyntaxKind.ImportKeyword });
       if (
         ts.isImportTypeNode(node) &&
         ts.isLiteralTypeNode(node.argument) &&
@@ -63,19 +77,27 @@ const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
       ts.forEachChild(node, visit);
     }
     visit(source);
-    return imports.map(({ specifier, typeOnly }) => ({
-      typeOnly,
-      layer,
-      source: path.relative(root, file).replaceAll(path.sep, "/"),
-      specifier,
-      target: specifier.startsWith(".")
-        ? path
-            .relative(root, path.resolve(path.dirname(file), specifier))
-            .replaceAll(path.sep, "/")
-        : specifier,
-    }));
-  }),
-);
+    const from = modulePath(file);
+    const dependencies: string[] = [];
+    graph.set(from, dependencies);
+    return imports.map(({ specifier, typeOnly, lazy }) => {
+      const local = specifier.startsWith(".");
+      const target = local
+        ? modulePath(path.resolve(path.dirname(file), specifier)).replace(/\.(?:jsx?|tsx?)$/, "")
+        : specifier;
+      if (local && !typeOnly && !lazy) {
+        const resolved = ts.resolveModuleName(specifier, file, {
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+          allowJs: true,
+        }, ts.sys).resolvedModule;
+        // A sibling declaration can describe a JS implementation, as in web/proxy.mjs.
+        if (resolved) dependencies.push(resolved.resolvedFileName.endsWith(".d.mts") ? target : modulePath(resolved.resolvedFileName));
+      }
+      return { typeOnly, layer, source: from, specifier, target };
+    });
+  });
+});
+
 const nodeImport = (specifier: string) =>
   specifier.startsWith("node:") || builtinModules.includes(specifier);
 
@@ -83,26 +105,51 @@ test("types.ts contains only type declarations and type-only imports and exports
   expect(runtimeInTypes).toEqual([]);
 });
 
-test("renderer cannot import privileged process code or Node/Electron APIs", () => {
+test("local synchronous imports have no cycles", () => {
+  const visited = new Set<string>();
+  const stack: string[] = [];
+  function visit(file: string) {
+    if (visited.has(file)) return;
+    const cycle = stack.indexOf(file);
+    if (cycle >= 0) throw new Error([...stack.slice(cycle), file].join(" -> "));
+    stack.push(file);
+    for (const target of graph.get(file)!) {
+      if (graph.has(target)) visit(target);
+    }
+    stack.pop();
+    visited.add(file);
+  }
+  for (const file of graph.keys()) visit(file);
+});
+
+test("browser code cannot import main, preload, Web server or Node/Electron APIs", () => {
   expect(
     edges.filter(
       (edge) =>
-        edge.layer === "renderer" &&
-        (/^(?:main|preload)\//.test(edge.target) ||
-          edge.specifier === "electron" ||
+        (edge.layer === "renderer" || (edge.layer === "web" && !webServer.test(edge.source))) &&
+        (/^(?:main|preload)\//.test(edge.target) || webServer.test(edge.target) ||
+          /^electron(?:\/|$)/.test(edge.specifier) ||
           nodeImport(edge.specifier)),
     ),
   ).toEqual([]);
 });
 
-test("main and preload do not depend on renderer implementation", () => {
-  expect(
-    edges.filter(
-      (edge) =>
-        ["main", "preload"].includes(edge.layer) &&
-        edge.target.startsWith("renderer/"),
-    ),
-  ).toEqual([]);
+test("desktop and shared code cannot depend on the Web application", () => {
+  expect(edges.filter(edge => edge.layer !== "web" && edge.target.startsWith("web/"))).toEqual([]);
+});
+
+test("main and preload use shared contracts instead of importing another process", () => {
+  expect(edges.filter(edge =>
+    (edge.layer === "main" && /^(?:preload|renderer)\//.test(edge.target)) ||
+    (edge.layer === "preload" && /^(?:main|renderer)\//.test(edge.target))
+  )).toEqual([]);
+});
+
+test("the types-only plugin SDK is independent of client source", () => {
+  expect(edges.filter(edge =>
+    (edge.layer === "plugins/sdk" && edge.specifier.startsWith(".") && !edge.target.startsWith("plugins/sdk/")) ||
+    (!edge.typeOnly && /^plugins\/sdk(?:\/|$)/.test(edge.target))
+  )).toEqual([]);
 });
 
 test("shared contracts and renderer utilities do not depend on feature implementations", () => {
@@ -111,7 +158,7 @@ test("shared contracts and renderer utilities do not depend on feature implement
       (edge) =>
         edge.layer === "shared" &&
         (/^(?:main|preload|renderer)\//.test(edge.target) ||
-          edge.specifier === "electron" ||
+          /^electron(?:\/|$)/.test(edge.specifier) ||
           nodeImport(edge.specifier)),
     ),
   ).toEqual([]);
@@ -125,13 +172,14 @@ test("shared contracts and renderer utilities do not depend on feature implement
   ).toEqual([]);
 });
 
-test("feature models, services, runtimes and history remain independent of React components and hooks", () => {
+test("feature models, services, runtimes and history remain independent of React, components, hooks and styles", () => {
   expect(
     edges.filter(
       (edge) =>
         edge.layer === "renderer" &&
         /\/(?:models|services|runtime|history)\//.test(edge.source) &&
         (/\/(?:components|hooks)\//.test(edge.target) ||
+          /\.s?css$/.test(edge.target) ||
           /^react(?:-dom)?(?:\/|$)/.test(edge.specifier)),
     ),
   ).toEqual([]);
@@ -147,7 +195,6 @@ test("main features cannot import the process entry or composition root", () => 
     ),
   ).toEqual([]);
 });
-
 
 test("renderer pure utilities and icon assets do not import UI or feature state", () => {
   expect(edges.filter(edge =>
@@ -201,20 +248,4 @@ test("feature modules do not load their owning controllers", () => {
   expect(edges.filter(edge => !edge.typeOnly && boundaries.some(([source, target]) =>
     source.test(edge.source) && edge.target === target
   ))).toEqual([]);
-});
-
-test("test commands in scripts and workflows resolve to existing files", () => {
-  const files = [
-    "package.json",
-    "scripts/test-all.mjs",
-    "scripts/test-windows-upgrade.ps1",
-    ...readdirSync(".github/workflows").filter(name => /\.ya?ml$/.test(name))
-      .map(name => path.join(".github/workflows", name)),
-  ];
-  const missing = files.flatMap(file =>
-    [...readFileSync(file, "utf8").matchAll(/\btests\/[\w/-]+(?:\.test\.ts|\.mjs)\b/g)]
-      .filter(([entry]) => !existsSync(entry))
-      .map(([entry]) => ({ file, entry }))
-  );
-  expect(missing).toEqual([]);
 });

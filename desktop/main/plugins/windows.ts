@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { BrowserWindow, ipcMain } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { clientWindowOptions } from '../app/window';
@@ -87,13 +88,13 @@ export class PluginWindows {
       const timer = setTimeout(() => finish(undefined, '主窗口未响应，请重试。'), 5000);
       this.pending.set(requestId, { owner: entry.window.webContents.id, finish });
       if (action !== 'compose' && !(action === 'ui' && (value as any)?.method === 'ui.notice')) windowPresentation(main).show();
-      main.webContents.send('beings:plugin-host-request', { requestId, action, value });
+      sendDesktopEvent(main.webContents, 'beings:plugin-host-request', { requestId, action, value });
     });
   }
   reply(id: string, value?: unknown, error?: string) { this.pending.get(id)?.finish(value, error); }
-  emit(event: PluginEvent) { for (const e of this.entries.values()) if (e.tokens.has(event.token)) e.window.webContents.send('beings:plugin-event', event); }
+  emit(event: PluginEvent) { for (const e of this.entries.values()) if (e.tokens.has(event.token)) sendDesktopEvent(e.window.webContents, 'beings:plugin-event', event); }
   updateTheme(theme: 'light' | 'dark') {
-    for (const e of this.entries.values()) { e.window.webContents.send('beings:plugin-window-theme', theme); e.window.setBackgroundColor(theme === 'dark' ? '#212121' : '#ffffff'); }
+    for (const e of this.entries.values()) { sendDesktopEvent(e.window.webContents, 'beings:plugin-window-theme', theme); e.window.setBackgroundColor(theme === 'dark' ? '#212121' : '#ffffff'); }
   }
   close(id?: string) { for (const e of [...this.entries.values()]) if (!id || e.info.id === id) e.window.destroy(); }
 }

@@ -19,6 +19,11 @@ let app, server, proxy;
 try {
   app = await launchDesktop(options);
   assert(await app.evaluate(({ app }) => app.isPackaged));
+  const resources = await app.evaluate(() => process.resourcesPath);
+  for (const file of ['LICENSE', 'NOTICE', 'HEART-PORTAL-LICENSE']) {
+    const source = file === 'HEART-PORTAL-LICENSE' ? path.join('resources', file) : file;
+    assert.deepEqual(await readFile(path.join(resources, file)), await readFile(source), file);
+  }
   // Follow each document's actual links through the packaged protocol, including
   // Vite's hashed bundle names and the chat origin's resource allowlist.
   const urls = new Set(['beings://desktop/', 'beings://chat/', 'beings://chat/iui-runtime.html',

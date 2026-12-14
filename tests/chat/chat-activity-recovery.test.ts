@@ -81,6 +81,58 @@ it('batches reasoning packets while preserving immediate phase changes and the l
   } finally {f.runtime.dispose();}
 });
 
+it('keeps the other tool visible after an out-of-order result and a duplicate start', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('parallel calls');
+    await vi.advanceTimersByTimeAsync(20);
+    const first = { scene_id: 'room', id: 'a', name: 'read_file', input: JSON.stringify({ file_path: 'C:\\docs\\notes.txt' }) };
+    f.emit('tool_use', first);
+    f.emit('tool_use', { scene_id: 'room', id: 'b', name: 'browse_web', input: { url: 'https://example.org/path' } });
+    f.emit('tool_use', first);
+    await vi.advanceTimersByTimeAsync(1);
+    const run = f.state.items.find(item => item.kind === 'run')!;
+    expect(run.entries).toHaveLength(2);
+    expect(run.entries[1]).toMatchObject({ label: '在浏览', arg: 'example.org' });
+    f.emit('tool_result', { scene_id: 'room', tool_use_id: 'b', is_error: true, content: 'failed' });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toMatchObject({ status: 'working', arg: 'notes.txt', label: '正在运行 read_file' });
+    expect(run.entries[1]).toMatchObject({ done: true, error: true, result: 'failed' });
+    f.emit('tool_result', { scene_id: 'room', tool_use_id: 'a', content: 'done' });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toMatchObject({ status: 'thinking', arg: '' });
+    expect(run.entries[0]).toMatchObject({ done: true, result: 'done' });
+    f.emit('content_block_delta', { scene_id: 'room', delta: { text: 'one ' } });
+    f.emit('tool_use', first);
+    f.emit('content_block_delta', { scene_id: 'room', delta: { text: 'answer' } });
+    f.emit('message_stop', { scene_id: 'room' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.items.filter(item => item.kind === 'message' && item.role === 'being'))
+      .toMatchObject([{ text: 'one answer', streaming: false }]);
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps the final tool result when a replay ends before the persisted reply arrives', async () => {
+  const f = await fixture();
+  try {
+    f.setPost(() => Response.json({queued: true}, {status: 202}));
+    await f.runtime.send('check');
+    const active = {stream_id: 'resume', scene_id: 'room', origin: 'human', finished: false, next_seq: 3, events: [
+      {seq: 1, event: 'tool_use', data: {scene_id: 'room', id: 'a', name: 'read_file'}},
+      {seq: 2, event: 'tool_result', data: {scene_id: 'room', tool_use_id: 'a', content: 'report'}},
+    ]};
+    f.setActive(active);
+    await vi.advanceTimersByTimeAsync(2100);
+    f.setActive({...active, finished: true, events: []});
+    await vi.advanceTimersByTimeAsync(5000);
+    const run = f.state.items.find(item => item.kind === 'run')!;
+    expect(run).toMatchObject({status: 'waiting', entries: [{result: 'report'}]});
+    f.history.push({seq: 1, role: 'being', from: 'final', scene_id: 'room', content: 'answer', at: new Date().toISOString()});
+    await f.runtime.refreshHistory();
+    expect(run).toMatchObject({outcome: 'done', entries: [{result: 'report'}]});
+  } finally { f.runtime.dispose(); }
+});
+
 it.each(['timeout', 'reply'])('tracks a follow-up accepted after the previous reply boundary until %s', async outcome => {
   const f = await fixture();
   try {
@@ -315,6 +367,8 @@ it.each(['callback', 'beating'])('discovers SBS %s while idle, lets a room inter
     await vi.advanceTimersByTimeAsync(5000);
     expect(f.state.sbsStreamingOrigin).toBeUndefined();
     expect(f.state.items.filter(i=>i.kind==='run' && !i.end)).toHaveLength(0);
+    const callback = f.state.items.find(item => item.kind === 'run' && !item.sceneId);
+    expect(callback).toMatchObject({entries: [{type: 'tool'}, {type: 'think', text: 'SBS resumes', done: true}]});
   } finally {f.runtime.dispose();}
 });
 
@@ -791,6 +845,28 @@ it('keeps a scene wait deadline and progress independent of another scene on the
     expect(f.state.items.find(i=>i.kind==='message' && i.text==='another scene answer')).toMatchObject({sceneId:'other'});
     expect(f.fetcher.mock.calls.some(([url])=>new URL(url).pathname==='/api/stop')).toBe(false);
   } finally {f.runtime.dispose();}
+});
+
+it('does not restart the reply wait when a tool event repeats after a boundary', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('read report');
+    await vi.advanceTimersByTimeAsync(20);
+    const start = { scene_id: 'room', id: 'read', name: 'read_file' };
+    const result = { scene_id: 'room', tool_use_id: 'read', content: 'report' };
+    f.emit('tool_use', start);
+    f.emit('tool_result', result);
+    f.emit('message_stop', { scene_id: 'room' });
+    await vi.advanceTimersByTimeAsync(60000);
+    const run = f.state.items.find(item => item.kind === 'run')!;
+    expect(run).toMatchObject({ status: 'waiting' });
+    f.emit('tool_use', start);
+    f.emit('tool_result', result);
+    f.closeStream();
+    f.setActive(null);
+    await vi.advanceTimersByTimeAsync(240020);
+    expect(run).toMatchObject({ outcome: 'timeout', entries: [{ result: 'report' }] });
+  } finally { f.runtime.dispose(); }
 });
 
 it('starts a fresh wait when its own scene resumes processing', async () => {

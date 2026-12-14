@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { app, net, type BrowserWindow } from 'electron';
 import { ClientErrorLog } from '../app/error-log';
 import type { RegisterHandler } from '../app/ipc';
@@ -13,7 +14,10 @@ export function registerDesktopUpdates(options: {
   const { handle, exclusive, directory, repository, errorLog, window: getWindow, isQuitting } = options;
   const version = app.getVersion() + (process.env.PORTAL_DESKTOP_TEST_SUFFIX || '');
   const updates = new UpdateChecker(version, repository, net.fetch.bind(net) as typeof fetch,
-    state => { if (getWindow() && !getWindow()!.isDestroyed()) getWindow()!.webContents.send('beings:update-state', state); },
+    state => {
+      const window = getWindow();
+      if (window && !window.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:update-state', state);
+    },
     process.platform, process.arch, error => { errorLog.report('update-check', error); });
   let updateDownload: AbortController | undefined;
   let updateHandoff: Awaited<ReturnType<typeof stageInstaller>> | undefined;

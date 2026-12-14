@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { archiveWorkDeliveries } from '../../desktop/main/work/deliveries';
@@ -89,6 +89,7 @@ it('queues saturated internal launches without blockers and drains once per avai
     id: 'sub_busy' + i, sceneId: 'another-scene', status: 'running', createdAt: Date.now(),
   }));
   const busy = { isError: true, content: [{ type: 'text', text: '6/6 sub-agent tasks already running; retry after a running task completes' }] };
+  let ready = true;
   const prompts: string[] = [];
   const popups = vi.fn();
   const fetcher = vi.fn<typeof fetch>(async (_, init) => {
@@ -103,7 +104,7 @@ it('queues saturated internal launches without blockers and drains once per avai
   const desktop = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), fetcher);
     network.sceneIds = () => ['scene', 'another-scene'];
-    network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+    network.readTasks = async () => ({ endpoint, tasks: ready ? tasks : [], subagentReady: ready });
     network.onBlockersChanged = popups;
     return network;
   };
@@ -117,6 +118,8 @@ it('queues saturated internal launches without blockers and drains once per avai
     await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
     await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
     const first = await create('工具执行与持续工作验收标准');
+    const prior = await create('待复查的材料');
+    const waiting = await create('汇总材料');
     const second = await create('下一项');
     const stop = await create('不再需要');
     const run = (id: string) => request(`items/${id}/runs`, { executor: 'internal', scene_id: 'scene', request_id: 'batch-one', instruction: '保留补充要求' });
@@ -125,6 +128,11 @@ it('queues saturated internal launches without blockers and drains once per avai
     expect(await receipt.json()).toMatchObject({ status: 'queued', work_id: first, request_id: 'batch-one' });
     expect((await run(first)).status).toBe(202);
     expect(fetcher).toHaveBeenCalledTimes(1);
+    const dependencies = (dependsOn: string[]) => request(`items/${waiting}/automation`, { scene_id: 'scene', dependsOn });
+    expect((await request(`items/${prior}`, { stage: 'done' }, 'PATCH')).ok).toBe(true);
+    expect((await dependencies([prior])).ok).toBe(true);
+    expect((await run(waiting)).status).toBe(202);
+    expect((await request(`items/${prior}`, { stage: 'todo' }, 'PATCH')).ok).toBe(true);
     expect((await run(second)).status).toBe(202);
     expect((await run(stop)).status).toBe(202);
     expect((await request('items/batch', { ids: [stop], stage: 'cancelled' })).ok).toBe(true);
@@ -136,22 +144,77 @@ it('queues saturated internal launches without blockers and drains once per avai
     expect(fetcher).toHaveBeenCalledTimes(requests);
     expect((await (await request('items/' + first + '/dispatch')).json()).status).toBe('queued');
     tasks.shift();
+    // A restarted Portal already has a PID while its Pi runtime is still connecting.
+    ready = false;
+    await network.collectResults();
+    expect((await (await request('items/' + first + '/dispatch')).json()).status).toBe('queued');
+    expect(fetcher).toHaveBeenCalledTimes(requests);
+    expect(popups).not.toHaveBeenCalled();
+    ready = true;
     await Promise.all([network.collectResults(), network.collectResults()]);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('工具执行与持续工作验收标准');
     expect(prompts[0]).toContain('保留补充要求');
     expect(await (await run(first)).json()).toMatchObject({ status: 'started', task_id: 'sub_resume1' });
-    tasks.splice(0, 2);
+    // The queued task with a reopened prerequisite must leave the free slot for the next task.
+    tasks.shift();
     await network.collectResults();
     await network.collectResults();
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain('下一项');
+    expect((await (await request(`items/${waiting}/dispatch`)).json()).status).toBe('queued');
+    expect(JSON.parse(await network.context('share ' + JSON.stringify({ item_id: waiting }))).content).toContain('等待前置');
+    expect((await request(`items/${prior}`, undefined, 'DELETE')).ok).toBe(true);
+    network = desktop();
+    expect(await (await request(`items/${waiting}/dispatch`)).json()).toMatchObject({
+      status: 'failed', request_id: 'batch-one', error: expect.stringContaining('前置任务已删除'),
+    });
+    expect((await run(waiting)).status).toBe(409);
+    expect((await dependencies([])).ok).toBe(true);
+    tasks.shift();
+    await network.collectResults();
+    expect(prompts).toHaveLength(2);
+    expect((await run(waiting)).status).toBe(201);
+    expect(prompts[2]).toContain('汇总材料');
     expect(popups).not.toHaveBeenCalled();
     const bad = await run(await create('环境错误'));
     expect(bad.status).toBe(409);
     expect(await bad.json()).toEqual({ isError: true, content: [{ type: 'text', text: '没有执行权限' }] });
     expect(popups).toHaveBeenCalledTimes(1);
     expect(await (await request('blockers')).json()).toMatchObject([{ reason: '没有执行权限' }]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('keeps Pi queue order after a competing launch and immediately reuses a rejected slot', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-queue-order-')));
+  const endpoint = 'fixture';
+  const attempts: string[] = [];
+  let full = true;
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), async (_, init) => {
+    const { brief } = JSON.parse(String(init?.body));
+    attempts.push(brief);
+    if (full) return Response.json({ isError: true, content: [{ type: 'text', text: '执行名额已满' }],
+      structuredContent: { code: 'subagent_capacity_reached', capacity: 1 } }, { status: 409 });
+    if (brief.includes('第一项')) return Response.json({ error: '没有执行权限' }, { status: 409 });
+    return Response.json({ task_id: 'sub_next' });
+  });
+  network.sceneIds = () => ['scene'];
+  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  const command = async (verb: string, input: object) => JSON.parse(await network.context(verb + ' ' + JSON.stringify(input), undefined, 'scene'));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const first = await command('create', { title: '第一项', executor: 'internal' });
+    const second = await command('create', { title: '第二项', executor: 'internal' });
+    for (const item of [first, second]) expect((await command('run', { item_id: item.id })).status).toBe('queued');
+    await network.collectResults();
+    expect(attempts).toHaveLength(3);
+    full = false;
+    await network.collectResults();
+    expect(attempts.slice(2)).toEqual([expect.stringContaining('第一项'), expect.stringContaining('第一项'), expect.stringContaining('第二项')]);
+    const { items } = await network.snapshot();
+    expect(items?.find(row => row.id === first.id)?.launches?.at(-1)).toMatchObject({ status: 'failed', error: '没有执行权限' });
+    expect(items?.find(row => row.id === second.id)?.runIds).toEqual(['sub_next']);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -543,6 +606,80 @@ it('links tasks directly to goals and reorders tasks in the same group without c
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it.each(['manual', 'queued', 'automatic'])('resumes %s Pi dispatch interrupted before sending to Portal', async mode => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-pi-presend-')));
+  const endpoint = 'fixture';
+  const original = path.join(directory, 'original');
+  const checkpoint = path.join(directory, 'checkpoint');
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ task_id: 'sub_once' }, { status: 201 }));
+  const open = (store: string) => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), fetcher, store);
+    network.sceneIds = () => ['scene'];
+    network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+    return network;
+  };
+  let network = open(original);
+  const post = async (route: string, body: object) => network.handle(new Request('beings://desktop/api/work/items' + route, {
+    method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture', launchAdmission: 'epoch' }));
+    const { id } = await (await post('', { title: 'Generate a report', executor: 'internal' })).json();
+    const run = () => post('/' + id + '/runs', { scene_id: 'scene', request_id: 'report' });
+    if (mode === 'queued') {
+      fetcher.mockResolvedValueOnce(Response.json({ structuredContent: { code: 'subagent_capacity_reached', capacity: 1 } }, { status: 409 }));
+      expect((await (await run()).json()).status).toBe('queued');
+      fetcher.mockClear();
+    } else if (mode === 'automatic') {
+      const dependency = await (await post('', { title: 'Input', stage: 'done' })).json();
+      await post('/' + id + '/automation', { scene_id: 'scene', wakeup: { kind: 'task_done', itemId: dependency.id, executor: 'internal', instruction: 'Use the input' } });
+    }
+    // Capture the on-disk state at client exit, before the task route finishes preflight.
+    const handle = network.handle.bind(network);
+    network.handle = async (request, launch) => {
+      if (!launch) return handle(request);
+      await cp(original, checkpoint, { recursive: true });
+      return Response.json({ error: 'Portal unavailable' }, { status: 503 });
+    };
+    if (mode === 'manual') expect((await run()).status).toBe(503);
+    else await network.collectResults();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect((await network.snapshot()).items?.find(item => item.id === id)?.launches?.at(-1)?.status).toBe('failed');
+
+    network = open(checkpoint);
+    await network.collectResults();
+    if (mode === 'manual') {
+      expect(fetcher).not.toHaveBeenCalled();
+      expect((await run()).status).toBe(201);
+    }
+    await network.collectResults();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const item = (await network.snapshot()).items?.find(item => item.id === id);
+    expect(item).toMatchObject({ runIds: ['sub_once'], launches: [{ status: 'started', recovery: { portalAdmission: 'epoch' } }] });
+    if (mode === 'automatic') expect(item?.wakeup).toMatchObject({ status: 'started', runId: 'sub_once' });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('shows an interrupted dispatch as unconfirmed across read-only task views', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-check-dispatch-')));
+  const endpoint = 'fixture';
+  try {
+    const store = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    const { id } = await store.create(endpoint, { title: 'Report', description: '', projectId: '', executor: 'internal',
+      stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' }, 'user', undefined, 'scene');
+    await store.update(endpoint, data => {
+      data.items[0].launches = [{ id: 'report', sceneId: 'scene', status: 'starting' }];
+    });
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+    network.readTasks = async () => ({ endpoint, tasks: [] });
+    expect((await network.snapshot()).items?.[0].launches?.[0].status).toBe('unconfirmed');
+    expect(JSON.parse(await network.context('progress', undefined, 'scene')).targets[0].dispatch).toBe('unconfirmed');
+    expect(JSON.parse(await network.context('share ' + JSON.stringify({ item_id: id }))).content).toContain('派发待核对');
+    expect((await new WorkItems(path.join(directory, 'work-projects', 'items')).read(endpoint)).items[0].launches?.[0].status).toBe('starting');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-missing-admission-')));
   const endpoint = 'fixture';
@@ -697,6 +834,109 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
     Object.assign(revision, { status: 'timeout', endedAt: at + 5, error: '修订执行超时' });
     await network.collectResults();
     expect(await progress()).toMatchObject({ stage: 'blocked', result: { id: revision.id, status: 'timeout' }, decision: '修订执行超时' });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['manual', 'queued', 'automatic'])('rechecks a reopened prerequisite before admitting a %s Pi launch', async mode => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-reopen-')));
+  const endpoint = 'fixture';
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ task_id: 'sub_report' }, { status: 201 }));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), fetcher);
+  network.sceneIds = () => ['scene'];
+  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  const command = async (name: string, input: object) => JSON.parse(await network.context(name + ' ' + JSON.stringify(input), undefined, 'scene'));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const prior = await command('create', { title: '材料', stage: 'done' });
+    const task = await command('create', { title: '汇总', executor: 'internal' });
+    const wakeup = mode === 'automatic' ? { kind: 'dependencies', executor: 'internal', instruction: '汇总已验收的材料' } : undefined;
+    await command('automate', { item_id: task.id, dependsOn: [prior.id], wakeup });
+    const start = () => command('run', { item_id: task.id });
+    if (mode === 'queued') {
+      fetcher.mockResolvedValueOnce(Response.json({ structuredContent: { code: 'subagent_capacity_reached', capacity: 1 } }, { status: 409 }));
+      expect((await start()).status).toBe('queued');
+      fetcher.mockClear();
+    }
+    const handle = network.handle.bind(network);
+    network.handle = async (request, launch) => {
+      if (launch) await command('update', { item_id: prior.id, stage: 'todo' });
+      return handle(request, launch);
+    };
+    if (mode === 'manual') await expect(start()).rejects.toThrow('材料');
+    else await network.collectResults();
+    expect(fetcher).not.toHaveBeenCalled();
+    const pending = (await network.snapshot()).items?.find(row => row.id === task.id);
+    expect(pending?.launches?.at(-1)?.status).toBe(mode === 'queued' ? 'queued' : undefined);
+    if (mode === 'automatic') expect(pending?.wakeup?.status).toBe('armed');
+    network.handle = handle;
+    await command('update', { item_id: prior.id, stage: 'done' });
+    if (mode === 'manual') await start();
+    await network.collectResults();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await network.snapshot()).items?.find(row => row.id === task.id)?.runIds).toEqual(['sub_report']);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('keeps shared prerequisites independent of hierarchy, manual launch and automatic startup', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-dependencies-')));
+  const tasks: SceneTask[] = [];
+  const briefs: string[] = [];
+  const open = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint: 'fixture' }), async (_, init) => {
+      briefs.push(JSON.parse(String(init?.body)).brief);
+      const id = 'sub_merge_' + briefs.length;
+      tasks.push({ id, status: 'running', sceneId: 'scene', createdAt: Date.now() });
+      return Response.json({ task_id: id }, { status: 201 });
+    });
+    network.sceneIds = () => ['scene'];
+    network.readTasks = async () => ({ endpoint: 'fixture', tasks, subagentReady: true });
+    return network;
+  };
+  let network = open();
+  const command = async (name: string, input: object) => JSON.parse(await network.context(name + ' ' + JSON.stringify(input), undefined, 'scene'));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const a = await command('create', { title: '共同材料' });
+    const b = await command('create', { title: '数据', stage: 'done' });
+    const c = await command('create', { title: '访谈', stage: 'done' });
+    const x = await command('create', { title: '报告', executor: 'internal' });
+    const y = await command('create', { title: '演示', executor: 'internal' });
+    const wakeup = { kind: 'dependencies', executor: 'internal', instruction: '汇总' };
+    await command('automate', { item_id: x.id, dependsOn: [a.id, b.id, a.id], wakeup });
+    await command('automate', { item_id: y.id, dependsOn: [a.id, c.id], wakeup });
+    await command('automate', { item_id: y.id, wakeup: null });
+    await expect(command('automate', { item_id: a.id, dependsOn: [x.id] })).rejects.toThrow('循环');
+    await expect(command('automate', { item_id: x.id, dependsOn: ['missing'] })).rejects.toThrow('同项目');
+    await expect(command('dispatch', { item_id: y.id, before: '' })).rejects.toThrow('共同材料');
+    await expect(command('run', { item_id: y.id })).rejects.toThrow('共同材料');
+    await expect(command('update', { item_id: y.id, stage: 'done' })).rejects.toThrow('共同材料');
+    await command('update', { item_id: y.id, stage: 'cancelled' });
+    await expect(command('update', { item_id: y.id, stage: 'done' })).rejects.toThrow('共同材料');
+    await expect(command('run', { item_id: y.id })).rejects.toThrow('共同材料');
+    await command('update', { item_id: y.id, stage: 'review' });
+    await command('automate', { item_id: y.id, handoff: { executor: 'internal', instruction: '审核演示' } });
+    await network.collectResults();
+    expect(briefs).toHaveLength(0);
+    await command('update', { item_id: y.id, stage: 'todo' });
+    network = open();
+    const items = (await network.snapshot()).items!;
+    expect(items.every(item => !item.parentId)).toBe(true);
+    expect(items.find(item => item.id === x.id)?.dependsOn).toEqual([a.id, b.id]);
+    const progress = JSON.parse(await network.context('progress', undefined, 'scene'));
+    expect(progress.targets.filter((task: WorkItem & { prerequisiteId?: string }) => task.prerequisiteId === a.id)).toHaveLength(2);
+    await network.collectResults();
+    expect(briefs).toHaveLength(0);
+    await command('update', { item_id: a.id, stage: 'done' });
+    await network.collectResults();
+    await network.collectResults();
+    expect(briefs).toHaveLength(1);
+    expect(briefs[0]).toMatch(/共同材料[\s\S]*数据/);
+    expect(briefs[0]).not.toContain('访谈');
+    await command('run', { item_id: y.id });
+    expect(briefs[1]).toMatch(/共同材料[\s\S]*访谈/);
+    expect(briefs[1]).not.toContain('数据');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -1449,6 +1689,16 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       stage: 'review', handoff: { executor: 'being', callback: { delivered: true, resultId: autoWorker.id } },
     });
 
+    const automaticProgress = JSON.parse(await retry.context('progress', undefined, 'scene'));
+    expect(automaticProgress.targets.find((row: WorkItem) => row.id === automatic.id)?.execution.reviewing).toBe(true);
+    expect(JSON.parse(await retry.context('attention')).some((row: WorkItem) => row.id === automatic.id)).toBe(false);
+    await reviewCommand('accept', { item_id: automatic.id, resultId: autoWorker.id, expectedVersion: 1 });
+    await reviewCommand('update', { item_id: automatic.id, stage: 'review' });
+    const reopened = connect();
+    await reopened.collectResults();
+    expect(callbacks).toHaveLength(beforeCallback + 1);
+    expect(JSON.parse(await reopened.context('attention')).some((row: WorkItem) => row.id === automatic.id)).toBe(true);
+    expect(JSON.parse(await reopened.context(automatic.id)).attention).toMatchObject({ kind: 'review_delivery', id: autoWorker.id });
     const unsuccessful = await reviewCommand('create', { ...fields, title: 'Being 审核失败回执', executor: 'internal' });
     await reviewCommand('automate', { item_id: unsuccessful.id, scene_id: 'scene', handoff: { executor: 'being', instruction: '核对交付' } });
     await reviewCommand('run', { item_id: unsuccessful.id });

@@ -12,17 +12,17 @@ import { workTaskReferences } from '../../shared/lib/navigation';
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/chat-activity';
 import { ChatEventDecoder } from './sse';
 import { withComposerCommandContext, usesIntelligentUICommand } from '../services/composer-command-context';
-import { newToolActivity, completeToolActivity } from '../models/tool-activity';
+import { RunActivity } from '../models/run-activity';
 import { stripLocalFileContext, stripClientMessageContext } from '../services/local-file-context';
 import { validateIntelligentUIContext } from "../../shared/intelligent-ui/context";
 import { HistoryCache, normalizeHistoryRows, type HistoryMessage } from "../history/history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 import type { ChatConnectorRecord } from '../../../shared/chat-connectors';
 import { inCurrentScene, messageScene, MESSAGE_GROUP_GAP_MS, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
-import type { ActivityEntry, Attachment, ChatItem, ChatSendOptions, ChatState, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
+import type { Run, Attachment, ChatItem, ChatSendOptions, ChatState, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
 type ActiveStream = { stream_id: string; finished: boolean; origin?: string; scene_id?: string | null };
-type RoutedEvent = Record<string, unknown> & { session_id?: string };
+type RoutedEvent = Record<string, unknown> & { session_id?: string; delta?: string | { text?: string } };
 export type StreamRuntime = ReturnType<typeof createStreamRuntime>;
 interface StreamOptions extends RuntimeOptions {
   nextId(): number;
@@ -77,11 +77,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       return null;
     }
   }
-  let currentRun: any = null;
+  let currentRun: Run | null = null;
   type PendingReply = { baseline: Set<ChatItem>; submittedAt: number; requestMessageId?: string; phase: "queued" | "processing" | "reply"; diagnostics: ReplyWaitDiagnostics; waitDeadline?: number; autonomousOrigin?: string; interrupted?: boolean; idleSince?: number; idleObservedAt?: number; terminalObservedAt?: number };
   let pendingReply: PendingReply | null = null;
   // A local timeout releases the queue; it does not prove the reply was lost.
-  let timedOutReply: { reply: PendingReply; run: any } | null = null;
+  let timedOutReply: { reply: PendingReply; run: Run } | null = null;
   let replyRunSettled = false;
   let replayTransportOnly = false;
   let replaySceneId: string | undefined;
@@ -120,15 +120,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   let progressBubbles: SpeechFragment[] = [];
   function anchorRunToMessage(message: Message) {
     if (!currentRun || currentRun.end || currentRun.sceneId !== message.sceneId) return;
-    const previous = state.items.find((item: ChatItem) => item.id === currentRun.progressMessageId);
+    const { progressMessageId } = currentRun;
+    const previous = state.items.find(item => item.id === progressMessageId);
     if (message.role === 'user' || previous?.kind !== 'message' || previous.role !== 'being')
       currentRun.progressMessageId = message.id;
   }
-  function splitStreamProgress(type: string, data: any) {
-    const reasoning = (type === "thinking" || type === "reasoning") &&
-      typeof (data.text || data.delta?.text || data.delta) === "string" &&
-      (data.text || data.delta?.text || data.delta).trim();
-    if (!streamText || (type !== "tool_use" && !reasoning)) return;
+  function splitStreamProgress() {
+    if (!streamText) return;
     cancelTextFrame();
     if (streamMessage) {
       const visible = cleanContent(streamText, true);
@@ -164,7 +162,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (pendingReply && (pendingReply.phase !== "processing" || !isStreaming))
       return pendingReply.phase === "queued" ? "queued" : "waiting";
     if (!isStreaming || replyRunSettled) return null;
-    if (livePhase === "tool" && actionLog.some(entry => entry.type === "tool" && !entry.done && !entry.error)) return "working";
+    if (livePhase === "tool" && activityLog.latestTool) return "working";
     return livePhase === "text" ? "replying" : "thinking";
   }
   function updateRun(finished = false) {
@@ -194,14 +192,14 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       replayRunStartedAt = undefined;
     }
     const run = currentRun;
-    if (actionLog.length || !run.entries.length || isStreaming)
+    if (activityLog.length || !run.entries.length || isStreaming)
       run.entries = snapshotActivity();
     const activity = activeActivity();
     const waiting = activity === "queued" || activity === "waiting" || activity === "reconnecting";
-    const lastTool = activity === 'working' && actionLog.findLast(entry => entry.type === "tool" && !entry.done && !entry.error);
+    const lastTool = activity === 'working' ? activityLog.latestTool : undefined;
     run.waitingForReply = !!pendingReply && waiting;
     run.replyWait = waiting ? pendingReply?.diagnostics : undefined;
-    run.arg = tuiCurrentArg;
+    run.arg = lastTool?.arg || "";
     run.hint = tuiHintText;
     if (finished || (!isStreaming && !waiting)) {
       run.end = Date.now();
@@ -313,164 +311,31 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     updateSendButton();
   }
 
-  // ═══ TUI Activity Bar ═══
-  let tuiTimer: any = null;
-  let tuiElapsedTimer: any = null;
-
-  const tuiLabels: Record<string, string> = {
-    thinking: "在思考",
-    remember: "在回忆",
-    learn: "在反思",
-    search_web: "在搜索",
-    browse_web: "在浏览",
-    read_file: "在阅读",
-    write_file: "在编写",
-    run_command: "在执行",
-    list_files: "在查看",
-    portal_exec: "在执行",
-    act: "在行动",
-  };
-
-  let tuiCurrentState: any = null;
-  let tuiCurrentArg = "";
+  const activityLog = new RunActivity();
+  let tuiTimer: ReturnType<typeof setTimeout> = null;
+  let tuiElapsedTimer: ReturnType<typeof setInterval> = null;
+  let tuiVisible = false;
   let turnContext = "";
-
-  // ── Per-breath activity log ─────────────────────────────────
-  // Entries:
-  //   { type: 'think', preview: string, ts: number, done?: boolean, duration?: number }
-  //   { type: 'tool',  name, label, arg, ts, result?, error?, done? }
-  let actionLog: ActivityEntry[] = [];
-  const ACTION_LOG_MAX = 50;
-  let activityLogClearTimer: any = null;
   let reasoningFrame: number | null = null;
-
-  function truncate(s: any, n: any) {
-    if (!s) return "";
-    s = String(s);
-    return s.length > n ? s.slice(0, n - 1) + "…" : s;
-  }
-
-  function basename(p: any) {
-    if (!p) return "";
-    const s = String(p);
-    const idx = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
-    return idx >= 0 ? s.slice(idx + 1) : s;
-  }
-
-  function extractKeyArg(input: any) {
-    if (!input || typeof input !== "object") return "";
-    // Prefer well-known keys per tool shape; fall back to first string value.
-    if (typeof input.query === "string") return truncate(input.query, 60);
-    if (typeof input.path === "string") return basename(input.path);
-    if (typeof input.file_path === "string") return basename(input.file_path);
-    if (typeof input.command === "string") return truncate(input.command, 50);
-    if (typeof input.url === "string") {
-      try {
-        return new URL(input.url).hostname;
-      } catch (_: any) {
-        return truncate(input.url, 40);
-      }
-    }
-    if (typeof input.topic === "string") return truncate(input.topic, 40);
-    if (typeof input.content === "string") return truncate(input.content, 40);
-    for (const v of Object.values(input)) {
-      if (typeof v === "string" && v) return truncate(v, 40);
-      if (typeof v === "number" || typeof v === "boolean") return String(v);
-    }
-    return "";
-  }
-
-  function parseToolInput(raw: any) {
-    if (raw == null) return {};
-    if (typeof raw === "object") return raw;
-    if (typeof raw !== "string") return {};
-    try {
-      return JSON.parse(raw);
-    } catch (_: any) {
-      return {};
-    }
-  }
-
-  function actionLogPush(entry: ActivityEntry) {
-    entry.ts = entry.ts || Date.now();
-    actionLog.push(entry);
-    // Never evict an in-flight call that still needs its result paired.
-    while (actionLog.length > ACTION_LOG_MAX) {
-      const completed = actionLog.findIndex(item => item.done);
-      if (completed < 0) break;
-      actionLog.splice(completed, 1);
-    }
-  }
-
-  // Live SSE, routed events and replay share tool identity and result semantics.
-  function recordToolStart(data: Record<string, unknown>) {
-    const entry = newToolActivity(actionLog, data, `tool-${options.nextId()}`, Date.now());
-    if (!entry) return;
-    removeThinkingIndicator();
-    toolCount++;
-    const prev = actionLog.at(-1);
-    if (prev?.type === "think" && !prev.done) {
-      prev.done = true;
-      prev.duration = Math.max(1, Math.round((Date.now() - prev.ts!) / 1000));
-    }
-    entry.arg = extractKeyArg(parseToolInput(data.input));
-    entry.label = tuiLabels[entry.name!] || "在行动";
-    actionLogPush(entry);
-    tuiSet(entry.name, null, { arg: entry.arg });
-    setStatus("thinking");
-  }
-
-  function recordToolResult(data: Record<string, unknown>) {
-    const entry = completeToolActivity(actionLog, data);
-    const pending = actionLog.find(item => item.type === "tool" && !item.done);
-    // A completed parallel tool must not shorten the watchdog budget for its peers.
-    livePhase = pending ? "tool" : streamMessage?.streaming ? "text" : "reasoning";
-    livePendingTool = pending?.name || null;
-    if (pending) tuiSet(pending.name, null, { arg: pending.arg });
-    else if (entry?.error) {
-      tuiSet("error", (tuiLabels[entry.name!] || entry.name || "行动") + " ✗");
-      tuiTimer = setTimeout(() => tuiSet("thinking"), 1500);
-    } else tuiSet("thinking");
-  }
-
-  function actionLogFinalizePending() {
-    // A reply boundary is not a tool result. Leave unresolved tools unconfirmed.
-    const now = Date.now();
-    for (const a of actionLog) {
-      if (!a.done && a.type === "think") {
-        a.done = true;
-        a.duration = Math.max(1, Math.round((now - a.ts!) / 1000));
-      }
-    }
-  }
 
   function cancelReasoningFrame() {
     if (reasoningFrame !== null) cancelAnimationFrame(reasoningFrame);
     reasoningFrame = null;
   }
 
-  function actionLogClear() {
-    actionLog = [];
-    if (activityLogClearTimer) {
-      clearTimeout(activityLogClearTimer);
-      activityLogClearTimer = null;
-    }
+  function clearActivityLog() {
+    activityLog.reset();
     cancelReasoningFrame();
     changed();
   }
 
-  // A phase change or reply boundary also publishes the pending reasoning
-  // text. Build its preview here, once per snapshot instead of once per token.
   function snapshotActivity() {
     cancelReasoningFrame();
-    return actionLog.map(entry => entry.type === 'think'
-      ? { ...entry, preview: truncate(entry.text?.trim(), 100) }
-      : { ...entry });
+    return activityLog.snapshot();
   }
 
-  function tuiSet(stateName: any, label: any = null, opts: any = {}) {
-    tuiCurrentState = label || tuiLabels[stateName] || "在行动";
-    tuiCurrentArg = opts.arg || "";
+  function showActivity() {
+    tuiVisible = true;
     clearTimeout(tuiTimer);
     clearInterval(tuiElapsedTimer);
     tuiElapsedTimer = setInterval(() => {
@@ -485,7 +350,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   // Explain a long wait before the watchdog starts probing.
   let tuiHintText = "";
 
-  function setTuiHint(text: any) {
+  function setTuiHint(text: string) {
     const next = text || "";
     if (tuiHintText === next) return;
     tuiHintText = next;
@@ -497,7 +362,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     setTuiHint("");
   }
 
-  function updateStallHint(stalledFor: any) {
+  function updateStallHint(stalledFor: number) {
     if (!isStreaming) return;
     const budget = stallBudgetMs();
     if (stalledFor < budget * 0.6) {
@@ -506,7 +371,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
     const secs = Math.round(stalledFor / 1000);
     if (livePhase === "tool") {
-      setTuiHint(`${livePendingTool || "工具"} 执行中（${secs}s）…`);
+      setTuiHint(`${activityLog.latestTool?.name || "工具"} 执行中（${secs}s）…`);
     } else if (livePhase === "awaiting_first") {
       setTuiHint(`还没收到第一个回应（${secs}s），正在检查连接…`);
     } else {
@@ -515,27 +380,25 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   function tuiClear() {
-    if (!tuiElapsedTimer && tuiCurrentState === null && !tuiCurrentArg && !tuiHintText) return;
+    if (!tuiElapsedTimer && !tuiVisible && !tuiHintText) return;
     clearInterval(tuiElapsedTimer);
     tuiElapsedTimer = null;
-    tuiCurrentState = null;
-    tuiCurrentArg = "";
+    tuiVisible = false;
     tuiHintText = "";
     updateRun();
     changed();
   }
 
-  function tuiDone() {
-    actionLogFinalizePending();
-    updateRun(!isStreaming && !pendingReply);
+  function tuiDone(finished = !isStreaming && !pendingReply) {
+    activityLog.finishReasoning();
+    updateRun(finished);
     clearInterval(tuiElapsedTimer);
     tuiElapsedTimer = null;
     clearTimeout(tuiTimer);
     tuiTimer = setTimeout(tuiClear, 1500);
     changed();
-    // Keep the completed snapshot with its turn; clear live entries only after completion.
-    if (activityLogClearTimer) clearTimeout(activityLogClearTimer);
-    if (!isStreaming) activityLogClearTimer = setTimeout(actionLogClear, 3000);
+    // The transport can close before history confirms the reply.
+    if (!isStreaming && !pendingReply) activityLog.reset();
   }
 
   let lastRole: any = null;
@@ -801,7 +664,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   let livePhase: keyof typeof STALL_MS = "awaiting_first";
-  let livePendingTool: any = null;
   let lastProgressTime = Date.now();
   let lastTransportProgressTime = lastProgressTime;
   let hiddenAt: any = null; // Only foreground time counts toward the stall budget.
@@ -809,40 +671,38 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   function resetLiveProgress() {
     liveSeq = 0;
     livePhase = "awaiting_first";
-    livePendingTool = null;
     lastTransportProgressTime = lastProgressTime = Date.now();
     hiddenAt = visibilityState() === "hidden" ? Date.now() : null;
     clearTuiHint();
   }
 
-  function markProgress(type: string, data: any, source: 'sse' | 'replay') {
+  function recordSceneProgress(type: string, data: RoutedEvent, source: 'sse' | 'replay') {
     if (type === "meta" && (data.continuation === true ||
         (data.stream_id && data.stream_id !== currentStreamId))) lastServerError = undefined;
     if (type === "meta") showContinuationMarker(data);
-    if (!isProgressEvent(type, data)) return;
+    if (!isProgressEvent(type, data)) return true;
     const active = type !== "message_stop" && type !== "error";
     if (active) {
+      // Resume a callback's own log before matching the next tool event.
+      const resume = autonomousStream && currentStreamId && currentRun?.streamId === currentStreamId &&
+        currentRun.autonomousOrigin === autonomousOrigin;
+      if (currentRun?.end) activityLog.reset(resume ? currentRun.entries : []);
+      // A duplicate must not reopen the run, reset its wait or split a reply.
+      if (type === "tool_use" && !activityLog.startTool(data, `tool-${options.nextId()}`)) return false;
+      if (type === "tool_result" && !activityLog.finishTool(data)) return false;
       lastServerError = undefined;
       replayTransportOnly = false;
       autonomousHandedOff = false;
       if (currentRun?.end) {
-        // A reply boundary is not a new autonomous callback. Resume its single
-        // activity record, retaining the full tool log and original start time.
-        if (autonomousStream && currentStreamId && currentRun.streamId === currentStreamId &&
-            currentRun.autonomousOrigin === autonomousOrigin) {
-          actionLog = currentRun.entries.map((entry: any) => ({ ...entry }));
+        if (resume) {
           currentRun.end = undefined;
           currentRun.outcome = undefined;
           currentRun.status = undefined;
           currentRun.waitingForReply = false;
           currentRun.replyConfirmed = false;
-        } else {
-          actionLog = [];
-          currentRun = null;
-        }
+        } else currentRun = null;
         userStoppedStream = false;
-        tuiCurrentState = "思考中";
-        tuiCurrentArg = "";
+        tuiVisible = true;
       }
       replyRunSettled = false;
       if (pendingReply) {
@@ -863,14 +723,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
     lastTransportProgressTime = lastProgressTime = Date.now();
     clearTuiHint();
-    if (type === "tool_use") {
-      livePhase = "tool";
-      livePendingTool = (data && data.name) || "tool";
-    } else if (type === "tool_result") {
-      livePhase = "reasoning";
-      livePendingTool = null;
-    } else if (type === "thinking" || type === "reasoning")
-      livePhase = "reasoning";
+    if (type === "thinking" || type === "reasoning") livePhase = "reasoning";
+    return true;
   }
 
   function stallBudgetMs() {
@@ -1055,11 +909,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
   // Events are already routed to their scene. Each transport owns its cursor,
   // reply boundaries and teardown, but both write the same bubbles and activity.
-  function applySceneEvent(type: string, data: Record<string, unknown> & { delta?: string | { text?: string } },
-    source: 'sse' | 'replay', proactive?: boolean) {
-    splitStreamProgress(type, data);
-    if (replayingSettledReply && ['thinking', 'reasoning', 'tool_use', 'tool_result'].includes(type)) return;
-    if (!replayingSettledReply) markProgress(type, data, source);
+  function applySceneEvent(type: string, data: RoutedEvent, source: 'sse' | 'replay', proactive?: boolean) {
+    if (!replayingSettledReply && !recordSceneProgress(type, data, source)) return;
     switch (type) {
       case "meta":
         acceptPersisted(data.persisted, currentStreamId, progressBubbles, streamMessage, streamText);
@@ -1070,34 +921,41 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       case "thinking":
       case "reasoning": {
         const delta = data.text || (typeof data.delta === 'string' ? data.delta : data.delta?.text);
-        const entry = actionLog.at(-1);
-        if (entry?.type !== "think" || entry.done) {
-          actionLogPush({ type: "think", text: typeof delta === "string" ? delta : "" });
-        } else {
-          if (typeof delta === 'string') entry.text = (entry.text || '') + delta;
-          // Keep transport progress synchronous. Only the UI snapshot waits
-          // for paint, and the first packet after a phase change stays immediate.
-          if (currentRun?.status === "thinking" && tuiElapsedTimer !== null) {
-            if (delta && reasoningFrame === null) {
-              reasoningFrame = requestAnimationFrame(() => {
-                reasoningFrame = null;
-                updateRun();
-                state.frameChanged();
-              });
-            }
-            break;
+        if (typeof delta === 'string' && delta.trim()) splitStreamProgress();
+        if (replayingSettledReply) break;
+        const phase = activityLog.appendReasoning(typeof delta === "string" ? delta : "");
+        // Publish the first packet immediately, then batch previews until paint.
+        if (phase === "continued" && currentRun?.status === "thinking" && tuiElapsedTimer !== null) {
+          if (delta && reasoningFrame === null) {
+            reasoningFrame = requestAnimationFrame(() => {
+              reasoningFrame = null;
+              updateRun();
+              state.frameChanged();
+            });
           }
+          break;
         }
         setStatus("thinking");
-        tuiSet("thinking");
+        showActivity();
         break;
       }
-      case "tool_use":
-        recordToolStart(data);
+      case "tool_use": {
+        splitStreamProgress();
+        if (replayingSettledReply) break;
+        livePhase = "tool";
+        removeThinkingIndicator();
+        toolCount++;
+        showActivity();
+        setStatus("thinking");
         break;
-      case "tool_result":
-        recordToolResult(data);
+      }
+      case "tool_result": {
+        if (replayingSettledReply) break;
+        // Keep the tool timeout budget while any parallel call is pending.
+        livePhase = activityLog.latestTool ? "tool" : streamMessage?.streaming ? "text" : "reasoning";
+        showActivity();
         break;
+      }
     }
   }
 
@@ -1271,7 +1129,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
               isStreaming = false;
               setStatus("error");
               tuiClear();
-              actionLogClear();
+              clearActivityLog();
             }
           } catch (error: any) {
             if (rawData.startsWith('{') || rawData.startsWith('['))
@@ -1430,7 +1288,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (res.status === 202 || (res.ok && res.body)) {
       // A reply can finish while its transport remains open. Accepted follow-ups
       // need their own visible wait, without inheriting the completed tool log.
-      if (currentRun?.end) actionLogClear();
+      if (currentRun?.end) clearActivityLog();
       replyRunSettled = false;
       pendingReply = { baseline: replyBaseline, submittedAt, requestMessageId: localMessage?.id, phase: res.status === 202 ? "queued" : "processing",
         diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin, interrupted: true };
@@ -1449,8 +1307,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       currentStreamId = lastStreamId = null;
       isStreaming = false;
       setStatus("thinking");
-      actionLogClear();
-      tuiSet("thinking");
+      clearActivityLog();
+      showActivity();
       showThinkingIndicator();
       isStreaming = true;
       updateSendButton();
@@ -1488,7 +1346,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     // stopped state as the live scene status while the new request starts.
     if (currentRun?.end) {
       currentRun = null;
-      actionLogClear();
+      clearActivityLog();
       changed();
     }
     const replyBaseline = new Set(state.items);
@@ -1529,8 +1387,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       if (!fromQueue && !sendOptions.preserveComposer) clearComposer();
     }
     setStatus("thinking");
-    actionLogClear();
-    tuiSet("thinking");
+    clearActivityLog();
+    showActivity();
     showThinkingIndicator();
     isStreaming = true;
     updateSendButton();
@@ -1893,7 +1751,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   let stopNotice: { streamId: string | null; message: any } | undefined;
-  let stopAttempt: { request: number; at: number; historyFloor: number; run: any; confirmed: boolean; confirm: () => void } | undefined;
+  let stopAttempt: { request: number; at: number; historyFloor: number; run: Run | null; confirmed: boolean; confirm: () => void } | undefined;
   function acceptStopMarker(marker: any) {
     const attempt = stopAttempt;
     if (!attempt || lifetime.aborted || attempt.request !== transport.revision || !marker.stopMarker ||
@@ -2334,7 +2192,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       sceneId: state.currentScene.sceneId, streamId: currentStreamId || lastStreamId,
       runId: currentRun?.id, phase: reply?.phase, submittedAt: reply?.submittedAt,
       lastProgressAt: lastProgressTime, waitDeadline: reply?.waitDeadline, timeoutReason,
-      ...reply?.diagnostics, toolCount: currentRun?.entries.filter((entry: ActivityEntry) => entry.type === 'tool').length ?? 0 }));
+      ...reply?.diagnostics, toolCount: currentRun?.entries.filter(entry => entry.type === 'tool').length ?? 0 }));
   }
   function stopCatchUpWatcher() {
     // Invalidate history reads already in flight, not just scheduled ticks.
@@ -2361,7 +2219,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     timedOutReply = failed && currentRun ? {reply: pendingReply, run: currentRun} : null;
     pendingReply = null;
     stopCatchUpWatcher();
-    actionLogFinalizePending();
+    activityLog.finishReasoning();
     if (currentRun && !currentRun.end) {
       if (answer) anchorRunToMessage(answer);
       currentRun.entries = snapshotActivity();
@@ -2551,7 +2409,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     streamReplyPrefix = "";
     progressBubbles = [];
     toolCount = 0;
-    actionLogClear();
+    clearActivityLog();
     removeThinkingIndicator();
     resetLiveProgress();
     updateSendButton();
@@ -2590,14 +2448,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
 
     setStatus("thinking");
-    if (toolCount > 0) {
-      tuiSet("act");
-    } else if (visibleText) {
-      tuiSet("thinking");
-    } else {
-      showThinkingIndicator();
-      tuiSet("thinking");
-    }
+    if (!toolCount && !visibleText) showThinkingIndicator();
+    showActivity();
 
     const lastSeq = events.length
       ? Number(events[events.length - 1].seq) || 0
@@ -2792,7 +2644,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         addMessageNotice("⚠ " + (eventData.message || "回复失败"), currentReplyBubble());
         setStatus("error");
         tuiClear();
-        actionLogClear();
+        clearActivityLog();
         updateSendButton();
         clearTuiHint();
         reconcileHistory();
@@ -2804,16 +2656,14 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   function finalizeReplayReply() {
     finalizePartialBubble(true);
     if (!replayingSettledReply) settleReplyBoundary('message-stop');
-    if (!pendingReply && !replayingSettledReply) {
-      updateRun(true);
-      replyRunSettled = true;
-    }
+    const finished = !pendingReply && !replayingSettledReply;
+    tuiDone(finished);
+    if (finished) replyRunSettled = true;
     noteStreamEcho();
     streamMessage = null;
     streamText = "";
     removeThinkingIndicator();
     setStatus("connected");
-    tuiDone();
     clearTuiHint();
     syncHistoryCursor();
   }
@@ -2919,7 +2769,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         if (!answer) return;
         // Only reconcile the latest unresolved request. A newer send clears
         // this reference, so its answer cannot retroactively finish this run.
-        const anchor = state.items.find((item: ChatItem) => item.id === currentRun.progressMessageId);
+        const { progressMessageId } = currentRun;
+        const anchor = state.items.find(item => item.id === progressMessageId);
         if (anchor?.kind !== 'message' || anchor.role !== 'being') currentRun.progressMessageId = answer.id;
         currentRun.end = Date.now();
         currentRun.outcome = currentRun.status = 'done';

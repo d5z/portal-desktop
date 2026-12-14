@@ -310,7 +310,7 @@ export function Work({ app }: { app: AppModel }) {
         actions.push({ label: '让 Being 安排', icon: 'conversation', run: () => void delegate(project) });
         if (project.id === unassignedProject.id) actions.push({ label: '执行记录', icon: 'time',
           run: () => navigateSidebar(() => work.openProjectPanel('sessions', project.id)) });
-        else actions.push({ label: '任务编排', icon: 'workflow',
+        else actions.push({ label: '项目执行设置', icon: 'workflow',
           run: () => navigateSidebar(() => setOrchestration({ projectId: project.id, endpoint })) });
       }
       actions.push(...extra);
@@ -354,7 +354,7 @@ export function Work({ app }: { app: AppModel }) {
         revealWorkTaskSection(work, 'task-workflow');
       } });
     const reopen = item.stage === 'done' || item.stage === 'cancelled';
-    if (reopen || canCompleteTask(item)) rows.push({
+    if (reopen || canCompleteTask(item, work.snapshot?.items ?? [])) rows.push({
       label: reopen ? '重开任务' : '完成任务', icon: reopen ? 'refresh' : 'check', group: 'edit',
       run: () => void app.run(() => work.moveItems([item.id], reopen ? 'todo' : 'done')),
     });
@@ -526,10 +526,11 @@ export function Work({ app }: { app: AppModel }) {
   if (goalView && work.goalId) ancestors.push({ kind: 'goal', id: '', title: '目标' });
   else if (!work.importing && (selectedTask || selected || work.creating || projectPage)) {
     const owningProject = projectPage || (peeking ? undefined : parentProject);
-    const owningGoal = work.goalForProject(owningProject?.id);
+    const owningGoal = work.goalForProject(owningProject?.id) || (!peeking && !owningProject && selectedItem?.goalIds?.length === 1
+      ? work.goals.find(goal => goal.id === selectedItem.goalIds?.[0]) : undefined);
     if (owningGoal) ancestors.push({ kind: 'goal', id: owningGoal.id, title: owningGoal.title });
     if (owningProject && !projectPage) ancestors.push({ kind: 'project', id: owningProject.id, title: owningProject.name });
-    else if (!peeking && selectedTask && !selectedTask.projectId) ancestors.push({ kind: 'project', id: 'unassigned', title: '未分配项目' });
+    else if (!owningGoal && !peeking && selectedTask && !selectedTask.projectId) ancestors.push({ kind: 'project', id: 'unassigned', title: '未分配项目' });
     const parents: WorkAncestor[] = [];
     for (let parent = peeking ? undefined : parentItem; parent; parent = work.snapshot?.items?.find(row => row.id === parent?.parentId)) {
       parents.push({ kind: 'task', id: parent.id, title: parent.title });
@@ -1195,7 +1196,7 @@ export function Work({ app }: { app: AppModel }) {
               const error = await revealLocalFile(app.api, path);
               if (error) throw new Error(error);
             })} />
-          : taskOverview && work.projectOverview && project ? <WorkProjectOverview key={project.id} project={project} work={work}
+          : taskOverview && work.projectOverview && project ? <WorkProjectOverview key={project.id} project={project} work={work} sceneId={sceneId}
             rowRuns={rowRuns} attentionById={attentionById}
             copyDirectory={() => copy(project.directory, '项目路径')} attachDirectory={() => attachProjectDirectory(project.id)}
             showTasks={() => work.selectProject(project.id)}
@@ -1282,7 +1283,7 @@ export function Work({ app }: { app: AppModel }) {
         <WorkIcon name="time" width="16" height="16" />执行记录
       </button>
       <button type="button" onClick={() => navigateSidebar(() => setOrchestration({ projectId: '', endpoint }))}>
-        <WorkIcon name="workflow" width="16" height="16" />任务编排
+        <WorkIcon name="workflow" width="16" height="16" />项目执行设置
       </button>
       <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}>
         <WorkIcon name="download" width="16" height="16" />导入 / 同步

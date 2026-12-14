@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { app, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import type { PluginEventTopic } from '../../../plugins/sdk';
@@ -15,6 +16,7 @@ export function registerChatIpc(options: {
   handle: RegisterHandler; directory: string; store: SettingsStore; portal: PortalSupervisor; proxy: ChatProxy;
   chatSessions?: ChatSessions; window(): BrowserWindow | null;
   publishPluginEvent(topic: PluginEventTopic): void;
+  onSubagentAvailable(): void;
 }) {
   const { handle, directory, store, portal, proxy, chatSessions, window: getWindow, publishPluginEvent } = options;
   const taskSnapshot = async () => {
@@ -34,15 +36,24 @@ export function registerChatIpc(options: {
     };
   };
   let taskPublishRevision = 0;
+  let readyEndpoint: string | undefined;
+  let finished = new Set<string>();
   const publishTasks = () => {
     const revision = ++taskPublishRevision;
     void taskSnapshot().then(snapshot => {
       // Ledger and Portal state notifications can overlap. Only the newest
       // snapshot may reach the renderer, otherwise an older read can restore
       // a stale running/error badge after a newer done state was published.
-      if (revision !== taskPublishRevision) return;
+      if (revision !== taskPublishRevision || snapshot.endpoint !== store.connection?.endpoint) return;
+      // Portal releases the slot before publishing the terminal ledger record.
+      // Tool output and callback updates also notify this watcher, but free no slots.
+      const completed = snapshot.tasks.filter(task => task.endedAt !== undefined);
+      if (snapshot.subagentReady && (snapshot.endpoint !== readyEndpoint || completed.some(task => !finished.has(task.id))))
+        options.onSubagentAvailable();
+      readyEndpoint = snapshot.subagentReady ? snapshot.endpoint : undefined;
+      finished = new Set(completed.map(task => task.id));
       const window = getWindow();
-      if (snapshot.endpoint === store.connection?.endpoint && window && !window.isDestroyed()) window.webContents.send('beings:scene-tasks', snapshot);
+      if (window && !window.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:scene-tasks', snapshot);
     });
   };
   const sceneTasks = new SceneTaskObserver(() => {
@@ -54,7 +65,7 @@ export function registerChatIpc(options: {
   // The existing runtime observer also sees installation completing while the
   // connection phase stays unchanged and no task ledger exists yet.
   portal.on('state', publishTasks);
-  app.once('will-quit', () => { portal.off('state', publishTasks); sceneTasks.close(); });
+  app.once('will-quit', () => { taskPublishRevision++; portal.off('state', publishTasks); sceneTasks.close(); });
   handle('beings:scene-tasks', taskSnapshot);
   const taskDetails = async (endpoint: string, taskIds: string[]) => {
     if (endpoint !== store.connection?.endpoint || !Array.isArray(taskIds) || taskIds.length > 200 ||

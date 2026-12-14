@@ -46,7 +46,7 @@ try {
    return response;
   },scene);
   const localDownloads=new AttachmentDownloads(${JSON.stringify(path.join(directory,'profile'))},async()=>${JSON.stringify(output)},async()=>'',()=>{});
-  registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))},proxy,undefined,localDownloads);
+  registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))}, proxy, { downloads: localDownloads });
   globalThis.live.localDownloads=localDownloads;
   const window=new BrowserWindow({width:1150,height:1000,show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
   globalThis.live.window=window;

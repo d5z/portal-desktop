@@ -117,7 +117,8 @@ export interface PluginWorkTaskDetail extends PluginWorkTask {
   acceptedResultId?: string;
   acceptedDeliveryVersion?: number;
   hasSource?: boolean;
-  wakeup?: { kind: 'task_done' | 'children_done' | 'at'; itemId?: string; status: string };
+  dependsOn?: string[];
+  wakeup?: { kind: 'dependencies' | 'task_done' | 'children_done' | 'at'; itemId?: string; status: string };
 }
 
 export interface PluginWorkProject {

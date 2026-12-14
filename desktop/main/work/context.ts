@@ -8,13 +8,12 @@ import { workFallbackInstructions, workPlanningInstructions, workSceneInstructio
 import { prepareWorkProjectDirectory } from './projects';
 import { directoryProject } from '../agent-bridge/project-identity';
 import { workExecutors, workSessionTransport, WorkSessionStartError } from '../../shared/work/transport';
-import { agvExecutor } from '../../shared/work/executor';
 import { checkWorkFiles } from '../../shared/work/attachments';
 import { workCommands } from './commands';
 import { workModelSelection } from './items';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
-import { rootTaskId, workTaskSummary, openBlockers } from './queries/tasks';
+import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
 import { resultPage } from './queries/results';
 import { launchStatus, recoverLaunch } from './runs/dispatch';
 import { runResultPhase } from './runs/collection';
@@ -88,9 +87,10 @@ export async function workContext(ctx: WorkState, id: string, signal?: AbortSign
   }
   if (['share', 'delivery-file', 'reveal-file'].includes(command)) {
     const input = workCommandPayload(id.slice(separator + 1));
-    const item = (await ctx.items.read(endpoint)).items.find(row => row.id === input.item_id);
+    const { items } = await ctx.items.read(endpoint);
+    const item = items.find(row => row.id === input.item_id);
     if (!item) throw new AgentError('工作不存在。', 404);
-    if (command === 'share') return JSON.stringify({ work_url: `beings://work/${item.id}`, content: workStatusSummary(item) });
+    if (command === 'share') return JSON.stringify({ work_url: `beings://work/${item.id}`, content: workStatusSummary(withCurrentLaunch(ctx, endpoint, item), items) });
     const file = item.executions?.find(run => run.resultId === input.resultId)?.files?.find(file => file.source === input.source);
     if (!file) throw new AgentError('找不到指定的文件版本。', 404);
     return JSON.stringify(command === 'reveal-file' ? await ctx.host.revealFile(file.path) : { ...file, url: pathToFileURL(file.path).href });
@@ -104,14 +104,13 @@ export async function workContext(ctx: WorkState, id: string, signal?: AbortSign
     };
     if (command === 'models') {
       if (input.executor === 'internal') return JSON.stringify({ groups: [], usesConfiguredModel: true });
-      if (input.executor === agvExecutor.id) {
-        const groups = await ctx.host.bridge?.adapter(agvExecutor.id).models?.(signal ?? new AbortController().signal);
-        if (!groups) throw new AgentError('Antigravity CLI 模型目录尚未就绪。', 503);
-        return pagedContext(ctx, endpoint, command, JSON.stringify({ groups }));
-      }
+      const adapter = ctx.host.bridge?.adapter(input.executor);
+      if (!adapter) throw new AgentError('请选择可用的执行器。', 400);
       const native = workExecutors(endpoint, sceneId, transport, dataURL);
-      if (!Object.hasOwn(native, input.executor)) throw new AgentError('请选择可用的执行器。', 400);
-      return pagedContext(ctx, endpoint, command, JSON.stringify({ groups: await native[input.executor].models(signal ?? new AbortController().signal) }));
+      const source = Object.hasOwn(native, adapter.id) ? native[adapter.id] : adapter;
+      if (!source.models) throw new AgentError('此执行器没有本机模型目录。', 404);
+      const groups = await source.models(signal ?? new AbortController().signal);
+      return pagedContext(ctx, endpoint, command, JSON.stringify({ groups }));
     }
     const snapshot = await workSnapshot(ctx);
     const starting = command === 'start-with-files';
@@ -136,7 +135,7 @@ export async function workContext(ctx: WorkState, id: string, signal?: AbortSign
     checkWorkFiles(mode, files);
     const session = workSessionTransport(executor, endpoint, task?.sceneId || sceneId, transport, dataURL);
     if (starting) {
-      const model = workModelSelection(input.modelSelection, executor);
+      const model = workModelSelection(input.modelSelection, agent);
       const directory = project?.directory || (executor === 'internal' ? '' : await ctx.projects.allocateExecutionDirectory(endpoint));
       try { return JSON.stringify(await session.start(directory, message, model ?? undefined, files, !project?.directory)); }
       catch (error) {

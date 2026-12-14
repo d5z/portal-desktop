@@ -85,7 +85,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   const startGate = new Promise<void>(resolve => { releaseStarts = resolve; });
   let endpoint = 'fixture-being';
   const adapters: AgentAdapter[] = ['codex', 'deepseek'].map(executor => ({
-    id: executor, name: executor, status: async () => ({ id: executor, name: executor, available: true, canExecute: true }),
+    id: executor, name: executor, status: async () => ({ id: executor, name: executor, available: true, canExecute: true, capabilities: { models: true } }),
     list: async () => ({ projects: [], tasks: tasks.filter(task => task.executor === executor) }),
     start: async (directory, message, modelSelection) => {
       const nativeId = `${executor}-${starts.length}`;

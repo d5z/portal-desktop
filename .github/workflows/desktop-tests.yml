@@ -2,7 +2,7 @@ name: Desktop and Portal tests
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -19,6 +19,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  distribution:
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+
   desktop:
     name: Client + Rust Portal (${{ matrix.os }})
     strategy:
@@ -39,9 +44,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
           path: client
           persist-credentials: false
-          submodules: recursive
+          submodules: ${{ github.event_name == 'pull_request' && 'recursive' || 'false' }}
+      - name: Follow Heart Portal main from .gitmodules
+        if: github.event_name != 'pull_request'
+        run: git submodule update --init --remote -- heart-portal
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -112,9 +121,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           path: client
           persist-credentials: false
-          submodules: recursive
+      - name: Follow Heart Portal main from .gitmodules
+        run: git submodule update --init --remote -- heart-portal
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
