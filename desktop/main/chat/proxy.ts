@@ -25,6 +25,10 @@ export function upstreamRequest(request: Request, connection: Connection) {
     const value = local.searchParams.get(key);
     if (value !== null && /^\d{1,16}$/.test(value)) url.searchParams.set(key, value);
   }
+  if (local.pathname === '/api/history') {
+    const epoch = local.searchParams.get('history_epoch');
+    if (epoch && epoch.length <= 256) url.searchParams.set('history_epoch', epoch);
+  }
   if (local.pathname === llmPaths.models) {
     const route = local.searchParams.get('route');
     if (route && route.length <= 256) url.searchParams.set('route', route);

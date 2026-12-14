@@ -33,6 +33,11 @@ export class SceneHistoryStatuses {
     this.publish(outcomes);
   }
 
+  reset() {
+    this.latest.clear();
+    this.observe([]);
+  }
+
   async recover(cache: HistoryCache, request: (path: string, init: RequestInit) => Promise<Response>, signal: AbortSignal) {
     const cached = (await Promise.all([...this.sceneIds].map(id => cache.readScene(id, 1, row => historyStatus(row) !== undefined)))).flat();
     signal.throwIfAborted();
@@ -44,10 +49,24 @@ export class SceneHistoryStatuses {
     const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
     const found = new Map<string, HistoryMessage>();
     let cursor = 0;
+    let epoch = cache.epoch;
     while (true) {
-      const response = await request(`/api/history?limit=500&after=${cursor}`, { cache: 'no-store', signal: scanSignal });
-      if (!response.ok) { await response.body?.cancel(); return; }
-      const page = response.status === 204 ? [] : normalizeHistoryRows((await response.json()).messages);
+      const response = await request(`/api/history?limit=500&after=${cursor}${epoch ? `&history_epoch=${encodeURIComponent(epoch)}` : ''}`, { cache: 'no-store', signal: scanSignal });
+      if (!response.ok && response.status !== 409) { await response.body?.cancel(); return; }
+      const data = response.status === 204 ? {} : await response.json();
+      if (response.status === 409 && (data.code !== 'history_cursor_expired' ||
+          typeof data.history_epoch !== 'string' || !data.history_epoch || data.history_epoch === epoch)) return;
+      if (typeof data.history_epoch === 'string' && data.history_epoch && data.history_epoch !== epoch) {
+        if (epoch) {
+          cursor = 0;
+          found.clear();
+          this.reset();
+          for (const id of this.sceneIds) missing.add(id);
+        }
+        epoch = data.history_epoch;
+        if (response.status === 409) continue;
+      }
+      const page = normalizeHistoryRows(data.messages);
       scanSignal.throwIfAborted();
       const next = page.at(-1)?.seq ?? cursor;
       if (next <= cursor) break;
@@ -58,7 +77,7 @@ export class SceneHistoryStatuses {
       cursor = next;
     }
     // Keep recovered records available offline without moving the transcript's sync cursor.
-    if (found.size) await cache.write([...found.values()], 0);
+    if (found.size && epoch === cache.epoch) await cache.write([...found.values()], 0);
     signal.throwIfAborted();
     this.observe([...found.values()]);
   }

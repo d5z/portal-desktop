@@ -3,10 +3,10 @@ import { isHistoryQuestion } from '../../shared/chat-history';
 import type { ChatProxy } from './proxy';
 
 type Identity = { endpoint: string };
-type HistoryState = { identity: Identity; cursor: number; questions: RecentChatMessage[]; pending?: Promise<RecentChatMessage[]> };
+type HistoryState = { identity: Identity; cursor: number; epoch?: string; questions: RecentChatMessage[]; pending?: Promise<RecentChatMessage[]> };
 
-async function readPage(response: Response): Promise<Record<string, any>[]> {
-  if (!response.ok || !response.body) {
+async function readPage(response: Response): Promise<{messages: Record<string, any>[]; history_epoch?: unknown; code?: unknown}> {
+  if ((!response.ok && response.status !== 409) || !response.body) {
     await response.body?.cancel();
     throw new Error('最近消息读取失败，请稍后重试。');
   }
@@ -23,8 +23,8 @@ async function readPage(response: Response): Promise<Record<string, any>[]> {
     text += decoder.decode();
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   const data = JSON.parse(text);
-  if (!data || !Array.isArray(data.messages)) throw new Error('最近消息格式无效，请稍后重试。');
-  return data.messages;
+  if (!data || (response.status !== 409 && !Array.isArray(data.messages))) throw new Error('最近消息格式无效，请稍后重试。');
+  return data;
 }
 
 /** Scan all scenes once, then read only new records. Keep at most 100 questions. */
@@ -53,12 +53,24 @@ export class RecentChatHistory {
       check();
       // `after=0` starts at the beginning; omitting it only returns the latest raw
       // records, which may contain no human questions during autonomous activity.
-      const response = await this.proxy.handle(new Request(`beings://chat/api/history?limit=500&after=${state.cursor}`, {
+      const response = await this.proxy.handle(new Request(`beings://chat/api/history?limit=500&after=${state.cursor}${state.epoch ? `&history_epoch=${encodeURIComponent(state.epoch)}` : ''}`, {
         headers: { 'X-Portal-Being-Endpoint': state.identity.endpoint },
         signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
       }));
-      const page = await readPage(response);
+      const data = await readPage(response);
       check();
+      const epoch = typeof data.history_epoch === 'string' && data.history_epoch || undefined;
+      if (response.status === 409 && (data.code !== 'history_cursor_expired' || !epoch || epoch === state.epoch))
+        throw new Error('最近消息读取失败，请稍后重试。');
+      if (epoch && epoch !== state.epoch) {
+        state.epoch = epoch;
+        if (state.cursor) {
+          state.cursor = 0;
+          state.questions = [];
+          continue;
+        }
+      }
+      const page = data.messages;
       if (!page.length) return [...state.questions];
       const advanced = page.filter(row => row && Number.isSafeInteger(row.seq) && row.seq > state.cursor);
       if (!advanced.length) throw new Error('历史分页未前进，请稍后重试。');

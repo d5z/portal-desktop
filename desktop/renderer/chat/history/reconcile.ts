@@ -18,6 +18,7 @@ interface LocalEcho {
 
 type PersistedSpeech = {
   seq: number;
+  history_epoch?: string;
   stream_id: string;
   from: NonNullable<Message['persistedFrom']>;
 };
@@ -71,7 +72,7 @@ export function createHistoryReconciler(
   recentHistory: Map<number, HistoryMessage>, cursor: () => number,
   cacheHistory: (messages: HistoryMessage[], cursor: number) => void, changed: () => void,
 ) {
-  const handledPersisted = new Set<number>();
+  const handledPersisted = new Set<string>();
   const pendingPersistedGroups = new Map<number, { fragments: SpeechFragment[]; persisted: PersistedSpeech }>();
   // Local echoes waiting for their history sequence.
   let localEchoes: LocalEcho[] = [];
@@ -94,7 +95,7 @@ export function createHistoryReconciler(
     const p = value as PersistedSpeech & { kind: string };
     if (!p || p.kind !== "self" || !Number.isSafeInteger(p.seq) || p.seq <= 0 ||
         typeof p.stream_id !== "string" || !p.stream_id ||
-        !["final", "act_talk", "partial"].includes(p.from) || handledPersisted.has(p.seq)) return;
+        !["final", "act_talk", "partial"].includes(p.from) || handledPersisted.has(`${p.history_epoch ?? ''}:${p.seq}`)) return;
     if (currentStreamId && currentStreamId !== p.stream_id) return;
     const progress = progressBubbles.filter(({ message }) =>
       (!message.historySeq || message.historySeq === p.seq) && state.items.includes(message));
@@ -105,11 +106,16 @@ export function createHistoryReconciler(
     // Keep the exact raw fragments until history verifies this seq's coverage.
     if ((p.from !== "final" || !current) && fragments.length > 1) {
       registerPersistedGroup(fragments, p);
-      rememberPersisted(p.seq);
+      rememberPersisted(p);
       return;
     }
     const candidates = p.from === "final" && current ? [current] : fragments.map(fragment => fragment.message);
     if (candidates.length !== 1) return;
+    if (p.history_epoch && p.seq < cursor()) {
+      registerPersistedGroup(fragments, p);
+      rememberPersisted(p);
+      return;
+    }
     const message = candidates[0];
     message.persistedFrom = p.from;
     message.persistedStreamId = p.stream_id;
@@ -119,11 +125,11 @@ export function createHistoryReconciler(
     // last fragment. Keep the tail binding, but let the exact durable row verify
     // whole-reply coverage before removing any earlier, unpersisted fragments.
     if (p.from === "final" && fragments.length > 1) registerPersistedGroup(fragments, p);
-    rememberPersisted(p.seq);
+    rememberPersisted(p);
   }
 
-  function rememberPersisted(seq: number) {
-    handledPersisted.add(seq);
+  function rememberPersisted(persisted: PersistedSpeech) {
+    handledPersisted.add(`${persisted.history_epoch ?? ''}:${persisted.seq}`);
     while (handledPersisted.size > 1000) handledPersisted.delete(handledPersisted.values().next().value!);
   }
 
@@ -402,6 +408,12 @@ export function createHistoryReconciler(
   return {
     noteLocalEcho, bindPersisted, registerPersistedGroup, acceptPersisted,
     echoScenesMatch, orderHistoryItem, applyHistoryIdentity, mergePersistedHistory, consumeLocalEcho,
+    resetEpoch() {
+      handledPersisted.clear();
+      pendingPersistedGroups.clear();
+      localEchoes = localEchoes.filter(echo => state.items.includes(echo.message));
+      for (const echo of localEchoes) echo.historyFloor = 0;
+    },
     prune() { localEchoes = localEchoes.filter(echo => state.items.includes(echo.message)); },
   };
 }

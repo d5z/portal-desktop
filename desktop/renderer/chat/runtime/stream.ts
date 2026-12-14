@@ -15,7 +15,7 @@ import { withComposerCommandContext, usesIntelligentUICommand } from '../service
 import { RunActivity } from '../models/run-activity';
 import { stripLocalFileContext, stripClientMessageContext } from '../services/local-file-context';
 import { validateIntelligentUIContext } from "../../shared/intelligent-ui/context";
-import { HistoryCache, normalizeHistoryRows, type HistoryMessage } from "../history/history-cache";
+import { HistoryCache, cachedHistoryEpoch, historyCacheDatabaseName, normalizeHistoryRows, type HistoryMessage } from "../history/history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 import type { ChatConnectorRecord } from '../../../shared/chat-connectors';
 import { inCurrentScene, messageScene, MESSAGE_GROUP_GAP_MS, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
@@ -920,9 +920,16 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   function applySceneEvent(type: string, data: RoutedEvent, source: 'sse' | 'replay', proactive?: boolean) {
     if (!replayingSettledReply && !recordSceneProgress(type, data, source)) return;
     switch (type) {
-      case "meta":
+      case "meta": {
+        const persisted = data.persisted as { kind?: string; history_epoch?: unknown; stream_id?: string } | undefined;
+        if (persisted?.kind === 'self' && persisted.stream_id && (!currentStreamId || currentStreamId === persisted.stream_id) &&
+            typeof persisted.history_epoch === 'string' && persisted.history_epoch) {
+          const owner = options.historyOwner() ?? { acceptHistoryEpoch };
+          if (!owner.acceptHistoryEpoch(persisted.history_epoch, source === 'sse')) break;
+        }
         acceptPersisted(data.persisted, currentStreamId, progressBubbles, streamMessage, streamText);
         break;
+      }
       case "content_block_delta":
         if (typeof data.delta !== 'string' && data.delta?.text) appendStreamText(data.delta.text, proactive);
         break;
@@ -1905,7 +1912,65 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
   let lastHistorySeq = 0;
   let reconcileInFlight: any = null;
-  const historyCache = new HistoryCache(cacheEndpoint);
+  const cacheName = historyCacheDatabaseName(cacheEndpoint);
+  const epochKey = cacheName && `${cacheName}:epoch`;
+  let historyEpoch = cachedHistoryEpoch(cacheEndpoint);
+  const retiredEpochs = new Set<string>();
+  let epochChecked = historyEpoch !== null;
+  let historyCache = new HistoryCache(cacheEndpoint, historyEpoch);
+  let needsFullHistory = false;
+
+  function acceptHistoryEpoch(epoch: string, canSwitch: boolean): boolean {
+    if (lifetime.aborted) return false;
+    if (epoch === historyEpoch) return true;
+    if (!canSwitch || retiredEpochs.has(epoch)) return false;
+    if (historyEpoch) retiredEpochs.add(historyEpoch);
+    historyEpoch = epoch;
+    state.historyEpoch = epoch;
+    prefetch.history?.then((response: Response) => response.body?.cancel()).catch(() => {});
+    delete prefetch.history;
+    epochChecked = true;
+    needsFullHistory = true;
+    lastHistorySeq = 0;
+    historyCache.close();
+    historyCache = new HistoryCache(cacheEndpoint, epoch);
+    historyCacheSeeded = false;
+    historyCachePending = [];
+    recentHistory.clear();
+    state.items = state.items.filter(item => (item.kind === 'run' || !item.historySeq) &&
+      !(item.kind === 'separator' && item.id.startsWith('gap-')));
+    history.resetEpoch();
+    options.onHistoryEpochChanged?.();
+    try { if (epochKey) localStorage.setItem(epochKey, epoch); } catch { /* In-memory history still works. */ }
+    changed();
+    return true;
+  }
+
+  function legacySource() {
+    if (!epochChecked || needsFullHistory || state.historyLoadFailed || lifetime.aborted) return null;
+    const endpoint = new URLSearchParams(location.search).get('history_scope');
+    if (!endpoint || !cacheEndpoint.startsWith('loom:') ||
+        !cacheEndpoint.endsWith(`:${encodeURIComponent(endpoint)}`)) return null;
+    return new HistoryCache(endpoint, historyEpoch);
+  }
+
+  async function legacyHistoryAvailable() {
+    const source = legacySource();
+    const cache = historyCache;
+    if (!source) return false;
+    try {
+      return !await cache.legacyImportComplete() && await source.legacyImportAvailable(cacheEndpoint) &&
+        !lifetime.aborted && cache === historyCache;
+    } finally { source.close(); }
+  }
+
+  function historyCursor(): number {
+    return options.historyOwner()?.historyCursor() ?? lastHistorySeq;
+  }
+
+  function historyEpochQuery() {
+    return historyEpoch ? `&history_epoch=${encodeURIComponent(historyEpoch)}` : '';
+  }
   let historyCacheSeeded = false;
   let historyCachePending: any[] = [];
   const recentHistory = new Map<number, HistoryMessage>();
@@ -1933,7 +1998,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     historyCachePending = [];
   }
 
-  const history = createHistoryReconciler(state, options, recentHistory, () => lastHistorySeq, cacheHistory, changed);
+  const history = createHistoryReconciler(state, options, recentHistory, historyCursor, cacheHistory, changed);
   const {
     noteLocalEcho, bindPersisted, registerPersistedGroup, acceptPersisted,
     echoScenesMatch, orderHistoryItem, applyHistoryIdentity, mergePersistedHistory, consumeLocalEcho,
@@ -1960,8 +2025,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   async function restoreSceneHistory(scene: MessageScene) {
     if (!scene.sceneId || !historyCacheSeeded || lifetime.aborted) return;
     const ids = [scene.sceneId, ...(!scene.strict && scene.legacySceneId ? [scene.legacySceneId] : [])];
-    const cached = (await Promise.all(ids.map(id => historyCache.readScene(id,60)))).flat().sort((a, b) => a.seq - b.seq);
-    if (lifetime.aborted) return;
+    const cache = historyCache;
+    const cached = (await Promise.all(ids.map(id => cache.readScene(id,60)))).flat().sort((a, b) => a.seq - b.seq);
+    if (lifetime.aborted || cache !== historyCache) return;
     insertCachedHistory(cached);
   }
 
@@ -2039,23 +2105,62 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   async function fetchHistory(incremental: any, prefetched = null) {
+    incremental = incremental && epochChecked && !needsFullHistory;
     let cursor = lastHistorySeq;
     const limit = historyLimit();
     const messages = [];
     while (!lifetime.aborted) {
-      const path = `/api/history?limit=${limit}${incremental ? `&after=${cursor}` : ''}`;
+      const requestEpoch = historyEpoch;
+      const path = `/api/history?limit=${limit}${incremental ? `&after=${cursor}${historyEpochQuery()}` : ''}`;
       let data;
       try {
         const res = prefetched || await fetch(apiUrl(path), { cache: "no-store", signal: timeoutSignal(8000) });
         prefetched = null;
-        if (!res.ok) return messages.length ? normalizeHistoryRows(messages, true) : null;
+        if (lifetime.aborted) return null;
+        if (requestEpoch !== historyEpoch) {
+          await res.body?.cancel();
+          incremental = false;
+          messages.length = 0;
+          continue;
+        }
+        if (!res.ok && res.status !== 409) return messages.length ? normalizeHistoryRows(messages, true) : null;
         data = res.status === 204 ? { messages: [] } : await res.json();
+        if (lifetime.aborted) return null;
+        if (requestEpoch !== historyEpoch) {
+          incremental = false;
+          messages.length = 0;
+          continue;
+        }
+        const epoch = typeof data.history_epoch === 'string' && data.history_epoch || null;
+        if (res.status === 409) {
+          if (!incremental || data.code !== 'history_cursor_expired' || !epoch || epoch === historyEpoch ||
+              !acceptHistoryEpoch(epoch, true)) return null;
+          incremental = false;
+          messages.length = 0;
+          continue;
+        }
+        epochChecked = true;
+        if (epoch && epoch !== historyEpoch) {
+          if (!acceptHistoryEpoch(epoch, true)) return null;
+          messages.length = 0;
+          if (incremental) {
+            incremental = false;
+            continue;
+          }
+        }
       } catch (error) {
         // Retain successfully fetched pages if a later page loses connection.
         if (messages.length) return normalizeHistoryRows(messages, true);
         throw error;
       }
-      const page = await historyCache.merge(normalizeHistoryRows(data.messages));
+      const cache = historyCache;
+      const page = await cache.merge(normalizeHistoryRows(data.messages));
+      if (cache !== historyCache) {
+        incremental = false;
+        messages.length = 0;
+        continue;
+      }
+      if (!incremental) needsFullHistory = false;
       // Keep overlap too: a cursor says where to request next, not which rows
       // the local cache contains (old versions may have left holes).
       messages.push(...page);
@@ -2077,8 +2182,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       // the outbox. That request uses preserve=true and may own the shared
       // reconciliation. Cache hydration must not depend on which caller wins.
       if (!historyCacheSeeded || (!preserve && (full || lastHistorySeq === 0))) {
-        const cached = await historyCache.read(60);
-        if (lifetime.aborted) return 0;
+        const cache = historyCache;
+        const cached = await cache.read(60);
+        if (lifetime.aborted || cache !== historyCache) return 0;
         if (cached) {
           if (!preserve) resetMessages();
           await renderHistoryBatched(cached.messages);
@@ -2086,32 +2192,39 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
           historyCacheSeeded = true;
           hydrated = true;
           if (state.historyScope === "current") await restoreSceneHistory(options.selectedScene?.() || state.currentScene);
-          // A larger initial page can recover older rows not yet cached. Do not
-          // advance the saved cursor: after= must still fill any offline gap.
-          // Render the cache first so a slow network cannot hide offline history.
-          const recent = await takePrefetch('history');
-          try {
-            if (recent?.ok) {
-              const data = await recent.json();
-              const older = await historyCache.merge(normalizeHistoryRows(data.messages).filter(m => m.seq <= cached.lastSeq));
-              if (older.length) {
-                await historyCache.write(older, cached.lastSeq);
-                if (!lifetime.aborted) insertCachedHistory(older.sort((a: any, b: any) => a.seq - b.seq));
-              }
-            } else await recent?.body?.cancel();
-          } catch { /* A failed recent-page read must not hide cached history. */ }
-          if (lifetime.aborted) return 0;
         }
       }
       if (!hydrated && state.historyScope === "current") await restoreSceneHistory(options.selectedScene?.() || state.currentScene);
       const incremental = hydrated || (!full && lastHistorySeq > 0);
-      // A cached cursor needs after=, not only the prefetched latest page:
-      // an offline gap may contain more than one page of messages.
-      if (hydrated) {
-        prefetch.history?.then((res: any) => res.body?.cancel()).catch(() => {});
-        delete prefetch.history;
+      const probe = !epochChecked;
+      const startingCache = historyCache;
+      let recent = await takePrefetch("history");
+      if (startingCache !== historyCache) {
+        await recent?.body?.cancel();
+        recent = null;
       }
-      const msgs = await fetchHistory(incremental, await takePrefetch("history"));
+      if (incremental && !probe && !needsFullHistory && recent) {
+        const cache = historyCache;
+        if (recent.ok && recent.status !== 204) {
+          const data = await recent.json().catch(() => null);
+          if (data && (data.history_epoch || null) === historyEpoch && cache === historyCache) {
+            const older = await cache.merge(normalizeHistoryRows(data.messages).filter(row => row.seq <= lastHistorySeq));
+            if (cache === historyCache && !lifetime.aborted) {
+              void cache.write(older, lastHistorySeq);
+              insertCachedHistory(older);
+            }
+          }
+        } else await recent.body?.cancel();
+        recent = null;
+      }
+      let msgs = await fetchHistory(incremental, recent);
+      if (msgs && probe && !historyEpoch && incremental) {
+        // Legacy servers have no epoch. Retain the full-page overlap while
+        // still filling gaps from their existing cached cursor.
+        const older = msgs.filter(row => row.seq <= lastHistorySeq);
+        const gap = await fetchHistory(true);
+        msgs = normalizeHistoryRows([...older, ...(gap ?? msgs)], true);
+      }
       if (!msgs) {
         if (!lifetime.aborted && !state.historyLoadFailed) { state.historyLoadFailed = true; changed(); }
         return 0;
@@ -2119,12 +2232,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       let added = 0;
       if (lifetime.aborted) return 0;
 
-      if (!incremental && !preserve) {
+      if (!incremental && !preserve && startingCache === historyCache && !isStreaming) {
         resetMessages();
         await renderHistoryBatched(msgs);
         added = msgs.length;
       } else {
-        if (cursorSyncInFlight) await cursorSyncInFlight;
         added = appendHistoryRows(msgs);
       }
 
@@ -2134,7 +2246,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
           ...msgs.map((m) => Number(m.seq) || 0),
         );
       }
-      if (!incremental) historyCacheSeeded = true;
+      historyCacheSeeded = true;
       cacheHistory(msgs, lastHistorySeq);
       if (state.historyLoadFailed) { state.historyLoadFailed = false; changed(); }
       return added;
@@ -2170,26 +2282,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (owner) return owner.syncHistoryCursor();
     // Serialize metadata/reply syncs: a second stop must still fetch history
     // after an earlier in-flight metadata request completes.
-    const pending = (cursorSyncInFlight || Promise.resolve()).then(syncHistoryCursorOnce);
+    const previous = cursorSyncInFlight || reconcileInFlight || Promise.resolve();
+    const pending = previous.then(() => reconcileHistory({ preserve: true })).then(() => {});
     cursorSyncInFlight = pending;
     void pending.finally(() => {
       if (cursorSyncInFlight === pending) cursorSyncInFlight = null;
     });
     return pending;
-  }
-  async function syncHistoryCursorOnce() {
-    if (lifetime.aborted) return;
-    try {
-      const msgs = await fetchHistory(lastHistorySeq > 0 && historyCacheSeeded);
-      if (!msgs) return;
-      if (lifetime.aborted) return;
-      if (msgs.length) {
-        appendHistoryRows(msgs);
-        lastHistorySeq = Math.max(lastHistorySeq, ...msgs.map(m => m.seq));
-        changed();
-        cacheHistory(msgs, lastHistorySeq);
-      }
-    } catch (_: any) {}
   }
 
   // A 202 response means the message was queued for a later SBS breath. Poll
@@ -2744,6 +2843,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   async function start() {
     if (started || lifetime.aborted) return;
     started = true;
+    if (!options.historyOwner()) state.historyEpoch = historyEpoch;
     for (const [key, path] of Object.entries({
       history: `/api/history?limit=${historyLimit()}`,
       active: "/api/stream/active",
@@ -2822,6 +2922,26 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       if (!Array.isArray(filesOverride) && !sendOptions.preserveComposer) clearComposer();
       return entry;
     },
+    acceptHistoryEpoch,
+    historyCursor,
+    legacyHistoryAvailable,
+    async importLegacyHistory() {
+      await refreshHistory();
+      if (!await legacyHistoryAvailable()) throw new Error('当前对话没有可导入的旧记录。');
+      const source = legacySource();
+      const cache = historyCache;
+      const current = () => !lifetime.aborted && cache === historyCache;
+      if (!source) throw new Error('当前对话已切换。');
+      try {
+        await cache.importLegacy(source, cacheEndpoint, current);
+        const cached = await cache.read(60);
+        if (current() && cached) {
+          insertCachedHistory(cached.messages);
+          if (state.historyScope === 'current') await restoreSceneHistory(options.selectedScene?.() || state.currentScene);
+        }
+      } finally { source.close(); }
+    },
+    historySearchCache() { return historyCache; },
     noteLocalEcho,
     bindPersisted,
     registerPersistedGroup,
@@ -2846,21 +2966,30 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       const found = () => state.items.some((item: any) => item.kind === 'message' && item.historySeq === seq && item.sceneId === sceneId);
       if (!refresh) {
         if (found()) return true;
-        const cached = await historyCache.readAround(seq, sceneId);
-        if (lifetime.aborted) return false;
+        const cache = historyCache;
+        const cached = await cache.readAround(seq, sceneId);
+        if (lifetime.aborted || cache !== historyCache) return false;
         insertCachedHistory(cached);
         if (found()) return true;
       }
+      if (!epochChecked || needsFullHistory) await reconcileHistory({ preserve: true });
+      if (!epochChecked || needsFullHistory || lifetime.aborted) return false;
+      const cache = historyCache;
       // A targeted read must not advance the global incremental sync cursor.
       try {
-        const response = await fetch(apiUrl(`/api/history?after=${seq - 1}&limit=${refresh ? 1 : 21}`), { cache: 'no-store', signal: timeoutSignal(8000) });
-        if (!response.ok || lifetime.aborted) return false;
+        const response = await fetch(apiUrl(`/api/history?after=${seq - 1}&limit=${refresh ? 1 : 21}${historyEpochQuery()}`), { cache: 'no-store', signal: timeoutSignal(8000) });
+        if (response.status === 409 && historyEpoch) {
+          await reconcileHistory({ preserve: true });
+          return false;
+        }
+        if (!response.ok || lifetime.aborted || cache !== historyCache) return false;
         const data = await response.json();
-        const merged = await historyCache.merge(normalizeHistoryRows(data.messages));
+        if ((data.history_epoch && data.history_epoch !== historyEpoch) || cache !== historyCache) return false;
+        const merged = await cache.merge(normalizeHistoryRows(data.messages));
         const rows = merged.filter(row => refresh ? row.seq === seq : messageScene(row).sceneId === sceneId && row.seq >= seq).slice(0, 21);
-        if (lifetime.aborted) return false;
+        if (lifetime.aborted || cache !== historyCache) return false;
         insertCachedHistory(rows);
-        await historyCache.write(rows, 0);
+        await cache.write(rows, 0);
         return refresh ? rows.some(row => row.seq === seq && !!row.content.trim()) : found();
       } catch { return false; }
     },
@@ -2872,8 +3001,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       // Search and scene restoration can insert disjoint ranges. Read missing
       // rows below the newest loaded row so those gaps remain pageable.
       const present=new Set(seqs);
-      const rows=await historyCache.readBefore(before ?? (seqs.length?Math.max(...seqs):Infinity),40,
+      const cache = historyCache;
+      const rows=await cache.readBefore(before ?? (seqs.length?Math.max(...seqs):Infinity),40,
         row=>!present.has(row.seq) && include(row));
+      if (cache !== historyCache) return 0;
       if(!lifetime.aborted)insertCachedHistory(rows);
       return rows.length;
     },

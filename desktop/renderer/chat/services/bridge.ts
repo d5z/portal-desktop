@@ -5,7 +5,7 @@ import type { ChatEditCommand, FloatingComposerPlacement } from "../../../shared
 import { SCENE_TASK_STATUSES } from '../../../shared/subagent';
 import { validChatHistoryLimit } from '../../../shared/chat-history';
 import { connectorContextChanged } from '../../../shared/connector-resources';
-import { HistoryCache, type HistoryMessage } from '../history/history-cache';
+import { cachedHistoryEpoch, HistoryCache, type HistoryMessage } from '../history/history-cache';
 import { localActivityHistory } from '../history/activity-history';
 import { SceneHistoryStatuses } from '../history/scene-history-status';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
@@ -253,6 +253,10 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
+          if (activityCache && activityCache.epoch !== cachedHistoryEpoch(historyScope)) {
+            activityCache.close();
+            activityCache = undefined;
+          }
           activityCache ||= new HistoryCache(historyScope);
           void localActivityHistory(activityCache, state).then(
             rows => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, rows, ok: true }); },
@@ -263,12 +267,14 @@ export function createChatBridge(state: ChatState) {
           if (data.revision !== revision || sceneStatusScan || !Array.isArray(data.sceneIds) || !data.sceneIds.length ||
               data.sceneIds.length > 500 || !data.sceneIds.every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 256)) return;
           const { signal } = sceneStatusScan = new AbortController();
-          const cache = activityCache ||= new HistoryCache(historyScope);
           const statuses = sceneHistoryStatuses = new SceneHistoryStatuses(new Set<string>(data.sceneIds), activity => {
             if (!signal.aborted) send({ type: 'beings:scene-history-status', activity });
           });
-          void Promise.all([selectingScene, historyReady?.()]).then(() =>
-            statuses.recover(cache, (path, init) => runtime.request(path, init), signal)).catch(() => {});
+          void Promise.all([selectingScene, historyReady?.()]).then(async () => {
+            const cache = new HistoryCache(historyScope);
+            try { await statuses.recover(cache, (path, init) => runtime.request(path, init), signal); }
+            finally { cache.close(); }
+          }).catch(() => {});
           return;
         }
         case 'beings:history-limit':
@@ -511,6 +517,11 @@ export function createChatBridge(state: ChatState) {
   }
   return {
     send,
+    resetHistoryStatuses: () => {
+      sceneHistoryStatuses?.reset();
+      sceneStatusScan?.abort();
+      sceneStatusScan = undefined;
+    },
     observeHistory: (rows: HistoryMessage[]) => sceneHistoryStatuses?.observe(rows),
     edit,
     copyText,

@@ -66,6 +66,12 @@ export function historyCacheDatabaseName(endpoint: string) {
   }
 }
 
+export function cachedHistoryEpoch(endpoint: string): string | null {
+  const name = historyCacheDatabaseName(endpoint);
+  try { return name ? localStorage.getItem(`${name}:epoch`) : null; }
+  catch { return null; }
+}
+
 function transactionDone(tx: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -78,8 +84,9 @@ export class HistoryCache {
   private opening?: Promise<IDBDatabase | null>;
   private closed = false;
   private name: string | null;
-  constructor(endpoint: string) {
-    this.name = historyCacheDatabaseName(endpoint);
+  constructor(endpoint: string, readonly epoch = cachedHistoryEpoch(endpoint)) {
+    const name = historyCacheDatabaseName(endpoint);
+    this.name = name && this.epoch ? `${name}:epoch:${encodeURIComponent(this.epoch)}` : name;
   }
 
   private open(): Promise<IDBDatabase | null> {
@@ -240,6 +247,65 @@ export class HistoryCache {
       return true;
     });
     return [...scenes.values()];
+  }
+
+  async legacyImportAvailable(target: string): Promise<boolean> {
+    if (!this.name || typeof indexedDB === 'undefined' ||
+        !(await indexedDB.databases()).some(db => db.name === this.name)) return false;
+    const db = await this.open();
+    if (!db || this.closed) return false;
+    const tx = db.transaction(['messages', 'meta'], 'readonly');
+    const done = transactionDone(tx);
+    const owner = tx.objectStore('meta').get('legacy-import-owner');
+    const count = tx.objectStore('messages').count();
+    await done;
+    return count.result > 0 && (!owner.result || owner.result.target === target);
+  }
+
+  async importLegacy(source: HistoryCache, target: string, current: () => boolean): Promise<void> {
+    const sourceDb = await source.open();
+    if (!sourceDb || !current()) throw new Error('旧聊天记录不可用。');
+    // Claim the exact legacy database once. The source messages stay untouched.
+    const claim = sourceDb.transaction(['messages', 'meta'], 'readwrite');
+    const claimed = transactionDone(claim);
+    const meta = claim.objectStore('meta');
+    const owner = meta.get('legacy-import-owner');
+    owner.onsuccess = () => {
+      if (!current() || (owner.result && owner.result.target !== target)) claim.abort();
+      else if (!owner.result) meta.put({ key: 'legacy-import-owner', target });
+    };
+    const rows = claim.objectStore('messages').getAll();
+    await claimed;
+
+    const db = await this.open();
+    if (!db || !current()) throw new Error('当前对话已切换。');
+    const tx = db.transaction(['messages', 'meta'], 'readwrite');
+    const done = transactionDone(tx);
+    const store = tx.objectStore('messages');
+    for (const row of rows.result as HistoryMessage[]) {
+      const existing = store.get(row.seq);
+      existing.onsuccess = () => {
+        if (!current()) { tx.abort(); return; }
+        if (!existing.result) store.add(row);
+      };
+    }
+    const destination = tx.objectStore('meta');
+    const cursor = destination.get('state');
+    cursor.onsuccess = () => {
+      if (!cursor.result) destination.put({ key: 'state', lastSeq: 0 });
+    };
+    destination.put({ key: 'legacy-import-complete' });
+    await done;
+  }
+
+  async legacyImportComplete(): Promise<boolean> {
+    const db = await this.open();
+    if (!db || this.closed) return false;
+    const tx = db.transaction('meta', 'readonly');
+    const done = transactionDone(tx);
+    const result = tx.objectStore('meta').get('legacy-import-complete');
+    await done;
+    return !!result.result;
   }
 
   /** Merge by identity before display, including cached rows outside the visible window. */

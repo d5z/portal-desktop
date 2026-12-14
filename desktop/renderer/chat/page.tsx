@@ -1,3 +1,4 @@
+import { useConfirmation } from '../shared/components/confirmation-dialog';
 import { dispatchShortcuts, shortcutAria, shortcutKeys, shortcutLabel, shortcuts, useKeyboard, useShortcutBindings } from '../shared/shortcuts';
 import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
 import { chatConnectorResources } from '../shared/services/connector-resources';
@@ -267,6 +268,24 @@ export function ChatView({
   }, [editingQueued, queuedMessages, endQueueEdit]);
   const historyEndpoint = useMemo(() => new URLSearchParams(location.search).get('history_scope') || '', []);
   const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, contextual ? workContext?.id : 'activity']);
+  const [legacyHistoryAvailable, setLegacyHistoryAvailable] = useState(false);
+  const [importingHistory, setImportingHistory] = useState(false);
+  const [historyImportError, setHistoryImportError] = useState('');
+  const historyImport = useConfirmation({
+    title: '导入旧聊天记录',
+    message: '仅当你确认此设备上的这批旧记录全部属于当前账号和 Being 时导入。原记录会保留。',
+    buttons: ['取消', '确认归属并导入'],
+  });
+  const resetSearchIndex = useRef<() => void>(() => {});
+  useEffect(() => {
+    resetSearchIndex.current();
+    let current = true;
+    setLegacyHistoryAvailable(false);
+    if (!state.historyLoading && !state.historyLoadFailed) void runtime.legacyHistoryAvailable().then(available => {
+      if (current) setLegacyHistoryAvailable(available);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [runtime, state.historyEpoch, state.historyLoading, state.historyLoadFailed]);
   const historyStorageScope = new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint || location.origin;
   const surfaceTimeline = useRef(new SurfaceTimeline());
   const surfaceScope = (sceneId?: string) => JSON.stringify([historyStorageScope, state.soul.being_id || state.name, sceneId || 'global']);
@@ -460,10 +479,11 @@ export function ChatView({
   useKeyboard(handleComposerKey);
   useKeyboard(event => { if (floatingDocument) handleComposerKey(event); }, floatingDocument ?? null);
   useEffect(() => {
-    const search = new ConversationSearch((path, init) => runtime.request(path, init));
+    const search = new ConversationSearch((path, init) => runtime.request(path, init), () => runtime.historySearchCache());
     const abort = new AbortController();
     let searchQuery = '';
     const publishSearch = (loading: boolean, error = '') => bridge.send({type:'beings:search-index', query:searchQuery, entries:searchEntries(search.rows,searchQuery), loading, error});
+    resetSearchIndex.current = () => publishSearch(false);
     let historyReady: Promise<void>;
     bridge.start(runtime, {
       floatingComposer: floating.connect,
@@ -481,8 +501,13 @@ export function ChatView({
       },
       search: query => {
         searchQuery = query;
-        publishSearch(Boolean(query.trim()));
-        if (query.trim()) void search.sync(abort.signal,()=>publishSearch(true)).then(()=>publishSearch(false),()=>{if (!abort.signal.aborted) publishSearch(false,'历史读取未完成，显示已读取的匹配内容，请重试');});
+        bridge.send({ type: 'beings:search-index', query, entries: [], loading: Boolean(query.trim()), error: '' });
+        if (query.trim()) void runtime.refreshHistory().then(() =>
+          search.sync(abort.signal, () => publishSearch(true))).then(() => {
+          if (!abort.signal.aborted) publishSearch(false);
+        }, () => {
+          if (!abort.signal.aborted) publishSearch(false, '历史读取未完成，显示已读取的匹配内容，请重试');
+        });
       },
       jump: id => {
         const rowIndex = search.rows.findIndex(row=>`history-${row.seq}` === id);
@@ -503,13 +528,17 @@ export function ChatView({
       scope: changeScope,
     }, () => historyReady);
     historyReady = runtime.start();
+
     if (parent === window) composer.current?.focus();
     else {
       bridge.send({ type: 'beings:chat-autofocus-request' });
       if (state.currentScene.sceneId && !new URLSearchParams(location.search).has('home_session'))
         bridge.send({ type: 'beings:work-progress-refresh', sceneId: state.currentScene.sceneId });
     }
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      resetSearchIndex.current = () => {};
+    };
   }, [bridge, runtime, state, releaseAnchor, scrollLock, changeScope, floating.connect, floating.setPlacement]);
   useEffect(() => {
     bridge.send({ type: "beings:history-scope-state", scope: state.historyScope, sceneId: state.currentScene.sceneId });
@@ -1103,6 +1132,22 @@ export function ChatView({
               ? state.historyScope === "all" ? `发送到：${currentSceneName}` : currentSceneName
               : "包含未归入对话的历史消息"}
           </span>
+        </div>}
+        {legacyHistoryAvailable && <div className="chat-legacy-import">
+          <span>此设备有该 Being 的旧聊天记录。</span>
+          <button type="button" disabled={importingHistory} onClick={async () => {
+            if (!(await historyImport.confirm())) return;
+            setImportingHistory(true);
+            setHistoryImportError('');
+            try {
+              await runtime.importLegacyHistory();
+              setLegacyHistoryAvailable(false);
+            } catch {
+              setHistoryImportError('暂时无法导入旧聊天记录，请重试。');
+            } finally { setImportingHistory(false); }
+          }}>{importingHistory ? '正在导入…' : '导入旧聊天记录'}</button>
+          {historyImportError && <span role="status">{historyImportError}</span>}
+          {historyImport.dialog}
         </div>}
         {workContext !== null && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
           contextId={workContext?.id || ''} messageId={workContext?.messageId} stepIds={workContext?.stepIds}

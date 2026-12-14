@@ -20,6 +20,7 @@ export function useChatSession(connection?: RuntimeOptions['connection']) {
       onSbs: bridge.onSbs,
       onBeingName: name => bridge.send({ type: "beings:being-name", name }),
       onSceneActivity: activity => bridge.send({ type: "beings:scene-activity", activity }),
+      onHistoryEpochChanged: bridge.resetHistoryStatuses,
       onHistoryRows: bridge.observeHistory,
       onWorkUncertain: sceneId => bridge.send({ type: 'beings:work-progress-refresh', sceneId }),
       onConnection: (value) =>

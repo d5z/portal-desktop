@@ -236,6 +236,7 @@ export class ChatState extends Store {
     saveIntelligentUIPreference(enabled);
     this.changed();
   }
+  historyEpoch: string | null = null;
   items: ChatItem[] = [];
   historyLimit = chatHistoryLimit(Number(new URLSearchParams(location.search).get('history_limit')));
   subagentReady = false;
@@ -321,6 +322,9 @@ export interface ChatRuntime {
   rememberConnectorRecord(seq: number, record: import('../../../shared/chat-connectors').ChatConnectorRecord): void;
   loadOlderHistory(before?: number): Promise<number>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
+  legacyHistoryAvailable(): Promise<boolean>;
+  importLegacyHistory(): Promise<void>;
+  historySearchCache(): import('../history/history-cache').HistoryCache;
   refreshHistory(): Promise<void>;
   refreshOnRegainedAttention(): Promise<void>;
   request(path: string, init?: RequestInit): Promise<Response>;
@@ -328,6 +332,7 @@ export interface ChatRuntime {
 export interface RuntimeOptions {
   connection?: { api: string; token: string; relaySecret?: string };
   onSceneActivity?(activity: Record<string, import("../../../shared/chat-activity").ChatSceneActivity>): void;
+  onHistoryEpochChanged?(): void;
   onHistoryRows?(rows: import('../history/history-cache').HistoryMessage[]): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
