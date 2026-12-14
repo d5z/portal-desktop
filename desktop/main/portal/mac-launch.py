@@ -1,4 +1,4 @@
-# Launch snapshot adapter from the bundled Heart Portal (MIT).
+# Adapted from the MIT-licensed version of Heart Portal. See mac-launch.LICENSE.
 import ctypes, hashlib, json, os, signal, subprocess, sys, time
 from pathlib import Path
 

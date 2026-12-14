@@ -70,8 +70,8 @@ npm start
 
 ## 许可与署名
 
-Portal Desktop 和 Grove 插件 SDK 采用 [Apache-2.0 许可](LICENSE)。署名和历史声明见 [NOTICE](NOTICE)。插件命名、衍生版本和企业部署请参阅[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。
+Portal Desktop、Grove 插件 SDK 和 [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) 均采用 [Apache-2.0 许可](LICENSE)。署名和历史许可见 [NOTICE](NOTICE) 和 [Heart Portal 的声明](https://github.com/d5z/heart-portal/blob/main/NOTICE)。插件命名、衍生版本和企业部署请参阅[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。
 
-随附组件保留各自的许可。[Heart Portal](resources/HEART-PORTAL-LICENSE) 采用 MIT。[React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) 和 [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) 的 Commons Clause 对组件本身的再分发有限制。另见 [Lucide 图标](desktop/renderer/shared/icons/lucide.LICENSE)和[字体许可](desktop/renderer/chat/assets/fonts/OFL.txt)。
+随附组件保留各自的许可。[React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) 和 [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) 的 Commons Clause 对组件本身的再分发有限制。另见 [Lucide 图标](desktop/renderer/shared/icons/lucide.LICENSE)和[字体许可](desktop/renderer/chat/assets/fonts/OFL.txt)。
 
 感谢 [Loom](https://github.com/baiye0/loom-local)、[Heart Portal](https://github.com/d5z/heart-portal)、[Beings Town](https://beings.town/)、[Town Client SDK](https://github.com/jeremyliu16/beings-town-client-sdk) 和 [BeingDesktop](https://github.com/GuangCZ/BeingDesktop)。

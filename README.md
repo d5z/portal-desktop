@@ -70,8 +70,8 @@ Start with the [architecture guide](docs/architecture.md#english) to find the co
 
 ## License and attribution
 
-Portal Desktop and the Grove plugin SDK are released under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and the [brand guidelines](BRAND_GUIDELINES.md#english) for naming plugins, forks and enterprise builds.
+Portal Desktop, the Grove plugin SDK and [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) use the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [Heart Portal's notices](https://github.com/d5z/heart-portal/blob/main/NOTICE) for attribution and historical licenses. The [brand guidelines](BRAND_GUIDELINES.md#english) cover naming plugins, forks and enterprise builds.
 
-Bundled components retain their own terms. [Heart Portal](resources/HEART-PORTAL-LICENSE) uses MIT. [React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) and [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) include Commons Clause restrictions on distributing the components themselves. See also the [Lucide icon](desktop/renderer/shared/icons/lucide.LICENSE) and [font](desktop/renderer/chat/assets/fonts/OFL.txt) licenses.
+Bundled components retain their own terms. [React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) and [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) include Commons Clause restrictions on distributing the components themselves. See also the [Lucide icon](desktop/renderer/shared/icons/lucide.LICENSE) and [font](desktop/renderer/chat/assets/fonts/OFL.txt) licenses.
 
 Thanks to [Loom](https://github.com/baiye0/loom-local), [Heart Portal](https://github.com/d5z/heart-portal), [Beings Town](https://beings.town/), the [Town Client SDK](https://github.com/jeremyliu16/beings-town-client-sdk) and [BeingDesktop](https://github.com/GuangCZ/BeingDesktop).

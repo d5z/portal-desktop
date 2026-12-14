@@ -1,5 +1,6 @@
 LICENSE text eol=lf
 NOTICE text eol=lf
+desktop/main/portal/mac-launch.LICENSE text eol=lf
 # Prettier checks these files with LF on every platform, including Windows.
 *.scss text eol=lf
 # Patches match LF sources extracted from upstream tarballs on Windows too.

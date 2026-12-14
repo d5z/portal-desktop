@@ -8,6 +8,7 @@ import { X509Certificate } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'parse5';
+import { portalSource } from '../../scripts/portal-source.mjs';
 import { desktopExecutable } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
@@ -20,9 +21,12 @@ try {
   app = await launchDesktop(options);
   assert(await app.evaluate(({ app }) => app.isPackaged));
   const resources = await app.evaluate(() => process.resourcesPath);
-  for (const file of ['LICENSE', 'NOTICE', 'HEART-PORTAL-LICENSE']) {
-    const source = file === 'HEART-PORTAL-LICENSE' ? path.join('resources', file) : file;
-    assert.deepEqual(await readFile(path.join(resources, file)), await readFile(source), file);
+  for (const file of ['LICENSE', 'NOTICE']) {
+    assert.deepEqual(await readFile(path.join(resources, file)), await readFile(file), file);
+    const bundled = await readFile(path.join(resources, 'HEART-PORTAL-' + file));
+    assert.deepEqual(bundled, await readFile(path.join(portalSource, file)), 'Heart Portal ' + file);
+    if (file === 'LICENSE') assert.deepEqual(bundled, await readFile('LICENSE'));
+    else assert.ok(bundled.includes(await readFile('desktop/main/portal/mac-launch.LICENSE')));
   }
   // Follow each document's actual links through the packaged protocol, including
   // Vite's hashed bundle names and the chat origin's resource allowlist.

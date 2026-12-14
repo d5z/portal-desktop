@@ -21,6 +21,7 @@ const extraResource = [
   path.resolve('LICENSE'),
   path.resolve('NOTICE'),
   path.resolve('resources/HEART-PORTAL-LICENSE'),
+  path.resolve('resources/HEART-PORTAL-NOTICE'),
   path.resolve('resources/portal-runtime'),
   path.resolve('resources/branding'),
   path.resolve('resources/runtime-bundle.json'),
