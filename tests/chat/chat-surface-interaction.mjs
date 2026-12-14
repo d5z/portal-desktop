@@ -1,4 +1,4 @@
-// Real shell + embedded chat; clicks must never paint a page-sized scrim.
+// Real shell + inline chat; clicks must never paint a page-sized scrim.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdir} from 'node:fs/promises';
@@ -10,7 +10,7 @@ try {
  browser=await chromium.launch({channel:'chrome',headless:true});
  const page=await browser.newPage({viewport:{width:1440,height:960},hasTouch:true});
  await page.goto(url);
- const frame=page.frameLocator('#chat-frame');
+ const frame=page.locator('#chat-frame');
  await frame.locator('.message-bubble-body').first().waitFor();
  const cdp=await page.context().newCDPSession(page);
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -67,9 +67,9 @@ try {
   assert.equal(await send.isEnabled(),true);
   await send.hover();
   await page.screenshot({path:`test-results/chat-controls-${width}-light.png`});
-  await frame.locator('html').evaluate(n=>n.dataset.theme='dark');
+  await frame.evaluate(n=>n.dataset.theme='dark');
   await frame.locator('#input-area').screenshot({path:`test-results/chat-composer-${width}-dark.png`});
-  await frame.locator('html').evaluate(n=>n.dataset.theme='light');
+  await frame.evaluate(n=>n.dataset.theme='light');
   await input.press('ControlOrMeta+a');
   await input.press('Backspace');
   assert.equal(await input.textContent(),'');

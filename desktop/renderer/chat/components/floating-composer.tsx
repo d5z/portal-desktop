@@ -64,7 +64,10 @@ export function useFloatingComposer(bridge: ChatBridge) {
     )) {
       const copy = doc.importNode(style, true);
       if (style.tagName === 'LINK')
-        (copy as HTMLLinkElement).href = (style as HTMLLinkElement).href;
+        (copy as HTMLLinkElement).href = (style as HTMLLinkElement).href.replace(
+          '/desktop-chat.css',
+          '/chat.css',
+        );
       doc.head.append(copy);
     }
     const syncTheme = () => {

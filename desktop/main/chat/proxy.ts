@@ -15,7 +15,7 @@ const commandEnd = '\n[/客户端斜杠功能上下文]';
 // i18n-ignore: Work source marker stored in Heart history.
 const sourcePrefix = '事项消息标识 ';
 
-const routes: Record<string, readonly string[]> = {
+export const chatRoutes: Record<string, readonly string[]> = {
   '/health': ['GET'],
   '/api/status': ['GET'],
   '/api/history': ['GET'],
@@ -29,7 +29,7 @@ export function upstreamRequest(request: Request, connection: Connection) {
   if (
     local.protocol !== 'beings:' ||
     local.hostname !== 'chat' ||
-    !routes[local.pathname]?.includes(request.method)
+    !chatRoutes[local.pathname]?.includes(request.method)
   ) {
     throw new Error('API route not allowed');
   }

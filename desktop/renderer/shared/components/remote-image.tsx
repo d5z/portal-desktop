@@ -19,6 +19,7 @@ import {
   REMOTE_IMAGE_MIME,
   inlineImageBlob,
   remoteImageName,
+  remoteImageSource,
 } from '../../../shared/files/images';
 import { registerRemoteImageBridge } from '../services/remote-image-bridge';
 import { Icon } from '../icons/icon';
@@ -192,10 +193,7 @@ export function RemoteImage({
   const openGroup = useContext(GalleryContext);
   const label = name || t('image');
   useEffect(
-    () =>
-      location.protocol === 'beings:' && /^https:/.test(src)
-        ? registerRemoteImageBridge(src)
-        : undefined,
+    () => (shellPreview() && /^https:/.test(src) ? registerRemoteImageBridge(src) : undefined),
     [src],
   );
   const loadLocal = useCallback(async () => blob!, [blob]);
@@ -340,7 +338,11 @@ export function RemoteImagePreview({
     try {
       let blob = loadedImage?.blob;
       if (!blob) {
-        const response = await fetch(src, { signal: controller.signal, credentials: 'omit' });
+        const source =
+          window.beings && /^https:/.test(src)
+            ? 'beings://chat' + remoteImageSource(src, true)
+            : src;
+        const response = await fetch(source, { signal: controller.signal, credentials: 'omit' });
         if (!response.ok) throw new Error(t('imageDownloadFailedTryAgain'));
         blob = await response.blob();
       }

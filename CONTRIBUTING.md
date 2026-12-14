@@ -14,17 +14,17 @@ Include the client version, OS and architecture, steps, expected result and what
 
 Use Node.js 22 (at least 22.13) or 24+. Start with the [quick checks](#checks), [desktop setup](README.md#run-from-source) or [plugin SDK](plugins/sdk/README.md).
 
-- Use the [architecture guide](docs/architecture.md#english) to find the feature that owns the behavior. Run `npm run check` before testing the affected flow.
+- Use the [architecture guide](docs/architecture.md#english) to find the feature that owns the behavior. Run `pnpm run check` before testing the affected flow.
 - Describe the problem and the user-visible change in the pull request. Include a regression test or steps to verify the result. Note any skipped checks and which external services you replaced.
 - Preserve upstream notices when importing code or assets. See the [checks](#checks) and [brand guidelines](BRAND_GUIDELINES.md#english). Contributions submitted for inclusion follow [Apache-2.0, section 5](LICENSE) unless explicitly stated otherwise or covered by a separate agreement.
 
-Run `npm run format` to apply the [shared format](.prettierrc.json) to desktop and Web sources. Use type-only imports for types. The [lint rules](eslint.config.mjs) disallow explicit `any` in Chat, shared protocols and preload. Handle promises in the chat runtime and history modules, shared protocols and preload. Use `void` only for intentional background work that handles its own failures.
+Run `pnpm run format` to apply the [shared format](.prettierrc.json) to desktop and Web sources. Use type-only imports for types. The [lint rules](eslint.config.mjs) disallow explicit `any` in Chat, shared protocols and preload. Handle promises in the chat runtime and history modules, shared protocols and preload. Use `void` only for intentional background work that handles its own failures.
 
 ### Localizing the client
 
 Add the English and Chinese variants to one entry in the [dictionary for the owning layer](docs/architecture.md#localization). Import its typed `t` function and translate the whole message, including accessible names. Use named values such as `t('downloadFileName', { name })` so each language can order them naturally. Pass translated labels to shared controls. Keep identifiers, protocol values, user content and stored history independent of translations.
 
-Run `npm test -- tests/i18n.test.ts` to check for unused keys, mismatched placeholders, inline Chinese copy and hardcoded JSX labels. For a protocol literal or legacy alias that must remain unchanged, explain the reason in a preceding `// i18n-ignore:` comment. Use `// i18n-data:` on the declaration of input aliases or other language data. Apply it to a whole file only when the file contains exclusively such data.
+Run `pnpm test tests/i18n.test.ts` to check for unused keys, mismatched placeholders, inline Chinese copy and hardcoded JSX labels. For a protocol literal or legacy alias that must remain unchanged, explain the reason in a preceding `// i18n-ignore:` comment. Use `// i18n-data:` on the declaration of input aliases or other language data. Apply it to a whole file only when the file contains exclusively such data.
 
 ## 简体中文
 
@@ -38,52 +38,57 @@ Run `npm test -- tests/i18n.test.ts` to check for unused keys, mismatched placeh
 
 请使用 Node.js 22（至少 22.13）或 24 及以上版本。可从[快速检查](#checks)开始，桌面开发参考[源码运行说明](README_CN.md#从源码运行)，插件开发参考 [SDK](plugins/sdk/README.md)。
 
-- 从[架构指南](docs/architecture.md#简体中文)找到所属功能，遵循[开发约定](AGENTS.md)。先运行 `npm run check`，再验证受影响的流程。
+- 从[架构指南](docs/architecture.md#简体中文)找到所属功能，遵循[开发约定](AGENTS.md)。先运行 `pnpm run check`，再验证受影响的流程。
 - 在 PR 里说明问题和用户能观察到的变化，提供回归测试或验证步骤，注明跳过的检查和使用替身的外部服务。
 - 引入外部代码或素材时保留来源和许可声明。请参阅[检查清单](#checks)和[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。除非另有明确声明或单独协议，提交给项目合入的贡献适用 [Apache-2.0 第 5 条](LICENSE)。
 
-运行 `npm run format` 按[统一配置](.prettierrc.json)格式化桌面和 Web 源码，类型使用 `import type` 或行内 `type`。[静态检查](eslint.config.mjs)禁止在聊天模块、共享协议和 preload 使用显式 `any`。聊天运行时与历史模块、共享协议和 preload 还会检查未处理的 Promise。只有自行处理失败的后台任务才用 `void` 标识。
+运行 `pnpm run format` 按[统一配置](.prettierrc.json)格式化桌面和 Web 源码，类型使用 `import type` 或行内 `type`。[静态检查](eslint.config.mjs)禁止在聊天模块、共享协议和 preload 使用显式 `any`。聊天运行时与历史模块、共享协议和 preload 还会检查未处理的 Promise。只有自行处理失败的后台任务才用 `void` 标识。
 
 ### 客户端国际化
 
 在[所属模块的词典](docs/architecture.md#localization)里为同一个键填写 `en` 和 `zh`，从该文件导入有类型约束的 `t`。界面文案和无障碍名称都按完整句子翻译，用 `t('downloadFileName', { name })` 这样的具名参数让译文自行安排语序。把翻译好的标签传给通用控件。业务标识、协议字段、用户内容和已保存的历史记录保持原样。
 
-`npm test -- tests/i18n.test.ts` 检查未引用的词典键、占位符不一致、内联中文和写死的 JSX 标签。必须保留的协议字面量或历史别名在上一行用 `// i18n-ignore:` 说明原因。输入别名等语言数据在对应变量声明前标注 `// i18n-data:`。仅当整个文件都属于这类数据时才使用文件级标注。
+`pnpm test tests/i18n.test.ts` 检查未引用的词典键、占位符不一致、内联中文和写死的 JSX 标签。必须保留的协议字面量或历史别名在上一行用 `// i18n-ignore:` 说明原因。输入别名等语言数据在对应变量声明前标注 `// i18n-data:`。仅当整个文件都属于这类数据时才使用文件级标注。
 
 ## Checks
 
-The [shared CI job](.github/workflows/checks.yml) runs these checks without Rust, signing credentials or a native Electron download. To switch to desktop development, run `npm ci` again without the skip flag.
+When migrating an existing checkout from npm, move the old root `node_modules` out of the project before running `pnpm install --frozen-lockfile`. Stale nested packages can make Electron Forge exit before it displays its first progress line in an interactive terminal.
 
-以下命令在仓库根目录执行，适用于没有 Rust、签名证书和 Electron 二进制文件的环境。切换到桌面开发时，去掉跳过下载的变量，重新执行 `npm ci`。
+从 npm 切换到 pnpm 时，先把仓库根目录的旧 `node_modules` 移出项目，再运行 `pnpm install --frozen-lockfile`。残留的嵌套依赖可能让 Electron Forge 在交互式终端显示第一行进度前就退出。
+
+The [shared CI job](.github/workflows/checks.yml) runs these checks without Rust, signing credentials or a native Electron download. To switch to desktop development, run `pnpm install --frozen-lockfile` again without the skip flag.
+
+以下命令在仓库根目录执行，适用于没有 Rust、签名证书和 Electron 二进制文件的环境。切换到桌面开发时，去掉跳过下载的变量，重新执行 `pnpm install --frozen-lockfile`。
 
 ```sh
-ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
-npm run check
-npm test -- tests/web tests/repository.test.ts
-npm run test:distribution
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+pnpm run check
+pnpm test tests/web tests/repository.test.ts
+pnpm run test:distribution
 ```
 
 | Change / 改动 | Local checks / 本地检查 |
 | --- | --- |
-| Desktop code / 桌面代码 | `npm run check`, `npm test` |
-| Languages / 语言切换 | `npm test -- tests/i18n.test.ts`, `npm run test:web-styles`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/work/work-electron.mjs --work-i18n` |
+| Desktop code / 桌面代码 | `pnpm run check`, `pnpm test` |
+| Languages / 语言切换 | `pnpm test tests/i18n.test.ts`, `pnpm run test:web-styles`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/work/work-electron.mjs --work-i18n` |
 | Update recovery / 升级恢复 | `node tests/updates/update-recovery-electron.mjs --windowed-en` checks English with legacy records. Run `node tests/updates/update-recovery-electron.mjs` on an unlocked Mac for native fullscreen. 英文窗口模式验证历史记录兼容性，原生全屏测试需要解锁 Mac。 |
-| Module boundaries / 模块边界 | `npm test -- tests/architecture.test.ts` |
-| Desktop events and Connector routes / 桌面事件与连接器路由 | `npm test -- tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs` |
-| Lint and format / 代码和样式规范 | `npm run lint`, `npm run format:check` |
-| Web UI (Chrome) / 网页界面 | `npm run test:web-styles` |
-| Client and plugin types / 客户端与插件类型 | `npm run typecheck` |
-| Public plugin guide / 插件文档示例 | `npm run build:chat`, `node tests/plugins/plugins-electron.mjs --quickstart`, `node tests/plugins/plugins-electron.mjs --packaged --quickstart` |
-| Web and SDK archives / Web 和 SDK 发行包 | `npm run test:distribution` |
-| Chat and Work / 对话与事项 | `npm run build:chat`, `node tests/chat/chat-sessions-electron.mjs`, `node tests/work/work-electron.mjs --book-exchange` |
-| Portal tools / Portal 工具 | `npm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
-| Work queue on macOS / macOS 执行队列 | `npm run build:portal`, `npm run test:subagent-runtime -- --work-default-directory` |
-| Context compaction on macOS / macOS 上下文压缩 | `npm run build:portal`, `npm run test:subagent-runtime -- --compaction-only` |
-| Desktop package / 桌面打包 | `npm run package` (macOS local test / macOS 本机测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package`) |
+| Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
+| Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs` |
+| Lint and format / 代码和样式规范 | `pnpm run lint`, `pnpm run format:check` |
+| Web UI (Chrome) / 网页界面 | `pnpm run test:web-styles` |
+| Client and plugin types / 客户端与插件类型 | `pnpm run typecheck` |
+| Public plugin guide / 插件文档示例 | `pnpm run build:chat`, `node tests/plugins/plugins-electron.mjs --quickstart`, `node tests/plugins/plugins-electron.mjs --packaged --quickstart` |
+| Web and SDK archives / Web 和 SDK 发行包 | `pnpm run test:distribution` |
+| Chat and Work / 对话与事项 | `pnpm run build:chat`, `node tests/chat/chat-sessions-electron.mjs`, `node tests/chat/desktop-history-migration.mjs`, `node tests/chat/desktop-stream-electron.mjs` (packaged / 打包后), `node tests/work/work-electron.mjs --book-exchange` |
+| Portal tools / Portal 工具 | `pnpm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
+| Agent runtime / 任务环境 | `pnpm run build:portal`, `pnpm test tests/kits/kit-install.test.ts`, `node tests/portal/portal-permissions-native.mjs`, `pnpm run test:subagent-runtime`. After packaging / 桌面打包后运行 `node tests/updates/packaged-runtime.mjs` |
+| Work queue on macOS / macOS 执行队列 | `pnpm run build:portal`, `pnpm run test:subagent-runtime --work-default-directory` |
+| Context compaction on macOS / macOS 上下文压缩 | `pnpm run build:portal`, `pnpm run test:subagent-runtime --compaction-only` |
+| Desktop package / 桌面打包 | `pnpm run package` (macOS local test / macOS 本机测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run package`) |
 
-Run a single Vitest file with `npm test -- <path>`. For standalone Node tests, follow the build steps and arguments in the [desktop test runner](scripts/test-all.mjs), then run `node <path.mjs>`.
+Run a single Vitest file with `pnpm test <path>`. For standalone Node tests, follow the build steps and arguments in the [desktop test runner](scripts/test-all.mjs), then run `node <path.mjs>`.
 
-单个 Vitest 用例文件用 `npm test -- <路径>`。单独运行 Node 测试时，按[桌面测试流程](scripts/test-all.mjs)准备构建产物，再用 `node <路径.mjs>` 传入对应参数。
+单个 Vitest 用例文件用 `pnpm test <路径>`。单独运行 Node 测试时，按[桌面测试流程](scripts/test-all.mjs)准备构建产物，再用 `node <路径.mjs>` 传入对应参数。
 
 The quickstart tests import the [SDK guide](DEVELOPER-API-SDK.md) example directly. For the optional multi-window suite, download [Starmap v1.3.0](https://github.com/chunqing-liu/starmap/tree/43b1ab438921cc1445d98975807b638f023118d2) separately. From the client checkout, replace the sample path with your local Starmap source directory.
 
@@ -91,7 +96,7 @@ The quickstart tests import the [SDK guide](DEVELOPER-API-SDK.md) example direct
 STARMAP=/absolute/path/to/starmap
 npm --prefix "$STARMAP" ci
 npm --prefix "$STARMAP" run build
-npm run build:chat
+pnpm run build:chat
 STARMAP_PLUGIN_DIR="$STARMAP/dist" node tests/plugins/plugins-electron.mjs --packaged
 ```
 
@@ -103,9 +108,9 @@ Pushes to `main` and manual desktop tests use both repositories’ `main` branch
 
 主仓推送到 `main` 和手动桌面测试都使用两个仓库的 `main`。在干净的主仓 `main` 上用 `git submodule update --init --remote -- heart-portal` 可复现这组版本。PR 检查使用合并结果和其中记录的子模块版本。
 
-[Desktop CI](.github/workflows/desktop-tests.yml) runs `npm run test:all` on macOS and Windows. Hosted runners set `PORTAL_DESKTOP_TEST_BACKGROUND=0` to skip the macOS login service. For local macOS runs, use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run test:all`. Check `test-results/summary.md` for skipped coverage and failed steps.
+[Desktop CI](.github/workflows/desktop-tests.yml) runs `pnpm run test:all` on macOS and Windows. Hosted runners set `PORTAL_DESKTOP_TEST_BACKGROUND=0` to skip the macOS login service. For local macOS runs, use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all`. Check `test-results/summary.md` for skipped coverage and failed steps.
 
-主分支和 PR 的桌面测试使用本地测试签名。macOS 本机运行全套测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run test:all`，报告在 `test-results/summary.md`。托管运行器用 `PORTAL_DESKTOP_TEST_BACKGROUND=0` 跳过真实登录服务。
+主分支和 PR 的桌面测试使用本地测试签名。macOS 本机运行全套测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all`，报告在 `test-results/summary.md`。托管运行器用 `PORTAL_DESKTOP_TEST_BACKGROUND=0` 跳过真实登录服务。
 
 The [release workflow](.github/workflows/release.yml) checks the tagged commit, including its pinned Heart Portal revision. Push changes to the submodule repository before updating the client reference. Use the original push run ID to retry a build. [Retry publication](.github/workflows/publish-existing.yml) requires a run on the tagged commit with all three native builds successful. To retain that option, rerun the original push or dispatch the build from the original tag.
 
@@ -126,7 +131,7 @@ The client and bundled Pi use separate lockfiles. Check both, then run the packa
 客户端和内置 Pi 分别锁定依赖。根目录的生产依赖审计不包含 Electron 和 Pi。请分别核对下列报告，升级后用实际打包产物回归。涉及安全漏洞时按[安全报告流程](SECURITY.md)私下反馈。
 
 ```sh
-npm audit
-npm audit --omit=dev
-npm audit --prefix scripts/portal-runtime/pi --omit=dev
+pnpm audit
+pnpm audit --prod
+pnpm --dir scripts/portal-runtime/pi audit --prod
 ```

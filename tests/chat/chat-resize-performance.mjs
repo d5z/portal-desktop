@@ -32,8 +32,8 @@ try {
     })),
   } }));
   await page.goto(origin);
-  await page.frameLocator('#chat-frame').locator('.message').nth(9).waitFor();
-  const chat = page.frames().find(frame => frame.url().includes('/loom.html'));
+  await page.locator('#chat-frame').locator('.message').nth(9).waitFor();
+  const chat = page.mainFrame();
   await chat.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
@@ -72,12 +72,13 @@ try {
     const geometry = await chat.evaluate(() => {
       window.resizeObserver.disconnect();
       const messages = document.querySelector('#messages');
+      const pane = document.querySelector('#chat-frame').getBoundingClientRect();
       const input = document.querySelector('#input-area').getBoundingClientRect();
       return {
         styleWrites: window.resizeStyleWrites,
         height: document.querySelector('#app').getBoundingClientRect().height,
-        viewportHeight: innerHeight,
-        inputBottom: input.bottom,
+        viewportHeight: pane.height,
+        inputBottom: input.bottom - pane.top,
         bottomGap: messages.scrollHeight - messages.scrollTop - messages.clientHeight,
         anchor: window.resizeAnchor?.getBoundingClientRect().top - messages.getBoundingClientRect().top,
       };
@@ -85,7 +86,7 @@ try {
     const result = { reading, ...geometry, drawerNotifications, taskMs: Math.round((after.TaskDuration - before.TaskDuration) * 1000), layoutMs: Math.round((after.LayoutDuration - before.LayoutDuration) * 1000) };
     console.log(JSON.stringify(result));
     if (!process.env.RESIZE_BASELINE) assert.equal(geometry.styleWrites, 0, 'Desktop resizing must use CSS without per-pixel root style updates');
-    assert.ok(Math.abs(geometry.height - geometry.viewportHeight) < 2, 'Chat tracks the iframe height');
+    assert.ok(Math.abs(geometry.height - geometry.viewportHeight) < 2, 'Chat tracks its desktop pane height');
     assert.ok(geometry.inputBottom <= geometry.viewportHeight, 'Composer stays inside the viewport');
     if (reading) assert.ok(Math.abs(geometry.anchor - anchor) < 2, 'Resizing preserves the reading anchor');
     else assert.ok(geometry.bottomGap < 2, 'Resizing preserves bottom-follow');

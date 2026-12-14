@@ -22,7 +22,7 @@ it.each([true, false])('can install again behind a persisted subagent failure, p
     await install.prepare('0.1.10', '0.1.11', connection, true);
     const takeover = new PortalTakeover(directory, { discover: async () => [], stop: async () => {}, preflight: async () => {} });
     const hold = JSON.stringify({ schema: 1, identity: portalIdentity(connection), phase: 'blocked', replacing: false,
-      message: 'subagent 安装或配置失败。请检查 npm、网络和模型配置；可取消勾选后先连接 Being。' });
+      message: 'subagent 安装或配置失败。请检查网络和模型配置；可取消勾选后先连接 Being。' });
     await writeFile(takeover.file, hold);
     const start = vi.fn();
     expect(await takeover.run(connection, 'automatic', start)).toBe(false);

@@ -45,11 +45,17 @@ flowchart TD
 
 ### 功能模块与状态归属
 
+桌面壳直接挂载 [React 对话视图](../desktop/renderer/chat/desktop-conversation.tsx)。每次切换会话来源时，壳创建独立的[宿主实例](../desktop/renderer/shared/services/chat-host.ts)，只向当前实例发送导航、设置和预览事件。[ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) 为消息列表和快速索引提供同一个历史窗口。恢复缓存和加载历史页时保留原有事件，页尾不额外添加分隔符。复制、编辑和打开示例由宿主回调处理。
+
+[交互示例](../desktop/renderer/chat/ui-examples-main.tsx)使用独立入口 `beings://chat/ui-examples.html`，按需加载。桌面主对话不加载聊天文档。Web 通过 `conversation.html` 承载独立会话，并传入示例组件。仅[测试工具](../tests/support/standalone-chat.mjs)临时生成旧聊天文档。
+
+首次打开桌面对话时，[迁移器](../desktop/renderer/chat/history/migrate.ts)通过临时隐藏帧读取旧 `beings://chat` 存储，按原账号和会话范围分批复制到桌面源。只补缺失记录，所有事务完成后再标记成功并启动聊天。失败可重试，旧数据保留。打包后运行 `node tests/chat/desktop-history-migration.mjs` 验证离线升级和重启。
+
 参考 DeepSeek Harness 的[客户端目录](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client)和[状态归属规则](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/AGENTS.md)，Town 在现有进程目录内按功能组织代码。页面组合各部分，局部交互跟随组件，共享状态跟随所属实例。拆分时先确认谁负责创建、更新和释放资源。
 
 | Harness 目录 | Town 对应模块 | 职责 |
 | --- | --- | --- |
-| `ui-conversation` | [聊天页](../desktop/renderer/chat/page.tsx) · [会话切换](../desktop/renderer/app/models/chat-sessions.ts) · [宿主桥接](../desktop/renderer/chat/hooks/use-chat-bridge.ts) | 桌面壳管理会话选择和历史定位，聊天帧挂载及注销消息监听。 |
+| `ui-conversation` | [聊天页](../desktop/renderer/chat/page.tsx) · [会话切换](../desktop/renderer/app/models/chat-sessions.ts) · [宿主桥接](../desktop/renderer/chat/hooks/use-chat-bridge.ts) | 桌面壳管理会话选择和历史定位，桌面聊天组件按会话绑定和释放监听。 |
 | `ui-primitives` | [Markdown](../desktop/renderer/shared/components/markdown) · [图标](../desktop/renderer/shared/icons/icon.tsx) | 消息和预览复用渲染逻辑。用 `marked` 遍历嵌套链接，用 `lucide-react` 提供通用图标，定制路径按用途存放。 |
 | `ui-plugin-manager` | [管理页](../desktop/renderer/plugins/dsh/plugin-manager.tsx) · [详情](../desktop/renderer/plugins/dsh/plugin-detail.tsx) · [安装](../desktop/renderer/plugins/dsh/plugin-installer.tsx) | 管理页协调操作和离开确认，安装弹窗管理来源输入，详情页展示插件能力与配置。 |
 | `ui-goal`、`ui-plan` | [目标](../desktop/renderer/work/goals) · [快照同步](../desktop/renderer/work/runtime/snapshot-sync.ts) · [执行会话](../desktop/renderer/work/runtime/session-runs.ts) | 视图持有局部选择，事项实例按 Being 管理快照、执行与草稿，旧请求不能覆盖当前选择。 |
@@ -68,15 +74,23 @@ flowchart TD
 
 ### 沿一条事件找代码
 
-[输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
+[输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
 
-[消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天帧和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
+[消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
 [队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
 
 以聊天工具回执为例。实时事件与重放事件进入同一个 `applySceneEvent`。流实例把 `tool_result` 交给 `RunActivity`，由 `completeToolActivity` 匹配调用标识。仍有并发工具未结束时，界面继续显示执行状态。回复结束只会结束思考记录，未收到结果的工具仍待确认。
 
-修改回执匹配时从[工具测试](../tests/chat/tool-activity.test.ts)开始。修改快照或恢复时看[活动记录测试](../tests/chat/run-activity.test.ts)和[流式恢复测试](../tests/chat/chat-activity-recovery.test.ts)。界面行为在 `npm run build:chat` 后用 `node tests/chat/chat-sessions-electron.mjs` 验证。
+修改回执匹配时从[工具测试](../tests/chat/tool-activity.test.ts)开始。修改快照或恢复时看[活动记录测试](../tests/chat/run-activity.test.ts)和[流式恢复测试](../tests/chat/chat-activity-recovery.test.ts)。界面行为在 `pnpm run build:chat` 后用 `node tests/chat/chat-sessions-electron.mjs` 验证。
+
+### Agent 任务运行时
+
+[构建脚本](../scripts/prepare-portal-runtime.mjs)按[锁文件](../scripts/portal-runtime/lock.json)核对解释器和 Python wheel 的 SHA-256。Python 3.12.14、Node.js 24.22.3 和 Python 依赖版本与 DeepSeek Harness 的 [primary-runtime](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/scripts/primary-runtime/lock.json) 一致，随包保留[上游许可](../scripts/licenses/deepseek-harness/LICENSE)。客户端和 Pi 各有一份 pnpm 锁文件。打包后，插件安装、Kit、受管执行器与任务环境使用同一版本的 pnpm。插件安装分为读取清单和用户批准后的可选构建两个阶段。
+
+[主进程](../desktop/main/portal/task-runtime.ts)按运行时 ID 部署到用户目录下的 `portal-runtimes`，保留旧清单的读取能力。运行时内的 `runtime.json` 记录 Python 分发包版本、Node、pnpm 和 Pi 入口。[内置执行器配置](../desktop/main/portal/config.ts)向 Pi 说明可用工具。导入的自定义配置和用户已有的附加提示保留原值。
+
+前后台 Portal 和工作区 MCP 的搜索路径优先包含内置解释器。[启动环境](../desktop/main/platform/runtime-environment.ts)清除宿主的 `PYTHONHOME`、`PYTHONPATH`、`NODE_OPTIONS` 和 `NODE_PATH` 等覆盖项。`portal_exec` 仍优先使用项目的虚拟环境和本地命令。主对话在 Portal 已连接时才提示可用的内置工具，执行仍受当前权限限制。[Kit 安装器](../desktop/main/kits/install.ts)使用内置 Python 创建虚拟环境。第三方依赖可能需要另行下载。macOS 使用应用包内的隔离 Python 识别旧服务并恢复崩溃后残留的 Portal。Windows 构建保留 [libuv 补丁](../scripts/portal-runtime/libuv-appcontainer.patch)以支持 AppContainer 管道。
 
 ### 从编辑任务到验收
 
@@ -92,13 +106,13 @@ flowchart TD
 
 Home 自动连接成功后记录 Portal 实际使用的配置路径。新增或编辑模型沿用同一份目录，保持现有任务的模型 ID。模型验证票据绑定当前 Being 的完整端点，排队后在保存前复核。Network 保留上游状态、内容类型与正文，仅在提供方回显本次鉴权凭据时遮蔽该值。Google 自定义端点已有 `/v1`、`/v1alpha` 或 `/v1beta` 时，验证和 Pi 执行沿用该版本，其他地址默认使用 `/v1beta`。
 
-规则变动先跑 [Work 测试](../tests/work/work-items.test.ts)。界面联动可在 `npm run build:chat` 后运行 `node tests/work/work-electron.mjs --work-task-goals`，跨插件验收用 `node tests/work/work-electron.mjs --work-plugin-journey`。
+规则变动先跑 [Work 测试](../tests/work/work-items.test.ts)。界面联动可在 `pnpm run build:chat` 后运行 `node tests/work/work-electron.mjs --work-task-goals`，跨插件验收用 `node tests/work/work-electron.mjs --work-plugin-journey`。
 
 ## English
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 
-Town follows the [Harness client package layout](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client) within each process. [Chat session selection](../desktop/renderer/app/models/chat-sessions.ts) belongs to the shell. The [chat bridge](../desktop/renderer/chat/hooks/use-chat-bridge.ts) releases frame listeners on unmount. Each [SSE decoder](../desktop/renderer/chat/runtime/sse.ts) has its own `eventsource-parser`. Shared [Markdown components](../desktop/renderer/shared/components/markdown) use `marked` for token traversal. [Icons](../desktop/renderer/shared/icons/icon.tsx) use named `lucide-react` imports alongside custom glyphs.
+Town follows the [Harness client package layout](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client) within each process. [Chat session selection](../desktop/renderer/app/models/chat-sessions.ts) belongs to the shell. The shell mounts the [React conversation](../desktop/renderer/chat/desktop-conversation.tsx) directly. Each conversation has its own [host](../desktop/renderer/shared/services/chat-host.ts) and releases listeners on unmount. Each [SSE decoder](../desktop/renderer/chat/runtime/sse.ts) has its own `eventsource-parser`. Shared [Markdown components](../desktop/renderer/shared/components/markdown) use `marked` for token traversal. [Icons](../desktop/renderer/shared/icons/icon.tsx) use named `lucide-react` imports alongside custom glyphs.
 
 The [plugin manager](../desktop/renderer/plugins/dsh/plugin-manager.tsx) handles pending changes while the [installer](../desktop/renderer/plugins/dsh/plugin-installer.tsx) owns the source input. Work owns [snapshot synchronization](../desktop/renderer/work/runtime/snapshot-sync.ts) and [session runs](../desktop/renderer/work/runtime/session-runs.ts) per Being. The [Portal service](../desktop/main/portal/background.ts) manages startup, shutdown and rollback. Registration records, status reads, history cleanup and Windows service commands live in separate modules.
 
@@ -118,13 +132,25 @@ The renderer shares [activity views](../desktop/renderer/shared/components/chat-
 
 [Settings navigation](../desktop/renderer/app/components/settings.tsx) switches between sections. The [connector catalog](../desktop/renderer/connectors/hooks/use-connector-catalog.ts) and [tool toggles](../desktop/renderer/connectors/hooks/use-connector-tools.ts) share a [connector session](../desktop/renderer/connectors/runtime/connector-session.ts) that tracks pending authorizations across detail views.
 
-[Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
+[Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The composer, pending attachments and send destination switch scenes together while history reads advance the shared cursor in order. Attachments and the outbox share an account scope. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
 
-The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat frame and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
+[ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
+
+On first open, the desktop [storage migration](../desktop/renderer/chat/history/migrate.ts) reads the former `beings://chat` origin through a temporary hidden frame. It copies only missing records in batches, preserves account and scene scopes, and starts chat after the final commit. A retry keeps the original data intact. Run `node tests/chat/desktop-history-migration.mjs` against a packaged build to verify offline history and restart.
+
+The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat component and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
 
 The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) owns editing and focus. One [outbox](../desktop/renderer/chat/runtime/outbox.ts) per Being coordinates send order, attachment retries and cancellation across scenes. Its [store](../desktop/renderer/chat/runtime/queue.ts) persists unconfirmed messages. [Transport](../desktop/renderer/chat/runtime/transport.ts) prefetches history and the active stream. [Recovery](../desktop/renderer/chat/runtime/recovery.ts) classifies probes and replay events by scene. [History sync](../desktop/renderer/chat/history/sync.ts) manages pagination, cache and cursor ownership. [Local history](../desktop/renderer/chat/history/history-cache.ts) separates accounts and history epochs. With user confirmation, a legacy database contributes missing rows to a single account. Epoch changes restart sync from zero. Loading a search result leaves the sync cursor in place. [Reconciliation](../desktop/renderer/chat/history/reconcile.ts) matches local messages to persisted records.
 
 For a tool result, follow [stream events](../desktop/renderer/chat/runtime/stream.ts) through [run activity](../desktop/renderer/chat/models/run-activity.ts) to [call matching](../desktop/renderer/chat/models/tool-activity.ts). Each scene has its own live log. Renderers consume snapshots. A reply can end while a tool result is still outstanding.
+
+### Agent task environment
+
+The [runtime lock](../scripts/portal-runtime/lock.json) pins Python 3.12.14, Node.js 24.22.3 and the Python wheels to the versions in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/scripts/primary-runtime/lock.json). On macOS, legacy service discovery and orphan recovery use the app’s Python in isolated mode. Windows builds include a [libuv patch](../scripts/portal-runtime/libuv-appcontainer.patch) for AppContainer pipes. The [runtime installer](../desktop/main/portal/task-runtime.ts) checks the cached tools and distribution metadata before reuse and restores missing entries from the application.
+
+Foreground and background Portal and workspace MCP servers use the bundled interpreters. The [startup environment](../desktop/main/platform/runtime-environment.ts) clears host overrides including `PYTHONHOME`, `PYTHONPATH`, `NODE_OPTIONS` and `NODE_PATH`. Project virtual environments and local commands retain precedence in `portal_exec`. Chat advertises the runtime only while Portal is connected. Execution requires the configured permissions. The [Kit installer](../desktop/main/kits/install.ts) creates virtual environments with the bundled Python. Third-party dependencies may require a download.
+
+### Work and delivery review
 
 [Saved task views](../desktop/renderer/work/models/saved-views.ts) isolate filters and drafts by Being. The [task panel](../desktop/renderer/work/tasks/task-panel.tsx) switches between the list, [editor](../desktop/renderer/work/tasks/task-editor.tsx) and [detail view](../desktop/renderer/work/tasks/task-detail.tsx). Details combine [execution groups](../desktop/renderer/work/tasks/task-execution.tsx), [run settings](../desktop/renderer/work/tasks/task-run-settings.tsx), [review](../desktop/renderer/work/tasks/task-review.tsx) and [deliveries](../desktop/renderer/work/tasks/task-delivery.tsx). [Checkpoints](../desktop/renderer/work/tasks/task-checkpoints.tsx) match each task to its latest execution.
 
@@ -148,6 +174,6 @@ The [Subagent catalog](../desktop/main/subagent/profiles.ts) scopes verified mod
 
 ## Checks / 验证
 
-- `npm run check` checks types, localization, architecture, lint rules and formatting after `npm ci`. 插件 SDK 的公开声明单独执行严格类型检查，无需构建 Portal 或安装签名证书。
+- `pnpm run check` checks types, localization, architecture, lint rules and formatting after `pnpm install --frozen-lockfile`. 插件 SDK 的公开声明单独执行严格类型检查，无需构建 Portal 或安装签名证书。
 - [Architecture tests](../tests/architecture.test.ts) check local synchronous import cycles and layer boundaries. 类型依赖和异步加载不计入同步环。跨进程检查仍覆盖类型导入和动态导入。检查也覆盖跨功能私有样式和事项执行层对 HTTP 路由的反向调用。
 - [Contributing](../CONTRIBUTING.md) lists targeted checks. [开发约定](../AGENTS.md)列出需要真实客户端验证的场景。

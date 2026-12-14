@@ -1,9 +1,10 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Exercise the actual bundled React chat against a local protocol fixture.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
+const assets = await standaloneChat();
 const topInset = process.argv.includes('--floating-header') ? 68 : 0;
 let seq = 1, heldResponse = null;
 const history = [];
@@ -35,7 +36,7 @@ const server = createServer(async (request, response) => {
     response.end(assets.get(url.pathname)); return;
   }
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-  response.end(`<!doctype html><html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><iframe id="chat" src="/loom.html?revision=fixture&scene_id=desktop-fixture&scene_label=Desktop"></iframe><script>
+  response.end(`<!doctype html><html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><iframe id="chat" src="/chat.html?revision=fixture&scene_id=desktop-fixture&scene_label=Desktop"></iframe><script>
     window.received=[];
     window.addEventListener('message', event => {
       if(event.source!==document.querySelector('iframe').contentWindow) return;
@@ -55,7 +56,7 @@ try {
   const origin = 'http://127.0.0.1:' + server.address().port;
   await page.goto(origin);
   const frame = page.frameLocator('#chat');
-  const child = () => page.frames().find(frame => frame.url().includes('/loom.html'));
+  const child = () => page.frames().find(frame => frame.url().includes('/chat.html'));
   const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage({revision:'fixture', ...data}, location.origin), data);
   await frame.locator('.message.user').nth(11).waitFor();
   await post({type:'beings:chat-top-inset',value:topInset});

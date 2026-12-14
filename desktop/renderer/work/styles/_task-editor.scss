@@ -193,8 +193,8 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      color: var(--secondary);
-      font-size: var(--font-sm);
+      color: var(--text);
+      font-size: var(--font-md);
     }
   }
 
@@ -261,6 +261,9 @@
     max-width: 146px;
     height: var(--task-field-height);
     padding-block: 0;
+    border-color: var(--line);
+    border-radius: var(--work-control-radius);
+    background-color: var(--bg);
     font-size: var(--font-sm);
     font-weight: 500;
   }
@@ -270,8 +273,7 @@
     padding-inline: 10px;
     border-color: var(--line);
     border-radius: var(--work-control-radius);
-    background: var(--control);
-    box-shadow: var(--work-elevation);
+    background: var(--bg);
     font-size: var(--font-sm);
     font-weight: 500;
   }
@@ -308,10 +310,6 @@
     &[open] > summary > svg {
       rotate: 90deg;
     }
-  }
-
-  .taskExtraFields:not([open]) {
-    box-shadow: var(--work-elevation);
   }
 
   .taskExtraFields[open] > summary {
@@ -363,6 +361,39 @@
   .itemActions .keepTaskDraft {
     margin-inline-end: auto;
     color: var(--secondary);
+  }
+
+  @media (max-width: 640px) {
+    .taskChips {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      .createExecutor {
+        grid-column: 1 / -1;
+      }
+      select,
+      button.taskChip {
+        width: 100%;
+        max-width: none;
+        justify-content: start;
+      }
+      button.taskChip > svg:last-child {
+        margin-inline-start: auto;
+      }
+    }
+  }
+
+  @media (max-width: 480px) {
+    .itemActions:has([value='launch']) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > button {
+        margin: 0;
+        padding-inline: var(--space-xs);
+        white-space: normal;
+      }
+    }
   }
   kbd {
     font-weight: 400;

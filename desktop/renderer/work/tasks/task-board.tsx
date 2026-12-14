@@ -1,7 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
-import { flushSync } from 'react-dom';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import {
   workCompletion,
@@ -423,27 +422,15 @@ export function WorkTaskGroups({
               ? !collapsedMatches.has(group.id)
               : work.views.groupOpen(grouping, group.id, defaultOpen));
           const toggle = () => {
-            const update = () => {
-              if (!filtering) {
-                work.views.setGroupOpen(
-                  grouping,
-                  group.id,
-                  !work.views.groupOpen(grouping, group.id, defaultOpen),
-                );
-                return;
-              }
-              setCollapsedMatches((previous) => {
-                const next = new Set(previous);
-                if (!next.delete(group.id)) next.add(group.id);
-                return next;
-              });
-            };
-            const list = viewport.current as HTMLDivElement & {
-              startViewTransition?: Document['startViewTransition'];
-            };
-            if (!list.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches)
-              return update();
-            list.startViewTransition(() => flushSync(update));
+            if (!filtering) {
+              work.views.setGroupOpen(grouping, group.id, !expanded);
+              return;
+            }
+            setCollapsedMatches((previous) => {
+              const next = new Set(previous);
+              if (!next.delete(group.id)) next.add(group.id);
+              return next;
+            });
           };
           const rowListId = baseId + '-' + groupIndex;
           const fieldChange =
@@ -499,7 +486,7 @@ export function WorkTaskGroups({
               <ul
                 id={rowListId}
                 className={styles.entries}
-                hidden={!expanded}
+                inert={!expanded}
                 data-work-scroll={board ? `board:${group.id}` : undefined}
               >
                 {group.rows.map((item) => {

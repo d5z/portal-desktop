@@ -16,6 +16,7 @@ import {
 } from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
 import { WorkButton } from '../components/controls';
+import { WorkCriterion } from '../components/description';
 import styles from '../work.module.scss';
 import detailStyles from '../components/item-details.module.scss';
 
@@ -112,7 +113,7 @@ export function WorkDeliveryChecks({
                 return (
                   <li key={index} data-verdict={review?.verdict}>
                     <div className={styles.reviewCriterion}>
-                      <span>{criterion}</span>
+                      <WorkCriterion value={criterion} index={index} />
                       {editable ? (
                         <WorkButton
                           compact
@@ -128,6 +129,7 @@ export function WorkDeliveryChecks({
                           }}
                         >
                           {review ? workVerdicts[review.verdict] : t('recordVerdict')}
+                          <WorkIcon name="chevron-down" width="12" height="12" />
                         </WorkButton>
                       ) : (
                         <small>{review ? workVerdicts[review.verdict] : t('notRecorded')}</small>
@@ -187,16 +189,17 @@ export function WorkDeliveryChecks({
                         </label>
                         {error && <p role="alert">{error}</p>}
                         <div className={styles.reviewActions}>
-                          <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>
+                          <WorkButton disabled={busy} onClick={() => setDraft(undefined)}>
                             {commonText('cancel')}
-                          </button>
-                          <button
-                            className={styles.primaryButton}
+                          </WorkButton>
+                          <WorkButton
+                            type="submit"
+                            variant="primary"
                             disabled={busy || !draft.evidence.trim()}
                             aria-busy={busy || undefined}
                           >
                             {t('saveVerdict')}
-                          </button>
+                          </WorkButton>
                         </div>
                       </form>
                     ) : (

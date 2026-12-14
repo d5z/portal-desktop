@@ -19,8 +19,9 @@ try {
   const resources = process.platform === 'darwin' ? path.join(destination, 'Contents/Resources') : path.join(destination, 'resources');
   const fixture = path.join(directory, 'runtime.cjs');
   await cp(fileURLToPath(new URL('../fixtures/packaged-runtime.cjs', import.meta.url)), fixture);
+  await cp(new URL('../fixtures/runtime-office.py', import.meta.url), path.join(directory, 'runtime-office.py'));
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PATH', 'NODE_PATH', 'NODE_OPTIONS'].includes(key.toUpperCase())));
-  execFileSync(installed, [fixture, resources], { cwd: directory, stdio: 'inherit', timeout: 60000,
+  execFileSync(installed, [fixture, resources], { cwd: directory, stdio: 'inherit', timeout: 150000,
     env: { ...environment, ELECTRON_RUN_AS_NODE: '1', PATH: process.platform === 'win32'
       ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin' } });
 

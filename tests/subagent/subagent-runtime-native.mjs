@@ -17,8 +17,9 @@ import {build} from 'esbuild';
 import {createRequire} from 'node:module';
 const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'subagent-native-')));
 const modelModule=path.join(root,'model-settings.cjs');
-await build({entryPoints:['desktop/main/subagent/setup.ts'],bundle:true,platform:'node',format:'cjs',outfile:modelModule});
-const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig}=createRequire(import.meta.url)(modelModule);
+await build({stdin:{contents:`export * from './desktop/main/subagent/setup';
+export {taskRuntimeHint} from './desktop/main/portal/config';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:modelModule});
+const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,taskRuntimeHint}=createRequire(import.meta.url)(modelModule);
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
@@ -103,7 +104,7 @@ const steps={
  ],
  capture:[['portal_screenshot',{region:'0,0,8,8',path:'corner.png'}]],
  processActions:[['portal_exec',{command:`node -e "process.stdin.on('data', d => process.stdout.write(d))"`,background:true}]],
- python:[['portal_exec',script(`python3 -c ${quote(python)}`)]],
+ python:[['portal_exec',script(`pnpm --version${chain}python3 -c ${quote(python)}`)]],
  node:[['portal_exec',script(`node -e ${quote(node)}`)]],
  readImage:[['portal_file_read',{path:'wide.png'}]],
  imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
@@ -214,6 +215,7 @@ const server=createServer(async(req,res)=>{
    const system=d.messages.find(message=>['developer','system'].includes(message.role)).content;
    assert.match(system,/Available tools:\n[\s\S]*- portal_file_read:/);
    assert.match(system,/fixture project instructions/);
+   assert.match(system,/pnpm.*openpyxl.*pypdf/);
    assert.match(system,/<name>fixture-skill<\/name>/);
    assert.doesNotMatch(system,/Pi documentation \(read only/);
    assert.equal(d.reasoning_effort,'high');
@@ -759,7 +761,7 @@ async function runWebCases() {
  homeWeb.close();
 }
 try{
- await writeFile(configFile,stringify({name:'subagent-native',workspace,bind:'127.0.0.1:0',kits_enabled:false,tools:{exec:true,file:true},security:{permission_mode:'full-access'},subagent:{enabled:true,inherit_model:true,auto_install:false,...(defaultWorkDirectoryOnly && {max_concurrent:6}),state_dir:path.join(root,'state'),model:{provider:'portal-custom',model:'inherited-one',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'}}}));
+ await writeFile(configFile,stringify({name:'subagent-native',workspace,bind:'127.0.0.1:0',kits_enabled:false,tools:{exec:true,file:true},security:{permission_mode:'full-access'},subagent:{enabled:true,inherit_model:true,auto_install:false,append_system_prompt:taskRuntimeHint,...(defaultWorkDirectoryOnly && {max_concurrent:6}),state_dir:path.join(root,'state'),model:{provider:'portal-custom',model:'inherited-one',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'}}}));
  await writeFile(path.join(workspace,'AGENTS.md'),'fixture project instructions');
  const skill=path.join(workspace,'.agents/skills/fixture-skill');
  await mkdir(skill,{recursive:true});

@@ -45,28 +45,34 @@
 - 参考[事项示例](plugins/work-example)和[任务问答与回执](DEVELOPER-API-SDK.md#任务问答与回执)，实现从目标、派发到交付验收的协作。
 - 移植 Cordis 插件前，先查看 [DSH 宿主支持的服务与限制](plugins/DSH-COMPATIBILITY.md)。
 
+## Agent 任务环境
+
+桌面版随包提供 Python、Node.js、pnpm 和 Pi。Portal 在首次使用时将运行时复制到用户目录，前台和后台共用。Agent 可以在 `portal_exec` 中直接运行 `python3`、`python`、`node`、`pnpm run` 和 `pnpm exec`。项目自己的虚拟环境和本地命令优先，默认沙箱执行时无需联网安装基础库。
+
+内置 Python 可用 NumPy 和 pandas 分析数据，用 Pillow 处理图片，用 python-docx、python-pptx、openpyxl 和 XlsxWriter 读写办公文档，用 pypdf 处理 PDF。首次加载多种原生库时可将本次命令的 `timeout_secs` 设为 120。依赖版本见[运行时锁文件](scripts/portal-runtime/lock.json)。
+
 ## 从源码运行
 
-运行 [Web 和 SDK 检查](CONTRIBUTING.md#checks)需要 Git、npm 和 Node.js 22（至少 22.13）或 24 及以上版本。构建桌面端还需稳定版 Rust 和系统编译工具。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio C++ 构建工具。
+运行 [Web 和 SDK 检查](CONTRIBUTING.md#checks)需要 Git、pnpm 11.28.5 和 Node.js 22（至少 22.13）或 24 及以上版本。构建桌面端还需稳定版 Rust 和系统编译工具。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio C++ 构建工具。
 
 ```sh
 git clone --recurse-submodules https://github.com/d5z/portal-desktop.git
 cd portal-desktop
-npm ci
-npm run build:portal
-npm start
+pnpm install --frozen-lockfile
+pnpm run build:portal
+pnpm start
 ```
 
-已有仓库可在构建前运行 `git submodule update --init --recursive`，取回客户端锁定的 Heart Portal 版本。macOS 本机测试打包用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package`。
+已有仓库可在构建前运行 `git submodule update --init --recursive`，取回客户端锁定的 Heart Portal 版本。macOS 本机测试打包用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run package`。
 
 | 命令 | 验证或输出 |
 | --- | --- |
-| `npm run check` 和 `npm test` | 类型、架构、React 和样式检查，再运行测试套件 |
-| `npm run build:chat` 后执行 `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Electron 主对话与目标方案 |
-| `npm run test:subagent-runtime` | 本机 Portal 和内置执行器 |
-| `npm run test:all` | 包含构建、Rust 测试和桌面回归，结果写入 `test-results/` |
-| `npm run package` 或 `npm run make` | 生成可运行应用或分发包 |
-| `npm run dev:web` | 启动[独立网页版](web/README.md) |
+| `pnpm run check` 和 `pnpm test` | 类型、架构、React 和样式检查，再运行测试套件 |
+| `pnpm run build:chat` 后执行 `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Electron 主对话与目标方案 |
+| `pnpm run test:subagent-runtime` | 本机 Portal 和内置执行器 |
+| `pnpm run test:all` | 包含构建、Rust 测试和桌面回归，结果写入 `test-results/` |
+| `pnpm run package` 或 `pnpm run make` | 生成可运行应用或分发包 |
+| `pnpm run dev:web` | 启动[独立网页版](web/README.md) |
 
 ## 参与贡献
 

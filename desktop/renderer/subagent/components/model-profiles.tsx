@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SubagentProfile } from '../../../shared/subagent/tasks';
 import { t } from '../../locales/portal';
+import { Icon } from '../../shared/icons/icon';
 import { t as commonText } from '../../shared/locales/common';
 import {
   modelDraft,
@@ -35,11 +36,12 @@ export function ModelProfiles({
           disabled={busy}
           onClick={() => onOpen({ action: 'add' })}
         >
+          <Icon name="chat-plus" width={14} height={14} />
           {t('addModel')}
         </button>
       </header>
       {!profiles.length && <p className="model-empty">{t('noVerifiedModels')}</p>}
-      <ul>
+      <ul className={styles.list}>
         {profiles.map((profile) => {
           const { id, name, model, provider, selfHosted, isDefault, thinking } = profile;
           const route = selfHosted
@@ -50,19 +52,18 @@ export function ModelProfiles({
           return (
             <li key={id} aria-label={name}>
               <div className={styles.summary}>
-                <strong>{name}</strong>
-                {isDefault && <span>{t('defaultModel')}</span>}
+                <div className={styles.name}>
+                  <strong>{name}</strong>
+                  {isDefault && <span>{t('defaultModel')}</span>}
+                </div>
+                <ul className={styles.facts}>
+                  {name !== model && <li>{model}</li>}
+                  {route && <li>{route}</li>}
+                  {thinkingLabels[thinking] && (
+                    <li>{t('reasoningEffortValue', { value: thinkingLabels[thinking] })}</li>
+                  )}
+                </ul>
               </div>
-              <p>
-                {[
-                  name !== model && model,
-                  route,
-                  thinkingLabels[thinking] &&
-                    t('reasoningEffortValue', { value: thinkingLabels[thinking] }),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
               {removing === id && !isDefault ? (
                 <div className={styles.confirm}>
                   <p>{t('removeModelConfirm', { name })}</p>

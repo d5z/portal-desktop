@@ -107,7 +107,7 @@
     overflow-wrap: anywhere;
   }
 }
-.plan > .planBody > label.reviewSetting {
+.plan .planBody > label.reviewSetting {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -150,9 +150,6 @@
   footer {
     border: 0;
     padding: 8px 0 0;
-  }
-  footer button:first-child:not(:nth-last-child(2)) {
-    margin-inline-end: auto;
   }
 }
 @container (max-width: 380px) {

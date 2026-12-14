@@ -1,11 +1,11 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Shell activity -> trusted bridge -> real IndexedDB -> bundled chat -> visible target.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
 
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async file=>['/'+file,await readFile('desktop/generated/'+file)])));
+const assets = await standaloneChat();
 const {outputFiles} = await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
 import React from 'react';
 import {createRoot} from 'react-dom/client';
@@ -32,7 +32,7 @@ import {HistoryCache} from './desktop/renderer/chat/history/history-cache';
     if(event.data.type==='beings:history-target-result')app.finishHistoryTarget(event.data.sceneId,event.data.seq,event.data.ok);
   });
   frame.addEventListener('load',()=>{app.chatLoading=false;app.changed();});
-  frame.src='/loom.html?'+new URL(app.chatSource).searchParams;
+  frame.src='/chat.html?'+new URL(app.chatSource).searchParams;
   function Fixture(){useModel(app);return <>
     <button onClick={()=>{app.beingInfoOpen=true;app.changed();}}>打开动态</button>
     {app.beingInfoOpen&&<aside><RecentHistory app={app}/></aside>}

@@ -253,11 +253,12 @@ for (const platform of ['darwin', 'win32'] as const) {
 
   it(`replaces a legacy service with the current client config when ownership metadata is missing (${platform})`, async () => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace('screenshot = true', 'screenshot = false');
+    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '').replace('screenshot = true', 'screenshot = false');
     await writeFile(f.previous.configPath!, legacy);
     // This is the shape written by pre-generatedConfig clients.
     const old = { ...f.previous };
     delete old.generatedConfig;
+    delete old.generatedConfigHash;
     await f.background.setService(old);
     await f.updater().sync(f.binary, f.bundle, { ...f.settings, portalConfigPath: old.configPath }, f.connection);
     const service = f.background.installedService!;
@@ -267,14 +268,29 @@ for (const platform of ['darwin', 'win32'] as const) {
 
   it(`refreshes untouched ${platform} client defaults during upgrade while preserving the previous file`, async () => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace('screenshot = true', 'screenshot = false');
+    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '').replace('screenshot = true', 'screenshot = false');
     await writeFile(f.previous.configPath!, legacy);
+    await f.background.setService({ ...f.previous, generatedConfigHash: digest(Buffer.from(legacy)) });
     await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
     const service = f.background.installedService!;
     expect(service.generatedConfig).toBe(true);
     expect(service.configPath).toBe(path.join(service.root, 'portal.toml'));
     expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = true');
+    expect(await readFile(service.configPath!, 'utf8')).toContain('pnpm');
+    expect(service.generatedConfigHash).toBe(digest(await readFile(service.configPath!)));
     expect(await readFile(f.previous.configPath!, 'utf8')).toBe(legacy);
+  });
+  it(`preserves an edited ${platform} default even if it matches the old screenshot policy`, async () => {
+    const f = await fixture(platform);
+    const original = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '');
+    const edited = original.replace('screenshot = true', 'screenshot = false');
+    await f.background.setService({ ...f.previous, generatedConfigHash: digest(Buffer.from(original)) });
+    await writeFile(f.previous.configPath!, edited);
+    await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
+    const current = f.background.installedService!;
+    expect(current.generatedConfig).toBe(false);
+    expect(current.configPath).toBe(f.previous.configPath);
+    expect(await readFile(current.configPath!, 'utf8')).toBe(edited);
   });
   it(`keeps an explicitly imported ${platform} screenshot opt-out intact during upgrade`, async () => {
     const f = await fixture(platform);

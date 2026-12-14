@@ -11,10 +11,13 @@ interface ChatSession {
 }
 
 /** Each mount owns its requests, subscriptions, and stream recovery timers. */
-export function useChatSession(connection?: RuntimeOptions['connection']) {
+export function useChatSession(
+  connection?: RuntimeOptions['connection'],
+  host?: ChatState['host'],
+) {
   const [session, setSession] = useState<ChatSession>();
   useEffect(() => {
-    const state = new ChatState();
+    const state = new ChatState(undefined, host);
     const bridge = createChatBridge(state);
     const runtime = createSceneRuntime(
       state,
@@ -39,6 +42,6 @@ export function useChatSession(connection?: RuntimeOptions['connection']) {
       bridge.dispose();
       runtime.dispose();
     };
-  }, [connection]);
+  }, [connection, host]);
   return session;
 }

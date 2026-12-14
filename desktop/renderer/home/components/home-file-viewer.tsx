@@ -14,15 +14,16 @@ import { HomeLibrary } from '../models/home-library';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { HomeFilePanel } from './home-file-panel';
 
+const noChatFrame = { current: null };
 export function HomeFileViewer({
   api,
-  frame,
+  frame = noChatFrame,
   scope,
   children,
   onNotice,
 }: {
   api?: HomeAPI;
-  frame: RefObject<HTMLIFrameElement | null>;
+  frame?: RefObject<HTMLIFrameElement | null>;
   scope: string;
   children: ReactNode;
   onNotice?: (message: string) => void;

@@ -3,11 +3,12 @@
 
   summary {
     display: flex;
-    min-height: 32px;
+    min-height: 40px;
     align-items: center;
-    gap: 8px;
-    padding-inline: 4px;
-    border-radius: var(--radius-compact);
+    gap: var(--space-sm);
+    margin-inline: calc(-1 * var(--space-sm));
+    padding-inline: var(--space-sm);
+    border-radius: var(--work-control-radius);
     line-height: 20px;
     cursor: pointer;
     overflow-wrap: anywhere;
@@ -26,41 +27,69 @@
       flex: none;
       color: var(--secondary);
     }
+    :is(span, small) {
+      margin-inline-start: auto;
+      color: var(--secondary);
+      font-size: var(--font-xs);
+    }
   }
-  summary span {
-    margin-inline-start: auto;
-    color: var(--secondary);
-    font-size: var(--font-xs);
-  }
-  &[open] > summary > svg {
+  &[open] > summary > svg,
+  details[open] > summary > svg {
     transform: rotate(90deg);
   }
+
   form {
     display: grid;
-    gap: 8px;
-    margin-top: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-md);
+    padding-block: var(--space-xs) var(--space-lg);
   }
   form label {
     display: grid;
-    gap: 4px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xs);
     margin: 0;
     color: var(--secondary);
     font-size: var(--font-xs);
     line-height: 18px;
   }
-  :is(select, input[type='datetime-local']) {
-    min-height: 32px;
+  form label:has(input[type='checkbox']) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    color: var(--text);
+    font-size: var(--font-sm);
+    overflow-wrap: anywhere;
+  }
+  input[type='checkbox'] {
+    flex: none;
+    margin: 0;
+  }
+  :is(select, input[type='datetime-local'], textarea) {
+    min-width: 0;
+    min-height: var(--field-height);
+    padding-block: 6px;
     font-size: var(--font-sm);
     line-height: 20px;
   }
-  form > button {
-    justify-self: end;
-  }
   .itemActions {
     margin: 0;
+    justify-content: flex-end;
+
+    > [data-work-button='ghost'] {
+      margin-inline-end: auto;
+      color: var(--secondary);
+    }
+    > [data-work-button] {
+      white-space: normal;
+    }
   }
   form > p {
     margin: 0;
+    overflow-wrap: anywhere;
+  }
+  form > p:not([role='alert']) {
     color: var(--secondary);
   }
 }
@@ -105,33 +134,26 @@
 }
 
 .prerequisites {
-  summary {
-    justify-content: space-between;
+  padding-inline: var(--space-md);
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-control-radius);
+  background: var(--bg);
+
+  &[open] {
+    padding-block-end: var(--space-md);
   }
-  p,
-  small {
+  p {
     color: var(--secondary);
     font-size: var(--font-xs);
+    margin: 0;
   }
   > div {
     max-height: 180px;
     overflow: auto;
-    margin-block: 6px;
+    margin-block: var(--space-sm);
   }
   > div label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 30px;
-    color: inherit;
-    overflow-wrap: anywhere;
-  }
-  input {
-    flex: none;
-  }
-  button {
-    min-height: 30px;
-    color: var(--accent);
+    min-height: 32px;
   }
 }
 

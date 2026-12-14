@@ -1,0 +1,11 @@
+# Electron Forge and the signed app need a portable, non-symlinked dependency tree.
+nodeLinker: hoisted
+allowBuilds:
+  '@parcel/watcher': false
+  electron-winstaller: false
+  esbuild: true
+  fs-xattr: true
+  fsevents: false
+  macos-alias: true
+overrides:
+  "@electron/rebuild>@electron/node-gyp": https://codeload.github.com/electron/node-gyp/tar.gz/06b29aafb7708acef8b3669835c8a7857ebc92d2

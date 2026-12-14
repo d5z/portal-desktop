@@ -1,35 +1,70 @@
-import type { ReactNode, RefObject } from 'react';
+import type { ComponentProps } from 'react';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
-import type { useHistoryWindow } from '../hooks/use-history-window';
-import type { useMessageScroll } from '../hooks/use-message-scroll';
-import type { ChatItem } from '../models/chat';
-import type { ChatViewProps } from './messages';
+import { ChatMessages, type ChatViewProps } from './messages';
 import { SceneLoading } from './scene-loading';
+import type { useChatLayout } from '../hooks/use-chat-layout';
+import { withScheduling } from '../models/scheduling';
+import { sceneItems } from '../models/scenes';
+import { useHistoryWindow } from '../hooks/use-history-window';
+import { groupVisibleMessages, replyBubbles, placeReplyActivity } from '../models/reply-bubbles';
 
-export function MessageViewport({
-  view: { state, runtime },
-  container,
-  reader,
-  historyWindow,
-  visibleItems,
-  currentSceneName,
-  homeChat,
-  clearSelection,
-  showAllScenes,
-  children,
-}: {
-  view: ChatViewProps;
-  container: RefObject<HTMLDivElement | null>;
-  reader: ReturnType<typeof useMessageScroll>;
-  historyWindow: ReturnType<typeof useHistoryWindow>;
-  visibleItems: ChatItem[];
+// Navigation, the visible rows and the turn index share one history window per session.
+export function useChatFlow({ state, runtime }: ChatViewProps) {
+  const workState =
+    state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits : undefined;
+  const progress = workState?.progress;
+  const timelineItems = replyBubbles(
+    sceneItems(
+      withScheduling(
+        state.items.filter((item) => item.kind !== 'message' || !item.queued),
+        state.sceneTasks,
+        state.currentScene,
+        progress,
+      ),
+      state.historyScope,
+      state.currentScene,
+      state.showSbsMessages,
+    ),
+  );
+  const historyWindow = useHistoryWindow(
+    state.historyLoading ? [] : placeReplyActivity(timelineItems),
+    JSON.stringify([state.historyScope, state.currentScene.sceneId, state.showSbsMessages]),
+    (before) => runtime.loadOlderHistory(before),
+  );
+  const groupedMessages = groupVisibleMessages(historyWindow.items);
+  return { workState, progress, timelineItems, historyWindow, groupedMessages };
+}
+
+type ChatFlowProps = Pick<
+  ComponentProps<typeof ChatMessages>,
+  | 'view'
+  | 'historyEndpoint'
+  | 'historyStorageScope'
+  | 'messageMenu'
+  | 'highlighted'
+  | 'showReasoning'
+  | 'openFromFlow'
+> & {
+  flow: ReturnType<typeof useChatFlow>;
+  layout: ReturnType<typeof useChatLayout>;
   currentSceneName: string;
   homeChat: boolean;
   clearSelection(): void;
   showAllScenes(): void;
-  children: ReactNode;
-}) {
+};
+
+export function ChatFlow({
+  flow: { historyWindow, groupedMessages, timelineItems },
+  layout: { messages: container, reader, messageElements, composer },
+  currentSceneName,
+  homeChat,
+  clearSelection,
+  showAllScenes,
+  ...rows
+}: ChatFlowProps) {
+  const { state, runtime } = rows.view;
+  const { visibleItems } = groupedMessages;
   return (
     <>
       <div
@@ -104,7 +139,14 @@ export function MessageViewport({
           )}
         </div>
 
-        {children}
+        <ChatMessages
+          {...rows}
+          timelineItems={timelineItems}
+          messages={groupedMessages}
+          reader={reader}
+          messageElements={messageElements}
+          composer={composer}
+        />
       </div>
       {document.documentElement.dataset.chatHost === 'desktop' && (
         <>

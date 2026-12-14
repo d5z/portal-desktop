@@ -104,6 +104,19 @@ function transactionDone(tx: IDBTransaction) {
   });
 }
 
+export function openHistoryDatabase(name: string) {
+  const request = indexedDB.open(name, 2);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains('messages'))
+      db.createObjectStore('messages', { keyPath: 'seq' });
+    if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    const messages = request.transaction!.objectStore('messages');
+    if (!messages.indexNames.contains('scene')) messages.createIndex('scene', 'scene_id');
+  };
+  return request;
+}
+
 export class HistoryCache {
   private database: IDBDatabase | null = null;
   private opening?: Promise<IDBDatabase | null>;
@@ -134,16 +147,7 @@ export class HistoryCache {
       };
       const timer = setTimeout(() => finish(null), 1500);
       try {
-        const request = indexedDB.open(this.name!, 2);
-        request.onupgradeneeded = () => {
-          const db = request.result;
-          if (!db.objectStoreNames.contains('messages'))
-            db.createObjectStore('messages', { keyPath: 'seq' });
-          if (!db.objectStoreNames.contains('meta'))
-            db.createObjectStore('meta', { keyPath: 'key' });
-          const messages = request.transaction!.objectStore('messages');
-          if (!messages.indexNames.contains('scene')) messages.createIndex('scene', 'scene_id');
-        };
+        const request = openHistoryDatabase(this.name!);
         request.onsuccess = () => {
           const db = request.result;
           if (this.closed) {

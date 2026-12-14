@@ -19,20 +19,19 @@ import { useMessageSelection } from './hooks/use-message-selection';
 import { useChatShortcuts } from './hooks/use-chat-shortcuts';
 import { LocalFileAction, requestLocalFilePreview } from '../shared/components/local-file-link';
 import { useHistoryNavigation } from './hooks/use-history-navigation';
-import { useHistoryWindow } from './hooks/use-history-window';
 import { hasAttachmentMessage, originalMessageText } from './components/message-content';
 import { SurfaceContext } from '../shared/intelligent-ui/surface-view';
 import { SurfaceTimeline } from '../shared/intelligent-ui/surfaces';
-import { IntelligentUIExamples, type UIExampleId } from './components/intelligent-ui-examples';
-import { groupVisibleMessages, replyBubbles, placeReplyActivity } from './models/reply-bubbles';
+import type { IntelligentUIExamples, UIExampleId } from './components/intelligent-ui-examples';
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { isWorkProjectId, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
 import { workProgressRows } from './models/work-progress';
-import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
+import { currentWorkContext, splitSchedulingHint } from './models/scheduling';
 import {
   Component,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -41,15 +40,15 @@ import {
   type ReactNode,
 } from 'react';
 import { type Message, type RuntimeOptions } from './models/chat';
-import { sceneItems, sceneName } from './models/scenes';
+import { sceneName } from './models/scenes';
 import { useModel } from '../shared/hooks/use-model';
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { CodeClipboard, WorkTaskTitles } from '../shared/components/markdown';
 import { useMessageMenu } from '../shared/components/message-menu';
-import { TemperatureGlow, ChatMessages, type ChatViewProps } from './components/messages';
+import { TemperatureGlow, type ChatViewProps } from './components/messages';
 import { ChatStatusRow } from '../shared/components/chat-status-row';
 
-import { MessageViewport } from './components/message-viewport';
+import { ChatFlow, useChatFlow } from './components/chat-flow';
 import { ChatSettings } from './components/settings';
 import { ChatInfoPanels } from './components/panels';
 import { EditContextMenu } from '../shared/components/context-menu';
@@ -82,33 +81,49 @@ class ChatErrorBoundary extends Component<{ children: ReactNode }, { failed: boo
 }
 export function ChatApp({
   connection,
+  host,
+  inlineExamples,
   keywordNavigation = true,
   mobileWeb = false,
 }: {
   connection?: RuntimeOptions['connection'];
+  host?: import('../shared/services/chat-host').ChatHost;
+  inlineExamples?: typeof IntelligentUIExamples;
   keywordNavigation?: boolean;
   mobileWeb?: boolean;
 } = {}) {
   usePointerFocus(
-    typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop',
+    !host &&
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.chatHost === 'desktop',
   );
-  const session = useChatSession(connection);
+  const session = useChatSession(connection, host);
   return (
     <ChatErrorBoundary>
       {session ? (
-        <ChatView {...session} keywordNavigation={keywordNavigation} mobileWeb={mobileWeb} />
+        <ChatView
+          {...session}
+          inlineExamples={inlineExamples}
+          keywordNavigation={keywordNavigation}
+          mobileWeb={mobileWeb}
+        />
       ) : (
         <div role="status">{commonText('connecting')}</div>
       )}
     </ChatErrorBoundary>
   );
 }
-export function ChatView(view: ChatViewProps) {
+export function ChatView({
+  inlineExamples: InlineExamples,
+  ...view
+}: ChatViewProps & { inlineExamples?: typeof IntelligentUIExamples }) {
+  const inheritedConnectorResourceAction = useContext(ConnectorResourceAction);
+  const inheritedHomeFileAction = useContext(HomeFileAction);
+  const inheritedLocalFileAction = useContext(LocalFileAction);
   const { state, runtime, bridge, mobileWeb } = view;
   useModel(state);
-  const homeChat =
-    location.protocol === 'beings:' && new URLSearchParams(location.search).has('home_session');
-  const toastHosted = state.toastHosted || (parent !== window && location.protocol === 'beings:');
+  const homeChat = state.desktop && state.params.has('home_session');
+  const toastHosted = state.toastHosted || (state.embedded && state.desktop);
   const [connectionNotice, setConnectionNotice] = useState('');
   useEffect(() => {
     // Embedded chat sends connection notices to the shell's single toast.
@@ -118,23 +133,9 @@ export function ChatView(view: ChatViewProps) {
     const timer = setTimeout(() => setConnectionNotice(''), 6000);
     return () => clearTimeout(timer);
   }, [state.banner, toastHosted]);
-  const { viewport, narrow, nativeTouch } = useChatViewport(mobileWeb);
-  const workState =
-    state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits : undefined;
-  const progress = workState?.progress;
-  const timelineItems = replyBubbles(
-    sceneItems(
-      withScheduling(
-        state.items.filter((item) => item.kind !== 'message' || !item.queued),
-        state.sceneTasks,
-        state.currentScene,
-        progress,
-      ),
-      state.historyScope,
-      state.currentScene,
-      state.showSbsMessages,
-    ),
-  );
+  const { viewport, narrow, nativeTouch } = useChatViewport(mobileWeb, !!state.host);
+  const flow = useChatFlow(view);
+  const { workState, progress, timelineItems, historyWindow, groupedMessages } = flow;
   const workRows = useMemo(
     () => workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId),
     [progress, state.sceneTasks, state.currentScene.sceneId],
@@ -153,26 +154,15 @@ export function ChatView(view: ChatViewProps) {
 
   const workUnavailable =
     workState?.unavailable || state.connection === 'offline' || state.connection === 'reconnecting';
-  const historyWindow = useHistoryWindow(
-    state.historyLoading ? [] : placeReplyActivity(timelineItems),
-    JSON.stringify([state.historyScope, state.currentScene.sceneId, state.showSbsMessages]),
-    (before) => runtime.loadOlderHistory(before),
-  );
-  const groupedMessages = groupVisibleMessages(historyWindow.items);
   const { visibleItems, visibleTimeline } = groupedMessages;
-  const historyEndpoint = useMemo(
-    () => new URLSearchParams(location.search).get('history_scope') || '',
-    [],
-  );
+  const historyEndpoint = state.params.get('history_scope') || '';
   const workCardKey = JSON.stringify([
     historyEndpoint,
     state.currentScene.sceneId,
     contextual ? workContext?.id : 'activity',
   ]);
   const historyStorageScope =
-    new URLSearchParams(location.search).get('chat_cache_scope') ||
-    historyEndpoint ||
-    location.origin;
+    state.params.get('chat_cache_scope') || historyEndpoint || location.origin;
   const surfaceTimeline = useRef(new SurfaceTimeline());
   const surfaceScope = (sceneId?: string) =>
     JSON.stringify([historyStorageScope, state.soul.being_id || state.name, sceneId || 'global']);
@@ -267,9 +257,8 @@ export function ChatView(view: ChatViewProps) {
   const [showIntelligentUI, setShowIntelligentUI] = useState(false);
   const [uiExample, setUIExample] = useState<UIExampleId>('bicycle');
   const openExamples = (inPopup = false) => {
-    if (parent !== window && location.protocol === 'beings:') {
-      bridge.send({ type: 'beings:ui-examples-open', fromFloatingComposer: inPopup });
-    } else setShowIntelligentUI(true);
+    if (state.host) state.host.actions.openExamples(inPopup);
+    else if (InlineExamples) setShowIntelligentUI(true);
   };
   const closeExamples = () => {
     setShowIntelligentUI(false);
@@ -282,27 +271,27 @@ export function ChatView(view: ChatViewProps) {
           <WorkTaskTitles.Provider value={bridge.loadWorkTitles}>
             <ConnectorResourceAction.Provider
               value={
-                location.protocol === 'beings:' && parent !== window
+                state.desktop && state.embedded && !state.host
                   ? chatConnectorResources
-                  : undefined
+                  : inheritedConnectorResourceAction
               }
             >
               <HomeFileAction.Provider
                 value={
-                  location.protocol === 'beings:' && parent !== window
+                  state.desktop && state.embedded && !state.host
                     ? requestHomeFilePreview
-                    : undefined
+                    : inheritedHomeFileAction
                 }
               >
                 <LocalFileAction.Provider
                   value={
-                    location.protocol === 'beings:' && parent !== window
+                    state.desktop && state.embedded && !state.host
                       ? requestLocalFilePreview
-                      : undefined
+                      : inheritedLocalFileAction
                   }
                 >
                   <div
-                    className={`chat-root${parent === window ? ' standalone-chat' : ''}${showIntelligentUI ? ' has-ui-examples' : ''}`}
+                    className={`chat-root${!state.embedded ? ' standalone-chat' : ''}${showIntelligentUI ? ' has-ui-examples' : ''}`}
                     style={
                       {
                         '--reading-size': `${readingSize}px`,
@@ -367,32 +356,21 @@ export function ChatView(view: ChatViewProps) {
                           discuss={continueWork}
                         />
                       )}
-                      <MessageViewport
+                      <ChatFlow
                         view={view}
-                        container={messages}
-                        reader={reader}
-                        historyWindow={historyWindow}
-                        visibleItems={visibleItems}
+                        flow={flow}
+                        layout={layout}
                         currentSceneName={currentSceneName}
                         homeChat={homeChat}
                         clearSelection={() => setSelection(null)}
                         showAllScenes={() => changeScope('all')}
-                      >
-                        <ChatMessages
-                          view={view}
-                          timelineItems={timelineItems}
-                          messages={groupedMessages}
-                          historyEndpoint={historyEndpoint}
-                          historyStorageScope={historyStorageScope}
-                          messageElements={messageElements}
-                          messageMenu={messageMenu}
-                          composer={composer}
-                          reader={reader}
-                          highlighted={highlighted}
-                          showReasoning={showReasoning}
-                          openFromFlow={openFromFlow}
-                        />
-                      </MessageViewport>
+                        historyEndpoint={historyEndpoint}
+                        historyStorageScope={historyStorageScope}
+                        messageMenu={messageMenu}
+                        highlighted={highlighted}
+                        showReasoning={showReasoning}
+                        openFromFlow={openFromFlow}
+                      />
                       {peekTask && (
                         <WorkTaskPreview
                           key={peekTask.id}
@@ -485,8 +463,8 @@ export function ChatView(view: ChatViewProps) {
                         openExamples={openExamples}
                       />
                     </div>
-                    {showIntelligentUI && (
-                      <IntelligentUIExamples
+                    {showIntelligentUI && InlineExamples && (
+                      <InlineExamples
                         example={uiExample}
                         overlay={narrow}
                         onSelect={setUIExample}

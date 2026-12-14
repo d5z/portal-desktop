@@ -3,7 +3,7 @@ import { ChatState } from '../../desktop/renderer/chat/models/chat';
 import { createChatRuntime } from '../support/scene-runtime';
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('location', new URL('https://fixture.test/loom.html?scene_id=desktop-test'));
+  vi.stubGlobal('location', new URL('https://fixture.test/chat.html?scene_id=desktop-test'));
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
   vi.stubGlobal('window', new EventTarget());
   vi.stubGlobal('navigator', { onLine: true });

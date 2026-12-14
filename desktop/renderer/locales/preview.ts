@@ -116,8 +116,8 @@ export const messages = {
   go: { en: 'Go', zh: '前往' },
   loadingPage: { en: 'Loading page…', zh: '正在加载网页…' },
   browserHint: {
-    en: 'Enter a URL or open the original Loom or Town guide from More options.',
-    zh: '输入网址，或从更多选项打开原版 Loom、小镇说明。',
+    en: 'Enter a URL to open a page.',
+    zh: '输入网址即可打开网页。',
   },
 } as const;
 

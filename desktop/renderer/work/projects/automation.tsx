@@ -12,6 +12,7 @@ import type { WorkModel } from '../models/work';
 import type { WorkAutomationDraft } from '../models/items';
 import { Dialog } from '../../shared/components/dialog';
 import { WorkIcon } from '../../shared/icons/work-icon';
+import { WorkButton, WorkIconButton } from '../components/controls';
 import { workDraftLink } from '../../shared/lib/navigation';
 import { useExecutorModels } from '../hooks/use-executor-models';
 import { WorkPlan } from '../../shared/components/work-plan';
@@ -52,6 +53,23 @@ export function WorkOrchestration({
   const [projectId, setProjectId] = useState(initialProjectId);
   const [saving, setSaving] = useState(false);
   const project = projects.find((row) => row.id === projectId) || projects[0];
+  const projectField = project && (
+    <label>
+      {t('project')}
+      <select
+        aria-label={t('project')}
+        value={project.id}
+        disabled={saving}
+        onChange={(event) => setProjectId(event.target.value)}
+      >
+        {projects.map((row) => (
+          <option key={row.id} value={row.id}>
+            {row.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <Dialog
       open
@@ -65,92 +83,81 @@ export function WorkOrchestration({
           <h2 id="work-orchestration-title">
             {target ? t('editExecutionPlan') : t('projectRunSettings')}
           </h2>
+          {target && <WorkIconButton icon="close" label={commonText('close')} onClick={close} />}
         </header>
-        <div className={`dialog-body ${styles.itemEditorBody}`}>
-          {target && <strong className={styles.canvasTarget}>{target.title}</strong>}
-          {project && (
-            <label>
-              {t('project')}
-              <select
-                aria-label={t('project')}
-                value={project.id}
+        {target ? (
+          <WorkPlan
+            key={project?.id || item?.id}
+            manual
+            projectField={projectField}
+            subagentModels={groups}
+            available={work.executorChoices
+              .filter((agent) => agent.available && agent.canExecute !== false)
+              .map((agent) => agent.id)}
+            plan={{
+              kind: item ? 'task' : 'goal',
+              title: target.title,
+              summary: 'outcome' in target ? target.outcome : '',
+              criteria: target.acceptanceCriteria,
+              questions: [],
+              steps: item
+                ? [
+                    {
+                      title: item.title,
+                      instruction: item.specification || item.description,
+                      executor: item.executor,
+                      modelSelection:
+                        item.executor === 'internal'
+                          ? (item.modelSelection ?? undefined)
+                          : undefined,
+                      after: [],
+                    },
+                  ]
+                : [],
+            }}
+            scope={() => workDraftLink(target.title, target.id, { kind: 'plan' })}
+            prepare={(message) => prepare(message, project).then(close)}
+          />
+        ) : (
+          <>
+            <div className={`dialog-body ${styles.itemEditorBody}`}>
+              {projectField}
+              {project ? (
+                <WorkProjectAutomation
+                  key={project.id}
+                  project={project}
+                  work={work}
+                  saving={saving}
+                  setSaving={setSaving}
+                  notify={notify}
+                  reportError={reportError}
+                />
+              ) : (
+                <p className={styles.hint}>{t('createProjectFirst')}</p>
+              )}
+            </div>
+            <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
                 disabled={saving}
-                onChange={(event) => setProjectId(event.target.value)}
+                onClick={close}
               >
-                {projects.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {target ? (
-            <WorkPlan
-              key={project?.id || item?.id}
-              manual
-              subagentModels={groups}
-              available={work.executorChoices
-                .filter((agent) => agent.available && agent.canExecute !== false)
-                .map((agent) => agent.id)}
-              plan={{
-                kind: item ? 'task' : 'goal',
-                title: target.title,
-                summary: 'outcome' in target ? target.outcome : '',
-                criteria: target.acceptanceCriteria,
-                questions: [],
-                steps: item
-                  ? [
-                      {
-                        title: item.title,
-                        instruction: item.specification || item.description,
-                        executor: item.executor,
-                        modelSelection:
-                          item.executor === 'internal'
-                            ? (item.modelSelection ?? undefined)
-                            : undefined,
-                        after: [],
-                      },
-                    ]
-                  : [],
-              }}
-              scope={() => workDraftLink(target.title, target.id, { kind: 'plan' })}
-              prepare={(message) => prepare(message, project).then(close)}
-            />
-          ) : project ? (
-            <WorkProjectAutomation
-              key={project.id}
-              project={project}
-              work={work}
-              saving={saving}
-              setSaving={setSaving}
-              notify={notify}
-              reportError={reportError}
-            />
-          ) : (
-            <p className={styles.hint}>{t('createProjectFirst')}</p>
-          )}
-        </div>
-        <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            disabled={saving}
-            onClick={close}
-          >
-            {project || item ? commonText('close') : t('backToWork')}
-          </button>
-          {project && !target && (
-            <button
-              type="submit"
-              form="work-orchestration-form"
-              className={styles.primaryButton}
-              disabled={saving}
-            >
-              {saving ? t('savingSettings') : t('saveSettings')}
-            </button>
-          )}
-        </footer>
+                {project ? commonText('close') : t('backToWork')}
+              </button>
+              {project && (
+                <button
+                  type="submit"
+                  form="work-orchestration-form"
+                  className={styles.primaryButton}
+                  disabled={saving}
+                >
+                  {saving ? t('savingSettings') : t('saveSettings')}
+                </button>
+              )}
+            </footer>
+          </>
+        )}
       </div>
     </Dialog>
   );
@@ -476,9 +483,9 @@ export function WorkAutomation({
         </p>
       )}
       {rule?.runId && (
-        <button type="button" onClick={() => work.select(rule.runId!)}>
+        <WorkButton compact icon="open" onClick={() => work.select(rule.runId!)}>
           {t('openThisRun')}
-        </button>
+        </WorkButton>
       )}
       <form onSubmit={submit} aria-label={title} data-work-rule={kind}>
         <p>{kind === 'handoff' ? t('handoffHint') : t('wakeupHint')}</p>
@@ -491,6 +498,7 @@ export function WorkAutomation({
                   ? t('prerequisitesSelected', { length: dependsOn.length })
                   : t('none')}
               </small>
+              <WorkIcon name="chevron-right" width="14" height="14" />
             </summary>
             <p>
               {t('prerequisitesRequired')}
@@ -522,13 +530,14 @@ export function WorkAutomation({
                 </label>
               ))}
             </div>
-            <button
-              type="button"
+            <WorkButton
+              compact
+              variant="secondary"
               disabled={locked || !dependenciesChanged}
               onClick={() => void save('dependencies')}
             >
               {dependenciesChanged ? t('savePrerequisites') : t('prerequisitesSaved')}
-            </button>
+            </WorkButton>
           </details>
         )}
         {kind === 'wakeup' && (
@@ -611,24 +620,19 @@ export function WorkAutomation({
           </p>
         )}
         <div className={styles.itemActions}>
-          {kind === 'wakeup' && (
-            <button type="submit" value="pause" disabled={cannotSave}>
-              {t('saveAsInactive')}
-            </button>
-          )}
-          <button
-            type="submit"
-            value="enable"
-            className={styles.primaryButton}
-            disabled={cannotSave}
-          >
-            {kind === 'handoff' ? t('saveReviewSettings') : t('enableOnce')}
-          </button>
           {(rule || inheritedReview) && (
-            <button type="button" disabled={locked} onClick={() => void save('remove')}>
+            <WorkButton disabled={locked} onClick={() => void save('remove')}>
               {rule ? t('removeRule') : t('skipDefaultProjectReview')}
-            </button>
+            </WorkButton>
           )}
+          {kind === 'wakeup' && (
+            <WorkButton variant="secondary" type="submit" value="pause" disabled={cannotSave}>
+              {t('saveAsInactive')}
+            </WorkButton>
+          )}
+          <WorkButton type="submit" value="enable" variant="primary" disabled={cannotSave}>
+            {kind === 'handoff' ? t('saveReviewSettings') : t('enableOnce')}
+          </WorkButton>
         </div>
       </form>
     </details>

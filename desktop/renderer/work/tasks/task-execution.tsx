@@ -90,6 +90,12 @@ export function WorkTaskExecution({
     <section className={styles.itemPlan} aria-label={t('progress')} data-task-content="progress">
       <header>
         <h3 className={styles.detailSectionTitle}>{t('progress')}</h3>
+        {!delivered && state && (
+          <span className={detail.executionStatus}>
+            {status && <WorkRunStatusIcon status={status} />}
+            {state}
+          </span>
+        )}
         {!delivered && primary?.task && (
           <button
             type="button"
@@ -101,7 +107,6 @@ export function WorkTaskExecution({
           </button>
         )}
       </header>
-      {!delivered && state && <p className={detail.executionPreview}>{state}</p>}
       {!delivered && summary && <p className={detail.executionPreview}>{summary}</p>}
       {notice && (
         <div className={detail.dispatchReceipt}>
@@ -180,7 +185,11 @@ export function WorkTaskExecutionDetails({
         {task?.error && <p className={detail.executionPreview}>{task.error}</p>}
         {directory && (
           <details className={detail.sessionDirectory}>
-            <summary>{t('sessionWorkingFolder')}</summary>
+            <summary className={styles.detailDisclosure}>
+              <WorkIcon name="folder" width="14" height="14" />
+              <span>{t('sessionWorkingFolder')}</span>
+              <WorkIcon name="chevron-right" width="14" height="14" />
+            </summary>
             <div>
               <span>{directory}</span>
               <button
@@ -198,7 +207,8 @@ export function WorkTaskExecutionDetails({
   };
 
   return (
-    <>
+    <section className={detail.executionSessions}>
+      <h4>{t('runSessions')}</h4>
       {renderSession(primary)}
       {!!others.length && (
         <details className={styles.executionHistory} {...work.disclosure('runs')}>
@@ -212,7 +222,7 @@ export function WorkTaskExecutionDetails({
           {others.map((session) => renderSession(session))}
         </details>
       )}
-    </>
+    </section>
   );
 }
 

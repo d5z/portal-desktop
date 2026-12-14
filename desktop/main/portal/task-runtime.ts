@@ -11,6 +11,26 @@ const runtimeInstalls = new Map<string, Promise<string>>();
 export const portalRuntimeDirectory = (profile: string) => path.join(profile, 'portal-runtimes');
 export const installedPortalRuntime = (profile: string, id: string) =>
   path.join(portalRuntimeDirectory(profile), id);
+
+// Portal prepends project tools for portal_exec. Custom MCP servers instead
+// inherit the engine's own PATH, so they also need the bundled interpreters.
+export function portalSearchPath(
+  runtime: string | undefined,
+  inherited: string,
+  platform = process.platform,
+) {
+  if (!runtime) return inherited;
+  const windows = platform === 'win32';
+  const paths = windows ? path.win32 : path.posix;
+  return [
+    paths.join(runtime, windows ? 'python' : 'python/bin'),
+    paths.join(runtime, 'node/bin'),
+    inherited,
+  ]
+    .filter(Boolean)
+    .join(paths.delimiter);
+}
+
 const renameTimeoutMs = 10_000;
 export const isRuntimeId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -36,9 +56,11 @@ async function runtimeManifestId(root: string) {
   const document = await readPortalJson<{
     schema?: number;
     id?: string;
-    python?: { path?: string };
+    python?: { path?: string; version?: string };
+    pythonPackages?: Record<string, string>;
     node?: { path?: string };
     pi?: { path?: string };
+    pnpm?: { path?: string };
   }>(path.join(root, 'runtime.json'), t('invalidRuntime'));
   if (
     document?.schema !== 1 ||
@@ -48,9 +70,26 @@ async function runtimeManifestId(root: string) {
   )
     return undefined;
   const paths = [document.python.path, document.node.path];
-  if (document.pi) {
-    if (!document.pi.path) return undefined;
-    paths.push(document.pi.path);
+  for (const tool of [document.pi, document.pnpm]) {
+    if (!tool) continue;
+    if (!tool.path) return undefined;
+    paths.push(tool.path);
+  }
+  if (document.pnpm)
+    paths.push(process.platform === 'win32' ? 'node/bin/pnpm.cmd' : 'node/bin/pnpm');
+  // Older Python/Node and Pi payloads have no distribution manifest.
+  if (document.pythonPackages) {
+    const minor = document.python.version?.match(/^(\d+\.\d+)\.\d+$/)?.[1];
+    if (!minor) return undefined;
+    const windows = process.platform === 'win32';
+    paths.push(windows ? 'python/python3.exe' : 'python/bin/python');
+    const library = windows ? 'Lib' : `lib/python${minor}`;
+    const packages = await readdir(path.join(root, 'python', library, 'site-packages'));
+    const installed = new Set(packages.map((name) => name.toLowerCase()));
+    for (const [name, version] of Object.entries(document.pythonPackages)) {
+      const distribution = name.toLowerCase().replace(/[-_.]+/g, '_');
+      if (!installed.has(`${distribution}-${version}.dist-info`)) return undefined;
+    }
   }
   for (const relative of paths) {
     if (!relative.split(/[\\/]/).every((part) => part && part !== '.' && part !== '..'))
@@ -59,7 +98,9 @@ async function runtimeManifestId(root: string) {
     if (!(await stat(executable)).isFile()) return undefined;
     await access(
       executable,
-      relative === document.pi?.path || process.platform === 'win32'
+      relative === document.pi?.path ||
+        relative === document.pnpm?.path ||
+        process.platform === 'win32'
         ? constants.R_OK
         : constants.X_OK,
     );

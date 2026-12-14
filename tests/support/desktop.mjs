@@ -10,21 +10,18 @@ export async function desktopExecutable() {
     ? path.resolve(`out/${productName}-darwin-${process.arch}/${productName}.app/Contents/MacOS/${productName}`)
     : path.resolve(`out/${productName}-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'portal-desktop.exe' : 'portal-desktop'));
   try { await access(executable); }
-  catch { throw new Error(`客户端测试包不存在，请先运行 npm run package：${executable}`); }
+  catch { throw new Error(`客户端测试包不存在，请先运行 pnpm run package：${executable}`); }
   return executable;
 }
 
 export async function waitForChatReady(page) {
-  await page.frameLocator('#chat-frame').locator('#input').waitFor();
-  const frame = page.frames().find(candidate => candidate.url().startsWith('beings://chat/'));
-  if (!frame) throw new Error('Chat frame did not load.');
-  // DOM visibility precedes history/stream restoration and the final autofocus.
-  // Wait for Loom's existing readiness mark before interacting with shell menus.
+  await page.locator('#chat-frame #input').waitFor();
+  const frame = page.mainFrame();
   await frame.waitForFunction(() => performance.getEntriesByName('loom:ready').length > 0);
 }
 
 export async function clickChatControl(page, selector) {
-  await clickWhenPointerReady(page, page.frameLocator('#chat-frame').locator(selector));
+  await clickWhenPointerReady(page, page.locator('#chat-frame').locator(selector));
 }
 
 export async function openNavigation(page, name) {

@@ -53,6 +53,22 @@ it('distinguishes dependency waits from the executor queue and ignores stale dis
   ]);
 });
 
+it('keeps the timeout visible after archival while prioritizing a new question or dispatch', () => {
+  const result = { id: 'run_1', at: 2, status: 'timeout' as const, summary: '超出执行时间', files: [] };
+  const targets = [
+    task('live', { stage: 'in_progress', execution: { taskId: 'sub_1', runId: 'run_1', reviewing: false } }),
+    task('archived', { stage: 'blocked', result, decision: result.summary }),
+    task('asked', { stage: 'blocked', result, questions: [{ id: 'q', status: 'open', prompt: '要重试吗？', options: [] }] }),
+    task('retry', { stage: 'blocked', result, dispatch: 'failed' }),
+  ];
+  expect(workProgressRows({ targets, records: [] }, [session('sub_1', { status: 'timeout' })], 'one')).toMatchObject([
+    { id: 'work_live', signal: 'attention', status: '执行超时' },
+    { id: 'work_archived', signal: 'attention', status: '执行超时', detail: result.summary },
+    { id: 'work_asked', signal: 'attention', status: '待答复' },
+    { id: 'work_retry', signal: 'attention', status: '执行失败' },
+  ]);
+});
+
 it('keeps the independent thread visible during a follow-up and hides it after completion', () => {
   const root = session('sub_root', { status: 'done', brief: '清点文档' });
   const followup = session('sub_next', { parentTaskId: root.id, createdAt: 3 });

@@ -1,8 +1,11 @@
+import { ChatHostContext } from '../../shared/components/chat-host';
+import { useContext } from 'react';
+const noChatFrame = { current: null };
 import { t } from '../../locales/preview';
 import { t as commonText } from '../../shared/locales/common';
 import { ErrorIndicator } from '../../shared/components/error-indicator';
 import { DrawerPresence } from '../../shared/components/workspace-drawer';
-import { LocalFileAction } from '../../shared/components/local-file-link';
+import { LocalFileAction, LocalFilePreviewOpen } from '../../shared/components/local-file-link';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
@@ -11,6 +14,7 @@ import {
   checkLocalFiles,
   localFileUnavailableMessage,
 } from '../../shared/services/local-file-check';
+import { localFileChanges } from '../../shared/services/local-file-availability';
 import { revealLocalFile } from '../../shared/services/local-file-reveal';
 import { FilePreviewPanel, FilePreviewModes } from './file-preview-panel';
 import { attachmentPreviewRequest } from '../services/attachment-preview-request';
@@ -35,14 +39,15 @@ type FileView = {
   openerPort?: MessagePort;
 };
 export function AttachmentFileViewer({
-  frame,
+  frame = noChatFrame,
   children,
   scope,
 }: {
-  frame: RefObject<HTMLIFrameElement | null>;
+  frame?: RefObject<HTMLIFrameElement | null>;
   children?: ReactNode;
   scope?: string;
 }) {
+  const host = useContext(ChatHostContext);
   const [file, setFile] = useState<FileView | null>(null);
   const [localPath, setLocalPath] = useState<string | null>(null),
     [error, setError] = useState(''),
@@ -70,6 +75,8 @@ export function AttachmentFileViewer({
         setBusy(false);
         setError(localFileUnavailableMessage(available[0]));
         const target = frame.current;
+        if (available[0] != null && !target)
+          localFileChanges.dispatchEvent(new CustomEvent(path, { detail: available[0] }));
         if (available[0] != null && target?.src)
           target.contentWindow?.postMessage(
             {
@@ -151,15 +158,16 @@ export function AttachmentFileViewer({
       const target = frame.current,
         data = event.data;
       if (
-        !target?.src ||
-        event.source !== target.contentWindow ||
-        event.origin !== 'beings://chat' ||
+        (!host &&
+          (!target?.src ||
+            event.source !== target.contentWindow ||
+            event.origin !== 'beings://chat')) ||
         !['beings:file-preview', 'beings:local-file-preview', 'beings:local-files-check'].includes(
           data?.type,
         )
       )
         return;
-      const source = new URL(target.src);
+      const source = new URL(host?.source ?? target!.src);
       if (data.revision !== source.searchParams.get('revision')) return;
       if (data.type === 'beings:local-files-check') {
         if (
@@ -171,7 +179,7 @@ export function AttachmentFileViewer({
         )
           return;
         void checkLocalFiles(window.beings, data.paths).then((available) => {
-          if (frame.current === target && target.src === source.href)
+          if (target && frame.current === target && target.src === source.href)
             target.contentWindow?.postMessage(
               {
                 type: 'beings:local-files-checked',
@@ -203,7 +211,8 @@ export function AttachmentFileViewer({
         openerPort: event.ports[0],
       });
     };
-    window.addEventListener('message', receive);
+    const unsubscribe = host?.subscribe(receive);
+    if (!host) window.addEventListener('message', receive);
     const target = frame.current;
     if (target?.src)
       target.contentWindow?.postMessage(
@@ -214,16 +223,17 @@ export function AttachmentFileViewer({
         'beings://chat',
       );
     return () => {
+      unsubscribe?.();
       window.removeEventListener('message', receive);
     };
-  }, [frame, loadLocal]);
+  }, [frame, host, loadLocal]);
   const request = useCallback<typeof fetch>(
     async (input, init) => {
       const target = frame.current;
-      if (!target?.contentWindow || !file) throw new Error(t('conversationClosed'));
+      if ((!target?.contentWindow && !host) || !file) throw new Error(t('conversationClosed'));
       return attachmentPreviewRequest(target, file, input, init);
     },
-    [frame, file],
+    [frame, host, file],
   );
   const name = file?.name || localPath?.split(/[\\/]/).pop() || '';
   const html = !!file && ['html', 'htm'].includes(file.extension);
@@ -235,7 +245,7 @@ export function AttachmentFileViewer({
   };
   return (
     <LocalFileAction.Provider value={openLocal}>
-      {children}
+      <LocalFilePreviewOpen.Provider value={!!localPath}>{children}</LocalFilePreviewOpen.Provider>
       <DrawerPresence open={!!(file || localPath)}>
         {(file || localPath) && (
           <FilePreviewPanel

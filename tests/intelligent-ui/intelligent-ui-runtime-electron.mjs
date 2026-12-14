@@ -17,8 +17,8 @@ let app;
 try {
   const main = path.join(dir, 'main.cjs');
   await cp('desktop/generated',path.join(dir,'assets'),{recursive:true});
-  await writeFile(path.join(dir,'preload.js'),'// Isolated regression fixture.');
-  await writeFile(path.join(dir,'assets','index.html'), '<!doctype html><link rel="stylesheet" href="shell.css"><div id="root"></div><script src="shell.js"></script>');
+  await writeFile(path.join(dir,'preload.js'),"require('electron').contextBridge.exposeInMainWorld('beings',{})");
+  await writeFile(path.join(dir,'assets','index.html'), '<!doctype html><html data-chat-host="desktop"><link rel="stylesheet" href="desktop-chat.css"><link rel="stylesheet" href="shell.css"><div id="root"></div><script src="shell.js"></script>');
   await build({plugins:[browserAssets()],stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
     import {createRoot} from 'react-dom/client';
     import {App} from './desktop/renderer/app/page';
@@ -35,7 +35,7 @@ try {
 import {app,BrowserWindow,protocol} from 'electron';
 import {createMainWindow} from './desktop/main/app/window';
 import {registerLocalProtocol} from './desktop/main/app/protocol';
-protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
+protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true}}]);
 app.setPath('userData',${JSON.stringify(path.join(dir,'profile'))});
 app.whenReady().then(()=>{
  registerLocalProtocol(${JSON.stringify(path.join(dir,'assets'))}, {handle(request){const p=new URL(request.url).pathname;
@@ -49,11 +49,11 @@ app.whenReady().then(()=>{
  createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:url=>globalThis.externalNavigations.push(url),onBrowser:()=>{},onClosed:()=>{}});
 });`,resolveDir:process.cwd(),loader:'ts'},outfile:main,bundle:true,platform:'node',format:'cjs',external:['electron']});
   app = await _electron.launch({executablePath:electron,args:[main]});
-  const window=await app.firstWindow();window.setDefaultTimeout(30000);
+  const window=await app.firstWindow();window.setDefaultTimeout(9000);
   await window.emulateMedia({reducedMotion:'reduce'});
   window.on('console',msg=>{if(msg.type()==='error') console.error(msg.text());});
   window.on('pageerror',error=>console.error(error.message));
-  const page=await (await window.locator('#chat-frame').elementHandle()).contentFrame();
+  const page=window.mainFrame();
   const input = page.getByRole('textbox',{name:'消息输入框',exact:true});
   await input.fill('保留草稿');
   await window.getByRole('button',{name:'篝火',exact:true}).click();
@@ -65,6 +65,9 @@ app.whenReady().then(()=>{
   await window.getByRole('heading',{name:'智能交互示例',exact:true}).waitFor();
   assert.equal(await page.locator('[data-slot="ui-examples-panel"]').count(),0,'Desktop must not render a second panel inside chat');
   const preview=await (await window.locator('.ui-examples-frame').elementHandle()).contentFrame();
+  await preview.waitForURL('beings://chat/ui-examples.html?*');
+  assert.equal(await preview.evaluate(()=>typeof window.beings),'undefined');
+  assert.equal(new URL(preview.url()).pathname,'/ui-examples.html');
   const placeBounds=await window.locator('#place-panel').boundingBox();
   assert.ok(Math.abs(placeBounds.x-bonfireBounds.x)<2 && Math.abs(placeBounds.width-bonfireBounds.width)<2,'Examples reuse the bonfire place panel layout');
   assert.equal(await input.textContent(),'/智能');
@@ -86,14 +89,17 @@ app.whenReady().then(()=>{
   // A blocked/missing runtime must end loading and allow recovery.
   await rm(path.join(dir,'assets','iui-runtime.html'));
   await preview.getByRole('button',{name:'重新启动',exact:true}).click();
-  await preview.getByRole('button',{name:'错误原因'}).click();
+  await preview.getByRole('button',{name:'错误原因'}).click({timeout:22000});
   await preview.getByRole('tooltip').filter({hasText:'本地计算未能启动'}).waitFor();
   assert.equal(await preview.getByText('正在准备交互体验…',{exact:true}).count(),0);
   await copyFile('web/public/iui-runtime.html',path.join(dir,'assets','iui-runtime.html'));
   await preview.getByRole('button',{name:'重新启动',exact:true}).click();
   await preview.locator('.iui-diagram-stage svg').waitFor().catch(async error=>{console.error(await preview.locator('body').innerText());throw error;});
   await window.getByRole('button',{name:'回到对话',exact:true}).click();
-  await input.fill('/ui');
+  await window.locator('.ui-examples-frame').waitFor({state:'detached'});
+  await input.click();
+  await input.press('ControlOrMeta+a');
+  await input.pressSequentially('/ui');
   await page.getByRole('option',{name:'查看交互示例',exact:true}).click();
   const previewAgain=await (await window.locator('.ui-examples-frame').elementHandle()).contentFrame();
   await previewAgain.getByLabel('选择交互示例').selectOption('meal');

@@ -2,7 +2,7 @@ import type { ChatScene } from '../../shared/chat/scenes';
 import { HistoryCache } from './history/history-cache';
 import { handleClientCommand } from './services/client-commands';
 
-// Runs in a sandboxed iframe with the same origin, session and top-level site as Loom.
+// The sandboxed background window shares the desktop conversation’s origin and session.
 // No remote content, preload, credentials, or dependency on the visible window.
 Object.assign(window, {
   async clientCommand(

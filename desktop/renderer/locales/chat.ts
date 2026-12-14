@@ -695,10 +695,6 @@ export const messages = {
     en: 'Saving restarts Portal automatically. Desktop stays open. Running tasks may be interrupted.',
     zh: '保存后自动重启 Portal，无需重启 Desktop；运行中的任务可能中断。',
   },
-  installationRequiresNpmOnThisDevice: {
-    en: 'Installation requires npm on this device.',
-    zh: '安装需要本机 npm。',
-  },
   applying: { en: 'Applying…', zh: '正在应用…' },
   addToPendingChanges: { en: 'Add to pending changes', zh: '加入待保存配置' },
   useSettingsAndReturn: { en: 'Use settings and return', zh: '使用此配置并返回' },

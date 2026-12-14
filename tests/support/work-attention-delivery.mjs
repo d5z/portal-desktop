@@ -100,6 +100,14 @@ export async function runWorkResults({ app, page, root }) {
   const output = path.resolve('test-results/work-results');
   await mkdir(output, { recursive: true });
   const capture = name => page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
+  const assertFullWidth = async layout => {
+    const pane = await results.locator('[data-work-scroll="page"]').boundingBox();
+    const content = await results.locator(`[data-layout="${layout}"]:has(> article)`).boundingBox();
+    const left = content.x - pane.x;
+    const right = pane.x + pane.width - content.x - content.width;
+    assert(left >= 0 && left <= 24 && right >= 0 && right <= 32,
+      `Results ${layout} should fill its pane, got ${left}px left and ${right}px right`);
+  };
   assert.equal(await row(text.id).getByText('入口说明已核对。', { exact: true }).count(), 0);
   assert.equal(await row('result-0').getByText('执行结束', { exact: true }).count(), 0);
   await row(text.id).getByRole('button', { name: text.title, exact: true }).click();
@@ -127,12 +135,32 @@ export async function runWorkResults({ app, page, root }) {
   await closeDetail();
   await entry.click();
   assert.deepEqual(await visibleIds(), combined);
+  const labelLeft = async label => (await label.boundingBox()).x;
+  const fileLeft = await labelLeft(poster.locator('strong'));
+  const titleLeft = await labelLeft(row(text.id).getByRole('button', { name: text.title, exact: true }).locator('span').last());
+  assert(Math.abs(fileLeft - titleLeft) < 1, 'File names and text results should share a left edge');
+  assert.equal(await row(newest.id).getByText('v2', { exact: true }).count(), 3);
+  await row(older.id).getByText('v1', { exact: true }).waitFor();
+  await assertFullWidth('list');
   await capture('unified-results');
 
   await grid.click();
   assert.equal(await grid.getAttribute('aria-checked'), 'true');
   assert.deepEqual(await visibleIds(), combined);
   await row(fileOnly.id).locator('img[src^="blob:"]').waitFor();
+  const previewImage = await row(fileOnly.id).locator('img[src^="blob:"]').boundingBox();
+  const previewName = await poster.locator('strong').boundingBox();
+  assert(previewName.y > previewImage.y + previewImage.height, 'Thumbnail should sit above its caption');
+  await assertFullWidth('grid');
+  const textButton = row(text.id).getByRole('button', { name: text.title, exact: true });
+  for (const [tile, open] of [[row(text.id), textButton], [row(fileOnly.id), poster]]) {
+    const box = await tile.boundingBox();
+    await tile.hover({ position: { x: box.width / 2, y: box.height - 10 } });
+    assert(await open.evaluate(el => el.matches(':hover')), 'The whole tile including its caption opens the same result');
+    assert.equal(await open.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    assert.notEqual(await tile.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+  }
+  await page.mouse.move(20, 80);
   await capture('results-thumbnails');
   await poster.click();
   await page.getByRole('complementary', { name: '文件预览：展览海报.png', exact: true }).waitFor();
@@ -211,6 +239,13 @@ export async function runWorkResults({ app, page, root }) {
   const linkedAttachment = row(linked.id).getByRole('button', linkedFile);
   await linkedAttachment.waitFor();
   await row(linked.id).getByText('展览筹备任务', { exact: true }).waitFor();
+  await closeDetail();
+  await assertFullWidth('list');
+  await capture('project-results-list');
+  await grid.click();
+  await assertFullWidth('grid');
+  await capture('project-results-grid');
+  await list.click();
   await linkedAttachment.click();
   await page.getByRole('heading', { name: '本地展览复盘正文', exact: true }).waitFor();
   const documentPanel = page.getByRole('complementary', { name: '文件预览：展览复盘.md' });
@@ -244,6 +279,13 @@ export async function runWorkResults({ app, page, root }) {
   await detail.getByText(older.summary, { exact: true }).waitFor();
   await detail.getByRole('button', { name: '返回成果列表', exact: true }).click();
   await capture('results-dark-narrow');
+  await page.setViewportSize({ width: 320, height: 670 });
+  const fileHeader = row(newest.id).locator('header');
+  const filename = await fileHeader.locator('strong').boundingBox();
+  const date = await fileHeader.locator('time').boundingBox();
+  assert(date.y >= filename.y + filename.height, 'Date should move below the file name on narrow screens');
+  assert(await fileHeader.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await capture('results-compact');
   await page.setViewportSize({ width: 600, height: 780 });
   await grid.click();
   assert(await results.evaluate(node => node.scrollWidth <= node.clientWidth));
@@ -283,6 +325,12 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
   const questions = inbox.getByRole('radio', { name: '待答复', exact: true });
   const filters = inbox.getByRole('radiogroup', { name: '筛选待处理事项' });
   assert.deepEqual(await filters.getByRole('radio').allTextContents(), ['全部', '待答复', '待审核', '已阻塞', '已暂缓']);
+  const filterWidth = (await filters.boundingBox()).width;
+  await filters.getByRole('radio', { name: '已暂缓', exact: true }).click();
+  await inbox.getByText('当前没有已暂缓的事项').waitFor();
+  assert(Math.abs((await filters.boundingBox()).width - filterWidth) < 2, 'Empty filters should retain their width');
+  await inbox.getByRole('button', { name: '查看全部待处理事项' }).click();
+  assert.equal(await filters.getByRole('radio', { name: '全部', exact: true }).getAttribute('aria-checked'), 'true');
   await questions.click();
   await row(first).click();
   await detail.getByRole('region', { name: questionA.prompt }).waitFor();

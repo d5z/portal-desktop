@@ -11,10 +11,13 @@ import { WebSocketServer } from 'ws';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-client-context-'));
 let application, portal;
-const relayServer = createServer((request, response) => {
-  if (request.url === '/client-context-host.html') {
+const relayServer = createServer(async (request, response) => {
+  if (request.url === '/client-context.js') {
+    response.writeHead(200,{'content-type':'text/javascript'});
+    response.end(await readFile('desktop/generated/client-context.js'));
+  } else if (request.url === '/client-context-host.html') {
     response.writeHead(200, {'content-type':'text/html'});
-    response.end('<!doctype html><iframe src="beings://chat/client-context.html"></iframe>');
+    response.end('<!doctype html><script src="client-context.js"></script>');
   } else { response.writeHead(404); response.end(); }
 });
 const sockets = new WebSocketServer({ server: relayServer, path: '/_relay' });
@@ -90,8 +93,7 @@ try {
       globalThis.fixture = { reader, server, sessions, sceneChanges, approvals, work, switchBeing: id => { activeEndpoint = id; }, switchAccount: id => { accountId = id; }, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
       const seed = new BrowserWindow({show:false, webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}});
       await seed.loadURL(${JSON.stringify(new URL('/client-context-host.html', endpoint).href)});
-      const frame = seed.webContents.mainFrame.frames.find(frame => frame.url === 'beings://chat/client-context.html');
-      if (!frame) throw new Error('Missing embedded cache frame');
+      const frame = seed.webContents.mainFrame;
       for (const row of [
         [activeEndpoint, 'scene-b', '跨场景 Electron 历史'],
         ['loom:alice:' + encodeURIComponent(activeEndpoint), 'scene-alice', 'Alice 的历史'],

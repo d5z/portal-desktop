@@ -98,8 +98,10 @@ export async function createPortalController(options: {
     startupNotice = undefined;
     startupConnectionNotice = undefined;
   };
-  const externalPortal = new ExternalPortalObserver();
-  const orphanPortal = new OrphanPortalRecovery(directory);
+  // Use the client's resources even when inspecting a separately installed Portal.
+  const macPython = path.join(path.dirname(binary), 'portal-runtime/python/bin/python3');
+  const externalPortal = new ExternalPortalObserver(macPython);
+  const orphanPortal = new OrphanPortalRecovery(directory, macPython);
   const forcePortal = new WindowsForcePortal();
   const ownedRoot = () =>
     background.installedService?.label === background.label && !background.installedService.existing

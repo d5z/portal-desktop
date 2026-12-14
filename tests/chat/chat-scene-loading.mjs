@@ -1,9 +1,10 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Real bundle + IndexedDB: no partial transcript during initial or scene loads.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile,mkdir} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-const assets=new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async name=>['/'+name,await readFile('desktop/generated/'+name)])));
+const assets = await standaloneChat();
 const cached=[{seq:1,role:'user',content:'本地问题',scene_id:'a'},{seq:2,role:'being',content:'本地回复',scene_id:'a'},
   ...Array.from({length:100},(_,i)=>({seq:i+3,role:i%2?'being':'user',content:'其他场景 '+i,scene_id:'b'}))];
 const remote=[...cached,{seq:103,role:'user',content:'离线期间的新问题',scene_id:'a'},{seq:104,role:'being',content:'离线期间的新回复',scene_id:'a'}];
@@ -26,7 +27,7 @@ const server=createServer((req,res)=>{
   if(assets.has(url.pathname)){res.setHeader('Content-Type',url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(assets.get(url.pathname));return;}
   res.setHeader('Content-Type','text/html; charset=utf-8');
   const bootstrap=url.searchParams.has('bootstrap') ? `<script>addEventListener('message',event=>{if(event.data?.type==='beings:scene-tasks-request')event.source.postMessage({type:'beings:session-select',revision:'fixture',scene:{scene_id:'a',scene_meta:{scene_label:'日常灵感'}},scope:'current'},location.origin);});</script>` : '';
-  res.end(url.pathname==='/seed'?'<title>Cache fixture</title>':bootstrap+'<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/loom.html?revision=fixture&main_scene_id=a&scene_id=a&scene_label=%E6%97%A5%E5%B8%B8%E7%81%B5%E6%84%9F&scene_strict=1"></iframe>');
+  res.end(url.pathname==='/seed'?'<title>Cache fixture</title>':bootstrap+'<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/chat.html?revision=fixture&main_scene_id=a&scene_id=a&scene_label=%E6%97%A5%E5%B8%B8%E7%81%B5%E6%84%9F&scene_strict=1"></iframe>');
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 const nextRequest=async()=>{
@@ -102,7 +103,7 @@ try{
   assert.equal(await page.evaluate(() => window.refreshResult.ok), false, 'Cached messages must not mask an offline refresh failure');
   assert.equal(await frame.locator('.message').count(),4);
   mode='empty';
-  await page.evaluate(()=>document.querySelector('iframe').src='/loom.html?revision=empty&scene_id=empty&history_scope='+encodeURIComponent(location.origin+'/empty'));
+  await page.evaluate(()=>document.querySelector('iframe').src='/chat.html?revision=empty&scene_id=empty&history_scope='+encodeURIComponent(location.origin+'/empty'));
   await frame.locator('.chat-scope-empty').waitFor();
   assert.match(await frame.locator('.chat-scope-empty').innerText(),/暂无对话记录/);
   assert.equal(await loading.count(),0);

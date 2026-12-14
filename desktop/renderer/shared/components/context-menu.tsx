@@ -75,6 +75,7 @@ export function EditContextMenu({
       if (event.defaultPrevented) return;
       const target = event.target as Element | null;
       if (!target?.closest?.(rootSelector)) return;
+      if (appearance === 'shell' && target.closest('.chat-root')) return;
       if (menu.current?.contains(target)) return;
       const fileTarget = target.closest<HTMLElement>('[data-local-file]');
       const file = fileTarget?.dataset.localFile;
@@ -145,6 +146,15 @@ export function EditContextMenu({
       });
     },
     { target: ownerDocument },
+  );
+
+  useEventListener(
+    'focusin',
+    (event) => {
+      const target = event.target as Node;
+      if (!menu.current?.contains(target) && !context?.container.contains(target)) close();
+    },
+    { target: ownerDocument, enable: !!context && !closing },
   );
 
   useMenuDismiss(

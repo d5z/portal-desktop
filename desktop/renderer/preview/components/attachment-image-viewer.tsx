@@ -1,3 +1,6 @@
+import { ChatHostContext } from '../../shared/components/chat-host';
+import { useContext } from 'react';
+const noChatFrame = { current: null };
 import { t } from '../../locales/preview';
 import { attachmentPreviewRequest } from '../services/attachment-preview-request';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
@@ -18,7 +21,12 @@ import {
 } from '../../../shared/files/images';
 import { requestRemoteImage } from '../../shared/services/remote-image-bridge';
 type Preview = { items: AttachmentPreviewImage[]; selectedId: string; endpoint: string };
-export function AttachmentImageViewer({ frame }: { frame: RefObject<HTMLIFrameElement | null> }) {
+export function AttachmentImageViewer({
+  frame = noChatFrame,
+}: {
+  frame?: RefObject<HTMLIFrameElement | null>;
+}) {
+  const host = useContext(ChatHostContext);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [remote, setRemote] = useState<{
     src: string;
@@ -51,9 +59,10 @@ export function AttachmentImageViewer({ frame }: { frame: RefObject<HTMLIFrameEl
       const target = frame.current,
         data = event.data;
       if (
-        !target?.src ||
-        event.source !== target.contentWindow ||
-        event.origin !== 'beings://chat' ||
+        (!host &&
+          (!target?.src ||
+            event.source !== target.contentWindow ||
+            event.origin !== 'beings://chat')) ||
         ![
           'beings:image-preview',
           'beings:remote-image-preview',
@@ -62,7 +71,7 @@ export function AttachmentImageViewer({ frame }: { frame: RefObject<HTMLIFrameEl
         ].includes(data?.type)
       )
         return;
-      const source = new URL(target.src);
+      const source = new URL(host?.source ?? target!.src);
       if (data.revision !== source.searchParams.get('revision')) return;
       if (data.type === 'beings:remote-image-gallery-update') {
         const gallery = imageGallery(data.gallery);
@@ -136,21 +145,23 @@ export function AttachmentImageViewer({ frame }: { frame: RefObject<HTMLIFrameEl
         endpoint: data.endpoint ?? (source.searchParams.get('history_scope') || ''),
       });
     };
-    window.addEventListener('message', receive);
+    const unsubscribe = host?.subscribe(receive);
+    if (!host) window.addEventListener('message', receive);
     return () => {
+      unsubscribe?.();
       window.removeEventListener('message', receive);
       target?.removeEventListener('load', reset);
       navigation.disconnect();
       releasePreview();
     };
-  }, [frame, releasePreview]);
+  }, [frame, host, releasePreview]);
   const request = useCallback(
     async (id: string, input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const target = frame.current;
-      if (!target?.contentWindow || !preview) throw new Error(t('conversationClosed'));
+      if ((!target?.contentWindow && !host) || !preview) throw new Error(t('conversationClosed'));
       return attachmentPreviewRequest(target, { endpoint: preview.endpoint, id }, input, init);
     },
-    [frame, preview],
+    [frame, host, preview],
   );
   function close() {
     frame.current?.focus();

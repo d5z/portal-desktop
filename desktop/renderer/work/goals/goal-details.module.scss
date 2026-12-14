@@ -93,7 +93,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
+
+  @container (width < 600px) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+
+    > [data-work-button] {
+      min-height: var(--work-control-height);
+      padding: var(--space-xs);
+      white-space: normal;
+    }
+  }
 }
 .sections {
   min-width: 0;
@@ -289,11 +300,11 @@
 .historyRecord {
   display: grid;
   min-inline-size: 0;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
   border: 1px solid var(--work-divider);
   border-radius: var(--work-control-radius);
-  background: var(--work-canvas);
+  background: var(--bg);
 
   > header {
     display: flex;
@@ -325,6 +336,7 @@
   > select {
     min-width: 0;
     max-width: 100%;
+    flex: 1 1 160px;
     padding-block: 4px;
   }
 }

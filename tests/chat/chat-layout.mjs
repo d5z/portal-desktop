@@ -1,9 +1,10 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Real bundled chat: long Markdown must fit even a 300px split pane.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile, mkdir} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async f => ['/'+f,await readFile('desktop/generated/'+f)])));
+const assets = await standaloneChat();
 const long = 'very_long_identifier_'.repeat(35);
 const bodies = [
   '你好',
@@ -41,7 +42,7 @@ const server=createServer((req,res)=>{
   }
   if(url.pathname==='/api/stream/active'){res.writeHead(204);res.end();return;}
   if(url.pathname.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(url.pathname==='/api/history'?{messages:generatedOnly ? generationHistory : history}:{being_name:'Willow',sbs_enabled:false}));return;}
-  res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><style>body{margin:0}iframe{display:block;border:0;width:100vw;height:100vh}</style><iframe src="/loom.html?scene_id=layout&scene_label=布局检查"></iframe>');
+  res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><style>body{margin:0}iframe{display:block;border:0;width:100vw;height:100vh}</style><iframe src="/chat.html?scene_id=layout&scene_label=布局检查"></iframe>');
 });
 await new Promise(r=>server.listen(Number(process.env.CHAT_LAYOUT_PORT)||0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
@@ -200,7 +201,7 @@ try{
   await touchPage.close();
   generatedOnly = true;
   const generated = await browser.newPage({viewport:{width:1100,height:850},reducedMotion:'reduce'});
-  await generated.goto(origin+'/loom.html?scene_id=layout&history_scope='+encodeURIComponent('https://echo.beings.town/fixture'));
+  await generated.goto(origin+'/chat.html?scene_id=layout&history_scope='+encodeURIComponent('https://echo.beings.town/fixture'));
   const results = generated.getByRole('region', { name:'多张生成结果' });
   await results.locator('.image-generation-photo[data-loaded="true"]').nth(3).waitFor();
   const actions = results.locator('xpath=ancestor::*[@data-message-hover]').locator('[data-message-actions]');

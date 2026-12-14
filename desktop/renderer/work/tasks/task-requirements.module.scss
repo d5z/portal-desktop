@@ -2,7 +2,9 @@
 .editor {
   display: grid;
   min-inline-size: 0;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
+  margin-block-start: var(--space-sm);
 }
 
 .heading {
@@ -28,27 +30,12 @@
   }
 }
 
-.reading,
-.editor {
-  margin-block-start: 8px;
-}
-
-.reading {
-  row-gap: 24px;
-}
-
 .reading h4,
-.snapshot h4 {
-  margin: 0 0 8px;
-  font-size: var(--font-body);
-  font-weight: 600;
-  line-height: 24px;
-}
-
-.reading .criteria h4,
+.snapshot h4,
 .editor legend {
-  font-size: var(--font-ui);
-  font-weight: 600;
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-sm);
+  font-weight: 500;
   line-height: 20px;
 }
 
@@ -61,6 +48,11 @@
   padding: 0;
   border: 0;
   font-size: var(--font-sm);
+  font-weight: 500;
+}
+
+.conditionEditor {
+  gap: var(--space-sm);
 }
 
 .condition {
@@ -72,9 +64,11 @@
 
 .editor textarea {
   inline-size: 100%;
+  min-inline-size: 0;
   box-sizing: border-box;
   font-family: var(--work-reading-font);
   font-size: var(--work-reading-size);
+  font-weight: 400;
   line-height: var(--work-reading-leading);
 }
 
@@ -97,6 +91,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }

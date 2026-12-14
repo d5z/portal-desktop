@@ -38,6 +38,5 @@ export interface PortalAPI {
   stopPortal(): Promise<PortalState>;
   openWorkspace(): Promise<void>;
   portalLogReference(): Promise<{ endpoint: string; text: string }>;
-  openLoom(): Promise<void>;
   onPortal(callback: (state: PortalState) => void): () => void;
 }

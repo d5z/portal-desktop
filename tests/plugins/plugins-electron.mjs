@@ -106,7 +106,7 @@ async function run() {
     await view.getByRole('textbox', { name: '草稿内容' }).fill('不能覆盖已有草稿');
     await insert.click();
     await view.getByText('未插入，请检查当前对话和已有草稿。').waitFor();
-    assert.equal(await page.frameLocator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), draft);
+    assert.equal(await page.locator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), draft);
     assert.deepEqual(errors, []);
     await mkdir(screenshots, { recursive: true });
     await page.screenshot({ path: path.join(screenshots, 'sdk-quickstart.png') });
@@ -325,9 +325,9 @@ async function run() {
   }, scene);
   await page.reload();
   await page.locator('#client-main').waitFor({ state: 'visible' });
-  await page.frameLocator('#chat-frame').locator('#input').waitFor();
+  await page.locator('#chat-frame').locator('#input').waitFor();
   for (const modifier of ['Control', 'Meta']) {
-    await page.frameLocator('#chat-frame').locator('#input').press(`${modifier}+Shift+P`);
+    await page.locator('#chat-frame').locator('#input').press(`${modifier}+Shift+P`);
     await page.getByRole('combobox', { name: '搜索插件命令' }).waitFor();
     await page.locator('#plugin-commands').getByRole('button', { name: '关闭', exact: true }).click();
     await page.locator('#plugin-commands').waitFor({ state: 'hidden' });
@@ -400,7 +400,7 @@ async function run() {
   await page.locator('.plugin-card').getByRole('button', { name: '流程看板', exact: true }).click();
   await page.frameLocator('.plugin-frame:visible').locator('.react-flow__node').first().waitFor();
   sdkFrame = await activePluginFrame(page);
-  assert.equal(await page.frameLocator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), 'SDK 草稿');
+  assert.equal(await page.locator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), 'SDK 草稿');
   assert.deepEqual(await sdkFrame.evaluate(() => grove.being.compose('不能覆盖')), { inserted: false });
   assert.equal((await app.evaluate(() => globalThis.pluginSent)).length, 0);
   const [cancelled] = await Promise.all([

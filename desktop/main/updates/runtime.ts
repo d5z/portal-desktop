@@ -269,13 +269,16 @@ export class RuntimeUpdater {
     }
     // Refresh only an untouched client-generated config. Imported/edited files
     // keep their exact bytes, including an explicit screenshot opt-out.
+    const defaults = portalConfig(settings);
+    const beforeRuntimeHint = defaults.replace(/^append_system_prompt = .*\n/m, '');
     const generatedConfig =
       previous.generatedConfig !== false &&
       (!settings.portalConfigPath || settings.portalConfigPath === previous.configPath) &&
-      [
-        portalConfig(settings),
-        portalConfig(settings).replace('screenshot = true', 'screenshot = false'),
-      ].includes(contents);
+      (previous.generatedConfigHash
+        ? contentHash(contents) === previous.generatedConfigHash
+        : contents === defaults ||
+          contents === beforeRuntimeHint ||
+          contents === beforeRuntimeHint.replace('screenshot = true', 'screenshot = false'));
     const wasEnabled =
       installIntent?.services.find(
         (item) => item.service.root === previous.root && item.service.label === previous.label,
@@ -314,9 +317,8 @@ export class RuntimeUpdater {
       if (bundle.taskRuntimeId)
         await ensurePortalRuntime(binary, this.directory, bundle.taskRuntimeId);
       if (generatedConfig) {
-        const contents = portalConfig(settings);
-        await writeFileAtomically(config, contents);
-        if (this.platform === 'darwin') candidate.generatedConfigHash = contentHash(contents);
+        await writeFileAtomically(config, defaults);
+        candidate.generatedConfigHash = contentHash(defaults);
       }
       // Preserve stored credentials exactly for already-owned services.
       await copyFile(

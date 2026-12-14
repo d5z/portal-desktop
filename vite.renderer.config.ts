@@ -15,8 +15,10 @@ function dshClientSourceMaps(): Plugin {
     apply: 'serve',
     enforce: 'pre',
     async load(id) {
-      if (!clients.has(id) || existsSync(id + '.map')) return;
-      const code = await readFile(id, 'utf8');
+      // Vite versions served dependency URLs. Leave asset imports such as ?url to Vite.
+      const file = id.replace(/\?v=[\da-f]+$/, '');
+      if (!clients.has(file) || existsSync(file + '.map')) return;
+      const code = await readFile(file, 'utf8');
       return code.replace(/^[ \t]*\/\/# sourceMappingURL=client\.js\.map[ \t]*(?:\r?\n)?$/m, '');
     },
   };

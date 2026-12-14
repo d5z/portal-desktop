@@ -12,22 +12,19 @@ export function createChatTransport(
   scheduler: ReturnType<typeof createStreamScheduler>,
 ) {
   const { sleepAbortable } = scheduler;
-  const params = new URL(location.href).searchParams;
-  const homeSession = location.protocol === 'beings:' ? params.get('home_session') : null;
+  const params = state.params;
+  const homeSession = state.desktop ? params.get('home_session') : null;
   const homeChat = homeSession !== null;
-  const API_URL =
-    location.protocol === 'beings:'
-      ? 'beings://chat'
-      : options.connection?.api || params.get('api') || location.origin;
-  const LOOM_TOKEN =
-    location.protocol === 'beings:' ? '' : (options.connection?.token ?? params.get('token') ?? '');
-  const RELAY_SECRET =
-    location.protocol === 'beings:'
-      ? ''
-      : options.connection?.relaySecret ||
-        params.get('relay_secret') ||
-        params.get('secret') ||
-        LOOM_TOKEN;
+  const API_URL = state.desktop
+    ? 'beings://chat'
+    : options.connection?.api || params.get('api') || location.origin;
+  const LOOM_TOKEN = state.desktop ? '' : (options.connection?.token ?? params.get('token') ?? '');
+  const RELAY_SECRET = state.desktop
+    ? ''
+    : options.connection?.relaySecret ||
+      params.get('relay_secret') ||
+      params.get('secret') ||
+      LOOM_TOKEN;
   function apiUrl(path: string) {
     return `${API_URL}${homeChat ? HOME_CHAT_PATH : ''}${path}${LOOM_TOKEN ? (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(LOOM_TOKEN) : ''}`;
   }
@@ -60,7 +57,7 @@ export function createChatTransport(
     if (homeChat) {
       headers.set('X-Home-Session', homeSession);
       init = { ...init, headers };
-    } else if (location.protocol === 'beings:' && params.get('history_scope')) {
+    } else if (state.desktop && params.get('history_scope')) {
       headers.set('X-Portal-Being-Endpoint', params.get('history_scope')!);
       if (path === '/api/chat/stream' && requestScene)
         headers.set('X-Portal-Scene-Id', requestScene);
@@ -135,14 +132,13 @@ export function createChatTransport(
       ...(RELAY_SECRET ? { 'X-Relay-Secret': RELAY_SECRET } : {}),
     };
   }
-  const cacheEndpoint =
-    location.protocol === 'beings:'
-      ? params.get('chat_cache_scope') || params.get('history_scope') || ''
-      : params.get('history_scope') || API_URL;
+  const cacheEndpoint = state.desktop
+    ? params.get('chat_cache_scope') || params.get('history_scope') || ''
+    : params.get('history_scope') || API_URL;
 
   function browserScenePayload(scene = state.currentScene) {
     // Desktop's trusted proxy supplies its persisted scene and client version.
-    if (location.protocol === 'beings:') return {};
+    if (state.desktop) return {};
     // loom-local b113faa: display names are not identities. Older servers may
     // only return a name; retain that fallback and explicit browser room IDs.
     const identity = [state.soul.being_id, state.soul.id, state.name].find(
@@ -367,7 +363,7 @@ export function createConnectionMonitor(
         born: data.created || data.born || '—',
         status: data.status || 'connected',
       };
-      if (location.protocol !== 'beings:' && !state.streaming) {
+      if (!state.desktop && !state.streaming) {
         options.resolveDefaultScene({
           ...messageScene(browserScenePayload()),
           legacySceneId: `loom-${name}`,

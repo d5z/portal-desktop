@@ -7,13 +7,14 @@ import { browserAssets } from '../support/browser-assets.mjs';
 import { chromium } from 'playwright';
 const preview = process.env.PORTAL_LAYOUT_PREVIEW === '1';
 const museOnly = process.env.PORTAL_LAYOUT_MUSE_ONLY === '1';
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
+const assets = new Map(await Promise.all(['desktop-chat.css','highlight.css'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
 const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin',setup(build){build.onLoad({filter:/renderer[\\/](?:app|preview|home|shared)[\\/].*\.tsx?$/},async args=>({contents:(await readFile(args.path,'utf8')).replace(/(['"])beings:\/\/chat\1/g,'location.origin'),loader:args.path.endsWith('.tsx')?'tsx':'ts'}));}}], stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
   import {createRoot} from 'react-dom/client';
   import {App} from './desktop/renderer/app/page';
   import {AppModel} from './desktop/renderer/app/models/app';
   import {dshRuntime} from './desktop/renderer/plugins/dsh/runtime';
   import './desktop/renderer/app/styles.scss';
+  localStorage.setItem('beings:chat-storage-v1','1');
   const app = new AppModel({platform:'darwin',appearance:async theme=>theme || 'light',notifications:async()=>({supported:true,message:'',preferences:{enabled:false,mail:true,firesides:true,bonfire:false}}),clientStartup:async()=>({supported:true,enabled:false,message:''}),browserBounds:async()=>{},browserState:async()=>({open:false,address:'',tabs:[]}),onBrowser:listener=>{window.fixtureBrowserState=listener;return()=>{delete window.fixtureBrowserState;};}});
   app.start = () => () => {};
   app.startup = new URLSearchParams(location.search).get('startup') === 'loading' ? 'loading' : 'ready';
@@ -44,7 +45,7 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
     };
     Object.assign(app.snapshot.settings,{hasToken:true,portalName:'willow-mac',workspace:'/Users/example/Projects',endpoint:'https://example.invalid/willow',autoStart:true,allowExec:false,kitsEnabled:true,permissionMode:'supervised'});
     app.connection = 'online'; app.sbsKnown = true;
-    app.chatSource = new URL('/loom.html?scene_id=desktop-fixture&scene_scope=current&scene_strict=1', location.href).href; app.frameLoaded = () => {};
+    app.chatSource = new URL('/?scene_id=desktop-fixture&scene_scope=current&scene_strict=1', location.href).href; app.frameLoaded = () => {};
     app.snapshot.chatScene = {scene_id:'desktop-fixture',scene_meta:{scene_label:'日常对话',client:'portal-desktop'}};
     app.snapshot.chatSessions = [app.snapshot.chatScene];
   }
@@ -52,7 +53,7 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   app.api.diagnostics = async () => ({version:'0.1.11',platform:'darwin',build:'fixture',pid:123,startedAt:Date.now(),checks:[{status:'ok',name:'本机配置',detail:'读取正常'}]});
   app.api.connectionDefaults = async () => ({portalName:'fixture',workspace:'/fixture'});
   const fetchFixture = window.fetch.bind(window);
-  window.fetch = (url, init) => String(url).startsWith('beings://chat/api/llm/')
+  window.fetch = (url, init) => String(url).startsWith('beings://chat/')
     ? fetchFixture(new URL(new URL(String(url)).pathname, location.origin), init) : fetchFixture(url,init);
   app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium',inherit_model:false,api_key_configured:true});
   app.api.subagentStatus = async () => ({enabled:true,inheritModel:false,configured:true,provider:'openai',model:'local-fixture',thinking:'medium',apiKeyConfigured:true,ready:true,health:'ok',message:''});
@@ -80,7 +81,7 @@ const server = createServer((request,response) => {
   const file = bundle.outputFiles.find(file => file.path.replaceAll('\\', '/').endsWith(pathname));
   if(file) {response.setHeader('Content-Type',request.url.endsWith('.css')?'text/css':'text/javascript');response.end(file.contents);return;}
   response.setHeader('Content-Type','text/html; charset=utf-8');
-  response.end('<!doctype html><link rel="stylesheet" href="/stdin.css"><div id="root"></div><script src="/stdin.js"></script>');
+  response.end('<!doctype html><html data-chat-host="desktop"><link rel="stylesheet" href="/desktop-chat.css"><link rel="stylesheet" href="/stdin.css"><div id="root"></div><script src="/stdin.js"></script>');
 });
 await new Promise(resolve=>server.listen(Number(process.env.PORTAL_LAYOUT_PORT) || 0,'127.0.0.1',resolve));
 if (preview) {
@@ -542,10 +543,10 @@ try {
   await page.evaluate(() => {
     const app = window.fixtureApp;
     app.theme = 'light'; app.snapshot.settings.hasToken = true; app.connection = 'online';
-    app.chatSource = new URL('/loom.html?scene_id=desktop-fixture&scene_scope=current&scene_strict=1', location.href).href; app.frameLoaded = () => {}; app.beingInfoOpen = true; app.changed();
+    app.chatSource = new URL('/?scene_id=desktop-fixture&scene_scope=current&scene_strict=1', location.href).href; app.frameLoaded = () => {}; app.beingInfoOpen = true; app.changed();
   });
-  assert.equal(await page.frameLocator('#chat-frame').locator('#chat-places,#desktop-composer-tools').count(),0);
-  await page.frameLocator('#chat-frame').getByText('一起去篝火看看，顺便聊聊我的新想法。').waitFor();
+  assert.equal(await page.locator('#chat-frame').locator('#chat-places,#desktop-composer-tools').count(),0);
+  await page.locator('#chat-frame').getByText('一起去篝火看看，顺便聊聊我的新想法。').waitFor();
   const floatingChat = await page.locator('#chat-view').boundingBox();
   const floatingFrame = await page.locator('#chat-frame').boundingBox();
   assert.equal(floatingFrame.y, floatingChat.y, 'Conversation extends behind the floating identity');
@@ -560,9 +561,9 @@ try {
   assert.equal(await page.locator('#chat-view > .topbar').evaluate(node=>getComputedStyle(node).getPropertyValue('-webkit-app-region')), 'drag', 'Header space remains a native window drag region');
   assert.equal(await sbsIdentity.evaluate(node=>getComputedStyle(node).getPropertyValue('-webkit-app-region')), 'no-drag', 'Identity remains clickable inside the drag region');
   await page.evaluate(()=>{const app=window.fixtureApp;app.chatSbsOrigin=undefined;app.chatSbsPhase=undefined;app.changed();});
-  await page.waitForFunction(()=>Number.parseFloat(getComputedStyle(document.querySelector('#chat-frame').contentDocument.querySelector('#messages')).paddingTop) >= 88);
+  await page.waitForFunction(()=>Number.parseFloat(getComputedStyle(document.querySelector('#chat-frame').querySelector('#messages')).paddingTop) >= 88);
   const retainedFrame = await page.locator('#chat-frame').elementHandle();
-  const composer = page.frameLocator('#chat-frame').locator('#input');
+  const composer = page.locator('#chat-frame').locator('#input');
   await composer.fill('侧栏切换时保留的草稿');
   await info.getByRole('tab',{name:'电脑',exact:true}).click();
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
@@ -571,7 +572,7 @@ try {
   assert.ok(await retainedFrame.evaluate(node=>node===document.querySelector('#chat-frame')));
   await composer.press('ControlOrMeta+A');
   await composer.press('Backspace');
-  await page.waitForFunction(()=>document.querySelector('#chat-frame').contentDocument.querySelector('#input').textContent.trim()==='');
+  await page.waitForFunction(()=>document.querySelector('#chat-frame').querySelector('#input').textContent.trim()==='');
   await mkdir('output/playwright',{recursive:true});
   await page.screenshot({path:'output/playwright/being-computer.png'});
   await info.getByRole('tab',{name:'资料库',exact:true}).click();
@@ -594,8 +595,8 @@ try {
   assert.equal(await page.locator('#place-panel').count(),1,'Returning to the main scene keeps the right page open');
   assert.equal(await page.locator('#chat-view').isVisible(),true);
   await page.getByRole('button',{name:'回到对话',exact:true}).click();
-  assert.equal(await page.frameLocator('#chat-frame').locator('#messages').evaluate(node=>getComputedStyle(node).scrollbarWidth),'none');
-  assert.equal(await page.frameLocator('#chat-frame').locator('#input').evaluate(node=>getComputedStyle(node).scrollbarWidth),'thin');
+  assert.equal(await page.locator('#chat-frame').locator('#messages').evaluate(node=>getComputedStyle(node).scrollbarWidth),'none');
+  assert.equal(await page.locator('#chat-frame').locator('#input').evaluate(node=>getComputedStyle(node).scrollbarWidth),'thin');
   const searchTrigger = page.getByRole('button',{name:'查找对话',exact:true});
   await searchTrigger.click();
   await page.locator('#chat-search-input').press('Escape');

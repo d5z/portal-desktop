@@ -33,9 +33,9 @@ test('documented commands, CI and test runners reference current scripts and tes
   const missing: string[] = [];
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
-    // test-all passes npm commands as argument arrays.
-    for (const [, name] of text.matchAll(/(?:\bnpm run |\['run', ')([\w:-]+)/g)) {
-      if (!Object.hasOwn(scripts, name)) missing.push(file + ' -> npm run ' + name);
+    // test-all passes pnpm commands as argument arrays.
+    for (const [, name] of text.matchAll(/(?:\bpnpm run |\['run', ')([\w:-]+)/g)) {
+      if (!Object.hasOwn(scripts, name)) missing.push(file + ' -> pnpm run ' + name);
     }
     for (const [entry] of text.matchAll(/\btests\/[\w/-]+(?:\.test\.ts|\.mjs)\b/g)) {
       if (!existsSync(entry)) missing.push(file + ' -> ' + entry);

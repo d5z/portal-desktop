@@ -4,7 +4,8 @@ import { Dialog } from '../../../shared/components/dialog';
 import { ErrorIndicator } from '../../../shared/components/error-indicator';
 import { Icon } from '../../../shared/icons/icon';
 import { AttachmentDownload } from '../../../shared/components/attachment-download';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { ChatOverlayRoot } from '../../../shared/components/chat-host';
 import type { AttachmentPart } from '../services/messages';
 import { parsedPage, type ParsedSegment } from '../services/view';
 function locationLabel(location: ParsedSegment['location'], index: number) {
@@ -26,6 +27,7 @@ export function AttachmentDetails({
   endpoint: string;
   dismissMenu(): void;
 }) {
+  const overlayRoot = useContext(ChatOverlayRoot);
   const [open, setOpen] = useState(false),
     [segments, setSegments] = useState<ParsedSegment[]>([]),
     [cursor, setCursor] = useState<string | null>(null);
@@ -136,7 +138,7 @@ export function AttachmentDetails({
               )}
             </div>
           </Dialog>,
-          document.body,
+          overlayRoot ?? document.body,
         )}
     </>
   );

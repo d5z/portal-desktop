@@ -24,11 +24,14 @@ jobs:
           persist-credentials: false
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm test -- tests/web tests/repository.test.ts
-      - run: npm run test:distribution
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm test tests/web tests/repository.test.ts
+      - run: pnpm run test:distribution

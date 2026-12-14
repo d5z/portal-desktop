@@ -5,6 +5,7 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import { workStages, type WorkItem } from '../../../shared/work/domain';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
+import { WorkButton } from '../components/controls';
 import type { WorkModel } from '../models/work';
 import styles from './task-activity.module.scss';
 import workStyles from '../work.module.scss';
@@ -283,12 +284,12 @@ export function WorkTaskActivity({
             </p>
           )}
           <div className={styles.actions}>
-            <button type="button" className={styles.action} disabled={saving} onClick={close}>
+            <WorkButton disabled={saving} onClick={close}>
               {commonText('cancel')}
-            </button>
-            <button type="submit" disabled={saving || !note.trim()}>
+            </WorkButton>
+            <WorkButton variant="primary" type="submit" disabled={saving || !note.trim()}>
               {saving ? commonText('saving') : t('saveNote')}
-            </button>
+            </WorkButton>
           </div>
         </form>
       )}

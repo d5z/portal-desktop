@@ -71,7 +71,7 @@
   position-try-order: most-height;
   justify-self: end;
   box-sizing: border-box;
-  width: min(352px, calc(100vw - 24px));
+  width: min(352px, calc(100cqi - 24px));
   max-height: min(384px, calc(100dvh - 60px));
   margin-block: var(--space-xs) var(--space-sm);
   padding: var(--space-xs);

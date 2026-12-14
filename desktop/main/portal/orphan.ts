@@ -16,6 +16,7 @@ export interface OrphanPortal {
 export class OrphanPortalRecovery {
   constructor(
     private directory: string,
+    private macPython: string,
     private run: Command = command,
     private platform = process.platform,
   ) {}
@@ -78,7 +79,8 @@ export class OrphanPortalRecovery {
       };
       try {
         launch = JSON.parse(
-          await this.run('/usr/bin/python3', [
+          await this.run(this.macPython, [
+            '-ISB',
             '-c',
             macLaunch,
             String(pid),
@@ -120,7 +122,8 @@ export class OrphanPortalRecovery {
       await this.windows('stop', target.orphan.proof);
       return;
     }
-    await this.run('/usr/bin/python3', [
+    await this.run(this.macPython, [
+      '-ISB',
       '-c',
       macLaunch,
       String(target.pid),

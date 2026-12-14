@@ -28,7 +28,7 @@ it('routes verified Windows orphans through the same Being-scoped stop transacti
     const script = Buffer.from(args.at(-1)!, 'base64').toString('utf16le'); source.push(script);
     return script.includes("$operation='inspect'") ? JSON.stringify(entry) : '';
   });
-  const recovery = new OrphanPortalRecovery("C:\\用户's profile", run, 'win32');
+  const recovery = new OrphanPortalRecovery("C:\\用户's profile", '', run, 'win32');
   const targets = await recovery.conflicts(connection);
   expect(targets).toHaveLength(1);
   await recovery.stop(targets[0]);
@@ -41,12 +41,12 @@ it('routes verified Windows orphans through the same Being-scoped stop transacti
 });
 
 it('does not fall back to killing unverified Windows processes when inspection fails', async () => {
-  const absent = new OrphanPortalRecovery('C:\\profile', async () => 'null', 'win32');
+  const absent = new OrphanPortalRecovery('C:\\profile', '', async () => 'null', 'win32');
   expect(await absent.conflicts(connection)).toEqual([]);
-  const failure = new OrphanPortalRecovery('C:\\profile', async () => { throw new Error('access denied'); }, 'win32');
+  const failure = new OrphanPortalRecovery('C:\\profile', '', async () => { throw new Error('access denied'); }, 'win32');
   await expect(failure.conflicts(connection)).rejects.toThrow('access denied');
   for (const invalid of [{ ...entry, pid: -1 }, { ...entry, proof: 'invalid' }, { ...entry, binary: 'relative.exe' }]) {
-    await expect(new OrphanPortalRecovery('C:\\profile', async () => JSON.stringify(invalid), 'win32').conflicts(connection)).rejects.toThrow('身份记录无效');
+    await expect(new OrphanPortalRecovery('C:\\profile', '', async () => JSON.stringify(invalid), 'win32').conflicts(connection)).rejects.toThrow('身份记录无效');
   }
 });
 
@@ -90,7 +90,7 @@ it.skipIf(process.platform !== 'win32').each([false, true])('handles a crashed W
     const record = JSON.parse(await readFile(path.join(root, foregroundRecordFile), 'utf8')) as ForegroundRecord;
     expect(record).toMatchObject({ pid: engine, parentPid: parent.pid, identity: entry.identity });
     expect(JSON.stringify(record)).not.toContain('token=');
-    const recovery = new OrphanPortalRecovery(root);
+    const recovery = new OrphanPortalRecovery(root, '');
     expect(await recovery.conflicts(connection)).toEqual([]); // Live client owns it.
     const exited = once(parent, 'exit'); parent.kill('SIGKILL'); await exited;
     if (!detached) {
@@ -100,7 +100,7 @@ it.skipIf(process.platform !== 'win32').each([false, true])('handles a crashed W
       return;
     }
     expect(() => process.kill(engine!, 0), 'The fixture must leave a live orphan after the owner exits').not.toThrow();
-    expect(await new OrphanPortalRecovery(path.join(root, 'other')).conflicts(connection)).toEqual([]);
+    expect(await new OrphanPortalRecovery(path.join(root, 'other'), '').conflicts(connection)).toEqual([]);
     expect(await recovery.conflicts(parseConnection('http://127.0.0.1:1/other/?token=fixture'))).toEqual([]);
     const targets = await recovery.conflicts(connection);
     if (targets.length !== 1) {

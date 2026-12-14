@@ -64,45 +64,49 @@ export function WorkDescription({
   );
 }
 
+export function WorkCriterion({ value, index }: { value: string; index: number }) {
+  const numbered = /^\s*(C\d+)\s+([\s\S]+)$/i.exec(value);
+  const text = numbered?.[2] ?? value;
+  // Being's stored briefs may include a title, requirement level and reviewer.
+  // Free-form criteria keep their original wording and punctuation.
+  const [, title, level, reviewer, detail] =
+    /^(.+?)[（(](必选|可选)(?:[，,、]\s*([^）)]+))?[）)](?:[ \t]*[：:]\s*|\s*\n\s*|$)([\s\S]*)$/.exec(
+      text,
+    ) ?? [];
+  const [description, evidence] =
+    detail?.split(/(?:^|(?<=[。；;\n]))\s*通过条件[：:]([\s\S]*)$/) ?? [];
+  const id = numbered?.[1] ?? 'C' + (index + 1);
+  const titleIsId = title === id && !!description;
+  return (
+    <div>
+      <div className={layout.criterionRow}>
+        <small className={layout.criterionId}>{id}</small>
+        <span className={layout.criterionTitle}>{titleIsId ? description : (title ?? text)}</span>
+        {level && <small className={layout.criterionLevel}>{level}</small>}
+      </div>
+      {(reviewer || (!titleIsId && description) || evidence) && (
+        <div className={layout.criterionBody}>
+          {reviewer && <small>{reviewer}</small>}
+          {!titleIsId && description && <p>{description}</p>}
+          {evidence && (
+            <p>
+              <b>{t('passCriteria')}</b> {evidence}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WorkCriteriaList({ label, values }: { label: string; values: string[] }) {
   return (
     <ol aria-label={label} className={layout.criteriaList}>
-      {values.map((value, index) => {
-        const numbered = /^\s*(C\d+)\s+([\s\S]+)$/i.exec(value);
-        const text = numbered?.[2] ?? value;
-        // Being's stored briefs may include a title, requirement level and reviewer.
-        // Free-form criteria keep their original wording and punctuation.
-        const [, title, level, reviewer, detail] =
-          /^(.+?)[（(](必选|可选)(?:[，,、]\s*([^）)]+))?[）)](?:[ \t]*[：:]\s*|\s*\n\s*|$)([\s\S]*)$/.exec(
-            text,
-          ) ?? [];
-        const [description, evidence] =
-          detail?.split(/(?:^|(?<=[。；;\n]))\s*通过条件[：:]([\s\S]*)$/) ?? [];
-        const id = numbered?.[1] ?? 'C' + (index + 1);
-        const titleIsId = title === id && !!description;
-        return (
-          <li key={value + index}>
-            <div className={layout.criterionRow}>
-              <small className={layout.criterionId}>{id}</small>
-              <span className={layout.criterionTitle}>
-                {titleIsId ? description : (title ?? text)}
-              </span>
-              {level && <small className={layout.criterionLevel}>{level}</small>}
-            </div>
-            {(reviewer || (!titleIsId && description) || evidence) && (
-              <div className={layout.criterionBody}>
-                {reviewer && <small>{reviewer}</small>}
-                {!titleIsId && description && <p>{description}</p>}
-                {evidence && (
-                  <p>
-                    <b>{t('passCriteria')}</b> {evidence}
-                  </p>
-                )}
-              </div>
-            )}
-          </li>
-        );
-      })}
+      {values.map((value, index) => (
+        <li key={value + index}>
+          <WorkCriterion value={value} index={index} />
+        </li>
+      ))}
     </ol>
   );
 }

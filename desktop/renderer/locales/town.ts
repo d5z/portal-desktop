@@ -419,8 +419,8 @@ export const messages = {
   cancelKitInstallation: { en: 'Cancel Kit installation', zh: '取消 Kit 安装' },
   declaredTools: { en: 'Declared tools: {count}', zh: '{count} 个声明工具' },
   npmInstallNotice: {
-    en: 'Installs npm dependencies, including package scripts. Portal will manage the Kit.',
-    zh: '将安装 npm 依赖（包括包内安装脚本），再交给 Portal 管理。',
+    en: 'Installs dependencies with pnpm, including package scripts. Portal will manage the Kit.',
+    zh: '将使用 pnpm 安装依赖（包括包内安装脚本），再交给 Portal 管理。',
   },
   pythonInstallNotice: {
     en: 'Creates a dedicated Python environment and installs requirements.txt. Portal will manage the Kit.',

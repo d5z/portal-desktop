@@ -256,7 +256,7 @@ export function createMessageSender(
       }
       if (lifetime.aborted) return;
     }
-    if (location.protocol === 'beings:' && !homeChat && !state.currentScene.sceneId) {
+    if (state.desktop && !homeChat && !state.currentScene.sceneId) {
       addMessage('system', t('chatUnavailable'));
       return;
     }
@@ -381,7 +381,7 @@ export function createMessageSender(
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(location.protocol === 'beings:' && sendingScene.sceneId
+            ...(state.desktop && sendingScene.sceneId
               ? { 'X-Portal-Scene-Id': sendingScene.sceneId }
               : {}),
           },

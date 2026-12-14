@@ -6,7 +6,10 @@ import path from 'node:path';
 
 import { connectorResourceMethods } from '../../shared/home/connectors';
 import { HOME_CHAT_PATH } from '../../shared/home/api';
-import { llmMethods } from '../../shared/llm';
+import { chatRoutes } from '../chat/proxy';
+import { homeChatMethods } from '../home/chat';
+import { attachmentRoute } from '../chat/attachments';
+import { imageGenerationRoute } from '../chat/image-generations';
 import { officialPluginPathPrefix, pluginWorkAccessHeader } from '../../shared/plugins/manifest';
 
 import type { AttachmentDownloads } from '../chat/downloads';
@@ -34,12 +37,13 @@ const MIME_TYPES: Record<string, string> = {
 const CHAT_CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https: data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-src beings://chat/iui-runtime.html";
 const CHAT_ASSETS = new Set([
-  'loom.html',
-  'chat.js',
+  'ui-examples.html',
+  'ui-examples.js',
+  'ui-examples.css',
   'highlight.css',
   'chat.css',
-  'client-context.html',
-  'client-context.js',
+  'legacy-storage.html',
+  'legacy-storage.js',
   'iui-runtime.html',
   'chat-fonts.css',
   'NotoSansSC.ttf',
@@ -59,7 +63,11 @@ interface LocalProtocolServices {
   homeChat?: () => HomeChat | undefined;
 }
 
-export function registerLocalProtocol(
+export function registerLocalProtocol(...args: Parameters<typeof createLocalRequestHandler>) {
+  protocol.handle('beings', createLocalRequestHandler(...args));
+}
+
+export function createLocalRequestHandler(
   assets: string,
   proxy: ChatProxy,
   services: LocalProtocolServices = {},
@@ -83,11 +91,8 @@ export function registerLocalProtocol(
   if (downloads)
     proxy.onAttachmentUploaded = (token, endpoint, id, checksum) =>
       downloads.bindSource(token, endpoint, id, checksum);
-  protocol.handle('beings', async (request) => {
+  return async (request: Request) => {
     const url = new URL(request.url);
-    if (url.hostname === 'chat' && url.pathname.startsWith(HOME_CHAT_PATH + '/api/')) {
-      return homeChat?.()?.handle(request) ?? new Response(null, { status: 503 });
-    }
     if (request.headers.has(pluginWorkAccessHeader)) {
       const cors = {
         'Access-Control-Allow-Origin': shellOrigin(),
@@ -119,25 +124,54 @@ export function registerLocalProtocol(
         { status: 409, headers: cors },
       );
     }
-    const methods = url.hostname === 'chat' && llmMethods[url.pathname];
-    if (methods) {
-      const origin = shellOrigin();
+    if (
+      url.hostname === 'chat' &&
+      (url.pathname.startsWith('/api/') ||
+        url.pathname === '/health' ||
+        url.pathname.startsWith(HOME_CHAT_PATH + '/api/'))
+    ) {
       const source = request.headers.get('Origin');
+      const origin = shellOrigin();
       if (source && source !== origin && source !== 'beings://chat')
         return new Response(null, { status: 403 });
       const headers = { 'Access-Control-Allow-Origin': source || origin, Vary: 'Origin' };
+      const route = url.pathname;
+      const home = route.startsWith(HOME_CHAT_PATH + '/api/');
+      const homeMethod = home && homeChatMethods[route.slice(HOME_CHAT_PATH.length)];
+      const methods = homeMethod
+        ? [homeMethod]
+        : route === '/api/local-downloads'
+          ? ['GET', 'POST']
+          : route === '/api/remote-image' || imageGenerationRoute(route)
+            ? ['GET']
+            : (chatRoutes[route] ??
+              ['GET', 'POST'].filter((method) => attachmentRoute(route, method)));
+      if (!methods.length) return new Response(null, { status: 404, headers });
       if (request.method === 'OPTIONS')
         return new Response(null, {
           status: 204,
           headers: {
             ...headers,
             'Access-Control-Allow-Methods': methods.join(', '),
-            'Access-Control-Allow-Headers': 'Content-Type, X-Portal-Being-Endpoint',
+            'Access-Control-Allow-Headers':
+              'Content-Type, X-Portal-Being-Endpoint, X-Portal-Scene-Id, X-Home-Session, X-Portal-Generation-Being, X-Portal-Attachment-Source, Idempotency-Key, Range',
           },
         });
-      const response = await proxy.handle(request);
+      if (!methods.includes(request.method)) return new Response(null, { status: 405, headers });
+      const response = await (home
+        ? (homeChat?.()?.handle(request, origin) ?? new Response(null, { status: 503 }))
+        : route === '/api/remote-image'
+          ? remoteImage(request)
+          : route === '/api/local-downloads'
+            ? (downloads?.handle(request, proxy) ?? new Response(null, { status: 404 }))
+            : proxy.handle(request));
       const resultHeaders = new Headers(response.headers);
-      for (const [key, value] of Object.entries(headers)) resultHeaders.set(key, value);
+      resultHeaders.set('Access-Control-Allow-Origin', headers['Access-Control-Allow-Origin']);
+      resultHeaders.append('Vary', 'Origin');
+      resultHeaders.set(
+        'Access-Control-Expose-Headers',
+        'Content-Range, Content-Disposition, X-History-Epoch',
+      );
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
@@ -201,8 +235,6 @@ export function registerLocalProtocol(
       return connectors.handle(request);
     if (url.hostname === 'desktop' && dshPlugins?.matches(url.pathname))
       return dshPlugins.resource(request);
-    if (url.hostname === 'chat' && url.pathname === '/api/remote-image')
-      return remoteImage(request);
     if (url.hostname === 'preview' && url.pathname === '/runtime.html' && request.method === 'GET')
       return new Response(HTML_PREVIEW_RUNTIME, {
         headers: {
@@ -213,24 +245,18 @@ export function registerLocalProtocol(
         },
       });
     if (url.hostname === 'preview' && localFiles) return localFiles.resource(request);
-    if (url.hostname === 'chat' && url.pathname === '/api/local-downloads')
-      return downloads?.handle(request, proxy) ?? new Response(null, { status: 404 });
     if (url.hostname === 'plugins' && request.method === 'GET' && plugins)
       return plugins.document(url);
-    if (url.hostname === 'chat' && (url.pathname.startsWith('/api/') || url.pathname === '/health'))
-      return proxy.handle(request);
     if (!['desktop', 'chat'].includes(url.hostname) || request.method !== 'GET')
       return new Response('Not found', { status: 404 });
 
-    const relative =
-      url.hostname === 'chat'
-        ? url.pathname === '/'
-          ? 'loom.html'
-          : url.pathname.slice(1)
-        : url.pathname === '/'
-          ? 'index.html'
-          : url.pathname.slice(1);
+    const relative = url.pathname.slice(1) || 'index.html';
     if (url.hostname === 'chat' && !CHAT_ASSETS.has(relative))
+      return new Response('Not found', { status: 404 });
+    if (
+      url.hostname === 'desktop' &&
+      ['ui-examples.html', 'legacy-storage.html'].includes(relative)
+    )
       return new Response('Not found', { status: 404 });
 
     const file = path.resolve(assets, relative);
@@ -245,15 +271,31 @@ export function registerLocalProtocol(
           relative === 'iui-runtime.html'
             ? "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"
             : CHAT_CONTENT_SECURITY_POLICY;
-      if (relative === 'loom.html') {
+      if (relative === 'legacy-storage.html') {
+        headers['Content-Security-Policy'] =
+          "default-src 'none'; script-src 'self'; frame-ancestors " + shellOrigin();
+        return new Response(
+          `<!doctype html><meta name="shell" content="${shellOrigin()}"><script src="legacy-storage.js"></script>`,
+          { headers },
+        );
+      }
+      if (relative === 'ui-examples.html') {
+        const origin = shellOrigin();
+        headers['Content-Security-Policy'] =
+          CHAT_CONTENT_SECURITY_POLICY + '; frame-ancestors ' + origin;
         const html = await readFile(file, 'utf8');
-        return new Response(html.replace('lang="zh-CN"', 'lang="' + localeTag + '"'), { headers });
+        return new Response(
+          html
+            .replace('lang="zh-CN"', 'lang="' + localeTag + '"')
+            .replace('name="shell" content=""', 'name="shell" content="' + origin + '"'),
+          { headers },
+        );
       }
       return new Response(await readFile(file), { headers });
     } catch {
       return new Response('Not found', { status: 404 });
     }
-  });
+  };
 }
 
 export function configureLocalSession(

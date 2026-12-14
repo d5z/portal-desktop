@@ -10,6 +10,7 @@ import { command } from '../../desktop/main/portal/command';
 import macLaunch from '../../desktop/main/portal/mac-launch.py?raw';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
 
+const python = path.resolve('resources/portal-runtime/python/bin/python3');
 const connection = parseConnection('http://127.0.0.1:1/orphan-fixture/?token=local-test');
 const roots: string[] = [];
 const parents: ChildProcess[] = [];
@@ -22,7 +23,7 @@ afterEach(async () => {
 
 it('does not inspect native processes on unsupported platforms', async () => {
   const run = vi.fn();
-  expect(await new OrphanPortalRecovery('/profile', run, 'linux').conflicts(connection)).toEqual([]);
+  expect(await new OrphanPortalRecovery('/profile', python, run, 'linux').conflicts(connection)).toEqual([]);
   expect(run).not.toHaveBeenCalled();
 });
 
@@ -49,10 +50,10 @@ it.skipIf(process.platform !== 'darwin')('recovers a real detached child after i
   const [output] = await once(parent.stdout!, 'data');
   const pid = Number(String(output).trim()); children.push(pid);
   expect(pid).toBeGreaterThan(1);
-  const recovery = new OrphanPortalRecovery(root);
+  const recovery = new OrphanPortalRecovery(root, python);
   expect(await recovery.conflicts(connection)).toEqual([]); // Its owner is still alive.
   const exited = once(parent, 'exit'); parent.kill('SIGKILL'); await exited;
-  const inspected = JSON.parse(await command('/usr/bin/python3', ['-c', macLaunch, String(pid), binary, root, 'inspect']));
+  const inspected = JSON.parse(await command(python, ['-ISB', '-c', macLaunch, String(pid), binary, root, 'inspect']));
   expect(inspected.environment.PORTAL_CONNECT_LINK).toBe(connection.link);
   expect(inspected.environment.main_stack).toBe('fixture user setting');
   expect(Object.keys(inspected.environment).sort()).toEqual(Object.keys(env).sort());
@@ -64,7 +65,7 @@ it.skipIf(process.platform !== 'darwin')('recovers a real detached child after i
   const targets = await recovery.conflicts(connection);
   expect(targets).toHaveLength(1);
   expect(targets[0]).toMatchObject({ pid, root, orphan: { binary } });
-  expect(await new OrphanPortalRecovery(path.join(root, 'other-profile')).conflicts(connection)).toEqual([]);
+  expect(await new OrphanPortalRecovery(path.join(root, 'other-profile'), python).conflicts(connection)).toEqual([]);
   expect(await recovery.conflicts(parseConnection('http://127.0.0.1:1/another/?token=local-test'))).toEqual([]);
   // A rotated token for the same Being is still eligible for recovery.
   expect(await recovery.conflicts(parseConnection('http://127.0.0.1:1/orphan-fixture/?token=rotated'))).toHaveLength(1);
@@ -101,9 +102,9 @@ it.skipIf(process.platform !== 'darwin')('forces a verified orphan to exit when 
   const [output] = await once(parent.stdout!, 'data');
   const pid = Number(String(output).trim()); children.push(pid);
   const exited = once(parent, 'exit'); parent.kill('SIGKILL'); await exited;
-  const inspected = JSON.parse(await command('/usr/bin/python3', ['-c', macLaunch, String(pid), binary, root, 'inspect']));
+  const inspected = JSON.parse(await command(python, ['-ISB', '-c', macLaunch, String(pid), binary, root, 'inspect']));
   const target = { id: inspected.proof, root, label: 'fixture', pid, orphan: { binary, proof: inspected.proof } };
-  await new OrphanPortalRecovery(root).stop(target);
+  await new OrphanPortalRecovery(root, python).stop(target);
   expect(() => process.kill(pid, 0)).toThrow();
   children.splice(children.indexOf(pid), 1);
 }, 25_000);

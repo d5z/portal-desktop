@@ -4,6 +4,9 @@ import {
   type LocalFileAvailability as Availability,
 } from './local-file-check';
 
+// An open preview can discover that a file has disappeared before the next focus check.
+export const localFileChanges = new EventTarget();
+
 // Coalesce a rendered message's paths into bounded metadata-only requests.
 const pending = new Map<string, Promise<Availability>>();
 const queue = new Map<string, (available: Availability) => void>();

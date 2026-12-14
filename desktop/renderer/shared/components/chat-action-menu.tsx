@@ -1,6 +1,8 @@
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { dropdownMenuPopover } from './animate-ui/dropdown-menu-motion';
+import { ChatOverlayRoot } from './chat-host';
 import {
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -23,6 +25,7 @@ export function ChatActionMenu({
   children: ReactNode | ((dismissToTrigger: () => void) => ReactNode);
 }) {
   const id = useId();
+  const overlayRoot = useContext(ChatOverlayRoot);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -165,7 +168,7 @@ export function ChatActionMenu({
           <span className="glide-select__pill" aria-hidden="true" />
           {typeof children === 'function' ? children(dismissForDialog) : children}
         </div>,
-        document.body,
+        overlayRoot ?? document.body,
       )}
     </>
   );

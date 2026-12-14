@@ -1,12 +1,13 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Real Chromium/IndexedDB persistence, using an isolated profile and local API.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css', 'client-context.html', 'client-context.js'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
+const assets = await standaloneChat();
 const profile = await mkdtemp(path.join(os.tmpdir(), 'portal-chat-history-'));
 let history = [], seq = 0, offline = false;
 const queries = [], sent = [];
@@ -57,7 +58,7 @@ async function launch() {
   page.on('pageerror', error => errors.push(error.message));
 }
 async function open(suffix = '') {
-  await page.goto(origin + '/loom.html?revision=' + Math.random() + suffix);
+  await page.goto(origin + '/chat.html?revision=' + Math.random() + suffix);
   await page.waitForFunction(() => performance.getEntriesByName('loom:ready').length > 0);
 }
 // Cached history is complete, while the transcript initially mounts one page.
@@ -245,7 +246,7 @@ try {
   await page.goto(origin + '/empty');
   await page.evaluate(() => {
     const frame = document.createElement('iframe');
-    frame.src = '/loom.html?scene_id=recent-room&scene_strict=1&revision=cache-switch';
+    frame.src = '/chat.html?scene_id=recent-room&scene_strict=1&revision=cache-switch';
     document.body.append(frame);
   });
   const frame = await page.waitForSelector('iframe');

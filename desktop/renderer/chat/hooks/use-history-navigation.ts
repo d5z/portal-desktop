@@ -36,7 +36,7 @@ export function useHistoryNavigation(
     state.changed();
     // The desktop bridge needs a fresh server view when switching scenes.
     // Standalone Loom keeps one IndexedDB cursor and filters that cache locally.
-    if (window.parent !== window) void runtime.refreshHistory();
+    if (state.embedded) void runtime.refreshHistory();
   });
   useLayoutEffect(() => {
     scrollLock.current = true;

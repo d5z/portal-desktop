@@ -1,8 +1,9 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css','iui-runtime.html'].map(async f=>['/'+f,await readFile('desktop/generated/'+f)])));
+const assets = await standaloneChat();
 const ui = records => '```intelligent-ui\n'+records.map(r=>JSON.stringify(r)).join('\n')+'\n```';
 const history = [{seq:1,role:'being',scene_id:'surface-test',content:ui([
   {op:'begin',version:2,surfaceId:'wardrobe',title:'一周衣橱'},
@@ -48,7 +49,7 @@ try{
   browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage();page.setDefaultTimeout(15000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const url=`http://127.0.0.1:${server.address().port}/loom.html?scene_id=surface-test&scene_strict=1`;
+  const url=`http://127.0.0.1:${server.address().port}/chat.html?scene_id=surface-test&scene_strict=1`;
   await page.goto(url);
   await page.getByRole('slider',{name:'温度'}).fill('28');
   assert.equal(await page.getByRole('button',{name:'用当前选择继续',exact:true}).count(),1);

@@ -1,0 +1,3 @@
+#!/bin/sh
+bin=${0%/*}
+exec "$bin/node" "$bin/../../pnpm/bin/pnpm.mjs" "$@"

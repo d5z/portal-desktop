@@ -8,9 +8,10 @@ export function workCLIPath(nodeDirectory?: string) {
   return [
     ...new Set(
       [
-        ...(process.env.PATH || '').split(path.delimiter),
         nodeDirectory,
+        ...(process.env.PATH || '').split(path.delimiter),
         path.join(os.homedir(), '.local', 'bin'),
+        process.env.PNPM_HOME,
         path.join(os.homedir(), '.npm-global', 'bin'),
         ...(windows
           ? [

@@ -265,7 +265,7 @@ try {
   assert.equal(await panel.getAttribute('data-animating'),null);
   await page.setViewportSize({width:1440,height:900});
   await page.evaluate(()=>document.documentElement.dataset.theme='dark');
-  await page.locator('#chat-frame').contentFrame().locator('html').evaluate(e=>e.dataset.theme='dark');
+  await page.locator('#chat-frame').evaluate(e=>e.dataset.theme='dark');
   await page.screenshot({path:'output/playwright/motion-dark.png'});
   assert.deepEqual(errors,[]);
   console.log('Motion: shared drawers, coordinated middle/right navigation, reversal, exit retention, focus, SBS, narrow clipping and reduced motion passed.');

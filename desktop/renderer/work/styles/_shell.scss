@@ -34,8 +34,8 @@
   --work-inset: clamp(16px, round(down, 2.4vw, 4px), 32px);
   --work-collection-gutter: var(--space-xl);
   --work-header-height: 44px;
-  --work-control-height: 28px;
-  --work-compact-control-height: 24px;
+  --work-control-height: 32px;
+  --work-compact-control-height: 28px;
   --work-nav-row: 32px;
   --work-task-row-height: 44px;
   --work-control-radius: var(--radius-sm);
@@ -204,6 +204,8 @@
 }
 .work .buttonFace[data-compact] {
   min-height: var(--work-compact-control-height);
+  gap: 6px;
+  padding-inline: 10px;
 }
 .work .buttonFace[data-icon-only] {
   width: var(--work-control-height);

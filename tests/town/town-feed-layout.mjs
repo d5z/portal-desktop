@@ -124,7 +124,7 @@ try {
         if (viewport.width === 435) {
           const chat = page.locator('.workspace-content.split-chat > #chat-view');
           await chat.waitFor();
-          await page.frameLocator('#chat-frame').locator('#input').click({trial:true});
+          await page.locator('#chat-frame').locator('#input').click({trial:true});
           const bounds = await chat.boundingBox();
           assert.ok(bounds.y + bounds.height <= thread.y, 'Chat and room reading remain separate in the vertical split');
         }

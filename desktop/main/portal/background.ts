@@ -453,7 +453,7 @@ export class BackgroundPortal {
       if (!settings.portalConfigPath) {
         const contents = portalConfig(settings);
         await writeFileAtomically(config, contents);
-        if (this.platform === 'darwin') service.generatedConfigHash = contentHash(contents);
+        service.generatedConfigHash = contentHash(contents);
       }
 
       await this.protectCredential(root, connection);

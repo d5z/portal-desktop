@@ -124,7 +124,7 @@ try {
     const installFile = path.join(profile, 'client-install.json');
     await writeFile(installFile, JSON.stringify({ schema: 1, from: '0.1.10', target: '0.1.11', foreground: false, services: [] }));
     const hold = JSON.stringify({ schema: 1, identity: 'fixture.invalid/fixture', phase: 'blocked', replacing: false,
-      message: 'subagent 安装或配置失败。请检查 npm、网络和模型配置；可取消勾选后先连接 Being。' });
+      message: 'subagent 安装或配置失败。请检查网络和模型配置；可取消勾选后先连接 Being。' });
     await writeFile(path.join(profile, 'portal-takeover.json'), hold);
     const journalFile = path.join(profile, 'runtime-update.json');
     const previous = { label: 'isolated-fixture', root: path.join(profile, 'external'), file: path.join(profile, 'launch.plist'), existing: true };

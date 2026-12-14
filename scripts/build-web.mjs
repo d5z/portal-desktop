@@ -27,5 +27,5 @@ await writeFile(
 );
 export const webFiles = ["public", "package.json", ...serverFiles, ...licenses];
 console.log(
-  "Standalone web build: out/web (no Electron, Rust or npm install needed to serve).",
+  "Standalone web build: out/web (no Electron, Rust or pnpm install needed to serve).",
 );

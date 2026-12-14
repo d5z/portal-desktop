@@ -51,15 +51,18 @@ jobs:
       - name: Follow Heart Portal main from .gitmodules
         if: github.event_name != 'pull_request'
         run: git submodule update --init --remote -- heart-portal
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: client/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
       - name: Check Rust toolchain
         run: rustup show
       - name: Install locked dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Cache patched Windows Node build
         id: task-node-cache
         if: runner.os == 'Windows'
@@ -82,7 +85,7 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Out-Null
           Get-ScheduledTask | Out-Null
       - name: Run complete suite
-        run: npm run test:all
+        run: pnpm run test:all
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
         uses: actions/cache/save@v4
@@ -126,13 +129,16 @@ jobs:
           persist-credentials: false
       - name: Follow Heart Portal main from .gitmodules
         run: git submodule update --init --remote -- heart-portal
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: client/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-      - run: npm ci
-      - run: npm run package
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run package
       - run: node tests/app/electron-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()

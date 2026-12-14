@@ -116,13 +116,28 @@ export interface Soul {
   status?: string;
   [key: string]: unknown;
 }
-export class ChatState extends Store {
+class ChatEnvironment extends Store {
+  readonly params: URLSearchParams;
+  readonly desktop: boolean;
+  readonly embedded: boolean;
+  constructor(readonly host?: import('../../shared/services/chat-host').ChatHost) {
+    super();
+    this.params = host?.params ?? new URLSearchParams(location.search);
+    this.desktop = !!host || location.protocol === 'beings:';
+    this.embedded = !!host || (typeof window !== 'undefined' && window.parent !== window);
+  }
+}
+
+export class ChatState extends ChatEnvironment {
   // Text and reasoning frames update live rows only. Every other notification
   // invalidates the settled rows as well, including history reconciliation.
   historyRevision = 0;
   readonly frameChanged = this.changed;
-  constructor(readonly beingModel = new BeingModel()) {
-    super();
+  constructor(
+    readonly beingModel = new BeingModel(),
+    host?: ChatEnvironment['host'],
+  ) {
+    super(host);
     this.changed = () => {
       this.historyRevision++;
       this.frameChanged();
@@ -187,27 +202,23 @@ export class ChatState extends Store {
     this.changed();
   }
   items: ChatItem[] = [];
-  historyLimit = chatHistoryLimit(
-    Number(new URLSearchParams(location.search).get('history_limit')),
-  );
+  historyLimit = chatHistoryLimit(Number(this.params.get('history_limit')));
   subagentReady = false;
   subagentConfigured?: boolean;
   subagentEnabled?: boolean;
   sceneTasks: import('../../../shared/subagent/tasks').SceneTask[] = [];
   sceneNames: Record<string, string> = {};
   currentScene: MessageScene = {
-    ...messageScene(Object.fromEntries(new URLSearchParams(location.search))),
-    ...(new URLSearchParams(location.search).get('scene_strict') === '1' ? { strict: true } : {}),
+    ...messageScene(Object.fromEntries(this.params)),
+    ...(this.params.get('scene_strict') === '1' ? { strict: true } : {}),
   };
-  readonly mainSceneId = new URLSearchParams(location.search).get('main_scene_id');
+  readonly mainSceneId = this.params.get('main_scene_id');
   activeScene: MessageScene = this.currentScene;
   historyScope: HistoryScope =
-    this.currentScene.sceneId && new URLSearchParams(location.search).get('scene_scope') !== 'all'
-      ? 'current'
-      : 'all';
+    this.currentScene.sceneId && this.params.get('scene_scope') !== 'all' ? 'current' : 'all';
   private sbsVisibility = new Map<string, boolean>();
   private get sbsVisibilityKey() {
-    const params = new URLSearchParams(location.search);
+    const params = this.params;
     const endpoint =
       params.get('chat_cache_scope') || params.get('history_scope') || location.origin;
     return `beings:scene-sbs:${JSON.stringify([endpoint, this.currentScene.sceneId || ''])}`;
@@ -234,7 +245,7 @@ export class ChatState extends Store {
     } catch {}
     this.changed();
   }
-  name = new URLSearchParams(location.search).get('name') || 'being';
+  name = this.params.get('name') || 'being';
   soul: Soul = {};
   files: PendingAttachment[] = [];
   queued = 0;

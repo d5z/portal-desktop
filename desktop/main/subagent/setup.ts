@@ -9,7 +9,7 @@ import type {
   SubagentConfig,
   SubagentProfileChange,
 } from '../../shared/subagent/tasks';
-import { portalConfig } from '../portal/config';
+import { portalConfig, taskRuntimeHint } from '../portal/config';
 import type { Connection } from '../chat/connection';
 import { probeSubagentModel } from './probe';
 import { runSubagentInstaller } from './installer';
@@ -126,8 +126,16 @@ async function writeSubagentPreferences(
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     contents = portalConfig(settings);
   }
-  const document = parse(contents);
+  let document;
+  try {
+    document = parse(contents);
+  } catch {
+    // Parser diagnostics may contain credentials from the failing TOML line.
+    throw new Error(t('configReadFailed'));
+  }
   const previous = privateSubagent(document);
+  const needsRuntimeHint =
+    config === path.join(directory, 'desktop-portal.toml') && !('append_system_prompt' in previous);
   const { profiles, defaultId } = activateProfiles(
     document,
     previous,
@@ -171,6 +179,7 @@ async function writeSubagentPreferences(
     isDeepStrictEqual({ ...previous.model }, selected);
   if (
     onlyIfChanged &&
+    !needsRuntimeHint &&
     verified &&
     isDeepStrictEqual(
       previous.profiles?.map((p) => ({ ...p })),
@@ -178,8 +187,8 @@ async function writeSubagentPreferences(
     )
   )
     return { configPath: config, changed: false };
-  if (candidate && !(onlyIfChanged && (verified || retained?.self_hosted === false)))
-    await probeSubagentModel(candidate, request);
+  const shouldVerify = !onlyIfChanged || (!verified && retained?.self_hosted !== false);
+  if (candidate && shouldVerify) await probeSubagentModel(candidate, request);
   const defaultUpdated =
     !profile ||
     profile.action === 'default' ||
@@ -187,9 +196,10 @@ async function writeSubagentPreferences(
     (profile.action === 'edit' && profile.id === active.id);
   document.subagent = {
     ...previous,
+    ...(needsRuntimeHint && { append_system_prompt: taskRuntimeHint }),
     ...(primary.self_hosted ? { default_thinking: primary.thinking } : {}),
     ...(maxConcurrent !== undefined && { max_concurrent: maxConcurrent }),
-    ...(defaultUpdated ? { validated_at: Date.now() } : {}),
+    ...(defaultUpdated && shouldVerify ? { validated_at: Date.now() } : {}),
     enabled: profile && active ? previous.enabled !== false : true,
     auto_install: true,
     inherit_model: true,
@@ -261,23 +271,6 @@ export async function syncSubagentModel(
   connection: Connection,
   request: typeof fetch = fetch,
 ): Promise<boolean> {
-  const current = await readSubagentConfig(directory, settings);
-  if (
-    current.profiles?.length &&
-    !current.inherit_model &&
-    !current.profiles.some((p) => p.selfHosted)
-  ) {
-    if (current.enabled) return false;
-    await setSubagentEnabled(
-      directory,
-      {
-        ...settings,
-        portalConfigPath: settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
-      },
-      true,
-    );
-    return true;
-  }
   return (
     await writeSubagentPreferences(
       directory,

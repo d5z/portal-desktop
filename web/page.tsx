@@ -186,7 +186,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
       revisionRef.current = crypto.randomUUID();
       const scene = group.scenes.find((item) => item.scene_id === group.active)!;
       setChatSource(
-        `./chat.html?${new URLSearchParams({ history_scope: connection.endpoint, name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: '1', scene_scope: group.scope, revision: revisionRef.current })}`,
+        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: '1', scene_scope: group.scope, revision: revisionRef.current })}`,
       );
     } catch (error) {
       setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));

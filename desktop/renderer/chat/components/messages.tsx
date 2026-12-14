@@ -193,7 +193,7 @@ export function ChatMessages({
     state.mainSceneId || state.currentScene.sceneId,
   );
   const chatConnectorCards =
-    !mobileWeb && location.protocol === 'beings:' && parent !== window
+    !mobileWeb && state.desktop && state.embedded
       ? connectorCards(timelineItems, state.currentScene)
       : undefined;
   const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
@@ -265,7 +265,7 @@ export function ChatMessages({
     ?.closest('[data-message-id]')
     ?.getAttribute('data-message-id');
   const openSubagents =
-    parent !== window && location.protocol === 'beings:'
+    state.embedded && state.desktop
       ? (taskIds: string[], selectedId?: string) =>
           bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId })
       : undefined;
@@ -344,7 +344,7 @@ export function ChatMessages({
       return <ChatStatusRow key={item.id} title={activityText('stopped')} tone="stopped" />;
     if (item.kind === 'separator')
       return (
-        <div key={item.id} className={item.marker ? 'breath-marker' : 'time-gap'}>
+        <div key={item.id} className="breath-marker">
           {item.text}
         </div>
       );
@@ -382,11 +382,7 @@ export function ChatMessages({
       item.role === 'being' &&
       (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
     const themePreview =
-      !mobileWeb &&
-      location.protocol === 'beings:' &&
-      parent !== window &&
-      item.role === 'being' &&
-      !item.streaming
+      !mobileWeb && state.desktop && state.embedded && item.role === 'being' && !item.streaming
         ? extractBeingThemePreview(item.text)
         : undefined;
     const attachment = hasAttachmentMessage(item);
@@ -620,7 +616,12 @@ export function ChatMessages({
                     }}
                   />
                 ) : attachment ? (
-                  <AttachmentMessageContent message={item} processing={processing} />
+                  <AttachmentMessageContent
+                    message={item}
+                    processing={processing}
+                    endpoint={item.attachmentEndpoint || historyEndpoint}
+                    cacheScope={historyStorageScope}
+                  />
                 ) : (
                   <ImageGenerationAnswer
                     text={item.role === 'being' ? (themePreview?.body ?? item.text) : ''}

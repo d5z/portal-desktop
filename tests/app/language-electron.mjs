@@ -1,4 +1,4 @@
-// Exercise the installed shell, native menus, settings persistence and isolated chat document.
+// Exercise the installed shell, native menus, settings persistence and inline chat view.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -61,8 +61,8 @@ try {
     const state = await page.evaluate(() => window.beings.snapshot());
     assert.equal(state.chatScene.scene_id, scene);
     assert(!state.notice, state.notice);
-    const frame = page.frameLocator('#chat-frame');
-    assert.equal(await frame.locator('html').getAttribute('lang'), tag);
+    const frame = page.locator('#chat-frame');
+    assert.equal(await page.locator('html').getAttribute('lang'), tag);
     await frame.getByRole('textbox', { name: english ? 'Message input' : '消息输入框', exact: true }).waitFor();
     await frame.getByText(original, { exact: true }).first().waitFor();
     await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-chat-' + language + '.png' });

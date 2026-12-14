@@ -23,10 +23,10 @@
 
 ## 验证与交付
 
-代码改动先跑 `npm run check` 和 `npm test`，按[检查清单](CONTRIBUTING.md#checks)补测。优先用真实客户端核对可见行为和持久化结果。
+代码改动先跑 `pnpm run check` 和 `pnpm test`，按[检查清单](CONTRIBUTING.md#checks)补测。优先用真实客户端核对可见行为和持久化结果。
 
-- 模型转接跑 `npm run build:chat` 和 `node tests/app/being-model-network-electron.mjs`，核对 Network 路径、请求体、状态码、原始响应和失败回滚。
-- 对话与事项按[执行流程](docs/architecture.md#从编辑任务到验收)验证阻塞恢复、成果预览、验收和重开。文件预览补跑 `node tests/preview/local-file-preview-electron.mjs`。执行器用当前 Portal 和 Pi 跑 `npm run test:subagent-runtime`，检查满载排队及恢复后只启动一次。
+- 模型转接跑 `pnpm run build:chat` 和 `node tests/app/being-model-network-electron.mjs`，核对 Network 路径、请求体、状态码、原始响应和失败回滚。
+- 对话与事项按[执行流程](docs/architecture.md#从编辑任务到验收)验证阻塞恢复、成果预览、验收和重开。文件预览补跑 `node tests/preview/local-file-preview-electron.mjs`。执行器用当前 Portal 和 Pi 跑 `pnpm run test:subagent-runtime`，检查满载排队及恢复后只启动一次。
 - 分发沿用 Apache-2.0 和 Dimension 5 Pte. Ltd. 署名，保留上游声明和证书身份，根目录与 `plugins/sdk` 的 `LICENSE`、`NOTICE` 保持一致。
 
 更新相关文档，交付时说明真实服务、测试替身和跳过项。

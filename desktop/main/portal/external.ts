@@ -49,6 +49,7 @@ async function localPortalName(root: string): Promise<string | undefined> {
 // Read-only discovery. Finding a process does not grant the desktop ownership of it.
 export class ExternalPortalObserver {
   constructor(
+    private macPython: string,
     private run: Command = command,
     private platform = process.platform,
     private home = os.homedir(),
@@ -124,7 +125,7 @@ export class ExternalPortalObserver {
         if (this.platform === 'darwin') {
           await access(path.join(root, '.portal-supervisor.json'));
           launch = JSON.parse(
-            await this.run('/usr/bin/python3', ['-c', macLaunch, String(process.pid), binary]),
+            await this.run(this.macPython, ['-ISB', '-c', macLaunch, String(process.pid), binary]),
           );
         } else {
           const saved = JSON.parse(await readFile(path.join(root, '.portal-launch.json'), 'utf8'));

@@ -1,6 +1,6 @@
 import { readShellStyles } from '../support/shell-styles.mjs';
 import { browserAssets } from '../support/browser-assets.mjs';
-// Exercise the styled menu through the real chat iframe, shell bridge and Electron clipboard.
+// Exercise the styled menu through the real chat component, shell bridge and Electron clipboard.
 import assert from 'node:assert/strict';
 import { build } from '../../scripts/renderer-build.mjs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -26,7 +26,8 @@ await bundle('shell.js', `
   import './desktop/renderer/app/styles.scss';
   import { createRoot } from 'react-dom/client';
   import { useRef, useState } from 'react';
-  import { useChatBridge } from './desktop/renderer/app/hooks/use-chat-bridge';
+  import { ChatApp } from './desktop/renderer/chat/page';
+  import {createChatHost,useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
   import { AppModel } from './desktop/renderer/app/models/app';
   import { EditContextMenu } from './desktop/renderer/shared/components/context-menu';
   import { Dialog } from './desktop/renderer/shared/components/dialog';
@@ -37,9 +38,10 @@ await bundle('shell.js', `
   function Shell() {
     const frame = useRef(null);
     const [place, setPlace] = useState('');
-    useChatBridge(model, frame);
+    const [host] = useState(()=>createChatHost(model,model.chatSource));
+    useChatBridge(model, frame, host);
     model.town.view = place;
-    return <><iframe ref={frame} id="chat" src={model.chatSource} />
+    return <><div ref={frame} data-chat-host="desktop" id="chat-frame"><ChatApp host={host} /></div>
       <div style={{ position: 'fixed', top: 0, left: 0 }}>
         <button onClick={() => setPlace('bonfire')}>打开篝火</button><button onClick={() => setPlace('firesides')}>打开围炉</button>
       </div>
@@ -60,24 +62,24 @@ await bundle('main.cjs', `
   import { editChat } from './desktop/main/app/context-menu';
   import { configureLocalSession } from './desktop/main/app/protocol';
   app.setPath('userData', process.env.PORTAL_DESKTOP_USER_DATA);
-  protocol.registerSchemesAsPrivileged([{ scheme: 'beings', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+  protocol.registerSchemesAsPrivileged([{ scheme: 'beings', privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } }]);
   app.whenReady().then(async () => {
     configureLocalSession();
     protocol.handle('beings', async request => {
       const url = new URL(request.url);
       if (url.hostname === 'desktop') {
+        if (url.pathname === '/desktop-chat.css') return new Response(await readFile(path.join(${JSON.stringify(path.resolve('desktop/generated'))}, 'desktop-chat.css')), { headers: { 'Content-Type': 'text/css' } });
         if (url.pathname === '/shell.css') return new Response(await readFile(path.join(__dirname, 'shell.css')), { headers: { 'Content-Type': 'text/css' } });
         if (url.pathname === '/shell.js') return new Response(await readFile(path.join(__dirname, 'shell.js')), { headers: { 'Content-Type': 'text/javascript' } });
-        return new Response('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/shell.css"><style>html,body,#root{margin:0;height:100%;width:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style><div id="root"></div><script src="/shell.js"></script>', { headers: { 'Content-Type': 'text/html' } });
+        return new Response('<!doctype html><html data-chat-host="desktop"><meta charset="utf-8"><link rel="stylesheet" href="/desktop-chat.css"><link rel="stylesheet" href="/shell.css"><style>html,body,#root{margin:0;height:100%;width:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style><div id="root"></div><script src="/shell.js"></script>', { headers: { 'Content-Type': 'text/html' } });
       }
-      if (url.pathname === '/api/history') return Response.json({ messages: [{ seq: 1, scene_id: 'desktop-fixture', role: 'being', content: '右键选择文字，复制到剪贴板。', at: new Date().toISOString() }] });
-      if (url.pathname === '/api/status') return Response.json({ being_name: '菜单测试' });
-      if (url.pathname === '/api/stream/active') return new Response(null, { status: 204 });
-      if (url.pathname === '/api/llm/config') return Response.json({ sbs_enabled: false });
-      const file = url.pathname === '/' ? 'loom.html' : url.pathname.slice(1);
-      if (!['loom.html', 'chat.js', 'chat.css', 'highlight.css'].includes(file)) return new Response(null, { status: 404 });
-      const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
-      return new Response(await readFile(path.join(${JSON.stringify(path.resolve('desktop/generated'))}, file)), { headers: { 'Content-Type': type } });
+      const headers={'Access-Control-Allow-Origin':'beings://desktop','Access-Control-Allow-Headers':'content-type,x-portal-being-endpoint,x-portal-scene-id'};
+      if (request.method === 'OPTIONS') return new Response(null,{status:204,headers});
+      if (url.pathname === '/api/history') return Response.json({ messages: [{ seq: 1, scene_id: 'desktop-fixture', role: 'being', content: '右键选择文字，复制到剪贴板。', at: new Date().toISOString() }] },{headers});
+      if (url.pathname === '/api/status') return Response.json({ being_name: '菜单测试' },{headers});
+      if (url.pathname === '/api/stream/active') return new Response(null, { status: 204,headers });
+      if (url.pathname === '/api/llm/config') return Response.json({ sbs_enabled: false },{headers});
+      return new Response(null,{status:404,headers});
     });
     // On macOS a frontmost app change closes popovers mid-interaction. Keep this
     // fixture offscreen and rendering while testing real shell/iframe focus.
@@ -89,7 +91,7 @@ await bundle('main.cjs', `
     globalThis.fixtureEdit = (command, scope) => editChat(win, command, scope);
     ipcMain.handle('beings:chat-edit', (event, command) => {
       if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== 'beings://desktop/') throw new Error('Untrusted sender');
-      return editChat(win, command);
+      return editChat(win, command, 'shell');
     });
     ipcMain.handle('beings:selection-edit', (event, command) => {
       if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== 'beings://desktop/') throw new Error('Untrusted sender');
@@ -112,9 +114,9 @@ try {
   page.setDefaultTimeout(5000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  const frame = page.frameLocator('#chat'), input = frame.locator('#input');
+  const frame = page.locator('#chat-frame'), input = frame.locator('#input');
   await input.waitFor();
-  const child = page.frames().find(frame => frame.url().startsWith('beings://chat/'));
+  const child = page.mainFrame();
   if (!child) throw new Error('Chat frame did not load.');
   // The input mounts before history/storage restoration finishes. A cold Windows
   // CI runner can need longer than the menu interaction timeout to reach the
@@ -151,7 +153,7 @@ try {
     const restored = (await clipboard.read()).find(item => item.types.includes('text/html'));
     return { text: await clipboard.readText(), hasHtml: (await (await restored.getType('text/html')).text()).includes('<b>剪贴板备份测试</b>') };
   }), { text: '剪贴板备份测试', hasHtml: true });
-  const menu = frame.getByRole('menu', { name: '编辑菜单' });
+  const menu = page.getByRole('menu', { name: '编辑菜单' });
   async function open(target = input) { await target.click({ button: 'right' }); await menu.waitFor(); }
   async function choose(label) { await menu.getByRole('menuitem', { name: new RegExp('^' + label) }).click(); await menu.waitFor({ state: 'hidden' }); }
   async function textIs(text) { await child.waitForFunction(text => {
@@ -160,7 +162,7 @@ try {
   }, text); }
   for(const selector of ['#messages','.message-time-divider','#send-btn']){
     await frame.locator(selector).first().dispatchEvent('contextmenu',{button:2,clientX:2,clientY:2});
-    assert.equal(await frame.getByRole('menu').count(),0,'No custom menu on blank space or controls');
+    assert.equal(await page.getByRole('menu').count(),0,'No custom menu on blank space or controls');
   }
   await input.fill('保留草稿与选区');
   await child.waitForFunction(() => document.hasFocus());
@@ -203,7 +205,7 @@ try {
   });
   await open(); await choose('粘贴'); await frame.locator('#pending-files.active').waitFor();
   const message = frame.locator('.message.being .content').first();
-  const bubbleMenu=frame.getByRole('menu',{name:'消息操作'});
+  const bubbleMenu=page.getByRole('menu',{name:'消息操作'});
   await message.click({button:'right'});await bubbleMenu.waitFor();
   await bubbleMenu.getByRole('menuitem',{name:'复制',exact:true}).click();
   await bubbleMenu.waitFor({state:'hidden'});
@@ -213,16 +215,16 @@ try {
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   await open(); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await menu.waitFor({ state: 'hidden' });
   await open(); await message.click(); await menu.waitFor({ state: 'hidden' });
-  // Moving focus to the shell closes the iframe's menu without a pointer event.
+  // Moving focus outside the conversation closes its menu without a pointer event.
   await open();
   await page.getByRole('button', { name: '打开篝火' }).focus();
-  assert.equal(await child.evaluate(() => document.hasFocus()), false);
+  assert.equal(await input.evaluate(el => el === document.activeElement), false);
   await menu.waitFor({ state: 'hidden' });
   await open(); await child.evaluate(() => window.dispatchEvent(new Event('resize'))); await menu.waitFor({ state: 'hidden' });
 
   await mkdir('test-results', { recursive: true });
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => window.fixtureModel.post({ type: 'beings:appearance', theme }), theme);
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
     await open();
     await page.screenshot({ path: 'test-results/chat-context-menu-' + theme + '.png' });
     const bounds = await menu.boundingBox(), viewport = await child.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -230,7 +232,7 @@ try {
     await page.keyboard.press('Escape');
   }
   assert.equal(await app.evaluate(() => globalThis.fixtureEdit('undo')), false);
-  assert.equal(await app.evaluate(() => globalThis.fixtureEdit('copy', 'shell')), false);
+  assert.equal(await app.evaluate(() => globalThis.fixtureEdit('copy', 'shell')), true);
   for (const [place, theme] of [['篝火', 'light'], ['围炉', 'dark']]) {
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
     await page.getByRole('button', { name: '打开' + place }).click();
@@ -271,11 +273,11 @@ try {
   await page.evaluate(() => { const el = document.createElement('input'); document.body.append(el); el.focus(); });
   assert.equal(await app.evaluate(() => globalThis.fixtureEdit('paste')), false);
   assert.deepEqual(errors, []);
-  console.log('PASS: empty/text/HTML/image clipboard backup, themed context menu, iframe editing, bonfire/fireside modal copy/select-all/paste, modal stacking and Escape, keyboard/dismissal, bounds and command/frame restrictions.');
+  console.log('PASS: empty/text/HTML/image clipboard backup, themed context menu, inline chat editing, bonfire/fireside modal copy/select-all/paste, modal stacking and Escape, keyboard/dismissal, bounds and command restrictions.');
 } catch (error) {
   if (app) {
     const page = await app.firstWindow();
-    console.error(await page.frames().find(frame => frame.url().startsWith('beings://chat/'))?.evaluate(() => ({
+    console.error(await page.mainFrame()?.evaluate(() => ({
       focused: document.hasFocus(), viewport: [innerWidth, innerHeight], menu: document.querySelector('[role="menu"][aria-label="编辑菜单"]')?.outerHTML,
       bounds: document.querySelector('[role="menu"][aria-label="编辑菜单"]')?.getBoundingClientRect().toJSON(),
       draft: document.querySelector('#input')?.outerHTML,

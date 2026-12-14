@@ -14,7 +14,7 @@ it.each(['connection.url', '.portal-connection.url'])('observes a matching runti
   await writeFile(path.join(root, credentialFile), connection.link);
   await writeFile(path.join(root, '.portal-status-nonce'), 'fixture-nonce');
   await writeFile(path.join(root, '.portal-connection-status.json'), JSON.stringify({ pid: 1234, nonce: 'fixture-nonce', state: 'connected' }));
-  const observer = new ExternalPortalObserver(async () => `1234 ${process.getuid?.() ?? 0} ${path.join(root, 'heart-portal')}`, 'darwin');
+  const observer = new ExternalPortalObserver('/fixture/python3', async () => `1234 ${process.getuid?.() ?? 0} ${path.join(root, 'heart-portal')}`, 'darwin');
   // Windows does not supply getuid; this observer is macOS-only.
   if (!process.getuid) return;
   expect(await observer.read(connection)).toMatchObject({ phase: 'connected', managed: false, pid: 1234, runtimePath: root });

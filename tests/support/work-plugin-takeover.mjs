@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, details, network, output, projectDirectory }) {
-  const chat = page.frameLocator('#chat-frame');
+  const chat = page.locator('#chat-frame');
   const plugin = page.frameLocator('iframe.plugin-frame');
   const rail = page.locator('#rail-work-trigger');
   const entry = id => plugin.locator(`[data-entry="${id}"]`);
@@ -54,15 +54,17 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   await send('这个任务现在做到哪里？');
   await chat.getByText('已读取右侧任务。', { exact: true }).waitFor();
   assert(contextText.includes('task.get id=' + item.id));
-  await chat.locator('body').evaluate(() => {
+  await page.evaluate(() => {
     window.workContexts = [];
-    window.addEventListener('message', event => {
-      if (event.data?.type === 'beings:work-view') window.workContexts.push(event.data.href);
-    });
+    const send = window.workApp.post;
+    window.workApp.post = message => {
+      if (message.type === 'beings:work-view') window.workContexts.push(message.href);
+      send(message);
+    };
   });
   const splitToggle = page.locator('#toggle-split-chat');
   await splitToggle.click();
-  const chatFrame = page.frames().find(frame => frame.url().startsWith('beings://chat/'));
+  const chatFrame = page.mainFrame();
   await chatFrame.waitForFunction(() => window.workContexts.at(-1) === '');
   await splitToggle.click();
   // The chat frame loses the Work reference when hidden. Wait for the current

@@ -104,7 +104,7 @@ export function createMainWindow(options: MainWindowOptions) {
       event.preventDefault();
       return;
     }
-    // Only a chat document may embed the isolated Intelligent UI runtime.
+    // Only the shell and its bundled examples may embed the isolated Intelligent UI runtime.
     // The runtime is an ordinary navigation, so CSP permission alone is insufficient.
     const parentURL = event.frame?.parent?.url;
     // DSH notification clicks focus this host instead of launching another app.
@@ -121,16 +121,30 @@ export function createMainWindow(options: MainWindowOptions) {
       parsed.pathname === '/iui-runtime.html' &&
       !parsed.search &&
       !parsed.hash &&
-      chatParent?.protocol === 'beings:' &&
-      chatParent.hostname === 'chat' &&
-      ['/', '/loom.html'].includes(chatParent.pathname);
+      (parentURL === options.shellURL() ||
+        (chatParent?.protocol === 'beings:' &&
+          chatParent.hostname === 'chat' &&
+          chatParent.pathname === '/ui-examples.html'));
     if (runtimeDocument) return;
+    if (
+      !event.isMainFrame &&
+      parentURL === options.shellURL() &&
+      url === 'beings://chat/legacy-storage.html'
+    )
+      return;
     // Only the shell may embed the bundled, sandboxed slide renderer.
     const previewURL = new URL('pptx-preview.html', options.shellURL()).href;
     if (!event.isMainFrame && parentURL === options.shellURL() && url === previewURL) return;
-    const chatDocument =
-      parsed.protocol === 'beings:' && parsed.hostname === 'chat' && parsed.pathname === '/';
-    if (!chatDocument && url !== options.shellURL()) {
+    if (parsed.protocol === 'beings:' && parsed.hostname === 'chat') {
+      const examples =
+        !event.isMainFrame &&
+        parentURL === options.shellURL() &&
+        parsed.pathname === '/ui-examples.html' &&
+        !!parsed.searchParams.get('revision');
+      if (!examples) event.preventDefault();
+      return;
+    }
+    if (url !== options.shellURL()) {
       event.preventDefault();
       options.openExternal(url);
     }

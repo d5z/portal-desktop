@@ -7,9 +7,11 @@ import {
 import { NavigationMenuMotion } from '../../../shared/components/animate-ui/navigation-menu-motion';
 import { clearMenuGlide, menuGlide } from '../../../shared/components/react-bits/GlideSelectMotion';
 import { Icon } from '../../../shared/icons/icon';
+import { ChatOverlayRoot } from '../../../shared/components/chat-host';
 import { useDismissAttachmentMenu } from '../../../shared/hooks/use-dismiss-attachment-menu';
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useId,
@@ -41,6 +43,7 @@ export function AttachmentAudioMenu({
   controls: AudioMenuControls;
 }) {
   const id = useId();
+  const overlayRoot = useContext(ChatOverlayRoot);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const stackedRef = useRef(false);
@@ -321,7 +324,7 @@ export function AttachmentAudioMenu({
             main
           )}
         </div>,
-        document.body,
+        overlayRoot ?? document.body,
       )}
     </>
   );

@@ -4,6 +4,9 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { createPortal } from 'react-dom';
 import type { DesktopAPI } from '../../../shared/types';
 import { workNeedsAttention, type WorkAttentionEntry } from '../../../shared/work/domain';
+import { localFileReference } from '../../../shared/files/local';
+import { FileTypeIcon } from '../../shared/components/file-type-icon';
+import { EmptyResults } from '../../shared/components/empty-results';
 import { WorkQuestionCard } from '../../shared/components/work-question';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkIcon } from '../../shared/icons/work-icon';
@@ -140,8 +143,12 @@ export function WorkAttention({
     kinds.includes('review') && current?.latestResultId
       ? work.snapshot?.results?.entries.find((row) => row.id === current.latestResultId)
       : undefined;
-  const resultLead =
-    sourceResult && markdownText(cleanContent(sourceResult.summary).split(/\n\s*\n/, 1)[0]);
+  const summary = sourceResult && cleanContent(sourceResult.summary);
+  const filePath =
+    summary && /^(?:[\\/]|[a-z]:[\\/]|~\/|file:)/i.test(summary)
+      ? localFileReference(summary)
+      : undefined;
+  const resultLead = summary && !filePath && markdownText(summary.split(/\n\s*\n/, 1)[0]);
   const task = current && work.snapshot?.items?.find((item) => item.id === current.id);
   const runId = task?.runIds.findLast((id) => work.threads.some((thread) => thread.id === id));
 
@@ -273,12 +280,22 @@ export function WorkAttention({
             <small>{t('deliveryVersion', { deliveryVersion: current.deliveryVersion })}</small>
           )}
         </h3>
-        {resultLead && <p className={styles.resultLead}>{resultLead}</p>}
+        {filePath ? (
+          <details className={styles.file}>
+            <summary>
+              <FileTypeIcon path={filePath} compact />
+              <span>{filePath.split(/[\\/]/).at(-1)}</span>
+              <WorkIcon name="chevron-right" width={14} />
+            </summary>
+            <p>{summary}</p>
+          </details>
+        ) : (
+          resultLead && <p className={styles.resultLead}>{resultLead}</p>
+        )}
         <div className={styles.actions}>
           {current.latestResultId && (
             <WorkButton
-              variant="secondary"
-              compact
+              variant="primary"
               data-attention-action
               onClick={() => work.openDelivery(current.id, current.latestResultId!)}
             >
@@ -286,8 +303,8 @@ export function WorkAttention({
             </WorkButton>
           )}
           <WorkButton
-            variant={current.latestResultId ? 'ghost' : 'secondary'}
-            compact
+            variant="secondary"
+            icon="conversation"
             data-attention-action
             disabled={offline}
             onClick={() => discussItem(current, 'review')}
@@ -304,8 +321,7 @@ export function WorkAttention({
         <div className={styles.actions}>
           {current.reason !== undefined && (
             <WorkButton
-              variant="secondary"
-              compact
+              variant="primary"
               data-attention-action
               disabled={offline}
               onClick={() => {
@@ -317,8 +333,8 @@ export function WorkAttention({
             </WorkButton>
           )}
           <WorkButton
-            variant={current.reason === undefined ? 'secondary' : 'ghost'}
-            compact
+            variant="secondary"
+            icon="conversation"
             data-attention-action
             disabled={offline}
             onClick={() => discussItem(current, 'blocked')}
@@ -369,11 +385,29 @@ export function WorkAttention({
               {t('attentionLoading')}
             </p>
           ) : !visible.length ? (
-            <p className={styles.empty} role="status">
-              {stage === 'all'
-                ? t('nothingNeedsYourAttention')
-                : t('noTasksInFilter', { label: filters[stage].label })}
-            </p>
+            <div className={styles.empty}>
+              <EmptyResults
+                icon={<WorkIcon name={stage === 'all' ? 'check' : signals[stage].icon} />}
+                title={
+                  stage === 'all'
+                    ? t('nothingNeedsYourAttention')
+                    : t('noTasksInFilter', { label: filters[stage].label })
+                }
+                action={
+                  stage !== 'all' && groups?.all.length
+                    ? {
+                        label: t('showAllPending'),
+                        onClick: () => {
+                          changeStage('all');
+                          panel.current
+                            ?.querySelector<HTMLButtonElement>('[role="radio"]')
+                            ?.focus();
+                        },
+                      }
+                    : undefined
+                }
+              />
+            </div>
           ) : null}
           {!!visible?.length && (
             <ul className={styles.list} role="list" data-work-scroll="attention-list">
@@ -430,11 +464,16 @@ export function WorkAttention({
               <header className={styles.detailHeading}>
                 <h2>{current.title}</h2>
                 <div className={styles.actions}>
-                  <WorkButton icon="open" compact onClick={() => work.select(current.id)}>
+                  <WorkButton
+                    icon="open"
+                    variant="secondary"
+                    compact
+                    onClick={() => work.select(current.id)}
+                  >
                     {current.id.startsWith('work_') ? t('openTask') : t('openRunHistory')}
                   </WorkButton>
                   {runId && (
-                    <WorkButton compact onClick={() => work.select(runId)}>
+                    <WorkButton icon="session" compact onClick={() => work.select(runId)}>
                       {t('viewRun')}
                     </WorkButton>
                   )}

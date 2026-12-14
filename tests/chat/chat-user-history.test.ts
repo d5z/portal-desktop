@@ -18,7 +18,7 @@ function historySession() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('location', new URL('https://fixture.test/loom.html?scene_id=a'));
+  vi.stubGlobal('location', new URL('https://fixture.test/chat.html?scene_id=a'));
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
   vi.stubGlobal('window', new EventTarget());
   vi.stubGlobal('navigator', { onLine: true });

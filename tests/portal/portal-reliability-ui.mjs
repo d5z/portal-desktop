@@ -1,12 +1,13 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Real renderer components with isolated approval and outbox fixtures.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { build } from '../../scripts/renderer-build.mjs';
 import { browserAssets } from '../support/browser-assets.mjs';
 
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async name => ['/'+name,await readFile('desktop/generated/'+name)])));
+const assets = await standaloneChat();
 const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
   import {createRoot} from 'react-dom/client';
   import {PermissionSettings,ToolApprovalDialog} from './desktop/renderer/app/components/permissions';
@@ -184,7 +185,7 @@ try {
     const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('portal-scene-outbox',1);request.onupgradeneeded=()=>request.result.createObjectStore('sends',{keyPath:'id'});request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
     await new Promise((resolve,reject)=>{const tx=db.transaction('sends','readwrite');tx.objectStore('sends').put({id:'failed-input',endpoint:location.origin,scene:{sceneId:'building'},text:'处理报告附件',files:[],createdAt:Date.now(),phase:'failed',error:'附件解析失败：report.pdf，请重试或删除这条排队消息'});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();
   });
-  await page.goto(url+'/loom.html?scene_id=building&scene_strict=1');
+  await page.goto(url+'/chat.html?scene_id=building&scene_strict=1');
   const row=page.locator('.composer-queue-item');await row.waitFor();
   await row.getByRole('alert').waitFor();
   assert.equal(await row.getByRole('alert').textContent(),'附件解析失败：report.pdf，请重试或删除这条排队消息');

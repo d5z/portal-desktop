@@ -45,28 +45,34 @@ Choose **Settings → General → Display language** for English, Simplified Chi
 - Explore the [Work example](plugins/work-example) and [task questions and receipts](DEVELOPER-API-SDK.md#任务问答与回执) for task execution and acceptance.
 - For Cordis plugins, check the [DSH host support and limitations](plugins/DSH-COMPATIBILITY.md).
 
+## Agent task environment
+
+Desktop ships Python, Node.js, pnpm and Pi. Foreground and background Portal share one local copy per runtime version. Agents can run `python3`, `python`, `node`, `pnpm run` and `pnpm exec` directly through `portal_exec`. Project virtual environments and local commands take precedence.
+
+The bundled Python includes NumPy, pandas, Pillow, python-docx, python-pptx, openpyxl, XlsxWriter, lxml and pypdf for offline data, image and document tasks. For a first import of several native libraries, set `timeout_secs` to 120 on that command. See the [runtime lock](scripts/portal-runtime/lock.json) for versions.
+
 ## Run from source
 
-For [Web and SDK checks](CONTRIBUTING.md#checks), install Git, npm and Node.js 22 (22.13 or later in that series) or 24+. Desktop builds also need stable Rust and platform build tools. Use Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools on Windows.
+For [Web and SDK checks](CONTRIBUTING.md#checks), install Git, pnpm 11.28.5 and Node.js 22 (22.13 or later in that series) or 24+. Desktop builds also need stable Rust and platform build tools. Use Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools on Windows.
 
 ```sh
 git clone --recurse-submodules https://github.com/d5z/portal-desktop.git
 cd portal-desktop
-npm ci
-npm run build:portal
-npm start
+pnpm install --frozen-lockfile
+pnpm run build:portal
+pnpm start
 ```
 
-For an existing checkout, run `git submodule update --init --recursive` before building. This uses the Heart Portal revision recorded by the client. For local macOS packaging, use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package`.
+For an existing checkout, run `git submodule update --init --recursive` before building. This uses the Heart Portal revision recorded by the client. For local macOS packaging, use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run package`.
 
 | Command | Purpose |
 | --- | --- |
-| `npm run check` and `npm test` | Type, architecture, React and style checks, then the test suite |
-| `npm run build:chat` followed by `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Goal planning from chat in Electron |
-| `npm run test:subagent-runtime` | Local Portal and built-in executor |
-| `npm run test:all` | Build, Rust tests and desktop regressions with reports in `test-results/` |
-| `npm run package` or `npm run make` | Build an application directory or distributable packages |
-| `npm run dev:web` | Start the [standalone web client](web/README.md) |
+| `pnpm run check` and `pnpm test` | Type, architecture, React and style checks, then the test suite |
+| `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Goal planning from chat in Electron |
+| `pnpm run test:subagent-runtime` | Local Portal and built-in executor |
+| `pnpm run test:all` | Build, Rust tests and desktop regressions with reports in `test-results/` |
+| `pnpm run package` or `pnpm run make` | Build an application directory or distributable packages |
+| `pnpm run dev:web` | Start the [standalone web client](web/README.md) |
 
 ## Contributing
 

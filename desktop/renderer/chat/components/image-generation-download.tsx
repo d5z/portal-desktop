@@ -41,7 +41,8 @@ export function ImageGenerationDownload({
     setSaving(true);
     setFailed(false);
     try {
-      const response = await fetch(remoteImageSource(src, location.protocol === 'beings:'), {
+      const source = remoteImageSource(src, !!window.beings || location.protocol === 'beings:');
+      const response = await fetch(window.beings ? 'beings://chat' + source : source, {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
         credentials: 'omit',
       });

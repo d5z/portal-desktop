@@ -705,7 +705,38 @@
 
 #subagent-model-panel .model-name {
   font-size: var(--font-heading);
-  margin: 8px 0 4px;
+  margin: var(--space-xs) 0;
+}
+
+#subagent-model-panel .current-model-caption,
+#subagent-model-panel .model-detail,
+#subagent-model-panel .llm-current .hint {
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
+  color: var(--text-dim);
+}
+
+#subagent-model-panel .llm-current .hint {
+  margin: var(--space-xs) 0 0;
+}
+
+#subagent-model-panel .llm-current-top .llm-custom-link {
+  flex: none;
+  min-height: 28px;
+  padding: var(--space-xs) var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--control);
+  color: var(--text);
+  font-weight: 500;
+
+  &:hover:enabled {
+    background: var(--hover);
+  }
+
+  @media (pointer: coarse) {
+    min-height: var(--touch-target, 44px);
+  }
 }
 
 #subagent-model-panel .llm-list {
@@ -931,27 +962,4 @@
 #settings-panel .llm-route-settings button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-#subagent-model-panel .subagent-health-status {
-  display: grid;
-  gap: 4px;
-  margin: 12px 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  font-size: var(--font-sm);
-}
-#subagent-model-panel .subagent-health-status.error {
-  color: var(--text-danger, #a33);
-  border-color: color-mix(in srgb, currentcolor 35%, transparent);
-}
-#subagent-model-panel .subagent-custom-editor {
-  display: grid;
-  gap: 8px;
-  padding: 12px 0;
-}
-#subagent-model-panel .subagent-custom-editor .settings-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
 }

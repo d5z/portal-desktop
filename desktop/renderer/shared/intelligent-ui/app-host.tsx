@@ -230,7 +230,11 @@ export function LocalApp({
           key={revision + code}
           title={t('isolatedRuntime')}
           sandbox="allow-scripts"
-          src={new URL('iui-runtime.html', window.location.href).href}
+          src={
+            window.beings
+              ? 'beings://chat/iui-runtime.html'
+              : new URL('iui-runtime.html', window.location.href).href
+          }
           onLoad={() =>
             frame.current?.contentWindow?.postMessage({ type: 'init', code: source }, '*')
           }

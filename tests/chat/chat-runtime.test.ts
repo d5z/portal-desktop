@@ -12,7 +12,7 @@ import {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal("location", new URL("https://fixture.test/loom.html"));
+  vi.stubGlobal("location", new URL("https://fixture.test/chat.html"));
   vi.stubGlobal(
     "document",
     Object.assign(new EventTarget(), { visibilityState: "visible" }),
@@ -72,7 +72,7 @@ describe("React chat runtime lifecycle", () => {
     } finally { unsubscribe(); runtime.dispose(); }
   });
   it('reconciles a server-stored scene Portal notice with the original local message', async () => {
-    vi.stubGlobal('location', new URL('beings://chat/loom.html?scene_id=desktop-fixture'));
+    vi.stubGlobal('location', new URL('beings://chat/?scene_id=desktop-fixture'));
     const scene = { scene_id: 'desktop-fixture', scene_meta: { client: 'test', scene_label: '桌面', portal_name: 'laptop', portal_status: 'connected' as const } };
     let saved = '';
     const proxy = new ChatProxy(() => parseConnection('https://fixture.test/alice/?token=fixture'), async (url, init) => {
@@ -243,7 +243,7 @@ describe("React chat runtime lifecycle", () => {
   });
 
   it.each(["current", "all"] as const)("keeps desktop send parameters through scope switches, ordinary sends, retries and splices starting in %s", async initialScope => {
-    vi.stubGlobal("location", new URL("beings://chat/loom.html?scene_id=desktop-fixture&scene_label=桌面·PC"));
+    vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-fixture&scene_label=桌面·PC"));
     // Real desktop chat runs inside a parent frame. It must still send the
     // user's text without appending local-file preview instructions.
     vi.stubGlobal("parent", {});

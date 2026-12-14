@@ -181,11 +181,11 @@ export const messages = {
   invalidConfig: { en: 'Invalid configuration for {name}.', zh: '无效的 {name} 配置。' },
   requiredField: { en: 'Enter {name}.', zh: '请填写 {name}。' },
   duplicateKit: { en: 'A Kit with this name is already installed.', zh: '同名 Kit 已安装。' },
-  nodeMissing: {
-    en: 'Node.js or npm not found. Install Node.js and reopen the client.',
-    zh: '未找到 Node.js / npm，请先安装 Node.js 并重新打开客户端。',
+  runtimeMissing: {
+    en: 'The bundled Kit runtime is unavailable.',
+    zh: '内置 Kit 运行环境不可用。',
   },
-  installNpm: { en: 'Installing npm dependencies', zh: '安装 npm 依赖' },
+  installPnpm: { en: 'Installing dependencies with pnpm', zh: '使用 pnpm 安装依赖' },
   createVenv: { en: 'Creating a Python virtual environment', zh: '创建 Python 虚拟环境' },
   installPip: { en: 'Installing Python dependencies with pip', zh: '安装 Python 依赖（pip）' },
   nonportableCommand: {

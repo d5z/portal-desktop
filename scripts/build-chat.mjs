@@ -1,5 +1,6 @@
-import { mkdir, writeFile, copyFile, rm, cp } from "node:fs/promises";
-import path from "node:path";
+import { mkdir, readFile, writeFile, copyFile, rm, cp } from "node:fs/promises";
+import path from 'node:path';
+import postcss from 'postcss';
 import { build } from "./renderer-build.mjs";
 import { useDevHome } from './home-environment.mjs';
 import { copyRendererLicenses, writeThirdPartyLicenses } from './third-party-licenses.mjs';
@@ -19,21 +20,48 @@ for (const file of ['jbig2_nowasm_fallback.js', 'openjpeg_nowasm_fallback.js',
 }
 const pptxBuild=await build({entryPoints:['desktop/renderer/preview/pptx-runtime.ts'],bundle:true,format:'iife',platform:'browser',minify:true,metafile:true,outfile:path.join(output,'pptx-preview.js')});
 await copyFile('desktop/renderer/preview/pptx-preview.html',path.join(output,'pptx-preview.html'));
-// All chat UI is compiled from React; the HTML file is only its document entry.
-const chatBuild = await build({
+// The desktop shell owns ChatApp. The example panel has its own entry and no chat session.
+await build({
+  entryPoints: ['desktop/renderer/chat/document.scss'], bundle:true, minify:true,
+  outfile:path.join(output, 'chat.css'),
+});
+const examplesBuild = await build({
   metafile: true,
-  entryPoints: ["desktop/renderer/chat/main.tsx"],
+  entryPoints: ["desktop/renderer/chat/ui-examples-main.tsx"],
   bundle: true,
   format: "iife",
   platform: "browser",
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"', PORTAL_DESKTOP_HOME_DEV: JSON.stringify(useDevHome(process.argv.includes('--development'))) },
   minify: true,
-  outfile: path.join(output, "chat.js"),
+  outfile: path.join(output, "ui-examples.js"),
 });
-await copyFile("loom.html", path.join(output, "loom.html"));
+// The inline conversation shares the shell document. Map document selectors and
+// width breakpoints to the conversation panel, leaving the standalone Web CSS intact.
+const css = postcss.parse(await readFile(path.join(output, 'chat.css'), 'utf8'));
+css.walkRules(rule => {
+  rule.selector = rule.selector.replace(/:root|#root\b|(?<![\w.-])(?:html|body)(?![\w-])/g, ':scope');
+});
+css.walkDecls(decl => { decl.value = decl.value.replace(/(\d)vw\b/g, '$1cqi'); });
+css.walkAtRules('media', rule => {
+  // A comma joins alternatives. Keep height and device conditions on the window.
+  const queries = postcss.list.comma(rule.params);
+  const media = [];
+  for (const query of queries) {
+    if (/^\((?:max|min)-width:[^()]+\)$/.test(query))
+      rule.cloneBefore({ name: 'container', params: 'conversation ' + query });
+    else media.push(query);
+  }
+  if (!media.length) rule.remove();
+  else if (media.length !== queries.length) rule.params = media.join(',');
+});
+await writeFile(path.join(output, 'desktop-chat.css'), '@scope (#chat-frame) {' + css.toString() + '}');
+await copyFile("desktop/renderer/chat/ui-examples.html", path.join(output, "ui-examples.html"));
 // Remove the retired DOM adapters from development and packaged public assets.
 for (const asset of [
+  "chat.html",
+  "chat.js",
+  "loom.html",
   "loom.css",
   "vendor.js",
   "chat-index.js",
@@ -47,7 +75,7 @@ await copyFile(
 );
 await writeThirdPartyLicenses(
   path.join(output, "THIRD-PARTY-LICENSES.txt"),
-  [...Object.keys(chatBuild.metafile.inputs), ...Object.keys(pptxBuild.metafile.inputs), 'node_modules/pdfjs-dist/build/pdf.mjs', 'node_modules/exceljs/dist/exceljs.min.js'],
+  [...Object.keys(examplesBuild.metafile.inputs), ...Object.keys(pptxBuild.metafile.inputs), 'node_modules/pdfjs-dist/build/pdf.mjs', 'node_modules/exceljs/dist/exceljs.min.js'],
 );
 console.log("Built React chat assets in desktop/generated.");
 await build({
@@ -57,7 +85,11 @@ await build({
 });
 await writeFile(path.join(output, "client-context.html"), '<!doctype html><meta charset="utf-8"><script src="client-context.js"></script>');
 
-// Match the chat iframe's top-level site so Chromium uses the same storage key.
-await writeFile(path.join(output, "client-context-host.html"), '<!doctype html><meta charset="utf-8"><iframe src="beings://chat/client-context.html"></iframe>');
+await build({
+  entryPoints: ['desktop/renderer/chat/history/legacy-storage.ts'], bundle: true,
+  format: 'iife', platform: 'browser', minify: true,
+  outfile: path.join(output, 'legacy-storage.js'),
+});
+await writeFile(path.join(output, "client-context-host.html"), '<!doctype html><meta charset="utf-8"><script src="client-context.js"></script>');
 
 await copyFile('web/public/iui-runtime.html', path.join(output, 'iui-runtime.html'));

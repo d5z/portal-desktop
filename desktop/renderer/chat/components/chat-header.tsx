@@ -61,7 +61,7 @@ export function ChatHeader({
           className="btn-icon"
           type="button"
           onClick={() =>
-            parent !== window && location.protocol === 'beings:'
+            state.embedded && state.desktop
               ? bridge.send({ type: 'beings:model-settings' })
               : setPanel('model')
           }
@@ -70,7 +70,7 @@ export function ChatHeader({
           ⚙
         </button>
       </header>
-      {!state.mainSceneId && parent === window && (
+      {!state.mainSceneId && !state.embedded && (
         <div className="chat-history-scope">
           <label className="chat-scope-switch">
             <input

@@ -126,6 +126,10 @@
   }
 }
 @container (max-width: 540px) {
+  .header,
+  .contentToolbar {
+    --work-control-height: var(--work-compact-control-height);
+  }
   .headerNav,
   .headerActions,
   .breadcrumb {
@@ -149,6 +153,17 @@
 }
 
 @container (max-width: 320px) {
+  .contentToolbar[data-project-page] {
+    --work-compact-control-height: 24px;
+
+    gap: var(--space-xs);
+    padding-inline: var(--space-xs);
+  }
+
+  .work .contentTabs {
+    --segment-padding: 0 clamp(2px, 10cqi - 24px, 6px);
+  }
+
   .header {
     gap: var(--space-xs);
   }

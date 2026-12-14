@@ -384,7 +384,6 @@ export function WorkTaskEditor({
           <div className={styles.itemActions}>
             {creatingItem && (
               <WorkButton
-                variant="secondary"
                 className={styles.keepTaskDraft}
                 disabled={busy}
                 title={t('saveDraftHint')}
@@ -397,7 +396,6 @@ export function WorkTaskEditor({
               </WorkButton>
             )}
             <WorkButton
-              variant="secondary"
               disabled={busy}
               onClick={() => {
                 if (creatingItem) work.items.storeItemDraft(editor.draftKey!);

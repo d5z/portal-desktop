@@ -1,6 +1,6 @@
 import { listSeparator } from '../../../shared/i18n';
 import { t } from '../locales/common';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Dialog } from './dialog';
 import { Icon } from '../icons/icon';
 import type { SubmittedWorkSplit } from '../../../shared/work/split';
@@ -85,6 +85,11 @@ export function readWorkPlan(text: string): Plan | undefined {
   return { ...plan, steps };
 }
 
+function PlanFields({ manual, ...props }: ComponentProps<'fieldset'> & { manual: boolean }) {
+  const fields = <fieldset className={styles.planBody} {...props} />;
+  return manual ? <div className={styles.planScroll}>{fields}</div> : fields;
+}
+
 export function WorkPlanLoading() {
   return (
     <section
@@ -128,6 +133,7 @@ export function WorkPlan({
   prepare,
   send,
   manual = false,
+  projectField,
   available,
   subagentModels,
   scope,
@@ -139,6 +145,7 @@ export function WorkPlan({
   prepare?: (message: string) => void | Promise<void>;
   send?: (message: string) => Promise<void>;
   manual?: boolean;
+  projectField?: ReactNode;
   available?: string[];
   subagentModels?: import('../../../shared/work/types').WorkModelGroup[];
   readOnlyMessage?: string;
@@ -399,10 +406,10 @@ export function WorkPlan({
           {editor && <p role="status">{t('finishDetailEdits')}</p>}
         </div>
       )}
-      <fieldset
+      <PlanFields
+        manual={manual}
         id={chatGoal ? detailId : undefined}
         hidden={brief}
-        className={styles.planBody}
         disabled={busy || !writable}
       >
         {!manual && !chatGoal && (
@@ -447,20 +454,23 @@ export function WorkPlan({
         )}
         {(manual || editingOverview) && (
           <>
-            <label className={styles.planTitle}>
-              {plan.kind === 'goal' ? t('goalName') : t('taskName')}
-              <input
-                autoFocus={reopening}
-                aria-label={chatGoal ? undefined : t('planTitle')}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
+            <div className={styles.planIdentity}>
+              <label>
+                {plan.kind === 'goal' ? t('goalName') : t('taskName')}
+                <input
+                  autoFocus={reopening}
+                  aria-label={chatGoal ? undefined : t('planTitle')}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </label>
+              {projectField}
+            </div>
             <label>
               {t('expectedResult')}
               <textarea
                 aria-label={t('expectedResult')}
-                rows={3}
+                rows={manual ? 2 : 3}
                 value={summary}
                 placeholder={t('whatShouldBeDelivered')}
                 onChange={(e) => setSummary(e.target.value)}
@@ -578,11 +588,9 @@ export function WorkPlan({
             >
               {t('acceptanceCriteria')}
               {(manual || criteria.length > 0) && (
-                <>
-                  {' '}
-                  <small>{t('items', { count: criteria.length })}</small>
-                </>
+                <small>{t('items', { count: criteria.length })}</small>
               )}
+              <Icon name="chat-chevron-right" width="14" height="14" />
             </summary>
             {criteria.length > 0 && (
               <ol className={styles.planRows}>
@@ -590,7 +598,7 @@ export function WorkPlan({
                   <li key={i}>
                     <small>C{i + 1}</small>
                     <button type="button" disabled={!!editor} onClick={() => editCriterion(i)}>
-                      <strong>{c.title}</strong>
+                      <span>{c.title}</span>
                       <small>{c.required === false ? t('optional') : t('required')}</small>
                       <Icon
                         name="chat-edit"
@@ -639,7 +647,10 @@ export function WorkPlan({
           </select>
         </label>
         <details open={manual && plan.constraints?.trim() ? true : undefined}>
-          <summary>{standalone ? t('additionalRequirements') : t('constraintsAndNotes')}</summary>
+          <summary>
+            {standalone ? t('additionalRequirements') : t('constraintsAndNotes')}
+            <Icon name="chat-chevron-right" width="14" height="14" />
+          </summary>
           <textarea
             rows={2}
             aria-label={t('constraintsAndNotes')}
@@ -648,7 +659,7 @@ export function WorkPlan({
             onChange={(e) => setNote(e.target.value)}
           />
         </details>
-      </fieldset>
+      </PlanFields>
       {error && <p role="alert">{error}</p>}
       {receipt === 'draft' && <small role="status">{t('addedToConversationDraft')}</small>}
       <footer>

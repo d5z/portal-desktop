@@ -64,7 +64,7 @@ it("keeps a reloaded chat frame bound to its Being's history and outgoing queue"
   setup();
   const first = parseWebConnection("https://being.test/willow?token=first");
   const second = parseWebConnection("https://being.test/oak?token=second");
-  const frame = new URL("https://web.test/chat.html?revision=original");
+  const frame = new URL("https://web.test/conversation.html?revision=original");
   frame.searchParams.set("history_scope", first.endpoint);
   vi.stubGlobal("location", frame);
   saveConnection(first);
@@ -80,7 +80,7 @@ it("scopes a standalone web chat to the saved Being without putting credentials 
   setup();
   const connection = parseWebConnection("https://being.test/willow?token=private");
   saveConnection(connection);
-  vi.stubGlobal("location", new URL("https://web.test/chat.html"));
+  vi.stubGlobal("location", new URL("https://web.test/conversation.html"));
   const replaceState = vi.fn();
   vi.stubGlobal("history", { replaceState });
   expect(readChatConnection()).toEqual(connection);

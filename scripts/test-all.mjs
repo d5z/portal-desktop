@@ -9,7 +9,7 @@ import { portalSource, requirePortalSource } from './portal-source.mjs';
 const flags = new Set(process.argv.slice(2));
 if ([...flags].some(flag => !['--reuse-package', '--help'].includes(flag))) throw new Error('支持的参数：--reuse-package、--help');
 if (flags.has('--help')) {
-  console.log('npm run test:all [-- --reuse-package]\n默认验证 TypeScript、JS 单元测试、Rust 测试，构建 Portal/客户端，再执行桌面与 Town E2E。--reuse-package 测试现有客户端包，并为源码测试准备最新资源。');
+  console.log('pnpm run test:all [--reuse-package]\n默认验证 TypeScript、JS 单元测试、Rust 测试，构建 Portal/客户端，再执行桌面与 Town E2E。--reuse-package 测试现有客户端包，并为源码测试准备最新资源。');
   process.exit(0);
 }
 const directory = path.resolve('test-results');
@@ -50,28 +50,28 @@ async function step(name, file, args, cwd = process.cwd(), env = process.env) {
     if (['typecheck', 'prepare-desktop', 'package'].includes(name)) throw new Error(message);
   }
 }
-const npm = (name, args = []) => {
-  if (!process.env.npm_execpath) throw new Error('请通过 npm run test:all 启动。');
+const pnpm = (name, args = []) => {
+  if (!process.env.npm_execpath) throw new Error('请通过 pnpm run test:all 启动。');
   return step(name, process.execPath, [process.env.npm_execpath, ...args]);
 };
 try {
   await persist();
   await requirePortalSource();
-  await npm('typecheck', ['run', 'typecheck']);
-  await npm('styles-lint', ['run', 'lint:styles']);
+  await pnpm('typecheck', ['run', 'typecheck']);
+  await pnpm('styles-lint', ['run', 'lint:styles']);
   await step('style-architecture', process.execPath, ['scripts/check-styles.mjs']);
-  await npm('client-format', ['run', 'format:check']);
-  await npm('web-styles-ui', ['run', 'test:web-styles']);
-  await npm('client-lint', ['run', 'lint:code']);
+  await pnpm('client-format', ['run', 'format:check']);
+  await pnpm('web-styles-ui', ['run', 'test:web-styles']);
+  await pnpm('client-lint', ['run', 'lint:code']);
   await step('chat-hooks', process.execPath, ['tests/chat/chat-hooks.mjs']);
   // Build the bundled Portal and renderer assets once, before native Vitest and browser fixtures.
   if (flags.has('--reuse-package')) await step('prepare-desktop', process.execPath, ['scripts/prepare-desktop.mjs']);
-  else await npm('package', ['run', 'package']);
+  else await pnpm('package', ['run', 'package']);
   if (process.platform === 'win32') {
     await step('sandbox-cancellation-native', process.execPath, ['tests/windows/windows-sandbox-cancellation-native.mjs']);
     await step('portal-permissions-native', process.execPath, ['tests/portal/portal-permissions-native.mjs']);
   }
-  await npm('unit', ['test', '--', '--reporter=default', '--reporter=junit', '--outputFile.junit=test-results/unit.xml']);
+  await pnpm('unit', ['test', '--reporter=default', '--reporter=junit', '--outputFile.junit=test-results/unit.xml']);
   await step('menu-keyboard', process.execPath, ['tests/ui/menu-keyboard.mjs']);
   await step('taskbar-icons', process.execPath, ['tests/windows/taskbar-icons-native.mjs']);
   await step('update-progress', process.execPath, ['tests/updates/update-progress.mjs']);
@@ -111,6 +111,8 @@ try {
   const rustArgs = ['test', '--locked', '-p', 'heart-portal', '--', '--test-threads=1'];
   await step('portal-rust', 'cargo', rustArgs, source, { ...process.env, HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime') });
   await step('desktop-languages', process.execPath, ['tests/app/language-electron.mjs']);
+  await step('desktop-history-migration', process.execPath, ['tests/chat/desktop-history-migration.mjs']);
+  await step('desktop-stream', process.execPath, ['tests/chat/desktop-stream-electron.mjs']);
   await step('packaged-resources', process.execPath, ['tests/updates/packaged-resources.mjs']);
   await step('packaged-runtime', process.execPath, ['tests/updates/packaged-runtime.mjs']);
   await step('home-viewer-packaged', process.execPath, ['tests/home/home-viewer-electron.mjs', '--packaged']);
@@ -142,8 +144,8 @@ try {
     await step('subagent-model-profiles', 'cargo', [
       'test', '--locked', '-p', 'heart-portal', 'parallel_profiles_and_model_changes_use_private_pi_workers', '--', '--ignored',
     ], source, { ...process.env, PORTAL_TEST_RUNTIME: path.resolve('resources/portal-runtime') });
-    await npm('work-queue', ['run', 'test:subagent-runtime', '--', '--work-default-directory']);
-    await npm('subagent-compaction', ['run', 'test:subagent-runtime', '--', '--compaction-only']);
+    await pnpm('work-queue', ['run', 'test:subagent-runtime', '--work-default-directory']);
+    await pnpm('subagent-compaction', ['run', 'test:subagent-runtime', '--compaction-only']);
   }
   await step('work-fallback', process.execPath, ['tests/work/work-electron.mjs', '--work-fallback']);
   await step('work-disclosure', process.execPath, ['tests/work/work-disclosure-electron.mjs']);

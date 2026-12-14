@@ -2,7 +2,7 @@ import { t } from '../locales/common';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FileCard, type FileCardMenu } from './file-card';
 import { localFileReference, resolveLocalFilePath } from '../../../shared/files/local';
-import { checkLocalFile } from '../services/local-file-availability';
+import { checkLocalFile, localFileChanges } from '../services/local-file-availability';
 import {
   localFileUnavailableMessage,
   readLocalFileAvailability,
@@ -11,6 +11,7 @@ import {
 import { postFilePreview } from '../services/file-preview-bridge';
 
 export const LocalFileAction = createContext<((path: string) => void) | undefined>(undefined);
+export const LocalFilePreviewOpen = createContext(false);
 export const LocalFileDirectory = createContext<string | undefined>(undefined);
 
 export function LocalFileLink({
@@ -26,7 +27,7 @@ export function LocalFileLink({
   path: string;
   children?: ReactNode;
   card?: boolean;
-  listCard?: { name: string; menu?: FileCardMenu };
+  listCard?: { name: string; title?: string; menu?: FileCardMenu };
   inlineCode?: boolean;
   showIndicator?: boolean;
   indicator?: ReactNode;
@@ -52,6 +53,11 @@ export function LocalFileLink({
         if (ticket === version.current) setAvailability({ path, ready });
       });
     };
+    const update = (ready: LocalFileAvailability) => {
+      version.current++;
+      setAvailability({ path, ready });
+    };
+    const onChange = (event: Event) => update((event as CustomEvent<LocalFileAvailability>).detail);
     const invalidate = (event: MessageEvent) => {
       if (
         event.source === window.parent &&
@@ -68,15 +74,16 @@ export function LocalFileLink({
         event.data.revision !== new URLSearchParams(location.search).get('revision')
       )
         return;
-      version.current++;
-      setAvailability({ path, ready: readLocalFileAvailability(event.data.availability) });
+      update(readLocalFileAvailability(event.data.availability));
     };
     verify();
     window.addEventListener('focus', verify);
-    window.addEventListener('message', invalidate);
+    if (window.parent === window) localFileChanges.addEventListener(path, onChange);
+    else window.addEventListener('message', invalidate);
     return () => {
       version.current += 1;
       window.removeEventListener('focus', verify);
+      localFileChanges.removeEventListener(path, onChange);
       window.removeEventListener('message', invalidate);
     };
   }, [path, preview, check]);
@@ -111,7 +118,7 @@ export function LocalFileLink({
         localPath={path}
         layout="list"
         menu={listCard.menu}
-        title={reason || t('previewInClientPath', { path })}
+        title={reason || (listCard.title ?? t('previewInClientPath', { path }))}
         disabled={!preview}
         openLabel={reason ? t('viewFileIssueName', { name: listCard.name }) : undefined}
         onOpen={() => void open()}

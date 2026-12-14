@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile, rename, rm, mkdtemp } from 'node:fs/promise
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { publicErrorMessage } from '../../../shared/errors';
+import { managedRuntimeEnvironment } from '../../platform/runtime-environment';
 import { packageName, readDshPackage } from './package';
 import { externalizePluginScripts } from './html';
 import {
@@ -58,7 +59,7 @@ export class DshPluginManager {
   constructor(
     readonly home: string,
     readonly worker: string,
-    readonly npmCLI: string,
+    readonly pnpmCLI: string,
     readonly shellOrigin: string,
     readonly nodeBin: string,
   ) {}
@@ -141,7 +142,9 @@ export class DshPluginManager {
     // Package scripts must use our Electron Node runtime, even without system Node.
     // Windows environment keys are case-insensitive; keep only one PATH key.
     const environment = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH'),
+      Object.entries(managedRuntimeEnvironment(process.env)).filter(
+        ([key]) => key.toUpperCase() !== 'PATH',
+      ),
     );
     const searchPath =
       Object.entries(process.env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '';
@@ -169,28 +172,29 @@ export class DshPluginManager {
           dependencies: hostLibraries,
         }),
       );
+      // A file dependency is copied into the approved staging directory. A link would
+      // let edits in the source directory change an already installed plugin.
+      const dependency = path.isAbsolute(source) ? 'file:' + source : source;
+      const options = {
+        cwd: stage,
+        env,
+        timeout: 180000,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+      };
       await execute(
         process.execPath,
         [
-          this.npmCLI,
-          'install',
-          '--prefix',
-          stage,
+          this.pnpmCLI,
+          'add',
           '--ignore-scripts',
-          '--legacy-peer-deps',
-          '--no-audit',
-          '--no-fund',
-          '--install-links',
+          '--config.node-linker=hoisted',
+          '--config.auto-install-peers=false',
           '--save-exact',
           '--',
-          source,
+          dependency,
         ],
-        {
-          env,
-          timeout: 180000,
-          maxBuffer: 2 * 1024 * 1024,
-          windowsHide: true,
-        },
+        options,
       );
       const manifest = JSON.parse(await readFile(path.join(stage, 'package.json'), 'utf8'));
       const names = Object.keys(manifest.dependencies || {}).filter(
@@ -214,13 +218,13 @@ export class DshPluginManager {
         build: async () => {
           await execute(
             process.execPath,
-            [this.npmCLI, 'rebuild', '--prefix', stage, '--foreground-scripts'],
-            {
-              env,
-              timeout: 180000,
-              maxBuffer: 2 * 1024 * 1024,
-              windowsHide: true,
-            },
+            [
+              this.pnpmCLI,
+              'rebuild',
+              '--config.node-linker=hoisted',
+              '--config.dangerously-allow-all-builds=true',
+            ],
+            options,
           );
           await readDshPackage(root);
         },
@@ -502,7 +506,7 @@ export class DshPluginManager {
     this.token = randomUUID();
     const child = fork(this.worker, [], {
       env: {
-        ...process.env,
+        ...managedRuntimeEnvironment(process.env),
         ELECTRON_RUN_AS_NODE: '1',
         DSH_HOME: path.join(this.home, 'data'),
         TOWN_LOCALE: locale,

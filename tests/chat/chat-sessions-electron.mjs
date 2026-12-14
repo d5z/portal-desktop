@@ -16,8 +16,8 @@ if (budgetReview) assert.equal(nativeReport?.status === 'passed' && nativeReport
 const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-chat-sessions-'));
 let application;
 review: try {
-  for (const file of ['loom.html', 'chat.js', 'chat.css', 'highlight.css']) await copyFile(path.resolve('desktop/generated', file), path.join(directory, file));
-  await writeFile(path.join(directory, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="shell.css"></head><body><div id="root"></div><script src="shell.js"></script></body></html>');
+  for (const file of ['desktop-chat.css', 'highlight.css', 'legacy-storage.js']) await copyFile(path.resolve('desktop/generated', file), path.join(directory, file));
+  await writeFile(path.join(directory, 'index.html'), '<!doctype html><html data-chat-host="desktop"><head><link rel="stylesheet" href="desktop-chat.css"><meta charset="utf-8"><link rel="stylesheet" href="shell.css"></head><body><div id="root"></div><script src="shell.js"></script></body></html>');
   await build({ plugins: [browserAssets()], stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
     import React, {useRef, useEffect, useState, useSyncExternalStore} from 'react';
     import {createRoot} from 'react-dom/client';
@@ -27,21 +27,24 @@ review: try {
     import {ChatHistoryPicker} from './desktop/renderer/shared/components/chat-history-picker';
     import topbarStyles from './desktop/renderer/app/components/topbar.module.scss';
     import {SbsControl} from './desktop/renderer/shared/components/sbs-control';
-    import {useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
+    import {DesktopConversation} from './desktop/renderer/chat/desktop-conversation';
+    import {createChatHost,useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
     import {SubagentTaskPanel} from './desktop/renderer/subagent/components/tasks';
     import './desktop/renderer/app/styles.scss';
     const app = new AppModel(window.beings); app.showReasoning = true; (window as any).fixtureApp = app;
     function Shell() {
       useSyncExternalStore(app.subscribe, app.getVersion);
-      const frame = useRef(null); useChatBridge(app, frame);
+      const frame = useRef(null);
+      const host = React.useMemo(()=>app.chatSource ? createChatHost(app,app.chatSource) : undefined,[app.chatSource]);
+      useChatBridge(app, frame, host);
       const [tasks, setTasks] = useState([]);
       const started = useRef(null);
       function showTask(status) {
         started.current ??= Date.now();
         const next = [{id:'budget-fixture',sceneId:app.snapshot.chatScene.scene_id,brief:'预算回归任务',status,createdAt:started.current,turns:${nativeReport?.budget?.turns ?? 0}}];
         setTasks(next);
-        frame.current.contentWindow.postMessage({type:'beings:scene-tasks',revision:new URL(frame.current.src).searchParams.get('revision'),
-          endpoint:app.snapshot.settings.endpoint,subagentReady:true,tasks:next},'beings://chat');
+        app.post({type:'beings:scene-tasks',
+          endpoint:app.snapshot.settings.endpoint,subagentReady:true,tasks:next});
       }
       useEffect(() => { window.beings.snapshot().then(value => app.applySnapshot(value)); }, []);
       return <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}><header className="topbar">
@@ -58,7 +61,7 @@ review: try {
           {[['运行中','running'],['任务完成','done'],['任务超时','timeout'],['任务取消','cancelled'],['历史预算用尽','budget_exhausted']].map(([label,status])=>
             <button key={status} onClick={()=>showTask(status)}>{label}</button>)}
         </div>}
-        <section id="chat-view" className="view"><iframe id="chat-frame" ref={frame} src={app.chatSource || undefined} onLoad={() => app.frameLoaded()} /></section>
+        <section id="chat-view" className="view"><div id="chat-frame" data-chat-host="desktop" ref={frame}>{host && <DesktopConversation key={app.chatSource} host={host} />}</div></section>
         <ChatSearch model={app} />
         <EditContextMenu edit={async () => true} rootSelector="#client-main, dialog[open]" selectionSelector=".reading-text, .dialog-body, #town-body" />
         {${budgetReview} && app.subagentTaskIds.length > 0 && <SubagentTaskPanel tasks={tasks} details={[]} error="" onRetry={()=>{}} onClose={app.closeSubagentTasks} />}
@@ -84,7 +87,7 @@ review: try {
     import {registerLocalProtocol, configureLocalSession} from './desktop/main/app/protocol';
     import {WorkNetwork} from './desktop/main/work/network';
     app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
-    protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
+    protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
     app.whenReady().then(async () => {
       const main = await loadDesktopScene(${JSON.stringify(directory)}, 'test');
       const original = {...main,scene_meta:{...main.scene_meta,scene_label:'desktop-mac'}};
@@ -205,7 +208,7 @@ review: try {
   await page.emulateMedia({reducedMotion:'reduce'});
   page.setDefaultTimeout(15000);
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
-  const chat = page.frameLocator('iframe');
+  const chat = page.locator('#chat-frame');
   const historicBackfill = budgetReview ? undefined : page.waitForResponse(response =>
     response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
@@ -277,14 +280,15 @@ review: try {
     break review;
   }
   await chat.getByText('升级前的旧回复', { exact: true }).waitFor();
+  assert.equal(await chat.getByText('· · ·', { exact: true }).count(), 0);
   const archiveResponse = await historicBackfill;
   assert.equal(archiveResponse.status(),200);
   assert((await archiveResponse.json()).messages.some(row => row.scene_id === 'feishu-shared' && row.content === '升级前的旧回复'));
   await page.evaluate(async () => {
-    const frame = document.querySelector('iframe');
+    const app = window.fixtureApp;
     const snapshot = await window.beings.snapshot();
-    frame.contentWindow.postMessage({type:'beings:scene-tasks',revision:new URL(frame.src).searchParams.get('revision'),endpoint:snapshot.settings.endpoint,
-      tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false},'beings://chat');
+    app.post({type:'beings:scene-tasks',endpoint:snapshot.settings.endpoint,
+      tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false});
   });
   // Subagent uses the Being model; stale setup flags must not block either picker.
   const subagentSetup = chat.getByRole('menuitem',{name:/Subagent/});
@@ -463,7 +467,7 @@ review: try {
     const snapshot = {endpoint:app.work.endpoint,tasks:ids.map((id,i)=>({id,sceneId:'feishu-shared',createdAt:i,status:'done',brief:'会话 '+i}))};
     app.work.snapshot = snapshot;
     app.work.request = async path => path ? {taskId:path.slice(1),steps:[{kind:'message',at:1,output:'独立历史 '+path.slice(1)}]} : snapshot;
-    const revision = new URL(document.querySelector('iframe').src).searchParams.get('revision');
+    const revision = new URL(window.fixtureApp.chatSource).searchParams.get('revision');
     app.post({type:'beings:chat-refresh',id:'work-link-fixture',revision});
   }, workIds);
   await chat.getByText('Work 跳转验收',{exact:true}).waitFor();
@@ -500,7 +504,7 @@ review: try {
   await chat.getByRole('button',{name:'打开事项会话 '+workIds[2],exact:true}).click();
   await page.waitForFunction(id => window.fixtureApp.work.selectedId===id,workIds[2]);
   await page.evaluate(id => {
-    const revision = new URL(document.querySelector('iframe').src).searchParams.get('revision');
+    const revision = new URL(window.fixtureApp.chatSource).searchParams.get('revision');
     // This event originates in the shell, not the chat frame, and must be ignored.
     window.postMessage({type:'beings:open-place',view:'work',id,revision},'*');
   },workIds[0]);
@@ -573,7 +577,7 @@ review: try {
   await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,original);
   const viewHref=`beings://work/${itemIds[0]}#read`;
   await page.evaluate(href=>window.fixtureApp.post({type:'beings:work-view',href,
-    revision:new URL(document.querySelector('iframe').src).searchParams.get('revision')}),viewHref);
+    revision:new URL(window.fixtureApp.chatSource).searchParams.get('revision')}),viewHref);
   await compose.fill('右侧这个任务进度如何？');
   const viewRequest=page.waitForRequest(request=>request.url().endsWith('/api/chat/stream')&&request.postData()?.includes('右侧这个任务进度如何'));
   await chat.locator('#send-btn').click();
@@ -620,7 +624,8 @@ review: try {
   assert(await detail.evaluate(el=>{
     const bounds=el.getBoundingClientRect();
     const trigger=el.previousElementSibling.getBoundingClientRect();
-    return innerWidth===320 && bounds.left>=0 && bounds.right<=innerWidth && bounds.top>=trigger.bottom &&
+    const panel=document.querySelector('#chat-frame').getBoundingClientRect();
+    return panel.width===320 && bounds.left>=panel.left && bounds.right<=panel.right && bounds.top>=trigger.bottom &&
       bounds.bottom<=innerHeight && el.scrollWidth<=el.clientWidth;
   }));
   await page.keyboard.press('Escape');
@@ -940,7 +945,7 @@ review: try {
   const submitted = planReceipt;
   const messageCount = await chat.locator('.message.user').count();
   await submitted.getByRole('button',{name:'编辑原草案'}).click();
-  const reopened = chat.getByRole('region',{name:'Being 工作计划'}).filter({has:chat.getByRole('button',{name:'返回提交记录'})});
+  const reopened = chat.getByRole('region',{name:'Being 工作计划'}).filter({has:page.getByRole('button',{name:'返回提交记录'})});
   const goalName = reopened.getByLabel('目标名称');
   assert.equal(await goalName.inputValue(),'产品官网交付');
   await goalName.fill('可预览的产品官网');
@@ -1019,6 +1024,7 @@ review: try {
   application = await electron.launch({ args: [path.join(directory,'main.cjs')], env: {...process.env} });
   const restarted = await application.firstWindow();
   await waitForChatReady(restarted);
+  assert.equal(await restarted.locator('#chat-frame').getByText('· · ·', { exact: true }).count(), 0);
   await restarted.getByRole('button',{name:'查看历史对话'}).press('ArrowDown');
   const restoredHistory = restarted.getByRole('group',{name:'历史对话',exact:true});
   await restoredHistory.getByRole('button',{name:'旧方案讨论',exact:true}).waitFor();
@@ -1043,20 +1049,21 @@ review: try {
   // The upstream no longer returns this row. Only an explicit import from the
   // pre-account IndexedDB can make it visible to a linked desktop account.
   await restoredHistory.getByRole('button',{name:'旧方案讨论',exact:true}).click();
-  const linkedChat = restarted.frameLocator('#chat-frame');
+  const linkedChat = restarted.locator('#chat-frame');
   const legacyRow = linkedChat.getByText('升级前的旧消息', { exact: true });
   await legacyRow.waitFor();
   await application.evaluate(() => { globalThis.fixture.history.length = 0; });
   const linkAccount = async accountId => {
-    const loaded = restarted.waitForEvent('framenavigated', frame =>
-      new URL(frame.url()).searchParams.get('chat_cache_scope')?.startsWith('loom:' + accountId + ':'));
     const visibleSearch = await restarted.evaluate(accountId => {
       const app = window.fixtureApp;
       app.updateHome({ desktopAccess: 'linked', accountId });
       return [app.searchOpen, app.search, app.searchEntries.length];
     }, accountId);
     assert.deepEqual(visibleSearch, [false, '', 0], 'Clear the old search before the new chat loads');
-    await loaded;
+    await restarted.waitForFunction(account => {
+      const app=window.fixtureApp;
+      return !app.chatLoading && new URL(app.chatSource).searchParams.get('chat_cache_scope')?.startsWith('loom:' + account + ':');
+    },accountId);
     await waitForChatReady(restarted);
   };
   await linkAccount('alice');

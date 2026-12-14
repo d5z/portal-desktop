@@ -4,8 +4,7 @@ import path from 'node:path';
 
 export async function runWorkProgressDock({ page }) {
   await page.setViewportSize({ width: 1040, height: 760 });
-  const frame = page.locator('#chat-frame');
-  const chat = page.frameLocator('#chat-frame');
+  const chat = page.locator('#chat-frame');
   const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
   const toggle = dock.getByRole('button', { name: /^任务进度，/ });
   const panel = dock.getByRole('dialog', { name: '任务进度详情' });
@@ -36,11 +35,11 @@ export async function runWorkProgressDock({ page }) {
   const session = { id: 'sub_dock_independent', sceneId: 'scene-main', brief: '检查访谈附件', status: 'running', createdAt: at };
   const linked = { ...session, id: running.execution.taskId, brief: '整理用户研究的执行记录' };
   const publish = async (targets, tasks = [], records = []) => {
-    await frame.evaluate((iframe, { tasks, progress }) => {
-      const url = new URL(iframe.src);
+    await page.evaluate(({ tasks, progress }) => {
+      const url = new URL(window.workApp.chatSource);
       const revision = url.searchParams.get('revision');
-      iframe.contentWindow.postMessage({ type: 'beings:work-splits', revision, sceneId: 'scene-main', progress }, 'beings://chat');
-      iframe.contentWindow.postMessage({ type: 'beings:scene-tasks', revision, endpoint: url.searchParams.get('history_scope'), subagentReady: true, tasks }, 'beings://chat');
+      window.workApp.post({ type: 'beings:work-splits', revision, sceneId: 'scene-main', progress });
+      window.workApp.post({ type: 'beings:scene-tasks', revision, endpoint: url.searchParams.get('history_scope'), subagentReady: true, tasks });
     }, { tasks, progress: { records, targets } });
     await chat.locator('#messages').evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   };
@@ -93,7 +92,7 @@ export async function runWorkProgressDock({ page }) {
 
   async function setTheme(theme) {
     await page.evaluate(value => window.workApp.setTheme(value), theme);
-    await chat.locator('html[data-theme="' + theme + '"]').waitFor({ state: 'attached' });
+    await page.locator('#chat-frame[data-theme="' + theme + '"]').waitFor({ state: 'attached' });
   }
   await setTheme('dark');
   await shot('03-attention-dark');
@@ -136,22 +135,23 @@ export async function runWorkProgressDock({ page }) {
   const many = Array.from({ length: 18 }, (_, index) => task('long_' + index, '任务 ' + (index + 1) + ' · ' + longTitle, 'todo', { dispatch: 'pending' }));
   await publish(many);
   await summary('18 项待办');
-  const originalWidth = await frame.evaluate(el => el.style.width);
-  await frame.evaluate(el => { el.style.width = '320px'; });
+  const originalWidth = await chat.evaluate(el => el.style.width);
+  await chat.evaluate(el => { el.style.width = '320px'; });
   await toggle.click();
   await panel.getByText('0/18 已完成', { exact: true }).waitFor();
   assert(await panel.evaluate(el => {
+    const pane = el.closest('#chat-frame').getBoundingClientRect();
     const { left, right, height } = el.getBoundingClientRect();
     const scroll = el.querySelector('section').parentElement;
     const title = el.querySelector('article button span');
-    return innerWidth === 320 && left >= 0 && right <= innerWidth && height <= 385 &&
+    return pane.width === 320 && left >= pane.left && right <= pane.right && height <= 385 &&
       scroll.scrollHeight > scroll.clientHeight && title.scrollWidth > title.clientWidth && title.clientHeight <= 18;
   }));
   await shot('04-narrow-long-list');
   const last = ordinary.getByRole('button', { name: '在事项中打开「' + many.at(-1).title + '」', exact: true });
   await last.scrollIntoViewIfNeeded();
   assert(await last.evaluate(button => button.closest('section').parentElement.scrollTop > 0));
-  await frame.evaluate((el, width) => { el.style.width = width; }, originalWidth);
+  await chat.evaluate((el, width) => { el.style.width = width; }, originalWidth);
   await panel.locator('summary[aria-label="更多操作"]').click();
   await panel.getByRole('button', { name: '继续讨论', exact: true }).waitFor();
   await panel.getByRole('button', { name: '隐藏本次进度', exact: true }).click();
@@ -178,7 +178,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   const folder = path.resolve('test-results/chat-collaboration');
   await mkdir(folder, { recursive: true });
   await page.setViewportSize({ width: 1600, height: 960 });
-  const chat = page.frameLocator('#chat-frame');
+  const chat = page.locator('#chat-frame');
   const input = chat.locator('#input');
   const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
   const toggle = dock.getByRole('button', { name: /^任务进度[， ·]/ });

@@ -3,12 +3,14 @@ import { t } from '../locales/attachments';
 export function postFilePreview(
   data: Record<string, unknown>,
   opener = document.activeElement as HTMLElement | null,
+  host?: import('./chat-host').ChatHost,
 ) {
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => {
     opener?.focus({ preventScroll: true });
     port1.close();
   };
+  if (host) return host.notify(data, [port2]);
   const revision = new URLSearchParams(location.search).get('revision');
   window.parent.postMessage({ ...data, revision }, '*', [port2]);
 }

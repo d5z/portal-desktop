@@ -22,6 +22,7 @@ import { homeKitBundlePath, type HomeKitPreparation } from '../../shared/home/ap
 import { TOWN_ORIGIN, TownClient } from '../../shared/town/client';
 import { readKit, kitLocation } from './catalog';
 import { redact } from '../chat/connection';
+import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { groveEntryKind } from '../../shared/plugins/manifest';
 import type { Settings } from '../../shared/types';
 import type { KitInstallPlan, KitInstallInput } from '../../shared/host/tools';
@@ -272,7 +273,7 @@ export class KitInstaller {
   private pending = new Map<string, Prepared>();
   constructor(
     private fetcher: typeof fetch = fetch,
-    private bundledWindowsPython?: string,
+    private runtime?: { node: string; pnpm: string; python: string },
   ) {}
   async prepare(
     id: string,
@@ -448,45 +449,38 @@ export class KitInstaller {
     const location = await kitLocation(settings);
     const target = path.join(location.directory, item.plan.name);
     if (await exists(target)) throw new Error(t('duplicateKit'));
-    const baseEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      ...(settings.portalEnvironmentPath ? { PATH: settings.portalEnvironmentPath } : {}),
-    };
+    const runtime = this.runtime;
+    if (item.plan.dependency !== 'none' && !runtime) throw new Error(t('runtimeMissing'));
+    const env = managedRuntimeEnvironment(process.env);
+    if (runtime)
+      env.PATH = [
+        path.dirname(runtime.node),
+        path.dirname(runtime.python),
+        settings.portalEnvironmentPath || process.env.PATH,
+      ]
+        .filter(Boolean)
+        .join(path.delimiter);
     let original: string[] = item.manifest.command;
-    if (item.plan.dependency === 'npm') {
-      // npm's JS CLI avoids Windows .cmd shell quoting when npm is available beside Node.
-      const args = [
-        (await exists(path.join(item.directory, 'package-lock.json'))) ? 'ci' : 'install',
-        '--no-audit',
-        '--no-fund',
-      ];
-      if (process.platform === 'win32') {
-        const dirs = (baseEnv.PATH || baseEnv.Path || '').split(path.delimiter);
-        let node = '',
-          npm = '';
-        for (const dir of dirs) {
-          if (!node && (await exists(path.join(dir, 'node.exe'))))
-            node = path.join(dir, 'node.exe');
-          const cli = path.join(dir, 'node_modules/npm/bin/npm-cli.js');
-          if (!npm && (await exists(cli))) npm = cli;
-        }
-        if (!node || !npm) throw new Error(t('nodeMissing'));
-        await runInstallCommand(t('installNpm'), node, [npm, ...args], item.directory, baseEnv);
-      } else await runInstallCommand(t('installNpm'), 'npm', args, item.directory, baseEnv);
-    } else if (item.plan.dependency === 'python') {
-      let python = 'python3';
-      if (process.platform === 'win32') {
-        python =
-          this.bundledWindowsPython && (await exists(this.bundledWindowsPython))
-            ? this.bundledWindowsPython
-            : 'python';
-      }
+    if (runtime && item.plan.dependency === 'npm') {
+      const { node, pnpm } = runtime;
+      const install = (args: string[]) =>
+        runInstallCommand(t('installPnpm'), node, [pnpm, ...args], item.directory, env);
+      const locked = await exists(path.join(item.directory, 'pnpm-lock.yaml'));
+      const legacy = !locked && (await exists(path.join(item.directory, 'package-lock.json')));
+      if (legacy) await install(['import']);
+      await install([
+        'install',
+        '--config.node-linker=hoisted',
+        '--config.dangerously-allow-all-builds=true',
+        locked || legacy ? '--frozen-lockfile' : '--no-frozen-lockfile',
+      ]);
+    } else if (runtime && item.plan.dependency === 'python') {
       await runInstallCommand(
         t('createVenv'),
-        python,
-        ['-m', 'venv', '.venv'],
+        runtime.python,
+        ['-I', '-B', '-m', 'venv', '.venv'],
         item.directory,
-        baseEnv,
+        env,
       );
       const executable = path.join(
         item.directory,
@@ -496,9 +490,18 @@ export class KitInstaller {
       await runInstallCommand(
         t('installPip'),
         executable,
-        ['-m', 'pip', 'install', '-r', 'requirements.txt'],
+        [
+          '-I',
+          '-B',
+          '-m',
+          'pip',
+          '--disable-pip-version-check',
+          'install',
+          '-r',
+          'requirements.txt',
+        ],
         item.directory,
-        baseEnv,
+        env,
       );
       if (/^python[\d.]*$/.test(original[0]))
         original = [
@@ -518,6 +521,8 @@ export class KitInstaller {
     const command = resolve(target);
     if (!path.isAbsolute(command[0]) && (await exists(path.join(item.directory, command[0]))))
       command[0] = path.join(target, command[0]);
+    else if (runtime && command[0] === 'node') command[0] = runtime.node;
+    else if (runtime && ['python', 'python3'].includes(command[0])) command[0] = runtime.python;
     const finalManifest = { ...item.manifest };
     finalManifest.command = command;
     // Portal owns Kit configuration and process lifecycle. Keep credentials in

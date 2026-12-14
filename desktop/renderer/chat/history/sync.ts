@@ -84,11 +84,7 @@ export function createHistorySync(
     historyCacheSeeded = false;
     historyCachePending.length = 0;
     recentHistory.clear();
-    state.items = state.items.filter(
-      (item) =>
-        (item.kind === 'run' || !item.historySeq) &&
-        !(item.kind === 'separator' && item.id.startsWith('gap-')),
-    );
+    state.items = state.items.filter((item) => item.kind === 'run' || !item.historySeq);
     reconciler.resetEpoch();
     options.onHistoryEpochChanged?.();
     try {
@@ -103,7 +99,7 @@ export function createHistorySync(
   function legacySource() {
     if (!epochChecked || needsFullHistory || state.historyLoadFailed || lifetime.aborted)
       return null;
-    const endpoint = new URLSearchParams(location.search).get('history_scope');
+    const endpoint = state.params.get('history_scope');
     if (
       !endpoint ||
       !cacheEndpoint.startsWith('loom:') ||
@@ -207,15 +203,6 @@ export function createHistorySync(
       .sort((a, b) => a.seq - b.seq);
     if (lifetime.aborted || cache !== historyCache) return;
     insertCachedHistory(cached);
-  }
-
-  // Publish one coherent snapshot. The view windows the DOM itself; publishing
-  // ten rows per frame made it anchor to an incomplete first page and flash.
-  function publishHistory(messages: HistoryMessage[]) {
-    if (!messages.length || lifetime.aborted) return;
-    insertCachedHistory(messages);
-    state.items.push({ kind: 'separator', id: `gap-${options.nextId()}`, text: '· · ·' });
-    changed();
   }
 
   function reconcileHistory(opts: RefreshOptions = {}): Promise<number> {
@@ -340,7 +327,7 @@ export function createHistorySync(
         if (lifetime.aborted || cache !== historyCache) return 0;
         if (cached) {
           if (!preserve) resetMessages();
-          publishHistory(cached.messages);
+          insertCachedHistory(cached.messages);
           lastHistorySeq = Math.max(lastHistorySeq, cached.lastSeq);
           historyCacheSeeded = true;
           hydrated = true;
@@ -397,7 +384,7 @@ export function createHistorySync(
 
       if (!incremental && !preserve && startingCache === historyCache && !state.streaming) {
         resetMessages();
-        publishHistory(msgs);
+        insertCachedHistory(msgs);
         added = msgs.length;
       } else {
         added = appendHistoryRows(msgs);

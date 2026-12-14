@@ -205,12 +205,18 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
   const settings: Settings = { endpoint: '', being: '', hasToken: true, portalName: 'manual-upgrade', portalBinary: binary, workspace: oldRoot, autoStart: true, backgroundEnabled: true, allowExec: false, kitsEnabled: false };
   const original = portalConfig(settings) + '\n# exact original configuration\n'; await writeFile(configPath, original);
   const connection = parseConnection(`http://127.0.0.1:1/test-${path.basename(root)}/?token=manual-upgrade-fixture`);
-  const observer = new ExternalPortalObserver();
+  const macPython = path.resolve('resources/portal-runtime/python/bin/python3');
+  const observer = new ExternalPortalObserver(macPython);
   let child: ReturnType<typeof spawn> | undefined;
   try {
+    // The standalone service owns its own interpreter. Start it before testing
+    // discovery, status and stop from a client with invalid host settings.
+    if (process.platform === 'darwin') await writeFile(path.join(oldRoot, '.portal-python'), macPython);
     child = spawn(oldBinary, ['--config', configPath, '--name', settings.portalName], { cwd: oldRoot, stdio: 'ignore',
       env: { ...process.env, PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_SUPERVISED: undefined,
+        PYTHONHOME: undefined, PYTHONPATH: undefined,
         ...(process.platform === 'win32' ? { PSModulePath: path.join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/Modules') } : {}) } });
+    if (process.platform === 'darwin') vi.stubEnv('PYTHONHOME', path.join(root, 'invalid-host-python'));
     const deadline = Date.now() + 60_000;
     let external = [] as Awaited<ReturnType<typeof observer.forUpgrade>>;
     while (!external.length && Date.now() < deadline) {
@@ -232,6 +238,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     console.error('Independent runtime takeover failed:', error);
     throw error;
   } finally {
+    vi.unstubAllEnvs();
     await background.disable();
     const { portableCommand } = await import('../../desktop/main/portal/command');
     await portableCommand(oldBinary, 'stop').catch(() => {});

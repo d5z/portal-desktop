@@ -10,6 +10,7 @@ import { selfHostedCatalog, selfHostedModelIds } from '../models/catalog';
 import { thinkingLabels, type ModelEditorTarget, type ModelPatch } from '../models/model-profiles';
 import { ModelEditor } from './model-editor';
 import { ModelProfiles } from './model-profiles';
+import styles from './model-profiles.module.scss';
 
 export function SubagentModels({
   active,
@@ -237,34 +238,35 @@ export function SubagentModels({
                     : t('loadingModels'))}
             </h3>
             {configured && (
-              <>
-                <div className="model-detail">
+              <ul className={styles.facts}>
+                <li>
                   {[source, config?.inherit_model ? undefined : config?.api]
                     .filter(Boolean)
                     .join(' · ')}
-                </div>
-                <p className="hint">
-                  {[
-                    thinking &&
-                      t('reasoningEffortValue', {
-                        value: thinkingLabels[thinking] || thinking,
-                      }),
-                    config?.max_concurrent &&
-                      t('concurrencyLimitMaxConcurrent', {
-                        max_concurrent: config.max_concurrent,
-                      }),
-                    credentials,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              </>
+                </li>
+                {thinking && (
+                  <li>
+                    {t('reasoningEffortValue', { value: thinkingLabels[thinking] || thinking })}
+                  </li>
+                )}
+                {!!config?.max_concurrent && (
+                  <li>
+                    {t('concurrencyLimitMaxConcurrent', { max_concurrent: config.max_concurrent })}
+                  </li>
+                )}
+                <li>{credentials}</li>
+              </ul>
             )}
           </section>
-          {notice && <p role="status">{notice}</p>}
+          {notice && (
+            <p className={styles.notice} role="status">
+              {notice}
+            </p>
+          )}
           {(configError || statusError || (status && status.health !== 'ok')) && (
             <section
-              className={`subagent-health-status${configError || statusError || status?.health === 'error' ? ' error' : ''}`}
+              className={styles.health}
+              data-error={!!(configError || statusError || status?.health === 'error') || undefined}
               aria-label={t('subagentStatus')}
               role="alert"
             >
@@ -285,7 +287,7 @@ export function SubagentModels({
           )}
 
           {error && (
-            <section className="subagent-health-status error" role="alert">
+            <section className={styles.health} data-error role="alert">
               {error}
             </section>
           )}

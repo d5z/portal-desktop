@@ -54,9 +54,8 @@ try {
     // Card controls belong to the community plugin; Town does not override private selectors.
     await page.screenshot({path:path.join(output,`${scheme}-plugin.png`)});
     await closeManager();
-    await page.evaluate(()=>{const frame=document.querySelector('#chat-frame');frame.src='beings://chat/?name=fixture&revision=theme-fixture';frame.hidden=false;document.querySelector('#welcome').hidden=true;});
-    const chat=await (await page.locator('#chat-frame').elementHandle()).contentFrame();
-    await chat.waitForFunction(()=>document.documentElement.hasAttribute('data-plugin-theme'));
+    const chat = page.locator('#chat-frame');
+    await page.waitForFunction(()=>document.querySelector('#chat-frame').hasAttribute('data-plugin-theme'));
     await appearance();
     const before=await palette();
     await page.locator('#reading-size').focus();await page.locator('#reading-size').press('End');
@@ -67,8 +66,8 @@ try {
     assert.deepEqual(after,before,'reading size must not switch scheme or palette');
     assert.equal(after.scheme,scheme);assert.equal(after.dsDark,scheme==='dark');
     assert.equal(after.colorScheme,scheme);
-    assert.equal(await chat.evaluate(()=>document.documentElement.dataset.theme),scheme);
-    assert.equal(await chat.evaluate(()=>document.documentElement.style.getPropertyValue('--bg')),after.tokens['--bg']);
+    assert.equal(await chat.evaluate(el=>el.dataset.theme),scheme);
+    assert.equal(await chat.evaluate(el=>el.style.getPropertyValue('--bg')),after.tokens['--bg']);
     assert.equal(await page.getByRole('combobox',{name:'主题预设'}).inputValue(),'plugin');
     assert.equal(after.rail,sidebar,'sidebar must use the chosen theme');
     assert.equal(await page.locator('#client-settings-dialog').evaluate(el=>getComputedStyle(el).backgroundColor),control,'settings must use the chosen theme');
@@ -85,12 +84,8 @@ try {
   // Return to a built-in palette; clearing the same light scheme must also work.
   await appearance();await page.locator('#theme-toggle').selectOption('light');
   await page.waitForFunction(()=>!document.body.hasAttribute('data-town-dsh-theme'));
-  await page.evaluate(()=>{const frame=document.querySelector('#chat-frame');frame.src='beings://chat/?name=fixture&revision=theme-fixture-reset';frame.hidden=false;document.querySelector('#welcome').hidden=true;});
-  const resetChat=await (await page.locator('#chat-frame').elementHandle()).contentFrame();
-  // A new chat frame initially restores its cached palette; wait for the shell's
-  // appearance response to clear that palette, not just the already-light scheme.
-  await resetChat.waitForFunction(()=>document.documentElement.dataset.theme==='light' && !document.documentElement.hasAttribute('data-plugin-theme'));
-  assert.equal(await resetChat.evaluate(()=>document.documentElement.style.getPropertyValue('--bg')),'');
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light' && !document.querySelector('#chat-frame').hasAttribute('data-plugin-theme'));
+  assert.equal(await page.locator('#chat-frame').evaluate(el=>el.style.getPropertyValue('--bg')),'');
   await page.getByRole('button',{name:'恢复默认',exact:true}).click();
   assert.equal(await page.locator('#reading-size').inputValue(),'16');
   await page.getByRole('button',{name:'关闭客户端设置',exact:true}).click();

@@ -1,5 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
+import { t as workText } from '../../../shared/locales/work';
 import { localeTag } from '../../../shared/i18n';
 import {
   useCallback,
@@ -473,6 +474,7 @@ export function WorkResultsPanel({
         path={file.path}
         listCard={{
           name: file.name,
+          title: grid && showSource ? '' : undefined,
           menu: menu(t('fileActions'), file.name, () => [
             ...(previewLocal
               ? [
@@ -596,13 +598,7 @@ export function WorkResultsPanel({
     >
       {host ? createPortal(tools, host) : tools}
       <div className={styles.resultLayout} data-result-preview={selected ? true : undefined}>
-        <div
-          className={styles.resultScroll}
-          ref={listScroll}
-          data-project-page={!!scopeProjectId || undefined}
-          data-work-scroll="page"
-          tabIndex={-1}
-        >
+        <div className={styles.resultScroll} ref={listScroll} data-work-scroll="page" tabIndex={-1}>
           <LocalFileAction.Provider value={previewLocal ? previewListFile : undefined}>
             <div className={styles.resultInbox} data-empty={empty || undefined}>
               {empty && (
@@ -622,15 +618,32 @@ export function WorkResultsPanel({
                 className={grid ? `${fileStyles.fileGrid} ${styles.resultGrid}` : undefined}
                 data-layout={layout}
               >
+                {!grid && listRows.length > 0 && (
+                  <div className={styles.resultColumns}>
+                    <span>{t('name')}</span>
+                    <span>{t('resultSource')}</span>
+                    <span>{t('resultDate')}</span>
+                  </div>
+                )}
                 {listRows.map((entry) => {
                   const { row, file, first } = entry;
                   const { id, at, title, owner, projectName } = row;
-                  const source = (!scopeProjectId && projectName) || owner?.title;
-                  const provenance =
-                    !file && row.deliveryVersion
-                      ? [deliveryName(row), source].filter(Boolean).join(' · ')
-                      : source;
+                  const displayTitle =
+                    grid && owner && title === workText('taskTitle', { title: owner.title })
+                      ? owner.title
+                      : title;
+                  const source = (!scopeProjectId && projectName) || owner?.title || row.sourceName;
+                  const showSource = source && (!grid || !!file || source !== displayTitle);
                   const actions = resultMenu(row);
+                  const review = first && awaitingReview(row) && (
+                    <button
+                      className={styles.resultReview}
+                      type="button"
+                      onClick={() => openDelivery(row)}
+                    >
+                      {t('inReview')}
+                    </button>
+                  );
                   return (
                     <article
                       className={styles.inboxResult}
@@ -641,14 +654,14 @@ export function WorkResultsPanel({
                     >
                       {grid && (
                         <div className={styles.resultTileArt} inert>
-                          <FileThumbnail
-                            source={file ? 'local' : undefined}
-                            file={
-                              file
-                                ? { path: file.path, name: file.name, size: file.bytes }
-                                : { path: '', name: title }
-                            }
-                          />
+                          {file ? (
+                            <FileThumbnail
+                              source="local"
+                              file={{ path: file.path, name: file.name, size: file.bytes }}
+                            />
+                          ) : (
+                            <WorkIcon name="task" width={28} />
+                          )}
                         </div>
                       )}
                       <header className={styles.resultHead}>
@@ -658,27 +671,30 @@ export function WorkResultsPanel({
                           <button
                             className={styles.resultTitle}
                             type="button"
-                            title={title}
+                            aria-label={title}
                             aria-expanded={selected?.id === id}
                             aria-controls={selected?.id === id ? detailId : undefined}
                             aria-current={selected?.id === id || undefined}
                             onClick={(event) => openResult(row, event)}
                           >
                             <WorkIcon name="file" width="16" />
-                            <span>{title}</span>
+                            <span data-warm-tooltip={title} data-warm-tooltip-overflow="">
+                              {displayTitle}
+                            </span>
                           </button>
                         )}
-                        {first && awaitingReview(row) && (
-                          <button
-                            className={styles.resultReview}
-                            type="button"
-                            onClick={() => openDelivery(row)}
-                          >
-                            {t('inReview')}
-                          </button>
-                        )}
-                        <span className={styles.resultOrigin} title={provenance}>
-                          {provenance}
+                        {!grid && review}
+                        <span className={styles.resultOrigin} title={grid ? undefined : source}>
+                          {grid && review}
+                          {row.deliveryVersion && (
+                            <span title={deliveryName(row)}>
+                              {file || (grid && review)
+                                ? t('resultVersion', { version: row.deliveryVersion })
+                                : deliveryName(row)}
+                            </span>
+                          )}
+                          {showSource && <span>{source}</span>}
+                          {grid && !showSource && !row.deliveryVersion && !review && dateLabel(at)}
                         </span>
                         {!grid && dateLabel(at)}
                         <WorkIconButton

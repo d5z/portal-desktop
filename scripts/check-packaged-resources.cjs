@@ -21,13 +21,17 @@ compareTree('.vite/build', path.join(vite, 'build'));
 compareTree('.vite/renderer', path.join(vite, 'renderer'));
 const publicRoot = path.join(vite, 'renderer', renderer);
 compareTree('desktop/generated', publicRoot);
+for (const retired of ['chat.html', 'chat.js', 'loom.html']) {
+  if (fs.existsSync(path.join(publicRoot, retired))) throw new Error('Retired entry in app.asar: ' + retired);
+}
+
 // The file comparison below alone would miss an entire omitted license bundle.
 for (const [file, notice] of [
   [path.join(vite, 'build', 'MAIN-LICENSES.txt'), 'node_modules/ws/LICENSE'],
   [path.join(publicRoot, 'RENDERER-LICENSES.txt'), 'node_modules/@deepseek-ai/dsh-client-ui-renderer/LICENSE'],
   [path.join(publicRoot, 'RENDERER-LICENSES.txt'), 'scripts/licenses/qrcode-generator/LICENSE'],
   [path.join(publicRoot, 'THIRD-PARTY-LICENSES.txt'), 'node_modules/echarts/NOTICE'],
-  [path.join(publicRoot, 'THIRD-PARTY-LICENSES.txt'), 'scripts/licenses/ahooks/LICENSE'],
+  [path.join(publicRoot, 'RENDERER-LICENSES.txt'), 'scripts/licenses/ahooks/LICENSE'],
 ]) {
   if (!fs.readFileSync(file).includes(fs.readFileSync(notice))) throw new Error(`${file} is missing ${notice}`);
 }
@@ -65,7 +69,7 @@ for (const file of expected.keys()) {
   for (const ref of refs) {
     const url = new URL(ref, base);
     if (url.protocol !== 'beings:' || !['desktop', 'chat'].includes(url.hostname)) continue;
-    const target = url.pathname === '/' ? (url.hostname === 'chat' ? 'loom.html' : 'index.html') : decodeURIComponent(url.pathname.slice(1));
+    const target = url.hostname === 'desktop' && url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
     if (!fs.statSync(path.join(publicRoot, target), { throwIfNoEntry: false })?.isFile()) throw new Error('Broken packaged link: ' + file + ' -> ' + ref);
     links++;
   }

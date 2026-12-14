@@ -832,7 +832,6 @@ function LegacyChatSettings({
                       ? t('savePendingChangesAtTheTop')
                       : t('saveModelSettings')
                     : t('portalRestart')}
-                  {t('installationRequiresNpmOnThisDevice')}
                 </p>
               </div>
             )}

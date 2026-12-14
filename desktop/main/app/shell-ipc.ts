@@ -107,7 +107,7 @@ export function registerShellIpc(options: {
   handle('beings:browser-open', (url?: string) => getBrowser()?.open(url));
   handle('beings:chat-edit', (command: import('../../shared/host/window').ChatEditCommand) => {
     const widget = focusedFloatingComposer(getWindow());
-    return widget ? editChat(widget, command, 'shell') : editChat(getWindow(), command);
+    return editChat(widget ?? getWindow(), command, 'shell');
   });
   handle('beings:selection-edit', (command: import('../../shared/host/window').ChatEditCommand) =>
     editChat(getWindow(), command, 'shell'),
@@ -160,11 +160,4 @@ export function registerShellIpc(options: {
     const error = await shell.openPath(store.settings.workspace);
     if (error) throw new Error(error);
   });
-  handle('beings:open-loom', () =>
-    exclusive(async () => {
-      if (!store.connection || store.connection.homeAccountId)
-        throw new Error(t('thisConnectionIsForTheDesktop'));
-      getBrowser()?.open(store.connection.link);
-    }),
-  );
 }

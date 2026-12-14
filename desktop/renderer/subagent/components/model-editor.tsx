@@ -3,6 +3,7 @@ import { defaultThinkingLevels, type DefaultThinking } from '../../../shared/sub
 import type { SubagentProfile, SubagentSetup } from '../../../shared/subagent/tasks';
 import { workRunGroupLimit } from '../../../shared/work/executor';
 import { t } from '../../locales/portal';
+import { SettingsField } from '../../shared/components/settings-surface';
 import { t as commonText } from '../../shared/locales/common';
 import {
   customModel,
@@ -13,6 +14,7 @@ import {
   type ModelEditorTarget,
   type ModelPatch,
 } from '../models/model-profiles';
+import styles from './model-profiles.module.scss';
 
 export function ModelEditor({
   target,
@@ -81,43 +83,40 @@ export function ModelEditor({
   };
   return (
     <form
-      className="subagent-custom-editor"
+      className={styles.editor}
       aria-label={t('subagentSettings')}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <label className="field-label" htmlFor="subagent-source">
-        {t('modelSource')}
-      </label>
-      <select
-        ref={source}
-        id="subagent-source"
-        className="field-input"
-        value={inherit ? 'inherit' : 'custom'}
-        onChange={(event) =>
-          setDraft({
-            ...draft,
-            inherit: event.target.value === 'inherit',
-            custom: { ...custom, api_key: '' },
-          })
-        }
-        disabled={busy}
+      <SettingsField
+        htmlFor="subagent-source"
+        label={t('modelSource')}
+        descriptionId="subagent-source-help"
+        description={inherit ? t('selfHostedHint') : t('onlyTheSubagentModelChangesLeave')}
       >
-        <option value="inherit">{current ? t('selfHostedModelDefault') : t('selfHosted')}</option>
-        <option value="custom">{t('customSubagent')}</option>
-      </select>
-      <p className="field-help">
-        {inherit ? t('selfHostedHint') : t('onlyTheSubagentModelChangesLeave')}
-      </p>
+        <select
+          ref={source}
+          id="subagent-source"
+          aria-describedby="subagent-source-help"
+          value={inherit ? 'inherit' : 'custom'}
+          onChange={(event) =>
+            setDraft({
+              ...draft,
+              inherit: event.target.value === 'inherit',
+              custom: { ...custom, api_key: '' },
+            })
+          }
+          disabled={busy}
+        >
+          <option value="inherit">{current ? t('selfHostedModelDefault') : t('selfHosted')}</option>
+          <option value="custom">{t('customSubagent')}</option>
+        </select>
+      </SettingsField>
       {inherit ? (
-        <>
-          <label className="field-label" htmlFor="subagent-self-hosted-model">
-            {t('selfHosted')}
-          </label>
+        <SettingsField htmlFor="subagent-self-hosted-model" label={t('selfHosted')}>
           <select
-            className="field-input"
             id="subagent-self-hosted-model"
             value={selfHostedModel}
             onChange={(event) => setDraft({ ...draft, selfHostedModel: event.target.value })}
@@ -132,16 +131,12 @@ export function ModelEditor({
               </option>
             ))}
           </select>
-        </>
+        </SettingsField>
       ) : (
         <>
           {endpoints.size > 0 && (
-            <>
-              <label className="field-label" htmlFor="subagent-saved-endpoint">
-                {t('savedEndpoint')}
-              </label>
+            <SettingsField htmlFor="subagent-saved-endpoint" label={t('savedEndpoint')}>
               <select
-                className="field-input"
                 id="subagent-saved-endpoint"
                 value={selected ? endpointId(selected) : ''}
                 disabled={busy}
@@ -160,164 +155,153 @@ export function ModelEditor({
                   </option>
                 ))}
               </select>
-            </>
+            </SettingsField>
           )}
-          <label className="field-label" htmlFor="subagent-custom-provider">
-            {t('provider')}
-          </label>
-          <select
-            id="subagent-custom-provider"
-            className="field-input"
-            value={custom.provider || 'portal-custom'}
-            onChange={(event) => updateCustom({ provider: event.target.value, api_key: '' })}
-            disabled={busy}
-          >
-            {[
-              'portal-custom',
-              'openrouter',
-              'openai',
-              'anthropic',
-              'google',
-              'gemini',
-              'groq',
-              'xai',
-            ].map((value) => (
-              <option key={value} value={value}>
-                {value === 'portal-custom' ? t('customEndpoint') : value}
-              </option>
-            ))}
-          </select>
-          <label className="field-label" htmlFor="subagent-custom-model">
-            {t('modelName')}
-          </label>
-          <input
-            id="subagent-custom-model"
-            className="field-input"
-            required
-            value={custom.model}
-            onChange={(event) => updateCustom({ model: event.target.value })}
-            disabled={busy}
-          />
-          {custom.provider === 'portal-custom' && (
-            <>
-              <label className="field-label" htmlFor="subagent-custom-url">
-                {t('endpointUrl')}
-              </label>
-              <input
-                id="subagent-custom-url"
-                className="field-input"
-                required
-                type="url"
-                value={custom.base_url || ''}
-                onChange={(event) => updateCustom({ base_url: event.target.value, api_key: '' })}
-                disabled={busy}
-                spellCheck={false}
-              />
-              <label className="field-label" htmlFor="subagent-custom-api">
-                {t('apiProtocol')}
-              </label>
+          <div className={styles.pair}>
+            <SettingsField htmlFor="subagent-custom-provider" label={t('provider')}>
               <select
-                id="subagent-custom-api"
-                className="field-input"
-                value={custom.api || 'openai-completions'}
-                onChange={(event) => updateCustom({ api: event.target.value, api_key: '' })}
+                id="subagent-custom-provider"
+                value={custom.provider || 'portal-custom'}
+                onChange={(event) => updateCustom({ provider: event.target.value, api_key: '' })}
                 disabled={busy}
               >
                 {[
-                  'openai-completions',
-                  'openai-responses',
-                  'anthropic-messages',
-                  'google-generative-ai',
+                  'portal-custom',
+                  'openrouter',
+                  'openai',
+                  'anthropic',
+                  'google',
+                  'gemini',
+                  'groq',
+                  'xai',
                 ].map((value) => (
-                  <option key={value}>{value}</option>
+                  <option key={value} value={value}>
+                    {value === 'portal-custom' ? t('customEndpoint') : value}
+                  </option>
                 ))}
               </select>
-            </>
+            </SettingsField>
+            <SettingsField htmlFor="subagent-custom-model" label={t('modelName')}>
+              <input
+                id="subagent-custom-model"
+                required
+                value={custom.model}
+                onChange={(event) => updateCustom({ model: event.target.value })}
+                disabled={busy}
+              />
+            </SettingsField>
+          </div>
+          {custom.provider === 'portal-custom' && (
+            <div className={styles.pair}>
+              <SettingsField htmlFor="subagent-custom-url" label={t('endpointUrl')}>
+                <input
+                  id="subagent-custom-url"
+                  required
+                  type="url"
+                  value={custom.base_url || ''}
+                  onChange={(event) => updateCustom({ base_url: event.target.value, api_key: '' })}
+                  disabled={busy}
+                  spellCheck={false}
+                />
+              </SettingsField>
+              <SettingsField htmlFor="subagent-custom-api" label={t('apiProtocol')}>
+                <select
+                  id="subagent-custom-api"
+                  value={custom.api || 'openai-completions'}
+                  onChange={(event) => updateCustom({ api: event.target.value, api_key: '' })}
+                  disabled={busy}
+                >
+                  {[
+                    'openai-completions',
+                    'openai-responses',
+                    'anthropic-messages',
+                    'google-generative-ai',
+                  ].map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </SettingsField>
+            </div>
           )}
-          <label className="field-label" htmlFor="subagent-custom-key">
-            {t('apiKey')}
-          </label>
-          <input
-            id="subagent-custom-key"
-            className="field-input"
-            type="password"
-            autoComplete="off"
-            placeholder={selected ? t('reuseSavedKey') : t('enterAKeyOrLeaveBlank')}
-            value={custom.api_key}
-            onChange={(event) => updateCustom({ api_key: event.target.value })}
-            disabled={busy}
-          />
+          <SettingsField htmlFor="subagent-custom-key" label={t('apiKey')}>
+            <input
+              id="subagent-custom-key"
+              type="password"
+              autoComplete="off"
+              placeholder={selected ? t('reuseSavedKey') : t('enterAKeyOrLeaveBlank')}
+              value={custom.api_key}
+              onChange={(event) => updateCustom({ api_key: event.target.value })}
+              disabled={busy}
+            />
+          </SettingsField>
         </>
       )}
 
-      {!current && (
-        <>
-          <label className="field-label" htmlFor="subagent-profile-name">
-            {t('profileLabel')}
-          </label>
-          <input
-            className="field-input"
-            id="subagent-profile-name"
-            maxLength={256}
-            placeholder={t('profileLabelHint')}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+      <div className={styles.pair}>
+        {!current && (
+          <SettingsField htmlFor="subagent-profile-name" label={t('profileLabel')}>
+            <input
+              id="subagent-profile-name"
+              maxLength={256}
+              placeholder={t('profileLabelHint')}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              disabled={busy}
+            />
+          </SettingsField>
+        )}
+        <SettingsField htmlFor="subagent-custom-thinking" label={t('reasoningEffort')}>
+          <select
+            id="subagent-custom-thinking"
+            value={inherit ? defaultThinking : custom.thinking}
+            onChange={(event) => {
+              if (inherit)
+                setDraft({ ...draft, defaultThinking: event.target.value as DefaultThinking });
+              else updateCustom({ thinking: event.target.value });
+            }}
             disabled={busy}
-          />
-        </>
-      )}
-      <label className="field-label" htmlFor="subagent-custom-thinking">
-        {t('reasoningEffort')}
-      </label>
-      <select
-        id="subagent-custom-thinking"
-        className="field-input"
-        value={inherit ? defaultThinking : custom.thinking}
-        onChange={(event) => {
-          if (inherit)
-            setDraft({ ...draft, defaultThinking: event.target.value as DefaultThinking });
-          else updateCustom({ thinking: event.target.value });
-        }}
-        disabled={busy}
-      >
-        {(inherit ? defaultThinkingLevels : Object.keys(thinkingLabels)).map((value) => (
-          <option key={value} value={value}>
-            {thinkingLabels[value]}
-          </option>
-        ))}
-      </select>
-      {current && (
-        <>
-          <label className="field-label" htmlFor="subagent-concurrency">
-            {t('maximumConcurrentTasks')}
-          </label>
-          <input
-            id="subagent-concurrency"
-            className="field-input"
-            type="number"
-            min={1}
-            step={1}
-            required
-            value={concurrency}
-            onChange={(event) => setConcurrency(event.target.value)}
-            disabled={busy}
-          />
-          <p className="field-help">{t('concurrencyHelp')}</p>
-        </>
-      )}
+          >
+            {(inherit ? defaultThinkingLevels : Object.keys(thinkingLabels)).map((value) => (
+              <option key={value} value={value}>
+                {thinkingLabels[value]}
+              </option>
+            ))}
+          </select>
+        </SettingsField>
+        {current && (
+          <SettingsField
+            htmlFor="subagent-concurrency"
+            label={t('maximumConcurrentTasks')}
+            descriptionId="subagent-concurrency-help"
+            description={t('concurrencyHelp')}
+          >
+            <input
+              id="subagent-concurrency"
+              aria-describedby="subagent-concurrency-help"
+              type="number"
+              min={1}
+              step={1}
+              required
+              value={concurrency}
+              onChange={(event) => setConcurrency(event.target.value)}
+              disabled={busy}
+            />
+          </SettingsField>
+        )}
+      </div>
       {current && <p className="field-help">{t('modelRestartWarning')}</p>}
       {target.action === 'add' && <p className="field-help">{t('profileVerification')}</p>}
       {error && (
-        <section className="subagent-health-status error" role="alert">
+        <section className={styles.health} data-error role="alert">
           <strong>{t('subagentSettingsNotApplied')}</strong>
           <p>{error}</p>
         </section>
       )}
-      <div className="settings-actions">
-        <button type="button" className="llm-custom-link" disabled={busy} onClick={onCancel}>
+      <div className={`settings-actions ${styles.footer}`}>
+        <button type="button" disabled={busy} onClick={onCancel}>
           {commonText('cancel')}
         </button>
-        <button type="submit" className="btn-apply" disabled={busy || unchanged}>
+        <button type="submit" disabled={busy || unchanged}>
           {current
             ? busy
               ? t('verifyingAndApplying')

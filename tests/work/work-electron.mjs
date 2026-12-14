@@ -211,11 +211,11 @@ workTest: try {
   await writeFile(managedFile,reportHtml('首版工作报告','草稿'));
   const assets=path.join(root,'assets');await mkdir(assets);await mkdir(output,{recursive:true});
   if (chatFixture) {
-    for (const name of ['loom.html','chat.js','chat.css','highlight.css']) await copyFile(path.join('desktop/generated',name),path.join(assets,name));
+    for (const name of ['legacy-storage.js','desktop-chat.css','highlight.css']) await copyFile(path.join('desktop/generated',name),path.join(assets,name));
   }
   await writeFile(path.join(root,'.portal-ready.json'),JSON.stringify({pid:123,nonce:'work-fixture'}));
   await writeFile(path.join(root,'.portal-work.json'),JSON.stringify({pid:123,nonce:'work-fixture',port,token:'fixture-private-capability',launchAdmission:'fixture-epoch',images:true,steerAttachments:true,workflowCallbacks:true,questionCallbacks:true,modelSelection:workSubagentModels}));
-  await writeFile(path.join(assets,'index.html'),'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/work.css"><div id="root"></div><script type="module" src="/work.js"></script>');
+  await writeFile(path.join(assets,'index.html'),'<!doctype html><html data-chat-host="desktop"><meta charset="utf-8">'+(chatFixture?'<link rel="stylesheet" href="/desktop-chat.css">':'')+'<link rel="stylesheet" href="/work.css"><div id="root"></div><script type="module" src="/work.js"></script>');
   await rendererBuild({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client';
     import {App} from './desktop/renderer/app/page';
@@ -549,7 +549,7 @@ workTest: try {
     assert.ok(await page.evaluate(() => !getSelection().isCollapsed), 'The desktop shell has a selection');
     assert.ok(beforeSelection.equals(await blankArea()), 'Shell selection cannot paint a highlight across the conversation');
     await page.evaluate(() => getSelection().removeAllRanges());
-    const frame = page.frames().find(frame => frame.url().startsWith('beings://chat/'));
+    const frame = page.mainFrame();
     await frame.waitForFunction(() => performance.getEntriesByName('loom:ready').length > 0);
     await app.evaluate(() => { globalThis.testIdentity = { name: '  春柳  ' }; });
     const status = page.waitForResponse(response => response.url() === 'beings://chat/api/status');
@@ -3919,6 +3919,20 @@ workTest: try {
   const scopedCanvas=page.getByRole('dialog',{name:'编辑执行计划',exact:true});
   assert.equal(await scopedCanvas.getByLabel('项目',{exact:true}).inputValue(),website.id);
   assert.equal(await scopedCanvas.getByLabel('项目',{exact:true}).locator('option').count(),1);
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 490 });
+  const notes = scopedCanvas.locator('summary').filter({ hasText: '执行约束与补充说明' });
+  await notes.click();
+  const note = scopedCanvas.getByRole('textbox', { name: '执行约束与补充说明' });
+  await note.scrollIntoViewIfNeeded();
+  const planFooter = scopedCanvas.getByRole('button', { name: '放入对话草稿', exact: true });
+  const noteBox = await note.boundingBox();
+  const draftBox = await planFooter.boundingBox();
+  assert(noteBox.y + noteBox.height < draftBox.y && draftBox.y + draftBox.height <= 490);
+  assert(await scopedCanvas.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+  await scopedCanvas.screenshot({path:path.join(output,'execution-plan-short.png'),animations:'disabled'});
+  await notes.click();
+  await page.setViewportSize(originalViewport);
   await scopedCanvas.getByRole('button',{name:/1. 制作产品首页/}).click();
   assert.equal(await stepEditor.getByLabel('任务名称').inputValue(),home.title);
   await stepEditor.getByLabel('交付要求',{exact:true}).fill('交付可预览的首页');

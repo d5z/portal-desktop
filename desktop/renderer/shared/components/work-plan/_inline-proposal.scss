@@ -3,7 +3,9 @@
   margin-block: var(--space-lg);
 }
 .plan[data-inline='true'] {
+  display: grid;
   width: 100%;
+  border: 1px solid var(--plan-divider);
   box-sizing: border-box;
   container-type: inline-size;
   border-radius: var(--radius-xl);
@@ -11,8 +13,6 @@
   gap: var(--space-md);
   background: var(--chat-reply-surface, var(--control));
   box-shadow: var(--panel-shadow);
-  font-size: var(--font-sm);
-  line-height: 20px;
 
   .goalPlanHeader h3,
   .overviewHead h3 {
@@ -22,7 +22,9 @@
   }
 
   > .planBody {
-    gap: 12px;
+    gap: var(--space-md);
+    padding: 0;
+    overflow: visible;
   }
   .questionnaire {
     display: flex;
@@ -45,15 +47,10 @@
       }
     }
   }
-  .planBody > section {
-    padding-block-start: 0;
-  }
-
   .planBody > section:not(:first-child),
   .planBody > details,
   .planBody > label.reviewSetting {
-    border-block-start: 1px solid var(--border, var(--line));
-    padding-block-start: 8px;
+    padding-block-start: var(--space-sm);
   }
 
   .questionBody h4 {
@@ -76,7 +73,6 @@
   }
   > footer {
     padding: var(--space-md) 0 0;
-    gap: var(--space-sm);
 
     > label,
     > small {
@@ -87,16 +83,9 @@
     > button {
       min-height: 34px;
       padding: 6px 12px;
-      border-radius: var(--radius-sm);
       white-space: nowrap;
-      font-weight: 500;
-
       &:last-child {
-        font-weight: 600;
         box-shadow: var(--control-shadow);
-      }
-      &:last-child:enabled:hover {
-        opacity: var(--opacity-primary-hover);
       }
       &:has(+ button:last-child) {
         border: 1px solid var(--border, var(--line));
@@ -115,8 +104,7 @@
       flex-wrap: wrap;
       align-items: center;
       min-height: 32px;
-      gap: 4px;
-      padding-inline: 8px;
+      padding-block: 0;
       border: 0;
       border-radius: var(--radius-sm);
 
@@ -128,15 +116,7 @@
 
     > li > button {
       min-height: 32px;
-      gap: 8px;
-      padding: 4px 0;
-      font-size: 14px;
-      line-height: 20px;
-    }
-
-    small {
-      font-size: 12px;
-      line-height: 18px;
+      gap: var(--space-sm);
     }
   }
   .planBody > details {
@@ -146,9 +126,6 @@
     padding-block-end: 0;
     summary {
       padding-block: 4px;
-    }
-    summary small {
-      margin-left: 4px;
     }
   }
 }

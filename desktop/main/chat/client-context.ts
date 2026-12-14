@@ -27,8 +27,7 @@ export class ClientContextReader {
       this.window = window;
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       window.webContents.on('will-navigate', (event) => event.preventDefault());
-      // IndexedDB is keyed by both frame origin and top-level site. Match the
-      // actual shell (including the Vite origin in development), not chat alone.
+      // The desktop conversation now owns its history in the shell origin.
       this.ready = window
         .loadURL(new URL('client-context-host.html', this.shellURL).href)
         .catch((error) => {
@@ -38,10 +37,7 @@ export class ClientContextReader {
     }
     const window = this.window;
     await this.ready;
-    const frame = window.webContents.mainFrame.frames.find(
-      (frame) => frame.url === 'beings://chat/client-context.html',
-    );
-    if (!frame) throw new Error('Client history frame unavailable');
+    const frame = window.webContents.mainFrame;
     const result = await frame.executeJavaScript(
       `window.clientCommand(${[scope, request.verb, request.args, request.sceneId, request.scenes]
         .map((value) => JSON.stringify(value ?? null))

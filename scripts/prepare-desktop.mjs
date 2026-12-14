@@ -17,7 +17,7 @@ try { await access(destination); }
 catch {
   const source = path.join(portalSource, 'target/release', binaryName);
   try { await copyFile(source, destination); if (process.platform !== 'win32') await chmod(destination, 0o755); }
-  catch { console.log('Portal binary not found. Chat is available; run npm run build:portal to bundle the local engine.'); }
+  catch { console.log('Portal binary not found. Chat is available; run pnpm run build:portal to bundle the local engine.'); }
 }
 const binaryExists = await access(destination).then(() => true, error => {
   if (error.code === 'ENOENT') return false;
@@ -33,4 +33,4 @@ if (binaryExists) {
   await preparePortalRuntime();
   await writeRuntimeBundle();
 }
-console.log('Prepared local Loom assets (no CDN requests).');
+console.log('Prepared desktop assets.');

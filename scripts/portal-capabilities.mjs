@@ -4,7 +4,7 @@ export function assertPortalPermissionModes(help) {
   const option = /--permission-mode\b[^\[]*\[possible values:\s*([^\]]+)\]/.exec(help);
   const modes = new Set(option?.[1].split(',').map(value => value.trim()));
   for (const mode of ['supervised', 'full-access']) {
-    if (!modes.has(mode)) throw new Error(`Bundled Portal does not support permission mode '${mode}'. Run npm run build:portal.`);
+    if (!modes.has(mode)) throw new Error(`Bundled Portal does not support permission mode '${mode}'. Run pnpm run build:portal.`);
   }
 }
 

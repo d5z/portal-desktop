@@ -1,13 +1,14 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Real chat bundle, 1,000 cached rows, resource requests and streamed/tool output.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 const paragraphs = Number(process.env.PERF_PARAGRAPHS || 90);
 const interval = Number(process.env.PERF_INTERVAL_MS || 16);
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async name=>['/'+name,await readFile('desktop/generated/'+name)])));
+const assets = await standaloneChat();
 if (process.env.PERF_DESKTOP === '1') {
-  assets.set('/loom.html', Buffer.from(assets.get('/loom.html').toString().replace('<html', '<html data-chat-host="desktop"')));
+  assets.set('/chat.html', Buffer.from(assets.get('/chat.html').toString().replace('<html', '<html data-chat-host="desktop"')));
 }
 const id = n => 'msg_' + n.toString(16).padStart(64,'0');
 const receipt = {type:'being.image-generation',version:1,being_id:'fixture',jobs:[{index:1,title:'row 967',submission:'accepted',generation_id:'gen_perf',client_request_id:'perf',error_code:null}]};
@@ -54,7 +55,7 @@ try {
     request.onupgradeneeded=()=>{const db=request.result;db.createObjectStore('messages',{keyPath:'seq'}).createIndex('scene','scene_id');db.createObjectStore('meta',{keyPath:'key'});};
     request.onsuccess=()=>{const db=request.result,tx=db.transaction(['messages','meta'],'readwrite');for(const row of rows)tx.objectStore('messages').put(row);tx.objectStore('meta').put({key:'state',lastSeq:1000});tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};
   }),history);
-  await page.goto(origin+'/loom.html?revision=perf&scene_id=perf&history_scope='+encodeURIComponent(origin));
+  await page.goto(origin+'/chat.html?revision=perf&scene_id=perf&history_scope='+encodeURIComponent(origin));
   await page.getByText('row 1000',{exact:true}).waitFor();
   await page.getByText('row 999',{exact:true}).waitFor();
   assert.ok(await page.locator('.message').count()<=40,'1,000 cached rows only mount the latest page');

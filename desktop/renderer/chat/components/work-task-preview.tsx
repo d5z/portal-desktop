@@ -1,6 +1,7 @@
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { LocalFilePreviewOpen } from '../../shared/components/local-file-link';
 import { workTaskProgress } from '../models/work-progress';
 import { workStages, type WorkStage } from '../../../shared/work/domain';
 import { beingTaskActions } from '../../../shared/work/view';
@@ -46,6 +47,9 @@ export function WorkTaskPreview({
   openWork: (id: string) => void;
   send: (message: string, admitted: (ok: boolean) => void) => void;
 }) {
+  // Native modals make the sibling preview drawer inert. Retain the task while
+  // the file is open, then restore its dialog and any unsent review notes.
+  const previewOpen = useContext(LocalFilePreviewOpen);
   const isGoal = task.id.startsWith('goal_');
   const { result, prerequisiteId } = task;
   const [note, setNote] = useState('');
@@ -97,7 +101,7 @@ export function WorkTaskPreview({
   };
   return (
     <Dialog
-      open
+      open={!previewOpen}
       busy={sending}
       onClose={close}
       className={styles.preview}

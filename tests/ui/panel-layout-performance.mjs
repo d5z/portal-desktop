@@ -41,7 +41,7 @@ try {
   const toggle=page.getByRole('button',{name:'资料',exact:true});
   await toggle.click();
   await page.waitForFunction(()=>!document.querySelector('#being-info').hasAttribute('data-animating'));
-  await page.frameLocator('#chat-frame').locator('.message').nth(9).waitFor();
+  await page.locator('#chat-frame').locator('.message').nth(9).waitFor();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));
@@ -63,7 +63,7 @@ try {
     const after = await metrics();
     return {...result, performance: {taskMs: (after.TaskDuration-before.TaskDuration)*1000, layoutMs: (after.LayoutDuration-before.LayoutDuration)*1000, layouts: after.LayoutCount-before.LayoutCount, styles: after.RecalcStyleCount-before.RecalcStyleCount}};
   };
-  const child=page.frames().find(frame=>frame.url().includes('/loom.html'));
+  const child=page.mainFrame();
   const readingBefore = await child.evaluate(async()=>{
     const messages=document.querySelector('#messages');
     messages.dispatchEvent(new WheelEvent('wheel',{deltaY:-300,bubbles:true}));

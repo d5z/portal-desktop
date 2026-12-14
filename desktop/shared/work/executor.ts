@@ -36,7 +36,7 @@ export const workAgentGuides: Record<
 > = {
   codex: {
     url: 'https://developers.openai.com/codex/cli/',
-    commands: [{ label: t('terminalNpm'), command: 'npm install -g @openai/codex' }],
+    commands: [{ label: t('terminalPnpm'), command: 'pnpm add -g @openai/codex' }],
     setup: t('codexSetup'),
   },
   deepseek: {

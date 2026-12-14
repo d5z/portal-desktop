@@ -32,7 +32,7 @@ it.skipIf(process.platform !== 'darwin')('finds old client guardians even betwee
     if (args[0] === 'print') throw new Error('not loaded');
     throw new Error('unexpected command');
   };
-  const observer = new ExternalPortalObserver(run, 'darwin', home);
+  const observer = new ExternalPortalObserver('/fixture/python3', run, 'darwin', home);
   const connection = parseConnection('https://example.org/fixture/?token=rotated-token');
   const found = await observer.conflicts(connection, own.root);
   expect(found).toHaveLength(1);
@@ -60,7 +60,7 @@ it.each(['powershell.exe', 'portal-background-v1.exe'])('identifies owned Window
     if (script.includes('GetOwnerSid')) return JSON.stringify([{ pid: 1234, binary }]);
     throw new Error('Config file not found: status');
   };
-  const observer = new ExternalPortalObserver(run, 'win32', home);
+  const observer = new ExternalPortalObserver('/fixture/python3', run, 'win32', home);
   const connection = parseConnection('https://example.org/fixture/?token=current-token');
   expect(await observer.conflicts(connection)).toMatchObject([{ root, service: { label: 'town.beings.desktop.portal.aa', existing: false, name: 'windows-laptop' } }]);
   expect(await observer.conflicts(connection, root)).toEqual([]);

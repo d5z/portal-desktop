@@ -93,6 +93,7 @@ export function PlanSteps({
       ) : (
         <ol className={styles.planRows}>
           {steps.map((s, i) => {
+            const needsInstruction = manual && s.included && !s.instruction.trim();
             const details = [
               !s.included && !manual && t('excluded'),
               (manual || s.executor) && names[s.executor],
@@ -103,6 +104,7 @@ export function PlanSteps({
                     .map((n) => t('quotedTitle', { title: steps[n - 1].title }))
                     .join(listSeparator),
                 }),
+              needsInstruction && t('addDeliveryRequirements'),
             ]
               .filter(Boolean)
               .join(' · ');
@@ -132,7 +134,14 @@ export function PlanSteps({
                 >
                   <span>
                     <strong>{s.title}</strong>
-                    {details && <small id={`${detailId}-step-${i}`}>{details}</small>}
+                    {details && (
+                      <small
+                        id={`${detailId}-step-${i}`}
+                        data-incomplete={needsInstruction || undefined}
+                      >
+                        {details}
+                      </small>
+                    )}
                   </span>
                   <Icon
                     name="chat-edit"

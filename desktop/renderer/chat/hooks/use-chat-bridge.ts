@@ -27,7 +27,7 @@ export function useChatBridge(
     }
   });
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light',
+    state.params.get('theme') === 'dark' ? 'dark' : 'light',
   );
   const resetSearchIndex = useRef<() => void>(() => {});
   useEffect(() => {
@@ -67,7 +67,7 @@ export function useChatBridge(
         reasoning: (show) => {
           setShowReasoning(show);
           try {
-            localStorage.setItem('beings:show-reasoning', String(show));
+            if (!state.host) localStorage.setItem('beings:show-reasoning', String(show));
           } catch {
             /* In-memory preference remains usable. */
           }
@@ -122,10 +122,11 @@ export function useChatBridge(
       () => historyReady,
     );
     historyReady = runtime.start();
-    if (parent === window) composer.current?.focus();
+    state.host?.actions.ready();
+    if (!state.embedded) composer.current?.focus();
     else {
       bridge.send({ type: 'beings:chat-autofocus-request' });
-      if (state.currentScene.sceneId && !new URLSearchParams(location.search).has('home_session'))
+      if (state.currentScene.sceneId && !state.params.has('home_session'))
         bridge.send({ type: 'beings:work-progress-refresh', sceneId: state.currentScene.sceneId });
     }
     return () => {
@@ -162,11 +163,11 @@ export function useChatBridge(
     if (mobileWeb) bridge.send({ type: 'beings:chat-panel', panel });
   }, [bridge, mobileWeb, panel]);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    if (!state.host) document.documentElement.dataset.theme = theme;
+  }, [theme, state]);
   useEffect(() => {
-    document.title = 'Loom · ' + state.name;
-  }, [state.name]);
+    if (!state.host) document.title = state.name;
+  }, [state.name, state]);
   const close = () => {
     setPanel(null);
     if (panelReturnsToSettings) bridge.send({ type: 'beings:settings-route-dismissed' });

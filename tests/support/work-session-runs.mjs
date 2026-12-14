@@ -59,7 +59,7 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   await search.fill('志愿者');
   await searchSessions.getByRole('button', { name: '整理社区志愿者的联系清单', exact: true }).click();
   await composer.fill('A 先按服务时段整理。');
-  const chatDraft = page.frameLocator('#chat-frame').locator('#input');
+  const chatDraft = page.locator('#chat-frame').locator('#input');
   await mainChat.click();
   await chatDraft.fill('这是主对话中的独立草稿');
   assert.equal(await composer.innerText(), 'A 先按服务时段整理。');

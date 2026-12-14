@@ -207,7 +207,10 @@
       border-radius: var(--radius-circle);
       background: var(--switch-thumb);
       box-shadow: none;
-      transition: transform 0.15s;
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 0.15s;
+      }
+
       content: '';
     }
     &:checked {
@@ -244,22 +247,23 @@
 .attributeChips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   padding-inline: 8px;
 
   button {
     display: inline-flex;
-    min-height: 24px;
+    min-height: var(--work-compact-control-height);
     align-items: center;
     gap: 4px;
     padding: 0 8px;
     border: 1px solid var(--work-divider);
-    border-radius: 999px;
+    border-radius: var(--work-control-radius);
     color: var(--secondary);
     font-size: var(--font-xs);
 
     &[aria-pressed='true'] {
-      background: var(--work-subtle-surface);
+      border-color: color-mix(in srgb, var(--accent) 32%, var(--bg));
+      background: color-mix(in srgb, var(--accent) 8%, var(--bg));
       color: var(--text);
     }
     &:hover {

@@ -1,3 +1,4 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {mkdtemp, mkdir, writeFile, readFile, readdir, rm} from 'node:fs/promises';
@@ -7,12 +8,13 @@ import {_electron as electron} from 'playwright';
 const directory=await mkdtemp(path.join(os.tmpdir(),'town-attachments-'));
 let application;
 try {
+  await standaloneChat(directory);
   await build({stdin:{loader:'ts',resolveDir:process.cwd(),contents:`
     import {app, protocol, BrowserWindow, session, net} from 'electron';
     import {createServer} from 'node:http';
     import {AttachmentDownloads} from './desktop/main/chat/downloads';
     import {ChatProxy} from './desktop/main/chat/proxy';
-    import {registerLocalProtocol} from './desktop/main/app/protocol';
+    import {registerLocalProtocol} from './tests/support/chat-protocol';
     app.setPath('userData',${JSON.stringify(path.join(directory,'profile'))});
     protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
     app.whenReady().then(async()=>{
@@ -71,7 +73,7 @@ try {
         return Response.json({name:'Alice',being_id:'alice',sbs_enabled:false});
       },scene);
       const localDownloads=new AttachmentDownloads(${JSON.stringify(path.join(directory,'profile'))},async()=>{downloads.push('choose');return ${JSON.stringify(directory)};},async file=>{downloads.push('open');return '';},file=>downloads.push('reveal'));
-      registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))}, proxy, { downloads: localDownloads });
+      registerLocalProtocol(${JSON.stringify(directory)}, proxy, { downloads: localDownloads });
       const window=new BrowserWindow({width:1100,height:1000,show:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
       window.webContents.on('will-navigate', event => event.preventDefault());
       window.webContents.on('will-frame-navigate', event => event.preventDefault());

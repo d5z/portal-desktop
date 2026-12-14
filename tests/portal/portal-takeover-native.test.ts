@@ -18,7 +18,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
     workspace: root, autoStart: false, backgroundEnabled: true, allowExec: false, kitsEnabled: false };
   const connection = parseConnection(`http://127.0.0.1:1/${path.basename(root)}/?token=local-test`);
   const unrelated = parseConnection(`http://127.0.0.1:1/${path.basename(root)}-other/?token=local-test`);
-  const observer = new ExternalPortalObserver();
+  const observer = new ExternalPortalObserver(path.resolve('resources/portal-runtime/python/bin/python3'));
   try {
     await old.enable(settings, connection);
     await other.enable({ ...settings, portalName: 'other-being' }, unrelated);

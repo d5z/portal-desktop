@@ -8,7 +8,7 @@ Town 使用自己的 Electron 外壳、导航、工具库和 Being 聊天界面�
 
 入口：**工具库 → Plugin → 第三方插件**，或 **客户端设置 → 插件 → 第三方插件**。Kit 中直接内嵌管理页；从客户端设置进入时使用同一管理界面的浮层。使用 [Grove SDK](../DEVELOPER-API-SDK.md#grove-插件-sdk) 的插件在「官方插件」页管理。
 
-支持 npm 包名/指定版本、Git URL、本地目录和 npm `.tgz`。依赖安装到独立目录，Git 来源需要本机 Git。先下载并读取清单，再确认安装；默认不执行生命周期脚本，确认框可选择允许该包及其依赖执行安装/构建脚本。构建通过 `npm rebuild` 执行；依赖必须适配当前系统和宿主 Node，源码包如只提供独立构建命令仍需先自行构建。第三方宿主具有本机 Node 权限，界面代码运行在 Town 主页面。
+支持 npm 包名/指定版本、Git URL、本地目录和 npm `.tgz`。依赖安装到独立目录，Git 来源需要本机 Git。先下载并读取清单，再确认安装；默认不执行生命周期脚本，确认框可选择允许该包及其依赖执行安装/构建脚本。构建通过 `pnpm rebuild` 执行；依赖必须适配当前系统和宿主 Node，源码包如只提供独立构建命令仍需先自行构建。第三方宿主具有本机 Node 权限，界面代码运行在 Town 主页面。
 
 安装前会检查清单中的 DSH 版本和平台。确认安装或启用后，若缺少宿主服务或客户端依赖，管理页会直接定位到插件，并列出缺少的能力。首次安装的包会保留，但启动失败时自动停用并保留原因。补齐依赖后可以重新启用。Town 启动时发现插件未能加载，也会提示并停用该插件。
 
@@ -83,12 +83,12 @@ Town 使用自己的 Electron 外壳、导航、工具库和 Being 聊天界面�
 先用宿主契约测试验证插件依赖，再按插件使用的功能选择生命周期、主题或 Electron 用例。
 
 ```sh
-npm run typecheck
-npm test -- tests/plugins/dsh-
+pnpm run typecheck
+pnpm test tests/plugins/dsh-
 node tests/plugins/dsh-pet-host.mjs
 node tests/plugins/dsh-lifecycle.mjs
 
-npm run build:chat && node scripts/build-dsh-host.mjs
+pnpm run build:chat && node scripts/build-dsh-host.mjs
 DSH_TEST_CONTRACTS=1 node tests/plugins/dsh-community-electron.mjs
 DSH_THEME_PLUGIN_DIR=/path/to/dsh-vscode-themes2 node tests/plugins/dsh-appearance-electron.mjs
 DSH_BOOT_SUITE_DIR=/absolute/path/to/dsh-boot-suite node tests/plugins/dsh-plugins-electron.mjs

@@ -1,9 +1,10 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile,mkdir} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 await mkdir('test-results',{recursive:true});
-const assets=new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async f=>['/'+f,await readFile('desktop/generated/'+f)])));
+const assets = await standaloneChat();
 const base=new Date(2026,9,29,15,30).getTime();
 const history=[['user','第一条消息',0],['being','这段文字可以选中并添加到聊天。',60000],['being','**加粗内容**\n\n> 引用内容\n\n`# 保留符号 *不是格式*`\n\n```js\nconst value = 1;\n```',120000],['user','六分钟后的问题',480000]].map(([role,content,offset],i)=>({seq:i+1,role,content,scene_id:'message-flow',at:new Date(base+offset).toISOString()}));
 let sends=0;
@@ -31,7 +32,7 @@ try{
    window.listenerCounts=()=>Object.fromEntries([...tracked].filter(([key,values])=>values.size&&/:(contextmenu|pointermove|pointerdown|scroll|resize|blur):/.test(key)).map(([key,values])=>[key,values.size]));
  });
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=message-flow`);
+ await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?scene_id=message-flow`);
  await page.getByText('六分钟后的问题',{exact:true}).waitFor();
  assert.equal(await page.locator('.message-time-divider').count(),2);
  assert.equal(await page.locator('.message .meta time').count(),0);

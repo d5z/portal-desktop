@@ -144,7 +144,6 @@ export interface DesktopRequests {
   'beings:portal-log-reference': Desktop['portalLogReference'];
   'beings:diagnostics': Desktop['diagnostics'];
   'beings:diagnostics-export': Desktop['exportDiagnostics'];
-  'beings:open-loom': Desktop['openLoom'];
 }
 
 export type DesktopResult<K extends keyof DesktopRequests> = Awaited<

@@ -266,8 +266,8 @@
 
     > button.title {
       flex: 1;
-      font-size: 13.5px;
-      font-weight: 480;
+      font-size: var(--font-ui);
+      font-weight: 500;
 
       &:is(:hover, :active) {
         background: transparent;
@@ -300,7 +300,7 @@
   }
 
   .properties[data-layout='row'] > [data-work-row-metadata] {
-    gap: 6px;
+    gap: var(--space-sm);
 
     > [data-work-property='projectId'] {
       max-inline-size: 144px;
@@ -392,12 +392,28 @@
 }
 
 @container (max-width: 520px) {
-  .row {
-    padding-inline-end: 8px;
-  }
-
   .entry:not([data-card]) :is(.run[data-run-status], .judgment) > span:last-child {
     display: none;
+  }
+}
+
+@container (max-width: 350px) {
+  .entry[data-task-collection]:not([data-card]) {
+    .row {
+      grid-template-columns: 28px var(--task-priority, 0) 26px minmax(0, 1fr);
+      padding-block: 6px;
+    }
+
+    .titleCell {
+      padding-inline-end: 0;
+    }
+
+    .properties[data-layout='row'] > [data-work-row-metadata] {
+      grid-area: 2 / 4;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
   }
 }
 

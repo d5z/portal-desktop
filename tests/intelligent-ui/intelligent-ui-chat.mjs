@@ -1,9 +1,10 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { compileAsync } from 'sass';
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css', 'iui-runtime.html'].map(async f => ['/' + f, await readFile('desktop/generated/' + f)])));
+const assets = await standaloneChat();
 const protocol = await readFile('desktop/main/app/protocol.ts', 'utf8');
 const declaration = protocol.match(/\bconst\s+CHAT_CONTENT_SECURITY_POLICY\s*=\s*"([^"]+)"\s*;/);
 assert(declaration, 'Expected the chat content security policy in the desktop protocol');
@@ -31,7 +32,7 @@ const server = createServer(async (req, res) => {
     event('content_block_delta', { delta: { text: '```intelligent-ui\n' + source.slice(0, split) + ',' } });
     return;
   }
-  if (url.pathname === '/loom.html') res.setHeader('Content-Security-Policy', policy.replace('beings://chat/', `http://127.0.0.1:${server.address().port}/`));
+  if (url.pathname === '/chat.html') res.setHeader('Content-Security-Policy', policy.replace('beings://chat/', `http://127.0.0.1:${server.address().port}/`));
   if (assets.has(url.pathname)) { res.setHeader('Content-Type', url.pathname.endsWith('.js') ? 'text/javascript' : url.pathname.endsWith('.css') ? 'text/css' : 'text/html'); return res.end(assets.get(url.pathname)); }
   return json({ sbs_enabled: false, being_name: 'Fixture', presets: [] });
 });
@@ -42,7 +43,7 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=desktop-fixture`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?scene_id=desktop-fixture`);
   const input = page.getByRole('textbox', { name: '消息输入框', exact: true });
   await input.fill('保留我的草稿');
   await page.getByRole('button', { name: '添加附件和工具' }).click();

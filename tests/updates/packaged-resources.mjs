@@ -16,7 +16,7 @@ const profile = await mkdtemp(path.join(os.tmpdir(), 'portal packaged resources 
 const options = { executablePath: await desktopExecutable(), cwd: profile, env: {
   ...process.env, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1',
 } };
-let app, server, proxy;
+let app, server, proxy, heart;
 try {
   app = await launchDesktop(options);
   assert(await app.evaluate(({ app }) => app.isPackaged));
@@ -30,7 +30,10 @@ try {
   }
   // Follow each document's actual links through the packaged protocol, including
   // Vite's hashed bundle names and the chat origin's resource allowlist.
-  const urls = new Set(['beings://desktop/', 'beings://chat/', 'beings://chat/iui-runtime.html',
+  for (const url of ['beings://chat/', 'beings://chat/?ui_examples=1', 'beings://chat/chat.html', 'beings://chat/chat.js','beings://desktop/chat.html','beings://desktop/chat.js']) {
+    assert.equal(await app.evaluate(async ({net},url)=>(await net.fetch(url)).status,url),404,url);
+  }
+  const urls = new Set(['beings://desktop/', 'beings://chat/ui-examples.html', 'beings://chat/iui-runtime.html',
     'beings://desktop/client-context-host.html', 'beings://desktop/pptx-preview.html',
     'beings://desktop/pdf.worker.min.js', 'beings://desktop/pdf-cmaps/Adobe-GB1-UCS2.bcmap',
     'beings://desktop/pdf-fonts/FoxitSerif.pfb']);
@@ -52,10 +55,23 @@ try {
   }
   console.log('PASS packaged desktop, chat and preview resource URLs:', urls.size);
   // Seed an explicit Loom connection so chat can open while Home starts up.
-  const [connection, home] = await app.evaluate(({ safeStorage }) => [
-    { link: 'http://127.0.0.1:1/test/?token=fixture', directLoom: true },
+  const {scene_id} = JSON.parse(await readFile(path.join(profile,'chat-scene.json'),'utf8'));
+  const messages = [];
+  for (const name of ['ccitt','jbig2','jpeg2000']) {
+    const file = path.join(profile, name + '.pdf');
+    await writeFile(file, await readFile(new URL('../fixtures/pdf-decoders/' + name + '.pdf', import.meta.url)));
+    messages.push({seq:messages.length + 1, scene_id, role:'being', content:'['+name+'.pdf](<'+file+'>)', at:new Date().toISOString()});
+  }
+  heart = createProxyServer((req, res) => {
+    if(req.url.includes('/api/stream/active')) { res.writeHead(204).end(); return; }
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({being_name:'test',messages}));
+  });
+  await new Promise(resolve => heart.listen(0,'127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + heart.address().port;
+  const [connection, home] = await app.evaluate(({ safeStorage }, origin) => [
+    { link: origin + '/test/?token=fixture', directLoom: true },
     { version: 1, tokens: { access: 'fixture', refresh: 'fixture', expires: Date.now() + 3600000, subject: 'fixture' } },
-  ].map(value => safeStorage.encryptString(JSON.stringify(value)).toString('base64')));
+  ].map(value => safeStorage.encryptString(JSON.stringify(value)).toString('base64')),origin);
   const jpeg = Buffer.from(await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(4, 255), { width: 1, height: 1 }).toJPEG(90).toString('base64')), 'base64');
   await app.close(); app = undefined;
   await writeFile(path.join(profile, 'connection.json'), JSON.stringify({ version: 1, settings: { backgroundEnabled: false, autoStart: false, workspace: profile }, credential: connection }));
@@ -70,7 +86,7 @@ try {
     // A restored Home session refreshes its OAuth token to look up the native binding.
     '/native/oauth/token': { access_token: 'fixture', refresh_token: 'fixture', token_type: 'Bearer', expires_in: 3600 },
     '/v1/me': { being: { id: 'p', being_id: 'test' }, storage: { status: 'ready' }, computer_enabled: true },
-    '/v1/me/heart': { configured: true, heart_being_id: 'test', origin: 'http://127.0.0.1:1' },
+    '/v1/me/heart': { configured: true, heart_being_id: 'test', origin },
     '/v1/me/computer': computer, '/v1/me/computer/browser': { ready: true },
     '/v1/me/computer/desktop-ticket': { ticket: 'fixture', connect_url: 'https://' + host + '/desktop/connect?ticket=fixture', expires_at: new Date(Date.now() + 120000).toISOString() },
     '/desktop/computer/browser/state': { ready: true, can_control: false },
@@ -113,7 +129,7 @@ try {
   const homeState = await page.evaluate(() => window.beings.home.refresh());
   assert.equal(homeState.binding, 'matched', homeState.error);
   await page.waitForFunction(async () => (await window.beings.home.state()).desktopAccess === 'linked');
-  await page.frameLocator('#chat-frame').locator('#input').waitFor({ state: 'attached' });
+  await page.locator('#chat-frame').locator('#input').waitFor({ state: 'attached' });
   // Exercise the shipped PdfPreview, worker and dynamically imported decoders.
   // A canvas can render successfully while PDF.js silently omits failed images,
   // so require the fixture's white/black pixels, not just a visible preview.
@@ -123,16 +139,23 @@ try {
       pdfErrors.push(message.text()); console.error('Packaged PDF:', message.text());
     }
   });
-  const chat = page.frames().find(frame => frame.url().startsWith('beings://chat/'));
+  const chat = page.locator('#chat-frame');
+  // The shell can stay wide while a side panel leaves only 400px for the transcript.
+  assert.equal(await chat.evaluate(panel => {
+    const width = panel.style.width;
+    const last = document.createElement('div');
+    last.className = 'scene-loading-last';
+    panel.style.width = '400px';
+    panel.append(last);
+    const display = getComputedStyle(last).display;
+    last.remove();
+    panel.style.width = width;
+    return display;
+  }), 'none', 'Narrow conversation uses the compact loading state');
   const screenshots = path.resolve('test-results/packaged-pdf');
   await mkdir(screenshots, { recursive: true });
   for (const name of ['ccitt', 'jbig2', 'jpeg2000']) {
-    const bytes = [...await readFile(new URL(`../fixtures/pdf-decoders/${name}.pdf`, import.meta.url))];
-    await chat.evaluate(({ name, bytes }) => parent.postMessage({
-      type: 'beings:file-preview', id: name, name: name + '.pdf', extension: 'pdf',
-      blob: new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }),
-      revision: new URLSearchParams(location.search).get('revision'),
-    }, 'beings://desktop'), { name, bytes });
+    await chat.getByText(name+'.pdf',{exact:true}).first().click();
     await page.getByRole('complementary', { name: `文件预览：${name}.pdf`, exact: true }).waitFor();
     await page.waitForFunction(() => {
       const canvas = document.querySelector('.pdf-page canvas');
@@ -157,6 +180,7 @@ try {
   console.log('PASS packaged Home: production open action, local document, preload and first frame.');
 } finally {
   if (app) await app.close();
+  if (heart) await new Promise(resolve => heart.close(resolve));
   if (proxy) await new Promise(resolve => proxy.close(resolve));
   if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   await rm(profile, { recursive: true, force: true });

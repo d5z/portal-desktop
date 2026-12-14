@@ -2,7 +2,7 @@ import { HOME_CHAT_PATH } from '../../shared/home/api';
 import { HomeError } from './protocol';
 import { HomeSessionExpired, type HomeClient } from './client';
 
-const methods: Record<string, string> = {
+export const homeChatMethods: Record<string, string> = {
   '/api/history': 'GET',
   '/api/chat/stream': 'POST',
   '/api/stream/active': 'GET',
@@ -22,13 +22,14 @@ export class HomeChat {
     this.requests.clear();
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, shellOrigin = 'beings://desktop'): Promise<Response> {
     const url = new URL(request.url);
-    const method = methods[url.pathname.slice(HOME_CHAT_PATH.length)];
+    const method = homeChatMethods[url.pathname.slice(HOME_CHAT_PATH.length)];
     if (!method || method !== request.method)
       return new Response(null, { status: method ? 405 : 404 });
     const origin = request.headers.get('Origin');
-    if (origin && origin !== 'beings://chat') return new Response(null, { status: 403 });
+    if (origin && origin !== 'beings://chat' && origin !== shellOrigin)
+      return new Response(null, { status: 403 });
     const session = this.client.sessionVersion;
     if (!this.active()) return new Response(null, { status: 401 });
     if (request.headers.get('X-Home-Session') !== String(session)) {

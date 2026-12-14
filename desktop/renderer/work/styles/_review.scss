@@ -1,38 +1,43 @@
-.canvasTarget {
-  overflow-wrap: anywhere;
-}
 .planActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
-  margin-top: var(--space-md);
+  margin-block: var(--space-sm) var(--space-lg);
 
-  button {
-    display: inline-flex;
-    min-height: 32px;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 12px;
+  > [data-work-button] {
+    white-space: normal;
+  }
+}
+@container task-detail (max-width: 520px) {
+  .planActions {
+    > button {
+      flex: 1 1 auto;
+    }
+    > button:first-child {
+      flex-basis: 100%;
+    }
   }
 }
 .routeFacts {
   display: grid;
-  gap: 4px;
-  margin: 4px 0 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
   font-size: var(--font-sm);
+  line-height: 20px;
 
   > div {
     display: grid;
-    grid-template-columns: 5em minmax(0, 1fr) auto;
+    grid-template-columns: 7em minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-xs) var(--space-md);
-    min-height: 36px;
-    padding-block: 4px;
+    min-height: 32px;
+    padding-block: var(--space-xs);
   }
-  dt,
-  small {
+  dt {
     color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: 18px;
   }
   dd {
     display: flex;
@@ -43,16 +48,23 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
-  dd:only-of-type {
+  dd:not(.routeAction) {
     grid-column: 2 / -1;
+  }
+  dd:has(+ .routeAction) {
+    grid-column: 2;
+  }
+  .executorMark {
+    max-width: 100%;
+    color: var(--text);
   }
   .routeAction {
     justify-self: end;
   }
   .routeAction button,
   .dependencyLink {
-    min-height: 32px;
-    padding: 4px 8px;
+    min-height: var(--work-compact-control-height);
+    padding: var(--space-xs) var(--space-sm);
     border: 0;
     background: transparent;
 
@@ -70,9 +82,29 @@
     overflow-wrap: anywhere;
   }
 }
-@container task-detail (max-width: 280px) {
+.routeFolder {
+  min-width: 0;
+
+  > summary {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    padding-block: 0;
+    color: var(--text);
+    font-size: var(--font-sm);
+
+    > svg {
+      color: var(--secondary);
+    }
+  }
+  > p {
+    margin: 0;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    user-select: text;
+  }
+}
+@container task-detail (max-width: 420px) {
   .routeFacts > div {
-    grid-template-columns: 4.25em minmax(0, 1fr);
+    grid-template-columns: minmax(4em, 28%) minmax(0, 1fr);
     column-gap: var(--space-sm);
   }
   .routeFacts .routeAction {
@@ -81,6 +113,7 @@
 
     button {
       padding-inline: 0;
+      text-align: start;
     }
   }
 }
@@ -505,8 +538,13 @@
   .reviewCriterion {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: var(--space-md);
+    align-items: start;
+    gap: var(--space-xs) var(--space-md);
+
+    > span,
+    > small {
+      padding-block: var(--space-xs);
+    }
   }
   h4 {
     margin: 0;
@@ -521,12 +559,12 @@
     line-height: 18px;
   }
   ol {
-    margin: var(--space-sm) 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
   li {
-    padding-block: 4px;
+    padding-block: var(--space-sm);
   }
   li + li {
     border-block-start: 1px solid var(--work-divider);
@@ -535,13 +573,18 @@
     margin: var(--space-xs) 0 0;
     white-space: pre-wrap;
   }
+  li:has(.criterionId) > p {
+    margin-inline-start: var(--space-2xl);
+  }
   form {
     display: grid;
-    grid-template-columns: minmax(100px, 1fr) minmax(0, 3fr);
+    grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr);
     align-items: start;
-    gap: var(--space-sm) var(--space-md);
+    gap: var(--space-md);
     margin-top: var(--space-sm);
-    padding-block: 8px;
+    padding: var(--space-md);
+    border-radius: var(--work-control-radius);
+    background: var(--work-subtle-surface);
   }
   label {
     display: grid;
@@ -554,12 +597,12 @@
   }
   :is(select, textarea) {
     width: 100%;
+    min-width: 0;
+    min-height: var(--field-height);
+    padding-block: 6px;
     font: inherit;
     font-size: var(--font-sm);
     line-height: 20px;
-  }
-  select {
-    min-height: 32px;
   }
   textarea {
     resize: vertical;
@@ -574,7 +617,8 @@
     line-height: 18px;
   }
   > .reviewActions {
-    padding-block-start: var(--space-sm);
+    padding-block-start: var(--space-md);
+    border-block-start: 1px solid var(--work-divider);
   }
 }
 .reviewCriterion {
@@ -583,10 +627,23 @@
     line-height: 20px;
   }
   .work & > button {
-    min-height: 28px;
-    padding: 4px 6px;
-    font-size: var(--font-sm);
-    line-height: 20px;
+    gap: var(--space-xs);
+    padding-inline: var(--space-sm);
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: 18px;
+
+    &:hover:enabled,
+    &[aria-expanded='true'] {
+      color: var(--work-link);
+    }
+    &[aria-expanded='true'] {
+      background: var(--work-subtle-surface);
+
+      > svg {
+        transform: rotate(180deg);
+      }
+    }
   }
   [data-verdict='pass'] & > :last-child {
     color: var(--green);
@@ -602,9 +659,8 @@
   }
 }
 
-@container task-detail (max-width: 375px) {
+@container task-detail (max-width: 440px) {
   .reviewActions[role='group'] {
-    gap: 4px;
     > [data-work-button='ghost'] {
       flex-basis: 100%;
       justify-content: flex-start;
@@ -618,15 +674,23 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-sm);
-  button {
-    min-height: 32px;
-    padding: 4px 12px;
+
+  > [data-work-button],
+  > details [data-work-button] {
+    max-width: 100%;
+    white-space: normal;
   }
-  button:disabled {
-    border-color: var(--work-divider);
-    background: var(--work-subtle-surface);
-    color: var(--secondary);
-    opacity: var(--opacity-disabled-secondary);
+  details {
+    min-width: 0;
+  }
+}
+@container task-detail (max-width: 340px) {
+  .deliveryChecks .reviewCriterion {
+    grid-template-columns: minmax(0, 1fr);
+
+    > :last-child {
+      justify-self: end;
+    }
   }
 }
 @container task-detail (max-width: 400px) {

@@ -1,8 +1,9 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile, mkdir} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async f=>['/'+f,await readFile('desktop/generated/'+f)])));
+const assets = await standaloneChat();
 const sends=[];
 let stream;
 const server=createServer(async(req,res)=>{
@@ -26,7 +27,7 @@ try{
   browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage();page.setDefaultTimeout(15000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=queue-test&scene_strict=1`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?scene_id=queue-test&scene_strict=1`);
   const input=page.getByRole('textbox',{name:'消息输入框'});
   const sendControl = page.locator('#send-btn');
   await sendControl.and(page.getByRole('button',{name:'发送消息',exact:true})).waitFor();

@@ -1,7 +1,8 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Deterministic protocol fixture for computer-use regression of the shipped chat.
-// Run after npm run build:chat. All interactions happen in the rendered UI.
+// Run after pnpm run build:chat. All interactions happen in the rendered UI.
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+const assets=await standaloneChat();
 const scene = 'flow-regression';
 const history = [];
 let sequence = 0, streamNumber = 0, active, pendingHistory = [], failStop = false;
@@ -28,7 +29,7 @@ const document = `<!doctype html><meta charset="utf-8"><title>对话流回归测
 <button id="task">后台任务</button><button id="narrow">窄屏切换</button>
 <button id="reset">重置测量</button><button id="reload">刷新对话</button>
 </header><output id="metrics">等待加载</output>
-<iframe id="chat" src="/loom.html?scene_id=${scene}&scene_strict=1&scene_label=回归测试&revision=fixture&history_scope=fixture&theme=light"></iframe>
+<iframe id="chat" src="/chat.html?scene_id=${scene}&scene_strict=1&scene_label=回归测试&revision=fixture&history_scope=fixture&theme=light"></iframe>
 <script>
 const frame=document.querySelector('iframe');
 const post=data=>frame.contentWindow.postMessage({revision:'fixture',...data},location.origin);
@@ -123,9 +124,9 @@ const server = createServer(async (req,res) => {
     if(action==='finish'&&active&&!active.finished){persist();event('message_stop');active.finished=true;active.response?.end();history.push(...pendingHistory.splice(0));}
     return json({ok:true});
   }
-  if(['/loom.html','/chat.js','/chat.css','/highlight.css'].includes(url.pathname)){
+  if(['/chat.html','/chat.js','/chat.css','/highlight.css'].includes(url.pathname)){
     res.setHeader('Content-Type',url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':'text/html; charset=utf-8');
-    return res.end(await readFile('desktop/generated'+url.pathname));
+    return res.end(assets.get(url.pathname));
   }
   return json({});
 });

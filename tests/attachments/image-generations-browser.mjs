@@ -1,8 +1,9 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async file=>['/'+file,await readFile('desktop/generated/'+file)])));
+const assets = await standaloneChat();
 const receipt={type:'being.image-generation',version:1,being_id:'alice',jobs:['窗台晨光','沙发暖阳','木地板'].map((title,i)=>({index:i+1,title:'暹罗猫 · '+title,submission:'accepted',generation_id:'gen_'+(i+1),client_request_id:'cats-'+(i+1),error_code:null}))};
 const history=[{seq:1,role:'user',content:'生成三张暹罗猫图片',scene_id:'desktop-fixture',at:new Date().toISOString()},{seq:2,role:'being',content:'三张图片任务已提交。\n\n```json\n'+JSON.stringify(receipt)+'\n```\n\n完成后可以直接下载原图。',scene_id:'desktop-fixture',at:new Date().toISOString()}];
 const imageVariants=new Map();
@@ -48,7 +49,7 @@ try{
     return canvas.toDataURL('image/png').split(',')[1];
   }),'base64');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=desktop-fixture&history_scope=${encodeURIComponent('https://echo.beings.town/alice')}`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?scene_id=desktop-fixture&history_scope=${encodeURIComponent('https://echo.beings.town/alice')}`);
   await page.locator('.image-generation-card').last().waitFor();
   assert.equal(await page.locator('.image-generation-card').count(),3);
   assert.deepEqual(await page.locator('.image-generation-caption').allTextContents(),receipt.jobs.map(job=>job.title));

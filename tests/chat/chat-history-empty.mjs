@@ -1,9 +1,10 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Actual React bundle + real IndexedDB; no user profile or live Being requests.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css'].map(async name => ['/' + name, await readFile('desktop/generated/' + name)])));
+const assets = await standaloneChat();
 const history = [
   {seq:1,role:'user',content:'旧场景问题一',scene_id:'old',at:'2026-10-01T01:00:00Z'},
   {seq:2,role:'being',content:'旧场景回复一',scene_id:'old',at:'2026-10-01T01:00:01Z'},
@@ -31,7 +32,7 @@ const server=createServer((request,response)=>{
   response.setHeader('Content-Type','text/html; charset=utf-8');
   if(url.pathname==='/seed'){response.end('<!doctype html><title>Fixture seed</title>');return;}
   const scene=url.searchParams.get('scene')==='old'?'old':'recent';
-  response.end(`<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/loom.html?revision=fixture&history_limit=500&scene_id=${scene}&scene_strict=1"></iframe><script>window.messages=[];addEventListener('message',event=>{if(event.source===document.getElementById('chat').contentWindow)window.messages.push(event.data)});</script>`);
+  response.end(`<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/chat.html?revision=fixture&history_limit=500&scene_id=${scene}&scene_strict=1"></iframe><script>window.messages=[];addEventListener('message',event=>{if(event.source===document.getElementById('chat').contentWindow)window.messages.push(event.data)});</script>`);
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;

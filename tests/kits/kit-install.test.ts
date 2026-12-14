@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import type { HomeKitPreparation } from '../../desktop/shared/home/api';
 import { localKits } from '../../desktop/main/kits/catalog';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -9,8 +11,9 @@ import { c as archive } from 'tar';
 import { KitInstaller, archivePath, dotenv, downloadKit, unpackKit } from '../../desktop/main/kits/install';
 import type { Settings } from '../../desktop/shared/types';
 const dirs: string[] = [];
+const python = path.resolve('resources/portal-runtime/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
-async function fixture(extra = {}) {
+async function fixture(extra = {}, files: Record<string, string> = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'beings-install-')); dirs.push(dir);
   const source = path.join(dir, 'source'); await mkdir(source);
   const manifest = { name: 'fixture-kit', version: '1', command: [process.execPath, '{{KIT_DIR}}/server.mjs'], tools: [{ name: 'ping', description: 'Ping' }], ...extra };
@@ -20,12 +23,14 @@ readline.createInterface({input:process.stdin}).on('line',line=>{ const r=JSON.p
 if(r.method==='tools/call')throw Error('Installer must not invoke tools');
 const result=r.method==='initialize'?{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}:{tools:[{name:'ping',description:'真实工具',inputSchema:{type:'object'}}]};
 process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result})+'\\n'); });`);
-  const file = path.join(dir, 'kit.tar.gz'); await archive({ gzip: true, cwd: source, file }, ['manifest.json', 'server.mjs']);
+  for (const [name, value] of Object.entries(files)) await writeFile(path.join(source, name), value);
+  const file = path.join(dir, 'kit.tar.gz'); await archive({ gzip: true, cwd: source, file }, ['manifest.json', 'server.mjs', ...Object.keys(files)]);
   const config = path.join(dir, 'portal.toml'); const kits = path.join(dir, 'kits');
   await writeFile(config, `kits_dir = ${JSON.stringify(kits)}\nkits_enabled = true\n`);
   const settings: Settings = { endpoint: '', being: '', hasToken: true, workspace: dir, portalBinary: process.execPath, portalName: 'test', autoStart: false, allowExec: false, kitsEnabled: true, portalConfigPath: config };
   const data = await readFile(file); const requests: any[] = [];
-  const installer = new KitInstaller(async (url, options) => { requests.push([url, options]); return String(url).endsWith('/download') ? new Response(data) : Response.json({ name: manifest.name, version: manifest.version, manifest }); });
+  const installer = new KitInstaller(async (url, options) => { requests.push([url, options]); return String(url).endsWith('/download') ? new Response(data) : Response.json({ name: manifest.name, version: manifest.version, manifest }); },
+    {node: process.execPath, python, pnpm: path.resolve('node_modules/pnpm/bin/pnpm.mjs')});
   return { dir, source, data, kits, settings, installer, requests };
 }
 it('downloads and atomically activates a Kit for Portal without a manual import', async () => {
@@ -41,6 +46,42 @@ it('downloads and atomically activates a Kit for Portal without a manual import'
   expect(f.requests[0][1].headers.Authorization).toBeUndefined();
   await expect(f.installer.prepare('fixture-id', f.settings)).rejects.toThrow('同名');
 });
+it.each([false, true])('installs a Node Kit through pnpm after approval (legacy lock: %s)', async legacy => {
+  const pkg = {name: 'kit-test', version: '1.0.0', scripts: {postinstall: 'node install.cjs'}};
+  const f = await fixture({command: ['node', '{{KIT_DIR}}/server.mjs']}, {
+    'package.json': JSON.stringify(pkg),
+    'install.cjs': "require('fs').writeFileSync('installed.txt', process.env.npm_config_user_agent)",
+    ...(legacy && {'package-lock.json': JSON.stringify({lockfileVersion: 3, packages: {'': pkg}})}),
+  });
+  const plan = await f.installer.prepare('fixture-id', f.settings);
+  expect(plan.dependency).toBe('npm'); // Existing Kit protocol.
+  await expect(stat(path.join(f.kits, plan.name))).rejects.toThrow();
+  vi.stubEnv('NODE_OPTIONS', '--require=missing-host-module');
+  try {
+    await f.installer.install({ticket: plan.ticket, environment: {}}, f.settings);
+  } finally { vi.unstubAllEnvs(); }
+  const installed = JSON.parse(await readFile(path.join(f.kits, plan.name, 'manifest.json'), 'utf8'));
+  expect(installed.command[0]).toBe(process.execPath);
+  expect(await readFile(path.join(f.kits, plan.name, 'installed.txt'), 'utf8')).toMatch(/^pnpm\//);
+}, 15000);
+
+it.skipIf(!existsSync(python))('creates a working Kit venv from the bundled Python without a host interpreter', async () => {
+  const f = await fixture({command: ['python3', '{{KIT_DIR}}/server.py']}, {
+    'requirements.txt': '--no-index\n',
+    'server.py': 'import sys, pip; print(sys.base_prefix)',
+  });
+  const settings = {...f.settings, portalEnvironmentPath: f.dir};
+  const plan = await f.installer.prepare('fixture-id', settings);
+  vi.stubEnv('PYTHONHOME', path.join(f.dir, 'missing'));
+  try {
+    await f.installer.install({ticket:plan.ticket, environment:{}}, settings);
+  } finally { vi.unstubAllEnvs(); }
+  const {command} = JSON.parse(await readFile(path.join(f.kits, plan.name, 'manifest.json'), 'utf8'));
+  expect(command[0]).toContain(path.join(f.kits, plan.name, '.venv'));
+  expect(execFileSync(command[0], command.slice(1), {encoding:'utf8', env:{...process.env, PATH:f.dir}}).trim())
+    .toEqual(path.resolve('resources/portal-runtime/python'));
+}, 30000);
+
 it('honors provision.platforms from a downloaded Windows-only Kit', async () => {
   const f = await fixture({ provision: { platforms: ['win32'] } });
   if (process.platform === 'win32') {

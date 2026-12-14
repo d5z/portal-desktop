@@ -147,7 +147,7 @@ export const messages = {
   },
   pleaseReviewTheAttachments: { en: 'Please review the attachments.', zh: '请查看附件。' },
   pleaseReviewTheAttachedImages: { en: 'Please review the attached images.', zh: '请查看附图。' },
-  terminalNpm: { en: 'Terminal · npm', zh: '终端 · npm' },
+  terminalPnpm: { en: 'Terminal · pnpm', zh: '终端 · pnpm' },
   codexSetup: {
     en: 'After installing, run codex in a terminal to sign in, then check again. You can also use the installed ChatGPT app.',
     zh: '安装后在终端运行 codex 完成登录，再重新检测。也可使用已安装的 ChatGPT 客户端。',

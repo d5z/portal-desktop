@@ -1,4 +1,4 @@
-/** Explicit transport contract between the shell palette and the isolated chat. */
+/** Map plugin palette tokens to conversation styles. */
 export const CHAT_THEME_COLORS: Record<string, string> = {
   '--bg': '--bg',
   '--bg-soft': '--surface',
@@ -19,11 +19,13 @@ export const CHAT_THEME_COLORS: Record<string, string> = {
   '--green': '--green',
 };
 
-export function applyPluginAppearance(data: {
-  colors: Record<string, unknown>;
-  fonts?: Record<string, unknown>;
-}) {
-  const root = document.documentElement;
+export function applyPluginAppearance(
+  data: {
+    colors: Record<string, unknown>;
+    fonts?: Record<string, unknown>;
+  },
+  root: HTMLElement = document.documentElement,
+) {
   for (const name of Object.keys(CHAT_THEME_COLORS)) {
     const value = data.colors[name];
     if (typeof value === 'string' && value.length < 256 && CSS.supports('color', value))

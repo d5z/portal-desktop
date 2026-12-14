@@ -132,14 +132,21 @@ export function originalMessageText(message: Message) {
 export function AttachmentMessageContent({
   message,
   processing = attachmentProcessing(message),
-}: AttachmentMessageProps) {
+  endpoint = message.attachmentEndpoint || '',
+  cacheScope = endpoint,
+}: AttachmentMessageProps & { endpoint?: string; cacheScope?: string }) {
   const { ref, ready } = useNearViewport<HTMLDivElement>(
     !!message.attachmentUploads?.length || !!message.attachmentViews?.length,
   );
   return (
     <div ref={ref} className="attachment-message-host">
       {ready ? (
-        <LoadedAttachmentMessage message={message} processing={processing} />
+        <LoadedAttachmentMessage
+          message={message}
+          processing={processing}
+          endpoint={endpoint}
+          cacheScope={cacheScope}
+        />
       ) : (
         <div className="content attachment-deferred" aria-label={t('attachmentMessage')}>
           {t('attachmentMessage')}
@@ -148,9 +155,12 @@ export function AttachmentMessageContent({
     </div>
   );
 }
-function LoadedAttachmentMessage({ message, processing }: AttachmentMessageProps) {
-  const endpoint =
-    message.attachmentEndpoint || new URLSearchParams(location.search).get('history_scope') || '';
+function LoadedAttachmentMessage({
+  message,
+  processing,
+  endpoint,
+  cacheScope,
+}: AttachmentMessageProps & { endpoint: string; cacheScope: string }) {
   const [fetched, setFetched] = useState<{ key: string; views: AttachmentMessage[] }>({
       key: '',
       views: [],
@@ -173,7 +183,7 @@ function LoadedAttachmentMessage({ message, processing }: AttachmentMessageProps
   }, [message.attachmentUploads]);
   const ids = messageReferences(message.text).join(',');
   const service = attachmentMessageReader(
-    endpoint,
+    cacheScope,
     viewRequest(endpoint, new AbortController().signal),
   );
   const hasViews = !!message.attachmentViews?.length;

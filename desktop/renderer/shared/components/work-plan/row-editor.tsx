@@ -1,4 +1,5 @@
 import { ModelSelect } from '../model-select';
+import { Icon } from '../../icons/icon';
 import { t } from '../../locales/common';
 import styles from '../work-plan.module.scss';
 import type { Step, Criterion } from '../../lib/work-plan-message';
@@ -73,7 +74,7 @@ export function PlanRowEditor({
             {editor.kind === 'step' ? t('editInitialTask') : t('editAcceptanceCriteria')}
           </strong>
           <button type="button" aria-label={t('closeEditor')} onClick={() => setEditor(undefined)}>
-            ×
+            <Icon name="chat-close" width="16" height="16" />
           </button>
         </header>
       )}
@@ -240,6 +241,7 @@ export function PlanRowEditor({
           : editor.index < criteria.length) && (
           <button
             type="button"
+            className={styles.removeRow}
             onClick={() => {
               if (editor.kind === 'criterion')
                 setCriteria(criteria.filter((_, i) => i !== editor.index));

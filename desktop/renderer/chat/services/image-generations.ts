@@ -22,12 +22,15 @@ export class GenerationQueryError extends Error {
 export type GenerationQuery = (path: string, signal: AbortSignal) => Promise<GenerationSnapshot>;
 export function imageGenerationQuery(endpoint: string, being: string): GenerationQuery {
   return async (path, signal) => {
-    const response = await fetch(path, {
-      headers: { 'X-Portal-Being-Endpoint': endpoint, 'X-Portal-Generation-Being': being },
-      signal,
-      cache: 'no-store',
-      credentials: 'omit',
-    });
+    const response = await fetch(
+      typeof window !== 'undefined' && window.beings ? 'beings://chat' + path : path,
+      {
+        headers: { 'X-Portal-Being-Endpoint': endpoint, 'X-Portal-Generation-Being': being },
+        signal,
+        cache: 'no-store',
+        credentials: 'omit',
+      },
+    );
     if (!response.ok) {
       const messages: Record<number, string> = {
         401: t('invalidCredentialsReconnectToBeing'),

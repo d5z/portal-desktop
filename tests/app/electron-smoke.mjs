@@ -192,13 +192,13 @@ try {
     portalName: 'react-smoke', workspace: path.join(dir, '工作目录'), backgroundEnabled: false,
     autoStart: true, allowExec: false, kitsEnabled: false,
   });
-  const frame = page.frameLocator('#chat-frame');
+  const frame = page.locator('#chat-frame');
   await frame.getByText('你好，我在这里。我们可以从一个想法开始。').waitFor();
-  const childFrame = page.frames().find(frame => frame.url().startsWith('beings://chat'));
-  assert.equal(await childFrame.evaluate(() => typeof window.beings), 'undefined');
+  const childFrame = page.mainFrame();
+  assert.equal(await page.locator('iframe#chat-frame').count(), 0);
   assert.equal(await childFrame.evaluate(() => typeof require), 'undefined');
   assert.equal(await childFrame.evaluate(() => document.documentElement.outerHTML.includes('local-fixture-token')), false);
-  assert.equal(await childFrame.evaluate(async () => (await fetch('/api/exec')).status), 404);
+  assert.equal(await childFrame.evaluate(async () => (await fetch('beings://chat/api/exec')).status), 404);
   // Load a real local stdio Kit through the same Portal configuration the client imports.
   const kitDir = path.join(dir, 'kits/desktop-fixture'); await mkdir(kitDir, { recursive: true });
   await writeFile(path.join(kitDir, 'manifest.json'), JSON.stringify({ name: 'desktop-fixture', version: '1.0.0', command: [process.execPath, 'server.mjs'], tools: [{ name: 'ping', description: 'Fixture ping', params: { type: 'object', properties: { value: { type: 'string' } } } }] }));
@@ -269,7 +269,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   appendHistory('user', '第二项：核对 Portal 配置');
   appendHistory('being', '配置检查完成。');
   // Feed real history through the API instead of calling retired DOM globals.
-  await childFrame.goto(childFrame.url());
+  await page.reload();
   await waitForChatReady(page);
   await childFrame.waitForFunction(() => document.querySelectorAll('.message.user').length === 13);
   await frame.locator('#input').fill('索引跳转保留的草稿');
@@ -391,9 +391,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   app = await launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile } });
   const restored = await app.firstWindow();
   await waitForChatReady(restored);
-  await restored.frameLocator('#chat-frame').getByText('本机 Portal 已完成操作。', { exact: false }).waitFor();
-  await restored.frameLocator('#chat-frame').getByRole('button', { name: /跳转到提问.*请帮我写一份问候/ }).waitFor();
-  assert.equal(await restored.frameLocator('#chat-frame').getByRole('button', { name: /跳转到提问.*第一项/ }).count(), 1, 'Restart preserves cached history absent from the latest server response');
+  await restored.locator('#chat-frame').getByText('本机 Portal 已完成操作。', { exact: false }).waitFor();
+  await restored.locator('#chat-frame').getByRole('button', { name: /跳转到提问.*请帮我写一份问候/ }).waitFor();
+  assert.equal(await restored.locator('#chat-frame').getByRole('button', { name: /跳转到提问.*第一项/ }).count(), 1, 'Restart preserves cached history absent from the latest server response');
   assert.equal((await restored.evaluate(() => window.beings.snapshot())).settings.hasToken, true);
   assert.equal(await restored.evaluate(() => window.beings.appearance()), 'dark');
   if (background.enabled) {

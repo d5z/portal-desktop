@@ -1,10 +1,11 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // The actual chat UI must keep background SBS separate from its selected room.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
+const assets = await standaloneChat();
 const events = [
   {seq:1,event:'reasoning',data:{scene_id:null,text:'Background SBS work'}},
 ];
@@ -43,7 +44,7 @@ try {
 
   page.setDefaultTimeout(15000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=room&scene_label=Room&scene_strict=1`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?scene_id=room&scene_label=Room&scene_strict=1`);
   await page.locator('[role="status"][aria-live="polite"]').filter({hasText:'正在思考'}).waitFor();
   assert.equal(await page.locator('#input-area .composer-background-status').count(),0);
   assert.equal(await page.locator('#send-btn').getAttribute('aria-label'), '发送消息');
@@ -122,7 +123,7 @@ try {
     {seq:1,event:'tool_use',data:{scene_id:'room',name:'read_delivery'}},
     {seq:2,event:'content_block_delta',data:{scene_id:'room',delta:{text:addressedText}}},
   );
-  await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?main_scene_id=room&scene_id=room&scene_strict=1`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?main_scene_id=room&scene_id=room&scene_strict=1`);
   const addressedPush = page.locator('.message.being').filter({hasText:addressedText});
   const addressedLabel = addressedPush.locator('.message-push-bubble').getByText('主动推送', {exact:true});
   await addressedLabel.waitFor();

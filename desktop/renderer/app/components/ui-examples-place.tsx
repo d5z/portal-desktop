@@ -2,7 +2,7 @@ import { t } from '../../locales/app';
 import { useEffect, useRef, useState } from 'react';
 import type { AppModel } from '../models/app';
 
-/** Use the same place panel as Town while retaining the chat runtime's sandbox. */
+/** Keep interactive examples in a sandbox, independent of the active conversation. */
 export function UIExamplesPlace({ app }: { app: AppModel }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [revision] = useState(() => crypto.randomUUID());
@@ -36,7 +36,7 @@ export function UIExamplesPlace({ app }: { app: AppModel }) {
       ref={frame}
       className="ui-examples-frame"
       title={t('interactiveExamples')}
-      src={`beings://chat/?ui_examples=1&revision=${revision}`}
+      src={`beings://chat/ui-examples.html?revision=${revision}`}
       sandbox="allow-scripts allow-same-origin"
       onLoad={syncTheme}
     />

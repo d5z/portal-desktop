@@ -70,6 +70,7 @@ it('configures the default gateway with the current Loom identity and no upstrea
   expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
   const file = path.join(directory, 'desktop-portal.toml');
   const document = parse(await readFile(file, 'utf8')) as any;
+  expect(document.subagent.append_system_prompt).toContain('pnpm');
   expect(document.subagent).toMatchObject({ enabled: true, inherit_model: true, model_source: 'loom', model: {
     provider: 'portal-custom', model: 'glm5.3flash', base_url: 'https://101.132.86.87/llm/being-one/v1',
     api: 'openai-completions', thinking: 'medium', api_key: connection.token,
@@ -191,6 +192,23 @@ it('enables the saved custom model at startup without replacing or probing it', 
   expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
   const after = parse(await readFile(file, 'utf8')) as any;
   expect(after.subagent).toEqual({ ...before.subagent, enabled: true });
+  expect(probe).not.toHaveBeenCalled();
+});
+
+it('adds the runtime hint once to legacy Desktop custom models without revalidating or replacing prompts', async () => {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-runtime-hint-'));
+  const file = await saveSubagentPreferences(directory, settings, input);
+  const before = await readFile(file, 'utf8');
+  const legacy = before.replace(/^append_system_prompt = .*\n/m, '').replace(/^validated_at = .*$/m, 'validated_at = 123');
+  await writeFile(file, legacy);
+  probe.mockClear();
+  expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
+  const after = parse(await readFile(file, 'utf8'));
+  expect(after.subagent).toEqual({ ...parse(legacy).subagent as object, append_system_prompt: expect.stringContaining('pnpm') });
+  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
+  await writeFile(file, before.replace(/^append_system_prompt = .*$/m, 'append_system_prompt = "my prompt"'));
+  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
+  expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({ append_system_prompt: 'my prompt' });
   expect(probe).not.toHaveBeenCalled();
 });
 

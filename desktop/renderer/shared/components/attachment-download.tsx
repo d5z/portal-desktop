@@ -11,7 +11,9 @@ import { ChatStatusRow } from './chat-status-row';
 import { registerDownloadBridge } from '../services/file-preview-bridge';
 
 export function useAttachmentDownloadBridge(endpoint: string, id: string) {
-  useEffect(() => registerDownloadBridge(endpoint, id), [endpoint, id]);
+  useEffect(() => {
+    if (window.parent !== window) return registerDownloadBridge(endpoint, id);
+  }, [endpoint, id]);
 }
 
 export function AttachmentDownload({
@@ -24,7 +26,7 @@ export function AttachmentDownload({
   details,
   audioMenu,
   iconOnly = false,
-  apiBase = '',
+  apiBase = window.beings ? 'beings://chat' : '',
   request = fetch,
   onPreview,
   previewing,

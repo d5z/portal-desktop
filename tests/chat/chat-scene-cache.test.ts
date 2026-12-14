@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState } from "../../desktop/renderer/chat/models/chat";
+import { ChatHost } from "../../desktop/renderer/shared/services/chat-host";
 import { sceneItems } from "../../desktop/renderer/chat/models/scenes";
 import { createChatRuntime } from "../support/scene-runtime";
 import { HistoryCache, type HistoryMessage } from "../../desktop/renderer/chat/history/history-cache";
@@ -17,7 +18,7 @@ let network: HistoryMessage[], unavailable: boolean, queries: URL[], active: any
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal("location", new URL("https://fixture.test/loom.html?scene_id=old-room&scene_strict=1"));
+  vi.stubGlobal("location", new URL("https://fixture.test/chat.html?scene_id=old-room&scene_strict=1"));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("navigator", { onLine: true });
@@ -50,6 +51,64 @@ async function start(runtime: ReturnType<typeof createChatRuntime>) {
 }
 
 describe("scene history cache fallback", () => {
+  it.each(["cache", "network"])("restores %s history without adding a trailing divider", async source => {
+    vi.mocked(HistoryCache.prototype.read).mockResolvedValue(
+      source === "cache" ? { messages: old, lastSeq: 3 } : null,
+    );
+    vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+    if (source === "network") network = old;
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await start(runtime);
+      expect(state.items.map(item => item.kind)).toEqual(["message", "message", "separator"]);
+      expect(state.items.at(-1)).toMatchObject({ historySeq: 3, handoffMarker: true });
+    } finally { runtime.dispose(); }
+  });
+
+  it("isolates attachment views for linked accounts without sending the cache scope upstream", async () => {
+    const endpoint = "https://fixture.test/being";
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key),
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    const id = "msg_" + "a".repeat(64);
+    const original = fetch;
+    const requests: (string | null)[] = [];
+    vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+      if (new URL(input).pathname === "/api/attachment-messages/" + id) {
+        requests.push(new Headers(init.headers).get("X-Portal-Being-Endpoint"));
+        return Response.json({
+          version: 1, message_id: id, scene_id: "old-room", channel: "portal",
+          created_at: 1, delivery_status: "accepted", parts: [{type: "text", text: String(requests.length)}],
+        });
+      }
+      return original(input, init);
+    });
+    vi.mocked(HistoryCache.prototype.read).mockResolvedValue(null);
+    vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+    network = [{ ...old[0], content: "[attachment-message:v1:" + id + "]" }];
+    for (const account of ["a", "b", "a"]) {
+      const params = new URLSearchParams({
+        history_scope: endpoint, scene_id: "old-room",
+        chat_cache_scope: "loom:" + account + ":" + encodeURIComponent(endpoint),
+      });
+      const host = new ChatHost("beings://chat/?" + params, {
+        ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+      });
+      const state = new ChatState(undefined, host);
+      const runtime = createChatRuntime(state);
+      try {
+        await start(runtime);
+        const row = visible(state).find(item => item.kind === "message" && item.role === "user");
+        expect(row?.kind === "message" && row.attachmentViews?.[0].parts).toEqual([
+          { type: "text", text: account === "a" ? "1" : "2" },
+        ]);
+      } finally { runtime.dispose(); }
+    }
+    expect(requests).toEqual([endpoint, endpoint]);
+  });
+
   it('hydrates local history when a preserving refresh wins startup without clearing live messages', async () => {
     const state = new ChatState(), runtime = createChatRuntime(state);
     const live = {kind:'message' as const,id:'pending-local',role:'user' as const,text:'尚未确认的消息',

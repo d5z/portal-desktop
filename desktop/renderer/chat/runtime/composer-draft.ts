@@ -46,7 +46,7 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const desktop = location.protocol === 'beings:';
+      const desktop = state.desktop;
       const maxBytes = desktop ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
@@ -67,9 +67,13 @@ export function createComposerDraft(
         if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
           pending.previewUrl = URL.createObjectURL(file);
         }
-        const reading = registerAttachmentSource(file)
+        const reading = (
+          state.host
+            ? (window.beings.registerAttachmentSource?.(file) ?? Promise.resolve(undefined))
+            : registerAttachmentSource(file)
+        )
           .then((token) => {
-            pending.sourceToken = token;
+            pending.sourceToken = token ?? undefined;
           })
           .catch(() => {});
         pendingFileReads.add(reading);
@@ -132,14 +136,11 @@ export function createComposerDraft(
       }
     }
   }
-  async function waitForPendingFiles() {
-    while (pendingFileReads.size) await Promise.allSettled([...pendingFileReads]);
-  }
   async function prepareSend(filesOverride?: Attachment[] | null, snapshot?: SendSnapshot | null) {
     if (Array.isArray(filesOverride)) return true;
     const draftBeforeRead = snapshot?.draft ?? state.draft;
     const filesBeforeRead = snapshot?.files ?? [...pendingFiles];
-    if (pendingFileReads.size) await waitForPendingFiles();
+    while (pendingFileReads.size) await Promise.allSettled([...pendingFileReads]);
     if (
       state.draft !== draftBeforeRead ||
       pendingFiles.length !== filesBeforeRead.length ||
@@ -260,7 +261,6 @@ export function createComposerDraft(
     removePending,
     clearComposer,
     prepareSend,
-    waitForPendingFiles,
     get reading() {
       return pendingFileReads.size > 0;
     },

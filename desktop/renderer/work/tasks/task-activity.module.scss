@@ -1,5 +1,6 @@
 .activity {
   min-inline-size: 0;
+  padding-block: var(--space-xs) var(--space-sm);
 }
 
 .header,
@@ -16,8 +17,8 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: var(--font-ui);
-  font-weight: 600;
+  font-size: var(--font-sm);
+  font-weight: 500;
   line-height: 20px;
 
   > svg {
@@ -67,7 +68,7 @@
 
   ol {
     display: grid;
-    gap: 8px;
+    gap: var(--space-xs);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -129,8 +130,9 @@
 
 .composer {
   display: grid;
-  gap: 8px;
-  padding-block: 4px 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  padding-block: var(--space-sm) var(--space-md);
 }
 
 .actions {

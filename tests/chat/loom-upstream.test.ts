@@ -6,7 +6,7 @@ import { inCurrentScene } from "../../desktop/renderer/chat/models/scenes";
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal("location", new URL("https://fixture.test/loom.html"));
+  vi.stubGlobal("location", new URL("https://fixture.test/chat.html"));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("navigator", { onLine: true });
@@ -22,7 +22,7 @@ it.each([
   [{ being_name: "Willow" }, "", "loom-Willow", "Loom"],
   [{ being_id: "alice", being_name: "Being" }, "?scene_id=shared-room&scene_label=Shared", "shared-room", "Shared"],
 ] as const)("preserves browser scene identity for ordinary, retry and splice sends: %j", async (status, query, sceneId, label) => {
-  vi.stubGlobal("location", new URL("https://fixture.test/loom.html" + query));
+  vi.stubGlobal("location", new URL("https://fixture.test/chat.html" + query));
   const sent: Record<string, unknown>[] = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {

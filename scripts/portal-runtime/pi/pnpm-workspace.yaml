@@ -1,0 +1,5 @@
+nodeLinker: hoisted
+ignoreScripts: true
+ignoredOptionalDependencies:
+  - '@mariozechner/clipboard'
+  - koffi

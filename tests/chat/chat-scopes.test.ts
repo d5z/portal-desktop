@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState, type ChatItem } from "../../desktop/renderer/chat/models/chat";
+import { ChatHost } from "../../desktop/renderer/shared/services/chat-host";
 import { inCurrentScene, messageScene, sceneItems, sceneName, sceneTransitionNotice, stripSceneTransition, withSceneTransition } from "../../desktop/renderer/chat/models/scenes";
 import { createChatRuntime } from "../support/scene-runtime";
 
@@ -19,7 +20,7 @@ it.each(['current','all'] as const)('shows a stop only once in %s history withou
 describe("scene history refresh", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal("location", new URL("https://fixture.test/loom.html?scene_id=desktop-test"));
+    vi.stubGlobal("location", new URL("https://fixture.test/chat.html?scene_id=desktop-test"));
     vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("navigator", { onLine: true });
@@ -51,6 +52,66 @@ describe("scene history refresh", () => {
       expect(state.draft).toBe("A 的页面修改");
       expect(state.intelligentUIForMessage).toBe(true);
     } finally { runtime.dispose(); }
+  });
+
+  it("routes a new draft to the latest scene while the previous scene is still loading", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let reads = 0;
+    const sends: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/history") {
+        if (++reads === 1) await held;
+        return Response.json({ messages: [] });
+      }
+      if (path === "/api/chat/stream") {
+        sends.push(JSON.parse(String(init?.body)).scene_id);
+        return new Response(null, {status: 202});
+      }
+      return new Response(null, { status: 204 });
+    }));
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      const first = runtime.selectScene({sceneId: "desktop-b"});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBe(1);
+      state.draft = "保留在 B";
+      const latest = runtime.selectScene({sceneId: "desktop-c"});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.draft).toBe("");
+      state.draft = "发到 C";
+      await runtime.send(state.draft);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sends).toEqual(["desktop-c"]);
+      release();
+      await Promise.all([first, latest]);
+      await runtime.selectScene({sceneId: "desktop-b"});
+      expect(state.draft).toBe("保留在 B");
+    } finally { release(); runtime.dispose(); }
+  });
+
+  it("keeps a pending desktop file registration with its original composer across switches", async () => {
+    let finish!: (token: string) => void;
+    const registration = new Promise<string>(resolve => { finish = resolve; });
+    Object.assign(window, {beings: {registerAttachmentSource: () => registration}});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({messages: []})));
+    const host = new ChatHost("beings://chat/?scene_id=desktop-test&history_scope=https://fixture.test", {
+      ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+    });
+    const state = new ChatState(undefined, host), runtime = createChatRuntime(state);
+    try {
+      runtime.handleFiles([new File(["a"], "draft.txt", {type: "text/plain"})]);
+      const switching = runtime.selectScene({sceneId: "desktop-b"});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.currentScene.sceneId).toBe("desktop-b");
+      expect(state.files).toHaveLength(0);
+      finish("registered");
+      await switching;
+      expect(state.files).toHaveLength(0);
+      await runtime.selectScene(current);
+      expect(state.files).toMatchObject([{name: "draft.txt", sourceToken: "registered"}]);
+    } finally { finish("registered"); runtime.dispose(); }
   });
 
   it("does not clear edits made while a previous submission is awaiting dispatch", async () => {
@@ -204,7 +265,7 @@ describe("scene history refresh", () => {
 
   it("compares the selected scene with the global previous message even when other scenes are hidden", async () => {
     vi.useRealTimers();
-    vi.stubGlobal("location", new URL("beings://chat/loom.html?scene_id=desktop-test&strict_scene=1"));
+    vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-test&strict_scene=1"));
     const requests: { scene_id: string; message: string }[] = [];
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
@@ -249,7 +310,7 @@ describe("scene history refresh", () => {
   });
 
   it.each(['offline', 'server'] as const)('does not replay a confirmed work plan after an ambiguous %s failure', async failure => {
-    vi.stubGlobal("location", new URL("beings://chat/loom.html?scene_id=desktop-test"));
+    vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-test"));
     const admit = vi.fn();
     const writes = vi.fn(() => {
       if (failure === 'offline') throw new TypeError('Response lost');
@@ -270,7 +331,7 @@ describe("scene history refresh", () => {
   });
 
   it("preserves the global cross-scene cue across a manual network retry", async () => {
-    vi.stubGlobal("location", new URL("beings://chat/loom.html?scene_id=desktop-test&scene_label=桌面·测试机"));
+    vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-test&scene_label=桌面·测试机"));
     const requests: string[] = [];
     let online = false;
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
@@ -992,13 +1053,13 @@ describe("chat scene scopes", () => {
     expect(new ChatState().historyScope).toBe("current");
     vi.stubGlobal("location", new URL("beings://chat/?scene_scope=current"));
     expect(new ChatState().historyScope).toBe("all");
-    vi.stubGlobal("location", new URL("https://fixture.test/loom.html"));
+    vi.stubGlobal("location", new URL("https://fixture.test/chat.html"));
     expect(new ChatState().historyScope).toBe("all");
   });
 
   it("retains history from other scenes and never merges cross-scene live continuations", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("location", new URL("https://fixture.test/loom.html?scene_id=desktop-test&scene_label=桌面·测试机"));
+    vi.stubGlobal("location", new URL("https://fixture.test/chat.html?scene_id=desktop-test&scene_label=桌面·测试机"));
     vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("navigator", { onLine: true });
@@ -1062,7 +1123,7 @@ describe("chat scene scopes", () => {
 
   it("retains scene boundaries when replaying a shared stream", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("location", new URL("https://fixture.test/loom.html?scene_id=desktop-test"));
+    vi.stubGlobal("location", new URL("https://fixture.test/chat.html?scene_id=desktop-test"));
     vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("navigator", { onLine: true });

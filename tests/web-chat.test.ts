@@ -11,7 +11,7 @@ it("sends a Unicode browser scene in JSON without invalid HTTP headers or URL cr
   vi.stubGlobal(
     "location",
     new URL(
-      "https://web.test/chat.html?scene_id=" + encodeURIComponent("loom-柳树"),
+      "https://web.test/conversation.html?scene_id=" + encodeURIComponent("loom-柳树"),
     ),
   );
   vi.stubGlobal(

@@ -89,13 +89,11 @@ export function createSceneRuntime(
     }
   }
   const pageLocation = typeof location === 'undefined' ? { search: '', origin: '' } : location;
-  const params = new URLSearchParams(pageLocation.search);
+  const params = state.params ?? new URLSearchParams(pageLocation.search);
   const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
+  const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
   const attachmentLifetime = new AbortController();
-  const desktopAttachments =
-    typeof location !== 'undefined' &&
-    location.protocol === 'beings:' &&
-    !params.has('home_session');
+  const desktopAttachments = state.desktop && !params.has('home_session');
   let attachmentPoll: ReturnType<typeof setTimeout> | undefined;
   let attachmentSyncing = false;
   function attachmentRequest(sceneId?: string, signal = attachmentLifetime.signal) {
@@ -114,7 +112,7 @@ export function createSceneRuntime(
       });
     };
   }
-  const messageViews = attachmentMessageReader(attachmentEndpoint, attachmentRequest());
+  const messageViews = attachmentMessageReader(cacheScope, attachmentRequest());
   let attachmentDiscoveryAt = 0,
     attachmentSyncPending = false;
   // History can replace a row or reconcile an echo in place. Key parsed footers
@@ -263,7 +261,7 @@ export function createSceneRuntime(
 
   const outbox = createSceneOutbox(state, {
     sessions,
-    cacheScope: params.get('chat_cache_scope') || attachmentEndpoint,
+    cacheScope,
     requestActive,
     publish,
     onUserTextChanged,
@@ -539,25 +537,26 @@ export function createSceneRuntime(
 
     send: (...args) => outbox.send(selected, ...args),
     selectScene(scene: MessageScene, scope: HistoryScope = 'current') {
+      if (disposed) return Promise.resolve();
       // Keep cached seeds and the network reconciliation behind one scene load.
       // Count queued selections too, so an older request cannot dismiss loading.
       const loading = state.historyLoading || scene.sceneId !== state.currentScene.sceneId;
       if (loading) {
         sceneLoads++;
-        updateHistoryLoading();
+        state.historyLoading = true;
       }
+      // Drafts and file reads belong to their scene. Only history shares a cursor.
+      // Switch the send target with the title, even when an older read is pending.
+      const next = sessionFor(scene);
+      if (next !== selected) state.resetScroll++;
+      selected = next;
+      selected.local.currentScene = { ...scene };
+      state.historyScope = scope;
+      publish();
       selection = selection
         .catch(() => {})
         .then(async () => {
-          await selected.runtime.waitForPendingFiles();
           if (disposed) return;
-          const next = sessionFor(scene);
-          if (next !== selected) state.resetScroll++;
-          selected = next;
-          selected.local.currentScene = { ...scene };
-          state.currentScene = scene;
-          state.historyScope = scope;
-          publish();
           if (scope === 'current') await owner.runtime.restoreSceneHistory(scene);
           if (disposed) return;
           await owner.runtime.refreshHistory();
@@ -573,7 +572,7 @@ export function createSceneRuntime(
     dispose() {
       disposed = true;
       attachmentLifetime.abort();
-      releaseAttachmentMessageReader(attachmentEndpoint, messageViews);
+      releaseAttachmentMessageReader(cacheScope, messageViews);
       clearTimeout(attachmentPoll);
 
       clearTimeout(activityTimer);

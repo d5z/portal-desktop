@@ -72,7 +72,7 @@ try {
   chatAvailable = true;
   await page.reload();
   await waitForChatReady(page);
-  const input = page.frameLocator('#chat-frame').locator('#input');
+  const input = page.locator('#chat-frame').locator('#input');
   await waitFor(() => input.evaluate(element => element === document.activeElement),
     'Chat did not receive initial keyboard focus');
 

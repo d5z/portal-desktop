@@ -14,9 +14,9 @@ export function nativeResource(...parts: string[]) {
   );
 }
 
-export function bundledNpmCLI() {
+export function bundledPnpmCLI() {
   const root = isPackagedClient()
-    ? process.resourcesPath
+    ? nativeResource('portal-runtime')
     : path.join(app.getAppPath(), 'node_modules');
-  return path.join(root, 'npm/bin/npm-cli.js');
+  return path.join(root, 'pnpm/bin/pnpm.mjs');
 }

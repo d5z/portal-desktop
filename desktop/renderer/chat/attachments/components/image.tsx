@@ -19,6 +19,7 @@ import {
 import { imagePreviewSize, rememberImageSize } from '../services/image-preview-size';
 import { useAttachmentDownloadBridge } from '../../../shared/components/attachment-download';
 
+import { ChatHostContext, ChatOverlayRoot } from '../../../shared/components/chat-host';
 type LoadedImage = AttachmentPreviewImage & { blob?: Blob };
 const ImageGallery = createContext<{
   register(image: LoadedImage): () => void;
@@ -34,6 +35,7 @@ export function AttachmentImageGallery({
   endpoint: string;
   children: ReactNode;
 }) {
+  const host = useContext(ChatHostContext);
   const loaded = useRef(new Map<string, LoadedImage>());
   const [preview, setPreview] = useState<AttachmentPreview | null>(null);
   const register = useCallback((image: LoadedImage) => {
@@ -48,32 +50,28 @@ export function AttachmentImageGallery({
         const candidate = id === image.id ? image : loaded.current.get(id);
         return candidate ? [candidate] : [];
       });
-      if (image.blob && parent !== window && location.protocol === 'beings:') {
+      if (image.blob && (host || (parent !== window && location.protocol === 'beings:'))) {
         // The native viewer moves focus out of the chat frame. Return it to this thumbnail on close.
         const { port1, port2 } = new MessageChannel();
         port1.onmessage = () => {
           opener.focus({ preventScroll: true });
           port1.close();
         };
-        parent.postMessage(
-          {
-            type: 'beings:image-preview',
-            revision: new URLSearchParams(location.search).get('revision'),
-            id: image.id,
-            name: image.name,
-            blob: image.blob,
-            endpoint,
-            gallery:
-              items.length > 1
-                ? items.map(({ id, name, blob }) => ({ id, name, blob }))
-                : undefined,
-          },
-          '*',
-          [port2],
-        );
+        const previewMessage = {
+          type: 'beings:image-preview',
+          revision: new URLSearchParams(location.search).get('revision'),
+          id: image.id,
+          name: image.name,
+          blob: image.blob,
+          endpoint,
+          gallery:
+            items.length > 1 ? items.map(({ id, name, blob }) => ({ id, name, blob })) : undefined,
+        };
+        if (host) host.notify(previewMessage, [port2]);
+        else parent.postMessage(previewMessage, '*', [port2]);
       } else setPreview({ items, selectedId: image.id });
     },
-    [endpoint, ids],
+    [endpoint, ids, host],
   );
   const context = useMemo(() => ({ register, open }), [register, open]);
 
@@ -103,6 +101,7 @@ export function AttachmentImage({
   onImageLoad?: (image: HTMLImageElement) => void;
 }) {
   const { register, open } = useContext(ImageGallery)!;
+  const overlayRoot = useContext(ChatOverlayRoot);
   const [size, setSize] = useState(() => imagePreviewSize(endpoint, id));
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [copying, setCopying] = useState(false);
@@ -145,7 +144,8 @@ export function AttachmentImage({
       const mime = source.type || 'image/png';
       if (!/^image\/(png|jpeg|gif|webp)$/.test(mime))
         throw new Error(t('cannotCopyThisImageFormat'));
-      if (window.parent !== window && location.protocol === 'beings:') {
+      if (window.beings?.copyImage) await window.beings.copyImage(await source.arrayBuffer(), mime);
+      else if (window.parent !== window && location.protocol === 'beings:') {
         const data = await source.arrayBuffer(),
           requestId = crypto.randomUUID();
         const revision = new URLSearchParams(location.search).get('revision') || '';
@@ -251,7 +251,7 @@ export function AttachmentImage({
             </button>
             {copyError && <p role="alert">{copyError}</p>}
           </div>,
-          document.body,
+          overlayRoot ?? document.body,
         )}
     </>
   );

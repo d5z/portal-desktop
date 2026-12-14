@@ -149,7 +149,7 @@ test('client copy lives in feature catalogs', () => {
     'https://…',
     'https://example.com/your-being/?token=…',
   ]);
-  expect(han.test(readFileSync('loom.html', 'utf8'))).toBe(false);
+  expect(han.test(readFileSync('desktop/renderer/chat/ui-examples.html', 'utf8'))).toBe(false);
   for (const base of clientRoots) {
     for (const name of readdirSync(base, { recursive: true, encoding: 'utf8' })) {
       if (!/\.(?:[jt]sx?|[cm]js|html|s?css)$/.test(name) || name.startsWith('.')) continue;

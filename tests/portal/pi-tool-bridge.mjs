@@ -1,4 +1,4 @@
-// Use the same Pi installation as the desktop runtime after npm run build:portal.
+// Use the same Pi installation as the desktop runtime after pnpm run build:portal.
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

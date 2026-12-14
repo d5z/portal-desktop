@@ -12,7 +12,8 @@
   --segments-inset: 3px;
 
   flex: none;
-  margin: var(--space-sm) var(--space-sm) 0;
+  width: min(calc(100% - 24px), var(--queue-width) - 25px);
+  margin: var(--space-md) var(--space-md) var(--space-xs);
 }
 
 .state {
@@ -29,19 +30,25 @@
 }
 
 .empty {
-  margin: 0;
-  padding: 64px 16px;
-  color: var(--secondary);
-  text-align: center;
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  align-content: safe center;
+  padding-bottom: min(12vh, 96px);
+  overflow: auto;
 }
 
 .layout {
   display: grid;
   min-height: 0;
-  grid-template-columns: clamp(284px, 32%, 320px) minmax(0, 1fr);
+
+  --queue-width: clamp(296px, 34cqi, 348px);
+
+  min-width: 0;
+  grid-template-columns: var(--queue-width) minmax(0, 1fr);
 
   > :only-child {
-    grid-column: 1 / -1;
+    grid-area: 1 / 1 / -1 / -1;
     max-height: none;
     border: 0;
   }
@@ -59,12 +66,13 @@
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 8px;
+  padding: 8px 12px;
   overflow: auto;
+  scrollbar-width: thin;
   list-style: none;
 
   > li + li {
-    margin-top: 4px;
+    margin-top: 2px;
   }
 }
 
@@ -87,8 +95,8 @@ button.entry {
   }
 
   &[aria-current='true'] {
-    background: var(--navigation-selected);
-    box-shadow: var(--selection-shadow);
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 17%, transparent);
   }
 
   &:active:enabled {
@@ -122,7 +130,11 @@ button.entry {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
+  gap: 4px 10px;
+
+  .project {
+    flex: 1 1 60px;
+  }
 }
 
 .signal {
@@ -131,13 +143,16 @@ button.entry {
   gap: 4px;
   white-space: nowrap;
 
-  &[data-kind='blocked'] > svg {
+  &[data-kind='blocked'] {
     color: var(--error);
   }
 
-  &[data-kind='review'] > svg,
-  &[data-kind='questions'] > svg {
+  &[data-kind='review'] {
     color: var(--work-review);
+  }
+
+  &[data-kind='questions'] {
+    color: var(--work-running);
   }
 }
 
@@ -149,23 +164,27 @@ button.entry {
 
 .detailInner {
   display: grid;
-  max-width: 680px;
+  max-width: var(--work-reading-width);
   gap: var(--space-xl);
   margin-inline: auto;
-  padding: var(--space-xl) clamp(16px, round(down, 4cqi, 4px), 40px) 36px;
+  padding: var(--space-xl) clamp(16px, round(down, 3cqi, 4px), 32px) 36px;
   overflow-wrap: anywhere;
 }
 
 .detailHeading {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--work-divider);
   gap: 8px 12px;
 
   > h2 {
     min-width: 0;
-    font-size: calc(var(--font-ui) + 8px);
+    margin: 0;
+    font-size: var(--font-heading);
+    font-weight: 600;
     line-height: 28px;
   }
 }
@@ -173,7 +192,12 @@ button.entry {
 .section {
   display: grid;
   min-width: 0;
-  gap: 8px;
+  gap: var(--space-md);
+
+  & + & {
+    padding-top: var(--space-xl);
+    border-top: 1px solid var(--work-divider);
+  }
 
   > h3 {
     display: flex;
@@ -181,7 +205,7 @@ button.entry {
     align-items: baseline;
     gap: 4px 8px;
     margin: 0;
-    font-size: var(--font-sm);
+    font-size: var(--font-ui);
     font-weight: 600;
   }
 
@@ -202,7 +226,41 @@ button.entry {
 .actions {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 8px;
+  gap: var(--space-sm);
+}
+
+.file {
+  min-width: 0;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--work-divider);
+  border-radius: var(--radius-sm);
+  background: var(--work-canvas);
+
+  summary {
+    display: flex;
+    min-height: var(--work-compact-control-height);
+    align-items: center;
+    gap: var(--space-sm);
+    font-weight: 500;
+    cursor: pointer;
+
+    > svg {
+      margin-inline-start: auto;
+      color: var(--secondary);
+    }
+  }
+
+  &[open] summary > svg {
+    transform: rotate(90deg);
+  }
+
+  p {
+    margin: var(--space-xs) 0 0;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    white-space: pre-wrap;
+    user-select: text;
+  }
 }
 
 .resultLead {
@@ -219,8 +277,10 @@ button.entry {
   gap: 20px;
 }
 
-@container (max-width: 580px) {
+@container (max-width: 640px) {
   .layout {
+    --queue-width: min(100cqi, 420px);
+
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, auto) minmax(0, 1fr);
   }

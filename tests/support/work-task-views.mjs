@@ -227,19 +227,37 @@ export async function runWorkTaskViews({ page, reopen }) {
   await page.locator('#view-title').getByText('全部任务', { exact: true }).waitFor();
   await projectTask.hover();
   await capture('project-task-single-hover');
-  const groupToggle = projectGroup.getByRole('heading').getByRole('button');
+  const unassigned = list.locator('[data-task-group="unassigned"]');
+  const groupToggle = unassigned.getByRole('heading').getByRole('button');
+  const entries = unassigned.locator(':scope > ul');
+  const fullHeight = (await entries.boundingBox()).height;
+  const projectTop = (await projectGroup.boundingBox()).y;
   await groupToggle.click();
-  await taskIcon.waitFor({ state: 'hidden' });
-  assert.equal(await list.evaluate(node => node.matches(':active-view-transition')), false);
+  assert(await entries.evaluate(node => node.inert && !node.offsetHeight && !node.getAnimations().length),
+    'Reduced motion collapses immediately and removes tasks from keyboard navigation');
+  await groupToggle.press('Enter');
+  assert.equal((await entries.boundingBox()).height, fullHeight);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Pause partway through the fold so the following project's geometry is observable.
+  const partialHeight = await unassigned.evaluate(async group => {
+    group.querySelector('h3 button').click();
+    await Promise.resolve();
+    const rows = group.querySelector('ul');
+    for (const animation of rows.getAnimations()) {
+      animation.pause();
+      animation.currentTime = animation.effect.getTiming().duration / 4;
+    }
+    return rows.getBoundingClientRect().height;
+  });
+  assert(partialHeight > 0 && partialHeight < fullHeight);
+  assert.equal(await list.evaluate(node => node.matches(':active-view-transition')), false);
+  assert.equal((await entries.locator('li').first().boundingBox()).height, 40);
+  assert(Math.abs((await projectGroup.boundingBox()).y - projectTop + fullHeight - partialHeight) < 1);
+  await assertProjectColumns();
   await groupToggle.press('Enter');
-  await taskIcon.waitFor();
-  assert(await list.evaluate(node => node.matches(':active-view-transition')), 'group fold animates inside the list');
-  await groupToggle.press('Enter');
-  await taskIcon.waitFor({ state: 'hidden' });
-  await groupToggle.press('Enter');
-  await taskIcon.waitFor();
-  await page.waitForFunction(() => !document.querySelector('[aria-label="任务列表"]:active-view-transition'));
+  await entries.evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
+  assert.equal((await entries.boundingBox()).height, fullHeight);
+  assert.equal((await projectGroup.boundingBox()).y, projectTop);
   assert(await groupToggle.evaluate(node => node === document.activeElement));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const longTitle = '采购咖啡豆 · ' + '对照包装日期、常用冲煮方式及周末到店时间，确认下单后保存收据并记录下一次回购清单。'.repeat(3);
@@ -272,7 +290,7 @@ export async function runWorkTaskViews({ page, reopen }) {
     const { x, y, width, height } = tab.getBoundingClientRect();
     return [x, y, width, height];
   }));
-  for (const width of [1024, 830, 720, 610, 540, 460, 390, 360, 1440]) {
+  for (const width of [1024, 830, 720, 610, 540, 460, 390, 360, 320, 1440]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const positions = await tabPositions();
@@ -283,12 +301,13 @@ export async function runWorkTaskViews({ page, reopen }) {
     assert(await contentToolbar.evaluate(el => el.scrollWidth <= el.clientWidth), 'project tools fit at ' + width);
     assert(await titleBar.evaluate(el => el.scrollWidth <= el.clientWidth), 'project header fits at ' + width);
     assert((await titleBar.locator('#view-title').boundingBox()).width >= 45, 'visible project name at ' + width);
+    assert(await task(list, first.id).evaluate(el => el.scrollWidth <= el.clientWidth), 'short task title fits at ' + width);
     for (const name of ['概览', '执行', '成果', '任务']) {
       await projectTabs.getByRole('tab', { name, exact: true }).click();
       await projectTabs.getByRole('tab', { name, exact: true, selected: true }).waitFor();
       assert.deepEqual(await tabPositions(), positions, 'stationary tabs at ' + width + ' on ' + name);
     }
-    if (width === 390 || width === 1440) {
+    if (width === 320 || width === 390 || width === 1440) {
       await page.mouse.move(20, 500);
       await capture('project-tabs-' + width);
     }

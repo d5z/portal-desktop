@@ -1,6 +1,7 @@
 import { t } from '../../../shared/locales/attachments';
 import { t as commonText } from '../../../shared/locales/common';
-import { useEffect, useRef, useState } from 'react';
+import { ChatHostContext } from '../../../shared/components/chat-host';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { AttachmentPart } from '../services/messages';
 import { parsedPage } from '../services/view';
 import {
@@ -16,6 +17,7 @@ export function AttachmentFilePreview({
   part: AttachmentPart;
   endpoint: string;
 }) {
+  const host = useContext(ChatHostContext);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const controller = useRef(new AbortController());
@@ -72,7 +74,7 @@ export function AttachmentFilePreview({
         if (!['pdf', 'pptx', 'xlsx'].includes(extension) && part.size > 2 * 1024 * 1024)
           throw new Error(t('textLimitHint'));
         const response = await fetch(
-          '/api/local-downloads?' +
+          'beings://chat/api/local-downloads?' +
             new URLSearchParams({ endpoint, id: part.attachment_id, action: 'content' }),
           { signal: controller.current.signal },
         );
@@ -109,6 +111,7 @@ export function AttachmentFilePreview({
           segments,
         },
         opener,
+        host,
       );
     } catch (e) {
       if (!controller.current.signal.aborted)

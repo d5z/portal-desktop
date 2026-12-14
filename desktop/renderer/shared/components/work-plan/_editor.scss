@@ -1,22 +1,17 @@
 .plan {
-  display: grid;
+  --plan-divider: var(--work-divider, var(--border, var(--line)));
+  --plan-inset: var(--item-editor-inset, var(--space-lg));
+
   min-width: 0;
-  gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--border, var(--line));
-  border-radius: var(--radius-md);
-  background: var(--bg);
+  min-height: 0;
   color: var(--text);
-  font-size: var(--font-ui);
-  line-height: var(--lh-ui);
+  font-size: var(--font-sm);
+  line-height: 20px;
   white-space: normal;
 
   h3,
   p {
     margin: 0;
-  }
-  > h3 {
-    font-size: var(--font-reading);
   }
   small,
   p {
@@ -36,7 +31,7 @@
     color: inherit;
     cursor: pointer;
   }
-  button:hover,
+  button:enabled:hover,
   button[aria-pressed='true'] {
     background: var(--hover-overlay, var(--hover));
   }
@@ -53,9 +48,10 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px 12px;
-    border-top: 1px solid var(--border, var(--line));
-    padding: 12px 16px;
+    flex: none;
+    gap: var(--space-sm);
+    border-top: 1px solid var(--plan-divider);
+    padding: var(--space-md) var(--plan-inset);
   }
   footer label.check,
   .planBody label.check {
@@ -63,11 +59,55 @@
     align-items: center;
     gap: var(--space-sm);
     margin-inline-end: auto;
+    cursor: pointer;
+
+    input {
+      margin: 0;
+    }
+  }
+  footer button {
+    min-height: var(--work-control-height, 32px);
+    padding: var(--space-xs) var(--space-md);
+    border-radius: var(--radius-sm);
+    font-weight: 500;
+  }
+  footer .removeRow {
+    margin-inline-end: auto;
+    color: var(--error, var(--red));
   }
   footer button:last-child {
     background: var(--text);
     color: var(--bg);
-    padding: 8px 12px;
+    font-weight: 600;
+
+    &:enabled:hover {
+      opacity: var(--opacity-primary-hover);
+    }
+  }
+}
+.plan[data-inline='false'] {
+  display: flex;
+  flex-direction: column;
+  .planScroll {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scroll-padding-block: var(--space-lg);
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--plan-divider);
+
+    > fieldset {
+      overflow: visible;
+    }
+  }
+  > [role='alert'] {
+    padding: var(--space-sm) var(--plan-inset);
+    color: var(--error);
+    overflow-wrap: anywhere;
+  }
+  footer button:last-child {
+    background: var(--accent);
+    color: var(--button-text);
   }
 }
 .rowDialog {
@@ -95,12 +135,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border, var(--line));
+  flex: none;
+  padding: var(--space-md) var(--plan-inset);
+  border-bottom: 1px solid var(--plan-divider);
   font-size: var(--font-md);
   button {
-    font-size: var(--font-heading);
-    line-height: 1;
+    display: grid;
+    place-items: center;
+    min-height: var(--work-control-height, 32px);
   }
 }
 .prerequisites {
@@ -109,20 +151,39 @@
   gap: var(--space-sm);
   overflow-wrap: anywhere;
 }
+.planIdentity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  > label {
+    flex: 1 1 180px;
+    &:first-child {
+      flex-grow: 2;
+    }
+  }
+}
 .planBody {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
   align-content: start;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--space-lg);
+  padding: var(--space-lg) var(--plan-inset);
+  margin: 0;
+  border: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scroll-padding-block: var(--space-lg);
   overscroll-behavior: contain;
   label {
     display: grid;
-    gap: 4px;
-    color: var(--text-muted, var(--secondary));
-    font-size: var(--font-xs);
+    min-width: 0;
+    gap: var(--space-xs);
+    margin: 0;
+    color: var(--text);
+    font-size: var(--font-sm);
+    font-weight: 500;
   }
   input:not([type='checkbox']),
   select,
@@ -130,50 +191,80 @@
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    padding: 8px;
-    border: 1px solid var(--border, var(--line));
-    border-radius: var(--radius-compact);
-    background: var(--bg);
+    min-height: var(--field-height);
+    padding: 7px 11px;
+    border: 1px solid var(--field-edge, var(--plan-divider));
+    border-radius: var(--field-radius);
+    background: var(--field-surface);
     color: var(--text);
-    font-size: var(--font-ui);
+    font-size: var(--font-sm);
+    font-weight: 400;
+    line-height: 20px;
   }
   textarea {
+    display: block;
     resize: vertical;
   }
-  .planTitle input {
-    font-size: var(--font-lg);
-    font-weight: 600;
-  }
-  section {
-    min-width: 0;
+  > section:not(:first-child),
+  > details,
+  > .reviewSetting {
+    border-block-start: 1px solid var(--plan-divider);
+    padding-block-start: var(--space-md);
   }
   section header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
-    margin-bottom: 4px;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-xs);
+  }
+  h3,
+  summary {
+    font-size: var(--font-ui);
+    font-weight: 600;
   }
   h3 {
-    margin-right: auto;
-    font-size: var(--font-ui);
+    margin-inline-end: auto;
   }
-  section header button,
+  .stepsHead > button,
+  details > button,
   summary {
-    font-size: var(--font-sm);
+    min-height: var(--work-compact-control-height, 28px);
+  }
+  .stepsHead > button:last-child:not(.disclosure),
+  details > button {
+    color: var(--accent);
+    font-weight: 500;
+  }
+  details > button {
+    margin-top: var(--space-xs);
   }
   summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    border-radius: var(--radius-compact);
     cursor: pointer;
+    list-style: none;
+    &:hover {
+      background: var(--hover-overlay, var(--hover));
+    }
+    small {
+      font-size: var(--font-xs);
+      font-weight: 400;
+    }
+    svg {
+      flex: none;
+      margin-inline: auto var(--space-sm);
+      color: var(--text-muted, var(--secondary));
+    }
   }
-  details[open] summary {
-    margin-bottom: 8px;
+  details[open] > summary {
+    margin-bottom: var(--space-sm);
+    svg {
+      transform: rotate(90deg);
+    }
   }
-}
-.plan > .planBody {
-  margin: 0;
-  border: 0;
-  padding: 0;
-  overflow: visible;
 }
 .questionnaire {
   nav {
@@ -279,6 +370,7 @@
   }
   label input:not([type='checkbox']) {
     flex: 1;
+    min-height: 0;
     padding: 2px 0;
     border: 0;
     background: transparent;
@@ -348,15 +440,20 @@
   list-style: none;
   > li {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
+    align-items: start;
+    gap: var(--space-xs);
+    padding-block: var(--space-xs);
   }
-  .planSelection {
+  .planSelection,
+  > li > small {
     display: grid;
     flex: none;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    font-variant-numeric: tabular-nums;
+  }
+  .planSelection {
     cursor: pointer;
   }
   .planSelection input {
@@ -367,44 +464,50 @@
     appearance: auto;
     accent-color: var(--accent);
     background: none;
+    cursor: pointer;
 
     &::before {
       content: none;
     }
   }
-  > li > small {
-    align-self: start;
-    min-inline-size: 24px;
-    padding-block: 4px;
-    line-height: 22px;
-  }
   > li + li {
-    border-top: 1px solid var(--border, var(--line));
+    border-top: 1px solid var(--plan-divider);
   }
   > li > button {
     display: flex;
     flex: 1;
     min-width: 0;
-    align-items: flex-start;
-    gap: 8px;
+    align-items: start;
+    gap: var(--space-md);
     min-height: 28px;
-    padding: 4px 0;
-    line-height: 22px;
-    text-align: left;
+    padding: var(--space-xs) var(--space-sm);
+    text-align: start;
   }
   > li > button > span {
     display: grid;
-  }
-  strong {
-    font-weight: 520;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
     overflow-wrap: anywhere;
   }
-  > li > button > :first-child {
-    flex: 1;
+  strong {
+    font-weight: 550;
+  }
+  small {
+    font-size: var(--font-xs);
+    line-height: 20px;
+  }
+  small[data-incomplete] {
+    color: var(--work-running);
   }
   > li > button > svg {
     flex: none;
-    margin-block-start: 4px;
+    margin-block-start: 3px;
     color: var(--text-muted, var(--secondary));
+  }
+}
+@media (pointer: coarse) {
+  .plan :is(button, summary, .planSelection, .check) {
+    min-height: 40px;
   }
 }

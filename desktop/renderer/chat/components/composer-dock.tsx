@@ -86,10 +86,7 @@ export function ComposerDock({
   const readingFiles = state.files.some((file) => file.loading);
   const canSteer = state.streaming && state.canInterruptQueue && !state.attachmentPending;
   const canChooseFollowUp =
-    canSteer &&
-    hasDraft &&
-    !state.stopping &&
-    (state.files.length === 0 || location.protocol !== 'beings:');
+    canSteer && hasDraft && !state.stopping && (state.files.length === 0 || !state.desktop);
   const action =
     state.stopping || (!hasDraft && (state.streaming || state.attachmentPending))
       ? 'stop'
@@ -112,8 +109,7 @@ export function ComposerDock({
   function sendDraft(mode?: 'interrupt', inPopup = false) {
     if (state.stopping || readingFiles) return;
     const { commands } = parseComposerCommands(state.draft);
-    if (location.protocol === 'beings:' && commands.includes('work'))
-      openPlace({ view: 'work' }, inPopup);
+    if (state.desktop && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();
     scrollLock.current = true;
     const floatingInput = inPopup ? popupComposerArea.current : null;
@@ -261,8 +257,7 @@ export function ComposerDock({
                   onUpload={homeChat ? undefined : () => chooser.current?.click()}
                   uploadUnavailable={homeChat ? t('uploadsUnavailable') : undefined}
                   onSelect={(command) => {
-                    if (command === 'work' && location.protocol === 'beings:')
-                      openPlace({ view: 'work' }, inPopup);
+                    if (command === 'work' && state.desktop) openPlace({ view: 'work' }, inPopup);
                     if (inPopup) editor.current?.focus();
                     else requestAnimationFrame(() => editor.current?.focus());
                   }}
@@ -271,9 +266,9 @@ export function ComposerDock({
               <ChatComposer
                 state={state}
                 onExamples={() => openExamples(inPopup)}
-                loadWorkTitles={location.protocol === 'beings:' ? bridge.loadWorkTitles : undefined}
+                loadWorkTitles={state.desktop ? bridge.loadWorkTitles : undefined}
                 workReference={
-                  !inPopup && !editingQueued && location.protocol === 'beings:'
+                  !inPopup && !editingQueued && state.desktop
                     ? (href) => {
                         const reference = workDraftReference(href);
                         const target = placeFromURL(href);

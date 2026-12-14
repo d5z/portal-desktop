@@ -119,7 +119,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     publishStreamState,
     addMessage,
   );
-  const { prepareSend, waitForPendingFiles, handleFiles, removePending } = composer;
+  const { prepareSend, handleFiles, removePending } = composer;
   // Connection problems take precedence over the reply indicator.
   function effectiveDotClass() {
     if (monitor.status === 'offline') return 'error';
@@ -870,7 +870,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
   return {
     start,
-    waitForPendingFiles,
     captureSendSnapshot: () => ({ draft: state.draft, files: composer.snapshot() }),
     prepareSend,
     isBusy: () =>

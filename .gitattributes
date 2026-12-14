@@ -7,3 +7,6 @@ desktop/main/portal/mac-launch.LICENSE text eol=lf
 *.patch text eol=lf
 resources/node-bin/node text eol=lf
 resources/node-bin/node.cmd text eol=crlf
+
+scripts/portal-runtime/pnpm text eol=lf
+scripts/portal-runtime/pnpm.cmd text eol=crlf

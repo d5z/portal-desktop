@@ -9,7 +9,7 @@ vi.mock('electron', () => ({
     webContents = {
       setWindowOpenHandler() {},
       on() {},
-      mainFrame: { frames: [{ url: 'beings://chat/client-context.html', executeJavaScript }] },
+      mainFrame: { executeJavaScript },
     };
     async loadURL() {}
   },

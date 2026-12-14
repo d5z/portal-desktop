@@ -293,14 +293,14 @@ my-plugin/
 
 点击按钮后，内容会进入当前对话草稿。已有草稿或附件时不会覆盖。直接在浏览器中打开 HTML 无法使用 `window.grove`。
 
-在客户端源码根目录运行 `npm run build:chat` 和 `node tests/plugins/plugins-electron.mjs --quickstart`，可以用这两段代码在独立的 Electron 配置中复验导入和草稿保护。
+在客户端源码根目录运行 `pnpm run build:chat` 和 `node tests/plugins/plugins-electron.mjs --quickstart`，可以用这两段代码在独立的 Electron 配置中复验导入和草稿保护。
 
 ### TypeScript 支持
 
 `@beings/grove-plugin-sdk` 仅提供类型，运行时由客户端注入。类型包尚未发布到 npm，可从本仓库安装：
 
 ```sh
-npm install --save-dev /path/to/Town-Client/plugins/sdk
+pnpm add -D /path/to/Town-Client/plugins/sdk
 ```
 
 在插件项目中声明 `window.grove`：

@@ -359,7 +359,6 @@ const api: DesktopAPI = {
   portalLogReference: () => invoke('beings:portal-log-reference'),
   diagnostics: () => invoke('beings:diagnostics'),
   exportDiagnostics: () => invoke('beings:diagnostics-export'),
-  openLoom: () => invoke('beings:open-loom'),
   onPortal: subscribe('beings:portal-state'),
 };
 if (process.isMainFrame) {

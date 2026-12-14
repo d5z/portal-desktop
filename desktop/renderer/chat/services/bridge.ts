@@ -32,12 +32,10 @@ import type {
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
-  const revision = new URLSearchParams(location.search).get('revision');
-  const embedded = parent !== window;
-  const historyEndpoint =
-    new URLSearchParams(location.search).get('history_scope') || location.origin;
-  const historyScope =
-    new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint;
+  const revision = state.params.get('revision');
+  const embedded = state.embedded;
+  const historyEndpoint = state.params.get('history_scope') || location.origin;
+  const historyScope = state.params.get('chat_cache_scope') || historyEndpoint;
   const historyEpoch = () => state.historyEpoch ?? cachedHistoryEpoch(historyScope);
   let activityCache: HistoryCache | undefined;
   let restartStatusScan: (() => void) | undefined;
@@ -45,9 +43,10 @@ export function createChatBridge(state: ChatState) {
   let sceneHistoryStatuses: SceneHistoryStatuses | undefined;
   // The isolated frame can have either the packaged shell or the Vite shell as its parent.
   // Only bounded, non-secret UI observations cross this channel.
-  const targetOrigin = location.protocol === 'beings:' ? '*' : location.origin;
+  const targetOrigin = state.desktop ? '*' : location.origin;
   const send = (data: Record<string, unknown>) => {
-    if (embedded) parent.postMessage({ ...data, revision }, targetOrigin);
+    if (state.host) state.host.notify(data);
+    else if (embedded) parent.postMessage({ ...data, revision }, targetOrigin);
   };
   let draftPrefix = '',
     selectionRequest = 0,
@@ -64,7 +63,7 @@ export function createChatBridge(state: ChatState) {
   let iconCatalog: Promise<ChatConnectorIconEntry[]> | undefined;
   let finishIconCatalog: ((icons: ChatConnectorIconEntry[]) => void) | undefined;
   function connectorIcons() {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve([]);
+    if (!embedded || !state.desktop || disposed) return Promise.resolve([]);
     return (iconCatalog ??= new Promise<ChatConnectorIconEntry[]>((resolve) => {
       const timer = setTimeout(() => finishIconCatalog?.([]), 30_000);
       finishIconCatalog = (icons) => {
@@ -80,7 +79,7 @@ export function createChatBridge(state: ChatState) {
     return () => connectorEvents.removeEventListener('refresh', listener);
   };
   function requestConnector(request: Record<string, unknown>) {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(undefined);
+    if (!embedded || !state.desktop || disposed) return Promise.resolve(undefined);
     const id = crypto.randomUUID();
     return new Promise<
       { card?: ChatConnectorCardState | null; batch?: ChatConnectorBatchResult } | undefined
@@ -104,7 +103,7 @@ export function createChatBridge(state: ChatState) {
     });
   }
   async function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation) {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return null;
+    if (!embedded || !state.desktop || disposed) return null;
     return (await requestConnector({ action, operation }))?.card;
   }
   async function enableConnectorBatch(items: ChatConnectorBatchItem[]) {
@@ -139,7 +138,7 @@ export function createChatBridge(state: ChatState) {
   let workTitles: Promise<Record<string, string>> | undefined;
   let finishWorkTitles: ((titles: Record<string, string>) => void) | undefined;
   function loadWorkTitles(refresh = false) {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve({});
+    if (!embedded || !state.desktop || disposed) return Promise.resolve({});
     if (refresh && !finishWorkTitles) workTitles = undefined;
     return (workTitles ??= new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -155,9 +154,9 @@ export function createChatBridge(state: ChatState) {
     }));
   }
   function edit(command: ChatEditCommand): Promise<boolean> {
-    if (!embedded || location.protocol !== 'beings:')
-      return Promise.resolve(document.execCommand(command));
+    if (!embedded || !state.desktop) return Promise.resolve(document.execCommand(command));
     if (disposed) return Promise.resolve(false);
+    if (state.host) return state.host.actions.edit(command);
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const finish = (ok: boolean) => {
@@ -183,8 +182,9 @@ export function createChatBridge(state: ChatState) {
   const unsubscribeActivity = state.subscribe(publishActivity);
   async function copyText(text: string): Promise<void> {
     if (text.length > CLIPBOARD_TEXT_MAX_LENGTH) throw new Error(t('textTooLongToCopy'));
-    if (!embedded || location.protocol !== 'beings:') return navigator.clipboard.writeText(text);
+    if (!embedded || !state.desktop) return navigator.clipboard.writeText(text);
     if (disposed) throw new Error('Chat closed');
+    if (state.host) return state.host.actions.copyText(text);
     const id = crypto.randomUUID();
     const ok = await new Promise<boolean>((resolve) => {
       const finish = (ok: boolean) => {
@@ -199,7 +199,7 @@ export function createChatBridge(state: ChatState) {
     if (!ok) throw new Error('Copy failed');
   }
   function enableSubagent(): Promise<boolean> {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(false);
+    if (!embedded || !state.desktop || disposed) return Promise.resolve(false);
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const finish = (ok: boolean) => {
@@ -272,15 +272,17 @@ export function createChatBridge(state: ChatState) {
       );
     };
     const receive = (event: MessageEvent) => {
-      if (!embedded || event.source !== parent) return;
-      // Development shell uses Vite's HTTP origin; packaged shell uses beings://desktop.
-      if (location.protocol !== 'beings:' && event.origin !== location.origin) return;
-      if (
-        location.protocol === 'beings:' &&
-        event.origin !== 'beings://desktop' &&
-        !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(event.origin)
-      )
-        return;
+      if (!state.host) {
+        if (!embedded || event.source !== parent) return;
+        // Development shell uses Vite's HTTP origin; packaged shell uses beings://desktop.
+        if (!state.desktop && event.origin !== location.origin) return;
+        if (
+          state.desktop &&
+          event.origin !== 'beings://desktop' &&
+          !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(event.origin)
+        )
+          return;
+      }
       const data = event.data;
       if (!data || typeof data !== 'object' || (data.revision ?? null) !== revision) return;
       switch (data.type) {
@@ -402,7 +404,7 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:scene-tasks':
           if (
-            data.endpoint !== new URLSearchParams(location.search).get('history_scope') ||
+            data.endpoint !== state.params.get('history_scope') ||
             !Array.isArray(data.tasks) ||
             data.tasks.length > 200
           )
@@ -554,12 +556,12 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:dsh-appearance': {
           if (!data.colors || typeof data.colors !== 'object') return;
-          applyPluginAppearance(data);
+          if (!state.host) applyPluginAppearance(data);
           if (data.theme === 'light' || data.theme === 'dark') ui.theme(data.theme);
           return;
         }
         case 'beings:shortcut-bindings':
-          receiveShortcutBindings(data.bindings);
+          if (!state.host) receiveShortcutBindings(data.bindings);
           return;
         case 'beings:appearance':
           if (data.toastHost === true) {
@@ -568,7 +570,7 @@ export function createChatBridge(state: ChatState) {
           }
           if ('palette' in data) {
             const palette = normalizeDesktopTheme(data.palette);
-            applyDesktopTheme(palette);
+            if (!state.host) applyDesktopTheme(palette);
             state.desktopThemeContext =
               palette && (data.theme === 'light' || data.theme === 'dark')
                 ? {
@@ -593,7 +595,7 @@ export function createChatBridge(state: ChatState) {
             ui.topInset?.(data.value);
           return;
         case 'beings:chat-action':
-          if (data.action === 'model' && embedded && location.protocol === 'beings:') {
+          if (data.action === 'model' && embedded && state.desktop) {
             send({ type: 'beings:model-settings' });
             return;
           }
@@ -726,7 +728,8 @@ export function createChatBridge(state: ChatState) {
       }
     };
     removeListener();
-    window.addEventListener('message', receive);
+    if (state.host) state.host.receive = receive;
+    else window.addEventListener('message', receive);
     // Native popover light-dismiss does not cross the sandboxed iframe boundary.
     // This message may only dismiss the shell menu; it cannot change permissions.
     const dismissPermissions = (event: PointerEvent) => {
@@ -742,7 +745,8 @@ export function createChatBridge(state: ChatState) {
     window.addEventListener('pointerdown', dismissPermissions, true);
     window.addEventListener('scroll', scrollPermissions, true);
     removeListener = () => {
-      window.removeEventListener('message', receive);
+      if (state.host) state.host.receive = undefined;
+      else window.removeEventListener('message', receive);
       window.removeEventListener('pointerdown', dismissPermissions, true);
       window.removeEventListener('scroll', scrollPermissions, true);
     };

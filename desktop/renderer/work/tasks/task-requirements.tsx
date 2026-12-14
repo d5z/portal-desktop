@@ -10,6 +10,7 @@ import type { WorkModel } from '../models/work';
 import type { TaskRequirementsDraft } from '../models/items';
 import { hasWorkRequirements, workRequirementReading } from '../models/requirements';
 import { WorkCriteriaList } from '../components/description';
+import { WorkButton, WorkIconButton } from '../components/controls';
 import documentStyles from '../components/item-details.module.scss';
 import styles from './task-requirements.module.scss';
 
@@ -170,7 +171,7 @@ export function RequirementReading({
         <p className={styles.context}>{t('requirementsInDescription')}</p>
       )}
       {!!plan.acceptanceCriteria?.length && (
-        <section className={styles.criteria} aria-label={t('acceptanceCriteria')}>
+        <section aria-label={t('acceptanceCriteria')}>
           <h4>{t('acceptanceCriteria')}</h4>
           <WorkCriteriaList label={t('acceptanceCriteria')} values={plan.acceptanceCriteria} />
         </section>
@@ -280,10 +281,10 @@ function RequirementEditor({
                   })
                 }
               />
-              <button
-                type="button"
+              <WorkIconButton
+                icon="close"
                 disabled={saving}
-                aria-label={t('removeCriterion', { value: index + 1 })}
+                label={t('removeCriterion', { value: index + 1 })}
                 onClick={() =>
                   update({
                     acceptanceCriteria: draft.acceptanceCriteria.filter(
@@ -291,9 +292,7 @@ function RequirementEditor({
                     ),
                   })
                 }
-              >
-                <WorkIcon name="close" width="14" height="14" />
-              </button>
+              />
             </div>
           ))}
         </fieldset>
@@ -313,12 +312,16 @@ function RequirementEditor({
         </p>
       )}
       <div className={styles.actions}>
-        <button type="button" disabled={saving} onClick={close}>
+        <WorkButton disabled={saving} onClick={close}>
           {commonText('cancel')}
-        </button>
-        <button type="submit" disabled={saving || !Object.keys(changes).length}>
+        </WorkButton>
+        <WorkButton
+          variant="primary"
+          type="submit"
+          disabled={saving || !Object.keys(changes).length}
+        >
           {saving ? commonText('saving') : t('saveRequirements')}
-        </button>
+        </WorkButton>
       </div>
     </form>
   );

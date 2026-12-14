@@ -54,6 +54,11 @@
 }
 
 #chat-frame {
+  container: conversation / inline-size;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  user-select: text;
   border: 0;
   width: 100%;
   height: 100%;

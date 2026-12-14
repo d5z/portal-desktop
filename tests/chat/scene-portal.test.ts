@@ -94,6 +94,9 @@ describe('scene Portal identity', () => {
     expect(first).not.toMatch(/subagent|子代理|委派|派发|kit_prepare_tool_enablement|confirmation_required/i);
     expect(first).not.toMatch(/portal_work|@work|\/work|事项|派发轮|启动回执|汇总交付/);
     expect(first).toContain('kit_search_tools');
+    expect(first).toContain('portal_status');
+    expect(first).toContain('portal_exec');
+    expect(first).toContain('python3、node 和 pnpm');
     expect(first).not.toMatch(/\bpi\b/i);
     expect(stripClientMessageContext(first)).toBe(review);
     expect(await send()).toBe('继续');
@@ -116,7 +119,9 @@ describe('scene Portal identity', () => {
     expect(transitioned).not.toContain('新消息来自');
     expect(stripClientMessageContext(transitioned)).toBe('继续');
     runtime = { phase: 'stopped', message: '', logs: [] };
-    expect(await send()).toContain('本机 Portal：未确认');
+    const offline = await send();
+    expect(offline).toContain('本机 Portal：未确认');
+    expect(offline).not.toContain('portal_exec');
     expect(await send(first)).toBe(review);
   });
 });

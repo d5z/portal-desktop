@@ -136,9 +136,7 @@ try {
  await page.waitForFunction(()=>document.querySelector('#dsh-cw-bg img')?.naturalWidth>0);
  await page.waitForFunction(()=>document.querySelector('#dsh-cw-banner')?.textContent==='TOWN PLUGINS');
  // Exercise the real sandboxed chat bridge with a local empty-chat fixture.
- await page.evaluate(()=>{const frame=document.querySelector('#chat-frame');frame.src='beings://chat/?name=fixture&revision=dsh-fixture';frame.hidden=false;document.querySelector('#welcome').hidden=true;});
- const chat=await (await page.locator('#chat-frame').elementHandle()).contentFrame();
- await chat.waitForFunction(()=>document.documentElement.style.getPropertyValue('--bg')==='transparent');
+ await page.waitForFunction(()=>document.querySelector('#chat-frame').style.getPropertyValue('--bg')==='transparent');
  assert.equal(await page.locator('#chat-frame').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
  if(process.env.DSH_TEST_SCREENSHOTS==='1') await page.screenshot({path:'output/dsh-compat/town-and-being-wallpaper.png'});
  await writeFile('output/dsh-compat/test-profile.json',JSON.stringify({temp,profile},null,2));

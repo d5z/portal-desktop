@@ -15,7 +15,8 @@ import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 import { saveForegroundRecord } from './foreground-record';
 import { portalArguments, portalConfig } from './config';
 import { prepareForegroundExecutable } from './executable';
-import { ensurePortalRuntime } from './task-runtime';
+import { ensurePortalRuntime, portalSearchPath } from './task-runtime';
+import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 
 export class PortalSupervisor extends EventEmitter {
   private child: ChildProcess | null = null;
@@ -158,6 +159,12 @@ export class PortalSupervisor extends EventEmitter {
       environment,
       ...(settings.portalEnvironmentPath ? [{ PATH: settings.portalEnvironmentPath }] : []),
     ];
+    const env =
+      process.platform === 'win32'
+        ? windowsEnvironment(...inherited)
+        : Object.assign({}, ...inherited);
+    const runtime = environment.HEART_PORTAL_RUNTIME_DIR;
+    if (runtime) env.PATH = portalSearchPath(runtime, env.PATH || '');
     const child = this.spawnProcess(settings.portalBinary, portalArguments(configPath, settings), {
       cwd: settings.workspace,
       shell: false,
@@ -165,9 +172,7 @@ export class PortalSupervisor extends EventEmitter {
       detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
-        ...(process.platform === 'win32'
-          ? windowsEnvironment(...inherited)
-          : Object.assign({}, ...inherited)),
+        ...(runtime ? managedRuntimeEnvironment(env) : env),
         HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
         PORTAL_CONNECT_LINK: connection.link,
         HEART_PORTAL_SUPERVISED: '1',

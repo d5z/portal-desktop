@@ -16,13 +16,15 @@ import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
 import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { ChatHostContext } from '../shared/components/chat-host';
+import { DesktopConversation } from '../chat/desktop-conversation';
+import { useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import type { AppModel } from './models/app';
 import { useModel } from '../shared/hooks/use-model';
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
 import { applyDesktopTheme } from '../shared/desktop-theme';
-import { useChatBridge } from './hooks/use-chat-bridge';
+import { createChatHost, useChatBridge } from './hooks/use-chat-bridge';
 import { WorkspaceNavigation, BeingInfo } from './components/workspace-navigation';
 import { PanelResizeHandle, usePanelWidth } from '../shared/components/panel-resize';
 import { UIExamplesPlace } from './components/ui-examples-place';
@@ -50,12 +52,14 @@ import logo from '../../../resources/branding/logo.png';
 import logoWhite from '../../../resources/branding/logo-white.png';
 export function App({ model }: { model: AppModel }) {
   const app = useModel(model),
-    frame = useRef<HTMLIFrameElement>(null);
+    panel = useRef<HTMLDivElement>(null);
+  const source = app.chatSource;
+  const host = useMemo(() => (source ? createChatHost(app, source) : undefined), [app, source]);
   const providerActive = !!useModel(app.plugins).workProvider;
   const chatPanel = useRef<HTMLElement>(null);
   const [chatWidth, setChatWidth] = usePanelWidth('chat', 640);
   usePointerFocus();
-  useChatBridge(app, frame);
+  useChatBridge(app, panel, host);
   useEffect(() => {
     if (!app.chatSource || app.chatLoading) return;
     app.post({
@@ -77,6 +81,7 @@ export function App({ model }: { model: AppModel }) {
   useLayoutEffect(() => {
     presentColorScheme(renderedColorScheme(app.theme));
     applyDesktopTheme(palette);
+    if (panel.current) applyDesktopTheme(palette, panel.current);
   }, [app.theme, palette]);
   useEffect(() => {
     const changed = () => {
@@ -109,280 +114,281 @@ export function App({ model }: { model: AppModel }) {
   });
   return (
     <SidePanelContext.Provider value={app.occupySidePanel}>
-      <HomeFileViewer api={app.api.home} frame={frame} scope={app.chatSource} onNotice={app.toast}>
-        <CodeClipboard.Provider value={app.api.copyText}>
-          <AttachmentFileViewer
-            scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`}
-            frame={frame}
-          >
-            <DshPluginSurfaces />
-            <AttachmentImageViewer
-              key={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}`}
-              frame={frame}
-            />
-            <section
-              id="startup-screen"
-              className="startup-screen"
-              aria-busy={app.startup === 'loading'}
-              aria-label={t('startingApp')}
-              hidden={app.startup === 'ready'}
+      <ChatHostContext.Provider value={host}>
+        <HomeFileViewer api={app.api.home} scope={app.chatSource} onNotice={app.toast}>
+          <CodeClipboard.Provider value={app.api.copyText}>
+            <AttachmentFileViewer
+              scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`}
             >
-              <div className="startup-content">
-                <img
-                  className="town-logo-light"
-                  src={logo}
-                  alt="Portal Desktop"
-                  width={56}
-                  height={56}
-                />
-                <img
-                  className="town-logo-dark"
-                  src={logoWhite}
-                  alt="Portal Desktop"
-                  width={56}
-                  height={56}
-                />
-                <span
-                  id="startup-spinner"
-                  className="startup-spinner"
-                  aria-hidden="true"
-                  hidden={app.startup !== 'loading'}
-                />
-                <p id="startup-message" role="status">
-                  {app.startup === 'error'
-                    ? t('couldntLoadSettingsTryAgainExisting')
-                    : t('startupLoading')}
-                </p>
-                <button
-                  id="startup-retry"
-                  className="secondary"
-                  hidden={app.startup !== 'error'}
-                  onClick={() => void app.initialize()}
-                >
-                  {commonText('retry')}
-                </button>
-              </div>
-            </section>
-            <main id="client-main" hidden={app.startup !== 'ready'}>
-              <div className="workspace-body">
-                {app.api.platform === 'darwin' && (
-                  <div className="workspace-window-drag" aria-hidden="true" />
-                )}
-                <WorkspaceNavigation app={app} />
-                <div className="workspace-stage">
-                  <div
-                    className={`workspace-content${app.view !== 'chat' && app.chatSplitVisible ? ' split-chat' : ''}`}
+              <DshPluginSurfaces />
+              <AttachmentImageViewer
+                key={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}`}
+              />
+              <section
+                id="startup-screen"
+                className="startup-screen"
+                aria-busy={app.startup === 'loading'}
+                aria-label={t('startingApp')}
+                hidden={app.startup === 'ready'}
+              >
+                <div className="startup-content">
+                  <img
+                    className="town-logo-light"
+                    src={logo}
+                    alt="Portal Desktop"
+                    width={56}
+                    height={56}
+                  />
+                  <img
+                    className="town-logo-dark"
+                    src={logoWhite}
+                    alt="Portal Desktop"
+                    width={56}
+                    height={56}
+                  />
+                  <span
+                    id="startup-spinner"
+                    className="startup-spinner"
+                    aria-hidden="true"
+                    hidden={app.startup !== 'loading'}
+                  />
+                  <p id="startup-message" role="status">
+                    {app.startup === 'error'
+                      ? t('couldntLoadSettingsTryAgainExisting')
+                      : t('startupLoading')}
+                  </p>
+                  <button
+                    id="startup-retry"
+                    className="secondary"
+                    hidden={app.startup !== 'error'}
+                    onClick={() => void app.initialize()}
                   >
-                    <WorkspaceDrawer
-                      as="section"
-                      edge="left"
-                      animateOnMount={false}
-                      ref={chatPanel}
-                      id="chat-view"
-                      className="view"
-                      open={app.view === 'chat' || app.chatSplitVisible}
-                      style={
-                        { '--chat-pane-width': `${chatWidth}px` } as import('react').CSSProperties
-                      }
+                    {commonText('retry')}
+                  </button>
+                </div>
+              </section>
+              <main id="client-main" hidden={app.startup !== 'ready'}>
+                <div className="workspace-body">
+                  {app.api.platform === 'darwin' && (
+                    <div className="workspace-window-drag" aria-hidden="true" />
+                  )}
+                  <WorkspaceNavigation app={app} />
+                  <div className="workspace-stage">
+                    <div
+                      className={`workspace-content${app.view !== 'chat' && app.chatSplitVisible ? ' split-chat' : ''}`}
                     >
-                      <Topbar model={app} />
-                      <SceneRibbon model={app.workspace} />
-                      <PanelResizeHandle
-                        panel={chatPanel}
-                        label={t('resizeSideChat')}
-                        edge="right"
-                        width={chatWidth}
-                        onResize={setChatWidth}
-                        initial={640}
-                        min={300}
-                        max={1000}
-                        disabled={app.view === 'chat' || !app.chatSplitVisible}
-                      />
-                      <div
-                        id="welcome"
-                        className={app.homeState?.authenticated ? undefined : 'welcome-login'}
-                        hidden={!app.snapshot || !!app.chatSource}
+                      <WorkspaceDrawer
+                        as="section"
+                        edge="left"
+                        animateOnMount={false}
+                        ref={chatPanel}
+                        id="chat-view"
+                        className="view"
+                        open={app.view === 'chat' || app.chatSplitVisible}
+                        style={
+                          { '--chat-pane-width': `${chatWidth}px` } as import('react').CSSProperties
+                        }
                       >
-                        <div className="welcome-intro">
-                          <img
-                            className="welcome-logo town-logo-light"
-                            src={logo}
-                            alt="Portal Desktop"
-                            width={88}
-                            height={88}
-                          />
-                          <img
-                            className="welcome-logo town-logo-dark"
-                            src={logoWhite}
-                            alt="Portal Desktop"
-                            width={88}
-                            height={88}
-                          />
-                          <h1>
-                            {app.homeState?.authenticated
-                              ? t('preparingYourBeing')
-                              : t('startWithAnIdea')}
-                          </h1>
-                          {!app.homeState?.authenticated && (
-                            <p>{t('connectYourBeingToContinueChatting')}</p>
-                          )}
-                          {app.homeState?.beingConnection === 'checking' && (
-                            <p>{t('connectingToYourLinkedBeing')}</p>
+                        <Topbar model={app} />
+                        <SceneRibbon model={app.workspace} />
+                        <PanelResizeHandle
+                          panel={chatPanel}
+                          label={t('resizeSideChat')}
+                          edge="right"
+                          width={chatWidth}
+                          onResize={setChatWidth}
+                          initial={640}
+                          min={300}
+                          max={1000}
+                          disabled={app.view === 'chat' || !app.chatSplitVisible}
+                        />
+                        <div
+                          id="welcome"
+                          className={app.homeState?.authenticated ? undefined : 'welcome-login'}
+                          hidden={!app.snapshot || !!app.chatSource}
+                        >
+                          <div className="welcome-intro">
+                            <img
+                              className="welcome-logo town-logo-light"
+                              src={logo}
+                              alt="Portal Desktop"
+                              width={88}
+                              height={88}
+                            />
+                            <img
+                              className="welcome-logo town-logo-dark"
+                              src={logoWhite}
+                              alt="Portal Desktop"
+                              width={88}
+                              height={88}
+                            />
+                            <h1>
+                              {app.homeState?.authenticated
+                                ? t('preparingYourBeing')
+                                : t('startWithAnIdea')}
+                            </h1>
+                            {!app.homeState?.authenticated && (
+                              <p>{t('connectYourBeingToContinueChatting')}</p>
+                            )}
+                            {app.homeState?.beingConnection === 'checking' && (
+                              <p>{t('connectingToYourLinkedBeing')}</p>
+                            )}
+                            {app.homeState?.beingConnection === 'not_bound' && (
+                              <p>{t('setUpOrLinkYourBeing')}</p>
+                            )}
+                            {app.homeState?.beingConnection === 'unavailable' && (
+                              <p>{t('signedInOffline')}</p>
+                            )}
+                            {app.homeState?.beingConnection === 'legacy' && (
+                              <p>{t('noConnectionDetailsForYourBeing')}</p>
+                            )}
+                          </div>
+                          {app.homeState?.authenticating ? (
+                            <button
+                              className="welcome-connect"
+                              type="button"
+                              onClick={() => void app.homeAction('cancel-login')}
+                            >
+                              {t('cancelSignIn')}
+                            </button>
+                          ) : (
+                            !app.homeState?.authenticated &&
+                            app.api.home && (
+                              <button
+                                className="welcome-connect welcome-login-button"
+                                type="button"
+                                disabled={!!app.homeBusy}
+                                onClick={() => void app.homeAction('login')}
+                              >
+                                <span>{t('connectMyBeing')}</span>
+                                <span className="welcome-connect-arrow" aria-hidden="true">
+                                  <Icon
+                                    name="arrow-up-right-16"
+                                    width="16"
+                                    height="16"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.25"
+                                  />
+                                </span>
+                              </button>
+                            )
                           )}
                           {app.homeState?.beingConnection === 'not_bound' && (
-                            <p>{t('setUpOrLinkYourBeing')}</p>
-                          )}
-                          {app.homeState?.beingConnection === 'unavailable' && (
-                            <p>{t('signedInOffline')}</p>
-                          )}
-                          {app.homeState?.beingConnection === 'legacy' && (
-                            <p>{t('noConnectionDetailsForYourBeing')}</p>
-                          )}
-                        </div>
-                        {app.homeState?.authenticating ? (
-                          <button
-                            className="welcome-connect"
-                            type="button"
-                            onClick={() => void app.homeAction('cancel-login')}
-                          >
-                            {t('cancelSignIn')}
-                          </button>
-                        ) : (
-                          !app.homeState?.authenticated &&
-                          app.api.home && (
                             <button
-                              className="welcome-connect welcome-login-button"
+                              className="welcome-connect"
                               type="button"
                               disabled={!!app.homeBusy}
-                              onClick={() => void app.homeAction('login')}
+                              onClick={() =>
+                                void app.homeAction(
+                                  app.homeState?.needsInitialization
+                                    ? 'initialize'
+                                    : 'manage-binding',
+                                )
+                              }
                             >
-                              <span>{t('connectMyBeing')}</span>
-                              <span className="welcome-connect-arrow" aria-hidden="true">
-                                <Icon
-                                  name="arrow-up-right-16"
-                                  width="16"
-                                  height="16"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.25"
-                                />
-                              </span>
+                              {app.homeState.needsInitialization ? t('setUpBeing') : t('linkBeing')}
                             </button>
-                          )
-                        )}
-                        {app.homeState?.beingConnection === 'not_bound' && (
-                          <button
-                            className="welcome-connect"
-                            type="button"
-                            disabled={!!app.homeBusy}
-                            onClick={() =>
-                              void app.homeAction(
-                                app.homeState?.needsInitialization
-                                  ? 'initialize'
-                                  : 'manage-binding',
-                              )
-                            }
-                          >
-                            {app.homeState.needsInitialization ? t('setUpBeing') : t('linkBeing')}
-                          </button>
-                        )}
-                        {(app.homeState?.beingConnection === 'unavailable' ||
-                          app.homeState?.beingConnection === 'not_bound' ||
-                          app.homeState?.beingConnection === 'legacy') && (
-                          <button
-                            className="button"
-                            type="button"
-                            disabled={!!app.homeBusy}
-                            onClick={() => void app.homeAction('retry-being')}
-                          >
-                            {t('checkConnectionAgain')}
-                          </button>
-                        )}
-                        {app.homeState?.error && (
-                          <p className="form-error" role="alert">
-                            {app.homeState.error}
-                          </p>
-                        )}
-                      </div>
-                      <iframe
-                        id="chat-frame"
-                        ref={frame}
-                        aria-label={t('beingChat')}
-                        hidden={!app.chatSource}
-                        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-                        src={app.chatSource || undefined}
-                        onLoad={() => {
-                          if (app.chatSource) app.frameLoaded();
-                        }}
-                      />
-                      <Companion model={app.workspace} />
-                    </WorkspaceDrawer>
-                    <DrawerPresence open={app.view !== 'chat'}>
-                      {app.view !== 'chat' && (
-                        <WorkspaceDrawer
-                          as="section"
-                          id="place-panel"
-                          className="place-surface central-place"
-                          aria-labelledby="view-title"
+                          )}
+                          {(app.homeState?.beingConnection === 'unavailable' ||
+                            app.homeState?.beingConnection === 'not_bound' ||
+                            app.homeState?.beingConnection === 'legacy') && (
+                            <button
+                              className="button"
+                              type="button"
+                              disabled={!!app.homeBusy}
+                              onClick={() => void app.homeAction('retry-being')}
+                            >
+                              {t('checkConnectionAgain')}
+                            </button>
+                          )}
+                          {app.homeState?.error && (
+                            <p className="form-error" role="alert">
+                              {app.homeState.error}
+                            </p>
+                          )}
+                        </div>
+                        <div
+                          id="chat-frame"
+                          ref={panel}
+                          role="region"
+                          aria-label={t('beingChat')}
+                          hidden={!host}
+                          data-chat-host="desktop"
+                          data-theme={app.colorScheme}
                         >
-                          <PlaceContent app={app} view={app.view} />
-                        </WorkspaceDrawer>
-                      )}
-                    </DrawerPresence>
+                          {host && <DesktopConversation key={source} host={host} />}
+                        </div>
+                        <Companion model={app.workspace} />
+                      </WorkspaceDrawer>
+                      <DrawerPresence open={app.view !== 'chat'}>
+                        {app.view !== 'chat' && (
+                          <WorkspaceDrawer
+                            as="section"
+                            id="place-panel"
+                            className="place-surface central-place"
+                            aria-labelledby="view-title"
+                          >
+                            <PlaceContent app={app} view={app.view} />
+                          </WorkspaceDrawer>
+                        )}
+                      </DrawerPresence>
+                    </div>
                   </div>
-                </div>
-                <SubagentTasks app={app} />
-                <BeingInfo app={app} />
-                <DrawerPresence open={app.subagentSettingsOpen && !app.settingsRoute}>
-                  {app.subagentSettingsOpen && !app.settingsRoute && (
-                    <SubagentModelSettings app={app} />
-                  )}
-                </DrawerPresence>
-                <DrawerPresence
-                  open={
-                    app.view === 'chat' && (!app.subagentSettingsOpen || Boolean(app.settingsRoute))
-                  }
-                >
-                  {app.view === 'chat' &&
-                    (!app.subagentSettingsOpen || Boolean(app.settingsRoute)) && (
-                      <PluginSidebar
-                        model={app.plugins}
-                        theme={app.colorScheme}
-                        contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
-                      />
+                  <SubagentTasks app={app} />
+                  <BeingInfo app={app} />
+                  <DrawerPresence open={app.subagentSettingsOpen && !app.settingsRoute}>
+                    {app.subagentSettingsOpen && !app.settingsRoute && (
+                      <SubagentModelSettings app={app} />
                     )}
-                </DrawerPresence>
-                <Browser model={app} />
-              </div>
-            </main>
-            {!app.settingsRoute && <Diagnostics model={app} />}
-            <ChatSearch model={app} />
-            <PluginCommands model={app.plugins} />
-            <TownComposer model={app.town} />
-            {app.settingsRoute !== 'town' && <TownAuth model={app.town} />}
-            <ClientSettings model={app} />
-            <KitInstall model={app.town} />
-            <KitDelete model={app.town} />
-            <PermissionSettings app={app} />
-            {app.snapshot?.settings.hasToken && app.work.endpoint && (
-              <WorkBlockerDialog key={app.work.endpoint} app={app} />
-            )}
-            <ToolApprovalDialog app={app} />
-            <DesktopConfirmation api={app.api} />
-            <Toast
-              message={app.toastMessage}
-              copied={app.toastCopied}
-              tone={app.toastTone}
-              quiet={app.view === 'work'}
-            />
-            <EditContextMenu
-              edit={app.api.editSelection}
-              rootSelector="#client-main, dialog[open]"
-              selectionSelector=".reading-text, .chat-message-body, .dialog-body pre"
-            />
-          </AttachmentFileViewer>
-        </CodeClipboard.Provider>
-      </HomeFileViewer>
+                  </DrawerPresence>
+                  <DrawerPresence
+                    open={
+                      app.view === 'chat' &&
+                      (!app.subagentSettingsOpen || Boolean(app.settingsRoute))
+                    }
+                  >
+                    {app.view === 'chat' &&
+                      (!app.subagentSettingsOpen || Boolean(app.settingsRoute)) && (
+                        <PluginSidebar
+                          model={app.plugins}
+                          theme={app.colorScheme}
+                          contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+                        />
+                      )}
+                  </DrawerPresence>
+                  <Browser model={app} />
+                </div>
+              </main>
+              {!app.settingsRoute && <Diagnostics model={app} />}
+              <ChatSearch model={app} />
+              <PluginCommands model={app.plugins} />
+              <TownComposer model={app.town} />
+              {app.settingsRoute !== 'town' && <TownAuth model={app.town} />}
+              <ClientSettings model={app} />
+              <KitInstall model={app.town} />
+              <KitDelete model={app.town} />
+              <PermissionSettings app={app} />
+              {app.snapshot?.settings.hasToken && app.work.endpoint && (
+                <WorkBlockerDialog key={app.work.endpoint} app={app} />
+              )}
+              <ToolApprovalDialog app={app} />
+              <DesktopConfirmation api={app.api} />
+              <Toast
+                message={app.toastMessage}
+                copied={app.toastCopied}
+                tone={app.toastTone}
+                quiet={app.view === 'work'}
+              />
+              <EditContextMenu
+                edit={app.api.editSelection}
+                rootSelector="#client-main, dialog[open]"
+                selectionSelector=".reading-text, .chat-message-body, .dialog-body pre"
+              />
+            </AttachmentFileViewer>
+          </CodeClipboard.Provider>
+        </HomeFileViewer>
+      </ChatHostContext.Provider>
     </SidePanelContext.Provider>
   );
 }

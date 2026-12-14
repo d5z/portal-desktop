@@ -75,6 +75,18 @@
     }
   }
 }
+.itemPlan[data-task-content='progress'] > header {
+  justify-content: flex-start;
+
+  &:only-child {
+    margin-block-end: 0;
+  }
+
+  > button {
+    margin-inline-start: auto;
+  }
+}
+
 .itemsPanel .deliverySection > header h3 {
   font-size: var(--font-lg);
   line-height: 26px;
@@ -117,6 +129,9 @@
 }
 details[open] > .detailDisclosure > svg:last-child {
   transform: rotate(90deg);
+}
+.detailTools .detailDisclosure {
+  padding-inline: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
   .detailDisclosure > svg:last-child {

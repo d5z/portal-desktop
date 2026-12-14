@@ -6,6 +6,7 @@ import { workStages, type WorkItem } from '../../../shared/work/domain';
 import type { WorkProject } from '../../../shared/work/types';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
+import { WorkButton } from '../components/controls';
 import { WorkAutomation } from '../projects/automation';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkTaskCheckpoints } from './task-checkpoints';
@@ -118,17 +119,7 @@ export function WorkTaskRunSettings({
           </Collapsible.Trigger>
         </h3>
         <Collapsible.Content>
-          <div className={detailStyles.executionActions}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => work.items.editItemExecution(item)}
-            >
-              <WorkIcon name="settings" width="14" height="14" />
-              {t('configureExecutorAndEnvironment')}
-            </button>
-          </div>
-          <dl className={`${styles.routeFacts} ${detailStyles.advancedFacts}`}>
+          <dl className={styles.routeFacts}>
             {item.executor && (
               <div>
                 <dt>{t('taskExecutor')}</dt>
@@ -154,7 +145,23 @@ export function WorkTaskRunSettings({
             {itemProject && (
               <div>
                 <dt>{t('defaultProjectFolder')}</dt>
-                <dd>{itemProject.directory || t('noFolderLinked')}</dd>
+                <dd>
+                  {itemProject.directory ? (
+                    <details className={styles.routeFolder}>
+                      <summary className={styles.detailDisclosure} title={itemProject.directory}>
+                        <WorkIcon name="folder" width="16" height="16" />
+                        <span>
+                          {itemProject.directory.split(/[\\/]/).filter(Boolean).at(-1) ||
+                            itemProject.directory}
+                        </span>
+                        <WorkIcon name="chevron-right" width="14" height="14" />
+                      </summary>
+                      <p>{itemProject.directory}</p>
+                    </details>
+                  ) : (
+                    t('noFolderLinked')
+                  )}
+                </dd>
                 <dd className={styles.routeAction}>
                   {itemProject.directory ? (
                     <button type="button" onClick={() => copyDirectory(itemProject.directory!)}>
@@ -214,6 +221,32 @@ export function WorkTaskRunSettings({
               </div>
             )}
           </dl>
+          <div className={styles.planActions} role="group" aria-label={t('orchestrationActions')}>
+            <WorkButton
+              variant="secondary"
+              icon="settings"
+              disabled={busy}
+              onClick={() => work.items.editItemExecution(item)}
+            >
+              {t('configureExecutorAndEnvironment')}
+            </WorkButton>
+            <WorkButton
+              variant="secondary"
+              icon="delegate"
+              title={t('draftPlanHint')}
+              onClick={() => plan(item)}
+            >
+              {t('draftAPlan')}
+            </WorkButton>
+            <WorkButton
+              variant="secondary"
+              icon="workflow"
+              title={t('editPlanHint')}
+              onClick={openCanvas}
+            >
+              {t('editExecutionPlan')}
+            </WorkButton>
+          </div>
           {showDirectStart && !quickStart && (
             <div className={detailStyles.executionActions}>
               {!item.executor && availableExecutors.length > 0 && (
@@ -241,16 +274,16 @@ export function WorkTaskRunSettings({
                   </select>
                 </label>
               )}
-              <button
-                type="button"
+              <WorkButton
+                variant="secondary"
+                icon={item.runIds.length ? 'refresh' : 'play'}
                 disabled={!canStart || !ready}
                 onClick={() =>
                   void perform(() => work.items.startItem(item, sceneId, launchExecutor))
                 }
               >
-                <WorkIcon name={item.runIds.length ? 'refresh' : 'play'} width="14" height="14" />
                 {item.runIds.length ? t('runAgainNow') : t('startNow')}
-              </button>
+              </WorkButton>
             </div>
           )}
           {!quickStart && setupNotice && (
@@ -272,16 +305,6 @@ export function WorkTaskRunSettings({
             sceneId={sceneId}
             kind="wakeup"
           />
-          <div className={styles.planActions} role="group" aria-label={t('orchestrationActions')}>
-            <button type="button" title={t('draftPlanHint')} onClick={() => plan(item)}>
-              <WorkIcon name="delegate" width="14" height="14" />
-              {t('draftAPlan')}
-            </button>
-            <button type="button" title={t('editPlanHint')} onClick={openCanvas}>
-              <WorkIcon name="workflow" width="14" height="14" />
-              {t('editExecutionPlan')}
-            </button>
-          </div>
           {!!item.runGroups?.length && <WorkGroupRuns key={item.id} work={work} item={item} />}
           <WorkTaskExecutionDetails
             sessions={runs}

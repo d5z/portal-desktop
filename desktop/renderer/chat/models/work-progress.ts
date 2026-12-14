@@ -112,17 +112,19 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
               : runStatus === 'running'
                 ? 'running'
                 : 'waiting';
+  // Archiving a failed run changes its stage to blocked. Keep the specific cause
+  // until a question or a later dispatch calls for a different action.
   const status =
-    state?.label ??
-    (failed
+    failed && (!state || (state.kind === 'blocked' && task.dispatch !== 'failed'))
       ? runLabels[outcome]
-      : unknown
-        ? t('statusUnconfirmed')
-        : stage === 'in_progress' && runStatus === 'running'
-          ? workStages.in_progress
-          : runStatus && (isActiveTaskStatus(runStatus) || stage === 'in_progress')
-            ? runLabels[runStatus]
-            : workStages[stage]);
+      : (state?.label ??
+        (unknown
+          ? t('statusUnconfirmed')
+          : stage === 'in_progress' && runStatus === 'running'
+            ? workStages.in_progress
+            : runStatus && (isActiveTaskStatus(runStatus) || stage === 'in_progress')
+              ? runLabels[runStatus]
+              : workStages[stage]));
   const detail =
     state?.detail ||
     (state?.kind === 'blocked'

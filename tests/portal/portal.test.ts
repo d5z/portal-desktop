@@ -25,6 +25,29 @@ async function fixture() {
   return { dir, portal, spawn, children };
 }
 describe('Portal supervision', () => {
+  it('isolates managed interpreters from developer shell settings and keeps the project PATH', async () => {
+    const f = await fixture();
+    const overrides = {
+      PYTHONHOME: '/missing', PYTHONPATH: '/outside', PYTHONUSERBASE: '/outside',
+      VIRTUAL_ENV: '/outside', NODE_OPTIONS: '--require=/missing', NODE_PATH: '/outside',
+    };
+    try {
+      for (const [key, value] of Object.entries(overrides)) vi.stubEnv(key, value);
+      await f.portal.start(settings, connection, { HEART_PORTAL_RUNTIME_DIR: f.dir });
+      const [, , options] = f.spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
+      for (const key of Object.keys(overrides)) expect(options.env[key]).toBeUndefined();
+      expect(options.env.PYTHONNOUSERSITE).toBe('1');
+      expect(options.env.HEART_PORTAL_RUNTIME_DIR).toBe(f.dir);
+      expect(options.env.PATH!.split(path.delimiter).slice(0, 2)).toEqual([
+        path.join(f.dir, process.platform === 'win32' ? 'python' : 'python/bin'),
+        path.join(f.dir, 'node/bin'),
+      ]);
+      expect(process.env.NODE_OPTIONS).toBe(overrides.NODE_OPTIONS);
+    } finally {
+      vi.unstubAllEnvs();
+      await f.portal.stop();
+    }
+  });
   it('batches log snapshots without losing lines and flushes them on a state transition', async () => {
     const f = await fixture();
     await f.portal.start(settings, connection);

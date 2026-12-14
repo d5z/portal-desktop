@@ -5,8 +5,8 @@
   inline-size: 100%;
   min-inline-size: 0;
   box-sizing: border-box;
-  gap: 8px;
-  padding: 8px 0 0;
+  gap: var(--space-md);
+  padding: var(--space-sm) 0 0;
 
   &:focus {
     outline: none;
@@ -33,7 +33,7 @@
     h3 {
       align-items: center;
       gap: 8px;
-      font-weight: 500;
+      font-weight: 600;
 
       > svg {
         flex: none;
@@ -104,22 +104,19 @@
     }
   }
 
+  .entries[inert] {
+    block-size: 0;
+    content-visibility: hidden;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    &:active-view-transition :is(.groupHeading, .entries) {
-      view-transition-name: match-element;
-    }
-
-    &::view-transition {
-      pointer-events: none;
-    }
-
-    &::view-transition-group(*) {
-      animation-duration: 180ms;
-      animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-    }
-
-    &::view-transition-image-pair(*) {
-      overflow: clip;
+    .entries {
+      interpolate-size: allow-keywords;
+      overflow-y: clip;
+      overflow-clip-margin: 1px;
+      transition:
+        block-size 180ms cubic-bezier(0.2, 0, 0, 1),
+        content-visibility 180ms allow-discrete;
     }
 
     .heading h3 > button svg {
@@ -193,8 +190,8 @@
   min-inline-size: 0;
 }
 
-.group[data-group-target] > .entries:not([hidden]),
-.list .group[data-group-target]:has(> .entries:is([hidden], :empty)) > .groupHeading .heading {
+.group[data-group-target] > .entries:not([inert]),
+.list .group[data-group-target]:has(> .entries:is([inert], :empty)) > .groupHeading .heading {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent) 6%, var(--work-canvas));
   box-shadow: inset 0 0 0 1px var(--work-focus);
@@ -266,13 +263,10 @@
 }
 
 .entries {
+  min-inline-size: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-
-  &:not([hidden]) {
-    min-inline-size: 0;
-  }
 }
 
 .grip {

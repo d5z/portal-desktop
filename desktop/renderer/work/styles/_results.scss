@@ -20,45 +20,104 @@
   scrollbar-width: thin;
 }
 .resultScroll {
-  padding: 12px var(--work-collection-gutter) 24px;
+  padding: var(--space-md) var(--space-md) var(--space-xl);
 }
-.resultInbox,
 .resultDocument {
   width: 100%;
   max-width: var(--work-reading-width);
   margin-inline: auto;
 }
+.resultInbox {
+  container: result-list / inline-size;
+}
+
 .inboxResult {
   min-width: 0;
-  padding: 4px 8px;
   border-radius: var(--radius-sm);
+
+  &:is(:hover, :has(:focus-visible)) {
+    background: var(--work-subtle-surface);
+  }
 
   &[data-selected] {
     background: var(--navigation-hover);
   }
+}
 
-  & + & {
-    margin-block-start: 4px;
+.resultColumns,
+[data-layout='list'] > .inboxResult .resultHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 28% 100px var(--work-compact-control-height);
+  align-items: center;
+  gap: 0 var(--space-md);
+  padding-inline: var(--space-md) var(--space-xs);
+}
+
+.resultColumns {
+  min-height: 32px;
+  margin-bottom: var(--space-xs);
+  border-bottom: 1px solid var(--work-divider);
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+.resultColumns > :nth-child(2),
+.resultHead .resultOrigin {
+  grid-column: 3;
+}
+.resultHead .resultOrigin {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  text-align: start;
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  > span[title] {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.resultColumns > :last-child,
+.resultHead .resultTime {
+  grid-column: 4;
+  text-align: end;
+}
+
+[data-layout='list'] > .inboxResult {
+  .resultHead {
+    min-height: 44px;
+  }
+
+  [data-slot='file-card'] {
+    --hover: transparent;
+    --pressed: transparent;
+  }
+
+  .resultHead [data-slot='file-card-open'] {
+    gap: var(--space-sm);
+    padding-inline: 0;
+  }
+
+  .resultReview {
+    grid-column: 2;
+  }
+
+  .resultMore {
+    grid-column: 5;
   }
 }
 .resultHead {
-  display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 8px;
 
   > [data-slot='file-card'] {
     min-width: 0;
-    flex: 1;
-    margin-inline-start: -8px;
 
     [data-slot='file-card-open'] {
-      gap: 8px;
-
-      > :first-child {
-        width: 16px;
-      }
-
       /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
       :global(.attachment-filename) {
         display: block;
@@ -69,6 +128,9 @@
   }
 }
 .resultsPanel button.resultTitle {
+  --hover: transparent;
+  --pressed: transparent;
+
   display: flex;
   min-width: 0;
   min-height: 32px;
@@ -80,10 +142,11 @@
   background: transparent;
   color: var(--text);
   font-size: var(--font-sm);
-  font-weight: 550;
+  font-weight: 500;
   text-align: start;
 
   > svg {
+    width: 18px;
     color: var(--secondary);
   }
   > span {
@@ -112,20 +175,24 @@
   white-space: nowrap;
 }
 .resultsPanel .resultReview {
-  min-height: 24px;
-  padding: 0;
+  min-height: var(--work-compact-control-height);
+  padding: 0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-compact);
-  background: transparent;
+  background: color-mix(in srgb, var(--work-review) 9%, var(--bg));
   color: var(--work-review);
   font-size: var(--font-xs);
   white-space: nowrap;
+
+  &:hover:enabled {
+    background: color-mix(in srgb, var(--work-review) 16%, var(--bg));
+  }
 }
 .resultsPanel .resultMore {
   flex: none;
   opacity: 0;
 }
-:is(.inboxResult, .resultFileIndex li):is(:hover, :focus-within) .resultMore {
+:is(.inboxResult, .resultFileIndex li):is(:hover, :has(:focus-visible)) .resultMore {
   opacity: 1;
 }
 @media (hover: none) {
@@ -211,66 +278,131 @@
   color: var(--secondary);
   font-size: var(--font-xs);
 }
-.resultGrid {
+.resultInbox .resultGrid {
+  --file-grid-gap: var(--space-md);
+  --thumbnail-width: min(92px, calc((100cqi - var(--file-grid-gap)) / 2 - 16px));
+
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(142px, calc((100% - var(--file-grid-gap)) / 2)), 1fr)
+  );
+
   > .inboxResult {
     position: relative;
-    margin: 0;
-    padding: 0 0 4px;
+    isolation: isolate;
+    border-radius: var(--radius-md);
 
-    &:is(:hover, :focus-within) {
-      background: var(--work-subtle-surface);
+    &:hover {
+      background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+    }
+    &:has(:is(.resultTitle, [data-slot='file-card-open']):active) {
+      background: var(--pressed);
+    }
+    &[data-selected] {
+      background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
     }
   }
 
   .resultHead {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
 
     > [data-slot='file-card'] {
       --hover: transparent;
       --pressed: transparent;
 
-      margin: 0;
+      border-radius: var(--radius-md);
     }
   }
 
-  .resultHead [data-slot='file-card-open'],
+  .resultHead > [data-slot='file-card'] [data-slot='file-card-open'],
   .resultHead button.resultTitle {
     justify-content: center;
-    padding: calc(var(--thumbnail-row) + 12px) 4px 4px;
+    border-radius: var(--radius-md);
+    padding: calc(var(--thumbnail-height) + 18px) var(--space-sm) 32px;
     text-align: center;
+    line-height: 20px;
 
     > :first-child {
       display: none;
     }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .resultHead [data-slot='file-card-open'] {
+    /* stylelint-disable-next-line selector-class-pattern -- Shared file name markup. */
+    :global(.attachment-filename) {
+      display: flex;
+      justify-content: center;
+      line-height: 20px;
+
+      > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      > span + span {
+        flex: none;
+        max-width: 40%;
+      }
+    }
   }
 
   .resultOrigin {
-    min-height: 16px;
-    padding-inline: 4px;
-    line-height: 16px;
-    text-align: center;
-  }
-
-  .resultReview,
-  .resultMore {
     position: absolute;
-    inset-block-start: 4px;
-    z-index: 2;
+    inset: auto var(--space-sm) var(--space-xs);
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    font-size: var(--font-xs);
+    line-height: 18px;
+    pointer-events: none;
   }
 
   .resultReview {
-    inset-inline-start: 4px;
+    min-height: 24px;
+    flex: none;
+    padding-inline: var(--space-xs);
+    background: transparent;
+    color: var(--work-review);
+    font-weight: 500;
+    pointer-events: auto;
+
+    &:hover:enabled {
+      background: color-mix(in srgb, var(--work-review) 12%, transparent);
+    }
   }
+
   .resultMore {
-    inset-inline-end: 4px;
+    position: absolute;
+    inset-block-start: var(--space-xs);
+    inset-inline-end: var(--space-xs);
+    z-index: 2;
+
+    &:hover:enabled {
+      background: var(--bg);
+      box-shadow: var(--control-shadow);
+    }
   }
 }
 .resultTileArt {
   position: absolute;
-  inset: 8px 0 auto;
-  z-index: 1;
+  inset: var(--space-sm) 0 auto;
+  display: grid;
+  height: var(--thumbnail-height);
+  place-items: center;
+  color: var(--secondary);
+  pointer-events: none;
+
+  > svg {
+    box-sizing: content-box;
+    padding: 8px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, currentcolor 9%, transparent);
+  }
 }
 .resultMaterials {
   display: grid;
@@ -289,13 +421,6 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-block-start: 20px;
-}
-.resultScroll[data-project-page] {
-  padding-inline: var(--work-project-gutter);
-
-  > .resultInbox {
-    max-width: var(--work-project-width);
-  }
 }
 .resultInbox[data-empty] {
   display: grid;
@@ -379,16 +504,38 @@
     }
   }
 }
-@container work (max-width: 450px) {
-  .resultInbox {
-    --result-panel-inset: 12px;
+@container result-list (width < 600px) {
+  .resultColumns {
+    display: none;
   }
-  .resultText {
-    display: -webkit-box;
-    white-space: normal;
-    text-wrap: pretty;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+
+  [data-layout='list'] > .inboxResult {
+    .resultHead {
+      grid-template-columns: minmax(0, 1fr) auto var(--work-compact-control-height);
+      gap: 0 var(--space-sm);
+      padding-block: var(--space-xs) var(--space-sm);
+
+      > :first-child {
+        grid-column: 1 / 3;
+      }
+
+      &:has(.resultReview) > :first-child {
+        grid-column: 1;
+      }
+    }
+
+    .resultMore {
+      grid-area: 1 / 3;
+    }
+
+    .resultOrigin {
+      grid-column: 1;
+      padding-inline-start: 26px;
+    }
+
+    .resultTime {
+      grid-column: 2 / -1;
+      padding-inline-end: var(--space-xs);
+    }
   }
 }

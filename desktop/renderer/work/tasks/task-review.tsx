@@ -61,6 +61,7 @@ export function WorkTaskReview({
       run.files?.some((file) =>
         [file.source, file.path, file.name].some(
           (name) =>
+            name === first ||
             name === singleLink ||
             (first.startsWith(name) &&
               /^\s+[\d,.]+\s*(?:字节|bytes?)$/i.test(first.slice(name.length))),

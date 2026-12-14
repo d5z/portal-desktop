@@ -267,6 +267,10 @@ export const messages = {
   closeEditor: { en: 'Close editor', zh: '关闭编辑' },
   taskName: { en: 'Task name', zh: '任务名称' },
   deliveryRequirements: { en: 'Delivery requirements', zh: '交付要求' },
+  addDeliveryRequirements: {
+    en: 'Edit this task to add delivery requirements',
+    zh: '请编辑此任务，补充交付要求',
+  },
   executor: { en: 'Executor', zh: '执行器' },
   prerequisites: { en: 'Prerequisites', zh: '前置任务' },
   startAfterAllSelectedPrerequisitesAre: {

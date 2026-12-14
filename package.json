@@ -18,24 +18,24 @@
     "start": "node scripts/prepare-desktop.mjs --development && electron-forge start",
     "build:portal": "node scripts/build-portal.mjs",
     "build:chat": "node scripts/build-chat.mjs",
-    "package": "npm run build:portal && node scripts/prepare-desktop.mjs && electron-forge package",
-    "make": "npm run build:portal && node scripts/prepare-desktop.mjs && node scripts/make-desktop.mjs",
+    "package": "pnpm run build:portal && node scripts/prepare-desktop.mjs && electron-forge package",
+    "make": "pnpm run build:portal && node scripts/prepare-desktop.mjs && node scripts/make-desktop.mjs",
     "dev:web": "vite --config vite.web.config.mjs",
     "build:web": "node scripts/build-web.mjs",
     "start:web": "node out/web/server.mjs",
     "package:web": "node scripts/package-web.mjs",
     "package:web:static": "node scripts/package-web-static.mjs",
-    "check": "npm run typecheck && vitest run tests/i18n.test.ts tests/architecture.test.ts && npm run lint && npm run format:check",
+    "check": "pnpm run typecheck && vitest run tests/i18n.test.ts tests/architecture.test.ts && pnpm run lint && pnpm run format:check",
     "typecheck": "tsc --noEmit && tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --types node plugins/sdk/index.d.ts",
-    "lint": "npm run lint:code && npm run lint:styles && node scripts/check-styles.mjs",
+    "lint": "pnpm run lint:code && pnpm run lint:styles && node scripts/check-styles.mjs",
     "lint:code": "eslint \"desktop/{main,renderer,preload,shared}/**/*.{ts,tsx}\" \"web/**/*.{ts,tsx}\" --max-warnings=0",
     "lint:styles": "stylelint \"desktop/renderer/**/*.scss\" \"web/**/*.scss\" --max-warnings=0",
     "format": "prettier --write \"desktop/{main,renderer,preload,shared}/**/*.{ts,tsx}\" \"web/**/*.{ts,tsx,mts,mjs}\" \"desktop/renderer/**/*.scss\" \"web/**/*.scss\"",
     "format:check": "prettier --check \"desktop/{main,renderer,preload,shared}/**/*.{ts,tsx}\" \"web/**/*.{ts,tsx,mts,mjs}\" \"desktop/renderer/**/*.scss\" \"web/**/*.scss\"",
     "test": "vitest run",
     "test:all": "node scripts/test-all.mjs",
-    "test:web-styles": "npm run build:web && node tests/web-styles.mjs",
-    "test:distribution": "npm run package:web && npm run package:web:static && node tests/distribution.mjs",
+    "test:web-styles": "pnpm run build:web && node tests/web-styles.mjs",
+    "test:distribution": "pnpm run package:web && pnpm run package:web:static && node tests/distribution.mjs",
     "test:subagent-runtime": "node tests/subagent/subagent-runtime-native.mjs"
   },
   "devDependencies": {
@@ -131,7 +131,6 @@
     "micromark-util-sanitize-uri": "2.0.1",
     "micromark-util-symbol": "2.0.1",
     "motion": "14.13.0",
-    "npm": "11.21.3",
     "parse5": "7.3.0",
     "pdfjs-dist": "^6.4.299",
     "qrcode-generator": "1.4.4",
@@ -144,6 +143,8 @@
     "tar": "^8.1.8",
     "ws": "^8.23.2",
     "yaml": "2.9.1",
-    "zustand": "4.5.7"
-  }
+    "zustand": "4.5.7",
+    "pnpm": "11.28.5"
+  },
+  "packageManager": "pnpm@11.28.5"
 }

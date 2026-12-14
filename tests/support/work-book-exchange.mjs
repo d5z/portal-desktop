@@ -26,7 +26,7 @@ export async function runBookExchange({
 }) {
   const folder = path.join(output, 'book-exchange');
   await mkdir(folder, { recursive: true });
-  const chat = page.frameLocator('#chat-frame');
+  const chat = page.locator('#chat-frame');
   await page.setViewportSize({ width: 1600, height: 960 });
   const transcript = [];
   async function say(message, handle) {
@@ -212,6 +212,17 @@ export async function runBookExchange({
   });
   await checkpoint('先看看第一版。', ['review', 'review', 'cancelled', 'todo']);
   if (verifyDeliveryLink) {
+    await page.evaluate(() => window.workApp.work.openPanel('results'));
+    await page.getByRole('radio', { name: '缩略图视图', exact: true }).click();
+    const guideTile = page.locator('article[data-result-id]').filter({ hasText: '现场指南.html' });
+    const reviewButton = guideTile.getByRole('button', { name: '待审核', exact: true });
+    await reviewButton.waitFor();
+    const label = await guideTile.locator('strong').boundingBox();
+    assert((await reviewButton.boundingBox()).y >= label.y + label.height);
+    await reviewButton.click();
+    await page.getByRole('region', { name: '任务详情', exact: true }).getByText('交付 v1', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+    await page.getByRole('radio', { name: '列表视图', exact: true }).click();
     const prompts = ['指南需要附上场馆电话吗？', '要给儿童区加上单独的指引吗？'];
     for (const prompt of prompts) await callWork('ask', { item_id: book.id, prompt });
     await page.evaluate(() => window.workApp.work.openPanel('attention'));

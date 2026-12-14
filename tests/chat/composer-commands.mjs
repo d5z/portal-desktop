@@ -1,8 +1,8 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css', 'iui-runtime.html'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
+const assets = await standaloneChat();
 const sends = [], history = [];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -27,7 +27,7 @@ try {
   browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=commands`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/chat.html?scene_id=commands`);
   const bubbles = page.locator('.message.user .message-bubble-body > .content');
   const messages = ['交互预算', '一只猫', '生成 Markdown 报告', '生成表格'];
   const labels = ['智能 UI', '出图', 'Subagent', '生成文档', '使用云电脑'];

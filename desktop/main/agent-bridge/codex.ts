@@ -20,6 +20,7 @@ import { JsonRpcError, JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId } from './protocol';
 import type { AgentAdapter, AgentNativeLifecycle } from './types';
 import { probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
+import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 
 type Item = {
   id: string;
@@ -232,9 +233,18 @@ export class CodexAdapter implements AgentAdapter {
     if (managedDirectory)
       this.candidates = [
         ...this.candidates,
+        path.join(
+          managedDirectory,
+          'node_modules/.bin',
+          process.platform === 'win32' ? 'codex.cmd' : 'codex',
+        ),
+        // Keep managed installations made by older desktop versions discoverable.
         path.join(managedDirectory, process.platform === 'win32' ? 'codex.cmd' : 'bin/codex'),
       ];
-    this.env = { ...process.env, PATH: workCLIPath(nodeDirectory).join(path.delimiter) };
+    this.env = managedRuntimeEnvironment({
+      ...process.env,
+      PATH: workCLIPath(nodeDirectory).join(path.delimiter),
+    });
     const fileChanges = new Map<string, unknown>();
     const pending = new Map<string | number, { turn: string; controller: AbortController }>();
     this.rpc.closed = () => {
@@ -333,8 +343,10 @@ export class CodexAdapter implements AgentAdapter {
         )
           continue;
         if (process.platform === 'win32' && path.extname(candidate).toLowerCase() === '.cmd') {
-          // The npm shim sits next to node_modules. Launch its native app-server directly so stdio and process ownership stay with Work.
-          const npmModules = path.join(path.dirname(candidate), 'node_modules');
+          // pnpm puts project shims in node_modules/.bin, older global shims sit beside node_modules.
+          const bin = path.dirname(candidate);
+          const npmModules =
+            path.basename(bin) === '.bin' ? path.dirname(bin) : path.join(bin, 'node_modules');
           const launcher = path.join(npmModules, '@openai', 'codex');
           const platformPackage = `codex-win32-${process.arch}`;
           const target =

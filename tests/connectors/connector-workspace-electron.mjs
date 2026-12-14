@@ -1,5 +1,6 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
@@ -12,8 +13,7 @@ const html = '<!doctype html><div id="root"></div><script type="module" src="/fi
 let app;
 try {
   const renderer = path.join(directory, 'fixture.js'), main = path.join(directory, 'main.cjs'), preload = path.join(directory, 'preload.cjs');
-  await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css', 'chat-fonts.css', 'NotoSansSC.ttf']
-    .map(name => copyFile(path.join('desktop/generated', name), path.join(directory, name))));
+  await standaloneChat(directory);
   await writeFile(path.join(directory, 'index.html'), html);
   await writeFile(preload, `const { contextBridge, ipcRenderer } = require('electron');
     contextBridge.exposeInMainWorld('fixtureAccess', () => ipcRenderer.invoke('fixture-access'));`);
@@ -30,13 +30,13 @@ try {
     function Fixture() {
       const frame = useRef(null);
       return <HomeFileViewer api={api} frame={frame} scope="fixture"><iframe ref={frame} style={{ width: '100%', height: '85vh' }}
-        src="beings://chat/loom.html?revision=fixture&scene_id=connector-scene" /></HomeFileViewer>;
+        src="beings://chat/?revision=fixture&scene_id=connector-scene" /></HomeFileViewer>;
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
   ` }, bundle: true, format: 'esm', jsx: 'automatic', outfile: renderer });
   await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
     import { app, BrowserWindow, ipcMain, protocol } from 'electron';
-    import { registerLocalProtocol } from './desktop/main/app/protocol';
+    import { registerLocalProtocol } from './tests/support/chat-protocol';
     import { HomeConnectorResources } from './desktop/main/home/connector-resources';
     import { ConnectorNetwork } from './desktop/main/home/network';
     app.setPath('userData', ${JSON.stringify(directory)});

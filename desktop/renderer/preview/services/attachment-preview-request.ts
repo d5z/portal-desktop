@@ -1,11 +1,12 @@
 import { t } from '../../locales/preview';
 /** Keep preview requests bounded even when their chat card has been unmounted. */
 export function attachmentPreviewRequest(
-  target: HTMLIFrameElement,
+  target: HTMLIFrameElement | null,
   file: { id: string; endpoint: string },
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
+  if (!target) return fetch(new URL(String(input), 'beings://chat/'), init);
   if (!target.contentWindow) return Promise.reject(new Error(t('conversationClosed')));
   if (init?.signal?.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
   const channel = new MessageChannel();

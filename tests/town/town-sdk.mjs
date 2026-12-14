@@ -85,7 +85,7 @@ try {
     await window.beings.save({ ...settings, connectionLink: 'http://127.0.0.1:1/willow/?token=local-ui-fixture', workspace: dir, backgroundEnabled: false, autoStart: false });
   }, dir);
   await waitForChatReady(page);
-  const chatInput = page.frameLocator('#chat-frame').locator('#input');
+  const chatInput = page.locator('#chat-frame').locator('#input');
   const fillChatDraft = async text => {
     await chatInput.press('ControlOrMeta+a');
     await chatInput.press('Backspace');
@@ -150,7 +150,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#conversation-options').open);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openNavigation(page, '对话');
-  await page.frameLocator('#chat-frame').locator('#input').fill('配对期间保留草稿');
+  await page.locator('#chat-frame').locator('#input').fill('配对期间保留草稿');
   await home();
   await page.locator('#town-auth-button').click();
   await page.getByRole('button', { name: '自动连接 Town', exact: true }).waitFor();
@@ -183,8 +183,8 @@ try {
   await page.locator('#close-client-settings').click();
   await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
   await page.waitForFunction(async () => (await window.beings.townLive()).phase === 'connected');
-  assert.equal(await page.frameLocator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '配对期间保留草稿');
-  await page.frameLocator('#chat-frame').locator('#input').fill('');
+  assert.equal(await page.locator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '配对期间保留草稿');
+  await page.locator('#chat-frame').locator('#input').fill('');
   const pairs = await app.evaluate(() => ({ chats: globalThis.sdkPairChats, confirms: globalThis.sdkPairConfirms }));
   assert.equal(pairs.chats.length, 3);
   assert.deepEqual(pairs.confirms, [{ being_id: 'willow', code: 'AB3XY9' }]);

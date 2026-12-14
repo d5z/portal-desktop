@@ -344,16 +344,16 @@ export const messages = {
     zh: '请检查自定义模型的接口地址和协议。',
   },
   installTimeout: {
-    en: 'Subagent installation timed out. Check npm and your connection, then try again.',
-    zh: 'subagent 安装超时，请检查 npm 和网络后重试。',
+    en: 'Subagent installation timed out. Check your connection, then try again.',
+    zh: 'subagent 安装超时，请检查网络后重试。',
   },
   installLaunchFailed: {
     en: 'Could not start subagent installation. Check Portal.',
     zh: '无法启动 subagent 安装，请检查 Portal 程序。',
   },
   installFailed: {
-    en: 'Subagent setup failed. Check npm, your connection, and model settings, or clear the checkbox to connect first.',
-    zh: 'subagent 安装或配置失败。请检查 npm、网络和模型配置；可取消勾选后先连接 Being。',
+    en: 'Subagent setup failed. Check your connection and model settings, or clear the checkbox to connect first.',
+    zh: 'subagent 安装或配置失败。请检查网络和模型配置；可取消勾选后先连接 Being。',
   },
   interrupted: {
     en: 'Run interrupted. Check the run history and saved files before trying again.',

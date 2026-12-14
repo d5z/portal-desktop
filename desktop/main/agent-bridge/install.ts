@@ -5,6 +5,7 @@ import path from 'node:path';
 import { x as extract } from 'tar';
 import { agvExecutor } from '../../shared/work/executor';
 import { runInstallCommand } from '../kits/install';
+import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { antigravityProcessEnvironment, probeWorkCLI, workCLIPath } from './cli';
 import { AgentError } from './protocol';
 
@@ -14,7 +15,7 @@ const agyReleasePrefix = 'https://storage.googleapis.com/antigravity-public/anti
 export function workAgentInstallers(
   root: string,
   node: string,
-  npm: string,
+  pnpm: string,
   fetcher: typeof fetch = fetch,
 ) {
   if (
@@ -23,7 +24,10 @@ export function workAgentInstallers(
   )
     return {};
   const windows = process.platform === 'win32';
-  const env = { ...process.env, PATH: workCLIPath(path.dirname(node)).join(path.delimiter) };
+  const env = managedRuntimeEnvironment({
+    ...process.env,
+    PATH: workCLIPath(path.dirname(node)).join(path.delimiter),
+  });
   const withStage = (id: string, install: (directory: string) => Promise<void>) => async () => {
     await mkdir(root, { recursive: true, mode: 0o700 });
     const directory = await mkdtemp(path.join(root, id + '-'));
@@ -36,25 +40,17 @@ export function workAgentInstallers(
   };
   return {
     codex: withStage('codex', async (directory) => {
+      await writeFile(path.join(directory, 'package.json'), JSON.stringify({ private: true }));
       const args = [
-        npm,
-        'install',
-        '--global',
-        '--prefix',
-        directory,
+        pnpm,
+        'add',
+        '--config.node-linker=hoisted',
         '--registry=https://registry.npmjs.org',
-        '--include=optional',
         '--ignore-scripts',
-        '--no-audit',
-        '--no-fund',
         '@openai/codex',
       ];
       await runInstallCommand(t('installCodexCli'), node, args, directory, env);
-      const launcher = path.join(
-        directory,
-        windows ? 'node_modules' : 'lib/node_modules',
-        '@openai/codex/bin/codex.js',
-      );
+      const launcher = path.join(directory, 'node_modules/@openai/codex/bin/codex.js');
       await probeWorkCLI(node, [launcher], env, 15000);
     }),
     agv: withStage('agv', async (directory) => {

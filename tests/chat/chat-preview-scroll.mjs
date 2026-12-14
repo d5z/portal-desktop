@@ -1,9 +1,9 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
-const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
+const assets = await standaloneChat();
 const paragraphs = Array.from({ length: 12 }, (_, i) => `说明段落 ${i}：${'这里是一段较长的文件说明，在预览面板展开与关闭时会重新换行。'.repeat(6)}`).join('\n\n');
 const receipt = JSON.stringify({ type: 'being.files', version: 1, files: [{ path: 'report.pdf', name: 'report.pdf', url: 'https://home.beings.town/v1/me/files/content?path=report.pdf' }] });
 const history = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, role: i % 2 ? 'being' : 'user',
@@ -21,7 +21,7 @@ const server = createServer((request, response) => {
     response.end(assets.get(url.pathname)); return;
   }
   response.end(`<!doctype html><meta charset="utf-8"><style>body{margin:0;display:flex}iframe{border:0;width:100vw;height:100vh}body.preview iframe{width:500px}aside{display:none}body.preview aside{display:block}</style>
-    <iframe id="chat" src="/loom.html?revision=fixture&scene_id=desktop-fixture"></iframe>
+    <iframe id="chat" src="/chat.html?revision=fixture&scene_id=desktop-fixture"></iframe>
     <aside><button id="close">关闭文件预览</button></aside><script>
       const frame=document.querySelector('iframe');
       window.addEventListener('message',event=>{if(event.source===frame.contentWindow&&event.data.type==='beings:home-file-preview')document.body.classList.add('preview');});

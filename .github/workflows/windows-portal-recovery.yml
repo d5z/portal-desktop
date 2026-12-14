@@ -30,13 +30,16 @@ jobs:
           persist-credentials: false
       - name: Follow Heart Portal main from .gitmodules
         run: git submodule update --init --remote -- heart-portal
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: client/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Cache patched Windows Node build
         id: task-node-cache
         uses: actions/cache/restore@v4
@@ -45,7 +48,7 @@ jobs:
             client/output/node-*/node.exe
             client/output/node-*/node.sha256
           key: windows-task-node-${{ hashFiles('client/scripts/portal-runtime/lock.json', 'client/scripts/portal-runtime/libuv-appcontainer.patch', 'client/scripts/portal-runtime/build-windows-node.mjs') }}
-      - run: npm run build:portal
+      - run: pnpm run build:portal
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
         uses: actions/cache/save@v4
@@ -54,7 +57,7 @@ jobs:
             client/output/node-*/node.exe
             client/output/node-*/node.sha256
           key: ${{ steps.task-node-cache.outputs.cache-primary-key }}
-      - run: npx vitest run tests/portal/portal-orphan-windows.test.ts
+      - run: pnpm exec vitest run tests/portal/portal-orphan-windows.test.ts
       - name: Check sandbox cancellation and ACL restoration
         run: node tests/windows/windows-sandbox-cancellation-native.mjs
       - name: Check native permissions and bundled interpreters

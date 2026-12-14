@@ -1,5 +1,5 @@
-import { CHAT_THEME_COLORS } from '../../shared/plugin-appearance';
-/** Pass visual tokens to the isolated Being frame without exposing its DOM to plugins. */
+import { CHAT_THEME_COLORS, applyPluginAppearance } from '../../shared/plugin-appearance';
+/** Apply plugin colors only within the conversation panel. */
 export function observeDshAppearance() {
   let frame = 0,
     previous = '';
@@ -28,14 +28,13 @@ export function observeDshAppearance() {
         style.getPropertyValue('--dsh-font-family-code').trim() ||
         style.getPropertyValue('--ds-font-family-code').trim(),
     };
-    const chat = document.querySelector<HTMLIFrameElement>('#chat-frame');
-    if (!chat?.src) return;
-    const revision = new URL(chat.src).searchParams.get('revision');
-    const data = { type: 'beings:dsh-appearance', colors, fonts, theme, revision };
+    const chat = document.querySelector<HTMLElement>('#chat-frame');
+    if (!chat) return;
+    const data = { colors, fonts, theme };
     const serialized = JSON.stringify(data);
     if (serialized === previous) return;
     previous = serialized;
-    chat.contentWindow?.postMessage(data, 'beings://chat');
+    applyPluginAppearance(data, chat);
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(publish);
@@ -50,24 +49,9 @@ export function observeDshAppearance() {
     attributeFilter: ['class', 'style', 'data-town-dsh', 'data-town-dsh-theme'],
   });
   observer.observe(document.head, { childList: true, subtree: true, characterData: true });
-  const receive = (event: MessageEvent) => {
-    const chat = document.querySelector<HTMLIFrameElement>('#chat-frame');
-    if (
-      chat?.src &&
-      event.source === chat.contentWindow &&
-      event.origin === 'beings://chat' &&
-      event.data?.type === 'beings:appearance-request' &&
-      event.data.revision === new URL(chat.src).searchParams.get('revision')
-    ) {
-      previous = '';
-      schedule();
-    }
-  };
-  window.addEventListener('message', receive);
   schedule();
   return () => {
     observer.disconnect();
     cancelAnimationFrame(frame);
-    window.removeEventListener('message', receive);
   };
 }

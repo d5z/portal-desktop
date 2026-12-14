@@ -2,6 +2,7 @@ import { t } from '../locales/portal';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { redact } from '../chat/connection';
+import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 
 // No shell interpolation or credentials in command arguments. Windows DPAPI input uses stdin.
@@ -13,11 +14,13 @@ export type Command = (
 ) => Promise<string>;
 export const command: Command = (file, args, input, timeoutMs = 30_000) =>
   new Promise((resolve, reject) => {
+    // An independent macOS Portal also launches Python for status and stop.
+    const env = managedRuntimeEnvironment(process.env);
     const child = spawn(process.platform === 'win32' ? windowsExecutable(file) : file, args, {
       windowsHide: true,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: process.platform === 'win32' ? windowsEnvironment(process.env) : process.env,
+      env: process.platform === 'win32' ? windowsEnvironment(env) : env,
     });
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');

@@ -1,3 +1,4 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 // Explicit opt-in: sends the supplied synthetic samples to the locally connected Being.
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
@@ -15,6 +16,7 @@ const sceneId='multimodal-test-'+Date.now();
 let app;
 const results=[];
 try {
+  await standaloneChat(directory);
  await build({stdin:{loader:'ts',resolveDir:process.cwd(),contents:`
  import {app,protocol,BrowserWindow,safeStorage,net,session} from 'electron';
  import {SettingsStore} from './desktop/main/app/settings';
@@ -22,7 +24,7 @@ try {
  import {clientUserData} from './desktop/main/app/profile';
  import {AttachmentDownloads} from './desktop/main/chat/downloads';
  import {ChatProxy} from './desktop/main/chat/proxy';
- import {registerLocalProtocol} from './desktop/main/app/protocol';
+ import {registerLocalProtocol} from './tests/support/chat-protocol';
  app.setName('portal-desktop');
  const profile=clientUserData(app.getPath('appData'));
  app.setPath('userData',${JSON.stringify(path.join(directory,'profile'))});
@@ -46,7 +48,7 @@ try {
    return response;
   },scene);
   const localDownloads=new AttachmentDownloads(${JSON.stringify(path.join(directory,'profile'))},async()=>${JSON.stringify(output)},async()=>'',()=>{});
-  registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))}, proxy, { downloads: localDownloads });
+  registerLocalProtocol(${JSON.stringify(directory)}, proxy, { downloads: localDownloads });
   globalThis.live.localDownloads=localDownloads;
   const window=new BrowserWindow({width:1150,height:1000,show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
   globalThis.live.window=window;

@@ -2,10 +2,10 @@
 
 TypeScript types for the host-injected `window.grove`. This package has no runtime and is not published to npm. It includes the [Apache-2.0 license](LICENSE) and [attribution notices](NOTICE). Keep both files when vendoring the SDK.
 
-From your plugin project, install this directory or an `npm pack` tarball:
+From your plugin project, install this directory or a `pnpm pack` tarball:
 
 ```sh
-npm install --save-dev /path/to/Town-Client/plugins/sdk
+pnpm add -D /path/to/Town-Client/plugins/sdk
 ```
 
 For standalone CI, vendor a fixed copy inside the plugin repository and depend on `file:vendor/grove-plugin-sdk`, as [Starmap](https://github.com/chunqing-liu/starmap) does. Commit the lockfile.

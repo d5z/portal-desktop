@@ -23,7 +23,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: path.resolve("web/index.html"),
-        chat: path.resolve("web/chat.html"),
+        chat: path.resolve("web/conversation.html"),
       },
     },
   },

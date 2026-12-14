@@ -1,8 +1,9 @@
+import { standaloneChat } from '../support/standalone-chat.mjs';
 import { readShellStyles } from '../support/shell-styles.mjs';
 // Real generated Loom + its desktop bridge, served only by a local fixture.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { build } from '../../scripts/renderer-build.mjs';
 import { browserAssets } from '../support/browser-assets.mjs';
 import { chromium } from 'playwright';
@@ -51,8 +52,8 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
   createRoot(document.getElementById('root')).render(<Fixture />);
 ` }, bundle: true, write: false, outfile: 'fixture.js', format: 'iife', platform: 'browser', jsx: 'automatic', define: { 'import.meta.env.DEV': 'false' } });
 const css = await readShellStyles() + '\n' + outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n');
-const loom = await readFile('desktop/generated/loom.html', 'utf8');
-const assets = new Map(await Promise.all(['chat.js', 'chat.css', 'highlight.css'].map(async file => [ '/' + file, await readFile('desktop/generated/' + file) ])));
+const assets = await standaloneChat();
+const loom=assets.get('/chat.html').toString();
 let enabled = false, status = 200, malformed = false, holdReads = true, holdPatch = false, rejectPatch = false;
 const reads = [], patches = [], pendingReads = [], pendingPatches = [];
 const history = [

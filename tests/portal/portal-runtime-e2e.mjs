@@ -120,14 +120,17 @@ try {
     session.defaultSession.protocol.handle('https', request => new URL(request.url).hostname === 'example.invalid'
       ? Response.json({ being_name: 'second_being', messages: [] })
       : new Response('fixture only', { status: 404 }));
-    globalThis.loomTargets = [];
-    shell.openExternal = async url => { globalThis.loomTargets.push(url); };
+    globalThis.browserTargets = [];
+    shell.openExternal = async url => { globalThis.browserTargets.push(url); };
   });
   await waitForChatReady(page);
-  await page.evaluate(() => window.beings.openLoom());
+  assert.equal(await page.evaluate(() => 'openLoom' in window.beings), false);
+  assert.equal(await page.locator('iframe#chat-frame').count(), 0);
+  assert.equal(await page.locator('#chat-frame #input').count(), 1);
+  await page.evaluate(() => window.beings.openBrowser('https://example.invalid/guide'));
   assert.equal((await page.evaluate(() => window.beings.browserState())).open, true);
   await page.evaluate(() => window.beings.browserAction('external'));
-  assert.deepEqual(await app.evaluate(() => globalThis.loomTargets), [`http://127.0.0.1:${server.address().port}/fixture/?token=${token}`]);
+  assert.deepEqual(await app.evaluate(() => globalThis.browserTargets), ['https://example.invalid/guide']);
   assert.equal(await page.evaluate(value => document.documentElement.outerHTML.includes(value), token), false);
   const result = await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'result.txt', content: '本地运行成功' } });
   assert.notEqual(result.isError, true);
@@ -151,7 +154,7 @@ try {
   assert.equal((await state()).pid, pid, 'network reconnect must not restart Portal');
   await rpc('ping');
   await page.evaluate(() => window.beings.browserAction('close'));
-  const frame = page.frameLocator('#chat-frame');
+  const frame = page.locator('#chat-frame');
   await waitForChatReady(page);
   await frame.locator('#input').fill('保留未发送草稿');
   await frame.locator('#file-input').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('private draft attachment') });
@@ -274,14 +277,14 @@ try {
   await page.evaluate(async () => {
     const { settings } = await window.beings.snapshot();
     await window.beings.save({ ...settings, connectionLink: 'https://example.invalid/second_being/?token=second-fixture-token' });
-    await window.beings.openLoom();
+    await window.beings.openBrowser('https://example.invalid/help?token=browser-fixture-token');
   });
   await page.evaluate(() => window.beings.browserAction('external'));
-  assert.equal(await app.evaluate(() => globalThis.loomTargets.at(-1)), 'https://example.invalid/second_being/?token=second-fixture-token');
+  assert.equal(await app.evaluate(() => globalThis.browserTargets.at(-1)), 'https://example.invalid/help?token=browser-fixture-token');
   await app.evaluate(({ shell }) => { shell.openExternal = async url => { throw new Error(url); }; });
   const openError = await page.evaluate(() => window.beings.browserAction('external').catch(error => String(error)));
   assert(openError.includes('无法打开系统浏览器'));
-  assert(!openError.includes('second-fixture-token'));
+  assert(!openError.includes('browser-fixture-token'));
   await page.evaluate(async connectionLink => {
     const { settings } = await window.beings.snapshot();
     await window.beings.save({ ...settings, connectionLink });

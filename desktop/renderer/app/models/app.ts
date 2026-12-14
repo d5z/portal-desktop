@@ -646,8 +646,8 @@ export class AppModel extends Store {
     this.connectionDraft.syncPermissions(next.settings.permissionMode);
     this.workspace.snapshot(next);
     const hasChat = Boolean(hasToken || homeScope);
-    const replaceFrame = !hasChat || !this.chatSource || reload;
-    if (replaceFrame) {
+    const replaceConversation = !hasChat || !this.chatSource || reload;
+    if (replaceConversation) {
       this.sessions.reset();
       this.localHistory.clear();
       this.chatSceneStatuses = new ChatSceneStatuses();
@@ -656,14 +656,14 @@ export class AppModel extends Store {
       this.sbsKnown = false;
       this.chatLoading = hasChat;
       this.chatHistoryScopeKnown = false;
-      // The previous account's matches must disappear before the next frame loads.
+      // The previous account's matches must disappear before the next conversation loads.
       this.searchOpen = false;
       this.search = '';
       this.searchEntries = [];
       this.searchLoading = false;
       this.searchError = '';
     }
-    if (hasChat && replaceFrame) {
+    if (hasChat && replaceConversation) {
       if (!sameChat) this.chatHistoryScope = 'all';
       this.connection = 'connecting';
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;

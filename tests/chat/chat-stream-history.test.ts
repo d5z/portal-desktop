@@ -10,7 +10,7 @@ describe("stream progress and persisted replies", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime("2026-10-09T06:49:00Z");
-    vi.stubGlobal("location", new URL("https://fixture.test/loom.html?scene_id=desktop-test"));
+    vi.stubGlobal("location", new URL("https://fixture.test/chat.html?scene_id=desktop-test"));
     vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("navigator", { onLine: true });

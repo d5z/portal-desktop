@@ -63,7 +63,7 @@ import { configureLocalSession, registerLocalProtocol } from './protocol';
 import { type SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
-import { bundledNpmCLI, isPackagedClient, nativeResource } from './resources';
+import { bundledPnpmCLI, isPackagedClient, nativeResource } from './resources';
 import { createApplicationTray, installApplicationMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
@@ -246,10 +246,22 @@ export function createDesktopApplication(options: DesktopOptions) {
       reportTownRequest,
     );
     townLive.restart();
-    kitInstaller = new KitInstaller(
-      downloadFetch,
-      nativeResource('portal-runtime', 'python', 'python.exe'),
+    const node = nativeResource(
+      'portal-runtime',
+      'node',
+      'bin',
+      process.platform === 'win32' ? 'node.exe' : 'node',
     );
+    const pnpm = bundledPnpmCLI();
+    kitInstaller = new KitInstaller(downloadFetch, {
+      node,
+      pnpm,
+      python: nativeResource(
+        'portal-runtime',
+        'python',
+        process.platform === 'win32' ? 'python.exe' : 'bin/python3',
+      ),
+    });
     portal = new PortalSupervisor(directory);
     portal.on('log', (line) => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
@@ -310,7 +322,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     dshPlugins = new DshPluginManager(
       path.join(directory, 'third-party-plugins'),
       path.join(assets, 'dsh-plugin-host.cjs'),
-      bundledNpmCLI(),
+      pnpm,
       new URL(shellURL()).origin,
       nativeResource('node-bin'),
     );
@@ -371,12 +383,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-blockers-changed');
     };
     const agentDirectory = path.join(directory, 'work-executors');
-    const node = nativeResource(
-      'portal-runtime',
-      'node',
-      'bin',
-      process.platform === 'win32' ? 'node.exe' : 'node',
-    );
     const approvalAdapters = [
       new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)),
       new DeepSeekAdapter(),
@@ -392,7 +398,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     const agentBridge = new AgentBridge(
       adapters,
       path.join(directory, 'work-agent-connections.json'),
-      workAgentInstallers(agentDirectory, node, bundledNpmCLI(), downloadFetch),
+      workAgentInstallers(agentDirectory, node, pnpm, downloadFetch),
     );
     await agentBridge
       .loadSettings()

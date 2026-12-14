@@ -296,10 +296,6 @@ export const messages = {
     en: 'Save the working directory first.',
     zh: '请先保存工作目录。',
   },
-  thisConnectionIsForTheDesktop: {
-    en: 'This connection is for the desktop app only.',
-    zh: '此连接仅在桌面端使用。',
-  },
   invalidLaunchAtLoginSetting: {
     en: 'Invalid launch at login setting.',
     zh: '无效的开机自启设置。',

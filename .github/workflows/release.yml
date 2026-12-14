@@ -124,11 +124,14 @@ jobs:
           path: client
           persist-credentials: false
           submodules: recursive
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: client/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
       - name: Import Apple Developer ID certificate (same secrets as Heart Portal)
         if: runner.os == 'macOS'
@@ -153,7 +156,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           echo "PORTAL_DESKTOP_MAC_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Cache patched Windows Node build
         id: task-node-cache
         if: runner.os == 'Windows'
@@ -163,8 +166,8 @@ jobs:
             client/output/node-*/node.exe
             client/output/node-*/node.sha256
           key: windows-task-node-${{ hashFiles('client/scripts/portal-runtime/lock.json', 'client/scripts/portal-runtime/libuv-appcontainer.patch', 'client/scripts/portal-runtime/build-windows-node.mjs') }}
-      - run: npm run typecheck
-      - run: npm run make
+      - run: pnpm run typecheck
+      - run: pnpm run make
         env:
           PORTAL_DESKTOP_TEST_SUFFIX: ${{ needs.preflight.outputs.test_suffix }}
       - name: Save completed Windows Node build
@@ -182,14 +185,14 @@ jobs:
           node tests/windows/windows-sandbox-cancellation-native.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/portal/portal-permissions-native.mjs
-      - run: npm test
+      - run: pnpm test
       - run: node tests/work/work-electron.mjs --work-fallback
       - run: node tests/work/work-plugin-install-electron.mjs
       - name: Verify native Windows credential and task registration
         if: runner.os == 'Windows'
         env:
           PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: '1'
-        run: npx vitest run tests/portal/background-native.test.ts
+        run: pnpm exec vitest run tests/portal/background-native.test.ts
       - run: cargo test --manifest-path heart-portal/Cargo.toml --locked -- --test-threads=1
         env:
           HEART_PORTAL_RUNTIME_DIR: ${{ github.workspace }}/client/resources/portal-runtime
@@ -197,7 +200,7 @@ jobs:
         if: runner.os == 'Windows'
         env:
           PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: '1'
-        run: npx vitest run tests/updates/runtime-update-native.test.ts
+        run: pnpm exec vitest run tests/updates/runtime-update-native.test.ts
       - name: Verify packaged resources, PDF image decoders and cloud computer frame
         run: node tests/updates/packaged-resources.mjs
       - name: Verify packaged Node runtime and plugin host without system Node
@@ -205,8 +208,8 @@ jobs:
       - name: Verify subagent with the bundled Portal runtime
         if: runner.os == 'macOS'
         run: |
-          npm run test:subagent-runtime
-          npm run test:subagent-runtime -- --work-default-directory
+          pnpm run test:subagent-runtime
+          pnpm run test:subagent-runtime --work-default-directory
       - name: Verify cloud viewer resources inside ASAR
         if: runner.os == 'macOS'
         run: node tests/home/home-viewer-electron.mjs --packaged
@@ -216,7 +219,7 @@ jobs:
         if: runner.os == 'macOS'
         env:
           PORTAL_DESKTOP_MAC_PACKAGE_TESTS: '1'
-        run: npm test -- tests/updates/macos-package.test.ts
+        run: pnpm test tests/updates/macos-package.test.ts
       - name: Verify signed macOS client replacement and relaunch
         if: runner.os == 'macOS'
         run: node tests/updates/macos-upgrade-e2e.mjs

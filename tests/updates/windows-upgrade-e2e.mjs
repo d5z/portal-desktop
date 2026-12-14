@@ -54,7 +54,7 @@ const packaged = path.dirname(await desktopExecutable());
 const bundle = await json(path.join(packaged, 'resources/runtime-bundle.json'));
 const make = path.resolve(process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out', 'make/nsis');
 const setups = (await readdir(make)).filter(name => /setup\.exe$/i.test(name));
-assert.equal(setups.length, 1, 'Build the current Setup with npm run make first.');
+assert.equal(setups.length, 1, 'Build the current Setup with pnpm run make first.');
 const setup = path.join(make, setups[0]), asset = `portal-desktop-${pkg.version}-windows-x64-Setup.exe`;
 const sums = `${sha(await readFile(setup))}  ${asset}\n`;
 const installation = await isolateWindowsInstallation(root);

@@ -4,10 +4,29 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
-import { unixRunner } from '../../desktop/main/portal/runner';
+import { unixRunner, windowsRunner } from '../../desktop/main/portal/runner';
 const execute = promisify(execFile);
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+
+it.skipIf(process.platform !== 'darwin')('removes host interpreter settings on every service launch', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'portal-environment-')); roots.push(root);
+  const binary = path.join(root, 'heart-portal');
+  const settings = { endpoint: '', being: '', hasToken: true, portalName: 'fixture', portalBinary: binary,
+    workspace: root, portalEnvironmentPath: root, autoStart: false, backgroundEnabled: true, allowExec: true, kitsEnabled: false };
+  const environment = { HEART_PORTAL_RUNTIME_DIR: root };
+  const config = path.join(root, 'portal.toml');
+  await writeFile(path.join(root, 'connection.url'), 'http://127.0.0.1:1/fixture/?token=fixture');
+  await writeFile(binary, '#!/bin/sh\n[ -n "$PORTAL_CONNECT_LINK" ] || exit 1\nprintf "%s/%s/%s %s" "$PYTHONHOME" "$NODE_OPTIONS" "$PYTHONNOUSERSITE" "$PATH"\n', { mode: 0o700 });
+  const file = path.join(root, 'run.sh');
+  await writeFile(file, unixRunner(root, config, settings, path.join(root, 'active-heart-portal'), environment));
+  await execute('/bin/sh', [file], { env: { ...process.env, PYTHONHOME: '/missing', NODE_OPTIONS: '--require=/missing' } });
+  expect(await readFile(path.join(root, 'portal.log'), 'utf8')).toBe(`//1 ${root}/python/bin:${root}/node/bin:${root}`);
+  const windows = windowsRunner(root, config, settings, { HEART_PORTAL_RUNTIME_DIR: 'C:\\runtime' });
+  expect(windows).toContain("$env:PATH = 'C:\\runtime\\python;C:\\runtime\\node\\bin;");
+  expect(windows).toContain('$env:PYTHONHOME=$null');
+  expect(windows).toContain('$env:NODE_OPTIONS=$null');
+});
 
 async function fixture(error: string) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-recovery-')); roots.push(root);
