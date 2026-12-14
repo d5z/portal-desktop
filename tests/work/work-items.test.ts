@@ -47,6 +47,40 @@ it('archives a workdir file when the entire reply is its absolute path', async (
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it('keeps every version of the relative Office paths in a Pi result and a mixed deliverables list', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-office-')));
+  const names = ['现金流 2026.xlsx', '季度说明.docx', '管理层 汇报.pptx'];
+  const paths = names.map(name => '导出/' + name);
+  const summaries = [
+    '## Result\n\n' + paths.join('\n'),
+    [
+      '## Result\n',
+      '交付文件：',
+      '- ' + paths[0],
+      '- `' + paths[1] + '`',
+      '- [汇报](导出/管理层%20汇报.pptx)',
+      '- 输入示例\n  ~~~\n  原始数据.csv\n  ~~~',
+      '\n参考 `原始数据.csv`。',
+    ].join('\n'),
+  ];
+  try {
+    await mkdir(path.join(root, '导出'));
+    await writeFile(path.join(root, '原始数据.csv'), 'input');
+    const revisions = [];
+    for (const [version, summary] of summaries.entries()) {
+      for (const file of paths)
+        await writeFile(path.join(root, file), zipSync({ 'revision.txt': Buffer.from(file + version) }));
+      const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, summary);
+      revisions.push(files);
+    }
+    expect(revisions.map(files => files.map(file => file.name))).toEqual([names, names]);
+    for (const [version, files] of revisions.entries()) {
+      for (const [index, file] of files.entries())
+        expect(Buffer.from(unzipSync(await readFile(file.path))['revision.txt']).toString()).toBe(paths[index] + version);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it('keeps the offline package and its assets across three delivery revisions', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-offline-')));
   const names = ['showcase.zip', 'styles.css', 'filter.js'];
@@ -348,8 +382,14 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const stale = await request(`subagent/tasks/${root}/messages`, 'POST', { message: '增加标题搜索' }, { 'X-Work-Plan-Version': '1' });
     expect(stale.status).toBe(409);
     expect(followUp).toBe('');
-    await network.context(`send ${JSON.stringify({ task_id: root, message: '增加标题搜索' })}`, undefined, 'scene');
+    const continuation = { task_id: root, scene_id: 'scene', message: '增加标题搜索' };
+    await network.context(`send ${JSON.stringify(continuation)}`, undefined, 'scene');
     expect(followUp).toBe('增加标题搜索');
+    if (executor === 'internal') {
+      const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
+      expect(calls).toHaveLength(1);
+      expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ message: continuation.message });
+    }
     expect((await request('work/items/batch', 'POST', { ids: [item.id], stage: 'done' })).status).toBe(409);
     const prematureCancel = await request('work/items/batch', 'POST', { ids: [item.id], stage: 'cancelled' });
     expect(prematureCancel.status).toBe(409);

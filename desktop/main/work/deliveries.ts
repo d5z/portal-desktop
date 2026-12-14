@@ -18,11 +18,21 @@ export async function archiveWorkDeliveries(
   const plainPath = summary.trim();
   const paths = new Set(path.isAbsolute(plainPath) ? [plainPath] : []);
   const declared = new Set<string>();
+  const extension = /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg|zip|css|js)$/i;
+  // Pi can hand back workspace-relative paths on their own lines without Markdown.
+  const recordLines = (text: string, target: Set<string>) => {
+    for (const line of text.split('\n')) {
+      const value = line.trim();
+      if (extension.test(value)) target.add(value);
+    }
+  };
   const recordDeclared = (entry: Token) => {
     if (entry.type === 'codespan') declared.add(entry.text);
     if (entry.type === 'link') declared.add(entry.href);
+    if (entry.type === 'text' && entry.tokens) recordLines(entry.text, declared);
   };
   const label = /^(新增文件|交付文件|交付物|Deliverables?)\s*[:：]?$/i;
+  const prefix = /^(?:(?:新增文件|交付文件|交付物|Deliverables?)\s*[:：]|已新建\s)/i;
   const blocks = marked.lexer(summary).filter((token) => token.type !== 'space');
   for (const [index, block] of blocks.entries()) {
     const previous = blocks[index - 1];
@@ -34,23 +44,23 @@ export async function archiveWorkDeliveries(
       marked.walkTokens([block], recordDeclared);
   }
   marked.walkTokens(blocks, (token) => {
-    if (
-      token.type === 'paragraph' &&
-      /^(?:(?:新增文件|交付文件|交付物|Deliverables?)\s*[:：]|已新建\s)/i.test(token.text.trim())
-    ) {
-      marked.walkTokens(token.tokens!, recordDeclared);
+    if (token.type === 'paragraph' || (token.type === 'text' && token.tokens)) {
+      const text = token.text.trim();
+      if (prefix.test(text)) {
+        recordLines(text.replace(prefix, ''), declared);
+        marked.walkTokens(token.tokens!, recordDeclared);
+      } else recordLines(text, paths);
     }
     if (token.type === 'table') {
       for (const [key, value] of token.rows) {
-        if (value && label.test(key.text.trim())) marked.walkTokens(value.tokens, recordDeclared);
+        if (value && label.test(key.text.trim())) {
+          recordLines(value.text, declared);
+          marked.walkTokens(value.tokens, recordDeclared);
+        }
       }
     }
     if (token.type === 'link') links.add(token.href);
-    else if (
-      token.type === 'codespan' &&
-      /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg|zip|css|js)$/i.test(token.text)
-    )
-      paths.add(token.text);
+    else if (token.type === 'codespan' && extension.test(token.text)) paths.add(token.text);
   });
   const save = async (references: Set<string>) =>
     (

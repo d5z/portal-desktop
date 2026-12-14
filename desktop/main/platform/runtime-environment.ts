@@ -3,6 +3,8 @@
 export const runtimeOverrides: NodeJS.ProcessEnv = {
   PYTHONHOME: undefined,
   PYTHONPATH: undefined,
+  PYTHONEXECUTABLE: undefined,
+  PYTHONPLATLIBDIR: undefined,
   PYTHONUSERBASE: undefined,
   __PYVENV_LAUNCHER__: undefined,
   VIRTUAL_ENV: undefined,

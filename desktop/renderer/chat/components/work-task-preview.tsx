@@ -1,7 +1,7 @@
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { useContext, useState } from 'react';
-import { LocalFilePreviewOpen } from '../../shared/components/local-file-link';
+import { LocalFileAction, LocalFilePreviewOpen } from '../../shared/components/local-file-link';
 import { workTaskProgress } from '../models/work-progress';
 import { workStages, type WorkStage } from '../../../shared/work/domain';
 import { beingTaskActions } from '../../../shared/work/view';
@@ -184,15 +184,19 @@ export function WorkTaskPreview({
                     ))}
                   </ul>
                 )}
-                {result.summary &&
-                  (result.files.length ? (
-                    <details className={styles.previewDetails}>
-                      <summary>{t('runDetails')}</summary>
+                {result.summary && (
+                  // A later run can overwrite paths in the summary. Preview only archived files.
+                  <LocalFileAction.Provider value={undefined}>
+                    {result.files.length ? (
+                      <details className={styles.previewDetails}>
+                        <summary>{t('runDetails')}</summary>
+                        <Markdown className={styles.previewMarkdown} content={result.summary} />
+                      </details>
+                    ) : (
                       <Markdown className={styles.previewMarkdown} content={result.summary} />
-                    </details>
-                  ) : (
-                    <Markdown className={styles.previewMarkdown} content={result.summary} />
-                  ))}
+                    )}
+                  </LocalFileAction.Provider>
+                )}
               </>
             )}
             {!!task.criteria?.length && (

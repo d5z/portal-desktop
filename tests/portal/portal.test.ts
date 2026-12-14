@@ -29,6 +29,7 @@ describe('Portal supervision', () => {
     const f = await fixture();
     const overrides = {
       PYTHONHOME: '/missing', PYTHONPATH: '/outside', PYTHONUSERBASE: '/outside',
+      PYTHONEXECUTABLE: '/missing/python', PYTHONPLATLIBDIR: 'lib64',
       VIRTUAL_ENV: '/outside', NODE_OPTIONS: '--require=/missing', NODE_PATH: '/outside',
     };
     try {

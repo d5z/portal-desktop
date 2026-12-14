@@ -228,7 +228,9 @@ export async function subagentRequest(
   }
   delete input.executor;
   delete input.question_id;
-  if (questionId !== undefined) delete input.scene_id;
+  // Existing Pi sessions inherit their scene. Work uses X-Work-Scene for the
+  // answer check below, and Portal rejects scene_id on a follow-up.
+  delete input.scene_id;
   if (action !== 'messages' && action !== 'retry')
     return portalRequest(ctx, runtime, url.pathname, input, request.signal, headers);
   // Omitted means inherit the last turn. An explicit null resets to the current default.

@@ -80,7 +80,21 @@ const longContent='甲'.repeat(20_000)+'乙'.repeat(280_000);
 const quote=s=>"'"+s.replaceAll("'",windows?"''":"'\\''")+"'";
 const script=(command,options={})=>({command,shell:windows?'powershell':'default',...options});
 const chain=windows?'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ':' && ';
-const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':12,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(12)'); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
+// Write via Portal directly, then reopen from Pi in the same workspace.
+const writeSheet=[
+ "import os,sys,xlsxwriter",
+ "assert 'portal-runtime' in sys.executable",
+ "book=xlsxwriter.Workbook('audit.xlsx')",
+ "book.add_worksheet('Orders').write_column('A1',[7,3,2])",
+ "book.close()",
+ "print(os.path.getsize('audit.xlsx'))",
+].join('; ');
+const readSheet=[
+ "import openpyxl",
+ "sheet=openpyxl.load_workbook('audit.xlsx',read_only=True)['Orders']",
+ "total=sum(row[0] for row in sheet.values)",
+].join('; ');
+const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':total,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(?)',(total,)); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
 const loopEdit=old_text=>['portal_file_edit',{path:'loop.txt',old_text,new_text:'verified'}];
@@ -104,7 +118,7 @@ const steps={
  ],
  capture:[['portal_screenshot',{region:'0,0,8,8',path:'corner.png'}]],
  processActions:[['portal_exec',{command:`node -e "process.stdin.on('data', d => process.stdout.write(d))"`,background:true}]],
- python:[['portal_exec',script(`pnpm --version${chain}python3 -c ${quote(python)}`)]],
+ python:[['portal_exec',script(`pnpm --version${chain}python3 -c ${quote(readSheet+'; '+python)}`,{timeout_secs:120})]],
  node:[['portal_exec',script(`node -e ${quote(node)}`)]],
  readImage:[['portal_file_read',{path:'wide.png'}]],
  imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
@@ -640,7 +654,10 @@ async function runDefaultWorkDirectoryCases() {
   assert.equal(path.dirname(copy.path),task.workdir);
   assert.equal(await readFile(copy.path,'utf8'),content);
  }
- const follow=await post('subagent/tasks/'+first.id+'/messages',{message:'CASE:workDirectoryRework',modelSelection:secondary});
+ // A Being can repeat the scene from run.start when it calls run.send.
+ const follow=JSON.parse(await workNetwork.context('send '+JSON.stringify({
+  task_id:first.id,scene_id,message:'CASE:workDirectoryRework',modelSelection:secondary,
+ })));
  assert.equal((await finish(follow)).status,'done');
  assert.equal(await readFile(path.join(first.workdir,'revised.txt'),'utf8'),'Revised in the original directory');
  for (const [name,model] of [['workDirectoryA','model-a'],['workDirectoryB','model-b'],['workDirectoryRework','model-b'],['workDirectoryProject','model-a']]) {
@@ -839,6 +856,8 @@ try{
   assert.ok(png.readUInt32BE(16)>0&&png.readUInt32BE(20)>0);
  }
  await run('readImage');
+ const written=await call('portal_exec',script(`python3 -c ${quote(writeSheet)}`,{timeout_secs:120}));
+ assert(written>0);
  await run('python');await run('node');await run('files');await run('output');await run('commandFailure');
  assert.equal(await readFile(path.join(workspace,'edit.txt'),'utf8'),'after 你好');
  const result=JSON.parse(await readFile(path.join(workspace,'node-result.json'),'utf8'));assert(result.python.includes('portal-runtime'));assert(result.node.includes('portal-runtime'));
