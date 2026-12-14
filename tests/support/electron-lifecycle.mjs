@@ -5,6 +5,24 @@ import os from 'node:os';
 import path from 'node:path';
 
 const lockPath = path.join(os.tmpdir(), 'beings-electron-tests.lock');
+
+export async function answerDesktopConfirmations({ BrowserWindow }) {
+  // Keep fixture responses on the normal trusted renderer IPC path.
+  const contents = BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().includes('devtools')).webContents;
+  const send = contents.send.bind(contents);
+  contents.send = (channel, ...args) => {
+    send(channel, ...args);
+    if (channel !== 'beings:confirmation-changed') return;
+    void contents.executeJavaScript('window.beings.confirmationPending()').then(prompt => {
+      if (!prompt) return;
+      globalThis.pluginReviews?.push(prompt);
+      const declined = globalThis.approvePluginReview === false ||
+        (prompt.title === '插件发起 Being 对话' && globalThis.pluginConfirm === false);
+      const answer = { response: declined ? 0 : prompt.buttons.length - 1, checkboxChecked: false };
+      return contents.executeJavaScript(`window.beings.answerConfirmation(${JSON.stringify(prompt.id)}, ${JSON.stringify(answer)})`);
+    }).catch(error => console.error('Fixture could not answer desktop confirmation:', error));
+  };
+}
 async function acquire() {
   const owner = { pid: process.pid, id: randomUUID() };
   for (let attempt = 0; attempt < 2; attempt++) {

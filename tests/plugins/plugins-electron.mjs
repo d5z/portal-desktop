@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { createServer, build as buildRenderer } from 'vite';
 import electron from 'electron';
 import { desktopFixtureBanner, openNavigation, waitForChatReady } from '../support/desktop.mjs';
-import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { c as archive } from 'tar';
 import path from 'node:path';
@@ -64,9 +64,9 @@ async function run() {
   const page = await app.firstWindow();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') console.log('renderer:', message.text().slice(0, 250)); });
+  await app.evaluate(answerDesktopConfirmations);
   await app.evaluate(({ dialog, protocol }, { plugin, quickstart }) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [plugin] });
-    dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
     if (quickstart) {
       const store = globalThis.pluginFixtureStore;
       store.connection = { endpoint: 'https://sdk-fixture.test/test', being: 'test', token: 'fixture-only', relaySecret: 'fixture-only', link: '' };
@@ -298,7 +298,6 @@ async function run() {
     store.connection = { endpoint: 'https://sdk-fixture.test/test', being: 'test', token: 'fixture-only-token', relaySecret: 'fixture-only-secret', link: '' };
     store.settings = { ...store.settings, endpoint: store.connection.endpoint, being: 'test', hasToken: true };
     globalThis.pluginSent = []; globalThis.pluginConfirm = true;
-    dialog.showMessageBox = async (_window, options) => ({ response: options.title === '插件发起 Being 对话' && !globalThis.pluginConfirm ? 0 : 1 });
     protocol.unhandle('https');
     protocol.handle('https', async request => {
       const url = new URL(request.url);

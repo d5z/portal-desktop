@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { build as buildRenderer, createServer } from 'vite';
 import electron from 'electron';
 import { desktopFixtureBanner } from '../support/desktop.mjs';
-import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -28,7 +28,7 @@ try {
  page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text().slice(0,400));});
  await page.locator('#client-main').waitFor({state:'visible'});
  assert.equal(new URL(page.url()).hostname,dev?'127.0.0.1':'desktop');
- await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});});
+ await app.evaluate(answerDesktopConfirmations);
  await page.locator('#options-trigger').click();
  await page.locator('#client-settings-button').click();
  await page.getByRole('tab',{name:'插件',exact:true}).click();

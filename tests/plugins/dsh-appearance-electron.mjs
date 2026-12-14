@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import { build as buildRenderer } from 'vite';
 import electron from 'electron';
 import { desktopFixtureBanner } from '../support/desktop.mjs';
-import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -42,7 +42,7 @@ const palette = () => page.evaluate(() => {
 try {
   await page.locator('#client-main').waitFor();
   if (!reused) {
-    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});});
+    await app.evaluate(answerDesktopConfirmations);
     await manager();await page.getByRole('navigation',{name:'插件管理导航'}).getByRole('button',{name:'安装插件',exact:true}).click();await page.locator('#dsh-source').fill(process.env.DSH_THEME_PLUGIN_DIR);
     await page.getByRole('button',{name:'安装',exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector('#third-party-plugins').hasAttribute('aria-busy'),null,{timeout:90000});

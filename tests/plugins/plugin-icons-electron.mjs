@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { createServer } from 'vite';
 import electron from 'electron';
 import { desktopFixtureBanner } from '../support/desktop.mjs';
-import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -30,9 +30,9 @@ try {
   app = await launchDesktop({ executablePath: electron, args: [path.join(buildDirectory, 'main.js')], cwd: root,
     env: { ...process.env, PORTAL_DESKTOP_USER_DATA: path.join(temporary, 'profile'), PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1' } });
   const page = await app.firstWindow();
+  await app.evaluate(answerDesktopConfirmations);
   await app.evaluate(({ dialog, protocol }, source) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] });
-    dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
     protocol.handle('https', () => Response.json({ services: {}, kits: [], count: 0 }));
   }, source);
   await page.locator('#client-main').waitFor({ state: 'visible' });

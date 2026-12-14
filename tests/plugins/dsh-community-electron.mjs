@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { build as buildRenderer, createServer } from 'vite';
 import electron from 'electron';
 import { desktopFixtureBanner } from '../support/desktop.mjs';
-import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -46,7 +46,7 @@ try {
  assert.equal(await page.evaluate(()=>Notification.permission),'denied');
  await page.evaluate(()=>window.beings.notifications({enabled:true}));
  console.log('PASS plugin browser notification permission follows Town master switch');
- await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }); });
+ await app.evaluate(answerDesktopConfirmations);
  await openManager();
  await page.evaluate(()=>{window.__installDocument=document;window.__installTown=document.querySelector('#client-main');});
  for (const [sourceIndex, source] of sources.entries()) {

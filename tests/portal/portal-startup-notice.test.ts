@@ -1,8 +1,9 @@
+import { showConfirmation } from '../../desktop/main/app/confirmation';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { app, dialog, net, type BrowserWindow } from 'electron';
+import { app, net, type BrowserWindow } from 'electron';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
 import { SettingsStore } from '../../desktop/main/app/settings';
@@ -17,7 +18,8 @@ import * as resources from '../../desktop/main/app/resources';
 import * as runtime from '../../desktop/main/updates/runtime';
 import type { PortalState } from '../../desktop/shared/types';
 
-vi.mock('electron', () => ({ app: { isPackaged: false, getVersion: () => 'fixture-version' }, net: { fetch: vi.fn() }, dialog: { showMessageBox: vi.fn() } }));
+vi.mock('../../desktop/main/app/confirmation', () => ({ showConfirmation: vi.fn() }));
+vi.mock('electron', () => ({ app: { isPackaged: false, getVersion: () => 'fixture-version' }, net: { fetch: vi.fn() } }));
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -61,7 +63,7 @@ it.each([false, true])('classifies the same bundle validation failure using the 
   vi.spyOn(runtime, 'loadRuntimeBundle').mockRejectedValue(new Error('安装包内 Portal 校验失败。'));
   const title = handoff ? 'Portal 更新未完成' : '本地 Portal 启动未完成';
   await controller.restoreStartup();
-  expect(dialog.showMessageBox).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ title }));
+  expect(showConfirmation).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ title }));
   await errorLog.flush();
   const log = await readFile(errorLog.file, 'utf8');
   expect(log).toContain(JSON.stringify(title));
@@ -97,7 +99,7 @@ it('reports a normal startup failure with its stage and file in the log and a sh
     return true;
   });
   await controller.restoreStartup('manual');
-  expect(dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+  expect(showConfirmation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
     title: '本地 Portal 启动未完成', message: '所需文件不存在，请检查配置后重试。',
   }));
   await errorLog.flush();

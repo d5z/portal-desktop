@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { desktopExecutable, openNavigation } from '../support/desktop.mjs';
-import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 
 const executablePath = await desktopExecutable();
 const root = await mkdtemp(path.join(os.tmpdir(), 'town-official-work-'));
@@ -25,14 +25,11 @@ async function launch(profile) {
   app = await launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1' } });
   const page = await app.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
+  await app.evaluate(answerDesktopConfirmations);
   await app.evaluate(({ dialog, protocol }, directory) => {
     globalThis.pluginReviews = [];
     globalThis.approvePluginReview = true;
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
-    dialog.showMessageBox = async (_window, options) => {
-      globalThis.pluginReviews.push(options);
-      return { response: globalThis.approvePluginReview ? 1 : 0 };
-    };
     protocol.handle('https', () => Response.json({ kits: [], count: 0 }));
   }, oldDirectory);
   await page.locator('#client-main').waitFor();

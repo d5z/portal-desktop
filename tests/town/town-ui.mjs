@@ -273,14 +273,16 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   assert(!JSON.stringify(downloaded).includes('fixture-value'));
   assert((await readFile(path.join(dir, 'kits/downloaded-kit/.env'), 'utf8')).includes('FIXTURE_API_KEY="fixture-value"'));
   assert.equal(await page.locator('#kit-env-FIXTURE_API_KEY').count(), 0);
-  // Real importer: native chooser and confirmation are mocked only inside the test process.
+  // Real importer with a fixture for the native directory picker.
   const source = path.join(dir, 'test-kit'); await mkdir(source);
   await writeFile(path.join(source, 'manifest.json'), JSON.stringify({ name: 'desktop-test-kit', version: '1.0', command: ['node', 'server.mjs'], tools: [{ name: 'fixture_tool', description: 'Fixture tool', params: { type: 'object' } }] }));
   await writeFile(path.join(source, 'server.mjs'), 'throw new Error("must not execute on import");');
-  await app.evaluate(({ dialog }, source) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] }); dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); }, source);
+  await app.evaluate(({ dialog }, source) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] }); }, source);
   await nav('kits'); await page.getByRole('radio', { name: 'Kit', exact: true }).click();
   await page.getByRole('checkbox', { name: '仅本机存在' }).check();
-  await page.getByRole('button', { name: '导入 Kit', exact: true }).click(); await page.locator('.catalog-item').filter({ hasText: 'desktop-test-kit' }).click(); await page.getByText('fixture_tool', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '导入 Kit', exact: true }).click();
+  await page.getByRole('dialog', { name: '导入 Kit', exact: true }).getByRole('button', { name: '导入', exact: true }).click();
+  await page.locator('.catalog-item').filter({ hasText: 'desktop-test-kit' }).click(); await page.getByText('fixture_tool', { exact: true }).waitFor();
   await mkdir('test-results', { recursive: true }); await page.screenshot({ path: 'test-results/kits.png' });
   const requests = await app.evaluate(() => globalThis.townRequests);
   assert(requests.filter(r => ['/api', '/api/grove', '/api/embers'].includes(r.path)).every(r => r.authorization === null));

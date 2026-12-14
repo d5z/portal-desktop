@@ -10,7 +10,9 @@ const temporary = await mkdtemp(path.join(os.tmpdir(), 'plugin-download-test-'))
 try {
   const file = path.join(temporary, 'main.cjs');
   await build({ stdin: { resolveDir: process.cwd(), contents: `
-import { app, net, dialog } from 'electron';
+import { app, net } from 'electron';
+import { EventEmitter } from 'node:events';
+import { registerConfirmationIpc } from './desktop/main/app/confirmation';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
@@ -66,11 +68,22 @@ app.whenReady().then(async () => {
     await archive({ gzip: true, cwd: source, file: tarball }, ['desktop.plugin.json', 'index.html']);
     const bytes = await readFile(tarball);
     const registry = new PluginRegistry(path.join(root, 'registry'));
-    dialog.showMessageBox = async () => ({ response: 1 });
+    const confirmations = new Map();
+    const window = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+    window.webContents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send() {
+        queueMicrotask(() => {
+          const prompt = confirmations.get('beings:confirmation-pending')();
+          if (prompt) confirmations.get('beings:confirmation-answer')(prompt.id, { response: 1, checkboxChecked: false });
+        });
+      },
+    });
+    registerConfirmationIpc((channel, handler) => confirmations.set(channel, handler), () => window);
     for (const kind of ['app', 'plugin']) {
       const handlers = new Map();
       const urls = [];
-      registerPluginsIpc({ handle: (name, fn) => handlers.set(name, fn), exclusive: fn => fn(), window: () => ({}), registry,
+      registerPluginsIpc({ handle: (name, fn) => handlers.set(name, fn), exclusive: fn => fn(), window: () => window, registry,
         fetcher: async (input) => {
           urls.push(String(input));
           if (String(input).includes('/releases/download/')) return new Response(bytes);
@@ -88,7 +101,7 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--live-starmap')) {
       const handlers = new Map();
-      registerPluginsIpc({ handle: (name, fn) => handlers.set(name, fn), exclusive: fn => fn(), window: () => ({}), registry, fetcher: downloadFetch });
+      registerPluginsIpc({ handle: (name, fn) => handlers.set(name, fn), exclusive: fn => fn(), window: () => window, registry, fetcher: downloadFetch });
       assert.equal(await handlers.get('beings:plugins-install')('9eCdzJlHNmVMrwujpxWgJ'), true);
       const installed = (await registry.list()).plugins[0];
       assert.equal(installed.manifest.id, 'community.pipeline');
