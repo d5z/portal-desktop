@@ -411,6 +411,43 @@ it('brings in a short autonomous reply from history without refresh or focus', a
   } finally {f.runtime.dispose();}
 });
 
+it('skips an already rendered reply when its live stream is discovered again for replay', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('first');
+    await vi.advanceTimersByTimeAsync(20);
+    const text = {scene_id:'room',delta:{text:'same answer'}};
+    const persisted = {scene_id:'room',persisted:{kind:'self',seq:9422,from:'final',stream_id:'human-1'}};
+    const stop = {scene_id:'room'};
+    f.emit('content_block_delta', text);
+    f.emit('meta', persisted);
+    f.emit('message_stop', stop);
+    f.closeStream();
+    await vi.advanceTimersByTimeAsync(20);
+    const answers = () => f.state.items.filter(i => i.kind === 'message' && i.text === 'same answer');
+    expect(answers()).toHaveLength(1);
+    expect(answers()[0]).toMatchObject({historySeq:9422});
+
+    f.setActive({stream_id:'human-1',origin:'human',scene_id:'room',finished:false,next_seq:4,events:[
+      {seq:1,event:'content_block_delta',data:text},
+      {seq:2,event:'meta',data:persisted},
+      {seq:3,event:'message_stop',data:stop},
+    ]});
+    await vi.advanceTimersByTimeAsync(11000);
+    expect(answers()).toHaveLength(1);
+    expect(f.fetcher.mock.calls.some(([url]) => new URL(url).searchParams.get('after') === '3' &&
+      new URL(url).pathname === '/api/stream/active')).toBe(true);
+
+    f.setActive({stream_id:'human-1',origin:'human',scene_id:'room',finished:true,next_seq:7,events:[
+      {seq:4,event:'meta',data:{scene_id:'room',continuation:true}},
+      {seq:5,event:'content_block_delta',data:text},
+      {seq:6,event:'message_stop',data:stop},
+    ]});
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answers()).toHaveLength(2);
+  } finally {f.runtime.dispose();}
+});
+
 it('keeps one activity record when a refreshed human stream finishes after replay', async () => {
   const f = await fixture();
   try {
