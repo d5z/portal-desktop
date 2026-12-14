@@ -34,6 +34,7 @@ interface StreamOptions extends RuntimeOptions {
   selectedScene(): MessageScene;
   activeAutonomousOrigin(): string | undefined;
   restoredHistory: WeakSet<object>;
+  completedReplyCursors: Map<string, number>;
   onStopMarker(marker: Extract<ChatItem, { kind: 'separator' }>): void;
   onUserTextChanged(message: Message): void;
   routeEvent(type: string, data: RoutedEvent, settled: boolean, source: 'sse' | 'replay', proactive?: boolean): boolean;
@@ -46,6 +47,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const lifetime = lifetimeController.signal;
   const scheduler = createStreamScheduler(lifetime);
   const { setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, sleepAbortable } = scheduler;
+  function recordCompletedReply(streamId: string | null, seq: number) {
+    if (!streamId || seq <= (options.completedReplyCursors.get(streamId) ?? 0)) return;
+    const cursors = options.completedReplyCursors;
+    cursors.delete(streamId);
+    cursors.set(streamId, seq);
+    if (cursors.size > 64) cursors.delete(cursors.keys().next().value!);
+  }
   function listen(target: EventTarget, event: string, handler: EventListener) {
     target?.addEventListener?.(event, handler, { signal: lifetime });
   }
@@ -1232,7 +1240,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
             }
 
             traceStreamEvent('sse', eventType, data, liveSeq);
-            if (options.routeEvent?.(eventType, data, false, 'sse')) continue;
+            if (options.routeEvent?.(eventType, data, false, 'sse')) {
+              if (eventType === 'message_stop') recordCompletedReply(data.stream_id || currentStreamId, liveSeq);
+              continue;
+            }
             // Ignore a repeated terminal error before it moves the run again.
             if (eventType === "error" && repeatedServerError(data)) continue;
             if (PROGRESS_EVENTS.has(eventType)) sawSceneEvent = true;
@@ -1249,6 +1260,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
               // Commit this reply but allow later replies on the same stream.
               removeThinkingIndicator();
               finalizePartialBubble(true);
+              recordCompletedReply(data.stream_id || currentStreamId, liveSeq);
               noteStreamEcho();
               settleReplyBoundary('message-stop');
               streamMessage = null;
@@ -2557,6 +2569,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     updateSendButton();
 
     const events = Array.isArray(data.events) ? data.events : [];
+    const completedThrough = options.completedReplyCursors.get(data.stream_id) ?? 0;
     // A fresh replay buffer contains already-settled replies too. Restore their
     // prose/acknowledgements, but do not time old tool logs as brand-new activity.
     const settledThrough = new Map<string | undefined, number>();
@@ -2573,8 +2586,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     replayRunStartedAt = undefined;
     replayingInitialEvents = true;
     try {
-      events.forEach((item: any, index: number) => processReplayEvent(item.event, item.data || {}, Number(item.seq) || undefined,
-        index <= (settledThrough.get(eventScenes[index]) ?? -1)));
+      events.forEach((item: any, index: number) => {
+        const seq = Number(item.seq) || undefined;
+        if (seq !== undefined && seq <= completedThrough) return;
+        processReplayEvent(item.event, item.data || {}, seq, index <= (settledThrough.get(eventScenes[index]) ?? -1));
+      });
     } finally { replayingInitialEvents = false; replayRunStartedAt = undefined; }
 
     if (!isStreaming) return; // An error in the buffered events already ended this replay.
@@ -2599,9 +2615,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       tuiSet("thinking");
     }
 
-    const lastSeq = events.length
+    const lastSeq = Math.max(completedThrough, events.length
       ? Number(events[events.length - 1].seq) || 0
-      : Math.max(0, (Number(data.next_seq) || 1) - 1);
+      : (Number(data.next_seq) || 1) - 1);
     liveSeq = lastSeq;
     pollActiveStream(data.stream_id, lastSeq);
   }
@@ -2743,7 +2759,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     // A continuation can switch this transport from autonomous work to a human reply.
     if (routedPush === undefined && eventType === 'meta' && eventData.continuation === true) proactiveReplay = false;
     const proactive = (routedPush ?? proactiveReplay) && !pendingReply;
-    try { applyReplayEvent(eventType, eventData, seq, source, proactive); }
+    try {
+      applyReplayEvent(eventType, eventData, seq, source, proactive);
+      if (eventType === 'message_stop' && seq !== undefined) recordCompletedReply(currentStreamId, seq);
+    }
     finally { replayingSettledReply = previous; }
   }
   function applyReplayEvent(eventType: any, eventData: any, seq: number | undefined, source: 'sse' | 'replay', proactive: boolean) {

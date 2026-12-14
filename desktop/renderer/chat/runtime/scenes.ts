@@ -22,6 +22,7 @@ type QueueEntry = NonNullable<ReturnType<StreamRuntime['stageQueuedSend']>>;
 export function createSceneRuntime(state: ChatState, options: RuntimeOptions, createRuntime: typeof createStreamRuntime): ChatRuntime {
   const sessions = new Map<string | undefined, SceneSession>();
   const restoredHistory = new WeakSet<object>();
+  const completedReplyCursors = new Map<string, number>();
   let selected: SceneSession, owner: SceneSession, disposed = false, counter = 0;
   let lastActivity = "";
   let historyRefreshes = 0;
@@ -565,6 +566,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       selectedScene: () => state.currentScene,
       activeAutonomousOrigin: () => [...sessions.values()].map(s => s.runtime.activeAutonomousOrigin()).find(Boolean),
       restoredHistory,
+      completedReplyCursors,
       onStopMarker(marker) {
         for (const target of sessions.values()) target.runtime.acceptStopMarker(marker);
       },
