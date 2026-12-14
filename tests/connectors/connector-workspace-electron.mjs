@@ -135,6 +135,18 @@ try {
   const calls = await app.evaluate(() => globalThis.fixture.calls);
   assert.deepEqual([...new Set(calls.map(call => call.session))], [2, 3, 4, 5, 9]);
   assert(calls.every(call => call.url === resource && call.method === 'GET' && [2, 3, 4, 5, 9].includes(call.session)));
+  await changeHome({ session: 10, canWriteFiles: true });
+  const deletion = page.getByRole('dialog', { name: '删除工作区副本' });
+  await remove.click();
+  await deletion.getByRole('button', { name: '取消', exact: true }).click();
+  await deletion.waitFor({ state: 'hidden' });
+  assert.equal(await app.evaluate(() => globalThis.fixture.calls.filter(call => call.method === 'DELETE').length), 0);
+  await remove.click();
+  const deleted = page.waitForResponse(response => response.url() === 'beings://desktop' + resource &&
+    response.request().method() === 'DELETE');
+  await deletion.getByRole('button', { name: '删除副本', exact: true }).click();
+  assert.equal((await deleted).status(), 200);
+  assert.equal(await app.evaluate(() => globalThis.fixture.calls.filter(call => call.method === 'DELETE').length), 1);
   console.log('PASS: mounted Feishu export follows Home sign-in, permissions and reauthentication, rejects scope switches, and preserves raw Network errors.');
 } finally {
   try { await app?.close(); } finally { await rm(directory, { recursive: true, force: true }); }

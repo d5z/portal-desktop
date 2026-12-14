@@ -12,7 +12,7 @@ try {
     server.stdout.on('data', data => { output += data; const match = output.match(/Layout preview: (http:\/\/127\.0\.0\.1:\d+)/); if (match) { clearTimeout(timeout); resolve(match[1]); } });
     server.once('exit', code => { clearTimeout(timeout); reject(new Error(`Preview exited: ${code}`)); });
   });
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  browser = await chromium.launch({ channel: process.env.PORTAL_TEST_BROWSER_CHANNEL || 'chrome', headless: true });
   page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

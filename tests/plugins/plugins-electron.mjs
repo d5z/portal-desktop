@@ -64,7 +64,7 @@ async function run() {
   const page = await app.firstWindow();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') console.log('renderer:', message.text().slice(0, 250)); });
-  await app.evaluate(answerDesktopConfirmations);
+  if (!quickstart) await app.evaluate(answerDesktopConfirmations);
   await app.evaluate(({ dialog, protocol }, { plugin, quickstart }) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [plugin] });
     if (quickstart) {
@@ -90,6 +90,12 @@ async function run() {
   await page.getByRole('searchbox', { name: '搜索 Town 插件' }).fill('事项示例');
   await page.getByRole('button', { name: '导入插件目录' }).click();
   if (quickstart) {
+    const confirmation = page.getByRole('dialog', { name: '安装客户端插件' });
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.plugin-card').getByRole('button', { name: '协作助手', exact: true }).count(), 0);
+    await page.getByRole('button', { name: '导入插件目录' }).click();
+    await confirmation.getByRole('button', { name: '安装并启用', exact: true }).click();
     await page.locator('.plugin-card').getByRole('button', { name: '协作助手', exact: true }).click();
     const view = page.frameLocator('.plugin-frame:visible');
     const draft = await view.getByRole('textbox', { name: '草稿内容' }).inputValue();
