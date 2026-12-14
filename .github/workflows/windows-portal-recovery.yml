@@ -23,14 +23,14 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           path: client
           persist-credentials: false
       - name: Follow Heart Portal main from .gitmodules
         run: git submodule update --init --remote -- heart-portal
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -39,7 +39,7 @@ jobs:
       - run: npm ci
       - name: Cache patched Windows Node build
         id: task-node-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             client/output/node-*/node.exe
@@ -48,7 +48,7 @@ jobs:
       - run: npm run build:portal
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             client/output/node-*/node.exe

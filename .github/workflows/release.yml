@@ -60,11 +60,11 @@ jobs:
             echo "publish=$publish"
             echo "test_suffix=$test_suffix"
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ steps.source.outputs.tag }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Validate the version and refuse published or moved tags
@@ -118,13 +118,13 @@ jobs:
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.preflight.outputs.commit }}
           path: client
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -157,7 +157,7 @@ jobs:
       - name: Cache patched Windows Node build
         id: task-node-cache
         if: runner.os == 'Windows'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             client/output/node-*/node.exe
@@ -169,7 +169,7 @@ jobs:
           PORTAL_DESKTOP_TEST_SUFFIX: ${{ needs.preflight.outputs.test_suffix }}
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             client/output/node-*/node.exe
@@ -239,14 +239,14 @@ jobs:
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-windows-upgrade.ps1
       - name: Upload Windows installer diagnostics
         if: runner.os == 'Windows' && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-installer-diagnostics
           path: client/test-results/windows-installer/
           if-no-files-found: ignore
           retention-days: 14
       - name: Upload release packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: needs.preflight.outputs.publish == 'true'
         with:
           name: portal-desktop-${{ matrix.target }}
@@ -256,7 +256,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload test installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: needs.preflight.outputs.publish == 'false'
         with:
           name: test-build-${{ needs.preflight.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}-installer
@@ -264,7 +264,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload test ZIP
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: needs.preflight.outputs.publish == 'false'
         with:
           name: test-build-${{ needs.preflight.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}-zip
@@ -278,15 +278,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.preflight.outputs.commit }}
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: portal-desktop-*
@@ -309,11 +309,11 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.preflight.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Publish the desktop changelog and download links
