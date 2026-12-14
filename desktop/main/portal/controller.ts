@@ -1,4 +1,5 @@
-import { app, dialog, net, type BrowserWindow } from 'electron';
+import { showConfirmation } from '../app/confirmation';
+import { app, net, type BrowserWindow } from 'electron';
 import { access, readFile } from 'node:fs/promises';
 import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
@@ -506,7 +507,7 @@ export async function createPortalController(options: {
       portal.state = { phase: 'error', message, logs: [] };
       portal.emit('state', portal.state);
       const window = getWindow();
-      if (!isQuitting() && window) void dialog.showMessageBox(window, { type: 'warning', title, message, buttons: ['知道了'] });
+      if (!isQuitting() && window) void showConfirmation(window, { title, message, buttons: ['知道了'] });
     }
   }
   const shutdown = async (target: string, handoff?: () => Promise<void>) => {

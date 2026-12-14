@@ -1,0 +1,85 @@
+dialog.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 16px 52px rgb(0 0 0 / 24%);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 32%);
+}
+
+.backdrop {
+  pointer-events: none;
+}
+
+.dialog h2 {
+  margin: 0 0 10px;
+  font-size: var(--font-heading);
+  font-weight: 600;
+}
+
+.dialog p {
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.dialog .detail {
+  margin-top: 12px;
+  color: var(--secondary);
+  white-space: pre-wrap;
+}
+
+.option {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.actions button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.actions .secondary {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.actions .secondary:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--bg));
+}
+
+.actions .primary {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.actions .primary:hover {
+  background: color-mix(in srgb, var(--text) 84%, var(--bg));
+}

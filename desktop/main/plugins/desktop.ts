@@ -1,4 +1,5 @@
-import { app, dialog, shell, type BrowserWindow } from 'electron';
+import { showConfirmation } from '../app/confirmation';
+import { app, shell, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import type { ChatScene } from '../../shared/types';
@@ -38,10 +39,10 @@ export function createDesktopPlugins(options: {
     confirmChat: async (name, being, message) => {
       const window = getWindow();
       if (!window) return false;
-      return (await dialog.showMessageBox(window, {
-        type: 'question', title: '插件发起 Being 对话',
+      return (await showConfirmation(window, {
+        title: '插件发起 Being 对话',
         message: `${name} 请求向 ${being.name} 发送消息`, detail: `对话：${being.sceneLabel}\n\n${message}`,
-        buttons: ['取消', '发送'], defaultId: 0, cancelId: 0
+        buttons: ['取消', '发送']
       })).response === 1;
     },
   }), event => { pluginWindows?.emit(event); const window = getWindow(); if (window && !window.webContents.isDestroyed()) window.webContents.send('beings:plugin-event', event); }, officialWorkDirectory);

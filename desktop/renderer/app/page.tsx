@@ -1,3 +1,4 @@
+import { DesktopConfirmation } from './components/desktop-confirmation';
 import { dispatchShortcuts, useKeyboard } from '../shared/shortcuts';
 import { runGlobalShortcut } from './services/global-shortcuts';
 import { Work } from '../work/page';
@@ -215,6 +216,7 @@ export function App({ model }: { model: AppModel }) {
       <PermissionSettings app={app}/>
       {app.snapshot?.settings.hasToken && app.work.endpoint && <WorkBlockerDialog key={app.work.endpoint} app={app}/>}
       <ToolApprovalDialog app={app}/>
+      <DesktopConfirmation api={app.api} />
       <Toast message={app.toastMessage} copied={app.toastCopied} tone={app.toastTone} quiet={app.view === 'work'} />
       <EditContextMenu edit={app.api.editSelection} rootSelector="#client-main, dialog[open]"
         selectionSelector=".reading-text, .chat-message-body, .dialog-body pre" />

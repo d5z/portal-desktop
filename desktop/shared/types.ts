@@ -1,3 +1,4 @@
+import type { ConfirmationAnswer, ConfirmationPrompt } from './confirmation';
 import type { ChatSceneActivity } from './chat-activity';
 import type { SubagentConfig, SubagentSetup, SubagentStatus, SceneTaskSnapshot, SubagentTaskDetail } from './subagent';
 import type { TownQuery, TownResult } from '../../plugins/sdk';
@@ -65,6 +66,9 @@ export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'external' 
 export type ChatEditCommand = 'cut' | 'copy' | 'paste';
 export type FloatingComposerPlacement = { growUp: boolean; growLeft: boolean; glass: boolean };
 export interface DesktopAPI {
+  confirmationPending?: () => Promise<(ConfirmationPrompt & { id: string }) | null>;
+  answerConfirmation?: (id: string, answer: ConfirmationAnswer) => Promise<void>;
+  onConfirmationChanged?: (callback: () => void) => () => void;
   home?: import('./home').HomeAPI;
   dshPlugins?: import("./dsh-plugins").DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;

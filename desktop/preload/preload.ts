@@ -48,6 +48,13 @@ async function connectorRequest(operation: keyof typeof CONNECTOR_NETWORK_METHOD
 }
 
 const api: DesktopAPI = {
+  confirmationPending: () => ipcRenderer.invoke('beings:confirmation-pending'),
+  answerConfirmation: (id, answer) => ipcRenderer.invoke('beings:confirmation-answer', id, answer),
+  onConfirmationChanged: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('beings:confirmation-changed', listener);
+    return () => ipcRenderer.removeListener('beings:confirmation-changed', listener);
+  },
   home: {
     connectorResources: {
       context: () => ipcRenderer.invoke('beings:home-connector-context'),

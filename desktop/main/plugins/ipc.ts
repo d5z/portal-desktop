@@ -1,3 +1,4 @@
+import { showConfirmation } from '../app/confirmation';
 import { dialog, type BrowserWindow } from 'electron';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -12,11 +13,11 @@ async function reviewPlugin(window: BrowserWindow, bundle: Awaited<ReturnType<ty
   const action = previous ? '更新' : '安装并启用';
   const added = previous && manifest.capabilities.filter(capability => !previous.manifest.capabilities.includes(capability));
   const update = previous ? `\n新增能力：${added && added.map(capability => PLUGIN_CAPABILITIES[capability]).join('、') || '无'}\n更新保留现有启停状态和插件配置。` : '';
-  return (await dialog.showMessageBox(window, {
-    type: 'question', title: previous ? '更新客户端插件' : '安装客户端插件',
+  return (await showConfirmation(window, {
+    title: previous ? '更新客户端插件' : '安装客户端插件',
     message: previous ? `将 ${manifest.name} 从 v${previous.manifest.version} 更新至 v${manifest.version}？` : `安装并启用 ${manifest.name} v${manifest.version}？`,
     detail: `${manifest.description}\n\n作者：${manifest.author}\n来源：${source}\n页面：${manifest.contributes.views.map(v => v.title).join('、')}\n插槽：${manifest.contributes.slots?.map(s => `${s.location === 'right-sidebar' ? '侧栏' : '资源操作'} · ${s.title}`).join('、') || '无'}\n能力：${manifest.capabilities.map(capability => PLUGIN_CAPABILITIES[capability]).join('、') || '仅界面'}${update}\n\n插件将在隔离页面中运行 JavaScript。\n内容 SHA-256：${bundle.sha256}\n摘要用于内容校验，不代表作者身份已验证。`,
-    buttons: ['取消', action], defaultId: 0, cancelId: 0,
+    buttons: ['取消', action],
   })).response === 1;
 }
 
@@ -86,7 +87,7 @@ export function registerPluginsIpc(options: PluginInstallHost & {
     const window = options.window(); if (!window) return false;
     const plugin = (await registry.list()).plugins.find(p => p.manifest.id === id);
     if (!plugin) throw new Error('插件不存在。');
-    const choice = await dialog.showMessageBox(window, { type: 'question', title: '卸载插件', message: `卸载 ${plugin.manifest.name}？`, detail: '页面入口将移除。插件私有数据保留，重新安装同 ID 插件后可继续使用。', buttons: ['取消', '卸载'], defaultId: 0, cancelId: 0 });
+    const choice = await showConfirmation(window, { title: '卸载插件', message: `卸载 ${plugin.manifest.name}？`, detail: '页面入口将移除。插件私有数据保留，重新安装同 ID 插件后可继续使用。', buttons: ['取消', '卸载'] });
     if (choice.response !== 1) return false;
     await registry.remove(id); options.closeWindows?.(id); return true;
   }));

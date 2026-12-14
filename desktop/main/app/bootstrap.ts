@@ -1,3 +1,4 @@
+import { registerConfirmationIpc } from './confirmation';
 import { parseConnection } from '../chat/connection';
 import { HomeClient } from '../home/client';
 import type { HomeChat } from '../home/chat';
@@ -287,6 +288,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
       recoveryBlocked: () => portalController.recoveryBlocked, errorLog
     });
+    registerConfirmationIpc(handle, () => lifecycle.window);
     handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
       workNetwork.prepareSessionDirectory(endpoint, sceneId, executor));
     handle('beings:floating-composer', (enabled: unknown) => {

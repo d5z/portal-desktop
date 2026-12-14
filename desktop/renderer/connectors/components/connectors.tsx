@@ -1,7 +1,7 @@
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { Dialog } from '../../shared/components/dialog';
-import styles from './connectors.module.scss';
+import { ConfirmationDialog } from '../../shared/components/confirmation-dialog';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { WeixinPairing } from './weixin-pairing';
@@ -905,22 +905,9 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
         }} />;
 
   return <section className="connector-settings" aria-label="应用">
-    <Dialog open={Boolean(toolConfirmation)} modal={false} dismissOnBackdrop={false}
-      onClose={() => answerToolConfirmation(false)} backdropClassName={styles.toolConfirmationBackdrop}
-      className={`utility-dialog ${styles.toolConfirmation}`} aria-labelledby="connector-tool-confirmation-title"
-      aria-describedby="connector-tool-confirmation-description"
-      onKeyDown={event => {
-        if (event.key !== 'Escape') return;
-        event.stopPropagation();
-        answerToolConfirmation(false);
-      }}>
-      <h2 id="connector-tool-confirmation-title">开启写操作工具</h2>
-      <p id="connector-tool-confirmation-description" className="utility-subtitle">{toolConfirmation}</p>
-      <div className={`connector-action-row ${styles.toolConfirmationActions}`}>
-        <button type="button" autoFocus onClick={() => answerToolConfirmation(false)}>取消</button>
-        <button type="button" className="primary" onClick={() => answerToolConfirmation(true)}>确认开启</button>
-      </div>
-    </Dialog>
+    {toolConfirmation && <ConfirmationDialog modal={false}
+      prompt={{ title: '开启写操作工具', message: toolConfirmation, buttons: ['取消', '确认开启'] }}
+      onAnswer={({ response }) => answerToolConfirmation(response === 1)} />}
     <Dialog open={Boolean(disconnectConfirmation)} onClose={() => setDisconnectConfirmation(undefined)}
       className="utility-dialog" aria-labelledby="connector-disconnect-title" aria-describedby="connector-disconnect-description">
       <h2 id="connector-disconnect-title">确认断开连接</h2>

@@ -1,5 +1,6 @@
+import { useConfirmation } from '../../shared/components/confirmation-dialog';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
-import { ConnectorResourceAction, confirmWorkspaceCopyDeletion } from '../../shared/components/connector-workspace-file';
+import { ConnectorResourceAction, workspaceCopyDeletionPrompt } from '../../shared/components/connector-workspace-file';
 import { useCallback, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import type { HomeAPI } from '../../../shared/home';
 import { connectorContextChanged } from '../../../shared/connector-resources';
@@ -18,6 +19,7 @@ export function HomeFileViewer({ api, frame, scope, children, onNotice }: {
     download: async () => { throw new Error('请更新客户端后访问 Home 文件。'); },
   }), [api]);
   const resources = useMemo(() => api?.connectorResources ? homeConnectorResources(api.connectorResources) : undefined, [api?.connectorResources]);
+  const { confirm: confirmWorkspaceCopyDeletion, dialog: deletionDialog } = useConfirmation(workspaceCopyDeletionPrompt);
   const [openerPort, setOpenerPort] = useState<MessagePort>();
   const open = useCallback((path: string, action: 'preview' | 'download' = 'preview', port?: MessagePort) => {
     if (action === 'download') {
@@ -61,7 +63,7 @@ export function HomeFileViewer({ api, frame, scope, children, onNotice }: {
         if (!port || !resources || !Array.isArray(message.args)) return;
         if (message.operation === 'request' && (typeof message.args[1] !== 'string' || !message.args[1].startsWith('/v1/me/connector-imports/'))) { port.postMessage({ error: '不支持的工作区资源' }); port.close(); return; }
         const work = message.operation === 'context' ? resources.context()
-          : message.operation === 'confirm-delete' ? Promise.resolve().then(confirmWorkspaceCopyDeletion)
+          : message.operation === 'confirm-delete' ? confirmWorkspaceCopyDeletion()
           : message.operation === 'request' ? resources.request(message.args[0], message.args[1], message.args[2], message.args[3])
           : Promise.reject(new Error('不支持的工作区操作'));
         void work.then(value => {
@@ -76,6 +78,6 @@ export function HomeFileViewer({ api, frame, scope, children, onNotice }: {
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [frame, open, resources]);
-  return <ConnectorResourceAction.Provider value={resources}><HomeFileAction.Provider value={open}>{children}<HomeFilePanel store={store} openerPort={openerPort} /></HomeFileAction.Provider></ConnectorResourceAction.Provider>;
+  }, [frame, open, resources, confirmWorkspaceCopyDeletion]);
+  return <ConnectorResourceAction.Provider value={resources}><HomeFileAction.Provider value={open}>{children}{deletionDialog}<HomeFilePanel store={store} openerPort={openerPort} /></HomeFileAction.Provider></ConnectorResourceAction.Provider>;
 }

@@ -1,3 +1,4 @@
+import { useConfirmation } from './confirmation-dialog';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { formatBytes } from '../lib/format-bytes';
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -5,13 +6,18 @@ import { connectorContextChanged, type ConnectorContext, type ConnectorImport, t
 import { HomeFileAction } from './being-files';
 
 export const ConnectorResourceAction = createContext<ConnectorResources | undefined>(undefined);
-export const confirmWorkspaceCopyDeletion = () => window.confirm('仅删除此文件的工作区副本？原飞书文档不受影响。');
+export const workspaceCopyDeletionPrompt = {
+  title: '删除工作区副本',
+  message: '仅删除此文件的工作区副本？原飞书文档不受影响。',
+  buttons: ['取消', '删除副本'],
+};
 const labels: Record<ConnectorImport['state'], string> = {
   pending: '导出完成，等待保存', copying: '导出完成，正在保存到工作区…', write_unknown: '保存结果确认中…',
   ready: '文件已保存到工作区', failed: '工作区保存失败', deleting: '正在删除工作区副本…', delete_unknown: '删除结果确认中…', deleted: '工作区副本已删除',
 };
 export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportReceipt }) {
   const resources = useContext(ConnectorResourceAction), open = useContext(HomeFileAction);
+  const deletion = useConfirmation(workspaceCopyDeletionPrompt);
   const [confirmed, setConfirmed] = useState(false);
   const [canWrite, setCanWrite] = useState(false);
   const [value, setValue] = useState<ConnectorImport | undefined>(initial.state ? initial : undefined);
@@ -75,7 +81,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
     const request = ++revision.current;
     mutating.current = true; setBusy(true); setError(''); clearTimeout(timer.current);
     try {
-      if (remove && !(await (resources.confirmDelete?.() ?? confirmWorkspaceCopyDeletion()))) return;
+      if (remove && !(await (resources.confirmDelete?.() ?? deletion.confirm()))) return;
       if (request !== revision.current) return;
       await resources.request(current, root + (remove ? '' : '/retry'), remove ? 'DELETE' : 'POST');
       if (request === revision.current) setValue(current => current && { ...current, state: remove ? 'deleting' : 'pending', path: null });
@@ -83,6 +89,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
     finally { mutating.current = false; if (!disposed.current) { setBusy(false); void update(); } }
   };
   return <section className="run-artifacts" aria-label="Connector 工作区文件">
+    {deletion.dialog}
     <div><strong>{value?.name || '飞书导出文件'}</strong><p role="status">{connected && !confirmed && !error ? '正在核对工作区保存状态…' : value ? labels[value.state] : '工作区保存状态待核对'}</p>
       {value?.size_bytes !== undefined && <small>{formatBytes(value.size_bytes)}</small>}
       {value?.sha256 && <details><summary>文件摘要</summary><code>{value.sha256}</code></details>}

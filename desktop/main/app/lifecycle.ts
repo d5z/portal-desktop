@@ -1,3 +1,4 @@
+import { showConfirmation } from './confirmation';
 import { homeFileReference } from '../../shared/being-files';
 import { app, BrowserWindow, dialog, type Tray } from 'electron';
 import type { ClientBrowser } from '../browser/browser';
@@ -79,7 +80,7 @@ export class DesktopLifecycle {
         await this.options.resumeAfterFailedShutdown();
         this.error = '退出未完成，当前客户端保持打开。请处理错误后重试。';
         this.showWindow();
-        if (this.window && !this.window.isDestroyed()) void dialog.showMessageBox(this.window, { type: 'error', title: '退出未完成', message: this.error, detail, buttons: ['知道了'] }).catch(() => { });
+        if (this.window && !this.window.isDestroyed()) void showConfirmation(this.window, { title: '退出未完成', message: this.error, detail, buttons: ['知道了'] }).catch(() => { });
       });
     });
   }
@@ -101,8 +102,8 @@ export class DesktopLifecycle {
         if (this.quitting) return;
         await shutdown(target);
       }).catch(error => {
-        if (this.window && !this.window.isDestroyed()) void dialog.showMessageBox(this.window, {
-          type: 'error', title: '无法开始安装', message: this.options.errorLog.report('installer-start', error, '安装准备失败，请查看日志后重试。'),
+        if (this.window && !this.window.isDestroyed()) void showConfirmation(this.window, {
+          title: '无法开始安装', message: this.options.errorLog.report('installer-start', error, '安装准备失败，请查看日志后重试。'),
           detail: '旧客户端和 Portal 保持运行。请处理后重新启动安装包。', buttons: ['知道了'],
         });
       });
@@ -174,8 +175,8 @@ export class DesktopLifecycle {
       onClosed: value => { if (this.window === value) this.window = null; },
       onHideError: error => {
         const message = errorLog.report('window-hide', error);
-        if (this.window && !this.window.isDestroyed()) void dialog.showMessageBox(this.window, {
-          type: 'error', title: '窗口未关闭', message, buttons: ['知道了'],
+        if (this.window && !this.window.isDestroyed()) void showConfirmation(this.window, {
+          title: '窗口未关闭', message, buttons: ['知道了'],
         });
       },
     });

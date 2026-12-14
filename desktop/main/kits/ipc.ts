@@ -1,3 +1,4 @@
+import { showConfirmation } from '../app/confirmation';
 import { dialog, shell, type BrowserWindow } from 'electron';
 import { mkdir } from 'node:fs/promises';
 import type { KitInstaller } from './install';
@@ -51,10 +52,10 @@ export function registerKitsIpc(options: KitsIpcOptions) {
     const kit = await readKit(choice.filePaths[0]);
     const { directory } = await kitLocation(store.settings);
     if (!kit.compatible) throw new Error('这个 Kit 不支持当前系统。');
-    const review = await dialog.showMessageBox(currentWindow, { type: 'question', title: '导入 Kit',
+    const review = await showConfirmation(currentWindow, { title: '导入 Kit',
       message: `将 ${kit.name} ${kit.version} 导入本机 Portal？`,
       detail: `${kit.description}\n\n${kit.tools.length} 个工具 · 启动命令：${kit.command.join(' ')}\n目标：${directory}\n\n导入会复制文件；依赖和密钥需要自行配置。Portal 会自动刷新清单。${kit.eager ? '此 Kit 会在 Portal 启动时预热。' : 'Being 调用工具时将以当前用户身份运行此 Kit。'}`,
-      buttons: ['取消', '导入'], defaultId: 0, cancelId: 0 });
+      buttons: ['取消', '导入'] });
     if (review.response !== 1) return { installed: false };
     const installed = await importLocalKit(choice.filePaths[0], directory);
     return { installed: true, name: installed.name };
