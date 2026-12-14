@@ -108,8 +108,8 @@ try {
   assert.equal(await page.evaluate(() => mailFixture.previews), 1, 'Reopening a saved account never starts another authorization');
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).uncheck();
   await page.waitForFunction(() => !mailFixture.rows[0].enabled);
-  page.once('dialog', dialog => dialog.accept());
-  await settings.getByRole('switch', { name: 'send_mail', exact: true }).check();
+  await settings.getByRole('switch', { name: 'send_mail', exact: true }).click();
+  await settings.getByRole('button', { name: '确认开启', exact: true }).click();
   await page.waitForFunction(() => mailFixture.rows[1].enabled);
   assert.equal(await page.evaluate(() => mailFixture.updates.at(-1).confirm_write), true);
   await back();

@@ -194,8 +194,13 @@ try {
   await toolsToggle.click();
   await settings.getByRole('switch', { name: 'read_repo', exact: true }).uncheck();
   await page.waitForFunction(() => connectorFixture.updatedTool?.export === 'read_repo');
-  page.once('dialog', dialog => dialog.accept());
-  await settings.getByRole('switch', { name: 'create_issue', exact: true }).check();
+  await settings.getByRole('switch', { name: 'create_issue', exact: true }).click();
+  const toolSearch = settings.getByPlaceholder('按名称或描述搜索工具');
+  await toolSearch.fill('create_issue');
+  assert.equal(await toolSearch.inputValue(), 'create_issue');
+  await toolSearch.clear();
+  await settings.getByRole('button', { name: '确认开启', exact: true }).click();
+  await page.waitForFunction(() => connectorFixture.updatedTool?.export === 'create_issue');
   assert.equal(await page.evaluate(() => connectorFixture.updatedTool.confirm_write), true);
   await page.evaluate(() => { connectorFixture.failTools = true; });
   await button('刷新工具').click();
