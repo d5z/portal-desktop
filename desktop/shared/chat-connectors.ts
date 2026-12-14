@@ -53,9 +53,14 @@ export function connectorToolScope(binding: ToolAction) {
   return JSON.stringify([binding.installation_id, binding.connection_id, binding.being_profile_id]);
 }
 
+export function connectorToolIdentity(binding: ToolAction) {
+  return JSON.stringify([connectorToolScope(binding), binding.component_id, binding.export]);
+}
+
 export type ChatConnectorRecord = {
   releaseId?: string;
   key: string;
+  toolIdentity?: string;
   kind: ReturnType<typeof chatConnectorOperation>;
   name: string;
   appName?: string;

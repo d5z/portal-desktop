@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { chatConnectorOperation, connectorToolScope, type ChatConnectorAction, type ChatConnectorCardState, type ChatConnectorOperation, type ChatConnectorRecord } from '../../../shared/chat-connectors';
+import { chatConnectorOperation, connectorToolIdentity, connectorToolScope, type ChatConnectorAction, type ChatConnectorCardState, type ChatConnectorOperation, type ChatConnectorRecord } from '../../../shared/chat-connectors';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
 import { Icon } from '../../shared/icons/icon';
 import type { ChatBridge } from '../services/bridge';
@@ -97,21 +97,25 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     const card: ChatConnectorCardState | undefined = expired
       ? { ...(current || { name: fallback, description: '' }), status: 'expired' }
       : current;
-    return { key, action, expiresAt, card, fallback, discarded: action?.kind === 'dev_feishu_tool_lookup' && result && !result.card && !result.failed, archivedCancelled: !action && savedRecord?.status === 'cancelled',
+    const binding = card?.toolBinding ?? toolBindings.current.get(key) ??
+      (action?.kind === 'connector_tool_enablement' ? action : undefined);
+    const toolIdentity = binding ? connectorToolIdentity(binding) : savedRecord?.toolIdentity;
+    return { key, action, expiresAt, card, fallback, toolIdentity, discarded: action?.kind === 'dev_feishu_tool_lookup' && result && !result.card && !result.failed, archivedCancelled: !action && savedRecord?.status === 'cancelled',
       failed: !expired && !!result?.failed };
   });
-  const receiptTools = new Set(candidates.flatMap(item => {
-    const binding = item.card?.toolBinding;
-    return binding && item.action?.kind !== 'dev_feishu_tool_lookup'
-      ? [JSON.stringify([connectorToolScope(binding), binding.component_id, binding.export])] : [];
-  }));
-  const visible = candidates.filter(item => {
-    if (item.discarded) return false;
-    const binding = item.card?.toolBinding;
-    return item.action?.kind !== 'dev_feishu_tool_lookup' || !binding ||
-      !receiptTools.has(JSON.stringify([connectorToolScope(binding), binding.component_id, binding.export]));
-  });
-  const cards = visible;
+  const receiptTools = new Set(candidates.flatMap(item => item.toolIdentity && item.action?.kind !== 'dev_feishu_tool_lookup' ? [item.toolIdentity] : []));
+  const visible = new Map<string, typeof candidates[number]>();
+  const priority = (item: typeof candidates[number]) =>
+    item.failed ? 0 : item.card?.status === 'ready' || item.card?.status === 'unavailable' ? 3
+      : item.card?.status === 'available' && item.action ? 2 : 1;
+  for (const item of candidates) {
+    if (item.discarded || (item.action?.kind === 'dev_feishu_tool_lookup' && item.toolIdentity && receiptTools.has(item.toolIdentity))) continue;
+    const identity = item.toolIdentity ?? item.key;
+    const previous = visible.get(identity);
+    if (!previous || priority(item) > priority(previous) ||
+        (priority(item) === priority(previous) && (item.expiresAt ?? '') > (previous.expiresAt ?? ''))) visible.set(identity, item);
+  }
+  const cards = [...visible.values()];
   const grouped = cards.length > 1;
   const available = cards.filter(item => item.action && item.card?.status === 'available' && !item.failed);
   const allReady = cards.every(item => item.card?.status === 'ready' && !item.failed);
@@ -184,11 +188,12 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     if (!read && ready && request === sequence.current) onContinue?.();
   };
   const refresh = useEffectEvent(() => { void update('read'); });
+  const actionKeys = JSON.stringify(entries.flatMap(entry => entry.action ? [entry.key] : []));
   useEffect(() => {
     refresh();
     const stop = bridge.subscribeConnectorCards(() => refresh());
     return () => { sequence.current += 1; pending.current = false; stop(); };
-  }, [bridge]);
+  }, [bridge, actionKeys]);
 
   const nextExpiry = Math.min(Infinity, ...cards.flatMap(({ card, expiresAt }) =>
     card?.status === 'available' && expiresAt ? [Date.parse(expiresAt)] : []));
@@ -200,9 +205,9 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
 
   const remember = useEffectEvent(() => {
     if (!historySeq) return;
-    for (const { action, card, key, expiresAt } of cards) {
+    for (const { action, card, key, expiresAt, toolIdentity } of cards) {
       if (!action || !card) continue;
-      onRecord(historySeq, { key, kind: operation, name: card.name, appName: card.appName,
+      onRecord(historySeq, { key, toolIdentity, kind: operation, name: card.name, appName: card.appName,
         releaseId: card.releaseId, accountName: card.accountName, appDescription: card.appDescription, iconURL: card.iconURL,
         status: cancelled && card.status === 'available' ? 'cancelled' : card.status, expiresAt });
     }
