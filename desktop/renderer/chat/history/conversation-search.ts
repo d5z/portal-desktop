@@ -1,5 +1,6 @@
 import { t } from '../../locales/chat-runtime';
 import { stripClientMessageContext } from '../services/local-file-context';
+import { beingReplyBody } from '../models/being-reply';
 import {
   mergeHistoryRow,
   normalizeHistoryRows,
@@ -22,7 +23,9 @@ export function searchEntries(rows: HistoryMessage[], query: string): SearchEntr
     .filter((row) => ['user', 'being', 'assistant'].includes(row.role))
     .flatMap((row) => {
       const text = stripSceneTransition(
-          row.role === 'user' ? stripClientMessageContext(row.content || '') : row.content || '',
+          row.role === 'user'
+            ? stripClientMessageContext(row.content)
+            : beingReplyBody(row.content),
         ),
         position = text.toLocaleLowerCase().indexOf(needle);
       if (position < 0) return [];

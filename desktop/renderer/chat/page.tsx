@@ -243,12 +243,12 @@ export function ChatView({
       setPeek({ id: target.id, sceneId: state.currentScene.sceneId });
     else openPlace(target);
   });
-  const continueWork = (title: string, id: string) => {
-    if (!composerWorkReferences(state.draft).some((reference) => reference.id === id)) {
-      state.appendDraft(
-        workDraftLink(title, id, isWorkProjectId(id) ? { kind: 'project' } : { kind: 'read' }),
-      );
-    }
+  const continueWork = (title: string, id: string, note = '') => {
+    const link = composerWorkReferences(state.draft).some((reference) => reference.id === id)
+      ? ''
+      : workDraftLink(title, id, isWorkProjectId(id) ? { kind: 'project' } : { kind: 'read' });
+    const addition = [link, note].filter(Boolean).join('\n\n');
+    if (addition && !state.draft.trimEnd().endsWith(`\n\n${addition}`)) state.appendDraft(addition);
     setPeek(undefined);
     requestAnimationFrame(() => {
       if (!composerArea.current?.contains(document.activeElement)) composer.current?.focus();
@@ -409,7 +409,7 @@ export function ChatView({
                             setPeek(undefined);
                             openPlace({ view: 'work', id: peekTask.id, resultId });
                           }}
-                          discuss={() => continueWork(peekTask.title, peekTask.id)}
+                          discuss={(note) => continueWork(peekTask.title, peekTask.id, note)}
                           openSource={
                             peekTask.chatSource
                               ? async () => {

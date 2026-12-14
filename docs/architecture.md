@@ -78,6 +78,8 @@ flowchart TD
 
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
+流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
+
 [队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
 
 以聊天工具回执为例。实时事件与重放事件进入同一个 `applySceneEvent`。流实例把 `tool_result` 交给 `RunActivity`，由 `completeToolActivity` 匹配调用标识。仍有并发工具未结束时，界面继续显示执行状态。回复结束只会结束思考记录，未收到结果的工具仍待确认。
@@ -93,6 +95,8 @@ flowchart TD
 前后台 Portal 和工作区 MCP 的搜索路径优先包含内置解释器。[启动环境](../desktop/main/platform/runtime-environment.ts)清除宿主的 `PYTHONHOME`、`PYTHONPATH`、`NODE_OPTIONS` 和 `NODE_PATH` 等覆盖项。`portal_exec` 仍优先使用项目的虚拟环境和本地命令。主对话在 Portal 已连接时才提示可用的内置工具，执行仍受当前权限限制。[Kit 安装器](../desktop/main/kits/install.ts)使用内置 Python 创建虚拟环境。第三方依赖可能需要另行下载。macOS 使用应用包内的隔离 Python 识别旧服务并恢复崩溃后残留的 Portal。Windows 构建保留 [libuv 补丁](../scripts/portal-runtime/libuv-appcontainer.patch)以支持 AppContainer 管道。
 
 ### 从编辑任务到验收
+
+在[任务小窗](../desktop/renderer/chat/components/work-task-preview.tsx)点“继续讨论”会把任务引用和补充内容追加到当前草稿，保留已有附件，等用户发送。开工前用 `task.ask` 提问时省略 `blocking`，收到答复后再调用 `run.start`。已有执行需要等待用户决定时，在原派发对话中使用 `blocking: true`，答复后通过原会话继续。
 
 [事项页面](../desktop/renderer/work/page.tsx)组合侧栏、任务和预览。[保存视图](../desktop/renderer/work/models/saved-views.ts)按 Being 隔离筛选条件和编辑草稿。[任务面板](../desktop/renderer/work/tasks/task-panel.tsx)负责列表、[编辑器](../desktop/renderer/work/tasks/task-editor.tsx)与[详情](../desktop/renderer/work/tasks/task-detail.tsx)之间的切换。详情组合[执行组](../desktop/renderer/work/tasks/task-execution.tsx)、[运行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)、[复核](../desktop/renderer/work/tasks/task-review.tsx)和[交付验收](../desktop/renderer/work/tasks/task-delivery.tsx)。[检查点](../desktop/renderer/work/tasks/task-checkpoints.tsx)按任务匹配最近的执行轮次。
 
@@ -140,6 +144,8 @@ On first open, the desktop [storage migration](../desktop/renderer/chat/history/
 
 The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat component and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
 
+Live replies, replay, history and search share the [Being reply rules](../desktop/renderer/chat/models/being-reply.ts). When a reply begins with a closed `<thinking>` block followed by an answer on a new line, the UI shows only the answer. User input and stored history stay intact.
+
 The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) owns editing and focus. One [outbox](../desktop/renderer/chat/runtime/outbox.ts) per Being coordinates send order, attachment retries and cancellation across scenes. Its [store](../desktop/renderer/chat/runtime/queue.ts) persists unconfirmed messages. [Transport](../desktop/renderer/chat/runtime/transport.ts) prefetches history and the active stream. [Recovery](../desktop/renderer/chat/runtime/recovery.ts) classifies probes and replay events by scene. [History sync](../desktop/renderer/chat/history/sync.ts) manages pagination, cache and cursor ownership. [Local history](../desktop/renderer/chat/history/history-cache.ts) separates accounts and history epochs. With user confirmation, a legacy database contributes missing rows to a single account. Epoch changes restart sync from zero. Loading a search result leaves the sync cursor in place. [Reconciliation](../desktop/renderer/chat/history/reconcile.ts) matches local messages to persisted records.
 
 For a tool result, follow [stream events](../desktop/renderer/chat/runtime/stream.ts) through [run activity](../desktop/renderer/chat/models/run-activity.ts) to [call matching](../desktop/renderer/chat/models/tool-activity.ts). Each scene has its own live log. Renderers consume snapshots. A reply can end while a tool result is still outstanding.
@@ -151,6 +157,8 @@ The [runtime lock](../scripts/portal-runtime/lock.json) pins Python 3.12.14, Nod
 Foreground and background Portal and workspace MCP servers use the bundled interpreters. The [startup environment](../desktop/main/platform/runtime-environment.ts) clears host overrides including `PYTHONHOME`, `PYTHONPATH`, `NODE_OPTIONS` and `NODE_PATH`. Project virtual environments and local commands retain precedence in `portal_exec`. Chat advertises the runtime only while Portal is connected. Execution requires the configured permissions. The [Kit installer](../desktop/main/kits/install.ts) creates virtual environments with the bundled Python. Third-party dependencies may require a download.
 
 ### Work and delivery review
+
+Continue discussion in the [task preview](../desktop/renderer/chat/components/work-task-preview.tsx) adds the task reference and note to the current draft, keeps attachments and waits for the user to send it. Before dispatch, omit `blocking` from `task.ask` and wait for the answer before calling `run.start`. When an existing run must wait for a decision, set `blocking: true` in the conversation that started it and continue the same session after the user answers.
 
 [Saved task views](../desktop/renderer/work/models/saved-views.ts) isolate filters and drafts by Being. The [task panel](../desktop/renderer/work/tasks/task-panel.tsx) switches between the list, [editor](../desktop/renderer/work/tasks/task-editor.tsx) and [detail view](../desktop/renderer/work/tasks/task-detail.tsx). Details combine [execution groups](../desktop/renderer/work/tasks/task-execution.tsx), [run settings](../desktop/renderer/work/tasks/task-run-settings.tsx), [review](../desktop/renderer/work/tasks/task-review.tsx) and [deliveries](../desktop/renderer/work/tasks/task-delivery.tsx). [Checkpoints](../desktop/renderer/work/tasks/task-checkpoints.tsx) match each task to its latest execution.
 

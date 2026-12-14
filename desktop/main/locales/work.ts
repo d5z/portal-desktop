@@ -186,9 +186,10 @@ export const messages = {
     zh: '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。',
   },
   taskAskHelp: {
-    en: 'Record a question for the user with optional choices. Set blocking:true if an existing run must wait for the answer. The original conversation receives a receipt when answered.',
-    zh: '记录需要用户决定的问题，可提供选项。已有执行必须等答复时传 blocking:true，答复后会在原对话收到回执。',
+    en: 'For questions before dispatch, omit blocking and wait for the user’s answer before calling run.start. If an existing run needs an answer to continue, set blocking:true only in the conversation that started it. That conversation receives a receipt when the user answers.',
+    zh: '开工前提问请省略 blocking，等用户答复后再调用 run.start。仅当已有执行会话需要答复才能继续时，才在原派发对话中传 blocking:true。答复后该对话会收到回执。',
   },
+  taskQuestionExample: { en: 'Which export format should I use?', zh: '需要哪种导出格式？' },
   taskAnswerHelp: {
     en: 'Record the user’s answer, defer the question, or reopen it.',
     zh: '按用户已给的决定记录答复，或暂缓、重开该问题。',

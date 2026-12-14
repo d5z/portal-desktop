@@ -331,6 +331,14 @@ describe("React chat runtime lifecycle", () => {
 });
 
 describe("React Markdown boundary", () => {
+  it("keeps escaped tool names intact and links only standalone places", () => {
+    const content = "调用 portal\\_work 和 portal\\_exec，在 Portal 查看。";
+    const html = renderToStaticMarkup(createElement(Markdown, { content, chat: true, onPlace: () => {} }));
+    expect(html).toContain("调用 portal_work 和 portal_exec，在 ");
+    expect(html).toContain(">Portal</button>");
+    expect(markdownText(content)).toBe("调用 portal_work 和 portal_exec，在 Portal 查看。");
+  });
+
   it.each([
     "- [Open](/bonfire)",
     "| Where |\n| --- |\n| [Open](/bonfire) |",

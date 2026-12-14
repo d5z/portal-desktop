@@ -134,6 +134,10 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(taskHelp.actions.find((row: { operation: string }) => row.operation === 'task.delete')).toMatchObject({
       operation: 'task.delete', description: expect.any(String), command: 'heart-portal work task delete --input {JSON}', requiredId: 'item_id', approval: '删除任务',
     });
+    const [ask] = JSON.parse((await command('tool task ask --help')).text!).actions;
+    expect(ask.description).toMatch(/开工前.*省略 blocking.*答复.*run\.start/);
+    expect(ask.description).toMatch(/已有执行会话.*原派发对话.*blocking:true/);
+    expect(ask.toolExample).toEqual({ operation: 'task.ask', input: { item_id: 'work_…', prompt: expect.any(String) } });
     const deliveryHelp = JSON.parse((await command('cli delivery --help')).text!);
     expect(deliveryHelp.actions).toContainEqual(expect.objectContaining({ operation: 'delivery.review-criterion', requiredId: 'item_id',
       toolExample: { operation: 'delivery.review-criterion', input: expect.objectContaining({ index: 0, verdict: 'pass' }) } }));

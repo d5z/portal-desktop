@@ -37,7 +37,7 @@ export function WorkTaskPreview({
   unavailable,
 }: {
   openDelivery?: (id: string) => void;
-  discuss?: () => void;
+  discuss?: (note: string) => void;
   openSource?: () => Promise<void>;
   unavailable?: boolean;
   answerQuestion: (id: string, action: QuestionAction, answer?: string) => Promise<void>;
@@ -238,7 +238,7 @@ export function WorkTaskPreview({
                 className={styles.previewButton}
                 type="button"
                 disabled={sending}
-                onClick={discuss}
+                onClick={() => discuss(message)}
               >
                 {t('continueDiscussion')}
               </button>

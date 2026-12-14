@@ -197,6 +197,74 @@ describe("stream progress and persisted replies", () => {
     } finally { f.runtime.dispose(); }
   });
 
+  it('holds a split thinking prefix until the answer arrives and keeps one reply after history sync', async () => {
+    const f = fixture();
+    const chunks = ['<', 'thi', 'nking>', 'internal', '</thin', 'king>', '\r', '\n\n'];
+    const original = chunks.join('') + '收到';
+    const delta = async (text: string) => {
+      f.event('content_block_delta', { delta: { text } });
+      await vi.advanceTimersByTimeAsync(20);
+    };
+    try {
+      await f.runtime.start();
+      await f.runtime.send(original);
+      await vi.advanceTimersByTimeAsync(0);
+      for (const chunk of chunks) {
+        await delta(chunk);
+        expect(f.replies()).toHaveLength(0);
+        expect(f.state.thinking).toBe(true);
+      }
+      await delta('收');
+      expect(f.replies()).toMatchObject([{ text: '收', streaming: true }]);
+      await delta('到');
+      f.event('message_stop', {});
+      f.close();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(f.replies()).toMatchObject([{ text: '收到', streaming: false }]);
+      f.history.push(
+        { seq: 1, role: 'user', content: original, scene_id: 'desktop-test' },
+        { seq: 2, role: 'assistant', content: original, scene_id: 'desktop-test' },
+      );
+      await f.runtime.refreshHistory();
+      expect(f.state.items.filter(item => item.kind === 'message')).toMatchObject([
+        { role: 'user', historySeq: 1, text: original },
+        { role: 'being', historySeq: 2, text: '收到' },
+      ]);
+      expect(f.history[1].content).toBe(original);
+    } finally { f.runtime.dispose(); }
+  });
+
+  it.each(['', '\nanswer'])('replays a thinking block with suffix %j without losing standalone examples', async suffix => {
+    const f = fixture();
+    const tag = '<thinking>sample</thinking>';
+    const events = ['<thi', 'nking>sample</thinking>', suffix].filter(Boolean).map((text, i) => ({
+      event: 'content_block_delta', seq: i + 1, data: { scene_id: 'desktop-test', delta: { text } },
+    }));
+    try {
+      await f.runtime.start();
+      f.setActive({ stream_id: 'prefixed', finished: false, events: [
+        ...events, {event:'message_stop', seq: events.length + 1, data:{scene_id:'desktop-test'}},
+      ], next_seq: events.length + 2 });
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(f.replies()).toMatchObject([{ text: suffix ? 'answer' : tag, streaming: false }]);
+    } finally { f.runtime.dispose(); }
+  });
+
+  it('hides only a leading, closed thinking block followed by an answer line on restore', async () => {
+    const f = fixture();
+    const tag = '<thinking>sample</thinking>';
+    const literal = [tag, tag + ' example', 'before ' + tag + '\nafter',
+      '```xml\n' + tag + '\nexample\n```', '<thinking>unfinished', '<think>sample</think>\nanswer'];
+    const rows = [tag + '\nanswer', ...literal];
+    f.history.push(...rows.map((content, index) => ({
+      seq: index + 1, role: 'being', content, scene_id: 'desktop-test',
+    })));
+    try {
+      await f.runtime.start();
+      expect(f.replies().map(item => item.text)).toEqual(['answer', ...literal]);
+    } finally { f.runtime.dispose(); }
+  });
+
   it('renders framed multiline SSE, ignores untyped data and discards incomplete acknowledgements', async () => {
     const f = fixture();
     try {

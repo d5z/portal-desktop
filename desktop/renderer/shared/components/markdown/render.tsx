@@ -11,7 +11,13 @@ import { RemoteImage, RemoteImageGroup } from '../remote-image';
 import { createMarkdownLinks } from './links';
 import { ChatCodeBlock, MarkdownCodeBlock } from './code-block';
 import { MarkdownTableScroll } from './table';
-import { imageParagraph, localImageLink, safeLink, unescapeText } from './text';
+import {
+  imageParagraph,
+  joinEscapedIdentifiers,
+  localImageLink,
+  safeLink,
+  unescapeText,
+} from './text';
 
 const markdownLanguages = new Set(['markdown', 'md', 'mkdown', 'mkd']);
 
@@ -77,7 +83,8 @@ export function renderMarkdown(
           )
           .at(-1)
       : undefined;
-  function render(list: Token[], decorate = true, topLevel = false): ReactNode {
+  function render(tokens: Token[], decorate = true, topLevel = false): ReactNode {
+    const list = topLevel ? tokens : joinEscapedIdentifiers(tokens);
     let groupedThrough = -1;
     return list.flatMap((token, index) => {
       if (index <= groupedThrough) return [];

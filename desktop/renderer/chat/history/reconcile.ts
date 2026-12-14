@@ -2,6 +2,7 @@ import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
 import { messageScene, stripSceneTransition } from '../models/scenes';
+import { beingReplyBody } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { messageReferences } from '../attachments/services/messages';
 import { stripClientMessageContext } from '../services/local-file-context';
@@ -96,10 +97,10 @@ function formatMessageTime(date: Date, fallback = '') {
   });
 }
 
-export function visibleMessageText(role: string, text: string) {
-  return role === 'user'
-    ? stripSceneTransition(stripClientMessageContext(text)).trim()
-    : cleanContent(text);
+export function visibleMessageText(role: string, text: string, streaming = false) {
+  if (role === 'user') return stripSceneTransition(stripClientMessageContext(text)).trim();
+  if (role === 'being' || role === 'assistant') text = beingReplyBody(text, streaming);
+  return cleanContent(text, streaming);
 }
 
 export function historyIdentity(message: HistoryMessage, scene = messageScene(message)) {

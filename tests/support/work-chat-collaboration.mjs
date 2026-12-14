@@ -357,14 +357,24 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await attachment.waitFor();
   const preview = chat.getByRole('dialog', { name: '任务小窗' });
   const draftReferences = input.locator('[data-work-mention]');
-  for (const item of [items[0], items[2]]) {
+  const note = '清单按使用场景分类。\n\n请单独列出需要采购的物品。';
+  const extraNote = '另附采购预算。';
+  for (const [item, text] of [[items[0], note], [items[0], extraNote], [items[0], extraNote], [items[2], '']]) {
+    const previous = await input.evaluate(element => element.editor.getMarkdown());
     await chat.locator('[data-work-task="' + item.id + '"]').last().click();
     await preview.getByRole('heading', { name: item.title }).waitFor();
-    assert.equal(await preview.getByRole('textbox', { name: '给 Being 的补充' }).inputValue(), '');
-    assert.equal(await draftReferences.getByText(item.title, { exact: true }).count(), 0);
+    const supplement = preview.getByRole('textbox', { name: '给 Being 的补充' });
+    assert.equal(await supplement.inputValue(), '');
+    if (text) await supplement.fill(text);
+    assert.equal(await input.evaluate(element => element.editor.getMarkdown()), previous);
     await preview.getByRole('button', { name: '继续讨论' }).click();
     await preview.waitFor({ state: 'hidden' });
-    assert((await input.innerText()).includes(draft));
+    const markdown = await input.evaluate(element => element.editor.getMarkdown());
+    assert(markdown.startsWith(draft));
+    assert(markdown.includes('beings://work/' + item.id + '#read'));
+    assert.equal(markdown.split(note).length, 2);
+    if (text !== note) assert.equal(markdown.split(extraNote).length, 2);
+    assert.equal(await draftReferences.getByText(item.title, { exact: true }).count(), 1);
     assert.equal(await attachment.count(), 1);
   }
   await shot('03-draft-references');
@@ -375,7 +385,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   assert.equal(await attachment.count(), 1);
   assert.equal(requests.length, 2);
   assert.equal(nativeWrites().length, 3);
-  console.log('PASS 查看任务、追加多个引用、只移除一项、保留正文和附件、未额外发送');
+  console.log('PASS 继续讨论保留补充和草稿、引用及重复补充去重、移除引用保留正文和附件、未额外发送');
 
   await toggle.click();
   const order = await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId));

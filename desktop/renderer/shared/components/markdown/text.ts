@@ -33,12 +33,33 @@ export function unescapeText(text: string) {
       : '\ufffd';
   });
 }
+// The editor escapes underscores when serializing a draft. Marked then splits
+// portal\_work into three tokens. Preserve the word boundary for links and search.
+export function joinEscapedIdentifiers(tokens: Token[]): Token[] {
+  const underscore = (token: Token) => token.type === 'escape' && token.text === '_';
+  if (!tokens.some(underscore)) return tokens;
+  const plain = (token: Token): token is Tokens.Text | Tokens.Escape =>
+    (token.type === 'text' && !token.tokens) || underscore(token);
+  const result: Token[] = [];
+  for (const token of tokens) {
+    const previous = result.at(-1);
+    if (previous && plain(previous) && plain(token)) {
+      result[result.length - 1] = {
+        type: 'text',
+        raw: previous.raw + token.raw,
+        text: previous.text + token.text,
+      };
+    } else result.push(token);
+  }
+  return result;
+}
+
 export function markdownText(
   content: string,
   transformText: (text: string) => string = (text) => text,
 ): string {
   function text(tokens: Token[], decorate = true): string {
-    return tokens
+    return joinEscapedIdentifiers(tokens)
       .map((token) => {
         if (token.type === 'image') return unescapeText((token as Tokens.Image).text);
         if (token.type === 'list')

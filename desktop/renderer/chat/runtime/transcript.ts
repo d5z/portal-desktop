@@ -3,7 +3,6 @@ import type { ChatItem, ChatState, Message } from '../models/chat';
 import type { MessageScene } from '../../shared/models/chat-activity';
 import type { createStreamScheduler } from './scheduler';
 import type { RoutedEvent } from './recovery';
-import { cleanContent } from '../../shared/lib/clean-content';
 import { messageScene, sceneItems, MESSAGE_GROUP_GAP_MS } from '../models/scenes';
 import {
   type HistoryOptions,
@@ -68,7 +67,7 @@ export function createTranscript(
     if (!streamText) return;
     cancelTextFrame();
     if (streamMessage) {
-      const visible = cleanContent(streamText, true);
+      const visible = visibleMessageText('being', streamText, true);
       if (visible) {
         updateMessage(streamMessage, visible);
         streamMessage.interim = true;
@@ -266,7 +265,7 @@ export function createTranscript(
   function appendStreamText(text: string, proactive?: boolean) {
     streamText += text;
     if (!streamMessage) {
-      const visible = cleanContent(streamText, true);
+      const visible = visibleMessageText('being', streamText, true);
       if (!visible) return;
       onText();
       streamMessage = addMessage(
@@ -285,7 +284,7 @@ export function createTranscript(
         textFrame = null;
         if (rafEpoch !== epoch()) return;
         if (streamMessage?.streaming && streamText) {
-          const visible = cleanContent(streamText, true);
+          const visible = visibleMessageText('being', streamText, true);
           if (visible && visible !== streamMessage.text) {
             streamMessage.text = visible;
             state.frameChanged();
@@ -314,7 +313,7 @@ export function createTranscript(
   }
   function finalizePartialBubble(completed = false) {
     cancelTextFrame();
-    const visibleText = cleanContent(streamText, !completed);
+    const visibleText = visibleMessageText('being', streamText, !completed);
     if (streamMessage && visibleText) {
       setMessageStreaming(streamMessage, false);
       updateMessage(streamMessage, visibleText);
@@ -341,7 +340,7 @@ export function createTranscript(
   }
 
   function flushReplay() {
-    const visibleText = cleanContent(streamText, true);
+    const visibleText = visibleMessageText('being', streamText, true);
     // Replay consumes a whole buffer synchronously. Flush its final text before
     // polling takes a new writer epoch and invalidates the queued render frame.
     // Otherwise only the first token is visible until another network event.

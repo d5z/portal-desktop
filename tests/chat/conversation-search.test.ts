@@ -2,6 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { ConversationSearch, searchEntries } from '../../desktop/renderer/chat/history/conversation-search';
 import { HistoryCache } from '../../desktop/renderer/chat/history/history-cache';
 describe('conversation search',()=>{
+ it('keeps user examples searchable and omits thinking prefixes from reply previews',()=>{
+  const content = '<thinking>internal</thinking>\nanswer';
+  const rows = ['user', 'being', 'assistant'].map((role, index) => ({ seq:index + 1, role, content }));
+  expect(searchEntries(rows, 'internal')).toMatchObject([{ role:'user', text:content }]);
+  expect(searchEntries(rows, 'answer').map(entry=>entry.text)).toEqual(['answer','answer',content]);
+ });
  it('pages across scenes and matches replies as well as questions beyond a short preview',async()=>{
   const paths:string[]=[];
   const pages=[{messages:[{seq:1,role:'user',content:'计划',scene_id:'a'},{seq:2,role:'being',content:'x'.repeat(500)+'计划答案',scene_id:'b',scene_label:'读书'}]}, {messages:[{seq:3,role:'assistant',content:'计划三',scene_id:'c'}]}, {messages:[]}];

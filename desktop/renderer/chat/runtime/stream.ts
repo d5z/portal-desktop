@@ -14,7 +14,7 @@ import { createChatTransport, createConnectionMonitor } from './transport';
 import { createComposerDraft } from './composer-draft';
 import { createModelSettings } from './model-settings';
 import type { StreamOptions } from './types';
-import { cleanContent } from '../../shared/lib/clean-content';
+import { visibleMessageText } from '../history/reconcile';
 import { createHistorySync } from '../history/sync';
 import { inCurrentScene, messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -320,7 +320,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     } else if (partialMessage) {
       partialMessage.interim = partialMessage.persistedFrom !== 'final';
       setMessageStreaming(partialMessage, false);
-      const visible = cleanContent(partialText);
+      const visible = visibleMessageText('being', partialText);
       if (visible) updateMessage(partialMessage, visible);
       else removeMessage(partialMessage);
     }

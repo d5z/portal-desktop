@@ -153,7 +153,7 @@ export const workCommands: Record<string, WorkCommand> = {
   ask: {
     method: 'POST',
     path: '/api/work/items/:item_id/questions',
-    args: 'prompt, options?, blocking? (true when an existing run needs the answer to continue)',
+    args: 'prompt, options?, blocking?',
   },
   answer: { method: 'POST', path: '/api/work/items/:item_id/questions', args: t('answerFields') },
   'review-criterion': {
@@ -349,7 +349,11 @@ const workCliGroups = {
       ],
       note: ['note --input', t('taskNoteHelp')],
       artifact: ['artifact --input', t('taskArtifactHelp')],
-      ask: ['ask --input', t('taskAskHelp')],
+      ask: [
+        'ask --input',
+        t('taskAskHelp'),
+        { input: { item_id: 'work_…', prompt: t('taskQuestionExample') } },
+      ],
       answer: ['answer --input', t('taskAnswerHelp')],
       automate: ['automate --input', t('taskAutomationHelp')],
       delete: ['delete --input', t('deleteTaskHelp')],
