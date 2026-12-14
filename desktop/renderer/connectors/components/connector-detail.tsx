@@ -57,12 +57,12 @@ function ConnectorToolList<T>({ tools, searchText, renderTool, declared }: {
   </>;
 }
 
-export function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, localKitsReady, localKitsError, localInstallAvailable, localPreparing, onInstallLocal, onDeleteLocal, installations, accountId, onAccount, preview, flow, method, values, adopt, busy, toolBusy, toolToggleRef, onConnect, onValue, onAdopt, onConfirm, onAdvance, onCancel, onOpenAuthorization, beingAccess, onRestoreConnection, tools, toolsLoading, toolsError, enablingAll, onEnableAll, onLoadTools, removalPending, onRemove, onDisconnect }: {
+export function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, localKitsReady, localKitsError, localInstallAvailable, localPreparing, onInstallLocal, onDeleteLocal, installations, accountId, onAccount, preview, flow, method, values, adopt, busy, toolBusy, toolToggleRef, onConnect, onValue, onAdopt, onConfirm, onAdvance, onCancel, onOpenAuthorization, beingAccess, onRestoreConnection, tools, toolsLoading, toolsError, toolConfirmation, enablingAll, onEnableAll, onLoadTools, removalPending, onRemove, onDisconnect }: {
   kit: HomeConnectorCatalogItem; detail: HomeConnectorDetail; autoChannel?: ReactNode; localKit?: LocalKit; localDetail?: HomeLocalKitDetail; localKitsReady: boolean; localKitsError: string; localInstallAvailable: boolean; localPreparing: boolean; onInstallLocal: () => void; onDeleteLocal: (kit: LocalKit) => void; installations: HomeConnectorInstallation[]; accountId?: string; onAccount: (account: HomeConnectorAccount) => void;
   preview?: HomeConnectorPreview; flow?: HomeConnectorEnableState; method?: string; values: Record<string, string>; adopt: boolean; busy: boolean; toolBusy: Set<string>; toolToggleRef: { current: ToggleTool };
   onConnect: (account?: HomeConnectorAccount, method?: string) => void; onValue: (name: string, value: string) => void; onAdopt: (value: boolean) => void;
   onConfirm: () => void; onAdvance: () => void; onCancel: () => void; onOpenAuthorization: () => void;
-  beingAccess?: HomeConnectorBeingAccess; onRestoreConnection: (id: string) => void; tools?: HomeConnectorTool[]; toolsLoading: boolean; toolsError: string; enablingAll: boolean; onEnableAll?: () => void;
+  beingAccess?: HomeConnectorBeingAccess; onRestoreConnection: (id: string) => void; tools?: HomeConnectorTool[]; toolsLoading: boolean; toolsError: string; toolConfirmation?: ReactNode; enablingAll: boolean; onEnableAll?: () => void;
   onLoadTools: (id: string, force?: boolean) => void; removalPending: boolean; onRemove: (account: HomeConnectorAccount) => void; onDisconnect: () => void;
 }) {
   const [toolsExpanded, setToolsExpanded] = useState(false);
@@ -147,6 +147,7 @@ export function ConnectorDetailView({ kit, detail, autoChannel, localKit, localD
           <button type="button" className="connector-refresh" aria-label="刷新工具" onClick={() => onLoadTools(installationId, true)} disabled={busy || toolsLoading || enablingAll}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button>
         </div>
       </div>
+      {toolConfirmation}
       {!account?.usable && <p className="field-help">账号授权已失效，请重新连接。工具偏好已保留。</p>}
       {installation && installation.desired_state !== 'enabled' && <p className="field-help" role="status">连接已停用，请在账号旁重新连接。</p>}
       <div className="connector-tools"><button className="connector-tools-toggle" type="button" aria-expanded={toolsExpanded} onClick={() => setToolsExpanded(value => !value)}><span className={!tools && !toolsLoading ? 'form-error' : undefined}>{tools ? `已启用 ${tools.filter(tool => tool.enabled).length}/${tools.length} 个` : toolsLoading ? '加载中…' : '加载失败'}</span><Icon className="connector-line-icon" name="chevron-down" aria-hidden="true" style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }} /></button>

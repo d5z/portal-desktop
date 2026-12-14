@@ -69,6 +69,18 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
   const [disconnectConfirmation, setDisconnectConfirmation] = useState<{ kit: HomeConnectorCatalogItem; accounts: HomeConnectorAccount[]; message: string }>();
+  const [toolConfirmation, setToolConfirmation] = useState<string>();
+  const resolveToolConfirmation = useRef<((confirmed: boolean) => void) | undefined>(undefined);
+  const answerToolConfirmation = useMemoizedFn((confirmed: boolean) => {
+    const resolve = resolveToolConfirmation.current;
+    resolveToolConfirmation.current = undefined;
+    setToolConfirmation(undefined);
+    resolve?.(confirmed);
+  });
+  const confirmToolWrite = (message: string) => new Promise<boolean>(resolve => {
+    resolveToolConfirmation.current = resolve;
+    setToolConfirmation(message);
+  });
   const navigation = useRef(0);
   const catalogRequest = useRef(0);
   const toolRequest = useRef(0);
@@ -192,6 +204,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   }, [api, activeInstallationId, accountId, loadTools]);
 
   const chooseAccount = (account?: HomeConnectorAccount) => {
+    if (account?.id !== accountId && resolveToolConfirmation.current) answerToolConfirmation(false);
     setAccountId(account?.id);
     if (account && page.current) preferredAccounts.current.set(page.current.release_id, account.id);
   };
@@ -353,6 +366,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     const unsubscribe = model.api.home?.subscribe(state => {
       setAuthenticating(state.authenticating);
       if (homeIdentity.current !== undefined && state.contextVersion !== undefined && homeIdentity.current !== state.contextVersion) {
+        if (resolveToolConfirmation.current) answerToolConfirmation(false);
         setDisconnectConfirmation(undefined);
         setQRTarget(undefined); toolsCache.current.clear(); ++toolRequest.current;
         toolsInstallation.current = undefined; toolsLoadingInstallation.current = undefined;
@@ -374,15 +388,17 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       navigation.current += 1;
       catalogRequest.current += 1;
       toolRequest.current += 1;
+      if (resolveToolConfirmation.current) answerToolConfirmation(false);
       entries.clear();
       clearDetail();
     };
-  }, [api, model.api.home, load, restorePending]);
+  }, [api, model.api.home, load, restorePending, answerToolConfirmation]);
 
   useEffect(() => { qrActive.current = Boolean(qrTarget); }, [qrTarget]);
 
   const back = () => {
     navigation.current++; toolRequest.current++;
+    if (resolveToolConfirmation.current) answerToolConfirmation(false);
     setDisconnectConfirmation(undefined);
     setQRTarget(undefined);
     page.current = undefined;
@@ -644,7 +660,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
 
   const enableAllTools = async () => {
     if (!resources || !canEnableAll || !activeInstallationId || !accountId || !tools || toolsLoading ||
-        toolBusy.size || enablingTools.current) return;
+        toolBusy.size || enablingTools.current || resolveToolConfirmation.current) return;
     const request = toolRequest.current;
     const view = navigation.current;
     const session = model.homeState?.sessionVersion;
@@ -675,7 +691,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
         const candidates = snapshot.filter(tool => tool.connection_id === accountId && !tool.enabled && tool.account_authorized);
         if (!candidates.length) return;
         const writes = candidates.filter(tool => !tool.read_only).length;
-        if (writes && !window.confirm(`即将开启 ${candidates.length} 项工具，其中 ${writes} 项可修改第三方数据。确认开启吗？`)) return;
+        if (writes && (!(await confirmToolWrite(`即将开启 ${candidates.length} 项工具，其中 ${writes} 项可修改第三方数据。确认开启吗？`)) || !current())) return;
         input = { tools: candidates.map(tool => ({
           component_id: tool.component_id, connection_id: tool.connection_id, export: tool.export,
           contract_digest: tool.contract_digest, request_id: crypto.randomUUID(), expected_revision: tool.revision,
@@ -713,10 +729,13 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   };
 
   const toggleTool = async (installationId: string, tool: HomeConnectorTool, enabled: boolean) => {
-    if (!api || enablingTools.current) return;
-    if (enabled && !tool.read_only && !window.confirm('该工具包含写操作，确认启用吗？')) return;
+    if (!api || enablingTools.current || resolveToolConfirmation.current) return;
     const request = toolRequest.current;
     const currentPage = navigation.current;
+    if (enabled && !tool.read_only) {
+      const confirmed = await confirmToolWrite(`工具 ${tool.export} 可以修改第三方数据。确认开启吗？`);
+      if (!confirmed || request !== toolRequest.current || currentPage !== navigation.current) return;
+    }
     setError('');
     const key = toolKey(tool);
     setToolBusy(current => new Set(current).add(key));
@@ -884,6 +903,14 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
           if (request === navigation.current && next.installation_id) await loadTools(next.installation_id, true);
         }} />;
 
+  const toolConfirmationNotice = toolConfirmation && <div className="connector-flow">
+    <p role="status">{toolConfirmation}</p>
+    <div className="connector-action-row">
+      <button type="button" onClick={() => answerToolConfirmation(false)}>取消</button>
+      <button type="button" className="primary" onClick={() => answerToolConfirmation(true)}>确认开启</button>
+    </div>
+  </div>;
+
   return <section className="connector-settings" aria-label="应用">
     <Dialog open={Boolean(disconnectConfirmation)} onClose={() => setDisconnectConfirmation(undefined)}
       className="utility-dialog" aria-labelledby="connector-disconnect-title" aria-describedby="connector-disconnect-description">
@@ -912,7 +939,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       {!detail && <div className="connector-detail-heading"><h3>{selected.name}</h3></div>}
       {!detail && !busy && <button type="button" onClick={() => void openKit(selected)}>重试</button>}
       {pairingPanel}
-      {detail && <ConnectorDetailView kit={selected} detail={detail} autoChannel={autoChannel} localKit={localInstalled(selected)} localDetail={localDetail} localKitsReady={localKitsReady} localKitsError={localKitsError} localInstallAvailable={catalogEnabled && selected.availability === 'listed' && Boolean(localDetail?.bundle)} localPreparing={town.prepareBusy} onInstallLocal={() => installLocal(selected)} onDeleteLocal={localKit => model.town.requestDeleteKit(localKit)} installations={installations} accountId={accountId} onAccount={account => { setQRTarget(undefined); chooseAccount(account); }} preview={preview} flow={flow} method={method} values={values} adopt={adopt} busy={busy || Boolean(qrTarget)} toolBusy={toolBusy} toolToggleRef={toolToggleRef} onConnect={(account, method) => void connect(selected, account, method)} onValue={(name, value) => setValues(current => ({ ...current, [name]: value }))} onAdopt={setAdopt} onConfirm={() => void confirmConnection()} onAdvance={() => void advance()} onCancel={() => void cancelAuthorization()} onOpenAuthorization={() => void openAuthorization()} beingAccess={beingAccess} onRestoreConnection={restoreConnection} tools={tools} toolsLoading={toolsLoading} toolsError={toolsError} enablingAll={enablingAll} onEnableAll={canEnableAll ? enableAllTools : undefined} onLoadTools={loadTools} removalPending={Boolean(removals.current.get(selected.release_id)?.size)} onRemove={account => requestDisconnect(selected, account)} onDisconnect={() => requestDisconnect(selected)} />}
+      {detail && <ConnectorDetailView kit={selected} detail={detail} autoChannel={autoChannel} localKit={localInstalled(selected)} localDetail={localDetail} localKitsReady={localKitsReady} localKitsError={localKitsError} localInstallAvailable={catalogEnabled && selected.availability === 'listed' && Boolean(localDetail?.bundle)} localPreparing={town.prepareBusy} onInstallLocal={() => installLocal(selected)} onDeleteLocal={localKit => model.town.requestDeleteKit(localKit)} installations={installations} accountId={accountId} onAccount={account => { setQRTarget(undefined); chooseAccount(account); }} preview={preview} flow={flow} method={method} values={values} adopt={adopt} busy={busy || Boolean(qrTarget)} toolBusy={toolBusy} toolToggleRef={toolToggleRef} onConnect={(account, method) => void connect(selected, account, method)} onValue={(name, value) => setValues(current => ({ ...current, [name]: value }))} onAdopt={setAdopt} onConfirm={() => void confirmConnection()} onAdvance={() => void advance()} onCancel={() => void cancelAuthorization()} onOpenAuthorization={() => void openAuthorization()} beingAccess={beingAccess} onRestoreConnection={restoreConnection} tools={tools} toolsLoading={toolsLoading} toolsError={toolsError} toolConfirmation={toolConfirmationNotice} enablingAll={enablingAll} onEnableAll={canEnableAll ? enableAllTools : undefined} onLoadTools={loadTools} removalPending={Boolean(removals.current.get(selected.release_id)?.size)} onRemove={account => requestDisconnect(selected, account)} onDisconnect={() => requestDisconnect(selected)} />}
     </> : catalogLoading && !catalog.length ? null : <>
       {installedKits.length > 0 && <ConnectorGroup title={`已添加（${installedKits.length}）`} kits={installedKits} connected pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
       {usedKits.length > 0 && <ConnectorGroup title={`使用过（${usedKits.length}）`} kits={usedKits} pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
