@@ -296,7 +296,7 @@ export async function runBookExchange({
   await reviewDetail.getByRole('region', {name:'成果', exact:true}).locator('[data-current-delivery] ul li').first().waitFor();
   await page.screenshot({path:path.join(folder,'任务详情-待审核.png'), animations:'disabled'});
   const disclosures = [reviewDetail.locator('summary[data-current-requirements]'),
-    reviewDetail.getByRole('button', { name: '执行设置与编排', exact: true }), reviewDetail.locator('[data-task-history] > summary')];
+    reviewDetail.getByRole('button', { name: '执行设置', exact: true }), reviewDetail.locator('[data-task-history] > summary')];
   const positions = [];
   for (const row of disclosures) {
     await row.hover();
@@ -343,13 +343,13 @@ export async function runBookExchange({
   await requirements.getByRole('region', {name:'验收条件', exact:true}).getByText('断网也能打开', {exact:true}).waitFor();
   await page.getByRole('button', {name:'任务操作', exact:true}).click();
   await page.getByRole('menu', {name:'任务操作', exact:true}).getByRole('menuitem', {name:'高级执行设置', exact:true}).click();
-  const routing = reviewDetail.getByRole('region', {name:'执行设置与编排', exact:true});
-  const routingToggle = routing.getByRole('button', {name:'执行设置与编排', exact:true});
+  const routing = reviewDetail.getByRole('region', {name:'执行设置', exact:true});
+  const routingToggle = routing.getByRole('button', {name:'执行设置', exact:true});
   assert.equal(await routingToggle.getAttribute('aria-expanded'),'true');
   await routing.getByRole('button', {name:'配置执行器与环境', exact:true}).waitFor();
   const headings = await Promise.all([
     reviewDetail.getByRole('heading', { name: '交付 v1' }).boundingBox(), requirements.locator('summary').boundingBox(),
-    routing.getByRole('heading', { name: /^执行设置与编排/ }).boundingBox(),
+    routing.getByRole('heading', { name: /^执行设置/ }).boundingBox(),
   ]);
   assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
   await routingToggle.click();

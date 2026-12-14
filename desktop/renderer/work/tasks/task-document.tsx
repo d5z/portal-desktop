@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { workStages, type WorkItem } from '../../../shared/work/domain';
+import { workItemSignal, workStages, type WorkItem } from '../../../shared/work/domain';
 import type { SceneTask } from '../../../shared/subagent';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
@@ -32,16 +32,16 @@ export function revealWorkTaskSection(work: WorkModel, section: TaskDetailSectio
   });
 }
 
-export function canCompleteTask(item: WorkItem) {
-  return !['done', 'cancelled', 'review', 'blocked'].includes(item.stage) && !item.runIds.length &&
-    !item.questions?.some(question => question.status === 'open');
+export function canCompleteTask(item: WorkItem, items: WorkItem[]) {
+  return !item.runIds.length && item.stage !== 'done' && item.stage !== 'cancelled' &&
+    !workItemSignal(item, items);
 }
 
 export function WorkTaskDocument({ item, work, onPlace, complete, busy, titleAction, properties, decision, delivery, actions }: {
   item: WorkItem; work: WorkModel; onPlace: (target: PlaceTarget) => void; complete: () => void; busy: boolean;
   titleAction?: ReactNode; properties?: ReactNode; decision?: ReactNode; delivery?: ReactNode; actions?: ReactNode;
 }) {
-  const canComplete = canCompleteTask(item);
+  const canComplete = canCompleteTask(item, work.snapshot?.items ?? []);
   return <>
     <header className={styles.documentHeader}>
       {canComplete && <WorkCompletion stage={item.stage} className={styles.completion} label="标记完成"

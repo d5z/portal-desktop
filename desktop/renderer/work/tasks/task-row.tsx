@@ -1,12 +1,13 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { SceneTask } from '../../../shared/subagent';
 import StatusMark from '../../shared/components/react-bits/status-mark/StatusMark';
-import { workPendingDependency, workQueuedLaunch, workStages, type workCompletion, type WorkAttentionEntry, type WorkItem, type WorkStage } from '../../../shared/work/domain';
+import { workItemSignal, workStages, type workCompletion, type WorkAttentionEntry, type WorkItem, type WorkStage } from '../../../shared/work/domain';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workStatus } from '../../../shared/work/view';
 import type { WorkModel } from '../models/work';
 import { showTaskField, type TaskDisplay } from '../models/task-view';
 import { WorkExecutorMark } from '../sessions/executor-mark';
+import { WorkButton, WorkIconButton } from '../components/button';
 import { WorkFieldPicker } from '../components/picker';
 import { WorkTaskProperties, type TaskPropertyColumns } from '../components/object-properties';
 import { WorkCompletion, WorkRunStatusIcon, WorkStageMark } from './stage-mark';
@@ -21,9 +22,47 @@ export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map(val
 }));
 const rowStageChoices = workStageChoices.filter(choice => choice.value !== 'done');
 
-export function WorkTaskRow({ item, work, menu, open, attention, run, stageGrouped = false, display, columns, projectName, parentTitle, groupedLabel, childProgress, showChildren, active, children, reportError, card, collection, subtask, dragHandle, parentDrop, dropEdge, dragging, dropHandlers, selectionSlot, selecting, checked, onCheck, nested }: {
+export function WorkTaskAssignment({ work, item, sceneId, compact, reportError, fallback }: {
+  work: WorkModel; item: WorkItem; sceneId: string; compact?: boolean; reportError: (error: unknown) => void; fallback?: ReactNode;
+}) {
+  const [busy, setBusy] = useState(false);
+  const project = work.projects.find(row => row.id === item.projectId);
+  const inherited = item.wakeup?.executor || project?.rules?.executor;
+  const executor = item.executor || inherited || '';
+  const agent = work.agents.find(row => row.id === executor);
+  const issue = !work.canExecute(executor) ? '执行器不可用，请重新选择' : !sceneId ? '请先打开对话'
+    : item.isolated && !project?.directory ? '独立工作树需要项目文件夹' : '';
+  const start = async () => {
+    setBusy(true);
+    try { await work.startItem(item, sceneId, executor); }
+    catch (error) { reportError(error); }
+    finally { setBusy(false); }
+  };
+  return <div className={styles.assignment} data-compact={compact}>
+    <WorkFieldPicker label="分配执行器" compact={compact} iconOnly={compact} disabled={busy} value={item.executor}
+      options={[{ value: '', label: inherited ? (work.agents.find(row => row.id === inherited)?.name || inherited) + (item.wakeup?.executor ? '（启动规则）' : '（项目默认）') : '选择执行器' },
+        ...work.executorChoices.filter(row => work.canExecute(row.id)).map(row => ({
+          value: row.id, label: row.name, icon: <WorkExecutorMark executor={row.id} />,
+        }))]}
+      onChange={async executor => {
+        setBusy(true);
+        try { await work.updateTaskFields(item, { executor }); }
+        finally { setBusy(false); }
+      }}>
+      <WorkExecutorMark executor={executor} />
+    </WorkFieldPicker>
+    {executor ? compact
+      ? <WorkIconButton icon="play" compact label={'启动「' + item.title + '」'} title={issue || '使用 ' + (agent?.name || executor) + ' 启动'}
+          disabled={!!issue || busy} onClick={start} />
+      : <WorkButton icon="play" variant="primary" disabled={!!issue || busy} disabledReason={issue} onClick={start}>直接启动执行</WorkButton>
+      : fallback}
+    {!compact && executor && issue && <span role="status">{issue}</span>}
+  </div>;
+}
+
+export function WorkTaskRow({ item, work, sceneId, menu, open, attention, run, stageGrouped = false, display, columns, projectName, parentTitle, groupedLabel, childProgress, showChildren, active, children, reportError, card, collection, subtask, dragHandle, parentDrop, dropEdge, dragging, dropHandlers, selectionSlot, selecting, checked, onCheck, nested }: {
   item: WorkItem; work: WorkModel; menu: WorkTaskMenuProps; open: () => void;
-  attention?: WorkAttentionEntry; run?: SceneTask; stageGrouped?: boolean; display?: TaskDisplay;
+  sceneId: string; attention?: WorkAttentionEntry; run?: SceneTask; stageGrouped?: boolean; display?: TaskDisplay;
   selectionSlot?: boolean; selecting?: boolean; checked?: boolean; onCheck?: () => void; nested?: number;
   parentTitle?: string; projectName?: string; groupedLabel?: string; columns?: TaskPropertyColumns; children?: ReactNode; reportError: (error: unknown) => void;
   childProgress?: ReturnType<typeof workCompletion>; showChildren?: boolean; active?: boolean;
@@ -35,19 +74,20 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, stageGroup
   const [completing, setCompleting] = useState(false);
   const editable = item.id.startsWith('work_');
   const closed = item.stage === 'done' || item.stage === 'cancelled';
-  const question = closed ? undefined : (item.questions ?? attention?.questions)?.find(question => question.status === 'open');
-  const queued = workQueuedLaunch(item);
-  const waiting = workPendingDependency(item, work.snapshot?.items ?? []);
-  const signal = queued ? undefined : question ? '待你答复' : item.stage === 'review' ? '待你审核' : item.stage === 'blocked' ? '已阻塞' : waiting ? '等待前置' : undefined;
-  const signalDetail = question?.prompt || waiting || (item.stage === 'blocked' ? attention?.reason : undefined);
-  const canComplete = !closed && !queued && !signal && !item.runIds.length;
+  const taskSignal = workItemSignal(item, work.snapshot?.items ?? [], attention);
+  const queued = taskSignal?.kind === 'queued';
+  const signal = !queued && taskSignal?.label;
+  const signalDetail = taskSignal?.detail;
+  const canComplete = !closed && !taskSignal && !item.runIds.length;
   const stageGroupedCard = !!(collection && card && stageGrouped && editable);
   const currentRun = run?.status ?? item.executions?.at(-1)?.status;
   const showExecution = !display || showTaskField(display, 'execution', false);
   const duplicateRun = collection && (editable && item.stage === 'in_progress' && currentRun === 'running'
     || stageGrouped && (currentRun === 'done' && (closed || item.stage === 'review') || currentRun === 'cancelled' && closed));
   const shownRun = queued ? 'queued' : showExecution && !duplicateRun && (!closed || !editable) ? currentRun : undefined;
-  const assignedExecutor = showExecution && (!card || display?.fields.execution === true) && !closed && !shownRun && item.executor;
+  const assign = editable && sceneId && !selecting && !work.taskViewDraft && item.stage === 'todo' && !item.runIds.length &&
+    !taskSignal && item.wakeup?.status !== 'armed' && <WorkTaskAssignment compact work={work} item={item} sceneId={sceneId} reportError={reportError} />;
+  const assignedExecutor = !assign && showExecution && (!card || display?.fields.execution === true) && !closed && !shownRun && item.executor;
   const runLabel = shownRun && (editable ? '运行 · ' : '执行会话 · ') + workStatus[shownRun];
   const canSetStage = editable && (!stageGrouped || (collection && !card)) && !closed && item.stage !== 'todo';
   const list = collection && !card;
@@ -76,7 +116,7 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, stageGroup
     }
   }
 
-  const signalMark = signal && (!stageGrouped || question || waiting) && <span className={styles.judgment} data-signal={question ? 'question' : waiting ? 'waiting' : item.stage}
+  const signalMark = signal && (!stageGrouped || signal !== workStages[item.stage]) && <span className={styles.judgment} data-signal={taskSignal?.kind}
       role="img" aria-label={signalDetail ? signal + ' · ' + signalDetail : signal} data-warm-tooltip={signalDetail || signal}>
       <span>{signal}</span>
     </span>;
@@ -89,7 +129,7 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, stageGroup
     {assignedExecutor && <span className={styles.run}><WorkExecutorMark executor={assignedExecutor} /></span>}
   </>;
   const stageAction = canComplete && stagePicker;
-  const leading = (signalMark || execution || (!list && stageAction)) && <>{signalMark}{execution}{!list && stageAction}</>;
+  const leading = (signalMark || execution || (!list && (stageAction || assign))) && <>{signalMark}{execution}{!list && assign}{!list && stageAction}</>;
   const priorityColumn = !!display && showTaskField(display, 'priority', false);
   const properties = <WorkTaskProperties compact item={item} work={work} display={display} columns={columns}
     projectName={projectName} parentTitle={parentTitle} groupedLabel={groupedLabel} layout={card ? undefined : 'row'} className={styles.properties}
@@ -122,7 +162,7 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, stageGroup
       {selecting && <input className={styles.selection} type="checkbox" aria-label={`选择「${item.title}」`}
         checked={!!checked} disabled={!onCheck} onChange={onCheck} />}
       {(!stageGroupedCard || canComplete) && state}
-      {list ? <div className={styles.titleCell}>{title}{stageAction}{more}</div> : title}
+      {list ? <div className={styles.titleCell}>{title}{stageAction}{assign}{more}</div> : title}
       {card ? <div className={styles.cardDetails}>{properties}</div> : properties}
       {!list && more}
     </div>

@@ -187,7 +187,7 @@ review: try {
       work.permissionMode = () => 'full-access';
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
-      registerLocalProtocol(${JSON.stringify(directory)},proxy,undefined,undefined,undefined,undefined,undefined,undefined,undefined,work);
+      registerLocalProtocol(${JSON.stringify(directory)}, proxy, { work });
       configureLocalSession();
       desktopChat.registerSessions((channel,handler)=>ipcMain.handle(channel,(_, ...args)=>handler(...args)),
         new MutationQueue().run,()=>undefined,()=>{});
@@ -360,10 +360,15 @@ review: try {
   const removeScene = sceneMenu.getByRole('button',{name:'删除对话：临时场景',exact:true});
   const temporary = sceneMenu.getByRole('button',{name:'临时场景',exact:true});
   const removeDialog = page.getByRole('dialog',{name:'删除对话？'});
+  const openSceneMenu = async () => {
+    await picker.click();
+    await sceneMenu.waitFor();
+    // The popover scales as it opens. Measure and hover only at the final size.
+    await sceneMenu.evaluate(menu => Promise.all(menu.getAnimations().map(animation => animation.finished)));
+  };
   await picker.hover();
   await sceneMenu.waitFor({state:'hidden'});
-  await picker.click();
-  await sceneMenu.waitFor();
+  await openSceneMenu();
   assert.equal((await firstHistory.innerText()).trim(),'旧方案讨论');
   assert.equal(await sceneMenu.getByRole('button',{name:/^删除对话：/}).count(),2);
   assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
@@ -371,10 +376,15 @@ review: try {
   await temporary.hover();
   assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'1');
   assert.deepEqual(await temporary.boundingBox(),rowBounds);
-  const removeBounds = await removeScene.boundingBox();
-  assert(removeBounds.x >= rowBounds.x + rowBounds.width);
-  await removeScene.hover();
-  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'1');
+  // The action only accepts pointer events while its row is hovered. Walk
+  // across the row before checking which element actually received the mouse.
+  const moveToRemove = async () => {
+    const bounds = await removeScene.boundingBox();
+    assert(bounds.x >= rowBounds.x + rowBounds.width);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 8 });
+    assert(await removeScene.evaluate(el => el.matches(':hover') && getComputedStyle(el).opacity === '1'));
+  };
+  await moveToRemove();
   await mainChoice.hover();
   assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
   await temporary.press('Tab');
@@ -385,8 +395,9 @@ review: try {
   await removeDialog.getByText(/临时场景/).waitFor();
   await removeDialog.getByRole('button',{name:'取消'}).click();
   assert.equal(await page.evaluate(()=>window.fixtureApp.snapshot.chatScene.scene_id),original);
-  await picker.click();
+  await openSceneMenu();
   await temporary.hover();
+  await moveToRemove();
   await removeScene.click();
   await removeDialog.getByText(/临时场景/).waitFor();
   await removeDialog.screenshot({path:'test-results/work/delete-chat-scene.png'});
@@ -654,6 +665,30 @@ review: try {
   const layoutLink=receipt.locator('[data-work-task]').filter({hasText:'检查布局'});
   await compose.click();
   await detail.waitFor({state:'hidden'});
+  const setDispatch = state => application.evaluate(async (_, state) => {
+    const {work,homeTask} = globalThis.fixture;
+    const endpoint = 'https://fixture.test/being';
+    const key = endpoint + ':' + homeTask.id;
+    // A restart loses the live owner while the persisted dispatch still says "starting".
+    if (state === 'starting') work.state.startingItems.set(key, 'check-launch');
+    else work.state.startingItems.delete(key);
+    await work.state.items.update(endpoint, data => {
+      const item=data.items.find(row=>row.id===homeTask.id);
+      item.launches=state ? [{id:'check-launch',sceneId:item.sourceSceneId,status:'starting'}] : [];
+    });
+  }, state);
+  await setDispatch('starting');
+  await receipt.locator('[data-work-task]').filter({hasText:'制作首页'}).first().click();
+  const launching = chat.getByRole('dialog',{name:'任务小窗'});
+  await launching.getByText('正在启动',{exact:true}).waitFor();
+  assert.equal(await launching.getByRole('button',{name:'开始执行'}).count(),0);
+  await setDispatch('restarted');
+  await launching.getByText('派发待核对',{exact:true}).waitFor();
+  await launching.getByRole('button',{name:'核对原派发'}).waitFor();
+  assert.equal(await launching.getByRole('button',{name:'开始执行'}).count(),0);
+  await launching.screenshot({path:'test-results/work/dispatch-unconfirmed.png'});
+  await launching.getByRole('button',{name:'关闭任务小窗'}).click();
+  await setDispatch(null);
   const question = await application.evaluate(async (_,scene) => {
     const {work,homeTask} = globalThis.fixture;
     return JSON.parse(await work.context('ask '+JSON.stringify({item_id:homeTask.id,
@@ -704,7 +739,9 @@ review: try {
   assert.equal(await peek.getByRole('button',{name:'开始执行'}).count(),0);
   const diagnosis=page.waitForRequest(request=>request.url().endsWith('/api/chat/stream') && request.postData()?.includes('排查阻塞'));
   await peek.getByRole('button',{name:'让 Being 排查阻塞',exact:true}).click();
-  assert((await diagnosis).postDataJSON().message.includes(checkId+'#continue'));
+  const diagnosisMessage = (await diagnosis).postDataJSON().message;
+  assert(diagnosisMessage.includes(checkId+'#continue'));
+  assert(diagnosisMessage.includes('> 等待「制作首页」验收完成。'));
   await peek.waitFor({state:'hidden'});
   assert.equal(await compose.innerText(),'保留我的下一条草稿');
   await layoutLink.click();
@@ -937,7 +974,7 @@ review: try {
   await chat.locator('#send-btn').click();
   const quick=chat.getByRole('region',{name:'Being 工作计划'}).filter({hasText:'一个可浏览的首页'});
   await quick.getByRole('heading',{name:'产品首页预览'}).waitFor();
-  assert.equal(await quick.getByRole('button',{name:'编排画布'}).count(),0);
+  assert.equal(await quick.getByRole('button',{name:'依赖关系'}).count(),0);
   const direct=page.waitForRequest(r=>r.url().endsWith('/api/chat/stream')&&r.postData()?.includes('请按此创建：产品首页预览'));
   await quick.getByRole('button',{name:'创建任务',exact:true}).click();
   assert.match((await direct).postDataJSON().message,/页面范围[\s\S]*已跳过/);
@@ -956,7 +993,7 @@ review: try {
   await complete.getByRole('button',{name:'创建目标',exact:true}).waitFor();
   assert.equal(await dock.count(),0,'an earlier task must not cover a new goal plan');
   await complete.getByRole('button',{name:'编辑目标',exact:true}).click();
-  await complete.getByRole('button',{name:'编排画布'}).click();
+  await complete.getByRole('button',{name:'依赖关系'}).click();
   const canvas=complete.getByLabel('任务依赖图');
   await canvas.getByRole('button',{name:/等待任务 1.*发布站点/}).click();
   const stepEditor=complete.getByRole('form',{name:'编辑初始任务'});

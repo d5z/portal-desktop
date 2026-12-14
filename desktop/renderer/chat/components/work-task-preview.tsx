@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { openWorkQuestion } from '../models/work-progress';
-import { workQueueNotice, workStages, type WorkStage } from '../../../shared/work/domain';
+import { workTaskProgress } from '../models/work-progress';
+import { workStages, type WorkStage } from '../../../shared/work/domain';
 import { beingTaskActions } from '../../../shared/work/view';
 import { agvExecutor } from '../../../shared/work/executor';
 import type { WorkTaskOverview } from '../../../shared/work/split';
@@ -24,21 +24,26 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
   send: (message: string, admitted: (ok: boolean) => void) => void;
 }) {
   const isGoal = task.id.startsWith('goal_');
-  const action = isGoal ? '查看目标进度' : nextAction[task.stage];
   const { result, prerequisiteId } = task;
   const [note, setNote] = useState('');
   const [pending, setPending] = useState<'send' | 'accept'>();
   const [error, setError] = useState('');
   const sending = !!pending;
   const message = note.trim();
-  const queued = task.dispatch === 'queued';
-  const blocked = !isGoal && task.stage === 'blocked';
-  const review = !queued && task.stage === 'review' && result?.status === 'done';
+  const progress = workTaskProgress(task);
+  const { state } = progress;
+  const blocked = state?.kind === 'blocked';
+  const action = isGoal ? '查看目标进度' : blocked ? nextAction.blocked : nextAction[task.stage];
+  const review = state?.kind === 'review' && result?.status === 'done';
+  const inspect = state?.kind === 'check' || state?.kind === 'reviewing' || state?.kind === 'starting';
+  const canAskBeing = isGoal || blocked || (!state && progress.signal !== 'unknown' && progress.signal !== 'running' && !progress.runStatus);
   const outdated = review && task.deliveryPlanVersion !== task.currentPlanVersion;
   const submit = () => {
     setPending('send');
     setError('');
-    send(message || action, ok => {
+    const reason = blocked && progress.detail;
+    const request = message || action;
+    send(reason ? `${request}\n\n${reason.replace(/^/gm, '> ')}` : request, ok => {
       setPending(undefined);
       if (ok) close(); else setError('未能发送，补充内容已保留。');
     });
@@ -58,7 +63,7 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
   return <Dialog open busy={sending} onClose={close} className={styles.preview} aria-label={isGoal ? '目标小窗' : '任务小窗'}>
     <header className={styles.previewHeader}>
       <div className={styles.previewIdentity}>
-        <span className={styles.state} data-stage={task.stage}>{queued ? '排队中' : task.waitingFor ? '等待前置' : workStages[task.stage]}</span>
+        <span className={styles.state} data-stage={task.stage}>{isGoal ? workStages[task.stage] : progress.status}</span>
         <h2>{task.title}</h2>
         {(task.project || task.parent || task.executor) && <div className={styles.previewMeta}>
           {(task.project || task.parent) && <span>{[task.project, task.parent].filter(Boolean).join(' / ')}</span>}
@@ -69,7 +74,7 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
     </header>
     <div className={styles.previewBody}>
       {unavailable && <p role="status">当前连接不可用，显示上次确认的事项。</p>}
-      {queued && <p role="status">{workQueueNotice}</p>}
+      {(state?.kind === 'queued' || (state?.kind === 'check' && !task.decision)) && <p role="status">{state.detail}</p>}
       {task.waitingFor && <p>{task.waitingFor}</p>}
       {task.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={unavailable || task.stage === 'done' || task.stage === 'cancelled'} submit={(action, answer) => answerQuestion(question.id, action, answer)} />)}
       {task.decision && <section><h3 className={styles.previewLabel}>需要你决定</h3><p>{task.decision}</p></section>}
@@ -86,7 +91,7 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
         {!!task.criteria?.length && <details className={styles.previewDetails}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
         {task.stage === 'review' && !!task.unresolvedChecks && <p className={styles.previewHint}>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
         {outdated && <p className={styles.previewHint}>任务要求已更新，请在事项中复核本次交付。</p>}
-        {!review && openDelivery && result?.status === 'done' && <button className={styles.previewButton} type="button" onClick={() => openDelivery(result.id)}>打开交付与验收</button>}
+        {!review && !inspect && openDelivery && result?.status === 'done' && <button className={styles.previewButton} type="button" onClick={() => openDelivery(result.id)}>打开交付与验收</button>}
       </section>}
       {task.description && <details className={styles.previewDetails}><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
       <div className={styles.followUp}>
@@ -103,12 +108,12 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
     <footer className={styles.previewActions}>
       {review && openDelivery && !outdated
         ? <button className={styles.previewButton} type="button" disabled={sending} onClick={() => openDelivery(result.id)}>打开交付与验收</button>
-        : <button className={styles.previewButton} type="button" disabled={sending} onClick={() => openWork(task.id)}>{outdated ? '按当前要求复核交付' : '在事项中打开'}</button>}
-      {!message && prerequisiteId && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending}
+        : <button className={inspect && !message ? `${styles.previewButton} ${styles.previewPrimary}` : styles.previewButton} type="button" disabled={sending} onClick={() => openWork(task.id)}>{inspect ? progress.action : outdated ? '按当前要求复核交付' : '在事项中打开'}</button>}
+      {!message && (blocked || state?.kind === 'waiting') && prerequisiteId && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending}
           onClick={() => openWork(prerequisiteId)}>查看前置任务</button>}
       {!message && review && !outdated && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending || unavailable || !!task.unresolvedChecks}
           onClick={() => void accept(result.id)}>{pending === 'accept' ? '正在验收…' : '验收通过'}</button>}
-      {(message || (!queued && !review && (!task.waitingFor || blocked))) && <button className={prerequisiteId || openWorkQuestion(task) ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`}
+      {(message || canAskBeing) && <button className={prerequisiteId && !message ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`}
           type="button" disabled={sending || unavailable} onClick={submit}>{pending === 'send' ? '正在发送…' : message ? '发给 Being' : blocked ? beingTaskActions.blocked.label : action}</button>}
     </footer>
   </Dialog>;

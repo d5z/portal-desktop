@@ -45,7 +45,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   assert.equal(await detail.getByRole('region', { name: '需要你处理', exact: true }).count(), 0);
   assert.equal(await detail.getByRole('region', { name: '成果', exact: true }).count(), 0);
   assert.equal(await detail.getByRole('region', { name: '进展', exact: true }).count(), 0);
-  assert.equal(await detail.getByRole('button', { name: '执行设置与编排', exact: true }).getAttribute('aria-expanded'), 'false');
+  assert.equal(await detail.getByRole('button', { name: '执行设置', exact: true }).getAttribute('aria-expanded'), 'false');
   assert.equal(await detail.locator('details[data-task-history]').getAttribute('open'), null);
   const historyToggle = detail.locator('[data-task-history] > summary');
   await historyToggle.click();
@@ -351,16 +351,16 @@ export async function runWorkItemLifecycle({ page, baseline }) {
 
   await more.click();
   await page.getByRole('menu', { name: '任务操作', exact: true }).getByRole('menuitem', { name: '高级执行设置', exact: true }).click();
-  await detail.locator('summary').filter({ hasText: '自动审核' }).click();
-  const review = detail.getByRole('form', { name: '自动审核', exact: true });
-  await review.getByLabel('自动审核执行器').selectOption('internal');
+  await detail.locator('summary').filter({ hasText: '交付后审核' }).click();
+  const review = detail.getByRole('form', { name: '交付后审核', exact: true });
+  await review.getByLabel('交付后审核执行器').selectOption('internal');
   const humanAcceptance = review.getByRole('checkbox', { name: '复核后由我验收' });
   assert.equal(await humanAcceptance.isChecked(), false);
   await humanAcceptance.check();
   await review.getByLabel('本轮指令').fill('核对交接清单并报告证据');
   const [savedReview] = await Promise.all([
     page.waitForResponse(response => response.url() === 'beings://desktop/api/work/items/' + parent.id + '/automation' && response.request().method() === 'POST'),
-    review.getByRole('button', { name: '保存自动审核' }).click(),
+    review.getByRole('button', { name: '保存审核设置' }).click(),
   ]);
   assert.equal(savedReview.status(), 200);
   assert.equal(savedReview.request().postDataJSON().handoff.requireHumanAcceptance, true);

@@ -1,4 +1,4 @@
-import { workQueuedLaunch } from '../../../shared/work/domain';
+import { workDependencyIds, workQueuedLaunch } from '../../../shared/work/domain';
 import { checkWorkDependencyCycle, linkWorkChatSource, linkWorkSplit, workItemFields, workPlanVersion, requireWorkGoals } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import { setWorkStage } from '../execution';
@@ -20,14 +20,12 @@ export async function saveTask(ctx: WorkState, request: Request, endpoint: strin
   const scene = request.headers.get('X-Work-Scene');
   const ref = input.sourceRef ?? input.splitRef;
   const chatSource = scene && typeof ref === 'string' ? await ctx.host.resolveChatSource?.(endpoint, scene, ref, request.signal) : undefined;
-  if (input.projectId || input.executor) {
-    const snapshot = await workSnapshot(ctx);
-    if (input.projectId && !snapshot.projects.some(project => project.id === input.projectId))
-      throw new AgentError('请选择可用的事项项目。', 400);
-    if (input.executor && !snapshot.agents?.some(agent => agent.id === input.executor)) throw new AgentError('请选择执行器。', 400);
-  }
+  const snapshot = input.projectId || input.executor || input.modelSelection ? await workSnapshot(ctx) : undefined;
+  if (input.projectId && !snapshot?.projects.some(project => project.id === input.projectId))
+    throw new AgentError('请选择可用的事项项目。', 400);
+  if (input.executor && !snapshot?.agents?.some(agent => agent.id === input.executor)) throw new AgentError('请选择执行器。', 400);
   if (!id) {
-    const fields = workItemFields({ description: '', projectId: '', executor: '', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '', ...input });
+    const fields = workItemFields({ description: '', projectId: '', executor: '', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '', ...input }, snapshot?.agents);
     const item = await ctx.items.create(endpoint, fields, source, split, scene || undefined, chatSource, input.request_id, input.sourceRef);
     return Response.json(overview ? { id: item.id, planVersion: item.planHistory?.at(-1)?.version || 1 } : item, { status: 201, headers });
   }
@@ -42,8 +40,9 @@ export async function saveTask(ctx: WorkState, request: Request, endpoint: strin
     if (input.addLabel !== undefined && (typeof input.addLabel !== 'string' || !input.addLabel.trim() ||
         input.addLabel.length > 40 || Object.hasOwn(input, 'labels')))
       throw new AgentError('请选择有效的标签，每次只添加一个。', 400);
-    const fields = workItemFields({ ...item, ...(input.executor !== undefined && input.executor !== item.executor && { modelSelection: undefined }), ...input,
-      ...(input.addLabel !== undefined && { labels: [...new Set([...item.labels, input.addLabel.trim()])] }) });
+    // A partial edit can keep a saved model even while its executor is offline.
+    const fields = workItemFields({ ...item, modelSelection: undefined, ...input,
+      ...(input.addLabel !== undefined && { labels: [...new Set([...item.labels, input.addLabel.trim()])] }) }, snapshot?.agents);
     if (Object.hasOwn(input, 'goalIds')) requireWorkGoals(current, fields.goalIds);
     if (current.removedProjects?.some(project => project.id === fields.projectId))
       throw new AgentError('项目已删除，请重新选择项目。', 409);
@@ -61,6 +60,8 @@ export async function saveTask(ctx: WorkState, request: Request, endpoint: strin
     if (workQueuedLaunch(item) && (fields.projectId !== item.projectId || fields.executor !== item.executor))
       throw new AgentError('任务尚在排队，暂时无法更改项目或执行器。', 409);
     if (!assigningProject && fields.projectId !== item.projectId) {
+      if (item.dependsOn?.length || current.items.some(row => workDependencyIds(row).includes(id)))
+        throw new AgentError('请先调整前置任务，再更改项目。', 409);
       if (item.workspace || item.runIds.length) throw new AgentError('已有运行记录的工作不能更改项目目录。', 409);
       if (item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused')
         throw new AgentError('请先移除待触发的自动规则，再更改项目目录。', 409);
@@ -101,10 +102,8 @@ export async function saveTask(ctx: WorkState, request: Request, endpoint: strin
           throw new AgentError('请等待任务派发和执行回执后再分配项目。', 409);
         for (const child of children.get(member.id) || []) family.set(child.id, child);
       }
-      if (current.items.some(row => row.wakeup?.kind === 'task_done' &&
-          (row.wakeup.status === 'armed' || row.wakeup.status === 'paused') &&
-          family.has(row.id) !== family.has(row.wakeup.itemId)))
-        throw new AgentError('分配会使前置任务与依赖任务分属不同项目，请先调整唤醒规则。', 409);
+      if (current.items.some(row => workDependencyIds(row).some(id => family.has(row.id) !== family.has(id))))
+        throw new AgentError('分配会使前置任务与依赖任务分属不同项目，请先调整前置任务。', 409);
       for (const member of family.values()) {
         member.projectId = fields.projectId;
         member.updatedAt = at;

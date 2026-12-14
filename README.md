@@ -43,24 +43,35 @@ See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questi
 
 ## Run from source
 
-Install Git, Node.js 22.12 or later, npm, stable Rust and platform build tools. Use Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools on Windows. Run these commands from the repository root.
+For [Web and SDK checks](CONTRIBUTING.md#checks), install Git, npm and Node.js 22 (22.13 or later in that series) or 24+. Desktop builds also need stable Rust and platform build tools. Use Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools on Windows.
 
 ```sh
-git submodule update --init --recursive
+git clone --recurse-submodules https://github.com/d5z/portal-desktop.git
+cd portal-desktop
 npm ci
 npm run build:portal
 npm start
 ```
 
+For an existing checkout, run `git submodule update --init --recursive` before building. This uses the Heart Portal revision recorded by the client. For local macOS packaging, use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package`.
+
 | Command | Purpose |
 | --- | --- |
-| `npm run typecheck` and `npm test` | Type checks and unit tests |
+| `npm run check` and `npm test` | Type, architecture, React and style checks, then the test suite |
 | `npm run build:chat` followed by `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Goal planning from chat in Electron |
 | `npm run test:subagent-runtime` | Local Portal and built-in executor |
 | `npm run test:all` | Build, Rust tests and desktop regressions with reports in `test-results/` |
 | `npm run package` or `npm run make` | Build an application directory or distributable packages |
 | `npm run dev:web` | Start the [standalone web client](web/README.md) |
 
-## License
+## Contributing
 
-Released under the [MIT License](LICENSE). Thanks to [Loom](https://github.com/baiye0/loom-local), [Heart Portal](https://github.com/baiye0/heart-portal), [Beings Town](https://beings.town/), the [Town Client SDK](https://github.com/jeremyliu16/beings-town-client-sdk) and [BeingDesktop](https://github.com/GuangCZ/BeingDesktop). [Heart Portal](resources/HEART-PORTAL-LICENSE), [React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md), [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) and other third-party resources retain their own licenses.
+Start with the [architecture guide](docs/architecture.md#english) to find the code that owns a feature. The [contribution guide](CONTRIBUTING.md#english) covers bug reports, local checks and how to verify both Web archives and the plugin SDK without installing Rust.
+
+## License and attribution
+
+Portal Desktop, the Grove plugin SDK and [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) use the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [Heart Portal's notices](https://github.com/d5z/heart-portal/blob/main/NOTICE) for attribution and historical licenses. The [brand guidelines](BRAND_GUIDELINES.md#english) cover naming plugins, forks and enterprise builds.
+
+Bundled components retain their own terms. [React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) and [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) include Commons Clause restrictions on distributing the components themselves. See also the [Lucide icon](desktop/renderer/shared/icons/lucide.LICENSE) and [font](desktop/renderer/chat/assets/fonts/OFL.txt) licenses.
+
+Thanks to [Loom](https://github.com/baiye0/loom-local), [Heart Portal](https://github.com/d5z/heart-portal), [Beings Town](https://beings.town/), the [Town Client SDK](https://github.com/jeremyliu16/beings-town-client-sdk) and [BeingDesktop](https://github.com/GuangCZ/BeingDesktop).

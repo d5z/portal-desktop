@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { HomeConnectorResources } from './connector-resources';
 import { HomeChat } from './chat';
 import { dialog, net, shell, type BrowserWindow } from 'electron';
@@ -40,7 +41,7 @@ export async function createDesktopHome(options: {
       options.connectionChanged?.();
     }
     const window = getWindow();
-    if (window && !window.isDestroyed()) window.webContents.send('beings:home-state', state);
+    if (window && !window.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:home-state', state);
   }, () => { webTools.close(); chat.abortAll(); }, () => store.directLoom);
   home.contextChanged();
   try { if (!options.client) await homeClient.load(); home.update(); }

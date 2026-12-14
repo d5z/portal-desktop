@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -33,16 +33,20 @@ it('uses only the selected engine capability snapshot and rejects stale launches
   } finally { await rm(directory, {recursive:true, force:true}); }
 });
 
-it('publishes installation completion even when Portal stays connected and there are no tasks', async () => {
+it('wakes Work on Pi readiness and completed runs, without polling on every tool or callback event', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-install-status-'));
   await writeFile(path.join(directory, 'desktop-portal.toml'), '[subagent]\nstate_dir="state"\n');
   const portal = Object.assign(new EventEmitter(), { state: {phase:'connected', pid:42, runtimePath:directory} });
   const send = vi.fn();
+  const onSubagentAvailable = vi.fn();
   const status = {pid:42, nonce:'launch', enabled:true, configured:true, ready:false, state_dir:path.join(directory,'state')};
   try {
+    await mkdir(status.state_dir);
+    const ledger = path.join(status.state_dir, 'ledger.json');
+    await writeFile(ledger, '{"tasks":[]}');
     await writeFile(path.join(directory,'.portal-ready.json'), JSON.stringify({pid:42,nonce:'launch'}));
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify(status));
-    const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{},
+    const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable,
       store:{connection:{endpoint:'https://example.test/being'},settings:{}},
       window:()=>({isDestroyed:()=>false,webContents:{send}}), publishPluginEvent:vi.fn(),
     } as any);
@@ -50,6 +54,19 @@ it('publishes installation completion even when Portal stays connected and there
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify({...status,ready:true}));
     portal.emit('state',portal.state);
     await vi.waitFor(()=>expect(send).toHaveBeenCalledWith('beings:scene-tasks',expect.objectContaining({subagentReady:true,tasks:[]})));
+    expect(onSubagentAvailable).toHaveBeenCalledTimes(1);
+    const update = async (status: string, turns: number, ended_ms?: number) => {
+      await writeFile(ledger + '.tmp', JSON.stringify({ tasks: [{ task_id: 'sub_live', created_ms: 1, status, turns, ended_ms }] }));
+      await rename(ledger + '.tmp', ledger);
+      await vi.waitFor(() => expect(send).toHaveBeenCalledWith('beings:scene-tasks',
+        expect.objectContaining({ tasks: [expect.objectContaining({ status, turns })] })), { timeout: 3000 });
+    };
+    await update('running', 1);
+    expect(onSubagentAvailable).toHaveBeenCalledTimes(1);
+    await update('cancelled', 2, 10);
+    expect(onSubagentAvailable).toHaveBeenCalledTimes(2);
+    await update('cancelled', 3, 10);
+    expect(onSubagentAvailable).toHaveBeenCalledTimes(2);
     app.emit('will-quit');
     expect(portal.listenerCount('state')).toBe(0);
   } finally { app.emit('will-quit'); await rm(directory,{recursive:true,force:true}); }

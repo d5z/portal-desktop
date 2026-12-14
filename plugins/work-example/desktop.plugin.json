@@ -6,7 +6,7 @@
   "name": "事项示例",
   "version": "1.2.1",
   "description": "用 Grove SDK 管理事项、验收交付并导入会话。启用时接管客户端事项入口。",
-  "author": "Beings",
+  "author": "Dimension 5 Pte. Ltd.",
   "entry": "index.html",
   "capabilities": ["work.read", "work.write", "work.execute", "work.view", "work.import"],
   "contributes": {

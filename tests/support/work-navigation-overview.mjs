@@ -54,7 +54,7 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await openActions();
     await actions.waitFor();
     assert.deepEqual((await actions.getByRole('button').allTextContents()).map(text => text.trim()),
-      ['执行记录', '任务编排', '导入 / 同步', '执行器连接']);
+      ['执行记录', '项目执行设置', '导入 / 同步', '执行器连接']);
   };
   const searchButton = sidebar.getByRole('button', { name: '搜索', exact: true });
   const openGoal = goal => page.getByRole('region', { name: '目标列表' }).locator('[data-work-goal="' + goal.id + '"]')
@@ -253,22 +253,22 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await detail.getByRole('button', { name: '打开完整任务', exact: true }).click();
     await page.getByRole('button', { name: '任务操作', exact: true }).click();
     await page.getByRole('menu', { name: '任务操作', exact: true }).getByRole('menuitem', { name: '高级执行设置', exact: true }).click();
-    const settings = detail.getByRole('region', { name: '执行设置与编排', exact: true });
+    const settings = detail.getByRole('region', { name: '执行设置', exact: true });
     await settings.getByRole('button', { name: '配置执行器与环境', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '配置执行器与环境', exact: true });
     const workspace = editor.getByRole('combobox', { name: '工作区', exact: true });
     assert.equal(await workspace.locator('option:checked').textContent(), '任务工作目录');
     assert.equal(await workspace.locator('option[value="isolated"]').evaluate(option => option.disabled), true);
     await editor.getByRole('button', { name: '取消', exact: true }).click();
-    await settings.getByRole('button', { name: '编排画布', exact: true }).click();
-    const canvas = page.getByRole('dialog', { name: '任务编排', exact: true });
+    await settings.getByRole('button', { name: '编辑执行计划', exact: true }).click();
+    const canvas = page.getByRole('dialog', { name: '编辑执行计划', exact: true });
     assert.equal(await canvas.getByRole('textbox', { name: '计划标题', exact: true }).inputValue(), unassignedTask.title);
     await page.evaluate(() => {
       const app = window.workApp;
       const draft = app.draftWorkMessage;
       app.draftWorkMessage = async message => { window.canvasDraft = message; app.draftWorkMessage = draft; };
     });
-    await canvas.getByRole('button', { name: '准备创建', exact: true }).click();
+    await canvas.getByRole('button', { name: '放入对话草稿', exact: true }).click();
     await canvas.waitFor({ state: 'hidden' });
     const draft = await page.evaluate(() => window.canvasDraft);
     assert(draft.includes(unassignedTask.id + '#plan'));

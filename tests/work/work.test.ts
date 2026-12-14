@@ -1308,6 +1308,36 @@ it('retains a failed follow-up draft and ignores old connection responses', asyn
   expect(work.drafts).toEqual({});
 });
 
+it('controls existing Pi runs without discovering native executors', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-pi-controls-')));
+  try {
+    const endpoint = 'one';
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 9000, token: 'fixture' }));
+    const upstream = vi.fn<typeof fetch>(async () => Response.json({ task_id: 'sub_next' }));
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), upstream);
+    network.bridge = new AgentBridge([]);
+    const discovery = vi.spyOn(network.bridge, 'snapshot');
+    const task: SceneTask = { ...rootTask, status: 'running', workdir: directory };
+    network.readTasks = async () => ({ endpoint, tasks: [task] });
+    const post = (action: string, body: object = {}, id = task.id) => network.handle(new Request(`beings://desktop/api/subagent/tasks/${id}/${action}`, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }));
+    expect((await post('steer', { message: 'One more step' })).ok).toBe(true);
+    expect((await post('cancel')).ok).toBe(true);
+    task.status = 'failed';
+    expect((await post('retry')).ok).toBe(true);
+    expect((await post('messages', { message: 'Continue' })).ok).toBe(true);
+    expect((await post('messages', { message: 'Redirect', workdir: directory })).status).toBe(400);
+    expect((await post('cancel', {}, 'sub_foreign')).status).toBe(404);
+    network.readTasks = async () => ({ endpoint: 'two', tasks: [task] });
+    expect((await post('cancel')).status).toBe(409);
+    expect(upstream.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(
+      ['steer', 'cancel', 'retry', 'messages'].map(action => '/api/subagent/tasks/sub_root/' + action));
+    expect(discovery).not.toHaveBeenCalled();
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it('relays real HTTP path, message, status and error body without exposing the Portal capability', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-network-'));
   try {

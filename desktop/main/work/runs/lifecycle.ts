@@ -29,13 +29,19 @@ export function awaitingResult(item: WorkItem, data: WorkData) {
     : !data.results.some(row => row.taskId === active.taskId));
 }
 
+// Closed tasks hide dependency notices, but moving one back into execution still requires its inputs.
+export function requireWorkPrerequisites(item: WorkItem, rows: WorkItem[]) {
+  if (item.runIds.length) return;
+  const waiting = workDependencyWait(item, rows);
+  if (waiting) throw new AgentError(waiting, 409);
+}
+
 export async function checkClose(ctx: WorkState, endpoint: string, items: WorkItem[], stage: WorkStage, data: WorkData, accepting = false) {
   if (stage !== 'done' && stage !== 'cancelled') return;
   const closing = items.filter(item => item.stage !== stage);
   for (const item of closing) {
     if (stage === 'done') {
-      const waiting = workPendingDependency(item, data.items);
-      if (waiting) throw new AgentError(waiting, 409);
+      requireWorkPrerequisites(item, data.items);
       if (workQueuedLaunch(item)) throw new AgentError('任务尚在排队，请先等待执行或取消任务。', 409);
       if (workRunQuestions(item).length)
         throw new AgentError('请等阻塞问题处理完、原会话续跑完成后再验收或完成任务。', 409);
@@ -86,12 +92,11 @@ export async function requireCollectedRun(ctx: WorkState, endpoint: string, root
 }
 
 export function eligibleRule(item: WorkItem, rows: WorkItem[], results: WorkResult[], key: 'handoff' | 'wakeup') {
-  if (key === 'handoff') return item.stage === 'review' && (!item.workflow || item.workflow.callback ||
+  if (key === 'handoff') return item.stage === 'review' && !workPendingDependency(item, rows) && (!item.workflow || item.workflow.callback ||
     results.some(result => result.taskId === item.workflow?.workerTaskId && result.status === 'done'));
   if (!item.wakeup || (item.stage !== 'todo' && item.stage !== 'blocked')) return false;
   const rule = item.wakeup;
-  if (rule.kind === 'at') return rule.at <= Date.now();
-  return !workDependencyWait(item, rows);
+  return (rule.kind !== 'at' || rule.at <= Date.now()) && !workDependencyWait(item, rows);
 }
 
 export function activeRunRoots(tasks: SceneTask[]) {

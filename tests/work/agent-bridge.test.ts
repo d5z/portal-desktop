@@ -1,7 +1,7 @@
 import { codexWorkSandbox } from '../../desktop/shared/work/executor';
 import { expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
@@ -101,6 +101,60 @@ it('diagnoses local connections independently and persists read-only execution p
     expect(reopened.executionEnabled('deepseek')).toBe(true);
     expect((await request()).headers.get('Content-Type')).toMatch(/^application\/json/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+it('uses registered model catalogs for Being, task edits and session starts', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-models-')));
+  const endpoint = 'fixture';
+  const groups = [{ id: '', name: 'Local', models: [{ id: 'small', name: 'Small' }] }];
+  const local = adapter('local-cli');
+  local.models = vi.fn(async () => groups);
+  const capable = [local, adapter('codex'), adapter('deepseek')];
+  for (const agent of capable) agent.status = async () => ({ id: agent.id, name: agent.name, available: true, capabilities: { models: true } });
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+  network.bridge = new AgentBridge([...capable, adapter('fixed')]);
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  network.sceneIds = () => ['scene'];
+  const transport: typeof fetch = (url, init) => network.handle(new Request(url, init));
+  const request = (path: string, input: object, method = 'POST') => transport(`beings://desktop/api/${path}`, {
+    method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  try {
+    const { signal } = new AbortController();
+    expect(JSON.parse(await network.context('models {"executor":"local-cli"}', signal))).toEqual({ groups });
+    expect(local.models).toHaveBeenCalledExactlyOnceWith(signal);
+    await expect(network.context('models {"executor":"missing"}')).rejects.toMatchObject({ status: 400 });
+    const modelSelection = { model: 'small' };
+    const response = await request('work/items', { title: 'Review', executor: local.id, modelSelection });
+    expect(response.status).toBe(201);
+    const item = await response.json();
+    expect(item.modelSelection).toEqual(modelSelection);
+    const edit = (input: object) => request(`work/items/${item.id}`, input, 'PATCH');
+    expect(await (await edit({ title: 'Revised' })).json()).toMatchObject({ modelSelection });
+    expect((await edit({ modelSelection: { model: 'other' } })).status).toBe(200);
+    expect((await edit({ executor: 'fixed', modelSelection })).status).toBe(400);
+    expect((await edit({ executor: 'deepseek', modelSelection })).status).toBe(400);
+    expect((await edit({ executor: 'codex', modelSelection: { model: 'small', provider: 'account' } })).status).toBe(400);
+    expect(await (await edit({ executor: 'fixed' })).json()).not.toHaveProperty('modelSelection');
+    for (const executor of ['internal', 'fixed', 'missing']) {
+      const rejected = await request('subagent/tasks', { executor, scene_id: 'scene', brief: 'Review', modelSelection });
+      expect(rejected.status).toBe(400);
+    }
+    const session = workSessionTransport(local.id, endpoint, 'scene', transport);
+    expect(await session.start('', 'Review', modelSelection)).toEqual({ task_id: 'agent_local-cli_native-1' });
+    expect(local.start).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'Review', modelSelection, expect.any(Function), true);
+
+    const input = await (await request('work/items', { title: 'Input', stage: 'done' })).json();
+    const report = await (await request('work/items', { title: 'Report', executor: local.id, modelSelection })).json();
+    expect((await request(`work/items/${report.id}/automation`, {
+      scene_id: 'scene', dependsOn: [input.id], wakeup: { kind: 'dependencies', executor: local.id, instruction: 'Use the input' },
+    })).ok).toBe(true);
+    vi.mocked(local.start).mockResolvedValueOnce('native-report');
+    await network.collectResults();
+    expect(local.start).toHaveBeenLastCalledWith(expect.any(String), expect.stringContaining('Use the input'), modelSelection, expect.any(Function), true);
+  } finally {
+    network.bridge.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 it('installs only a registered executor from the trusted settings route and refreshes availability', async () => {
   const agv = adapter('agv');

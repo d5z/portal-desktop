@@ -1,7 +1,7 @@
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
-import type { WorkSceneProgress, WorkTaskOverview } from '../../../shared/work/split';
+import { workOverviewSignal, type WorkSceneProgress, type WorkTaskOverview } from '../../../shared/work/split';
 import { workLaunchSession, workSessionStages, workThreads } from '../../../shared/work/view';
-import { workQueueNotice, workStages } from '../../../shared/work/domain';
+import { workStages } from '../../../shared/work/domain';
 
 export const runLabels: Record<SceneTask['status'], string> = {
   running: '执行中', queued: '已排队', done: '执行结束', failed: '执行失败',
@@ -24,6 +24,7 @@ export interface WorkProgressRow {
   runStatus?: SceneTask['status'];
   executor?: string;
   action: string;
+  state?: ReturnType<typeof workOverviewSignal>;
 }
 
 export function openWorkQuestion(task: WorkTaskOverview) {
@@ -31,31 +32,30 @@ export function openWorkQuestion(task: WorkTaskOverview) {
 }
 
 export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): WorkProgressRow {
-  const { id, title, stage, execution, dispatch, result } = task;
+  const { id, title, stage, execution, result } = task;
   const executor = live?.executor || task.executor;
-  const base = { id, title, task, sessionId: execution?.taskId, executor: executor && (executorLabels[executor] || executor) };
+  const state = workOverviewSignal(task);
+  const base = { id, title, task, state, sessionId: execution?.taskId, executor: executor && (executorLabels[executor] || executor) };
   if (stage === 'done' || stage === 'cancelled') return { ...base, signal: 'finished', status: workStages[stage],
     action: stage === 'done' && result?.status === 'done' ? '查看交付' : '处理任务' };
-  if (dispatch === 'queued') return { ...base, signal: 'waiting', status: runLabels.queued, runStatus: 'queued',
-    executor: executorLabels.internal, detail: workQueueNotice, action: '查看任务' };
-
-  const question = openWorkQuestion(task);
+  if (state?.kind === 'queued') return { ...base, signal: 'waiting', status: state.label, runStatus: 'queued',
+    executor: executorLabels.internal, detail: state.detail, action: '查看任务' };
   const runStatus = execution?.runId ? live?.status ?? execution.status ?? 'unknown' : execution?.status;
   const outcome = stage === 'blocked' && result && workSessionStages[result.status] === 'blocked' ? result.status : runStatus;
   const failed = outcome && workSessionStages[outcome] === 'blocked';
-  const attention = question || task.decision || failed || dispatch === 'failed' || stage === 'blocked' || stage === 'review';
-  const unknown = dispatch === 'unconfirmed' || runStatus === 'unknown' || stage === 'in_progress' && !runStatus && dispatch !== 'starting';
-  const status = question ? '待答复' : failed ? runLabels[outcome] : dispatch === 'failed' ? '执行失败'
-    : stage === 'blocked' || stage === 'review' ? workStages[stage] : task.decision ? '待判断'
-    : task.waitingFor ? '等待前置' : unknown ? '状态待核对' : dispatch === 'starting' ? '正在启动'
+  const unknown = runStatus === 'unknown' || stage === 'in_progress' && !runStatus;
+  const action = state?.kind === 'question' ? '答复问题' : state?.kind === 'check' ? '核对原派发'
+    : state?.kind === 'reviewing' ? '查看审核进度' : state?.kind === 'review' && result?.status === 'done' ? '审核交付'
+    : state?.kind === 'waiting' && task.prerequisiteId ? '查看前置任务' : state?.kind === 'starting' ? '查看进度' : '处理任务';
+  const signal = state?.kind === 'check' ? 'unknown' : state?.kind === 'reviewing' ? 'running'
+    : state?.kind === 'waiting' || state?.kind === 'starting' ? 'waiting' : state || failed ? 'attention'
+    : unknown ? 'unknown' : runStatus === 'running' ? 'running' : 'waiting';
+  const status = state?.label ?? (failed ? runLabels[outcome] : unknown ? '状态待核对'
     : stage === 'in_progress' && runStatus === 'running' ? workStages.in_progress
-    : runStatus && isActiveTaskStatus(runStatus) ? runLabels[runStatus]
-    : stage === 'in_progress' && runStatus ? runLabels[runStatus] : workStages[stage];
-  return { ...base, status, runStatus,
-    signal: attention ? 'attention' : unknown ? 'unknown' : runStatus === 'running' ? 'running' : 'waiting',
-    detail: question?.prompt || task.decision || task.waitingFor ||
-      (stage === 'review' && result?.status !== 'done' ? '暂无可审核交付' : undefined),
-    action: question ? '答复问题' : stage === 'review' && result?.status === 'done' ? '审核交付' : '处理任务' };
+    : runStatus && (isActiveTaskStatus(runStatus) || stage === 'in_progress') ? runLabels[runStatus] : workStages[stage]);
+  const detail = state?.detail || (state?.kind === 'blocked' ? task.waitingFor
+    : state?.kind === 'review' && result?.status !== 'done' ? '暂无可审核交付' : undefined);
+  return { ...base, status, runStatus, signal, action, detail };
 }
 
 export function workProgressRows(progress: WorkSceneProgress | null | undefined, sessions: SceneTask[], sceneId?: string) {

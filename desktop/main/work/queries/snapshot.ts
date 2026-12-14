@@ -9,7 +9,7 @@ import { directoryProject } from '../../agent-bridge/project-identity';
 import { managedNativeSessions, nativeSourceScenes } from '../items';
 import { mergeProjects } from '../../agent-bridge/registry';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
-import { rootTaskId, recordedTaskStatus, openBlockers } from './tasks';
+import { rootTaskId, recordedTaskStatus, openBlockers, withCurrentLaunch } from './tasks';
 import { resultPage } from './results';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
@@ -100,9 +100,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const blockerReasons = new Map(openBlockers(data).map(row => [row.itemId, row.reason]));
   const items = savedItems.map(item => {
     if (blockerReasons.has(item.id)) item = { ...item, reason: blockerReasons.get(item.id) };
-    const launch = item.launches?.at(-1);
-    return launch?.status === 'starting' && ctx.startingItems.get(snapshot.endpoint + ':' + item.id) !== launch.id
-      ? { ...item, launches: [...item.launches!.slice(0, -1), { ...launch, status: 'unconfirmed' as const }] } : item;
+    return withCurrentLaunch(ctx, snapshot.endpoint, item);
   });
   const internalReady = !!snapshot.subagentReady;
   const runtime = ctx.current();

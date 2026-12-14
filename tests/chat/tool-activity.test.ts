@@ -5,6 +5,18 @@ import type { ActivityEntry } from '../../desktop/renderer/chat/models/chat';
 const start = (id?: string, name = 'portal_exec') => newToolActivity([], { call_id: id, name, input: { command: 'echo hello' } }, `row-${id}`, 1)!;
 
 describe('tool activity identity and details', () => {
+  it.each([
+    [{ query: 'x'.repeat(61), path: 'other' }, 'x'.repeat(59) + '…'],
+    ['{"command":"npm test"}', 'npm test'],
+    ['["check",false]', 'check'],
+    [{ flag: false }, 'false'],
+    ['invalid JSON', ''],
+  ] as const)('summarizes tool input %j without changing the full detail', (input, expected) => {
+    const entry = newToolActivity([], { input }, 'row', 1)!;
+    expect(entry.arg).toBe(expected);
+    expect(entry.inputDetail).toBe(typeof input === 'string' ? input : JSON.stringify(input, null, 2));
+  });
+
   it('shows the recovery action returned by Portal for a failed execution', () => {
     const entries=[start('timeout')];
     completeToolActivity(entries,{call_id:'timeout',result:{isError:true,content:[{type:'text',text:'partial output\nCommand timed out'}],next_action:'长任务使用 background=true'}});

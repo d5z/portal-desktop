@@ -14,7 +14,7 @@ import { queueBlocker, recordWorkExecution, setWorkStage, workRunRoot } from '..
 import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
-import { checkClose, activeRunRoots } from '../runs/lifecycle';
+import { checkClose, activeRunRoots, requireWorkPrerequisites } from '../runs/lifecycle';
 import { saveAutomation } from '../runs/automation';
 import { runGroupRequest } from './groups';
 import { deletionBlocked, removeItems } from './projects';
@@ -326,6 +326,7 @@ export async function itemRequest(ctx: WorkState, request: Request, pathname: st
         throw new AgentError('任务已在安排或执行中。', 409);
       if (['starting', 'unconfirmed'].includes(saved.launches?.at(-1)?.status || ''))
         throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
+      requireWorkPrerequisites(saved, state.items);
       const project = snapshot.projects.find(project => project.id === saved.projectId);
       if (saved.projectId && !project) throw new AgentError('任务所属项目当前不可用，请检查项目关联。', 409);
       const executor = saved.executor || project?.rules?.executor;

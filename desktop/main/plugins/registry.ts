@@ -4,7 +4,7 @@ import { agentKeys, agentObject, agentText } from '../../shared/plugin-agent';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { OFFICIAL_WORK_PLUGIN, parsePluginManifest, pluginId, pluginWorkAccessHeader, type InstalledPlugin, type PluginLibrary, type PluginPlacement, type PluginWorkRequestGrant } from '../../shared/plugins';
+import { parsePluginManifest, pluginId, pluginWorkAccessHeader, type InstalledPlugin, type PluginLibrary, type PluginPlacement, type PluginWorkRequestGrant } from '../../shared/plugins';
 import { PLUGIN_SDK } from '../../shared/plugin-sdk';
 import { capabilityFor, eventCapability, type PluginServices } from './services';
 import type { PluginEvent } from '../../shared/plugins';
@@ -55,9 +55,10 @@ export class PluginRegistry {
   private queue: Promise<unknown> = Promise.resolve();
   private eventRevision = 0;
   private agentStore: PluginAgentStore;
-  private officialWorkBundle?: ReturnType<typeof readPlugin>;
-  constructor(private root: string, private services?: PluginServices, private emit?: (event: PluginEvent) => void, private officialWorkDirectory?: string) {
+  private readonly bundled = new Map<string, { directory: string; bundle?: ReturnType<typeof readPlugin> }>();
+  constructor(private root: string, private services?: PluginServices, private emit?: (event: PluginEvent) => void, directories?: ReadonlyMap<string, string>) {
     this.agentStore = new PluginAgentStore(path.join(root, 'agent-data'));
+    directories?.forEach((directory, id) => this.bundled.set(id, { directory }));
   }
   private file(area: 'packages' | 'data', id: string) { pluginId(id); return path.join(this.root, area, `${id}.json`); }
   private serialize<T>(fn: () => Promise<T>): Promise<T> {
@@ -77,10 +78,11 @@ export class PluginRegistry {
     if (hash !== value.sha256) throw new Error('插件内容校验失败，请重新安装。');
     return value;
   }
-  officialWork() {
-    if (!this.officialWorkDirectory) return;
-    return this.officialWorkBundle ??= readPlugin(this.officialWorkDirectory).then(bundle => {
-      if (bundle.manifest.id !== OFFICIAL_WORK_PLUGIN) throw new Error('官方事项示例的插件 ID 不匹配。');
+  officialPlugin(id: string) {
+    const entry = this.bundled.get(id);
+    if (!entry) return;
+    return entry.bundle ??= readPlugin(entry.directory).then(bundle => {
+      if (bundle.manifest.id !== id) throw new Error('官方插件 ID 不匹配。');
       return bundle;
     });
   }
@@ -91,10 +93,12 @@ export class PluginRegistry {
       try { const { html: _, ...plugin } = await this.package(name.slice(0, -5)); result.plugins.push(plugin); }
       catch { result.problems.push(`${name}：安装记录无法读取，请移除此记录后重新导入。`); }
     }
-    try {
-      const official = await this.officialWork();
-      if (official) result.official = [official.manifest];
-    } catch (error) { result.problems.push(`官方事项示例无法读取：${(error as Error).message}`); }
+    for (const id of this.bundled.keys()) {
+      try {
+        const bundle = await this.officialPlugin(id);
+        if (bundle) (result.official ??= []).push(bundle.manifest);
+      } catch (error) { result.problems.push(`官方插件 ${id} 无法读取：${(error as Error).message}`); }
+    }
     return result;
   }
   install(bundle: Awaited<ReturnType<typeof readPlugin>>, source: InstalledPlugin['source'], expectedDigest?: string | null) {

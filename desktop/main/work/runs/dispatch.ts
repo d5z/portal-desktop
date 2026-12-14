@@ -1,14 +1,14 @@
 import { rootTaskId } from '../queries/tasks';
 import { createHash, randomUUID } from 'node:crypto';
 import { isActiveTaskStatus } from '../../../shared/subagent';
-import { workBlockingQuestion, workPendingDependency, workFailure, workQueueNotice, workGoalRevision, workLatestDelivery, workTitleFromMessage, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRule } from '../../../shared/work/domain';
+import { workAcceptedDelivery, workPrerequisites, workStages, workBlockingQuestion, workFailure, workQueueNotice, workGoalRevision, workLatestDelivery, workTitleFromMessage, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRule } from '../../../shared/work/domain';
 import { prepareTaskWorktree } from '../worktree';
 import { resolveExecutionDirectory } from '../projects';
 import type { PendingWorkResult } from '../items';
 import { AgentError, agentTaskId } from '../../agent-bridge/protocol';
 import { queueBlocker, recordWorkExecution } from '../execution';
 import { workSnapshot } from '../queries/snapshot';
-import { executorFailure, applyRunOutcome, requireCollectedRun, eligibleRule } from './lifecycle';
+import { executorFailure, applyRunOutcome, requireCollectedRun, requireWorkPrerequisites, eligibleRule } from './lifecycle';
 import { portalRequest } from '../portal';
 import type { WorkState } from '../runtime';
 
@@ -37,7 +37,7 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
     fallback_executor: switching ? launch?.fallback?.executor : undefined };
 }
 
-export async function startItem(ctx: WorkState, endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: RunSelection) {
+export async function startItem(ctx: WorkState, endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule }, selection?: RunSelection) {
   const dispatchId = selection?.dispatchId;
   const key = endpoint + ':' + id;
   const data = await ctx.items.read(endpoint);
@@ -64,10 +64,7 @@ export async function startItem(ctx: WorkState, endpoint: string, id: string, sc
   if (['starting', 'unconfirmed'].includes(current.launches?.at(-1)?.status || ''))
     throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
   if (workBlockingQuestion(current)) throw new AgentError('请先答复当前执行的阻塞问题。', 409);
-  if (!automatic) {
-    const waiting = workPendingDependency(current, data.items);
-    if (waiting) throw new AgentError(waiting, 409);
-  }
+  if (!automatic) requireWorkPrerequisites(current, data.items);
   const confirmedFailure = current.launches?.some(row => row.id === dispatchId && row.status === 'failed');
   if (dispatchId !== undefined && (current.dispatch?.id !== dispatchId || current.dispatch.sceneId !== sceneId ||
       (!selection?.queueKey && !confirmedFailure && (current.dispatch.error || current.dispatch.expiresAt <= Date.now()))))
@@ -82,7 +79,9 @@ export async function startItem(ctx: WorkState, endpoint: string, id: string, sc
   let selectedExecutor = automatic?.rule.executor || (replaces || selection?.queueKey ? selection?.executor : current.executor || selection?.executor) || '';
   try {
     const snapshot = await workSnapshot(ctx);
-    if (snapshot.endpoint !== endpoint || ctx.current().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
+    const selected = snapshot.endpoint === endpoint && ctx.current().endpoint === endpoint;
+    if (selection?.queueKey && (!selected || !snapshot.subagentReady)) return Response.json(status, { status: 202, headers });
+    if (!selected) throw new AgentError('Being 已切换，请重试。', 409);
     const previousRun = current.runIds.at(-1);
     if (previousRun) await requireCollectedRun(ctx, endpoint, previousRun);
     const roots = new Set(current.runIds);
@@ -136,7 +135,18 @@ export async function startItem(ctx: WorkState, endpoint: string, id: string, sc
     add(current.confirmedExcerpt?.text);
     if (automatic?.key !== 'handoff') add(rules?.instruction);
     if (!automatic) add(selection?.instruction);
-    add(automatic?.context);
+    const upstream = automatic?.key === 'handoff' ? [current] : automatic || !previousRun ? workPrerequisites(current, data.items) : [];
+    for (const row of upstream) {
+      const review = automatic?.key === 'handoff';
+      const delivery = review ? reviewTarget : workAcceptedDelivery(row);
+      const taskId = row.activeRun?.taskId || row.runIds.at(-1);
+      const outcome = delivery ? data.results.find(result => result.id === delivery.resultId)
+        : data.results.findLast(result => result.taskId === taskId);
+      const files = (delivery?.files || outcome?.files)?.map(file => review ? file.source : file.path);
+      const input = files?.length ? files.join('\n') : outcome?.summary.slice(review ? -1400 : -300);
+      if (review) add(input, '待审核交付：\n');
+      else add('前置任务「' + row.title + '」' + (input ? '交付：\n' + input : workStages[row.stage]));
+    }
     if (reviewTarget) add(current.handoff?.requireHumanAcceptance
       ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
       : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`);
@@ -169,11 +179,12 @@ export async function startItem(ctx: WorkState, endpoint: string, id: string, sc
       promptHash: createHash('sha256').update(brief).digest('hex'), instruction: selection?.instruction, workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
       workflowHandoff: workflowHandoff || undefined, automatic: automatic?.key };
     launch = { ...launch, recovery };
-    await saveLaunch(ctx, endpoint, id, launch, undefined, automatic?.key);
+    // Portal preflight can be interrupted. Keep the previous queue or rule until we can record the admission.
+    if (executor !== 'internal') await saveLaunch(ctx, endpoint, id, launch, undefined, automatic?.key);
     const response = await ctx.host.handle(new Request('beings://desktop/api/subagent/tasks', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
       body: JSON.stringify({ brief, workdir, executor, scene_id: sceneId,
-        modelSelection: !automatic && current.executor === executor ? current.modelSelection : undefined }),
+        modelSelection: automatic?.key !== 'handoff' && current.executor === executor ? current.modelSelection : undefined }),
       // A confirmed launch continues if the caller stops waiting for its receipt.
       signal: AbortSignal.timeout(60_000),
     }), { key: recovery.key, planVersion, goalRevision, deferCallback,
@@ -184,21 +195,24 @@ export async function startItem(ctx: WorkState, endpoint: string, id: string, sc
         submitted = true;
       },
       onPortalSend: async portalAdmission => {
-        if (portalAdmission) {
-          launch = { ...launch, recovery: { ...recovery, portalAdmission } };
-          await saveLaunch(ctx, endpoint, id, launch);
-        }
+        launch = { ...launch, recovery: { ...recovery, portalAdmission } };
+        await saveLaunch(ctx, endpoint, id, launch, undefined, automatic?.key);
         submitted = true;
       },
     });
     if (!response.ok) {
-      const status = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
+      // A conflict before Portal admission leaves the existing queue or rule intact.
+      if (executor === 'internal' && !submitted && response.status === 409)
+        return automatic || selection?.queueKey ? Response.json(status, { status: 202, headers }) : response;
+      const failureStatus = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
       const { reason, capacity } = await workFailure(response.clone());
       if (executor === 'internal' && capacity) {
+        // Each admission needs a fresh key, but a competing launch must not move us to the back.
+        if (selection?.queueKey && latest?.recovery) recovery.submittedAt = latest.recovery.submittedAt;
         const saved = await saveLaunch(ctx, endpoint, id, { ...launch, status: 'queued', capacity, recovery });
         return Response.json(launchStatus(ctx, endpoint, saved), { status: 202, headers });
       }
-      const switching = await failLaunch(ctx, endpoint, id, launch, status, reason,
+      const switching = await failLaunch(ctx, endpoint, id, launch, failureStatus, reason,
         response.status === 429 || response.status === 402 || response.status === 503 || executorFailure.test(reason),
         automatic ? undefined : { executor, instruction: selection?.instruction }, headers);
       return switching || response;
@@ -336,6 +350,9 @@ async function saveLaunch(ctx: WorkState, endpoint: string, id: string, launch: 
       if (rule?.id !== launch.id || rule.status !== 'armed' || !eligibleRule(item, state.items, state.results, startRule))
         throw new AgentError('自动规则已变化。', 409);
       rule.status = 'starting';
+    } else if (launch.status === 'starting' && !launch.recovery?.nativeId) {
+      // A prerequisite can be reopened while executor discovery and directory checks run.
+      requireWorkPrerequisites(item, state.items);
     }
     if (launch.status === 'queued') {
       const rule = launch.recovery?.automatic && item[launch.recovery.automatic];

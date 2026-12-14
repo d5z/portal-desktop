@@ -71,7 +71,7 @@ try {
         return Response.json({name:'Alice',being_id:'alice',sbs_enabled:false});
       },scene);
       const localDownloads=new AttachmentDownloads(${JSON.stringify(path.join(directory,'profile'))},async()=>{downloads.push('choose');return ${JSON.stringify(directory)};},async file=>{downloads.push('open');return '';},file=>downloads.push('reveal'));
-      registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))},proxy,undefined,localDownloads);
+      registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))}, proxy, { downloads: localDownloads });
       const window=new BrowserWindow({width:1100,height:1000,show:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
       window.webContents.on('will-navigate', event => event.preventDefault());
       window.webContents.on('will-frame-navigate', event => event.preventDefault());

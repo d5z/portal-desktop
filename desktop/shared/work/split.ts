@@ -1,4 +1,5 @@
 import type { SceneTask } from '../subagent';
+import { workTaskSignal } from './domain';
 import type { WorkCompletion, WorkDeliveryFile, WorkGoal, WorkItem, WorkResult, WorkStage } from './domain';
 import { agvExecutor } from './executor';
 
@@ -49,6 +50,11 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   waitingFor?: string;
   prerequisiteId?: string;
   result?: Pick<WorkResult, 'id' | 'at' | 'status' | 'summary'> & { files: Pick<WorkDeliveryFile, 'name' | 'path'>[] };
+}
+
+export function workOverviewSignal(task: WorkTaskOverview) {
+  return workTaskSignal(task.stage, task.dispatch, !!task.execution?.reviewing,
+    task.questions?.find(q => q.status === 'open')?.prompt, task.decision, task.waitingFor);
 }
 
 export interface WorkSceneProgress {
@@ -114,8 +120,7 @@ export const workPlanningInstructions = [
   '任务执行中遇到需要用户决定的具体问题时，用 @work ask 提交 item_id、prompt 和可选 options。通过 @work item 读回同一问题的答复，用户明确答复后可用 @work answer 登记。',
   workReviewerInstructions,
   '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待审核称为目标完成。',
-  '确需等待另一项任务完成时，可用 @work automate 的 wakeup={kind:"task_done",itemId:"前置任务实际 ID",executor:"执行器 ID",instruction:"该步执行指令",enabled:false} 持久保存。',
-  '确有需要汇总多个交付的任务时，可创建汇总任务，把各前置任务的 parentId 指向它，为汇总任务设置 wakeup={kind:"children_done",executor:"执行器 ID",instruction:"汇总每个子任务的已验收交付",enabled:false}。要求开工时启用规则，等待全部子任务完成后再执行。',
+  '用 @work automate 的 dependsOn:["前置任务实际 ID", "另一任务实际 ID"] 独立保存同项目的全部前置，清空传 []。parentId 只表示层级，不用它表达执行依赖。确认开工时同时传 wakeup={kind:"dependencies",executor:"执行器 ID",instruction:"本步执行指令"}，所有前置验收后自动启动一次。仅建待办时只保存 dependsOn，移除自动启动规则用 wakeup:null，保留规则但暂不启用时在 wakeup 中传 enabled:false。',
   '已获开工授权且有两个或更多可同时开始的独立子任务时，优先用 portal_work run.parallel，传父事项 item_id、唯一 request_id 和子任务 runs。各子任务用自己的执行器和会话。可按单项回执处理问题，用 run.group 读取整组进度、实际输出及交付 ID。整组仍在运行时等完成回执，避免频繁查询。只有核对所有子任务的执行结果后再汇报整组；执行完成和通过事项验收分开。',
-  '同一 Git 仓库中并行修改文件的独立任务可在 @work create 指定 isolated:true，从当前提交创建各自分支。需要直接读取另一任务尚未合并文件的任务使用共享目录。只创建时保持 enabled:false。用户要求开工时，把相同规则改为 enabled:true，再通过 @work run 派发可开始的任务。',
+  '同一 Git 仓库中并行修改文件的独立任务可在 @work create 指定 isolated:true，从当前提交创建各自分支。需要直接读取另一任务尚未合并文件的任务使用共享目录。用户要求开工时，通过 @work run 派发可开始的任务。',
 ].join(' ');

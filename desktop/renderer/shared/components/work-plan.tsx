@@ -85,6 +85,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   const brief = chatGoal && !editingOverview;
   const standalone = plan.kind === 'task' && !manual && !steps.length && editor?.kind !== 'step';
   const included = steps.filter(s => s.included);
+  const independent = included.filter(step => !step.after.length).length;
   const missing = included.find(s => s.after.some(n => !steps[n - 1].included));
   const missingNumbers = missing?.after.filter(n => !steps[n - 1].included).join('、');
   const valid = !!title.trim() && (!steps.length || included.length > 0 || plan.kind === 'goal') && !missing && included.every(s => s.title.trim() && s.instruction.trim());
@@ -199,7 +200,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   return <section data-work-plan="" data-inline={!manual} className={styles.plan} aria-label="Being 工作计划">
     {(chatGoal || reopening) && <header className={styles.goalPlanHeader}>
       <div><span className={styles.goalPlanMeta}><Icon name={chatGoal ? 'rail-goal' : 'rail-work'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        {kind}草案{reopening && ' · 已提交'}{brief && included.length > 0 && ` · ${included.length} 个任务`}</span>
+        {kind}草案{reopening && ' · 已提交'}{brief && included.length > 0 && ` · ${included.length} 个任务`}{brief && independent > 1 && ` · ${independent} 项可并行`}</span>
         <h3>{title.trim() || '未命名目标'}</h3>
       </div>
       {reopening ? <button type="button" disabled={busy} onClick={() => setReopening(false)}>
@@ -286,7 +287,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
           <strong>初始任务</strong>{included.length > 0 && <small>{included.length} 项</small>}<Icon name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
         </button>}
         {stepsOpen && <>
-          {!!steps.length && <button type="button" disabled={!!editor} aria-pressed={canvas} onClick={() => setCanvas(!canvas)}>{canvas ? '任务清单' : '编排画布'}</button>}
+          {!!steps.length && <button type="button" disabled={!!editor} aria-pressed={canvas} onClick={() => setCanvas(!canvas)}>{canvas ? '任务清单' : '依赖关系'}</button>}
           <button type="button" disabled={!!editor} onClick={() => editStep(steps.length)}>＋ 添加任务</button>
         </>}</header>
         {!stepsOpen && included.length > 0 && <p className={styles.stepPreview}>{included.map(s => s.title).join('、')}</p>}
@@ -339,7 +340,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       {send && prepare && <button type="button" disabled={submitDisabled || receipt === '已放入对话草稿'} onClick={() => void submit('draft')}>
         {pending === 'draft' ? '正在写入…' : '放入草稿'}</button>}
       <button type="button" disabled={submitDisabled} onClick={() => void submit('create')}>
-        {pending === 'create' ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : '准备创建'}</button>
+        {pending === 'create' ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : manual ? '放入对话草稿' : '准备创建'}</button>
       {canStart && <button type="button" disabled={submitDisabled} onClick={() => void submit('start')}>
         {pending === 'start' ? '正在提交…' : '创建并开工'}</button>}
     </footer>

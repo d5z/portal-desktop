@@ -1,6 +1,7 @@
 // Real Portal + pinned Pi + bundled interpreters; deterministic local model service.
 // Never sends fixtures or credentials to a production model.
 import assert from 'node:assert/strict';
+import {runCompactionCases} from './subagent-compaction.mjs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {WebSocketServer} from 'ws';
@@ -50,6 +51,8 @@ if (defaultWorkDirectoryOnly) {
 const workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
+const compactionOnly=process.argv.includes('--compaction-only');
+let compactionModel;
 const budgetOnly=process.argv.includes('--budget-only');
 const binary=path.resolve(process.env.PORTAL_SUBAGENT_BINARY|| (windows ? 'resources/heart-portal.exe' : 'resources/heart-portal'));
 const sourceRuntime=process.env.PORTAL_SUBAGENT_RUNTIME||path.join(path.dirname(binary),'portal-runtime');
@@ -77,7 +80,13 @@ const chain=windows?'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ':' && '
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':12,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(12)'); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
+const loopEdit=old_text=>['portal_file_edit',{path:'loop.txt',old_text,new_text:'verified'}];
 const steps={
+ repeatedEdit:Array(4).fill(loopEdit('private-needle')),
+ correctedEdit:[
+  loopEdit('private-needle'),loopEdit('private-needle'),loopEdit('another-needle'),loopEdit('another-needle'),
+  ['portal_file_read',{path:'loop.txt'}],loopEdit('another-needle'),loopEdit('another-needle'),loopEdit('draft'),
+ ],
  workDirectoryA:[['portal_file_write',{path:'report.txt',content:'Independent work A'}]],
  workDirectoryB:[['portal_file_write',{path:'report.txt',content:'Independent work B'}]],
  workDirectoryProject:[['portal_file_write',{path:'report.txt',content:'Work in a project without a folder'}]],
@@ -187,6 +196,7 @@ const server=createServer(async(req,res)=>{
  }
  if(req.url?.includes('/v1/chat/completions')){
   let raw='';for await(const b of req)raw+=b;const d=JSON.parse(raw);if(d.stream===false){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:'OK'},finish_reason:'stop'}]}));return;}const text=JSON.stringify(d.messages);
+  if(compactionModel)return compactionModel(d,res);
   const promptIndex=d.messages.findLastIndex(message=>message.role==='user'&&/CASE:[A-Za-z]+/.test(JSON.stringify(message.content)));
   const name=JSON.stringify(d.messages[promptIndex]?.content||'').match(/CASE:([A-Za-z]+)/)?.[1]||'unknown';
   const currentMessages=d.messages.slice(promptIndex+1);
@@ -258,9 +268,10 @@ const server=createServer(async(req,res)=>{
   }
   if(name==='auth'){res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'401 fixture authorization failure',type:'authentication_error'}}));return;}
   if(['cancel','timeout','orchestrationInterrupted','discoveryCancel',...capacityCases].includes(name)){
-   if(name==='cancel'){
+   if(name==='cancel'||name==='orchestrationInterrupted'){
     res.writeHead(200,{'Content-Type':'text/event-stream'});
-    res.write('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:'Partial progress before cancellation'}}]})+'\n\n');
+    const content=name==='cancel'?'Partial progress before cancellation':'已检查 3 个文件，尚未写入。';
+    res.write('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content}}]})+'\n\n');
    }
    if(name==='orchestrationInterrupted') res.once('close',()=>{interruptedModelClosed=true;});
    held.push(res);return;
@@ -268,6 +279,10 @@ const server=createServer(async(req,res)=>{
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
   let batch;
   let step=steps[name]?.[index];
+  if(name==='crashForeground'||name==='crashBackground'){
+   if(!index)step=['portal_exec',script('node crash-probe.cjs '+name,{background:name==='crashBackground'})];
+   else if(name==='crashBackground')step=['portal_process',{action:'poll',session_id:JSON.parse(results[0].content).session_id,timeout_ms:30000}];
+  }
   if (name==='imageHistory' && index===2) {
    const images = (text.match(/data:image\/png;base64,/g) || []).length;
    if (images === 2) {
@@ -439,7 +454,11 @@ const server=createServer(async(req,res)=>{
   if(name==='webReadResume'&&index===1)assert.equal(JSON.parse(results[0].content).url,longUrl);
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   const chunk=(delta,finish=null)=>res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[{index:0,delta,finish_reason:finish}]})+'\n\n');
-  if(name==='modelIdle'){
+  if(name==='modelIdle' && !index){
+   chunk({role:'assistant',content:'Reading project instructions before answering'});
+   step=['portal_file_read',{path:'AGENTS.md'}];
+  }else if(name==='modelIdle'){
+   assert.match(results[0].content,/fixture project instructions/);
    chunk({role:'assistant',content:'Partial output before model stalled'});
    const keepalive=setInterval(()=>res.write(': keepalive\n\n'),200);
    res.once('close',()=>clearInterval(keepalive));
@@ -732,9 +751,24 @@ try{
  await runDefaultWorkDirectoryCases();
  } else if (budgetOnly) {
  await runBudgetCases();
- } else {
+ } else if (!compactionOnly) {
  await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
  await run('fileTools');
+ await writeFile(path.join(workspace,'loop.txt'),'draft');
+ const repeated=await run('repeatedEdit','failed');
+ assert.equal(requests.filter(row=>row.case==='repeatedEdit').length,3);
+ assert.match(repeated.error,/portal_file_edit.*3.*重试/);
+ const failedEdit=await until(()=>callbacks.find(item=>item.task_id===repeated.task_id));
+ assert.equal(failedEdit.result.status,'failed');
+ assert.equal(failedEdit.result.error,repeated.error);
+ assert.doesNotMatch(JSON.stringify(failedEdit),/private-needle/);
+ const edits=(await readFile(path.join(root,'state',`task-${repeated.task_id}.jsonl`),'utf8')).trim().split('\n').map(JSON.parse);
+ assert.equal(edits.filter(e=>e.kind==='tool-result'&&e.failed&&e.name==='portal_file_edit'&&/no edits were written/.test(e.output)).length,3);
+ assert.equal(await readFile(path.join(workspace,'loop.txt'),'utf8'),'draft');
+ // Changed arguments and a successful read must both reset the consecutive failure count.
+ const corrected=await run('correctedEdit');
+ assert.equal(corrected.result_head,'CASE_DONE:correctedEdit');
+ assert.equal(await readFile(path.join(workspace,'loop.txt'),'utf8'),'verified');
  const imageTask=await run('imageHistory');
  assert.equal(requests.filter(r=>r.case==='imageHistory').length,4);
  assert.equal(imageTask.result_head,'CASE_DONE:imageHistory');
@@ -883,7 +917,10 @@ try{
   assert.equal(peerWait.completed[0].result_head,'CASE_DONE:otherScene');
   atCapacity.push(...await Promise.all(capacityCases.slice(1).map(name=>spawnCase(name))));
   await until(()=>capacityCases.every(name=>requests.some(request=>request.case===name)));
-  await assert.rejects(spawnCase('capacityOverflow'),/3\/3 sub-agent tasks already running/);
+  const overflow=await rpc('tools/call',{name:'portal_subagent_spawn',arguments:{brief:'CASE:capacityOverflow'},_meta:{scene_id:'subagent-test-scene'}});
+  assert.equal(overflow.isError,true);
+  assert.match(overflow.content[0].text,/3\/3 sub-agent tasks already running/);
+  assert.deepEqual(overflow.structuredContent,{code:'subagent_capacity_reached',capacity:3});
   const ids=atCapacity.map(task=>task.task_id);
   assert.deepEqual(await waitTasks(ids,100),{completed:[],pending_task_ids:ids,timed_out:true});
   const waits=[waitTasks(ids,8000),waitTasks([first.task_id],8000)];
@@ -1027,11 +1064,38 @@ try{
  assert.equal(launchA.task_id,launchB.task_id);
  assert.equal([launchA,launchB].filter(receipt=>receipt.replayed).length,1);
  await assert.rejects(call('portal_subagent_spawn',{...load,brief:'A different brief'}),/request_id 已用于不同/);
- await until(()=>requests.some(request=>request.case==='orchestrationInterrupted'));
+ const interruptedText='已检查 3 个文件，尚未写入。';
+ await until(async()=>(await call('portal_subagent_status',{task_id:launchA.task_id})).result_head===interruptedText);
+ const activeTools=[];
+ if(!windows){
+  await writeFile(path.join(workspace,'crash-probe.cjs'),`
+   require('node:fs').writeFileSync(process.argv[2]+'.pid',String(process.pid));
+   setTimeout(()=>{},30000);
+  `);
+  for(const name of ['crashForeground','crashBackground']){
+   const task=await spawnCase(name);
+   const pid=await until(async()=>Number(await readFile(path.join(workspace,name+'.pid'),'utf8').catch(()=>'')));
+   process.kill(pid,0);
+   activeTools.push({task,pid});
+  }
+ }
  await start('full-access','SIGKILL');
  await until(()=>interruptedModelClosed);
+ for(const {task,pid} of activeTools){
+  assert.equal((await finish(task)).status,'interrupted');
+  await until(()=>{
+   try { process.kill(pid,0);return false; }
+   catch(error){assert.equal(error.code,'ESRCH');return true;}
+  },5000);
+ }
+ if(activeTools.length)report.cases.push({name:'portal-crash-stops-foreground-and-background-tools',status:'passed'});
  const interrupted=await until(async()=>{const task=await call('portal_subagent_status',{task_id:launchA.task_id});return task.status==='interrupted'&&task;});
  assert.equal(interrupted.status,'interrupted');
+ assert.equal(interrupted.result_head,interruptedText);
+ assert.equal((await call('portal_subagent_log',{task_id:launchA.task_id,stream:'result'})).output,interruptedText);
+ const interruption=await until(()=>callbacks.find(c=>c.task_id===launchA.task_id));
+ assert.equal(interruption.result.status,'interrupted');
+ assert.equal(interruption.result.result,interruptedText);
  const interruptedEvents=await call('portal_subagent_log',{task_id:launchA.task_id,stream:'events'});
  const lastEvent=JSON.parse(interruptedEvents.output.trim().split('\n').at(-1));
  assert.equal(lastEvent.kind,'finished');
@@ -1133,13 +1197,20 @@ try{
  lifetimeConfig.subagent.model_idle_timeout_secs=2;
  await writeFile(configFile,stringify(lifetimeConfig));
  await start();
+ if(compactionOnly || (!budgetOnly && !defaultWorkDirectoryOnly)){
+  await runCompactionCases({workspace,root,spawnCase,finish,call,until,callbacks,report,setModel:fn=>{compactionModel=fn;}});
+  compactionModel=undefined;
+ }
  const idle=await call('portal_subagent_spawn',{brief:'CASE:modelIdle'});
  assert.equal(idle.budget.timeout_secs,0);
  const idleResult=await finish(idle,10000);
  assert.equal(idleResult.status,'failed');
  assert.match(idleResult.error,/model made no progress for 2 seconds/);
- assert.match(idleResult.result_head,/Partial output before model stalled/);
- assert.equal((await until(()=>callbacks.find(item=>item.task_id===idle.task_id))).result.status,'failed');
+ assert.equal(idleResult.result_head,'Partial output before model stalled');
+ assert.equal((await call('portal_subagent_log',{task_id:idle.task_id,stream:'result'})).output,idleResult.result_head);
+ const idleCallback=await until(()=>callbacks.find(item=>item.task_id===idle.task_id));
+ assert.equal(idleCallback.result.status,'failed');
+ assert.equal(idleCallback.result.result,idleResult.result_head);
  report.cases.push({name:'model-idle-ignores-keepalive',status:'failed'});console.log('PASS model idle ignores keepalive');
  for(const name of ['modelProgress','modelTool']){
   const task=await call('portal_subagent_spawn',{brief:`CASE:${name}`});

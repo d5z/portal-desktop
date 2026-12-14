@@ -48,7 +48,7 @@ try {
       await writeFile(path.join(source,'desktop.plugin.json'),JSON.stringify({schemaVersion:1,apiVersion:1,minSdkVersion:'1.5.0',id:'example.network',name:'Network',version:'1.0.0',description:'Fixture',author:'Test',entry:'index.html',capabilities:['network','external.open'],contributes:{views:[{id:'main',title:'API'}]}}));
       await writeFile(path.join(source,'index.html'),${JSON.stringify(pluginHtml)});
       await registry.install(await readPlugin(source),{kind:'local'});
-      registerLocalProtocol(${JSON.stringify(root)},{handle:async()=>new Response('')},registry); configureLocalSession();
+      registerLocalProtocol(${JSON.stringify(root)}, { handle: async () => new Response('') }, { plugins: registry }); configureLocalSession();
       ipcMain.handle('open',()=>registry.open('example.network','main')); ipcMain.handle('close',(_,token)=>registry.close(token)); ipcMain.handle('call',(_, ...args)=>registry.call(...args));
       const window=new BrowserWindow({show:true,webPreferences:{preload:${JSON.stringify(path.join(root, 'preload.cjs'))},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       window.webContents.setWindowOpenHandler(()=>({action:'deny'}));

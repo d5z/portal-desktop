@@ -1,22 +1,24 @@
-import { llmMethods } from '../../shared/llm';
-import { HOME_CHAT_PATH } from '../../shared/home';
-import type { HomeChat } from '../home/chat';
-import { connectorResourceMethods } from '../../shared/connector-resources';
-import type { WorkNetwork } from '../work/network';
-import type { DshPluginManager } from '../plugins/dsh/manager';
-import { app, dialog, protocol, session, shell } from 'electron';
-import type { LocalFilePreviews } from './local-file-preview';
-import {AttachmentDownloads} from '../chat/downloads';
+import { protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+
+import { connectorResourceMethods } from '../../shared/connector-resources';
+import { HOME_CHAT_PATH } from '../../shared/home';
+import { llmMethods } from '../../shared/llm';
+import { officialPluginPathPrefix, pluginWorkAccessHeader } from '../../shared/plugins';
+
+import type { AttachmentDownloads } from '../chat/downloads';
 import type { ChatProxy } from '../chat/proxy';
-import type { PluginRegistry } from '../plugins/registry';
 import { remoteImage } from '../chat/remote-image';
-import { HTML_PREVIEW_RUNTIME, htmlPreviewPolicy } from './html-preview';
+import type { HomeChat } from '../home/chat';
 import type { ConnectorNetwork } from '../home/network';
+import type { DshPluginManager } from '../plugins/dsh/manager';
+import type { PluginRegistry } from '../plugins/registry';
 import type { SubagentModelNetwork } from '../subagent/network';
 import type { TownClient } from '../town/client';
-import { officialWorkPluginPath, pluginWorkAccessHeader } from '../../shared/plugins';
+import type { WorkNetwork } from '../work/network';
+import { HTML_PREVIEW_RUNTIME, htmlPreviewPolicy } from './html-preview';
+import type { LocalFilePreviews } from './local-file-preview';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html',
@@ -30,19 +32,34 @@ const MIME_TYPES: Record<string, string> = {
 const CHAT_CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https: data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-src beings://chat/iui-runtime.html";
 const CHAT_ASSETS = new Set(['loom.html', 'chat.js', 'highlight.css', 'chat.css', 'client-context.html', 'client-context.js', 'iui-runtime.html', 'chat-fonts.css', 'NotoSansSC.ttf']);
 
-export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?: PluginRegistry, downloads = new AttachmentDownloads(app.getPath('userData'), async current => {
-  const result=await dialog.showOpenDialog({title:'选择附件下载位置',defaultPath:current || app.getPath('downloads'),properties:['openDirectory','createDirectory']});
-  return result.canceled ? undefined : result.filePaths[0];
-}, file => shell.openPath(file), file => shell.showItemInFolder(file)), localFiles?: LocalFilePreviews, dshPlugins?: DshPluginManager, connectors?: ConnectorNetwork, subagent?: SubagentModelNetwork, shellURL: () => string = () => 'beings://desktop/', work?: WorkNetwork, town?: TownClient, installOfficialWork?: () => Promise<Response>, homeChat?: () => HomeChat | undefined) {
-  proxy.onAttachmentUploaded = (token,endpoint,id,checksum) => downloads.bindSource(token,endpoint,id,checksum);
+interface LocalProtocolServices {
+  plugins?: PluginRegistry;
+  downloads?: AttachmentDownloads;
+  localFiles?: LocalFilePreviews;
+  dshPlugins?: DshPluginManager;
+  connectors?: ConnectorNetwork;
+  subagent?: SubagentModelNetwork;
+  shellURL?: () => string;
+  work?: WorkNetwork;
+  town?: TownClient;
+  installOfficialPlugin?: (id: string) => Promise<Response>;
+  homeChat?: () => HomeChat | undefined;
+}
+
+export function registerLocalProtocol(assets: string, proxy: ChatProxy, services: LocalProtocolServices = {}) {
+  const { plugins, downloads, localFiles, dshPlugins, connectors, subagent, work, town, installOfficialPlugin, homeChat } = services;
+  const shellOrigin = () => {
+    const url = new URL(services.shellURL?.() ?? 'beings://desktop/');
+    return `${url.protocol}//${url.host}`;
+  };
+  if (downloads) proxy.onAttachmentUploaded = (token, endpoint, id, checksum) => downloads.bindSource(token, endpoint, id, checksum);
   protocol.handle('beings', async request => {
     const url = new URL(request.url);
     if (url.hostname === 'chat' && url.pathname.startsWith(HOME_CHAT_PATH + '/api/')) {
       return homeChat?.()?.handle(request) ?? new Response(null, { status: 503 });
     }
     if (request.headers.has(pluginWorkAccessHeader)) {
-      const shell = new URL(shellURL());
-      const cors = { 'Access-Control-Allow-Origin': `${shell.protocol}//${shell.host}`, Vary: 'Origin', 'Cache-Control': 'no-store' };
+      const cors = { 'Access-Control-Allow-Origin': shellOrigin(), Vary: 'Origin', 'Cache-Control': 'no-store' };
       const grant = await plugins?.authorizeWorkRequest(request);
       if (!work || !grant) return Response.json({ error: '插件事项访问已失效。' }, { status: 403, headers: cors });
       const headers = new Headers(request.headers);
@@ -58,8 +75,7 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
     }
     const methods = url.hostname === 'chat' && llmMethods[url.pathname];
     if (methods) {
-      const shell = new URL(shellURL());
-      const origin = `${shell.protocol}//${shell.host}`;
+      const origin = shellOrigin();
       const source = request.headers.get('Origin');
       if (source && source !== origin && source !== 'beings://chat') return new Response(null, { status: 403 });
       const headers = { 'Access-Control-Allow-Origin': source || origin, Vary: 'Origin' };
@@ -73,21 +89,19 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
     }
     if (work?.nativeHost(url.hostname)) return work.native(request);
     if (url.hostname === 'desktop' && work?.matches(url.pathname)) return work.handle(request);
-    if (url.hostname === 'desktop' && url.pathname === officialWorkPluginPath && !url.search && installOfficialWork) {
-      const shell = new URL(shellURL());
-      const origin = `${shell.protocol}//${shell.host}`;
+    if (url.hostname === 'desktop' && url.pathname.startsWith(officialPluginPathPrefix) && !url.search && installOfficialPlugin) {
+      const origin = shellOrigin();
       const source = request.headers.get('Origin');
       if (source && source !== origin) return Response.json({ error: '请从客户端工具库安装插件。' }, { status: 403 });
       const headers = { 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Cache-Control': 'no-store' };
       if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
-      const response = await installOfficialWork();
+      const response = await installOfficialPlugin(url.pathname.slice(officialPluginPathPrefix.length));
       const resultHeaders = new Headers(response.headers);
       for (const [key, value] of Object.entries(headers)) resultHeaders.set(key, value);
       return new Response(response.body, { status: response.status, headers: resultHeaders });
     }
     if (url.hostname === 'desktop' && url.pathname === '/api/contacts' && !url.search && town) {
-      const shell = new URL(shellURL());
-      const origin = `${shell.protocol}//${shell.host}`;
+      const origin = shellOrigin();
       const source = request.headers.get('Origin');
       if (source && source !== origin) return new Response(null, { status: 403 });
       const headers = new Headers({ 'Access-Control-Allow-Origin': origin, Vary: 'Origin' });
@@ -109,7 +123,7 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
       'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': htmlPreviewPolicy(), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
     } });
     if (url.hostname === 'preview' && localFiles) return localFiles.resource(request);
-    if (url.hostname === 'chat' && url.pathname === '/api/local-downloads') return downloads.handle(request,proxy);
+    if (url.hostname === 'chat' && url.pathname === '/api/local-downloads') return downloads?.handle(request, proxy) ?? new Response(null, { status: 404 });
     if (url.hostname === 'plugins' && request.method === 'GET' && plugins) return plugins.document(url);
     if (url.hostname === 'chat' && (url.pathname.startsWith('/api/') || url.pathname === '/health')) return proxy.handle(request);
     if (!['desktop', 'chat'].includes(url.hostname) || request.method !== 'GET') return new Response('Not found', { status: 404 });

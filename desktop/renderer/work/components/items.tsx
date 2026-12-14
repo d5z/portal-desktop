@@ -4,7 +4,7 @@ import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
-import { workQueueNotice, workQueuedLaunch, workAcceptedDelivery, workNeedsAttention, workProjectProgress, workReviewExecution, workPendingDependency, workPriorities, workRunQuestions, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work/domain';
+import { workQueueNotice, workPrerequisites, workDispatchStatus, workReviewing, workAcceptedDelivery, workNeedsAttention, workProjectProgress, workReviewExecution, workPendingDependency, workPriorities, workRunQuestions, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work/domain';
 import { workSessionStages, workStatus } from '../../../shared/work/view';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
@@ -18,7 +18,7 @@ import { WorkAutomation } from '../projects/automation';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkModelPicker } from '../sessions/model-picker';
 import { hasWorkRequirements } from '../models/requirements';
-import { WorkTaskRow, workStageChoices, type WorkTaskMenu } from '../tasks/task-row';
+import { WorkTaskAssignment, WorkTaskRow, workStageChoices, type WorkTaskMenu } from '../tasks/task-row';
 import { WorkSubtasks } from '../tasks/subtasks';
 import { RequirementReading, WorkTaskRequirementHistory, WorkTaskRequirements } from '../tasks/task-requirements';
 import { WorkTaskExecution, WorkTaskExecutionDetails } from '../tasks/task-execution';
@@ -42,13 +42,15 @@ import detailStyles from './item-details.module.scss';
 
 const priorities = Object.keys(workPriorities) as WorkItemFields['priority'][];
 const date = (value: number) => new Date(value).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const arranging = (item: WorkItem) => !!workQueuedLaunch(item) || item.launches?.at(-1)?.status === 'starting' || (!!item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now());
-const dispatchStatus = (item: WorkItem) => workQueuedLaunch(item) ? workQueueNotice
-  : item.launches?.at(-1)?.status === 'starting' ? '正在等待执行器启动'
-  : item.launches?.at(-1)?.status === 'unconfirmed' ? '启动回执尚未确认，请先核对已有运行'
-  : item.dispatch?.error || (item.dispatch
-  ? arranging(item) ? item.dispatch.queued ? 'Being 正在安排' : '正在确认接管请求' : '接管请求已过期，可重新准备安排'
-  : item.stage === 'in_progress' && !item.runIds.length ? '尚未启动运行' : '');
+function dispatchStatus(item: WorkItem) {
+  const status = workDispatchStatus(item);
+  if (status === 'queued') return workQueueNotice;
+  if (status === 'starting') return '正在等待执行器启动';
+  if (status === 'unconfirmed') return '启动回执尚未确认，请先核对已有运行';
+  if (status === 'pending') return item.dispatch?.queued ? 'Being 正在安排' : '正在确认接管请求';
+  return item.dispatch?.error || (item.dispatch ? '接管请求已过期，可重新准备安排'
+    : item.stage === 'in_progress' && !item.runIds.length ? '尚未启动运行' : '');
+}
 
 function WorkDeliveryRow({ run, review, accepted, open, lead, current, children }: {
   run: WorkExecutionVersion; review: boolean; accepted?: boolean; open?: () => void; lead?: string; current?: boolean; children?: ReactNode;
@@ -244,7 +246,10 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const sentForReview = item?.handoff?.callback;
   const reviewReceipt = latestDelivery && sentForReview?.resultId === latestDelivery.resultId ? sentForReview : undefined;
   const runQuestions = item ? workRunQuestions(item) : [];
-  const pendingReview = item?.stage === 'review' && !runQuestions.length && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
+  const dispatch = item && workDispatchStatus(item);
+  const awaitingDispatch = dispatch && dispatch !== 'failed';
+  const checkReceipt = dispatch === 'unconfirmed' || item?.launches?.at(-1)?.status === 'starting';
+  const pendingReview = item?.stage === 'review' && !awaitingDispatch && !runQuestions.length && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
     executions.at(-1)?.status === 'done' ? latestDelivery : undefined;
   const acceptedDelivery = workAcceptedDelivery(item);
   const currentDelivery = liveDelivery?.status === 'done' ? liveDelivery : undefined;
@@ -296,21 +301,21 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const itemProject = detailTask && work.projects.find(project => project.id === detailTask.projectId);
   const directory = item?.workspace?.directory || itemProject?.directory || latestResult?.workdir || runs.find(run => run.directory)?.directory;
   const wakeup = item?.wakeup;
-  const dependency = wakeup?.kind === 'task_done' ? items.find(row => row.id === wakeup.itemId) : undefined;
+  const prerequisites = item ? workPrerequisites(item, items) : [];
   const launchNotice = item && dispatchStatus(item);
-  const awaitingDispatch = !!item && (arranging(item) || item.launches?.at(-1)?.status === 'unconfirmed');
   const lastCheck = launchCheck?.itemId === item?.id ? launchCheck?.text : undefined;
   const editingGoal = work.goalForProject(editing?.projectId);
   const editingAgent = work.executorChoices.find(agent => agent.id === editing?.executor);
   const projectExecutor = itemProject?.rules?.executor;
-  const assignedExecutor = item?.executor || item?.wakeup?.executor || projectExecutor;
   const availableExecutors = work.executorChoices.filter(agent => agent.available && agent.canExecute !== false);
-  const launchExecutor = assignedExecutor || availableExecutors.find(agent => launchChoice?.itemId === item?.id && agent.id === launchChoice?.executor)?.id || availableExecutors[0]?.id;
+  const selectedExecutor = launchChoice && launchChoice.itemId === item?.id && work.canExecute(launchChoice.executor)
+    ? launchChoice.executor : undefined;
+  const launchExecutor = item?.executor || selectedExecutor || item?.wakeup?.executor || projectExecutor || availableExecutors[0]?.id;
   const ready = work.canExecute(launchExecutor);
   const showDirectStart = item && (item.stage === 'todo' || item.stage === 'blocked' || (item.stage === 'in_progress' && !item.runIds.length));
   const progressWait = item && workPendingDependency(item, items);
   const waitingForDependency = showDirectStart && progressWait;
-  const canStart = showDirectStart && !waitingForDependency && !busy && !awaitingDispatch && sceneId && (!item.isolated || itemProject?.directory) && !runs?.some(row => row.task && isActiveTaskStatus(row.task.status));
+  const canStart = showDirectStart && !waitingForDependency && !runQuestions.length && !busy && !awaitingDispatch && sceneId && (!item.isolated || itemProject?.directory) && !runs?.some(row => row.task && isActiveTaskStatus(row.task.status));
   const setupNotice = waitingForDependency || showDirectStart && (item.isolated && !itemProject?.directory ? '独立 Git 工作树需要项目文件夹。' : !ready
     ? item.executor ? '任务指定的执行器当前不可用。'
       : availableExecutors.length ? '当前执行器不可用，可另选本次执行器。' : '暂无可用执行器。' : '');
@@ -373,27 +378,17 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
     if (editor?.draftKey) work.storeItemDraft(editor.draftKey, work.itemEditor.fields);
     work.changed();
   };
-  const start = async (target: WorkItem) => {
-    const launch = target.launches?.at(-1);
-    const requestId = launch?.status === 'starting' || launch?.status === 'unconfirmed'
-      ? launch.id : target.runIds.length ? crypto.randomUUID() : undefined;
-    try {
-      await work.workRequest(`items/${target.id}/runs`, 'POST', {
-        scene_id: sceneId, request_id: requestId, executor: target.executor ? undefined : launchExecutor,
-      });
-    } finally {
-      await work.refresh({ changed: true });
-    }
-  };
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!editor || !editing) return;
+    const launch = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'launch';
+    const endpoint = work.endpoint;
     void perform(async () => {
       const original = editor.original;
       const changes = original ? Object.fromEntries(Object.entries(editing).filter(([key, value]) =>
         value !== original[key as keyof WorkItemFields])) : editing;
-      const saved = await work.saveItem(editor.id, changes, editor.expectedVersion);
-      if (!editor.id && showList && !peek) setCreated({ scope: project, item: saved });
+      const saved = await work.saveItem(editor.id, changes, editor.expectedVersion, launch ? { sceneId, executor: createExecutor } : undefined);
+      if (endpoint === work.endpoint && !launch && !editor.id && showList && !peek && !editor.originGoal) setCreated({ scope: project, item: saved });
     });
   };
   const acceptDelivery = item && pendingReview && <WorkButton variant="primary" icon="check"
@@ -403,14 +398,21 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
     {changedPlan && `已按要求 v${changedPlan.version} 复核，`}验收{changedPlan && pendingReview.deliveryVersion ? ' v' + pendingReview.deliveryVersion : '通过'}
   </WorkButton>;
   if (viewingConversation) return null;
-  const executionFields = editing && <div className={styles.itemFields}>
-    <label>执行器<select ref={executorInput} aria-label="执行器" value={editing.executor && !editingAgent ? '__unavailable' : editing.executor}
+  const createExecutor = editing?.executor || defaultExecutor || '';
+  const offerLaunch = creatingItem && editing?.stage === 'todo' && !!createExecutor;
+  const launchIssue = !work.canExecute(createExecutor) ? '执行器当前不可用' : !sceneId ? '请先打开对话'
+    : editing?.isolated && !editingProjectDirectory ? '独立工作树需要项目文件夹' : '';
+  const executorSelect = editing && (
+    <label className={creatingItem ? styles.createExecutor : undefined}>{editingExecution && '执行器'}<select ref={executorInput} aria-label="执行器" value={editing.executor && !editingAgent ? '__unavailable' : editing.executor}
       onChange={event => update({ executor: event.target.value, modelSelection: null })}>
       {editing.executor && !editingAgent && <option value="__unavailable" disabled>
         {work.agents.find(agent => agent.id === editing.executor)?.name || editing.executor}（当前不可用）
       </option>}
-      <option value="">{defaultExecutor ? `${work.agents.find(agent => agent.id === defaultExecutor)?.name || defaultExecutor}（项目默认）` : '由 Being 选择'}</option>
+      <option value="">{defaultExecutor ? `${work.agents.find(agent => agent.id === defaultExecutor)?.name || defaultExecutor}（项目默认）` : '选择执行器'}</option>
       {work.executorChoices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
+  );
+  const executionFields = editing && <div className={styles.itemFields}>
+    {editingExecution && executorSelect}
     {editingAgent?.capabilities?.models && <label>模型
       <WorkModelPicker key={editing.executor} endpoint={work.endpoint} executor={editing.executor} value={editing.modelSelection}
         disabled={busy} onChange={modelSelection => update({ modelSelection })} />
@@ -439,9 +441,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const otherQuestions = item?.questions?.filter(question => !attentionQuestions.includes(question)) ?? [];
   const blocked = item && taskAttention && (item.reason !== undefined || item.stage === 'blocked' && !runQuestions.length);
   const attentionReason = item && (item.reason || attentionById.get(item.id)?.reason);
-  const automaticReview = item?.handoff && (
-    item.handoff.status === 'armed' || item.handoff.status === 'starting' ||
-    (item.handoff.executor === 'being' && reviewReceipt?.delivered));
+  const automaticReview = item && workReviewing(item);
   const taskMenu = detailTask && taskMenuProps(detailTask);
   const titleAction = !peek && taskMenu && <WorkIconButton icon="more" compact label="任务操作"
     className={detailStyles.documentMenu} {...taskMenu} onClick={taskMenu.onContextMenu} />;
@@ -455,12 +455,20 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
     {attentionQuestions.map(renderQuestion)}
     {blocked && <div className={detailStyles.blocked}>
       <p><WorkIcon name="error" width="14" height="14" />{attentionReason || workStages.blocked}</p>
-      {item.reason !== undefined && <WorkButton variant="secondary"
+      {item.reason !== undefined && !checkReceipt && <WorkButton variant="secondary"
         onClick={() => { work.blockerItemId = item.id; work.changed(); }}>处理阻塞</WorkButton>}
     </div>}
   </section>;
   const discuss = beingAction && <WorkButton icon="conversation" disabled={busy} className={detailStyles.discuss}
     title="加入 Being 对话草稿" onClick={() => void perform(beingAction.open)}>{beingAction.label}</WorkButton>;
+  const quickStart = item?.stage === 'todo' && !item.runIds.length && !awaitingDispatch &&
+    !progressWait && !attentionQuestions.length && !blocked && item.wakeup?.status !== 'armed';
+  const primaryAction = item && (checkReceipt
+    ? <WorkButton icon="refresh" variant="primary" disabled={busy} onClick={() => checkDispatch(item)}>查询原派发</WorkButton>
+    : quickStart ? <WorkTaskAssignment key={item.id} work={work} item={item} sceneId={sceneId} reportError={reportError} fallback={discuss} />
+    : progressWait ? prerequisites.filter(row => row.stage !== 'done').map(row =>
+      <WorkButton key={row.id} icon="open" variant="secondary" onClick={() => openItem(row)}>查看前置任务「{row.title}」</WorkButton>)
+    : !awaitingDispatch && !automaticReview && !attentionQuestions.length && (!blocked || item.stage === 'blocked') && discuss);
   const taskDelivery = item && shownDelivery && <section className={styles.itemPlan} aria-label={shownDelivery.status === 'done' ? '成果' : '运行结果'} data-task-content="results">
     {requestedDelivery && requestedDelivery !== currentDelivery && <header>
       <small>历史版本 · 只读</small>
@@ -486,9 +494,10 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
         {changedPlan.description && <p className={styles.itemDescription}>{changedPlan.description}</p>}
         <RequirementReading plan={changedPlan} description={changedPlan.description} onPlace={onPlace} />
       </section>}
-      <WorkDeliveryChecks key={shownDelivery.resultId} item={item} run={shownDelivery} work={work} editable={!!pendingReview} discuss={pendingReview && discuss}
+      {automaticReview && shownDelivery === currentDelivery && <p className={styles.hint} role="status">自动审核中，可在下方查看进展。</p>}
+      <WorkDeliveryChecks key={shownDelivery.resultId} item={item} run={shownDelivery} work={work} editable={!!pendingReview} discuss={pendingReview && !automaticReview && discuss}
         draftRework={deliveryThread?.tasks.at(-1)?.status === 'done' ? message => draftRework(deliveryThread.id, message) : undefined}>
-        {acceptDelivery}
+        {automaticReview && acceptDelivery ? <details><summary className={styles.detailDisclosure}>手动验收</summary>{acceptDelivery}</details> : acceptDelivery}
       </WorkDeliveryChecks>
     </div>
   </section>;
@@ -512,7 +521,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
               }
               work.setTaskDisplay({ showDone: !!hiddenDone || display.showDone, showCancelled: !!hiddenCancelled || display.showCancelled });
             }}>显示任务</WorkButton>
-          </div> : rows.length || hasVisibleGroups ? <WorkTaskGroups key={work.taskViewDraft ? 'draft-groups' : 'groups:' + (work.activeSavedTaskView || project)} work={work} groups={groups} grouping={grouping} display={display} collection
+          </div> : rows.length || hasVisibleGroups ? <WorkTaskGroups sceneId={sceneId} key={work.taskViewDraft ? 'draft-groups' : 'groups:' + (work.activeSavedTaskView || project)} work={work} groups={groups} grouping={grouping} display={display} collection
             busy={busy} showEmptyGroups={showEmptyGroups} filtering={filtering} projectContext={!!project}
             open={openFromList} menu={(row, actions = []) => taskMenuProps(row,
               !selecting && !work.taskViewDraft && row.id.startsWith('work_')
@@ -565,10 +574,10 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                   {titleAction}
                 </div>}
                 properties={taskProperties} decision={taskDecision} delivery={taskDelivery}
-                actions={!pendingReview && discuss && <div className={detailStyles.documentActions} role="group" aria-label="任务操作">{discuss}</div>} />
+                actions={!pendingReview && primaryAction && <div className={detailStyles.documentActions} role="group" aria-label="任务操作">{primaryAction}</div>} />
               <div className={styles.itemDetailLayout}>
                 <WorkTaskExecution deliveryVisible={shownDelivery?.taskId} sessions={runs} activeId={activeSession?.id} stage={item.stage} work={work}
-                  showPreview={!latestSummary || !!liveSession} notice={lastCheck || launchNotice || progressWait || undefined}
+                  showPreview={!latestSummary || !!liveSession} notice={progressWait || lastCheck || launchNotice || undefined}
                   openDispatch={item.dispatch && (() => openSource(item.dispatch!.sceneId))}
                   reviewNotice={reviewReceipt ? (reviewReceipt.delivered ? '交付已送给 Being 核验'
                     : reviewReceipt.error ? '核验请求送达失败' : '核验请求等待送达')
@@ -576,7 +585,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                   syncError={[workflow?.reviewError, workflow?.callback?.error, item.handoff?.callback?.error].filter(Boolean).join(' · ')}
                   attentionReason={blocked ? attentionReason : undefined}>
                   {!!subtasks.length && <WorkSubtasks item={item} tasks={subtasks} work={work} renderRow={child =>
-                    <WorkTaskRow key={child.id} item={child} work={work} subtask open={() => {
+                    <WorkTaskRow sceneId={sceneId} key={child.id} item={child} work={work} subtask open={() => {
                       subtaskOrigins.current.set(item.id, child.id);
                       openItem(child);
                     }} menu={taskMenuProps(child)} attention={attentionById.get(child.id)}
@@ -590,11 +599,9 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                     onOpenChange={open => work.setTaskDetailSection('task-workflow', open)}>
                     <section className={styles.itemPlan} aria-labelledby="task-workflow-heading" data-task-section="task-workflow">
                       <h3 id="task-workflow-heading" className={detailStyles.sectionToggle}><Collapsible.Trigger type="button">
-                        执行设置与编排<WorkIcon name="chevron-right" width="14" height="14" />
+                        执行设置<WorkIcon name="chevron-right" width="14" height="14" />
                       </Collapsible.Trigger></h3>
                       <Collapsible.Content>
-                        {['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') &&
-                          <WorkButton icon="refresh" disabled={busy} onClick={() => checkDispatch(item)}>查询原派发</WorkButton>}
                         <div className={detailStyles.executionActions}>
                           <button type="button" disabled={busy} onClick={() => work.editItemExecution(item)}>
                             <WorkIcon name="settings" width="14" height="14" />配置执行器与环境
@@ -616,16 +623,19 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                             <dd><span className={styles.branchName} title={item.workspace?.directory}>{item.workspace?.branch || '首次执行时创建'}</span></dd>
                             {item.workspace && <dd className={styles.routeAction}><button type="button" onClick={() => copyDirectory(item.workspace!.directory)}>复制工作树路径</button></dd>}
                           </div>}
+                          {prerequisites.length > 0 && <div>
+                            <dt>前置任务</dt>
+                            {prerequisites.map(row => <dd key={row.id}>
+                              <button className={styles.dependencyLink} type="button" onClick={() => openItem(row)}>{row.title} · {workStages[row.stage]}</button>
+                            </dd>)}
+                          </div>}
                           {wakeup && <div>
                             <dt>自动启动条件</dt>
-                            <dd>{dependency
-                              ? <button className={styles.dependencyLink} type="button" onClick={() => openItem(dependency)}>{dependency.title} · {workStages[dependency.stage]}</button>
-                              : wakeup.kind === 'at' ? date(wakeup.at) : wakeup.kind === 'children_done' ? '全部子任务完成' : '前置任务已移除'}
-                            </dd>
+                            <dd>{wakeup.kind === 'at' ? date(wakeup.at) : wakeup.kind === 'children_done' ? '全部子任务完成' : '前置任务全部验收'}</dd>
                           </div>}
                         </dl>
-                        {showDirectStart && <div className={detailStyles.executionActions}>
-                          {!assignedExecutor && availableExecutors.length > 0 && <label>
+                        {showDirectStart && !quickStart && <div className={detailStyles.executionActions}>
+                          {!item.executor && availableExecutors.length > 0 && <label>
                             本次执行器
                             <select aria-label="本次执行器" value={launchExecutor} disabled={busy || awaitingDispatch || !!activeSession}
                               onChange={event => setLaunchChoice({ itemId: item.id, executor: event.target.value })}>
@@ -633,17 +643,17 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                               {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}{agent.id === projectExecutor ? '（项目默认）' : ''}</option>)}
                             </select>
                           </label>}
-                          <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => start(item))}>
+                          <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => work.startItem(item, sceneId, launchExecutor))}>
                             <WorkIcon name={item.runIds.length ? 'refresh' : 'play'} width="14" height="14" />
                             {item.runIds.length ? '直接重新执行' : '直接启动执行'}
                           </button>
                         </div>}
-                        {setupNotice && <p className={detailStyles.executionPreview} role="status">{setupNotice}</p>}
+                        {!quickStart && setupNotice && <p className={detailStyles.executionPreview} role="status">{setupNotice}</p>}
                         <WorkAutomation key={item.id + ':handoff'} item={item} work={work} sceneId={sceneId} kind="handoff" />
                         <WorkAutomation key={item.id + ':wakeup'} item={item} work={work} sceneId={sceneId} kind="wakeup" />
                         <div className={styles.planActions} role="group" aria-label="编排操作">
                           <button type="button" title="在主对话准备方案草稿，发送后请 Being 起草方案" onClick={() => plan(item)}><WorkIcon name="delegate" width="14" height="14" />起草办理方案</button>
-                          <button type="button" title="编辑办理步骤并准备对话草稿" onClick={openCanvas}><WorkIcon name="workflow" width="14" height="14" />编排画布</button>
+                          <button type="button" title="编辑办理步骤并准备对话草稿" onClick={openCanvas}><WorkIcon name="workflow" width="14" height="14" />编辑执行计划</button>
                         </div>
                         {!!item.runGroups?.length && <WorkGroupRuns key={item.id} work={work} item={item} />}
                         <WorkTaskExecutionDetails sessions={runs} activeId={activeSession?.id} work={work} copyDirectory={copyDirectory} />
@@ -738,6 +748,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
               <WorkFieldPicker className={styles.taskChip} label="项目" value={editing.projectId} disabled={!!editing.parentId} searchLabel="搜索项目"
                 options={[{ value: '', label: '未分配项目' }, ...work.projects.map(row => ({ value: row.id, label: row.name }))]}
                 onChange={projectId => update({ projectId })}><WorkIcon name="project" width="14" height="14" /></WorkFieldPicker>
+              {executorSelect}
               <WorkFieldPicker className={styles.taskChip} width={168} label="优先级" value={editing.priority}
                 options={priorities.map(value => ({ value, label: value === 'none' ? '优先级' : `${workPriorities[value]}优先级` }))}
                 onChange={priority => update({ priority })}><WorkPriorityMark priority={editing.priority} /></WorkFieldPicker>
@@ -778,10 +789,12 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                 if (creatingItem) work.storeItemDraft(editor.draftKey!);
                 closeEditor();
               }}>取消</WorkButton>
-              <WorkButton type="submit" variant="primary" icon={creatingItem ? 'add' : 'edit'} pending={busy} disabled={!editing.title.trim()} disabledReason="请输入任务标题">
+              <WorkButton type="submit" variant={offerLaunch ? "secondary" : "primary"} icon={creatingItem ? 'add' : 'edit'} pending={busy} disabled={!editing.title.trim()} disabledReason="请输入任务标题">
                 {creatingItem ? '创建任务' : '保存修改'}
                 {creatingItem && <kbd aria-hidden="true">↵</kbd>}
               </WorkButton>
+              {offerLaunch && <WorkButton type="submit" value="launch" variant="primary" icon="play"
+                disabled={busy || !editing.title.trim() || !!launchIssue} disabledReason={launchIssue || '请输入任务标题'}>创建并启动</WorkButton>}
             </div>
           </footer>
         </form>}

@@ -55,6 +55,7 @@ it.each(['live', 'replay'])('pairs parallel calls and retains errors through %s 
   const events = [
     ['tool_use', { call_id: 'a', name: 'portal_exec', input: { command: 'first' } }],
     ['tool_use', { call_id: 'b', name: 'portal_exec', input: { command: 'second' } }],
+    ['tool_use', { call_id: 'c', name: 'search_web', input: { query: 'news' } }],
     ['tool_result', { call_id: 'a', content: 'first failed\ncompiler diagnostics', is_error: true, exit_code: 1, duration_ms: 200 }],
     ['tool_use', { call_id: 'a', name: 'portal_exec' }],
     ['tool_result', { call_id: 'a', content: 'duplicate must not replace failure', is_error: false }],
@@ -64,16 +65,18 @@ it.each(['live', 'replay'])('pairs parallel calls and retains errors through %s 
       await f.runtime.send('run tools'); await vi.advanceTimersByTimeAsync(20);
       for (const [type, data] of events) f.emit(type, data);
     } else {
-      f.setActive({ stream_id: 'replay', scene_id: 'room', origin: 'human', finished: false, next_seq: 6,
+      f.setActive({ stream_id: 'replay', scene_id: 'room', origin: 'human', finished: false, next_seq: events.length + 1,
         events: events.map(([event, data], index) => ({ seq: index + 1, event, data: { scene_id: 'room', ...data } })) });
       await vi.advanceTimersByTimeAsync(10020);
     }
     await vi.advanceTimersByTimeAsync(250);
-    expect(f.tools()).toHaveLength(2);
+    expect(f.tools()).toHaveLength(3);
     expect(f.tools()[0]).toMatchObject({ toolCallId: 'a', done: true, error: true, resultDetail: 'first failed\ncompiler diagnostics', exitCode: 1 });
     expect(f.tools()[1]).toMatchObject({ toolCallId: 'b' });
     expect(f.tools()[1].done).toBeUndefined();
-    expect(f.state.items.find(item => item.kind === 'run')).toMatchObject({ status: 'working' });
+    expect(f.state.items.find(item => item.kind === 'run')).toMatchObject({
+      status: 'working', label: '正在运行 search_web', arg: 'news',
+    });
   } finally { f.runtime.dispose(); }
 });
 

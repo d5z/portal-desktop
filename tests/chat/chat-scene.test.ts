@@ -99,6 +99,31 @@ describe('desktop scene request scope', () => {
 });
 
 describe('multiple sessions for one Being', () => {
+  it('keeps large desktop directories and rejects invalid edits without replacing the loaded scenes', async () => {
+    const directory = await profile();
+    const main = await loadDesktopScene(directory, 'test');
+    const sessions = new ChatSessions(directory, main);
+    const file = path.join(directory, 'chat-sessions.json');
+    const scenes = Array.from({ length: 501 }, (_, index) => ({ ...main, scene_id: `legacy:${index}` }));
+    const active = scenes[0].scene_id;
+    const saved = (alice: unknown) => JSON.stringify({ version: 1, groups: { alice } });
+    await writeFile(file, saved({ active, scenes }));
+    await sessions.load();
+    expect(sessions.list('alice')).toEqual(scenes);
+    for (const group of [
+      { active, scenes: [scenes[0], { ...main, scene_id: '旧对话' }] },
+      { active, scenes: [scenes[0], scenes[0]] },
+      { active: 'missing', scenes: [scenes[0]] },
+      { active, scenes: [{ scene_id: active, scene_meta: { scene_label: ' ' } }] },
+    ]) {
+      const raw = saved(group);
+      await writeFile(file, raw);
+      await expect(sessions.load()).rejects.toThrow('对话目录无效');
+      expect(await readFile(file, 'utf8')).toBe(raw);
+      expect(sessions.current('alice')).toEqual(scenes[0]);
+    }
+  });
+
   it('opens the original main conversation and preserves all saved history across restarts', async () => {
     const directory = await profile();
     const fallback = await loadDesktopScene(directory, 'test');

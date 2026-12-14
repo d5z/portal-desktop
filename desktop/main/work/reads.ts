@@ -1,6 +1,6 @@
 import { AgentError } from '../agent-bridge/protocol';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent';
-import { workAcceptedDelivery, workLatestDelivery, type WorkBlocker, type WorkItem, type WorkResult } from '../../shared/work/domain';
+import { workReviewing, workAcceptedDelivery, workLatestDelivery, type WorkBlocker, type WorkItem, type WorkResult } from '../../shared/work/domain';
 
 const pageBytes = 8192;
 
@@ -69,10 +69,11 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
   const closed = item.stage === 'done' || item.stage === 'cancelled';
   const attention = closed || queued ? null : question ? { kind: 'answer_question' as const, id: question.id, reason: workReadExcerpt(question.prompt, 200) }
     : blocker || item.stage === 'blocked' ? { kind: 'inspect_blocker' as const, id: blocker?.id, reason: workReadExcerpt(blocker?.reason || session?.error, 200) }
+    : workReviewing(item) ? null
     : item.stage === 'review' && delivery ? { kind: 'review_delivery' as const, id: delivery.resultId }
     : pendingDelivery ? { kind: 'check_delivery' as const, id: runId } : null;
   return { id: item.id, title: workReadExcerpt(item.title, 120), goal: workReadExcerpt(item.goal || item.description, 180), stage: item.stage,
-    project_id: item.projectId, parent_id: item.parentId || undefined, goal_ids: item.goalIds || [], executor: item.executor || undefined, plan_version: item.planHistory?.at(-1)?.version || 1,
+    project_id: item.projectId, depends_on: item.dependsOn, parent_id: item.parentId || undefined, goal_ids: item.goalIds || [], executor: item.executor || undefined, plan_version: item.planHistory?.at(-1)?.version || 1,
     updated_at: item.updatedAt, work_url: `beings://work/${item.id}`,
     ...(item.runGroups?.length && { run_groups: item.runGroups.slice(-5).reverse().map(group => ({ request_id: group.id, count: group.runs.length })) }),
     latest_run: { id: queued ? undefined : runId, status: latestStatus, executor: queued ? 'internal' : session?.executor || recorded?.executor || item.executor || undefined,

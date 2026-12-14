@@ -86,7 +86,7 @@ try {
     protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
     app.whenReady().then(()=>{
       const files=new LocalFilePreviews(()=>${JSON.stringify(workspace)});
-      registerLocalProtocol(${JSON.stringify(dir)},{handle:async()=>new Response('fixture')},undefined,undefined,files);configureLocalSession();
+      registerLocalProtocol(${JSON.stringify(dir)},{handle:async()=>new Response('fixture')}, { localFiles: files });configureLocalSession();
       const {window}=createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:()=>{},onBrowser:()=>{},onClosed:()=>{}});
       globalThis.revealFile=p=>files.reveal(p,file=>console.log('Revealed file: '+file));
       for(const [channel,run] of [['beings:local-file-preview',p=>files.preview(p)],['beings:local-file-release',id=>files.release(id)],['beings:local-files-check',paths=>files.available(paths)],['beings:local-file-reveal',globalThis.revealFile]])ipcMain.handle(channel,(event,value)=>{if(event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted');return run(value);});

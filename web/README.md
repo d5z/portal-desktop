@@ -6,13 +6,28 @@
 
 ## 运行网页版
 
-从源码开发需要 Node.js 22.12 或更新版本。在仓库根目录执行 `npm ci`，再运行 `npm run dev:web`。
+从源码开发使用 Node.js 22（至少 22.13）或 24 及以上版本。在仓库根目录运行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci` 和 `npm run dev:web`，默认打开地址为 `http://127.0.0.1:5174`。已有桌面开发环境可直接运行第二条命令。
 
 | 版本 | 构建命令 | 如何打开 |
 | --- | --- | --- |
 | 独立服务 | `npm run package:web` | 解压 `out/town-web.tar.gz`，进入 `web` 目录执行 `node server.mjs`，打开 `http://127.0.0.1:4174` |
 | 静态网站 | `npm run package:web:static` | 将 `out/town-web-oss.zip` 解压到网站根目录或子目录，通过 HTTPS 打开 `index.html` |
 
-独立服务可以用 `HOST` 和 `PORT` 设置监听地址与端口。反向代理需允许流式响应。静态网站默认直连 Being 与 Town，需要服务允许跨域访问。可通过 `WEB_STATIC_API_BASE` 在构建时指定 HTTPS 服务地址。请勿将凭据写入公开的站点配置。
+## 部署配置
+
+独立服务默认只监听本机，可在启动时用 `HOST` 和 `PORT` 修改。反向代理需保留站点的 Host 请求头并允许流式响应。静态站点默认直连 Being 与 Town，目标服务需允许站点跨域访问。
+
+| 变量 | 生效时间 | 用途 |
+| --- | --- | --- |
+| `WEB_TOWN_ORIGIN` | 服务启动 | Town 服务的源，默认 `https://beings.town`。仅使用协议、主机和端口 |
+| `WEB_LOOM_ENDPOINT` | 服务启动 | 可选的 Loom 服务地址，可包含路径。浏览器连接的地址与 `/_web/config` 返回的地址匹配时使用转接 |
+| `WEB_ALLOWED_ORIGINS` | 服务启动 | 允许跨域调用该服务的站点源，以逗号分隔，例如 `https://town.example.org`。不带路径或尾斜杠 |
+| `WEB_STATIC_API_BASE` | 构建静态站点 | 指定 HTTPS 网关地址，例如 `https://api.example.org`。跨域部署时在网关允许静态站点的源 |
+
+站点配置可被访问者读取。请勿将带有令牌的 Loom 链接写入环境变量或打包文件。上述服务地址不接受用户名、密码、查询参数或片段。
 
 手机上可以从设置页添加到主屏幕。浏览器回到前台后会重新检查对话进度。
+
+## 分发与署名
+
+网页版采用 Apache-2.0 许可。两种发行包的根目录均包含 `LICENSE`、`NOTICE` 和第三方许可文件。重新打包或部署静态站点时请保留这些文件。自定义版本建议标明维护方和支持渠道。

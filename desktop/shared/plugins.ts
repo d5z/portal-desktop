@@ -51,8 +51,7 @@ export interface PluginManifest {
   capabilities: PluginCapability[];
   contributes: { agent?: PluginAgentContract; views: { id: string; title: string; icon?: string }[]; commands?: PluginCommand[]; settingsView?: string; slots?: PluginSlot[]; workView?: string };
 }
-export const OFFICIAL_WORK_PLUGIN = 'beings.work-example';
-export const officialWorkPluginPath = `/api/plugins/${OFFICIAL_WORK_PLUGIN}`;
+export const officialPluginPathPrefix = '/api/plugins/';
 
 export function pluginUpgradeAvailable(version: string, current: string) {
   return !!valid(version) && !!valid(current) && gt(version, current);

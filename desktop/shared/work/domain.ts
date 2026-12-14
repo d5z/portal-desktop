@@ -14,10 +14,11 @@ export const workStages = {
 export type WorkStage = keyof typeof workStages;
 export const workQueueNotice = '正在等待内置 Subagent 空位，空位释放后会自动启动。';
 
-export function workStatusSummary(item: WorkItem) {
+export function workStatusSummary(item: WorkItem, items: WorkItem[]) {
+  const signal = workItemSignal(item, items);
   const accepted = item.stage === 'done' && (item.acceptedDeliveryVersion ?? workAcceptedDelivery(item)?.deliveryVersion);
   const version = accepted || workLatestDelivery(item)?.deliveryVersion;
-  return [`任务：${item.title}`, `当前状态：${workQueuedLaunch(item) ? '排队中' : workStages[item.stage]}`,
+  return [`任务：${item.title}`, `当前状态：${signal?.label || workStages[item.stage]}`,
     version && `${accepted ? '已验收交付' : '最近交付'}：v${version}`].filter(Boolean).join('\n');
 }
 
@@ -238,6 +239,7 @@ export interface WorkItem extends WorkItemFields {
   projectHandoffDisabled?: boolean;
   workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
     callback?: WorkCallbackReceipt };
+  dependsOn?: string[];
   wakeup?: WorkRule & WorkWakeupTrigger;
 }
 
@@ -252,10 +254,11 @@ export interface WorkAttentionEntry {
   sourceSceneId?: string;
   reason?: string;
   latestResultId?: string;
+  reviewing?: boolean;
 }
 
 /** Review reports have an execution record but do not create a delivery version. */
-export function workLatestDelivery(item: WorkItem | undefined) {
+export function workLatestDelivery(item: Pick<WorkItem, 'executions'> | undefined) {
   return item?.executions?.findLast(run => run.deliveryVersion);
 }
 
@@ -276,11 +279,54 @@ export function workReviewExecution(item: WorkItem | undefined) {
   return latest;
 }
 
-export function workNeedsAttention(item: Pick<WorkItem, 'stage' | 'questions' | 'reason' | 'launches'>, includeDeferred = false) {
-  if (item.stage === 'done' || item.stage === 'cancelled') return false;
-  if (workQueuedLaunch(item)) return false;
-  return item.stage === 'review' || item.stage === 'blocked' || item.reason !== undefined ||
+type ReviewState = Pick<WorkItem, 'stage' | 'handoff' | 'executions' | 'activeRun' | 'planHistory' | 'acceptedResultId' | 'acceptedDeliveryVersion'>;
+
+export function workReviewing(item: ReviewState) {
+  const rule = item.handoff;
+  if (!rule || rule.status === 'failed') return false;
+  if (item.stage === 'in_progress') return !!item.activeRun && rule.runId === item.activeRun.taskId;
+  if (item.stage !== 'review') return false;
+  const delivery = workLatestDelivery(item);
+  if (!delivery || delivery.reviews?.some(check => check.verdict !== 'pass') || (delivery.planVersion ?? 1) !== (item.planHistory?.at(-1)?.version ?? 1)) return false;
+  if (rule.status === 'armed' || rule.status === 'starting') return true;
+  // Reopening an accepted delivery does not send its callback a second time.
+  if (item.acceptedResultId === delivery.resultId || item.acceptedDeliveryVersion === delivery.deliveryVersion) return false;
+  return rule.executor === 'being' && !!rule.callback?.delivered && rule.callback.resultId === delivery.resultId;
+}
+
+export function workNeedsAttention(item: ReviewState & Pick<WorkItem, 'questions' | 'reason' | 'launches'> & { reviewing?: boolean }, includeDeferred = false) {
+  if (item.stage === 'done' || item.stage === 'cancelled' || workQueuedLaunch(item)) return false;
+  return (item.stage === 'review' && !(item.reviewing ?? workReviewing(item))) || item.stage === 'blocked' || item.reason !== undefined ||
     !!item.questions?.some(q => q.status === 'open' || (includeDeferred && q.status === 'deferred'));
+}
+
+export function workDispatchStatus(item: Pick<WorkItem, 'launches' | 'dispatch'>) {
+  const latest = item.launches?.at(-1);
+  if (latest?.fallback?.reason) return 'starting' as const;
+  const launch = latest?.status;
+  if (launch === 'queued' || launch === 'starting' || launch === 'unconfirmed') return launch;
+  if (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) return 'pending' as const;
+  return launch === 'failed' ? launch : undefined;
+}
+
+export function workTaskSignal(stage: WorkStage, dispatch: ReturnType<typeof workDispatchStatus>, reviewing: boolean, question?: string, reason?: string, waiting?: string) {
+  if (stage === 'done' || stage === 'cancelled') return;
+  if (dispatch === 'queued' && !waiting) return { kind: 'queued', label: '排队中', detail: workQueueNotice } as const;
+  if (question) return { kind: 'question', label: '待答复', detail: question } as const;
+  if (dispatch === 'unconfirmed') return { kind: 'check', label: '派发待核对', detail: reason || '请先查询原派发回执。' } as const;
+  if (dispatch === 'starting' || dispatch === 'pending')
+    return { kind: 'starting', label: dispatch === 'starting' ? '正在启动' : '正在安排', detail: undefined } as const;
+  if (stage === 'blocked' || reason || dispatch === 'failed')
+    return { kind: 'blocked', label: dispatch === 'failed' ? '执行失败' : '已阻塞', detail: reason } as const;
+  if (reviewing) return { kind: 'reviewing', label: '自动审核中', detail: undefined } as const;
+  if (stage === 'review') return { kind: 'review', label: '待审核', detail: undefined } as const;
+  if (waiting) return { kind: 'waiting', label: '等待前置', detail: waiting } as const;
+}
+
+export function workItemSignal(item: WorkItem, items: WorkItem[], attention?: WorkAttentionEntry) {
+  return workTaskSignal(item.stage, workDispatchStatus(item), workReviewing(item),
+    (item.questions ?? attention?.questions)?.find(question => question.status === 'open')?.prompt,
+    item.reason ?? attention?.reason, workPendingDependency(item, items));
 }
 
 export function workAttentionItems(items: WorkItem[]) {
@@ -288,22 +334,31 @@ export function workAttentionItems(items: WorkItem[]) {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+// Older single-task rules carry their dependency on the wakeup itself.
+export function workDependencyIds(item: WorkItem): string[] {
+  return item.wakeup?.kind === 'task_done' ? [item.wakeup.itemId] : item.dependsOn ?? [];
+}
+
+export function workPrerequisites(item: WorkItem, items: WorkItem[]) {
+  const ids = workDependencyIds(item);
+  const children = item.wakeup?.kind === 'children_done';
+  if (!ids.length && !children) return [];
+  return items.filter(row => row.projectId === item.projectId && (ids.includes(row.id) || (children && row.parentId === item.id)));
+}
+
 export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | undefined {
-  const rule = item.wakeup;
-  if (rule?.kind === 'task_done') {
-    const before = items.find(row => row.id === rule.itemId && row.projectId === item.projectId);
-    if (!before) return '前置任务已移除，请调整执行依赖。';
-    if (before.stage !== 'done') return '等待「' + before.title + '」验收完成。';
-  }
-  if (rule?.kind === 'children_done') {
-    const children = items.filter(row => row.parentId === item.id);
-    if (!children.length || children.some(row => row.stage !== 'done')) return '等待子任务全部验收完成。';
-  }
+  const ids = workDependencyIds(item);
+  const rows = workPrerequisites(item, items);
+  if (ids.some(id => !rows.some(row => row.id === id))) return '前置任务已移除，请调整执行依赖。';
+  const pending = rows.filter(row => row.stage !== 'done' && ids.includes(row.id));
+  if (pending.length) return '等待' + pending.map(row => '「' + row.title + '」').join('、') + '验收完成。';
+  if (item.wakeup?.kind === 'children_done' && (!rows.some(row => row.parentId === item.id) || rows.some(row => row.stage !== 'done')))
+    return '等待子任务全部验收完成。';
 }
 
 /** A dependency gates the first launch, not follow-ups on an existing run. */
 export function workPendingDependency(item: WorkItem, items: WorkItem[]) {
-  if (!item.wakeup || item.runIds.length || item.stage === 'done' || item.stage === 'cancelled') return;
+  if (item.runIds.length || item.stage === 'done' || item.stage === 'cancelled') return;
   return workDependencyWait(item, items);
 }
 
@@ -360,7 +415,7 @@ export interface WorkRunGroupView {
     delivery_version?: number; output?: string; error?: string; question?: { id: string; prompt?: string } }[];
 }
 
-export type WorkWakeupTrigger = { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
+export type WorkWakeupTrigger = { kind: 'dependencies' } | { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
 export type WorkRuleInput = { executor: string; instruction: string };
 export function workTaskOwner(task: WorkItem, rules?: WorkProjectRules) {
   const review = task.stage === 'review' || (task.stage === 'in_progress' && !!task.activeRun && task.activeRun.taskId === task.handoff?.runId);
@@ -392,15 +447,23 @@ export function workDirectoryKey(directory: string): string {
 export async function workFailure(response: Response): Promise<{ reason: string; capacity?: number }> {
   const text = (await response.text()).trim();
   let reason = text;
+  let detail;
   if (response.headers.get('content-type')?.includes('json') && text) {
     try {
       const data = JSON.parse(text);
+      detail = data?.structuredContent;
       const message = data?.isError ? data.content?.[0]?.text : data?.error?.message || data?.message || data?.error;
       if (typeof message === 'string' && message.trim()) reason = message.trim();
     } catch { /* The executor may return plain text with a JSON content type. */ }
   }
-  const full = response.status === 409 && /^([1-9]\d*)\/\1 sub-agent tasks already running; retry after a running task completes$/.exec(reason);
-  if (full) return { reason: `内置 Subagent 的 ${full[1]} 个执行名额已满，请等待空位。`, capacity: Number(full[1]) };
+  if (response.status === 409) {
+    // Older Portal builds only supplied the tool's English error text.
+    const capacity = detail === undefined
+      ? Number(/^([1-9]\d*)\/\1 sub-agent tasks already running; retry after a running task completes$/.exec(reason)?.[1])
+      : detail?.code === 'subagent_capacity_reached' && detail.capacity;
+    if (Number.isSafeInteger(capacity) && capacity > 0)
+      return { reason: `内置 Subagent 的 ${capacity} 个执行名额已满，请等待空位。`, capacity };
+  }
   return { reason: reason.slice(0, 1600) || `执行器请求失败（HTTP ${response.status}）` };
 }
 

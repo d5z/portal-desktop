@@ -1,7 +1,7 @@
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { marked } from 'marked';
-import { workReviewExecution, workTitleFromMessage, type WorkDeliveryFile, type WorkRecentArtifact, type WorkResult } from '../../../shared/work/domain';
+import { workReviewExecution, workReviewing, workTitleFromMessage, type WorkDeliveryFile, type WorkRecentArtifact, type WorkResult } from '../../../shared/work/domain';
 import { localFileReference, resolveLocalFilePath } from '../../../shared/local-file';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -228,13 +228,8 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
     void work.markResultRead(row.result).catch(reportError);
   };
   const deliveryName = (row: DisplayResult) => row.deliveryVersion ? `交付 v${row.deliveryVersion}` : '交付记录';
-  const awaitingReview = (row: DisplayResult) => {
-    const { owner, id, canOpenDelivery } = row;
-    const handoff = owner?.handoff;
-    const automatic = handoff?.status === 'armed' || handoff?.status === 'starting' ||
-      (handoff?.executor === 'being' && handoff.callback?.delivered && handoff.callback.resultId === id);
-    return owner?.stage === 'review' && !automatic && workReviewExecution(owner)?.resultId === id && canOpenDelivery;
-  };
+  const awaitingReview = ({ owner, id, canOpenDelivery }: DisplayResult) =>
+    canOpenDelivery && owner?.stage === 'review' && !workReviewing(owner) && workReviewExecution(owner)?.resultId === id;
   const dateLabel = (at: number) => <time className={styles.resultTime} dateTime={new Date(at).toISOString()}>{resultTime.format(at)}</time>;
   const fileEntry = (row: DisplayResult, file: WorkRecentArtifact['file'], showSource = false) => {
     const source = executions.get(row.id)?.run.files?.find(entry => entry.path === file.path)?.source;

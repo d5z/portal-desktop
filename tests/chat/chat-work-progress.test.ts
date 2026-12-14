@@ -40,12 +40,16 @@ it('shows one row for an executing task with an Ask and ignores questions on clo
 it('distinguishes dependency waits from the executor queue and ignores stale dispatch after closure', () => {
   const targets = [
     task('next', { waitingFor: '等待清单验收', prerequisiteId: 'work_list' }),
+    task('reopened', { dispatch: 'queued', waitingFor: '等待清单重新验收', prerequisiteId: 'work_list' }),
+    task('blocked', { stage: 'blocked', waitingFor: '等待清单验收', prerequisiteId: 'work_list' }),
     task('queued', { dispatch: 'queued' }),
     task('closed', { stage: 'cancelled', dispatch: 'queued' }),
   ];
   expect(workProgressRows({ targets, records: [] }, [], 'one')).toMatchObject([
     { id: 'work_next', signal: 'waiting', status: '等待前置', detail: '等待清单验收' },
-    { id: 'work_queued', signal: 'waiting', status: '已排队', runStatus: 'queued' },
+    { id: 'work_reopened', signal: 'waiting', status: '等待前置', detail: '等待清单重新验收', action: '查看前置任务' },
+    { id: 'work_blocked', signal: 'attention', status: '已阻塞', detail: '等待清单验收' },
+    { id: 'work_queued', signal: 'waiting', status: '排队中', runStatus: 'queued' },
   ]);
 });
 
@@ -65,4 +69,20 @@ it('keeps a Work launch with a delayed receipt out of independent sessions', () 
   const targets = [task('starting', { dispatch: 'unconfirmed' })];
   expect(workProgressRows({ targets, records: [] }, [managed, followup, independent], 'one').map(row => row.id))
     .toEqual(['work_starting', 'sub_manual']);
+});
+
+it('keeps checks, automatic reviews and real questions distinct from a manual review', () => {
+  const execution = { reviewing: true, reviewer: 'being' };
+  const targets = [
+    task('starting', { dispatch: 'starting' }),
+    task('receipt', { dispatch: 'unconfirmed', decision: '请求超时' }),
+    task('automatic', { stage: 'review', execution }),
+    task('question', { stage: 'review', execution, questions: [{ id: 'q', prompt: '需要附件吗？', options: [], status: 'open' }] }),
+  ];
+  expect(workProgressRows({ targets, records: [] }, [], 'one')).toMatchObject([
+    { status: '正在启动', action: '查看进度' },
+    { status: '派发待核对', action: '核对原派发', detail: '请求超时' },
+    { status: '自动审核中', action: '查看审核进度', signal: 'running' },
+    { status: '待答复', action: '答复问题', signal: 'attention' },
+  ]);
 });

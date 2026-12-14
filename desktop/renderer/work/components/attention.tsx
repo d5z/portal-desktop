@@ -32,7 +32,7 @@ type AttentionKind = keyof typeof signals;
 function attentionKinds(item: WorkAttentionEntry): AttentionKind[] {
   const kinds: AttentionKind[] = [];
   if (item.questions?.some(question => question.status === 'open')) kinds.push('questions');
-  if (item.stage === 'review') kinds.push('review');
+  if (item.stage === 'review' && !item.reviewing) kinds.push('review');
   if (item.stage === 'blocked' || item.reason !== undefined) kinds.push('blocked');
   if (item.questions?.some(question => question.status === 'deferred')) kinds.push('deferred');
   return kinds;
@@ -87,7 +87,7 @@ export function useWorkAttention(work: WorkModel, api: DesktopAPI) {
   const groups = entries && active && {
     all: active,
     questions: active.filter(item => item.questions?.some(q => q.status === 'open')),
-    review: active.filter(item => item.stage === 'review'),
+    review: active.filter(item => item.stage === 'review' && !item.reviewing),
     blocked: active.filter(item => item.stage === 'blocked' || item.reason !== undefined),
     deferred: entries.filter(item => item.questions?.some(q => q.status === 'deferred')),
   };

@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from './events';
 import { app, nativeImage, Notification, shell, type BrowserWindow } from 'electron';
 import type { NotificationTarget } from '../../shared/types';
 import { TownLive } from '../town/live';
@@ -40,7 +41,7 @@ export async function createDesktopNotifications(options: {
       if (isQuitting()) return;
       pendingNotification = { target, generation: options.townGeneration() };
       showWindow();
-      getWindow()?.webContents.send('beings:notification-open');
+      sendDesktopEvent(getWindow()?.webContents, 'beings:notification-open');
     },
   });
   await notifications.load();

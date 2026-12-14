@@ -8,6 +8,9 @@ const child = spawn('cargo', ['build', '--release', '--locked', '-p', 'heart-por
 await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', code => code === 0 ? resolve() : reject(new Error(`cargo exited with ${code}`))); });
 const name = process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal';
 await mkdir('resources', { recursive: true });
+for (const file of ['LICENSE', 'NOTICE']) {
+  await copyFile(path.join(source, file), path.join('resources', 'HEART-PORTAL-' + file));
+}
 const destination = path.resolve('resources', name);
 const built = path.join(source, 'target/release', name);
 const existing = await readFile(destination).catch(error => { if (error.code === 'ENOENT') return null; throw error; });

@@ -1,6 +1,6 @@
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
 import type { WorkProject } from '../../../shared/work/types';
-import { workGoalProgress, workGoalTasks, workProjectProgress, type WorkItem, type WorkProjectRules } from '../../../shared/work/domain';
+import { workDependencyIds, workGoalProgress, workGoalTasks, workProjectProgress, workQueuedLaunch, type WorkItem, type WorkProjectRules } from '../../../shared/work/domain';
 import { workProjectName } from '../projects';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
@@ -37,10 +37,12 @@ export function removeItems(data: WorkData, items: WorkItem[]) {
       row.parentId = parent.parentId;
       row.updatedAt = Date.now();
     }
-    if (row.wakeup?.kind === 'task_done' && removed.has(row.wakeup.itemId) && ['armed', 'paused'].includes(row.wakeup.status)) {
-      row.wakeup.status = 'failed';
-      row.wakeup.error = '作为唤醒条件的任务已删除。';
-    }
+    if (!workDependencyIds(row).some(id => removed.has(id))) continue;
+    row.updatedAt = Date.now();
+    const failure = { status: 'failed', error: '前置任务已删除，请调整执行依赖。' } as const;
+    if (row.wakeup && ['armed', 'paused'].includes(row.wakeup.status)) Object.assign(row.wakeup, failure);
+    const queued = workQueuedLaunch(row);
+    if (queued && (!row.runIds.length || queued.recovery.automatic === 'wakeup')) Object.assign(queued, failure);
   }
   const runs = items.flatMap(item => item.runIds);
   if (runs.length) data.removedItemRunIds = [...new Set([...(data.removedItemRunIds || []), ...runs])];

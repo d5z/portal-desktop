@@ -40,7 +40,7 @@ export function WorkDeliveryChecks({ item, run, editable, work, draftRework, dis
   return <section className={styles.deliveryChecks} aria-label="分项验收">
     <Collapsible.Root asChild {...work.collapsible(section, editable)}><div>
       <h4 className={detailStyles.sectionToggle}><Collapsible.Trigger type="button">
-        分项验收<small>{run.reviews?.length || 0} / {criteria.length} 已记录</small><WorkIcon name="chevron-right" width="14" height="14" />
+        分项验收<small>{run.reviews?.filter(row => row.verdict === 'pass').length || 0} / {criteria.length} 已通过</small><WorkIcon name="chevron-right" width="14" height="14" />
       </Collapsible.Trigger></h4>
       <Collapsible.Content>
         {editable && run.planVersion !== item.planHistory?.at(-1)?.version && <small>本版按要求 v{run.planVersion} 执行，当前要求已更新至 v{item.planHistory?.at(-1)?.version}。</small>}

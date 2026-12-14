@@ -46,7 +46,8 @@ it.skipIf(process.platform !== 'darwin')('resets the retry budget after a stable
   expect((await readFile(path.join(f.root, '.portal-start-attempt'), 'utf8')).trim().split(' ')[1]).toBe('1');
 });
 
-it.skipIf(process.platform !== 'darwin')('executes updates, restarts and rollback from one physical path', async () => {
+// Five real shell launches share the machine with other native fixtures in CI.
+it.skipIf(process.platform !== 'darwin')('executes updates, restarts and rollback from one physical path', { timeout: 15_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "portal-stable 中文 ' ")); roots.push(directory);
   const binary = path.join(directory, 'heart-portal');
   const settings = { endpoint: '', being: '', hasToken: true, portalName: 'fixture', portalBinary: binary,

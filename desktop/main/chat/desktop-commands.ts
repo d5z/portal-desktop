@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from '../app/events';
 import { app, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import { permissionMode } from '../../shared/security';
@@ -30,7 +31,7 @@ export async function createDesktopCommands(options: {
       if (request) logApproval({ event: 'publish-skipped', id: request.id, reason: 'window-unavailable' });
       return;
     }
-    window.webContents.send('beings:tool-approval', request);
+    sendDesktopEvent(window.webContents, 'beings:tool-approval', request);
     if (request) logApproval({ event: 'publish-sent', id: request.id, loading: window.webContents.isLoadingMainFrame(), visible: window.isVisible() });
   }, logApproval);
   app.once('before-quit', () => approvalDialogs.cancel('quit'));
@@ -46,7 +47,7 @@ export async function createDesktopCommands(options: {
   const sceneCommand = createSceneCommand(chatSessions, exclusive, () => store.connection?.endpoint, (endpoint, open, activeChanged) => {
     if (activeChanged) options.closePluginSessions();
     const window = getWindow();
-    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('beings:chat-sessions-changed', endpoint, open);
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:chat-sessions-changed', endpoint, open);
   });
   const clientCommands = new ClientCommandServer(path.join(directory, '.portal-client.json'),
     () => store.connection?.endpoint, (request, signal) => {

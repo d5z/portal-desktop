@@ -20,9 +20,9 @@ type Change = { value: string; label: string; detail?: string; fields: Partial<W
 type Selection = { item: WorkItem; label: string; choices: Change[] };
 type ParentMove = { item: WorkItem; parentId: string; parentTitle?: string };
 
-export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, menu, reportError, collection,
+export function WorkTaskGroups({ work, sceneId, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, menu, reportError, collection,
   rowRuns, attentionById, selecting, exitSelection }: {
-  work: WorkModel; groups: TaskGroup[]; grouping: TaskGrouping; display: TaskDisplay; showEmptyGroups: boolean;
+  work: WorkModel; sceneId: string; groups: TaskGroup[]; grouping: TaskGrouping; display: TaskDisplay; showEmptyGroups: boolean;
   filtering: boolean; projectContext: boolean; busy?: boolean; open: (item: WorkItem, groupId?: string) => void; menu: WorkTaskMenu;
   selecting?: boolean; exitSelection?: () => void; collection?: boolean;
   reportError: (error: unknown) => void;
@@ -276,7 +276,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
                 (actions.length > 0 || manual && group.rows.some(other => other.id !== item.id && byId.has(other.id)));
               const projectName = projectField && item.projectId ? byProject.get(item.projectId) || '未同步项目' : undefined;
               const openRow = () => open(item, grouped ? group.id : undefined);
-              return <WorkTaskRow key={item.id} item={item} work={work} card={board} collection={collection} columns={columns} dragging={dragging?.item.id === item.id}
+              return <WorkTaskRow sceneId={sceneId} key={item.id} item={item} work={work} card={board} collection={collection} columns={columns} dragging={dragging?.item.id === item.id}
                 stageGrouped={grouping === 'stage'} display={rowDisplay} projectName={projectName}
                 groupedLabel={grouping === 'labels' ? group.id : undefined}
                 active={work.itemId === item.id} showChildren={showChildren} nested={group.depths?.get(item.id)}

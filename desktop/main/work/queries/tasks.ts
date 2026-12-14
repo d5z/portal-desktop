@@ -1,5 +1,5 @@
 import type { SceneTask } from '../../../shared/subagent';
-import { workCompletion, workPendingDependency, workGoalProgress, workReviewExecution, type WorkItem, type WorkProjectRules, type WorkResult } from '../../../shared/work/domain';
+import { workDispatchStatus, workPrerequisites, workReviewing, workCompletion, workPendingDependency, workGoalProgress, workReviewExecution, type WorkItem, type WorkProjectRules, type WorkResult } from '../../../shared/work/domain';
 import { workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../../shared/work/split';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
@@ -29,10 +29,17 @@ export function recordedTaskStatus(task: SceneTask, results: WorkResult[]): Scen
   return recorded ? { ...task, status: recorded.status } : task;
 }
 
+// An interrupted launch stays on disk until its receipt is reconciled.
+export function withCurrentLaunch(ctx: WorkState, endpoint: string, item: WorkItem): WorkItem {
+  const launch = item.launches?.at(-1);
+  if (launch?.status !== 'starting' || ctx.startingItems.get(endpoint + ':' + item.id) === launch.id) return item;
+  return { ...item, launches: [...item.launches!.slice(0, -1), { ...launch, status: 'unconfirmed' }] };
+}
+
 export function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
   const { id, title, stage, parentId, wakeup } = item;
   const acceptedDeliveryVersion = stage === 'done' ? item.acceptedDeliveryVersion : undefined;
-  return { id, title, stage, projectId: item.projectId, goalIds: item.goalIds || [], workspace: item.workspace, isolated: item.isolated, parentId: parentId || undefined, acceptedDeliveryVersion, work_url: `beings://work/${id}`,
+  return { id, title, stage, projectId: item.projectId, dependsOn: item.dependsOn, goalIds: item.goalIds || [], workspace: item.workspace, isolated: item.isolated, parentId: parentId || undefined, acceptedDeliveryVersion, work_url: `beings://work/${id}`,
     executor: item.executor || item.wakeup?.executor || rules?.executor || undefined,
     reviewer: item.handoff?.executor || (!item.projectHandoffDisabled ? rules?.handoff?.executor : undefined),
     wakeup: wakeup && { kind: wakeup.kind, status: wakeup.status, executor: wakeup.executor,
@@ -107,24 +114,20 @@ export async function sceneProgress(ctx: WorkState, endpoint: string, scene: str
         status: row.activeRun ? runStatuses.get(row.activeRun.taskId)?.status || 'unknown' as const : undefined,
         relatedIds: row.runIds,
         reviewer: row.handoff?.executor || (!row.projectHandoffDisabled ? project?.rules?.handoff?.executor : undefined),
-        reviewing: (row.stage === 'in_progress' && !!row.activeRun && row.handoff?.runId === row.activeRun.taskId) ||
-          (row.stage === 'review' && row.handoff?.executor === 'being' && row.handoff.callback?.delivered === true &&
-            row.handoff.callback.resultId === row.executions?.at(-1)?.resultId),
+        reviewing: workReviewing(row),
       } : undefined;
       const progress = 'stage' in row ? { subtaskProgress: workCompletion(childrenByParent.get(row.id) || []) }
         : { progress: workGoalProgress(data.items, row.id, projects) };
       const waitingFor = 'stage' in row ? workPendingDependency(row, data.items) : undefined;
-      const launch = 'stage' in row ? row.launches?.at(-1)?.status : undefined;
-      const dispatch = launch === 'queued' ? launch : 'stage' in row && row.dispatch && !row.dispatch.error && row.dispatch.expiresAt > Date.now()
-        ? 'pending' as const : launch !== 'started' ? launch : undefined;
+      const dispatch = 'stage' in row ? workDispatchStatus(withCurrentLaunch(ctx, endpoint, row)) : undefined;
       const launchReferences = 'stage' in row ? row.launches?.flatMap(launch =>
         launch.sceneId === scene && launch.status === 'started' && launch.taskId ? [{ taskId: launch.taskId, requestId: launch.id }] : []) : undefined;
       return { ...workSplitTarget(row), ...progress, dispatch, launchReferences, sourceSceneId: row.sourceSceneId, chatSource: row.chatSource, projectId: project?.id, project: project?.name, goalId: 'projectId' in row ? project?.goalId || '' : undefined, goalIds: 'projectId' in row ? row.goalIds || [] : undefined, execution,
         parent: 'parentId' in row ? taskNames.get(row.parentId) : undefined, description: ('description' in row ? row.description || row.specification : row.outcome)?.slice(0, 600),
         criteria: row.acceptanceCriteria, currentPlanVersion, deliveryPlanVersion: delivery && (delivery.planVersion ?? 1), unresolvedChecks: delivery?.reviews?.filter(check => check.verdict !== 'pass').length,
         decision: blockers.get(row.id), questions: 'questions' in row ? row.questions : undefined,
-        waitingFor, prerequisiteId: waitingFor && 'stage' in row && row.wakeup?.kind === 'task_done' && taskNames.has(row.wakeup.itemId)
-          ? row.wakeup.itemId : undefined,
+        waitingFor, prerequisiteId: waitingFor && 'stage' in row
+          ? workPrerequisites(row, data.items).find(item => item.stage !== 'done')?.id : undefined,
         result: result && { id: result.id, at: result.at, status: result.status, summary: result.summary.slice(0, 1200), files: result.files?.map(({ name, path }) => ({ name, path })) || [] } };
     });
   return { records, targets };

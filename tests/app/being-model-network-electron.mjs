@@ -72,7 +72,7 @@ try {
         return {enabled:true,configured:true,ready:true,inheritModel:c.inherit_model,provider:c.provider,model:c.model,health:'ok'};
       });
       const proxy=new ChatProxy(()=>connection,(url,init)=>net.fetch(String(url),init));
-      registerLocalProtocol(${JSON.stringify(assets)},proxy,undefined,{} as any,undefined,undefined,undefined,modelNetwork);
+      registerLocalProtocol(${JSON.stringify(assets)}, proxy, { subagent: modelNetwork });
       const window=new BrowserWindow({width:1100,height:850,webPreferences:{preload:${JSON.stringify(path.join(root,'preload.cjs'))},contextIsolation:true,sandbox:true,nodeIntegration:false}});
       await window.loadURL('beings://desktop/');
     });

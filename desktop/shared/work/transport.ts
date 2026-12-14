@@ -1,5 +1,5 @@
 import type { WorkModelGroup } from './types';
-import { agvExecutor, codexWorkSandbox, isUnsupportedCodexMethod } from './executor';
+import { codexWorkSandbox, isUnsupportedCodexMethod } from './executor';
 import { workDirectoryKey, workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './domain';
 import { checkWorkFiles, deepseekUploadPath, subagentUploadPath, workImageMime } from './attachments';
 import type { SceneTask } from '../subagent';
@@ -203,8 +203,7 @@ export function workSessionTransport(executor: string, endpoint: string, sceneId
     async start(directory: string, message: string, modelSelection?: WorkModelSelection, files: readonly File[] = [], managedWorkspace = false) {
       if (native) return { task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files, managedWorkspace)}` };
       return submit('', { brief: message || (files.some(file => !workImageMime.test(file.type)) ? '请查看附件。' : '请查看附图。'),
-        ...(directory && { workdir: directory }), scene_id: sceneId, ...(executor !== 'internal' && { executor }),
-        ...(executor === agvExecutor.id && modelSelection && { modelSelection }),
+        ...(directory && { workdir: directory }), scene_id: sceneId, ...(executor !== 'internal' && { executor, modelSelection }),
         ...(files.length && await prepareAttachments(files)) });
     },
     async send(task: SceneTask, message: string, options: { action: 'messages' | 'steer' | 'cancel'; files?: readonly File[]; planVersion?: string; turnId?: string }) {

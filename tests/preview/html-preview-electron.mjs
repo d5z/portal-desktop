@@ -37,7 +37,7 @@ try {
     app.whenReady().then(async()=>{
       const files=new LocalFilePreviews(()=>${JSON.stringify(directory)});
       globalThis.localPreview=await files.preview('sample.html');globalThis.opened=[];
-      registerLocalProtocol(${JSON.stringify(directory)},{handle:async()=>new Response('fixture')},undefined,undefined,files);configureLocalSession();
+      registerLocalProtocol(${JSON.stringify(directory)},{handle:async()=>new Response('fixture')}, { localFiles: files });configureLocalSession();
       createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:url=>globalThis.opened.push(url),onBrowser:()=>{},onClosed:()=>{}});
     });
   ` }, bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: path.join(directory, 'main.cjs') });

@@ -1,3 +1,4 @@
+import { sendDesktopEvent } from './events';
 import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { systemIcon } from './branding';
@@ -89,7 +90,7 @@ export function createMainWindow(options: MainWindowOptions) {
   });
 
   const browser = new ClientBrowser(window, state => {
-    if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('beings:browser-state', state);
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:browser-state', state);
   });
   options.onBrowser(browser);
   window.on('close', event => {

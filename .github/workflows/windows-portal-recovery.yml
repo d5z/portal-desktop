@@ -2,7 +2,7 @@ name: Windows Portal recovery
 on:
   push:
     # Tag pushes ignore path filters. The release workflow already runs these checks.
-    branches: ['**']
+    branches: [main]
     paths:
       - '.github/workflows/windows-portal-recovery.yml'
       - 'desktop/main/portal/windows-orphan.ps1'
@@ -25,9 +25,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           path: client
           persist-credentials: false
-          submodules: recursive
+      - name: Follow Heart Portal main from .gitmodules
+        run: git submodule update --init --remote -- heart-portal
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

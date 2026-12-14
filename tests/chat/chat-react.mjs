@@ -242,7 +242,7 @@ try {
   await reopenedPlan.getByRole('button',{name:'Q1',exact:true}).click();
   assert.equal(await reopenedPlan.getByRole('button',{name:'全部对话',exact:true}).getAttribute('aria-pressed'),'true');
   await reopenedPlan.getByRole('button',{name:/^初始任务/}).click();
-  await reopenedPlan.getByRole('button',{name:'编排画布'}).click();
+  await reopenedPlan.getByRole('button',{name:'依赖关系'}).click();
   const graph = reopenedPlan.getByLabel('任务依赖图');
   await graph.getByRole('button',{name:/等待任务 2、3.*打包手册/}).waitFor();
   assert.equal(await graph.locator('path[data-relation="dependency"]').count(),3);

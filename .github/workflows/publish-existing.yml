@@ -9,11 +9,13 @@ on:
         description: 'Release workflow run whose macOS ARM64, macOS x64 and Windows x64 build jobs succeeded'
         required: true
 permissions:
-  contents: write
-  actions: read
+  contents: read
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -29,11 +31,23 @@ jobs:
           node-version: '22'
       - name: Verify artifact provenance and successful native builds
         run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
-          export EXPECTED_SHA="$(git rev-list -n 1 "$RELEASE_TAG")"
-          gh run view "$SOURCE_RUN" --json headSha,workflowName,jobs > source-run.json
-          node --input-type=module -e 'import fs from "node:fs"; const r=JSON.parse(fs.readFileSync("source-run.json")); if(r.headSha!==process.env.EXPECTED_SHA || r.workflowName!=="Build paired client release" || !["build (macos-14)","build (macos-15-intel)","build (windows-latest)"].every(name=>r.jobs.some(j=>j.name===name && j.conclusion==="success"))) throw new Error("Unverified release artifacts");'
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || exit 1
+          expected_sha=$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")
+          workflow_id=$(gh api "repos/$GH_REPO/actions/workflows/release.yml" --jq .id)
+          # A dispatch must also run on the original commit. Never combine jobs from different layouts.
+          gh run view "$SOURCE_RUN" --json headSha,headBranch,workflowDatabaseId,event,jobs |
+            jq -er --arg sha "$expected_sha" --arg tag "$RELEASE_TAG" --argjson workflow "$workflow_id" \
+              --slurpfile targets scripts/release-targets.json '
+              select(.workflowDatabaseId == $workflow and .headSha == $sha and
+                ((.event == "push" and .headBranch == $tag) or .event == "workflow_dispatch")) |
+              [.jobs[] | select(.conclusion == "success") | .name] as $passed |
+              select($passed | index("preflight")) |
+              ("target", "legacy") as $key |
+              select(([$targets[0][] | "build (\(.[$key]))"] - $passed) == []) |
+              "ARTIFACT_KEY=\($key)"
+            ' >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -42,8 +56,8 @@ jobs:
           github-token: ${{ github.token }}
       - name: Validate and publish all paired artifacts
         run: |
-          node scripts/stage-release.mjs artifacts release "${RELEASE_TAG#v}"
-          git show "$RELEASE_TAG:desktop/RELEASE_NOTES.md" > release-notes.md
+          node scripts/stage-release.mjs artifacts release "${RELEASE_TAG#v}" "$ARTIFACT_KEY"
+          git show "refs/tags/$RELEASE_TAG:desktop/RELEASE_NOTES.md" > release-notes.md
           if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
             node -e 'if (!require("./existing-release.json").isDraft) throw new Error("Refusing to replace a published release")'
           else

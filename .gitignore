@@ -4,13 +4,16 @@ desktop/renderer/.vite/
 out/
 desktop/generated/
 resources/heart-portal*
-!resources/HEART-PORTAL-LICENSE
+resources/HEART-PORTAL-LICENSE
+resources/HEART-PORTAL-NOTICE
 .DS_Store
 /logo-kit/
 *.log
 test-results/
 .env*
 /.portal-home.local.json
+/.archify/
+/.playwright-cli/
 plugins/*/dist/
 output
 resources/runtime-bundle.json

@@ -54,7 +54,7 @@ try {
       const client = new HomeClient(directory, {isEncryptionAvailable:()=>true,encryptString:value=>Buffer.from(value),decryptString:value=>value.toString()}, async()=>{}, async (url, init) => {
         const target = new URL(String(url));
         const pathname = target.pathname;
-        requests.push({pathname, method:init.method || 'GET', body:init.body, authorization:new Headers(init.headers).get('Authorization')});
+        requests.push({pathname, search:target.search, method:init.method || 'GET', body:init.body, authorization:new Headers(init.headers).get('Authorization')});
         if (pathname.startsWith('/v1/local-kit-bundles/')) {
           if (mode === 'download-404' || mode === 'download-503') return new Response('{"error":"local_kit_bundle_not_found"}', {status:Number(mode.slice(9)),headers:{'Content-Type':'application/json; charset=utf-8'}});
           const bytes = mode === 'tampered' ? Buffer.from(bundle).fill(0,0,1) : bundle;
@@ -70,7 +70,8 @@ try {
         if (pathname.endsWith('/empty')) return new Response(null, {status:502});
         if (pathname.startsWith('/v1/me/app-catalog/')) return Response.json({kind:'cloud_connector',app:{release_id:'gmail',name:'Gmail'},connector:{name:'Gmail',accounts:[],methods:[],skills:[]}});
         if (pathname.endsWith('/remove')) return new Response(null, {status:204});
-        if (pathname.endsWith('/actions')) return Response.json({error:'kit_operation_changed'}, {status:409});
+        if (pathname.endsWith('/actions')) return new Response('{ "error": "kit_operation_changed", "revision": 3 }', {status:409,headers:{'Content-Type':'application/problem+json'}});
+        if (pathname.endsWith('/being-access')) return new Response('{ "enabled": true, "revision": 3 }', {status:202,headers:{'Content-Type':'application/json; charset=utf-8'}});
         if (pathname.includes('/offline/')) throw new Error('Fixture transport offline');
         if (pathname.includes('/app-catalog') && target.searchParams.get('q')?.startsWith('legacy-')) {
           const status = Number(target.searchParams.get('q').slice(7));
@@ -83,7 +84,7 @@ try {
       await client.load();
       let shellURL = 'beings://desktop/';
       const network = new ConnectorNetwork(() => shellURL);
-      registerLocalProtocol(directory, {}, undefined, {}, undefined, undefined, network);
+      registerLocalProtocol(directory, {}, { connectors: network });
       const window = new BrowserWindow({width:800,height:600,show:false,webPreferences:{preload:${JSON.stringify(preload)},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       const handle = (channel, callback) => ipcMain.handle(channel, (event, ...args) => {
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== shellURL) throw Error('Untrusted sender');
@@ -104,14 +105,16 @@ try {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   const requests = [], responses = [];
-  const catalogBodies = [], bundleBodies = [], bodyReads = [];
+  const catalogBodies = [], bundleBodies = [], operationBodies = [], bodyReads = [];
   cdp.on('Network.requestWillBeSent', event => { if (event.request.url.includes('/api/v1/')) requests.push(event); });
   cdp.on('Network.responseReceived', event => { if (event.response.url.includes('/api/v1/')) responses.push(event); });
   cdp.on('Network.loadingFinished', event => {
-    const response = responses.find(item => item.requestId === event.requestId && /\/(app|kit)-catalog|local-kit-bundles/.test(item.response.url));
+    const response = responses.find(item => item.requestId === event.requestId && /\/(app|kit)-catalog|local-kit-bundles|\/(actions|being-access)$/.test(item.response.url));
     if (!response) return;
     bodyReads.push(cdp.send('Network.getResponseBody', { requestId: event.requestId }).then(result => {
-      (response.response.url.includes('/local-kit-bundles/') ? bundleBodies : catalogBodies).push({ ...response.response, body: result.base64Encoded ? Buffer.from(result.body, 'base64').toString() : result.body });
+      const bodies = response.response.url.includes('/local-kit-bundles/') ? bundleBodies :
+        /\/(actions|being-access)$/.test(response.response.url) ? operationBodies : catalogBodies;
+      bodies.push({ ...response.response, body: result.base64Encoded ? Buffer.from(result.body, 'base64').toString() : result.body });
     }));
   });
   for (const url of ['beings://desktop/', devURL]) {
@@ -126,7 +129,12 @@ try {
     assert.equal((await page.evaluate(() => window.beings.home.connectors.detail('gmail'))).name, 'Gmail');
     await page.evaluate(() => window.beings.home.connectors.removeAccount('gmail', 'account'));
     await page.evaluate(() => window.beings.home.connectors.reportLocalKitHistory({source_id:'local-kit',version:'1.2.3'}));
-    assert.equal((await page.evaluate(() => window.beings.home.connectors.lifecycle('install', 'uninstall', 2, 'request-id'))).accepted, false);
+    const conflict = await page.evaluate(() => window.beings.home.connectors.lifecycle('install', 'uninstall', 2, 'request-id'));
+    assert.equal(conflict.accepted, false);
+    assert.match(conflict.message, /应用状态已变化/);
+    assert.equal((await page.evaluate(() => window.beings.home.connectors.setBeingAccess('install', true, 2))).revision, 3);
+    await page.evaluate(() => window.beings.home.connectors.preview('gmail', { method: 'oauth2' }));
+    await page.evaluate(() => window.beings.home.connectors.confirm('intent', { adopt: true, values: {} }));
     await assert.rejects(page.evaluate(() => window.beings.home.connectors.detail('offline')), /网络连接失败/);
     await assert.rejects(page.evaluate(() => window.beings.home.connectors.detail('empty')), error => !String(error).includes('Unexpected end of JSON input'));
     assert.equal(await page.evaluate(async () => (await fetch('beings://desktop/api/v1/me/kit-catalog')).status), 403);
@@ -166,6 +174,18 @@ try {
   assert(legacy.every(item => item.status === 200 && new Headers(item.headers).get('Content-Type') === 'application/json; charset=utf-8' && item.body === '{ "enabled": true, "items": [{"release_id":"gmail","name":"Gmail","icon_url":"/assets/icon.svg"}] }'));
   assert.equal(JSON.parse(catalogBodies[0].body).items[0].name, 'Gmail');
   const upstream = await app.evaluate(() => globalThis.fixture.requests);
+  const writes = requests.map(event => event.request).filter(req => ['POST', 'PUT'].includes(req.method));
+  assert.deepEqual(writes.map(req => [req.method, new URL(req.url).pathname.slice(4), req.postData]),
+    upstream.filter(req => req.method !== 'GET').map(req => [req.method, req.pathname, req.body]));
+  assert.deepEqual(requests.map(event => event.request).filter(req => req.method === 'GET' && req.url.includes('-catalog?')).map(req => new URL(req.url).search),
+    upstream.filter(req => req.pathname.endsWith('-catalog')).map(req => req.search));
+  assert.equal(operationBodies.length, 4);
+  for (const {url, status, headers, body} of operationBodies) {
+    const conflict = url.endsWith('/actions');
+    assert.equal(status, conflict ? 409 : 202);
+    assert.equal(new Headers(headers).get('Content-Type'), conflict ? 'application/problem+json' : 'application/json; charset=utf-8');
+    assert.equal(body, conflict ? '{ "error": "kit_operation_changed", "revision": 3 }' : '{ "enabled": true, "revision": 3 }');
+  }
   const historyRequests = requests.filter(event => event.request.method === 'POST' && event.request.url.endsWith('/local-kit-history'));
   const historyUpstream = upstream.filter(request => request.pathname.endsWith('/local-kit-history'));
   assert.equal(historyRequests.length, historyUpstream.length);

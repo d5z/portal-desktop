@@ -112,6 +112,7 @@ try {
   await npm('packaged-runtime', ['run', 'test:packaged-runtime']);
   await step('home-viewer-packaged', process.execPath, ['tests/home/home-viewer-electron.mjs', '--packaged']);
   await npm('model-catalog', ['run', 'test:model-catalog']);
+  await step('being-model-network', process.execPath, ['tests/app/being-model-network-electron.mjs']);
   await step('chat-react', process.execPath, ['tests/chat/chat-react.mjs']);
   await npm('chat-surface-interaction', ['run', 'test:chat-surface-interaction']);
   await npm('town-feed-layout', ['run', 'test:town-feed-layout']);
@@ -128,7 +129,13 @@ try {
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
   await step('work-callback-questions', process.execPath, ['tests/work/work-electron.mjs', '--work-callback-questions']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
+  await step('work-task-goals', process.execPath, ['tests/work/work-electron.mjs', '--work-task-goals']);
   await step('work-journey', process.execPath, ['tests/work/work-electron.mjs', '--book-exchange']);
+  await step('pi-tool-bridge', process.execPath, ['tests/portal/pi-tool-bridge.mjs']);
+  if (process.platform === 'darwin') {
+    await npm('work-queue', ['run', 'test:subagent-runtime', '--', '--work-default-directory']);
+    await npm('subagent-compaction', ['run', 'test:subagent-runtime', '--', '--compaction-only']);
+  }
   await npm('work-fallback', ['run', 'test:work-fallback']);
   await npm('work-disclosure', ['run', 'test:work-disclosure']);
   await npm('subagent-request-budget', ['run', 'test:subagent-request-budget']);

@@ -43,7 +43,7 @@ export async function readItem(ctx: WorkState, endpoint: string, data: WorkData,
       acceptanceCriteria, acceptedResultId, acceptedDeliveryVersion, wakeup } = item;
     const delivery = reviewDelivery(item, data.results);
     return Response.json({
-      id, kind: 'item', title, description, stage, projectId, goalIds: item.goalIds || [], priority, labels, dueDate, parentId, updatedAt, specification,
+      id, kind: 'item', title, dependsOn: item.dependsOn, description, stage, projectId, goalIds: item.goalIds || [], priority, labels, dueDate, parentId, updatedAt, specification,
       acceptanceCriteria, ...(stage === 'done' && { acceptedResultId, acceptedDeliveryVersion }), planVersion: item.planHistory?.at(-1)?.version || 1,
       questions: item.questions?.map(pluginWorkQuestion),
       hasSource: !!(item.chatSource || item.sourceSceneId), subtaskProgress: workSubtaskProgress(data.items, item.id),

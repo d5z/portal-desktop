@@ -43,24 +43,35 @@
 
 ## 从源码运行
 
-需要 Git、Node.js 22.12 或更新版本、npm、稳定版 Rust 及系统编译工具。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio C++ 构建工具。请在仓库根目录运行以下命令。
+运行 [Web 和 SDK 检查](CONTRIBUTING.md#checks)需要 Git、npm 和 Node.js 22（至少 22.13）或 24 及以上版本。构建桌面端还需稳定版 Rust 和系统编译工具。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio C++ 构建工具。
 
 ```sh
-git submodule update --init --recursive
+git clone --recurse-submodules https://github.com/d5z/portal-desktop.git
+cd portal-desktop
 npm ci
 npm run build:portal
 npm start
 ```
 
+已有仓库可在构建前运行 `git submodule update --init --recursive`，取回客户端锁定的 Heart Portal 版本。macOS 本机测试打包用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package`。
+
 | 命令 | 验证或输出 |
 | --- | --- |
-| `npm run typecheck` 和 `npm test` | 类型检查和单元测试 |
+| `npm run check` 和 `npm test` | 类型、架构、React 和样式检查，再运行测试套件 |
 | `npm run build:chat` 后执行 `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Electron 主对话与目标方案 |
 | `npm run test:subagent-runtime` | 本机 Portal 和内置执行器 |
 | `npm run test:all` | 包含构建、Rust 测试和桌面回归，结果写入 `test-results/` |
 | `npm run package` 或 `npm run make` | 生成可运行应用或分发包 |
 | `npm run dev:web` | 启动[独立网页版](web/README.md) |
 
-## 许可
+## 参与贡献
 
-项目采用 [MIT 许可](LICENSE)。感谢 [Loom](https://github.com/baiye0/loom-local)、[Heart Portal](https://github.com/baiye0/heart-portal)、[Beings Town](https://beings.town/)、[Town Client SDK](https://github.com/jeremyliu16/beings-town-client-sdk) 和 [BeingDesktop](https://github.com/GuangCZ/BeingDesktop)。[Heart Portal](resources/HEART-PORTAL-LICENSE)、[React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md)、[Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) 和其他第三方资源保留各自的许可。
+先看[代码结构和模块职责](docs/architecture.md#简体中文)。[贡献指南](CONTRIBUTING.md#简体中文)介绍如何反馈问题、运行本地检查，以及如何在未安装 Rust 的环境中验证两种 Web 发行包和插件 SDK。
+
+## 许可与署名
+
+Portal Desktop、Grove 插件 SDK 和 [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) 均采用 [Apache-2.0 许可](LICENSE)。署名和历史许可见 [NOTICE](NOTICE) 和 [Heart Portal 的声明](https://github.com/d5z/heart-portal/blob/main/NOTICE)。插件命名、衍生版本和企业部署请参阅[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。
+
+随附组件保留各自的许可。[React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) 和 [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) 的 Commons Clause 对组件本身的再分发有限制。另见 [Lucide 图标](desktop/renderer/shared/icons/lucide.LICENSE)和[字体许可](desktop/renderer/chat/assets/fonts/OFL.txt)。
+
+感谢 [Loom](https://github.com/baiye0/loom-local)、[Heart Portal](https://github.com/d5z/heart-portal)、[Beings Town](https://beings.town/)、[Town Client SDK](https://github.com/jeremyliu16/beings-town-client-sdk) 和 [BeingDesktop](https://github.com/GuangCZ/BeingDesktop)。

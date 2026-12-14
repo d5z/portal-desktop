@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { checksumFor } from '../../desktop/main/updates/manual-installer';
+import targets from '../../scripts/release-targets.json';
 
 const execute = promisify(execFile);
 const directories: string[] = [];
@@ -17,12 +18,8 @@ async function releaseFixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-release-assets-'));
   directories.push(root);
   const input = path.join(root, 'artifacts');
-  for (const [artifact, platform, arch] of [
-    ['portal-desktop-macos-14', 'darwin', 'arm64'],
-    ['portal-desktop-macos-15-intel', 'darwin', 'x64'],
-    ['portal-desktop-windows-latest', 'win32', 'x64'],
-  ]) {
-    const directory = path.join(input, artifact); await mkdir(directory, { recursive: true });
+  for (const { target, platform, arch } of targets) {
+    const directory = path.join(input, 'portal-desktop-' + target); await mkdir(directory, { recursive: true });
     const engine = Buffer.from(`fixture ${platform} ${arch}`);
     const bundle = Buffer.from(JSON.stringify({ schema: 1, clientVersion: '0.1.4', platform, arch, sha256: sha(engine) }));
     await writeFile(path.join(directory, 'runtime-bundle.json'), bundle);
@@ -31,7 +28,9 @@ async function releaseFixture() {
     if (platform === 'win32') await writeFile(path.join(directory, 'App Setup.exe'), 'fixture setup');
     else await writeFile(path.join(directory, 'App.dmg'), `fixture signed disk image ${arch}`);
   }
-  const stage = (name: string) => execute(process.execPath, ['scripts/stage-release.mjs', input, path.join(root, name), '0.1.4']);
+  const stage = (name: string, layout?: 'target' | 'legacy') => execute(process.execPath, [
+    'scripts/stage-release.mjs', input, path.join(root, name), '0.1.4', ...(layout ? [layout] : []),
+  ]);
   return { root, input, stage };
 }
 
@@ -39,7 +38,7 @@ async function releaseFixture() {
 describe('release staging', { timeout: 30_000 }, () => {
 it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Windows with separate installers, ZIPs, manifests and checksums', async () => {
   const { root, stage } = await releaseFixture();
-  await stage('release');
+  await stage('release', 'target');
   const output = path.join(root, 'release');
   const files = await readdir(output);
   expect(files.sort()).toEqual(['SHA256SUMS.txt', 'portal-desktop-0.1.4-macos-arm64.dmg', 'portal-desktop-0.1.4-macos-arm64.zip',
@@ -51,7 +50,20 @@ it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Wi
   await expect(stage('release')).rejects.toThrow('must be empty');
 });
 
-it.skipIf(process.platform === 'win32').each(['portal-desktop-macos-14', 'portal-desktop-macos-15-intel'])(
+it.skipIf(process.platform === 'win32')('accepts complete historical runs without mixing runner and target IDs', async () => {
+  const { root, input, stage } = await releaseFixture();
+  await stage('current');
+  await rename(path.join(input, 'portal-desktop-macos-arm64'), path.join(input, 'portal-desktop-macos-14'));
+  await expect(stage('mixed')).rejects.toThrow('portal-desktop-macos-arm64');
+  await rename(path.join(input, 'portal-desktop-macos-x64'), path.join(input, 'portal-desktop-macos-15-intel'));
+  await rename(path.join(input, 'portal-desktop-windows-x64'), path.join(input, 'portal-desktop-windows-latest'));
+  await expect(stage('wrong-jobs', 'target')).rejects.toThrow('portal-desktop-macos-arm64');
+  await stage('previous', 'legacy');
+  expect(await readFile(path.join(root, 'previous', 'SHA256SUMS.txt'), 'utf8'))
+    .toBe(await readFile(path.join(root, 'current', 'SHA256SUMS.txt'), 'utf8'));
+});
+
+it.skipIf(process.platform === 'win32').each(['portal-desktop-macos-arm64', 'portal-desktop-macos-x64'])(
   'requires exactly one DMG and ZIP for %s', async artifact => {
     const { input, stage } = await releaseFixture();
     const mac = path.join(input, artifact);
@@ -70,13 +82,13 @@ it.skipIf(process.platform === 'win32').each(['portal-desktop-macos-14', 'portal
 
 it.skipIf(process.platform === 'win32')('refuses to publish an incomplete release without the Intel artifact', async () => {
   const { input, stage } = await releaseFixture();
-  await rm(path.join(input, 'portal-desktop-macos-15-intel'), { recursive: true });
-  await expect(stage('missing-intel')).rejects.toThrow('portal-desktop-macos-15-intel');
+  await rm(path.join(input, 'portal-desktop-macos-x64'), { recursive: true });
+  await expect(stage('missing-intel')).rejects.toThrow('portal-desktop-macos-x64');
 });
 
 it.skipIf(process.platform === 'win32')('rejects Intel manifests for the wrong architecture and tampered packaged engines', async () => {
   const { input, stage } = await releaseFixture();
-  const intel = path.join(input, 'portal-desktop-macos-15-intel');
+  const intel = path.join(input, 'portal-desktop-macos-x64');
   const manifest = path.join(intel, 'runtime-bundle.json');
   const original = await readFile(manifest);
   await writeFile(manifest, JSON.stringify({ ...JSON.parse(original.toString()), arch: 'arm64' }));

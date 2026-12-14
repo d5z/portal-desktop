@@ -171,7 +171,7 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
       }} />
     </WorkPopover>
   </>;
-  const renderTask = (item: WorkItem, showProject = false) => <WorkTaskRow key={item.id} item={item} work={work}
+  const renderTask = (item: WorkItem, showProject = false) => <WorkTaskRow sceneId={sceneId} key={item.id} item={item} work={work}
     columns={showProject ? { ...goalColumns, project: true } : goalColumns}
     showChildren={showChildren} childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined}
     projectName={showProject ? projectNames.get(item.projectId) : undefined} parentTitle={titles.get(item.parentId)}
@@ -210,8 +210,10 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
               <WorkProgress completion={completion} scope="goal" size={20} />
             </div>}
             <div className={detail.projectTools} aria-label="目标任务工具栏" role="group">
+              {goal.status === 'active' && <WorkButton compact variant="secondary" icon="add"
+                onClick={() => work.createItem({ projectId: '', goalIds: [goal.id] })}>添加任务</WorkButton>}
               {taskTools}
-              <WorkIconButton icon="add" compact variant="secondary" label="添加关联工作" aria-haspopup="dialog" popoverTarget={addId} />
+              <WorkIconButton icon="link" compact variant="secondary" label="添加关联工作" aria-haspopup="dialog" popoverTarget={addId} />
             </div>
           </header>
           <WorkPopover id={addId} label={linking === 'task' ? '直接支持的任务' : '添加关联工作'} align="end" initialFocus="[role='listbox']" onOpenChange={open => {
@@ -257,6 +259,15 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
             <WorkButton icon="workflow" variant="primary" onClick={() => plan(goal)}>让 Being 编排</WorkButton>
             <WorkButton variant="secondary" onClick={() => addProject(goal.id)}>新建项目</WorkButton>
           </div>}
+          {goal.status === 'active' && completion.completed > 0 && goalTasks.every(item => item.stage === 'done' || item.stage === 'cancelled') && <div className={detail.emptyWork}>
+            <p>关联任务已完成，请核对目标的预期结果和验收条件。</p>
+            <WorkButton variant="primary" icon="check" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await work.saveGoal(goal.id, { status: 'done' }, goal.version); }
+              catch (error) { toastError(error); }
+              finally { setBusy(false); }
+            }}>确认结项</WorkButton>
+          </div>}
           {goal.status === 'done' && completion.remaining > 0 && <p className={detail.goalNotice}>目标已结项，仍有未完成任务</p>}
           {!!attention.length && <GoalSection work={work} title="需要关注" icon="question" summary={attention.length + ' 项'}>
             <ul className={styles.taskList}>{attention.map(item => renderTask(item, true))}</ul>
@@ -296,7 +307,7 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
           </section>}
           {!list && !!goalTasks.length && <section className={detail.contentSection} aria-label="关联任务看板">
             <h3 className={detail.workSubheading}>任务看板</h3>
-            <WorkTaskGroups work={work} grouping="stage" display={boardDisplay}
+            <WorkTaskGroups sceneId={sceneId} work={work} grouping="stage" display={boardDisplay}
               groups={taskGroups(goalTasks.filter(item => !stage || item.stage === stage), 'stage', work.projects,
                 taskFilterOptions(goalTasks, work.projects, ''), '', stage ? { stage: [stage] } : {}, boardDisplay)}
               showEmptyGroups filtering={!!stage} projectContext={false} busy={busy} open={row => work.select(row.id)}
@@ -319,7 +330,7 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
         <GoalSection work={work} title="历史与高级操作" icon="time">
           <div className={detail.actions}>
             {hasWork && <WorkButton compact variant="secondary" icon="workflow" onClick={() => plan(goal)}>让 Being 编排</WorkButton>}
-            {!!goalProjects.length && <WorkButton compact variant="secondary" onClick={openCanvas}>编排画布</WorkButton>}
+            {!!goalProjects.length && <WorkButton compact variant="secondary" onClick={openCanvas}>编辑执行计划</WorkButton>}
             <WorkButton compact variant="secondary" icon="conversation" onClick={() => discuss(goal, stage)}>与 Being 一起看</WorkButton>
             {(goal.chatSource || goal.sourceSceneId) && <WorkButton compact variant="secondary" onClick={() => openSource(goal.chatSource?.sceneId || goal.sourceSceneId!, goal.chatSource?.seq)}>
               {goal.chatSource ? '查看原消息' : '打开来源对话'}

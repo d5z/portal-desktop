@@ -22,7 +22,7 @@
 
 ## 代码归属与依赖方向
 
-先按业务找目录，再按职责放文件。仅在有独立变化原因时拆分，避免按行数切文件、预建空目录、为每层增加转发类或集中再导出内部实现。
+[架构指南](docs/architecture.md#简体中文)列出功能入口与依赖方向。先按业务找目录，再按职责放文件。仅在有独立变化原因时拆分，避免按行数切文件、预建空目录、为每层增加转发类或集中再导出内部实现。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -52,10 +52,11 @@
 
 | 改动 | 验证 |
 | --- | --- |
-| 类型、依赖与逻辑 | `npm run typecheck`、`npm test`，架构边界见 `tests/architecture.test.ts`。 |
-| React、样式与 Web | `npm run lint:react`、`npm run lint:styles`、`npm run check:styles`、`npm run format:styles:check`。Web 改动运行 `npm run test:web-styles`。 |
+| 类型、依赖与逻辑 | `npm run check` 汇总客户端与 SDK 类型、架构、React 和样式检查，再运行 `npm test`。架构边界见 `tests/architecture.test.ts`，文档链接和脚本入口见 `tests/repository.test.ts`。 |
+| React、样式与 Web | 静态检查已包含在 `npm run check`。Web 改动另运行 `npm run test:web-styles`。 |
+| 许可、署名与分发 | 项目采用 Apache-2.0，公司署名用 Dimension 5 Pte. Ltd.。保留上游声明和证书身份。同步根目录与 `plugins/sdk` 的 `LICENSE`、`NOTICE`，运行 `npm run test:distribution`。桌面资源变更另跑 `npm run package`，macOS 本地测试使用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1`。 |
 | 模型与转接 | `npm run build:chat` 后运行 `node tests/app/being-model-network-electron.mjs`，检查成功、错误正文和验证失败后的配置。 |
-| 对话与事项 | `npm run test:chat-sessions`，按改动补跑 `npm run test:work-journey` 和 `npm run test:local-file-preview`。从主对话检查目标拆分、执行器与 Subagent、阻塞恢复、成果预览、验收和重开状态。 |
-| 执行器与队列 | 使用当前构建的 Portal 和 Pi，运行 `npm run test:subagent-runtime`。用 `npm run test:subagent-runtime -- --work-default-directory` 验证默认目录、满载排队、恢复后只启动一次及验收。 |
+| 对话与事项 | `npm run test:chat-sessions`，按改动补跑 `npm run test:work-journey` 和 `npm run test:local-file-preview`。自动执行面板用 `node tests/work/work-electron.mjs --work-task-goals`，插件与原生端联动用 `npm run test:work-plugin-journey`。从主对话检查目标拆分、执行器与 Subagent、阻塞恢复、成果预览、验收和重开状态。 |
+| 执行器与队列 | 使用当前构建的 Portal 和 Pi，运行 `node tests/portal/pi-tool-bridge.mjs` 和 `npm run test:subagent-runtime`。用 `npm run test:subagent-runtime -- --work-default-directory` 验证默认目录、满载排队、恢复后只启动一次及验收。 |
 
 回归测试针对用户可见结果和持久化状态。优先运行真实客户端，只替换测试所需的外部服务。交付时区分真实服务、测试替身和跳过的项目。同步更新现有说明，清理失效或重复的章节。

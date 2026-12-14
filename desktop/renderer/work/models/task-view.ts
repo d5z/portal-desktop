@@ -1,5 +1,5 @@
 import type { WorkProject } from '../../../shared/work/types';
-import { workPriorities, workStages, type WorkGoal, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkStage } from '../../../shared/work/domain';
+import { workDependencyIds, workPriorities, workStages, type WorkGoal, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkStage } from '../../../shared/work/domain';
 
 export type WorkTaskLayout = 'list' | 'board';
 export const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];
@@ -320,7 +320,7 @@ export function taskGroupChange(item: WorkItem, target: TaskGroup, items: readon
   if (order.field === 'projectId' && (item.parentId || item.workspace || item.runIds.length ||
       item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused' ||
       (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) ||
-      items.some(row => row.parentId === item.id))) return;
+      item.dependsOn?.length || items.some(row => row.parentId === item.id || workDependencyIds(row).includes(item.id)))) return;
   return target.create;
 }
 
