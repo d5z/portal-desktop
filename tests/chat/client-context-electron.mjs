@@ -51,6 +51,7 @@ try {
     import { app, protocol, BrowserWindow } from 'electron';
     import { registerLocalProtocol, configureLocalSession } from './desktop/main/app/protocol';
     import { ClientContextReader } from './desktop/main/chat/client-context';
+    import { chatCacheScope } from './desktop/shared/chat/history';
     import { ClientCommandServer } from './desktop/main/chat/client-server';
     import { ChatSessions } from './desktop/main/chat/scene';
     import { createSceneCommand } from './desktop/main/chat/scene-commands';
@@ -67,7 +68,9 @@ try {
     app.whenReady().then(async () => {
       registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))}, { handle: async () => new Response('', {status:404}) });
       configureLocalSession();
-      const reader = new ClientContextReader(${JSON.stringify(new URL('/', endpoint).href)});
+      let accountId;
+      const reader = new ClientContextReader(${JSON.stringify(new URL('/', endpoint).href)}, endpoint =>
+        chatCacheScope(endpoint, accountId ? { desktopAccess: 'linked', accountId } : undefined));
       let activeEndpoint = ${JSON.stringify(endpoint)};
       const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:${JSON.stringify(directory)},endpoint:activeEndpoint}));
       work.readTasks = async () => ({endpoint:activeEndpoint,tasks:[],subagentReady:false});
@@ -84,19 +87,23 @@ try {
           : request.verb === 'scene' ? sceneCommand(request, signal)
           : reader.execute({...request, scenes: [{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]}));
       await server.start();
-      globalThis.fixture = { reader, server, sessions, sceneChanges, approvals, work, switchBeing: id => { activeEndpoint = id; }, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
+      globalThis.fixture = { reader, server, sessions, sceneChanges, approvals, work, switchBeing: id => { activeEndpoint = id; }, switchAccount: id => { accountId = id; }, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
       const seed = new BrowserWindow({show:false, webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}});
       await seed.loadURL(${JSON.stringify(new URL('/client-context-host.html', endpoint).href)});
       const frame = seed.webContents.mainFrame.frames.find(frame => frame.url === 'beings://chat/client-context.html');
       if (!frame) throw new Error('Missing embedded cache frame');
-      await frame.executeJavaScript('window.clientCommand(' + JSON.stringify(${JSON.stringify(endpoint)}) + ', "scenes", "")');
-      await frame.executeJavaScript(
-        '(' + (async () => {
-          const db = await new Promise((resolve, reject) => { const req = indexedDB.open('loom-history-' + encodeURIComponent(${JSON.stringify(endpoint)})); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+      for (const row of [
+        [activeEndpoint, 'scene-b', '跨场景 Electron 历史'],
+        ['loom:alice:' + encodeURIComponent(activeEndpoint), 'scene-alice', 'Alice 的历史'],
+      ]) {
+        await frame.executeJavaScript('(' + (async (scope, sceneId, content) => {
+          await window.clientCommand(scope, 'scenes', '');
+          const db = await new Promise((resolve, reject) => { const req = indexedDB.open('loom-history-' + encodeURIComponent(scope)); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
           const tx = db.transaction('messages', 'readwrite');
-          tx.objectStore('messages').put({ seq: 1, role: 'user', content: '跨场景 Electron 历史', scene_id: 'scene-b', at: '2026-09-21T00:00:00Z' });
+          tx.objectStore('messages').put({ seq: 1, role: 'user', content, scene_id: sceneId, at: '2026-09-21T00:00:00Z' });
           await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = reject; }); db.close();
-        }).toString() + ')()');
+        }).toString() + ')(...' + JSON.stringify(row) + ')');
+      }
       seed.destroy();
       globalThis.fixture.ready = true;
     });
@@ -115,6 +122,16 @@ try {
   assert.match(await invoke('context', 'scene-b'), /跨场景 Electron 历史/);
   assert.equal(await invoke('context', '', 'scene-b'), await invoke('context', 'scene-b'));
   assert.match(await invoke('scenes'), /scene-b.*messages: 1/);
+  await application.evaluate(() => globalThis.fixture.switchAccount('alice'));
+  assert.match(await invoke('context', 'scene-alice'), /Alice 的历史/);
+  assert.match(await invoke('context', 'scene-b'), /no locally cached/);
+  const linkedScenes = await invoke('scenes');
+  assert.match(linkedScenes, /scene-alice.*messages: 1/);
+  assert.doesNotMatch(linkedScenes, /scene-b/);
+  await application.evaluate(() => globalThis.fixture.switchAccount('bob'));
+  assert.match(await invoke('context', 'scene-alice'), /no locally cached/);
+  assert.doesNotMatch(await invoke('scenes'), /scene-alice|scene-b/);
+  await application.evaluate(() => globalThis.fixture.switchAccount(undefined));
   await application.evaluate(() => globalThis.fixture.reader.close());
   assert.match(await invoke('context', 'scene-b'), /跨场景 Electron 历史/);
   await writeFile(path.join(directory, 'portal.toml'), `name = "client-context-fixture"\nworkspace = ${JSON.stringify(directory)}\nkits_enabled = false\n[tools]\nexec = true\ncustom_tools_enabled = false\n`);
@@ -145,6 +162,22 @@ try {
     return JSON.parse(reply.result.content[0].text);
   };
   assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')), { capabilities: ['work', 'scene'] });
+  const serviceHelp = resultValue(await rpc('portal_client', {operation:'/help'}, 'desktop-main'));
+  assert.match(serviceHelp.services.scene, /capability=scene/);
+  assert.match(serviceHelp.services.context, /@context/);
+  assert.match(serviceHelp.services.plugins, /@plugins/);
+  assert.match(serviceHelp.services.connector, /kit_search_tools/);
+  assert.match(serviceHelp.services.connector, /confirmation_required.*user confirmation/);
+  assert.match(serviceHelp.services.connector, /Do not request enablement again.*installation, account and tool/);
+  assert.match(serviceHelp.services.subagent, /portal_subagent_spawn.*scene_id/);
+  assert.match(serviceHelp.services.subagent, /fresh local session without the parent conversation/);
+  assert.match(serviceHelp.services.subagent, /task permissions.*app authorizations.*never pass credentials/);
+  assert.match(serviceHelp.services.work, /portal_work/);
+  const published = (await relayRequest('tools/list', {})).result.tools;
+  assert.deepEqual(serviceHelp.built_in_tools.sort(), published.map(tool => tool.name).sort());
+  assert.match(published.find(tool => tool.name === 'portal_client').description, /\/help/);
+  assert.doesNotMatch(JSON.stringify(serviceHelp), /跨场景 Electron 历史|client-context-fixture/);
+  assert.deepEqual(await application.evaluate(() => globalThis.fixture.sceneChanges), []);
   const sceneCall = (operation, args = {}, source = 'desktop-main') => rpc('portal_client', {capability:'scene',operation:'scene.'+operation,...args},source);
   assert.deepEqual(resultValue(await sceneCall('list')).scenes, [{scene_id:'desktop-main',name:'主对话',is_main:true}]);
   assert.deepEqual(resultValue(await sceneCall('update.help')).actions, [{operation:'scene.update',fields:['scene_id','name'],description:'修改已有对话名称，保留对话 ID 和历史。'}]);
@@ -187,15 +220,22 @@ try {
   ]);
   const savedScenes = JSON.parse(await readFile(path.join(directory, 'chat-sessions.json'),'utf8'));
   assert.deepEqual(savedScenes.groups[endpoint].scenes.map(scene=>scene.scene_id),['desktop-main']);
-  const catalogTool = (await relayRequest('tools/list', {})).result.tools.find(tool => tool.name === 'portal_work');
+  const catalogTool = published.find(tool => tool.name === 'portal_work');
   assert.match(catalogTool.description, /task\.get.*task\.attention/);
   assert.match(catalogTool.inputSchema.properties.operation.description, /group\.action\.help/);
   assert(!Object.hasOwn(catalogTool.inputSchema.properties, 'capability'));
   const catalog = resultValue(await rpc('portal_work', {}, 'scene-b'));
   assert.deepEqual(catalog.groups, ['goal', 'project', 'task', 'run', 'delivery']);
   assert(catalog.groups.every(group => typeof catalog.descriptions[group] === 'string'));
-  const help = resultValue(await rpc('portal_exec', { command: 'heart-portal work task --help' }, 'scene-b'));
-  assert.deepEqual(resultValue(await rpc('portal_work', { operation: 'task' }, 'scene-b')), help);
+  const legacyHelp = resultValue(await rpc('portal_exec', { command: 'heart-portal work task --help' }, 'scene-b'));
+  const help = resultValue(await rpc('portal_work', { operation: 'task' }, 'scene-b'));
+  assert.deepEqual(help.actions.map(row => row.operation), legacyHelp.actions.map(row => row.operation));
+  assert.match(legacyHelp.actions[0].command, /^heart-portal work /);
+  const declineHelp = resultValue(await rpc('portal_work', {operation:'run.decline.help'}, 'scene-b'));
+  assert.match(declineHelp.actions[0].fields, /dispatch_id/);
+  const plan = await rpc('portal_work', {operation:'goal.plan'}, 'scene-b');
+  assert.match(plan.result.content[0].text, /work-plan/);
+  assert.doesNotMatch(JSON.stringify([catalog,help,declineHelp,plan.result.content]), /@work|heart-portal work|portal_exec/);
   assert(help.actions.every(row => typeof row.description === 'string'));
   const getHelp = resultValue(await rpc('portal_work', { operation: 'task.get.help' }, 'scene-b'));
   assert.deepEqual(getHelp.actions, [help.actions.find(row => row.operation === 'task.get')]);

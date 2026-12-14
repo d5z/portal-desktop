@@ -1,3 +1,4 @@
+import { t } from '../locales/work';
 import path from 'node:path';
 import type { WorkResult } from '../../shared/work/domain';
 import { WorkProjects, codexProjectAliases } from './projects';
@@ -9,7 +10,29 @@ import type { WorkNetwork } from './network';
 
 export type WorkEndpoint = { directory: string; pid?: number; endpoint: string };
 export type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
-export type LaunchTransport = RunVersions & { key?: string; deferCallback?: boolean; onCreated?: (nativeId: string) => Promise<void>; onRejected?: () => void; onPortalSend?: (admission?: string) => Promise<void> };
+export type LaunchTransport = RunVersions & {
+  key?: string;
+  deferCallback?: boolean;
+  onCreated?: (nativeId: string) => Promise<void>;
+  onRejected?: () => void;
+  onPortalSend?: (admission?: string) => Promise<void>;
+};
+
+// Work item dispatch includes the assembled plan and prerequisites.
+export const workDispatchBytes = 16_000;
+
+export function workErrorResponse(error: unknown, headers: Record<string, string>) {
+  if (error instanceof AgentError)
+    return new Response(error.body, {
+      status: error.status,
+      headers: { ...headers, 'Content-Type': error.contentType },
+    });
+  const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+  return Response.json(
+    { error: missing ? t('continuationUnsupported') : t('workRequestFailed') },
+    { status: missing ? 503 : 502, headers },
+  );
+}
 
 /** Per-client stores and in-flight operations. Host callbacks are wired after construction. */
 export class WorkState {
@@ -20,25 +43,45 @@ export class WorkState {
   readonly startingItems = new Map<string, string | undefined>();
   readonly startingGroups = new Set<string>();
   readonly resultJobs = new Map<string, Promise<void>>();
-  readonly contexts = new Map<string, { endpoint: string; taskId: string; text: string; expires: number }>();
+  readonly contexts = new Map<
+    string,
+    { endpoint: string; taskId: string; text: string; expires: number }
+  >();
 
-  constructor(readonly host: WorkNetwork, readonly current: () => WorkEndpoint, readonly fetcher: typeof fetch,
-    readonly projectDirectory: string) {
-    this.imports = new WorkImports(path.join(projectDirectory, 'imports'),
+  constructor(
+    readonly host: WorkNetwork,
+    readonly current: () => WorkEndpoint,
+    readonly fetcher: typeof fetch,
+    readonly projectDirectory: string,
+  ) {
+    this.imports = new WorkImports(
+      path.join(projectDirectory, 'imports'),
       async () => codexProjectAliases((await host.bridge?.snapshot())?.projects || []),
-      async ids => {
-        const available = (await host.bridge?.snapshot(ids))?.tasks.filter(task => !this.projects.isManagedDirectory(task.workdir || '')) || [];
-        if (ids.some(id => !available.some(task => task.id === id)))
-          throw new AgentError('请选择当前可导入的原生会话。', 400);
-      });
-    this.items = new WorkItems(path.join(projectDirectory, 'items'), (endpoint, previous, current) => {
-      host.onChanged?.(endpoint);
-      if (!host.onBlockersChanged || (!previous.blockers?.length && !current.blockers?.length)) return;
-      const before = openBlockers(previous).map(row => row.id);
-      const after = openBlockers(current).map(row => row.id);
-      const added = after.some(id => !before.includes(id));
-      if (added || before.length !== after.length) host.onBlockersChanged(endpoint, added);
-    });
-    this.projects = new WorkProjects(projectDirectory, endpoint => host.onChanged?.(endpoint), endpoint => this.items.read(endpoint));
+      async (ids) => {
+        const available =
+          (await host.bridge?.snapshot(ids))?.tasks.filter(
+            (task) => !this.projects.isManagedDirectory(task.workdir || ''),
+          ) || [];
+        if (ids.some((id) => !available.some((task) => task.id === id)))
+          throw new AgentError(t('importableSessionRequired'), 400);
+      },
+    );
+    this.items = new WorkItems(
+      path.join(projectDirectory, 'items'),
+      (endpoint, previous, current) => {
+        host.onChanged?.(endpoint);
+        if (!host.onBlockersChanged || (!previous.blockers?.length && !current.blockers?.length))
+          return;
+        const before = openBlockers(previous).map((row) => row.id);
+        const after = openBlockers(current).map((row) => row.id);
+        const added = after.some((id) => !before.includes(id));
+        if (added || before.length !== after.length) host.onBlockersChanged(endpoint, added);
+      },
+    );
+    this.projects = new WorkProjects(
+      projectDirectory,
+      (endpoint) => host.onChanged?.(endpoint),
+      (endpoint) => this.items.read(endpoint),
+    );
   }
 }

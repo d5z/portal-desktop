@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   readConnection,
+  readChatConnection,
   parseWebConnection,
   saveConnection,
   CONNECTION_KEY,
@@ -58,6 +59,34 @@ it("migrates an existing session connection and retains it after session loss", 
   session.clear();
   expect(local.getItem(CONNECTION_KEY)).toBeTruthy();
   expect(readConnection()).toEqual(connection);
+});
+it("keeps a reloaded chat frame bound to its Being's history and outgoing queue", () => {
+  setup();
+  const first = parseWebConnection("https://being.test/willow?token=first");
+  const second = parseWebConnection("https://being.test/oak?token=second");
+  const frame = new URL("https://web.test/chat.html?revision=original");
+  frame.searchParams.set("history_scope", first.endpoint);
+  vi.stubGlobal("location", frame);
+  saveConnection(first);
+  expect(readChatConnection()).toEqual(first);
+  saveConnection(second);
+  expect(readChatConnection()).toBeNull();
+  frame.searchParams.set("history_scope", second.endpoint);
+  frame.searchParams.set("chat_cache_scope", first.endpoint);
+  expect(readChatConnection()).toBeNull();
+  expect(readConnection()).toEqual(second);
+});
+it("scopes a standalone web chat to the saved Being without putting credentials in the URL", () => {
+  setup();
+  const connection = parseWebConnection("https://being.test/willow?token=private");
+  saveConnection(connection);
+  vi.stubGlobal("location", new URL("https://web.test/chat.html"));
+  const replaceState = vi.fn();
+  vi.stubGlobal("history", { replaceState });
+  expect(readChatConnection()).toEqual(connection);
+  const url = new URL(replaceState.mock.calls[0][2]);
+  expect(url.searchParams.get("history_scope")).toBe(connection.endpoint);
+  expect(url.href).not.toContain("private");
 });
 it("does not claim to save when persistent storage is unavailable", () => {
   setup();

@@ -9,7 +9,8 @@ export function portalBinaryName(platform = process.platform) {
 }
 
 export const serviceDirectory = (profile: string) => path.join(profile, 'portal-service');
-export const macExecutable = (profile: string) => path.join(serviceDirectory(profile), portalBinaryName('darwin'));
+export const macExecutable = (profile: string) =>
+  path.join(serviceDirectory(profile), portalBinaryName('darwin'));
 
 export function macRuntimeActivation(source: string, binary: string): string {
   // Keep the executable's physical path stable for TCC. Never overwrite a
@@ -25,6 +26,9 @@ export async function prepareForegroundExecutable(profile: string, source: strin
   if (process.platform !== 'darwin') return source;
   const binary = macExecutable(profile);
   await mkdir(path.dirname(binary), { recursive: true, mode: 0o700 });
-  await promisify(execFile)('/bin/sh', ['-c', 'set -eu\numask 077\n' + macRuntimeActivation(source, binary)]);
+  await promisify(execFile)('/bin/sh', [
+    '-c',
+    'set -eu\numask 077\n' + macRuntimeActivation(source, binary),
+  ]);
   return binary;
 }

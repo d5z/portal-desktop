@@ -1,6 +1,7 @@
+import { t } from '../../locales/chat-runtime';
 import { llmCatalogPath, llmPaths } from '../../../shared/llm';
-import { Store } from "../../shared/models/store";
-import { readLlmResponse } from "../services/llm-response";
+import { Store } from '../../shared/models/store';
+import { readLlmResponse } from '../../shared/services/being-model';
 
 export interface ActiveBeingModel {
   provider?: string;
@@ -25,18 +26,24 @@ export class BeingModel extends Store {
   setCurrent(model: ActiveBeingModel | null) {
     const previous = this.current;
     const sameModel = previous?.provider === model?.provider && previous?.model === model?.model;
-    const catalogName = this.catalogNames.get(model?.provider || "")?.get(model?.model || "");
+    const catalogName = this.catalogNames.get(model?.provider || '')?.get(model?.model || '');
     const name = model?.name || catalogName || (sameModel ? previous?.name : undefined);
-    if (previous !== undefined && Boolean(previous) === Boolean(model) && sameModel && previous?.name === name) return;
+    if (
+      previous !== undefined &&
+      Boolean(previous) === Boolean(model) &&
+      sameModel &&
+      previous?.name === name
+    )
+      return;
     this.current = model && { provider: model.provider, model: model.model, name };
     this.changed();
   }
 
   rememberCatalog(provider: string, models: { id: string; name?: string }[]) {
-    const names = new Map(models.map(model => [model.id, model.name]));
+    const names = new Map(models.map((model) => [model.id, model.name]));
     this.catalogNames.set(provider, names);
     if (this.current?.provider === provider) {
-      this.setCurrent({ ...this.current, name: names.get(this.current.model || "") });
+      this.setCurrent({ ...this.current, name: names.get(this.current.model || '') });
     }
   }
 
@@ -58,11 +65,11 @@ export class BeingModel extends Store {
         const data = await readLlmResponse<{ current?: ActiveBeingModel | null }>(routes);
         current = data.current;
       } else if (!modelRoutesUnsupported(routes.status)) {
-        throw new Error("无法读取模型线路。");
+        throw new Error(t('couldNotLoadModelRoutes'));
       }
       if (current === undefined) {
         const config = await request(llmPaths.config, { signal });
-        if (!config.ok) throw new Error("无法读取模型配置。");
+        if (!config.ok) throw new Error(t('couldNotLoadModelConfiguration'));
         current = await readLlmResponse<ActiveBeingModel>(config);
       }
       if (signal.aborted) return;
@@ -71,7 +78,9 @@ export class BeingModel extends Store {
       if (!provider || !model || name) return;
       const catalog = await request(llmCatalogPath(provider), { signal });
       if (!catalog.ok) return;
-      const { models } = await readLlmResponse<{ models?: { id: string; name?: string }[] }>(catalog);
+      const { models } = await readLlmResponse<{ models?: { id: string; name?: string }[] }>(
+        catalog,
+      );
       if (!signal.aborted && Array.isArray(models)) this.rememberCatalog(provider, models);
     } catch {
       if (!signal.aborted && this.current === undefined) this.setCurrent(null);

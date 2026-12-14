@@ -184,25 +184,7 @@
   }
 }
 
-.fileGrid {
-  --library-grid-gap: 8px;
-  --library-art-width: min(104px, calc((100cqi - var(--library-grid-gap)) / 2 - 8px));
-  --library-art-height: calc(var(--library-art-width) * 76 / 104);
-  --library-art-row: calc(var(--library-art-width) * 84 / 104);
-  --library-label-gap: 6px;
-
-  display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(min(108px, calc((100% - var(--library-grid-gap)) / 2)), 1fr)
-  );
-  gap: var(--library-grid-gap);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.fileGrid[data-layout='list'] {
+.library [data-layout='list'] {
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin-inline: 8px;
@@ -221,8 +203,12 @@
     }
   }
 
-  .thumbnail {
+  .listIcon {
     position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
     inset: 0 auto 0 8px;
     width: 28px;
     height: 28px;
@@ -260,11 +246,11 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--library-art-row) minmax(32px, auto);
+  grid-template-rows: var(--thumbnail-row) minmax(32px, auto);
   min-width: 0;
   align-content: start;
   place-items: center;
-  gap: var(--library-label-gap);
+  gap: var(--file-label-gap);
   padding: clamp(8px, 5cqi, 16px) 0 6px;
   border-radius: var(--utility-radius);
 }
@@ -273,7 +259,7 @@
   // stylelint-disable-next-line selector-class-pattern -- React Bits exposes this global class.
   > :global(.folder-root) {
     grid-area: 1 / 1;
-    zoom: calc(var(--library-art-width) / 104px);
+    zoom: calc(var(--thumbnail-width) / 104px);
   }
 
   &:hover,
@@ -299,40 +285,7 @@
   flex-direction: column;
   justify-content: flex-start;
   gap: 4px;
-  padding: calc(var(--library-art-row) + var(--library-label-gap)) 6px 4px;
-}
-
-.thumbnail {
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 1;
-  display: grid;
-  place-items: center;
-  width: var(--library-art-width);
-  height: var(--library-art-height);
-  margin-inline: auto;
-  pointer-events: none;
-
-  &:has(img) {
-    pointer-events: auto;
-  }
-
-  /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
-  :global(.tilted-card__shadow) {
-    filter: blur(9px);
-  }
-}
-
-.thumbnailPreview {
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  pointer-events: auto;
-
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
+  padding: calc(var(--thumbnail-row) + var(--file-label-gap)) 6px 4px;
 }
 
 .folderName {
@@ -437,19 +390,6 @@
   gap: 5px;
   min-height: 32px;
   margin-bottom: 13px;
-}
-
-.viewModes {
-  flex: none;
-
-  > button {
-    padding-inline: 6px;
-  }
-
-  svg {
-    width: 16px;
-    height: 16px;
-  }
 }
 
 .tabs {

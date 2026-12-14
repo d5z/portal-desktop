@@ -66,7 +66,26 @@ const glyphs = {
 
 export type WorkIconName = keyof typeof glyphs;
 
-export function WorkIcon({ name, width = 16, height = width, style, ...props }: Omit<IconProps, 'name'> & { name: WorkIconName }) {
-  return <Icon name={glyphs[name]} width={width} height={height} fill="none" stroke="currentColor" strokeWidth={1.55}
-    strokeLinecap="round" strokeLinejoin="round" data-work-icon={name} style={{ flexShrink: 0, ...style }} {...props} />;
+export function WorkIcon({
+  name,
+  width = 16,
+  height = width,
+  style,
+  ...props
+}: Omit<IconProps, 'name'> & { name: WorkIconName }) {
+  return (
+    <Icon
+      name={glyphs[name]}
+      width={width}
+      height={height}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.55}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      data-work-icon={name}
+      style={{ flexShrink: 0, ...style }}
+      {...props}
+    />
+  );
 }

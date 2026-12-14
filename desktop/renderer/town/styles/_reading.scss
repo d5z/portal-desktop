@@ -108,14 +108,6 @@ html[data-theme='dark'] .mentions-me .social-avatar {
   line-height: var(--lh-body);
 }
 
-.feed-reply-toggle::after {
-  content: '展开引用';
-}
-
-.feed-reply-preview[open] .feed-reply-toggle::after {
-  content: '收起';
-}
-
 .feed-reply-excerpt {
   display: -webkit-box;
   -webkit-line-clamp: 2;

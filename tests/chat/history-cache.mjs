@@ -59,5 +59,37 @@ try {
     [1, 'updated question', 'old', 'Known room', '2026-10-01T00:00:00Z'],
     [2, 'updated reply', 'old', 'Known room', '2026-10-01T00:00:00Z'],
   ]);
+  const migration = await page.evaluate(async () => {
+    const { HistoryCache, historyCacheDatabaseName } = HistoryCacheModule;
+    const endpoint = location.origin + '/legacy';
+    const aliceId = 'loom:alice:' + encodeURIComponent(endpoint);
+    const bobId = 'loom:bob:' + encodeURIComponent(endpoint);
+    const legacy = new HistoryCache(endpoint, 'epoch-1');
+    const alice = new HistoryCache(aliceId, 'epoch-1');
+    const bob = new HistoryCache(bobId, 'epoch-1');
+    await legacy.write([{ seq: 1, role: 'user', content: 'old' }, { seq: 2, role: 'being', content: 'previous' }], 2);
+    await alice.write([{ seq: 2, role: 'being', content: 'current' }], 1);
+    const before = await legacy.legacyImportAvailable(aliceId);
+    const cancelled = await bob.importLegacy(legacy, bobId, () => false).then(() => false, () => true);
+    await alice.importLegacy(legacy, aliceId, () => true);
+    const otherAvailable = await legacy.legacyImportAvailable(bobId);
+    const denied = await bob.importLegacy(legacy, bobId, () => true).then(() => false, () => true);
+    localStorage.setItem(historyCacheDatabaseName(aliceId) + ':epoch', 'epoch-2');
+    const reopened = new HistoryCache(aliceId);
+    const result = {
+      before, cancelled, otherAvailable, denied,
+      complete: await alice.legacyImportComplete(), alice: await alice.read(),
+      source: (await legacy.read()).messages.map(row => row.content),
+      bob: await bob.read(), next: await reopened.read(), epoch: reopened.epoch,
+    };
+    for (const db of [legacy, alice, bob, reopened]) db.close();
+    return result;
+  });
+  assert.deepEqual(migration, {
+    before: true, cancelled: true, otherAvailable: false, denied: true, complete: true,
+    alice: { lastSeq: 1, messages: [{ seq: 1, role: 'user', content: 'old' }, { seq: 2, role: 'being', content: 'current' }] },
+    source: ['old', 'previous'], bob: null, next: null, epoch: 'epoch-2',
+  });
+  console.log('PASS: legacy import preserves source, current rows and cursor, rejects a second account and isolates the next history epoch.');
   console.log('PASS: real IndexedDB unions pages by seq, preserves scene metadata, retains 260 rows across reopen and loads all 220 old-scene rows.');
 } finally { await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

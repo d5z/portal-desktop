@@ -34,7 +34,7 @@ it('emits Town completion/error transitions once without replaying initial state
   const home = await mkdtemp(path.join(os.tmpdir(), 'town-dsh-activity-'));
   vi.stubEnv('DSH_HOME', home);
   const ctx = new Context(), events: unknown[][] = [];
-  (ctx as any).on('session/event', (...args: unknown[]) => events.push(args));
+  ctx.on('session/event', (...args: unknown[]) => events.push(args));
   try {
     const services = await installLocalServices(ctx);
     const update = async (state: unknown) => {

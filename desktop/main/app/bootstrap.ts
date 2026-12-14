@@ -1,11 +1,19 @@
+import { t } from '../locales/app';
 import { sendDesktopEvent } from './events';
 import { registerConfirmationIpc } from './confirmation';
+import { chatCacheScope } from '../../shared/chat/history';
 import { parseConnection } from '../chat/connection';
 import { HomeClient } from '../home/client';
 import type { HomeChat } from '../home/chat';
-import { layoutFloatingComposer, moveFloatingComposer, requestFloatingComposer, showComposerChat } from './floating-composer';
+import {
+  layoutFloatingComposer,
+  moveFloatingComposer,
+  requestFloatingComposer,
+  showComposerChat,
+} from './floating-composer';
 import { permissionMode } from '../../shared/security';
 import { WorkNetwork } from '../work/network';
+import { subagentModelGroups } from '../work/model-selection';
 import { AgentBridge } from '../agent-bridge/registry';
 import { CodexAdapter } from '../agent-bridge/codex';
 import { DeepSeekAdapter } from '../agent-bridge/deepseek';
@@ -19,9 +27,9 @@ import { createDesktopChat } from '../chat/desktop';
 import { createDesktopCommands } from '../chat/desktop-commands';
 import { AttachmentDownloads } from '../chat/downloads';
 import { registerChatIpc } from '../chat/ipc';
-import { ChatProxy } from '../chat/proxy';
+import { type ChatProxy } from '../chat/proxy';
 import { createDesktopHome } from '../home/desktop';
-import { HomeService } from '../home/service';
+import { type HomeService } from '../home/service';
 import { ConnectorNetwork } from '../home/network';
 import { downloadFetch } from '../kits/download-fetch';
 import { KitInstaller } from '../kits/install';
@@ -36,9 +44,10 @@ import { createPortalController } from '../portal/controller';
 import { registerPortalIpc } from '../portal/ipc';
 import { SubagentModelNetwork } from '../subagent/network';
 import { PortalSupervisor } from '../portal/supervisor';
-import { TOWN_ORIGIN, TownClient, TownCredentials, type TownRequestEvent } from '../town/client';
+import { TownCredentials } from '../town/credentials';
+import { TOWN_ORIGIN, TownClient, type TownRequestEvent } from '../../shared/town/client';
 import { registerTownIpc } from '../town/ipc';
-import { TownLive } from '../town/live';
+import { TownLive } from '../../shared/town/live';
 import { registerDesktopUpdates } from '../updates/desktop';
 import { loadAppearance } from './appearance';
 import { loadDesktopConfiguration } from './configuration';
@@ -49,9 +58,9 @@ import { createTrustedHandler } from './ipc';
 import { DesktopLifecycle } from './lifecycle';
 import { LocalFilePreviews } from './local-file-preview';
 import { MutationQueue } from './mutations';
-import { DesktopNotifications } from './notifications';
+import { type DesktopNotifications } from './notifications';
 import { configureLocalSession, registerLocalProtocol } from './protocol';
-import { SettingsStore } from './settings';
+import { type SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
 import { bundledNpmCLI, isPackagedClient, nativeResource } from './resources';
@@ -59,16 +68,23 @@ import { createApplicationTray, installApplicationMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
 export interface DesktopOptions {
-  userData: string; assets: string; shellURL(): string; development: boolean;
-  clientName: string; build: string; updateRepository: string; startedAt: string;
+  language: import('../../shared/i18n').LanguagePreference;
+  userData: string;
+  assets: string;
+  shellURL(): string;
+  development: boolean;
+  clientName: string;
+  build: string;
+  updateRepository: string;
+  startedAt: string;
 }
 
 /** Composition root: constructs features and supplies their cross-feature callbacks. */
 export function createDesktopApplication(options: DesktopOptions) {
   const { userData, shellURL } = options;
   const connectorNetwork = new ConnectorNetwork(shellURL);
-  let closePluginSessions = () => { };
-  let denyPendingApproval = () => { };
+  let closePluginSessions = () => {};
+  let denyPendingApproval = () => {};
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -80,11 +96,20 @@ export function createDesktopApplication(options: DesktopOptions) {
   let dshPlugins: DshPluginManager | undefined;
   let cancelTownPairing: (() => void) | undefined;
   let updatePoll: ReturnType<typeof setInterval> | undefined;
-  let stopBackgroundPoll = () => { };
-  let stopResourceMonitor = () => { };
-  const errorLog = new ClientErrorLog(userData, () => [store?.savedConnection?.token || '', store?.savedConnection?.relaySecret || '']);
-  fileDiagnostics.report = (context, error, fields) => { errorLog.report(context, error, undefined, fields); };
-  const subagentNetwork = new SubagentModelNetwork(shellURL, error => errorLog.report('subagent-model', error), (url, init) => net.fetch(url as string, init));
+  let stopBackgroundPoll = () => {};
+  let stopResourceMonitor = () => {};
+  const errorLog = new ClientErrorLog(userData, () => [
+    store?.savedConnection?.token || '',
+    store?.savedConnection?.relaySecret || '',
+  ]);
+  fileDiagnostics.report = (context, error, fields) => {
+    errorLog.report(context, error, undefined, fields);
+  };
+  const subagentNetwork = new SubagentModelNetwork(
+    shellURL,
+    (error) => errorLog.report('subagent-model', error),
+    (url, init) => net.fetch(url as string, init),
+  );
   const mutations = new MutationQueue();
   const exclusive = mutations.run;
   const cleanupForQuit = async () => {
@@ -98,18 +123,32 @@ export function createDesktopApplication(options: DesktopOptions) {
   };
   const resumeAfterFailedShutdown = async () => {
     lifecycle.restoreWindowsAfterFailedQuit();
-    try { await dshPlugins?.resumeAfterFailedShutdown(); }
-    catch (error) { errorLog.report('plugins-resume-after-shutdown', error); }
+    try {
+      await dshPlugins?.resumeAfterFailedShutdown();
+    } catch (error) {
+      errorLog.report('plugins-resume-after-shutdown', error);
+    }
   };
   const lifecycle = new DesktopLifecycle({
-    clientName: options.clientName, shellURL, errorLog, exclusive,
-    canCleanup: () => Boolean(portal), cleanup: cleanupForQuit, resumeAfterFailedShutdown,
-    cancelPairing: () => cancelTownPairing?.(), closePluginSessions: () => closePluginSessions(),
+    clientName: options.clientName,
+    shellURL,
+    errorLog,
+    exclusive,
+    canCleanup: () => Boolean(portal),
+    cleanup: cleanupForQuit,
+    resumeAfterFailedShutdown,
+    cancelPairing: () => cancelTownPairing?.(),
+    closePluginSessions: () => closePluginSessions(),
     onWindowClose: () => denyPendingApproval(),
-    recoverPlugins: () => dshPlugins?.disableAll(), matchesPlugin: pathname => Boolean(dshPlugins?.matches(pathname)),
+    recoverPlugins: () => dshPlugins?.disableAll(),
+    matchesPlugin: (pathname) => Boolean(dshPlugins?.matches(pathname)),
     finishServices: () => {
-      stopBackgroundPoll(); clearInterval(updatePoll); stopResourceMonitor();
-      townLive?.dispose(); notifications?.clear(); proxy.abortAll();
+      stopBackgroundPoll();
+      clearInterval(updatePoll);
+      stopResourceMonitor();
+      townLive?.dispose();
+      notifications?.clear();
+      proxy.abortAll();
     },
   });
   const { showWindow, finishQuit } = lifecycle;
@@ -119,62 +158,118 @@ export function createDesktopApplication(options: DesktopOptions) {
     // OAuth success pages wake the installed client without carrying credentials.
     try {
       if (app.isPackaged) app.setAsDefaultProtocolClient('being-app');
-      else if (process.argv[1]) app.setAsDefaultProtocolClient('being-app', process.execPath, [process.argv[1]]);
-    } catch (error) { errorLog.report('connector-protocol', error); }
+      else if (process.argv[1])
+        app.setAsDefaultProtocolClient('being-app', process.execPath, [process.argv[1]]);
+    } catch (error) {
+      errorLog.report('connector-protocol', error);
+    }
     stopResourceMonitor = startResourceMonitor(errorLog);
     if (process.platform === 'win32') {
-      try { repairDevelopmentShortcut(app.getPath('appData'), shell); }
-      catch (error) { errorLog.report('notification-identity', error); }
+      try {
+        repairDevelopmentShortcut(app.getPath('appData'), shell);
+      } catch (error) {
+        errorLog.report('notification-identity', error);
+      }
     }
-    const appearance = await loadAppearance(app.getPath('userData'), () => lifecycle.window);
-    installWindowsTaskbarIcons(error => { errorLog.report('taskbar-icon', error); });
+    const appearance = await loadAppearance(userData, () => lifecycle.window, options.language);
+    installWindowsTaskbarIcons((error) => {
+      errorLog.report('taskbar-icon', error);
+    });
     const configuration = await loadDesktopConfiguration(errorLog);
     const { directory, binary, secretStorage, reusePreviousConfig } = configuration;
     let { startupNotice } = configuration;
     store = configuration.store;
-    const homeClient = new HomeClient(directory, secretStorage, url => shell.openExternal(url));
-    try { await homeClient.load(); }
-    catch (error) { errorLog.report('home-account', error); homeClient.desktopLoginRequired = true; }
-    const restoringHomeBinding = homeClient.authenticated && store.savedConnection?.homeAccountId === homeClient.accountId;
-    if (homeClient.desktopRelinkRequired && !restoringHomeBinding) await store.forgetConnection().catch(error => errorLog.report('home-logout-link', error));
-    store.connectionAllowed = !homeClient.desktopLoginRequired && !homeClient.authenticated && !store.savedConnection?.homeAccountId;
+    const homeClient = new HomeClient(directory, secretStorage, (url) => shell.openExternal(url));
+    try {
+      await homeClient.load();
+    } catch (error) {
+      errorLog.report('home-account', error);
+      homeClient.desktopLoginRequired = true;
+    }
+    const restoringHomeBinding =
+      homeClient.authenticated && store.savedConnection?.homeAccountId === homeClient.accountId;
+    if (homeClient.desktopRelinkRequired && !restoringHomeBinding)
+      await store.forgetConnection().catch((error) => errorLog.report('home-logout-link', error));
+    store.connectionAllowed =
+      !homeClient.desktopLoginRequired &&
+      !homeClient.authenticated &&
+      !store.savedConnection?.homeAccountId;
     const townCredentials = new TownCredentials(directory, secretStorage);
     let townWarning: string | undefined;
-    try { if (homeClient.desktopRelinkRequired && !restoringHomeBinding) await townCredentials.clear(); else await townCredentials.load(); } catch (error) { townWarning = errorLog.report('town-credentials', error, 'Town 凭据读取失败，请重新连接。'); }
+    try {
+      if (homeClient.desktopRelinkRequired && !restoringHomeBinding) await townCredentials.clear();
+      else await townCredentials.load();
+    } catch (error) {
+      townWarning = errorLog.report('town-credentials', error, t('townCredentialsFailed'));
+    }
     const desktopNotifications = await createDesktopNotifications({
-      directory, store, errorLog,
-      development: Boolean(options.development), window: () => lifecycle.window, isQuitting: () => lifecycle.quitting,
-      showWindow, townGeneration: () => townLive.state.generation
+      directory,
+      store,
+      errorLog,
+      development: Boolean(options.development),
+      window: () => lifecycle.window,
+      isQuitting: () => lifecycle.quitting,
+      showWindow,
+      townGeneration: () => townLive.state.generation,
     });
     notifications = desktopNotifications.service;
     const reportTownRequest = (event: TownRequestEvent) => {
       errorLog.info('town-request', JSON.stringify(event));
       if (event.failure) errorLog.report('town-request', JSON.stringify(event));
     };
-    let publishPluginEvent: (topic: PluginEventTopic) => void = () => { };
+    let publishPluginEvent: (topic: PluginEventTopic) => void = () => {};
     let pluginTownGeneration = 0;
-    townLive = new TownLive(() => store.connectionAllowed ? townCredentials.token : '', () => store.connectionAllowed ? townCredentials.beingId : '', state => {
-      if (state.generation !== pluginTownGeneration) {
-        pluginTownGeneration = state.generation;
-        closePluginSessions();
-      }
-      publishPluginEvent('town.changed');
-      desktopNotifications.reset(state);
-      if (lifecycle.window && !lifecycle.window.webContents.isDestroyed()) sendDesktopEvent(lifecycle.window.webContents, 'beings:town-live', state);
-    }, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townCredentials.display, target => notifications.receive(target), reportTownRequest);
-    const town = new TownClient(() => store.connectionAllowed ? townCredentials.token : '', net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townLive.state.beingId || '', reportTownRequest);
+    townLive = new TownLive(
+      () => (store.connectionAllowed ? townCredentials.token : ''),
+      () => (store.connectionAllowed ? townCredentials.beingId : ''),
+      (state) => {
+        if (state.generation !== pluginTownGeneration) {
+          pluginTownGeneration = state.generation;
+          closePluginSessions();
+        }
+        publishPluginEvent('town.changed');
+        desktopNotifications.reset(state);
+        if (lifecycle.window && !lifecycle.window.webContents.isDestroyed())
+          sendDesktopEvent(lifecycle.window.webContents, 'beings:town-live', state);
+      },
+      net.fetch.bind(net) as typeof fetch,
+      TOWN_ORIGIN,
+      () => townCredentials.display,
+      (target) => notifications.receive(target),
+      reportTownRequest,
+    );
+    const town = new TownClient(
+      () => (store.connectionAllowed ? townCredentials.token : ''),
+      net.fetch.bind(net) as typeof fetch,
+      TOWN_ORIGIN,
+      () => townLive.state.beingId || '',
+      reportTownRequest,
+    );
     townLive.restart();
-    kitInstaller = new KitInstaller(downloadFetch, nativeResource('portal-runtime', 'python', 'python.exe'));
+    kitInstaller = new KitInstaller(
+      downloadFetch,
+      nativeResource('portal-runtime', 'python', 'python.exe'),
+    );
     portal = new PortalSupervisor(directory);
-    portal.on('log', line => errorLog.info('portal-output', line));
+    portal.on('log', (line) => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
-    background.onCandidateDiagnostics = (root, logs) => errorLog.info('portal-rollback-candidate', JSON.stringify({ root, logs }));
+    background.onCandidateDiagnostics = (root, logs) =>
+      errorLog.info('portal-rollback-candidate', JSON.stringify({ root, logs }));
     background.onCleanupError = (target, outcome, error) => {
-      errorLog.report('portal-runtime-cleanup', error, undefined, { outcome, target, clientVersion: app.getVersion() });
+      errorLog.report('portal-runtime-cleanup', error, undefined, {
+        outcome,
+        target,
+        clientVersion: app.getVersion(),
+      });
     };
-    try { await background.discover(store.settings, store.connection); }
-    catch (error) {
-      startupNotice = errorLog.report('background-discovery', error, '后台 Portal 状态读取失败，请稍后重试。');
+    try {
+      await background.discover(store.settings, store.connection);
+    } catch (error) {
+      startupNotice = errorLog.report(
+        'background-discovery',
+        error,
+        t('couldntCheckTheBackgroundPortalTry'),
+      );
       portal.state = { phase: 'error', message: startupNotice, logs: [] };
     }
     if (!background.state.supported) store.settings.backgroundEnabled = false;
@@ -183,45 +278,89 @@ export function createDesktopApplication(options: DesktopOptions) {
     const chatSessions = chat.sessions;
     const assets = options.assets;
     const desktopPlugins = createDesktopPlugins({
-      directory, store, proxy, town, townLive, shellURL,
-      window: () => lifecycle.window, appearance: () => appearance.current, currentScene: chat.currentScene,
-      tasks: () => chatIpc.taskSnapshot()
+      directory,
+      store,
+      proxy,
+      town,
+      townLive,
+      shellURL,
+      window: () => (lifecycle.quitting ? null : lifecycle.window),
+      appearance: () => appearance.current,
+      currentScene: chat.currentScene,
+      tasks: () => chatIpc.taskSnapshot(),
     });
     const plugins = desktopPlugins.registry;
     closePluginSessions = desktopPlugins.close;
     publishPluginEvent = desktopPlugins.publish;
-    const attachmentDownloads = new AttachmentDownloads(directory, async current => {
-      const result = await dialog.showOpenDialog(lifecycle.window!, { title: '下载设置 · 选择保存位置', message: '所有附件将保存到此位置。可在客户端设置 → 通用 → 下载中更改。', defaultPath: current || app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
-      return result.canceled ? undefined : result.filePaths[0];
-    }, file => shell.openPath(file), file => shell.showItemInFolder(file));
+    const attachmentDownloads = new AttachmentDownloads(
+      directory,
+      async (current) => {
+        const result = await dialog.showOpenDialog(lifecycle.window!, {
+          title: t('downloadSettingsChooseAFolder'),
+          message: t('allAttachmentsWillBeSavedHere'),
+          defaultPath: current || app.getPath('downloads'),
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        return result.canceled ? undefined : result.filePaths[0];
+      },
+      (file) => shell.openPath(file),
+      (file) => shell.showItemInFolder(file),
+    );
     const localFiles = new LocalFilePreviews(() => store.settings.workspace);
-    dshPlugins = new DshPluginManager(path.join(directory, 'third-party-plugins'), path.join(assets, 'dsh-plugin-host.cjs'), bundledNpmCLI(), new URL(shellURL()).origin, nativeResource('node-bin'));
+    dshPlugins = new DshPluginManager(
+      path.join(directory, 'third-party-plugins'),
+      path.join(assets, 'dsh-plugin-host.cjs'),
+      bundledNpmCLI(),
+      new URL(shellURL()).origin,
+      nativeResource('node-bin'),
+    );
     dshPlugins.openClient = showWindow;
-    dshPlugins.resolveModel = () => resolvePluginModel(directory, store.settings, !!store.connection, request => proxy.handle(request));
-    dshPlugins.onModelNotice = message => sendDesktopEvent(lifecycle.window?.webContents, 'beings:dsh-model-notice', message);
+    dshPlugins.resolveModel = () =>
+      resolvePluginModel(directory, store.snapshotSettings, !!store.connection, (request) =>
+        proxy.handle(request),
+      );
+    const refreshPluginModel = () =>
+      void dshPlugins
+        ?.refreshModelCompatibility()
+        .catch((error) => errorLog.report('plugin-model', error));
+    dshPlugins.onModelNotice = (message) =>
+      sendDesktopEvent(lifecycle.window?.webContents, 'beings:dsh-model-notice', message);
     // Plugin host startup must not delay the native window or Town's own IPC.
     // Its state endpoint waits for initialization, and mutations share its queue.
     void dshPlugins.initialize();
     if (options.development) {
       // Keep plugin URLs same-origin in development, just as in the packaged app.
       // A redirect to beings: breaks fetch/CSS and iframe-relative resources.
-      protocol.handle(new URL(shellURL()).protocol.slice(0, -1), request => {
+      protocol.handle(new URL(shellURL()).protocol.slice(0, -1), (request) => {
         const url = new URL(request.url);
-        if (url.origin === new URL(shellURL()).origin && dshPlugins?.matches(url.pathname)) return dshPlugins.resource(request);
+        if (url.origin === new URL(shellURL()).origin && dshPlugins?.matches(url.pathname))
+          return dshPlugins.resource(request);
         return net.fetch(request, { bypassCustomProtocolHandlers: true });
       });
     }
-    const workNetwork = new WorkNetwork(shellURL, () => {
-      const endpoint = store.connection?.endpoint || '';
-      const state = portal.state;
-      return { directory: state.runtimePath || directory, endpoint, pid: state.beingEndpoint === endpoint ? state.pid : undefined };
-    }, (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
-    workNetwork.contactDirectory = signal => town.contactDirectory(signal);
-    workNetwork.openNativeSession = launch => openCodexThread(launch.threadId);
-    workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
-    workNetwork.resolveChatSource = (endpoint, scene, ref, signal) => proxy.workChatSource(endpoint, scene, ref, signal);
-    proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
-    workNetwork.onChanged = endpoint => {
+    const workNetwork = new WorkNetwork(
+      shellURL,
+      () => {
+        const endpoint = store.connection?.endpoint || '';
+        const state = portal.state;
+        return {
+          directory: state.runtimePath || directory,
+          endpoint,
+          pid: state.beingEndpoint === endpoint ? state.pid : undefined,
+        };
+      },
+      (url, init) => net.fetch(url as string, init),
+      path.join(directory, 'work-projects'),
+    );
+    workNetwork.contactDirectory = (signal) => town.contactDirectory(signal);
+    workNetwork.openNativeSession = (launch) => openCodexThread(launch.threadId);
+    workNetwork.revealFile = (file) =>
+      localFiles.reveal(file, (resolved) => shell.showItemInFolder(resolved));
+    workNetwork.resolveChatSource = (endpoint, scene, ref, signal) =>
+      proxy.workChatSource(endpoint, scene, ref, signal);
+    proxy.onWorkSplit = (endpoint, sceneId, split) =>
+      workNetwork.saveSplit(endpoint, sceneId, split);
+    workNetwork.onChanged = (endpoint) => {
       if (endpoint !== store.connection?.endpoint) return;
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-changed', endpoint);
       publishPluginEvent('work.changed');
@@ -232,143 +371,313 @@ export function createDesktopApplication(options: DesktopOptions) {
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-blockers-changed');
     };
     const agentDirectory = path.join(directory, 'work-executors');
-    const node = nativeResource('portal-runtime', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
-    const approvalAdapters = [new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)), new DeepSeekAdapter()];
-    const adapters = [...approvalAdapters, new GeminiAdapter(path.join(directory, 'work-agv-sessions'), undefined, path.join(agentDirectory, 'agv'))];
-    const agentBridge = new AgentBridge(adapters, path.join(directory, 'work-agent-connections.json'), workAgentInstallers(agentDirectory, node, bundledNpmCLI(), downloadFetch));
-    await agentBridge.loadSettings().catch(error => errorLog.report('work-agent-connections', error));
+    const node = nativeResource(
+      'portal-runtime',
+      'node',
+      'bin',
+      process.platform === 'win32' ? 'node.exe' : 'node',
+    );
+    const approvalAdapters = [
+      new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)),
+      new DeepSeekAdapter(),
+    ];
+    const adapters = [
+      ...approvalAdapters,
+      new GeminiAdapter(
+        path.join(directory, 'work-agv-sessions'),
+        undefined,
+        path.join(agentDirectory, 'agv'),
+      ),
+    ];
+    const agentBridge = new AgentBridge(
+      adapters,
+      path.join(directory, 'work-agent-connections.json'),
+      workAgentInstallers(agentDirectory, node, bundledNpmCLI(), downloadFetch),
+    );
+    await agentBridge
+      .loadSettings()
+      .catch((error) => errorLog.report('work-agent-connections', error));
     for (const adapter of adapters) {
       adapter.permissionMode = () => permissionMode(store.settings.permissionMode);
       adapter.allowExec = () => store.settings.allowExec;
       adapter.executionEnabled = () => agentBridge.executionEnabled(adapter.id);
     }
     workNetwork.bridge = agentBridge;
+    workNetwork.subagentModels = async () =>
+      subagentModelGroups(await portalController.subagentConfig());
     app.once('will-quit', () => agentBridge.close());
-    workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
+    workNetwork.sceneIds = () =>
+      chatSessions?.list(store.connection?.endpoint).map((scene) => scene.scene_id) || [];
     workNetwork.chatSending = () => proxy.sending;
     let homeChat: HomeChat | undefined;
     registerLocalProtocol(assets, proxy, {
-      plugins, downloads: attachmentDownloads, localFiles, dshPlugins, shellURL, town,
-      connectors: connectorNetwork, subagent: subagentNetwork, work: workNetwork,
-      installOfficialPlugin: id => exclusive(() => desktopPlugins.installOfficialPlugin(id)),
+      plugins,
+      downloads: attachmentDownloads,
+      localFiles,
+      dshPlugins,
+      shellURL,
+      town,
+      connectors: connectorNetwork,
+      subagent: subagentNetwork,
+      work: workNetwork,
+      installOfficialPlugin: (id) => exclusive(() => desktopPlugins.installOfficialPlugin(id)),
       homeChat: () => homeChat,
     });
-    configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);
-    let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () => JSON.stringify({ scope: '', tools: [] });
+    configureLocalSession(
+      shellURL,
+      () => notifications.state.supported && notifications.state.preferences.enabled,
+    );
+    let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () =>
+      JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
+      chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
       workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
       homeWeb: (args, signal) => homeWeb(args, signal),
-      directory, store, plugins, chatSessions, exclusive, closePluginSessions, errorLog, shellURL, window: () => lifecycle.window,
+      directory,
+      store,
+      plugins,
+      chatSessions,
+      exclusive,
+      closePluginSessions,
+      errorLog,
+      shellURL,
+      window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
     workNetwork.chooseFiles = async (mode, title) => {
       showWindow();
-      const images: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
-      const result = await dialog.showOpenDialog(lifecycle.window!, { title: '选择发送给执行器的附件', message: title,
-        filters: mode === 'image' ? [{ name: '图片', extensions: Object.keys(images) }] : undefined, properties: ['openFile', 'multiSelections'] });
+      const images: Record<string, string> = {
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        webp: 'image/webp',
+        gif: 'image/gif',
+      };
+      const result = await dialog.showOpenDialog(lifecycle.window!, {
+        title: t('selectAttachmentsForTheExecutor'),
+        message: title,
+        filters:
+          mode === 'image' ? [{ name: t('images'), extensions: Object.keys(images) }] : undefined,
+        properties: ['openFile', 'multiSelections'],
+      });
       if (result.canceled) return [];
-      return Promise.all(result.filePaths.map(async file => new File([await openAsBlob(file)], path.basename(file),
-        { type: images[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream' })));
+      return Promise.all(
+        result.filePaths.map(
+          async (file) =>
+            new File([await openAsBlob(file)], path.basename(file), {
+              type: images[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream',
+            }),
+        ),
+      );
     };
     workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
     workNetwork.confirmCommand = (title, detail, signal, livePermissionMode) => {
       if (!lifecycle.window) showWindow();
-      return commands.confirmOperation({ title, message: '允许 Being 执行此事项操作？', detail, signal, livePermissionMode });
+      return commands.confirmOperation({
+        title,
+        message: t('allowBeingToPerformThisTask'),
+        detail,
+        signal,
+        livePermissionMode,
+      });
     };
     workNetwork.chooseProject = async () => {
       showWindow();
-      const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加事项项目', message: '选择任务将要使用的项目目录。', properties: ['openDirectory', 'createDirectory'] });
+      const result = await dialog.showOpenDialog(lifecycle.window!, {
+        title: t('beingWantsToAddAProject'),
+        message: t('projectFolderHint'),
+        properties: ['openDirectory', 'createDirectory'],
+      });
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();
     for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmOperation;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
-      directory, binary, store, portal, background,
-      errorLog, mutations, proxy, startupNotice, window: () => lifecycle.window, isQuitting: () => lifecycle.quitting,
-      reusePreviousConfig, connectionChanged: () => home?.contextChanged(),
-      cleanup: cleanupForQuit, quit: finishQuit, resumeAfterFailedShutdown
+      directory,
+      binary,
+      store,
+      portal,
+      background,
+      errorLog,
+      mutations,
+      proxy,
+      startupNotice,
+      window: () => lifecycle.window,
+      isQuitting: () => lifecycle.quitting,
+      reusePreviousConfig,
+      connectionChanged: () => home?.contextChanged(),
+      cleanup: cleanupForQuit,
+      quit: finishQuit,
+      resumeAfterFailedShutdown,
     });
     lifecycle.setInstallerShutdown(portalController.shutdown);
     const handle = createTrustedHandler({
-      window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
-      recoveryBlocked: () => portalController.recoveryBlocked, errorLog
+      window: () => lifecycle.window,
+      shellURL,
+      isQuitting: () => lifecycle.quitting,
+      recoveryBlocked: () => portalController.recoveryBlocked,
+      errorLog,
     });
     registerConfirmationIpc(handle, () => lifecycle.window);
     handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
-      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor));
+      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor),
+    );
     handle('beings:floating-composer', (enabled: unknown) => {
-      if (typeof enabled !== 'boolean') throw new Error('无效的悬浮输入设置。');
+      if (typeof enabled !== 'boolean') throw new Error(t('invalidFloatingInputSettings'));
       return requestFloatingComposer(lifecycle.window, enabled);
     });
     handle('beings:floating-composer-layout', (expanded: unknown, height: unknown) => {
-      if (typeof expanded !== 'boolean' || typeof height !== 'number' || !Number.isSafeInteger(height)) return;
+      if (
+        typeof expanded !== 'boolean' ||
+        typeof height !== 'number' ||
+        !Number.isSafeInteger(height)
+      )
+        return;
       return layoutFloatingComposer(lifecycle.window, expanded, height);
     });
     handle('beings:floating-composer-move', (dx: number, dy: number) => {
-      if (Number.isSafeInteger(dx) && Number.isSafeInteger(dy)) moveFloatingComposer(lifecycle.window, dx, dy);
+      if (Number.isSafeInteger(dx) && Number.isSafeInteger(dy))
+        moveFloatingComposer(lifecycle.window, dx, dy);
     });
     handle('beings:floating-composer-show-chat', () => showComposerChat(lifecycle.window));
-    const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, client: homeClient, logout: exclusive, clearTown: async () => { cancelTownPairing?.(); await townCredentials.clear(); },
-      startPortal: connection => portalController.startHomeConnection(connection),
+    const desktopHome = await createDesktopHome({
+      directory,
+      assets,
+      secretStorage,
+      store,
+      client: homeClient,
+      logout: exclusive,
+      clearTown: async () => {
+        cancelTownPairing?.();
+        await townCredentials.clear();
+      },
+      startPortal: async (connection) => {
+        await portalController.startHomeConnection(connection);
+        refreshPluginModel();
+      },
       stopPortal: async () => {
         await portal.stop();
         if (background.state.enabled) await background.disable();
       },
       connectionChanged: () => {
-        proxy.abortAll(); closePluginSessions(); approvalDialogs.cancel('settings-change');
+        proxy.abortAll();
+        closePluginSessions();
+        dshPlugins?.clearModel();
+        if (store.connection && !store.connection.homeAccountId) refreshPluginModel();
+        approvalDialogs.cancel('settings-change');
         townLive.restart();
         if (!store.connectionAllowed) {
           requestFloatingComposer(lifecycle.window, false);
           if (!store.savedConnection?.homeAccountId) {
-            void portal.stop().catch(error => errorLog.report('home-logout-portal', error));
-            void background.disable().catch(error => errorLog.report('home-logout-background', error));
+            void portal.stop().catch((error) => errorLog.report('home-logout-portal', error));
+            void background
+              .disable()
+              .catch((error) => errorLog.report('home-logout-background', error));
           }
         }
-      }, window: () => lifecycle.window, handle, network: connectorNetwork, palette: () => appearance.palette,
-      log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })) });
+      },
+      window: () => lifecycle.window,
+      handle,
+      network: connectorNetwork,
+      palette: () => appearance.palette,
+      log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })),
+    });
     home = desktopHome.home;
     homeChat = desktopHome.chat;
     homeWeb = (args, signal) => desktopHome.webTools.execute(args, signal);
     registerShellIpc({
-      handle, exclusive, directory, store, localFiles, attachmentDownloads, approvalDialogs, errorLog,
-      window: () => lifecycle.window, browser: () => lifecycle.browser
+      handle,
+      exclusive,
+      directory,
+      store,
+      localFiles,
+      attachmentDownloads,
+      approvalDialogs,
+      errorLog,
+      window: () => lifecycle.window,
+      browser: () => lifecycle.browser,
     });
     desktopNotifications.registerIpc(handle, exclusive);
     registerDiagnosticsIpc({
-      handle, directory, store, portal, background, townLive, townCredentials,
-      secretStorage, errorLog, startedAt: options.startedAt, get build() { return options.build; }, clientName: options.clientName,
-      window: () => lifecycle.window, lifecycleError: () => lifecycle.error,
+      handle,
+      directory,
+      store,
+      portal,
+      background,
+      townLive,
+      townCredentials,
+      secretStorage,
+      errorLog,
+      startedAt: options.startedAt,
+      get build() {
+        return options.build;
+      },
+      clientName: options.clientName,
+      window: () => lifecycle.window,
+      lifecycleError: () => lifecycle.error,
       upgrade: portalController.diagnostics,
     });
     const updates = registerDesktopUpdates({
-      handle, exclusive, directory, repository: options.updateRepository,
-      errorLog, window: () => lifecycle.window, isQuitting: () => lifecycle.quitting, shutdown: portalController.shutdown
+      handle,
+      exclusive,
+      directory,
+      repository: options.updateRepository,
+      errorLog,
+      window: () => lifecycle.window,
+      isQuitting: () => lifecycle.quitting,
+      shutdown: portalController.shutdown,
     });
 
-    const snapshot = chat.registerSessions(handle, exclusive, () => portalController.notice, () => closePluginSessions());
+    const snapshot = chat.registerSessions(
+      handle,
+      exclusive,
+      () => portalController.notice,
+      () => closePluginSessions(),
+    );
     registerPortalIpc({
-      handle, exclusive, controller: portalController, snapshot,
-      network: subagentNetwork, isQuitting: () => lifecycle.quitting,
-      beforeSave: () => { cancelTownPairing?.(); approvalDialogs.cancel('settings-change'); },
-      prepareConnection: async input => {
+      handle,
+      exclusive,
+      controller: portalController,
+      snapshot,
+      network: subagentNetwork,
+      afterProfileChange: async () => {
+        workNetwork.onChanged?.(store.settings.endpoint);
+        await dshPlugins?.refreshModelCompatibility();
+      },
+      isQuitting: () => lifecycle.quitting,
+      beforeSave: () => {
+        cancelTownPairing?.();
+        approvalDialogs.cancel('settings-change');
+      },
+      prepareConnection: async (input) => {
         if (store.connection?.homeAccountId) {
-          if (input.connectionLink?.trim()) throw new Error('请在 Being Home 管理当前账号绑定的 Being。');
+          if (input.connectionLink?.trim()) throw new Error(t('homeAccountHelp'));
           return;
         }
         if (!homeClient.desktopRelinkRequired) {
-          if (!input.connectionLink?.trim() || (!homeClient.authenticated && homeClient.desktopLoginRequired)) return;
+          if (
+            !input.connectionLink?.trim() ||
+            (!homeClient.authenticated && homeClient.desktopLoginRequired)
+          )
+            return;
           const previous = store.connectionAllowed;
           store.connectionAllowed = true;
-          return async saved => { if (!saved) store.connectionAllowed = previous; };
+          return async (saved) => {
+            if (!saved) store.connectionAllowed = previous;
+          };
         }
-        if (!input.connectionLink?.trim()) throw new Error('请重新输入 Being 链接。');
+        if (!input.connectionLink?.trim()) throw new Error(t('enterTheBeingLinkAgain'));
         await desktopHome.home.authorizeRelink(parseConnection(input.connectionLink));
         store.connectionAllowed = true;
-        return async saved => {
-          if (!saved) { store.connectionAllowed = false; return; }
-          try { await homeClient.finishRelink(); }
-          catch (error) {
+        return async (saved) => {
+          if (!saved) {
+            store.connectionAllowed = false;
+            return;
+          }
+          try {
+            await homeClient.finishRelink();
+          } catch (error) {
             store.connectionAllowed = false;
             await store.forgetConnection();
             await Promise.allSettled([portal.stop(), background.disable()]);
@@ -379,32 +688,55 @@ export function createDesktopApplication(options: DesktopOptions) {
         };
       },
       afterSave: async () => {
-        closePluginSessions(); proxy.abortAll();
+        closePluginSessions();
+        proxy.abortAll();
         desktopHome.home.contextChanged();
         await desktopHome.home.refresh();
         await dshPlugins?.whenReady();
         await dshPlugins?.refreshModelCompatibility();
-      }
+      },
     });
-    appearance.registerIpc(handle, exclusive, theme => {
+    appearance.registerIpc(handle, exclusive, (theme) => {
       desktopPlugins.windows.updateTheme(theme);
       desktopHome.refreshAppearance();
     });
     cancelTownPairing = registerTownIpc({
-      handle, exclusive, town, townLive, townCredentials, store, secretStorage,
+      handle,
+      exclusive,
+      town,
+      townLive,
+      townCredentials,
+      store,
+      secretStorage,
       fetcher: net.fetch.bind(net) as typeof fetch,
       getWarning: () => townWarning,
-      clearWarning: () => { townWarning = undefined; },
-      open: url => lifecycle.browser?.open(url),
+      clearWarning: () => {
+        townWarning = undefined;
+      },
+      open: (url) => lifecycle.browser?.open(url),
     });
-    registerKitsIpc({ handle, exclusive, window: () => lifecycle.window, store, kitInstaller, homeConnectors: desktopHome.connectors });
+    registerKitsIpc({
+      handle,
+      exclusive,
+      window: () => lifecycle.window,
+      store,
+      kitInstaller,
+      homeConnectors: desktopHome.connectors,
+    });
     desktopPlugins.registerIpc(handle, exclusive);
     registerDshIpc(handle, dshPlugins!, () => lifecycle.window);
-    const collectWork = () => void workNetwork.collectResults().catch(error => errorLog.report('work-results', error));
+    const collectWork = () =>
+      void workNetwork.collectResults().catch((error) => errorLog.report('work-results', error));
     const chatIpc = registerChatIpc({
-      handle, directory, store, portal, proxy, chatSessions,
+      handle,
+      directory,
+      store,
+      portal,
+      proxy,
+      chatSessions,
       onSubagentAvailable: collectWork,
-      window: () => lifecycle.window, publishPluginEvent: topic => publishPluginEvent(topic)
+      window: () => lifecycle.window,
+      publishPluginEvent: (topic) => publishPluginEvent(topic),
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;
     workNetwork.readDetails = chatIpc.taskDetails;
@@ -421,10 +753,14 @@ export function createDesktopApplication(options: DesktopOptions) {
     stopBackgroundPoll = portalController.startPolling();
     if (isPackagedClient() && !process.env.PORTAL_DESKTOP_USER_DATA) {
       void updates.check();
-      updatePoll = setInterval(() => { void updates.check(); }, 6 * 60 * 60 * 1000);
+      updatePoll = setInterval(
+        () => {
+          void updates.check();
+        },
+        6 * 60 * 60 * 1000,
+      );
       updatePoll.unref();
     }
-
   }
   return { errorLog, start: () => lifecycle.start(ready) };
 }

@@ -181,10 +181,10 @@ jobs:
         run: |
           node tests/windows/windows-sandbox-cancellation-native.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run test:portal-permissions
+          node tests/portal/portal-permissions-native.mjs
       - run: npm test
-      - run: npm run test:work-fallback
-      - run: npm run test:work-plugin-install
+      - run: node tests/work/work-electron.mjs --work-fallback
+      - run: node tests/work/work-plugin-install-electron.mjs
       - name: Verify native Windows credential and task registration
         if: runner.os == 'Windows'
         env:
@@ -201,7 +201,7 @@ jobs:
       - name: Verify packaged resources, PDF image decoders and cloud computer frame
         run: node tests/updates/packaged-resources.mjs
       - name: Verify packaged Node runtime and plugin host without system Node
-        run: npm run test:packaged-runtime
+        run: node tests/updates/packaged-runtime.mjs
       - name: Verify subagent with the bundled Portal runtime
         if: runner.os == 'macOS'
         run: |
@@ -214,10 +214,12 @@ jobs:
         run: node tests/updates/update-recovery-electron.mjs
       - name: Verify signed macOS DMG installation and Release ZIP upgrade preflight
         if: runner.os == 'macOS'
-        run: npm run test:macos-package
+        env:
+          PORTAL_DESKTOP_MAC_PACKAGE_TESTS: '1'
+        run: npm test -- tests/updates/macos-package.test.ts
       - name: Verify signed macOS client replacement and relaunch
         if: runner.os == 'macOS'
-        run: npm run test:macos-upgrade
+        run: node tests/updates/macos-upgrade-e2e.mjs
       - name: Clean up Apple signing material
         if: runner.os == 'macOS' && always()
         run: |
@@ -234,7 +236,7 @@ jobs:
         shell: powershell
         env:
           PORTAL_DESKTOP_REQUIRE_HISTORICAL_BASELINE: ${{ needs.preflight.outputs.publish == 'true' && '1' || '0' }}
-        run: npm run test:windows-upgrade
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-windows-upgrade.ps1
       - name: Upload Windows installer diagnostics
         if: runner.os == 'Windows' && always()
         uses: actions/upload-artifact@v4

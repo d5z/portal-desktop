@@ -9,7 +9,7 @@ dialog.dialog {
   margin: auto;
   padding: 24px;
   overflow: auto;
-  border: 1px solid var(--line);
+  border: 1px solid var(--neutral-border);
   border-radius: var(--radius-xl);
   background: var(--bg);
   color: var(--text);
@@ -38,7 +38,7 @@ dialog.dialog {
 
 .dialog .detail {
   margin-top: 12px;
-  color: var(--secondary);
+  color: var(--neutral-secondary);
   white-space: pre-wrap;
 }
 
@@ -59,7 +59,7 @@ dialog.dialog {
 .actions button {
   min-height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--neutral-border);
   border-radius: 8px;
   font: inherit;
   cursor: pointer;

@@ -13,7 +13,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   import {WorkBlockerDialog} from './desktop/renderer/work/components/blocker-dialog';
   import {AppModel} from './desktop/renderer/app/models/app';
   import {useModel} from './desktop/renderer/shared/hooks/use-model';
-  import {ChatActivity} from './desktop/renderer/chat/components/messages';
+  import {ChatActivity} from './desktop/renderer/shared/components/chat-activity';
   import './desktop/renderer/app/styles.scss';
   import './desktop/renderer/chat/styles.scss';
   const request = id => ({id,focusDialog:true,title:'工具操作审批',message:'允许 portal_exec 执行这一次操作？',detail:'本机工具 · 本次命令需要访问输入文件\\n\\npython3 inputs/report.py',expiresAt:Date.now()+60000});

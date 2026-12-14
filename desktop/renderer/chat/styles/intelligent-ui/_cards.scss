@@ -1,0 +1,168 @@
+/* Task content has its own hierarchy; diagram geometry stays in a single SVG coordinate system. */
+.intelligent-ui .iui-body {
+  gap: 24px;
+}
+
+.intelligent-ui .iui-body > h3 {
+  font-size: clamp(22px, 2.3vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  line-height: 1.25;
+}
+
+.intelligent-ui .iui-text {
+  line-height: var(--lh-relaxed);
+}
+
+.iui-card {
+  display: grid;
+  gap: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  padding: 24px;
+  min-width: 0;
+}
+
+.intelligent-ui .iui-card > h4 {
+  font-size: var(--font-heading);
+  line-height: 1.35;
+  margin: 0;
+  font-weight: 600;
+}
+
+.iui-card > p {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: var(--lh-reading);
+}
+
+.iui-card .iui-text strong {
+  display: block;
+  font-size: var(--font-caption);
+  color: var(--text-muted);
+  margin-bottom: 5px;
+  letter-spacing: 0.06em;
+}
+
+.iui-card .iui-metric {
+  border: 0;
+  background: var(--bg-soft);
+  padding: 16px;
+}
+
+.iui-card .iui-row {
+  align-items: stretch;
+}
+
+.iui-diagram {
+  gap: 22px;
+}
+
+.iui-diagram-stage {
+  padding: 0;
+  border-radius: var(--radius-dialog);
+}
+
+.iui-diagram-stage svg {
+  aspect-ratio: auto;
+}
+
+.iui-explode {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  white-space: nowrap;
+}
+
+.iui-explode input {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  accent-color: var(--text);
+}
+
+.iui-diagram .iui-segments {
+  gap: 8px;
+}
+
+.iui-diagram .iui-segments button {
+  padding: 7px 15px;
+  border-radius: var(--radius-large);
+}
+
+.iui-diagram .iui-segments button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+  border-color: transparent;
+}
+
+.iui-diagram .iui-segments button[aria-pressed='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 80%, var(--bg));
+}
+
+.iui-part-description {
+  min-height: 90px;
+  align-content: start;
+}
+
+.intelligent-ui .iui-part-description h4 {
+  margin: 0;
+  font-size: var(--font-heading);
+}
+
+.iui-part-description p {
+  line-height: var(--lh-relaxed);
+  font-size: var(--font-ui);
+}
+
+@media (max-width: 600px) {
+  .iui-card {
+    padding: 18px;
+    gap: 16px;
+  }
+
+  .iui-card .iui-row {
+    flex-wrap: wrap;
+  }
+
+  .iui-diagram .iui-segments {
+    gap: 5px;
+  }
+
+  .iui-diagram .iui-segments button {
+    padding: 5px 11px;
+  }
+}
+
+.iui-image {
+  margin: 0;
+  min-width: 0;
+}
+
+.intelligent-ui .iui-image [data-slot='image-thumbnail'] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.iui-image img {
+  display: block;
+  width: 100%;
+  max-height: 440px;
+  object-fit: cover;
+  border-radius: var(--radius-xl);
+}
+
+.iui-image figcaption {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  margin-top: 8px;
+}

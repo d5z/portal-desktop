@@ -1,8 +1,7 @@
+import { t } from '../locales/app';
 import { app, Menu, nativeImage, Tray } from 'electron';
-import { brandingPath } from './branding';
+import { CLIENT_NAME, brandingPath } from './branding';
 import { watchSystemTheme } from './system-theme';
-
-const CLIENT_NAME = 'Portal Desktop';
 
 export function createApplicationTray(showWindow: () => void) {
   const image = (dark = true) => {
@@ -15,15 +14,19 @@ export function createApplicationTray(showWindow: () => void) {
   };
   const tray = new Tray(image());
   if (process.platform !== 'darwin') {
-    const stopWatching = watchSystemTheme(dark => { if (!tray.isDestroyed()) tray.setImage(image(dark)); });
+    const stopWatching = watchSystemTheme((dark) => {
+      if (!tray.isDestroyed()) tray.setImage(image(dark));
+    });
     app.once('will-quit', stopWatching);
   }
   tray.setToolTip(CLIENT_NAME);
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '显示主窗口', click: showWindow },
-    { type: 'separator' },
-    { label: '退出客户端', click: () => app.quit() },
-  ]));
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: t('showMainWindow'), click: showWindow },
+      { type: 'separator' },
+      { label: t('quitApp'), click: () => app.quit() },
+    ]),
+  );
   tray.on('click', showWindow);
   tray.on('double-click', showWindow);
   return tray;
@@ -31,18 +34,98 @@ export function createApplicationTray(showWindow: () => void) {
 
 export function installApplicationMenu(showWindow: () => void, showUpdates: () => void) {
   const applicationMenu = Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ label: CLIENT_NAME, submenu: [
-      { role: 'about' as const, label: `关于 ${CLIENT_NAME}` },
-      { type: 'separator' as const }, { role: 'services' as const, label: '服务' },
-      { type: 'separator' as const },
-      { role: 'hide' as const, label: `隐藏 ${CLIENT_NAME}` },
-      { role: 'hideOthers' as const, label: '隐藏其他应用' },
-      { role: 'unhide' as const, label: '显示全部' },
-      { type: 'separator' as const }, { role: 'quit' as const, label: `退出 ${CLIENT_NAME}` },
-    ] }] : []),
-    { label: '客户端', submenu: [{ label: '显示主窗口', click: showWindow }, { label: '退出客户端', click: () => app.quit() }] },
-    { role: 'editMenu' }, { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
-    { role: 'windowMenu' }, { label: '帮助', submenu: [{ label: '检查更新…', click: showUpdates }] },
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            label: CLIENT_NAME,
+            submenu: [
+              { role: 'about' as const, label: t('aboutClientName', { CLIENT_NAME }) },
+              { type: 'separator' as const },
+              { role: 'services' as const, label: t('services') },
+              { type: 'separator' as const },
+              { role: 'hide' as const, label: t('hideClientName', { CLIENT_NAME }) },
+              { role: 'hideOthers' as const, label: t('hideOthers') },
+              { role: 'unhide' as const, label: t('showAll') },
+              { type: 'separator' as const },
+              { role: 'quit' as const, label: t('quitClientName', { CLIENT_NAME }) },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: t('client'),
+      submenu: [
+        { label: t('showMainWindow'), click: showWindow },
+        { label: t('quitApp'), click: () => app.quit() },
+      ],
+    },
+    {
+      role: 'editMenu',
+      label: t('edit'),
+      submenu: [
+        { role: 'undo', label: t('undo') },
+        { role: 'redo', label: t('redo') },
+        { type: 'separator' },
+        { role: 'cut', label: t('cut') },
+        { role: 'copy', label: t('copy') },
+        { role: 'paste', label: t('paste') },
+        ...(process.platform === 'darwin'
+          ? [
+              { role: 'pasteAndMatchStyle' as const, label: t('pasteAndMatchStyle') },
+              { role: 'delete' as const, label: t('delete') },
+              { role: 'selectAll' as const, label: t('selectAll') },
+              { type: 'separator' as const },
+              {
+                label: t('substitutions'),
+                submenu: [
+                  { role: 'showSubstitutions' as const, label: t('showSubstitutions') },
+                  { type: 'separator' as const },
+                  { role: 'toggleSmartQuotes' as const, label: t('smartQuotes') },
+                  { role: 'toggleSmartDashes' as const, label: t('smartDashes') },
+                  { role: 'toggleTextReplacement' as const, label: t('textReplacement') },
+                ],
+              },
+              {
+                label: t('speech'),
+                submenu: [
+                  { role: 'startSpeaking' as const, label: t('startSpeaking') },
+                  { role: 'stopSpeaking' as const, label: t('stopSpeaking') },
+                ],
+              },
+            ]
+          : [
+              { role: 'delete' as const, label: t('delete') },
+              { type: 'separator' as const },
+              { role: 'selectAll' as const, label: t('selectAll') },
+            ]),
+      ],
+    },
+    {
+      label: t('view'),
+      submenu: [
+        { role: 'reload', label: t('reload') },
+        { role: 'toggleDevTools', label: t('toggleDevTools') },
+        { role: 'resetZoom', label: t('resetZoom') },
+        { role: 'zoomIn', label: t('zoomIn') },
+        { role: 'zoomOut', label: t('zoomOut') },
+        { role: 'togglefullscreen', label: t('toggleFullscreen') },
+      ],
+    },
+    {
+      role: 'windowMenu',
+      label: t('window'),
+      submenu: [
+        { role: 'minimize', label: t('minimize') },
+        ...(process.platform === 'darwin'
+          ? [
+              { role: 'zoom' as const, label: t('zoom') },
+              { type: 'separator' as const },
+              { role: 'front' as const, label: t('front') },
+            ]
+          : [{ role: 'close' as const, label: t('close') }]),
+      ],
+    },
+    { label: t('help'), submenu: [{ label: t('checkForUpdates'), click: showUpdates }] },
   ]);
   // Windows keeps every command in the in-app options or tray. Removing the
   // native application menu avoids a second, visually unrelated top bar.

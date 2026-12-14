@@ -1,7 +1,11 @@
 import type { BrowserWindow } from 'electron';
-import type { ChatEditCommand } from '../../shared/types';
+import type { ChatEditCommand } from '../../shared/host/window';
 
-export function editChat(window: BrowserWindow | null, command: ChatEditCommand, scope: 'chat' | 'shell' = 'chat') {
+export function editChat(
+  window: BrowserWindow | null,
+  command: ChatEditCommand,
+  scope: 'chat' | 'shell' = 'chat',
+) {
   if (!['cut', 'copy', 'paste'].includes(command) || !window || window.isDestroyed()) return false;
   const frame = window.webContents.focusedFrame;
   if (!frame || frame.detached) return false;

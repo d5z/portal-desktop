@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { IntelligentUI } from '../../desktop/renderer/shared/intelligent-ui/view';
 import { ContentImage } from '../../desktop/renderer/shared/intelligent-ui/content';
-import { inlineImageBlob } from '../../desktop/shared/remote-image';
+import { inlineImageBlob } from '../../desktop/shared/files/images';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 

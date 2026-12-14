@@ -1,5 +1,6 @@
-import { requestTownPairCode } from "../desktop/shared/town-pair-code";
-import type { WebConnection } from "./connection";
+import { t } from './locales';
+import { requestTownPairCode } from '../desktop/shared/town/pair-code';
+import type { WebConnection } from './connection';
 
 type Pairing = { token: string; beingId: string; display?: string };
 export class WebTownPairing {
@@ -9,10 +10,7 @@ export class WebTownPairing {
       connection(): WebConnection | null;
       resolve(connection: WebConnection): Promise<WebConnection>;
       generation(): number;
-      pair(
-        input: { beingId: string; code: string },
-        signal: AbortSignal,
-      ): Promise<Pairing>;
+      pair(input: { beingId: string; code: string }, signal: AbortSignal): Promise<Pairing>;
       save(result: Pairing): void;
       fetcher?: typeof fetch;
       timeoutMs?: number;
@@ -26,14 +24,12 @@ export class WebTownPairing {
     return true;
   }
   async start(input: { requestId: string; beingId: string }) {
-    if (!/^[a-zA-Z0-9-]{16,64}$/.test(input?.requestId || ""))
-      throw new Error("无效的配对请求。");
-    if (this.attempt) throw new Error("正在配对，请等待或取消当前请求。");
+    if (!/^[a-zA-Z0-9-]{16,64}$/.test(input?.requestId || ''))
+      throw new Error(t('invalidPairingRequest'));
+    if (this.attempt) throw new Error(t('pairingInProgressWaitForIt'));
     const connection = this.options.connection();
-    if (!connection?.token)
-      throw new Error("请先连接 Being 对话，或使用手动配对。");
-    if (connection.name !== input.beingId)
-      throw new Error("当前 Being 已改变，请重新打开 Town 连接。");
+    if (!connection?.token) throw new Error(t('connectBeforePairing'));
+    if (connection.name !== input.beingId) throw new Error(t('beingChanged'));
     const attempt = { id: input.requestId, controller: new AbortController() };
     this.attempt = attempt;
     const generation = this.options.generation();
@@ -52,7 +48,7 @@ export class WebTownPairing {
         next.relaySecret !== connection.relaySecret ||
         this.options.generation() !== generation
       )
-        throw new Error("连接身份已改变，请重新开始配对。");
+        throw new Error(t('yourIdentityChangedStartPairingAgain'));
     };
     try {
       const resolved = await this.options.resolve(connection);
@@ -63,7 +59,7 @@ export class WebTownPairing {
         input.requestId,
         attempt.controller.signal,
         this.options.fetcher,
-        "town-web",
+        'town-web',
         prompt,
       );
       current();
@@ -75,9 +71,8 @@ export class WebTownPairing {
       // Storage is synchronous: cancellation cannot interrupt a half-save.
       this.options.save(paired);
     } catch (error) {
-      if (timedOut) throw new Error("90 秒内未完成自动配对，请使用手动配对。");
-      if (attempt.controller.signal.aborted)
-        throw new Error("自动配对已取消。");
+      if (timedOut) throw new Error(t('pairingTimeout'));
+      if (attempt.controller.signal.aborted) throw new Error(t('automaticPairingCanceled'));
       throw error;
     } finally {
       clearTimeout(timer);

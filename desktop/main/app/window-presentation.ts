@@ -1,3 +1,4 @@
+import { t } from '../locales/app';
 import type { BrowserWindow } from 'electron';
 
 const presentations = new WeakMap<BrowserWindow, WindowPresentation>();
@@ -22,8 +23,12 @@ class WindowPresentation {
   constructor(private window: BrowserWindow) {
     this.resizable = window.isResizable();
     // isFullScreen can already be false during the native exit animation.
-    window.on('enter-full-screen', () => { this.fullScreen = true; });
-    window.on('leave-full-screen', () => { this.fullScreen = false; });
+    window.on('enter-full-screen', () => {
+      this.fullScreen = true;
+    });
+    window.on('leave-full-screen', () => {
+      this.fullScreen = false;
+    });
   }
 
   show() {
@@ -49,7 +54,11 @@ class WindowPresentation {
     this.intent = 'quit';
     const leaving = this.leaveFullScreen();
     if (leaving) await leaving;
-    if (process.platform === 'darwin' && !this.window.isDestroyed() && this.fullScreenable === undefined) {
+    if (
+      process.platform === 'darwin' &&
+      !this.window.isDestroyed() &&
+      this.fullScreenable === undefined
+    ) {
       // Do not let a new fullscreen transition start during service cleanup.
       this.fullScreenable = this.window.isFullScreenable();
       this.window.setFullScreenable(false);
@@ -80,11 +89,14 @@ class WindowPresentation {
         window.removeListener('leave-full-screen', left);
         window.removeListener('closed', left);
         // Electron drains deferred close requests after the native event.
-        setImmediate(() => { this.leaving = undefined; error ? reject(error) : resolve(); });
+        setImmediate(() => {
+          this.leaving = undefined;
+          error ? reject(error) : resolve();
+        });
       };
       const left = () => finish();
       // A missing native event must fail the operation, not leave quit pending forever.
-      const timeout = setTimeout(() => finish(new Error('退出 macOS 全屏未完成，请退出全屏后重试。')), 10_000);
+      const timeout = setTimeout(() => finish(new Error(t('exitMacosFullScreenAndTry'))), 10_000);
       window.once('leave-full-screen', left);
       window.once('closed', left);
     });

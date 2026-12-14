@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>事项示例</title>
+<title data-i18n="workExample"></title>
 <style>
   :root {
     color-scheme: light;
@@ -37,7 +37,7 @@
   button, select, input, textarea { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: .45rem .75rem; }
   button:disabled { cursor: default; color: var(--muted); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .shell { min-height: 100vh; display: grid; grid-template-columns: 10rem minmax(0, 1fr); }
+  .shell { min-height: 100vh; display: grid; grid-template-columns: minmax(10rem, max-content) minmax(0, 1fr); }
   nav { display: flex; flex-direction: column; gap: .35rem; padding: 1.7rem .8rem; border-inline-end: 1px solid var(--line); }
   nav button { text-align: start; border-color: transparent; background: transparent; white-space: nowrap; }
   nav button[aria-current] { background: var(--selected); color: var(--accent); font-weight: 650; }
@@ -74,49 +74,175 @@
   }
 </style>
 <div class="shell">
-  <nav aria-label="事项页面">
-    <button type="button" data-page="attention" aria-label="待我处理">待我处理<small aria-hidden="true"></small></button>
-    <button type="button" data-page="goals" aria-current="page">目标</button>
-    <button type="button" data-page="items">全部任务</button>
-    <button type="button" data-page="results">工作结果</button>
-    <button type="button" data-page="sessions">执行记录</button>
-    <button type="button" data-page="imports">导入 / 同步</button>
+  <nav data-i18n-aria-label="workPages">
+    <button type="button" data-page="attention" data-i18n-aria-label="needsAttention"><span data-i18n="needsAttention"></span><small aria-hidden="true"></small></button>
+    <button type="button" data-page="goals" aria-current="page" data-i18n="goals"></button>
+    <button type="button" data-page="items" data-i18n="allTasks"></button>
+    <button type="button" data-page="results" data-i18n="results"></button>
+    <button type="button" data-page="sessions" data-i18n="runHistory"></button>
+    <button type="button" data-page="imports" data-i18n="importSync"></button>
   </nav>
   <main>
-    <header><h1>目标</h1><div class="toolbar"><span id="load-status" role="status"></span><button class="primary" type="button" id="create">新建目标</button></div></header>
+    <header><h1 data-i18n="goals"></h1><div class="toolbar"><span id="load-status" role="status"></span><button class="primary" type="button" id="create" data-i18n="newGoal"></button></div></header>
     <p role="alert" hidden></p>
-    <button type="button" id="retry" hidden>重试</button>
+    <button type="button" id="retry" hidden data-i18n="retry"></button>
     <p id="action-feedback" role="status" hidden></p>
     <p id="action-error" role="alert" hidden></p>
     <div class="toolbar" id="filters" hidden>
-      <input type="search" placeholder="搜索任务" aria-label="搜索任务" hidden>
-      <select aria-label="筛选待判断任务" hidden>
-        <option value="all">待处理</option><option value="questions">待答复</option>
-        <option value="review">待审核</option><option value="blocked">已阻塞</option><option value="deferred">已暂缓</option>
+      <input type="search" data-i18n-placeholder="searchTasks" data-i18n-aria-label="searchTasks" hidden>
+      <select data-i18n-aria-label="filterPendingTasks" hidden>
+        <option value="all" data-i18n="pending"></option><option value="questions" data-i18n="awaitingReply"></option>
+        <option value="review" data-i18n="inReview"></option><option value="blocked" data-i18n="blocked"></option><option value="deferred" data-i18n="deferred"></option>
       </select>
     </div>
     <div id="content"></div>
     <div class="toolbar" id="pagination" hidden>
-      <button type="button" id="previous">上一页</button><button type="button" id="next">下一页</button>
+      <button type="button" id="previous" data-i18n="previous"></button><button type="button" id="next" data-i18n="next"></button>
     </div>
   </main>
 </div>
 <dialog id="editor" aria-labelledby="editor-title">
   <form>
     <h2 id="editor-title"></h2>
-    <label data-field="title">标题<input name="title" maxlength="200"></label>
-    <label data-field="description"><span id="description-label">任务说明</span><textarea name="description" rows="3"></textarea></label>
-    <label data-field="criteria">验收条件，每行一条<textarea name="criteria" rows="3"></textarea></label>
-    <label data-field="project">已登记项目<select name="project"></select></label>
+    <label data-field="title"><span data-i18n="title"></span><input name="title" maxlength="200"></label>
+    <label data-field="description"><span id="description-label" data-i18n="taskDescription"></span><textarea name="description" rows="3"></textarea></label>
+    <label data-field="criteria"><span data-i18n="acceptanceCriteriaOnePerLine"></span><textarea name="criteria" rows="3"></textarea></label>
+    <label data-field="project"><span data-i18n="registeredProject"></span><select name="project"></select></label>
     <label data-field="relation"><span id="relation-label"></span><select name="relation"></select></label>
     <div id="linked-goals"></div>
-    <label data-field="dependency">前置任务<select name="dependency"></select></label>
-    <label data-field="instruction">唤醒时的执行指令<textarea name="instruction" rows="3" maxlength="1000"></textarea></label>
+    <label data-field="dependency"><span data-i18n="prerequisite"></span><select name="dependency"></select></label>
+    <label data-field="instruction"><span data-i18n="instructionsOnAutomaticStart"></span><textarea name="instruction" rows="3" maxlength="1000"></textarea></label>
     <p id="editor-error" role="alert" hidden></p>
-    <footer><button type="button" id="cancel">取消</button><button class="primary" type="button" id="save">保存</button></footer>
+    <footer><button type="button" id="cancel" data-i18n="cancel"></button><button class="primary" type="button" id="save" data-i18n="save"></button></footer>
   </form>
 </dialog>
 <script>
+  // Grove loads a single HTML entry. Keep both languages inline for offline use.
+  const messages = {
+    pendingCount: {"en": "{count} pending", "zh": "{count} 项待处理"},
+    backlog: {"en": "Backlog", "zh": "待规划"},
+    toDo: {"en": "To do", "zh": "待办"},
+    inProgress: {"en": "In progress", "zh": "进行中"},
+    inReview: {"en": "In review", "zh": "待审核"},
+    blocked: {"en": "Blocked", "zh": "已阻塞"},
+    completed: {"en": "Completed", "zh": "已完成"},
+    cancelled: {"en": "Cancelled", "zh": "已取消"},
+    runFailed: {"en": "Run failed", "zh": "执行失败"},
+    interrupted: {"en": "Interrupted", "zh": "已中断"},
+    timedOut: {"en": "Timed out", "zh": "已超时"},
+    limitReached: {"en": "Limit reached", "zh": "已达限额"},
+    newGoal: {"en": "New goal", "zh": "新建目标"},
+    newTask: {"en": "New task", "zh": "新建任务"},
+    linkProject: {"en": "Link project", "zh": "关联项目"},
+    assignToProject: {"en": "Assign to project", "zh": "分配到项目"},
+    linkExistingTask: {"en": "Link existing task", "zh": "关联已有任务"},
+    linkGoal: {"en": "Link goal", "zh": "关联目标"},
+    setPrerequisite: {"en": "Set prerequisite", "zh": "设置前置任务"},
+    expectedResult: {"en": "Expected result", "zh": "预期结果"},
+    taskDescription: {"en": "Task description", "zh": "任务说明"},
+    link: {"en": "Link", "zh": "关联"},
+    create: {"en": "Create", "zh": "创建"},
+    save: {"en": "Save", "zh": "保存"},
+    createAProjectFirst: {"en": "Create a project first.", "zh": "请先创建项目。"},
+    noUnassignedProjects: {"en": "No unassigned projects available to link.", "zh": "当前没有可关联的未分配项目。"},
+    standaloneTask: {"en": "Standalone task", "zh": "独立任务"},
+    chooseDestinationProject: {"en": "Choose destination project", "zh": "选择目标项目"},
+    chooseTask: {"en": "Choose task", "zh": "选择任务"},
+    chooseGoal: {"en": "Choose goal", "zh": "选择目标"},
+    unlink: {"en": "Unlink", "zh": "解除关联"},
+    unlinked: {"en": "Unlinked.", "zh": "已解除关联。"},
+    unlinkTitle: {"en": "Unlink {title}", "zh": "解除关联 {title}"},
+    noTasksAvailableToLink: {"en": "No tasks available to link.", "zh": "没有可关联的任务。"},
+    noGoalsAvailableToLink: {"en": "No goals available to link.", "zh": "没有可关联的目标。"},
+    createPrerequisiteFirst: {"en": "Create a prerequisite task in this project first.", "zh": "请先在同一项目中创建前置任务。"},
+    dispatchTask: {"en": "Dispatch task", "zh": "派发任务"},
+    dispatchedTitle: {"en": "Dispatched “{title}”.", "zh": "已派发「{title}」。"},
+    dispatchSubmitted: {"en": "Dispatch submitted. Check the receipt.", "zh": "已提交派发，请检查回执。"},
+    checkDispatchReceipt: {"en": "Check dispatch receipt", "zh": "检查派发回执"},
+    runReceiptConfirmed: {"en": "Run receipt confirmed.", "zh": "已确认执行回执。"},
+    dispatchStatusStatus: {"en": "Dispatch status: {status}", "zh": "派发状态：{status}"},
+    acceptedDeliveryValue: {"en": "Accepted delivery{value}", "zh": "已验收交付{value}"},
+    reviewRequirementsVersion: {"en": "Review requirements v{planVersion}", "zh": "核对任务要求 v{planVersion}"},
+    runRequirements: {"en": " · Run requirements v{planVersion}", "zh": " · 执行时要求 v{planVersion}"},
+    reviewAgainBeforeAccepting: {"en": "Review again before accepting.", "zh": "请重新核对后再验收。"},
+    acceptDelivery: {"en": "Accept delivery", "zh": "验收通过"},
+    acceptedTitle: {"en": "Accepted “{title}”.", "zh": "已验收「{title}」。"},
+    pendingDeliveryChanged: {"en": "The delivery awaiting acceptance has changed.", "zh": "当前任务的待验收交付已变化。"},
+    reviewAgain: {"en": "Review again", "zh": "重新核对"},
+    reviewDelivery: {"en": "Review delivery", "zh": "核对交付"},
+    returnToSourceMessage: {"en": "Return to source message", "zh": "返回来源消息"},
+    syncSelected: {"en": "Sync selected", "zh": "同步所选内容"},
+    syncScopeUpdated: {"en": "Sync scope updated.", "zh": "同步范围已更新。"},
+    completedTasks: {"en": "Completed tasks", "zh": "已完成任务"},
+    projectNotSynced: {"en": "Project not synced", "zh": "未同步项目"},
+    unassigned: {"en": "Unassigned", "zh": "未分配项目"},
+    viewTaskDetails: {"en": "View task details", "zh": "查看任务详情"},
+    viewRunHistory: {"en": "View run history", "zh": "查看执行记录"},
+    dueDuedate: {"en": "Due {dueDate}", "zh": "截止 {dueDate}"},
+    subtaskProgressLabel: {"en": "Subtask progress · {label}", "zh": "子任务进度 · {label}"},
+    projectCount: {"en": "{name} · Tasks: {length}", "zh": "{name} · {length} 项"},
+    projectProgressLabel: {"en": "Project progress · {label}", "zh": "项目进度 · {label}"},
+    deliveryVersion: {"en": "Delivery v{deliveryVersion}", "zh": "交付 v{deliveryVersion}"},
+    noRunMessagesYet: {"en": "No run messages yet.", "zh": "暂无执行消息。"},
+    unread: {"en": "Unread", "zh": "未读"},
+    noResultDetailsYet: {"en": "No result details yet.", "zh": "暂无结果正文。"},
+    archivedFilesValue: {"en": "Archived files: {value}", "zh": "归档文件：{value}"},
+    previewName: {"en": "Preview {name}", "zh": "预览 {name}"},
+    noGoalsYet: {"en": "No goals yet.", "zh": "暂无目标。"},
+    noMatchingTasks: {"en": "No matching tasks.", "zh": "没有匹配的任务。"},
+    noTasksYet: {"en": "No tasks yet.", "zh": "暂无任务。"},
+    nothingNeedsYourAttention: {"en": "Nothing needs your attention.", "zh": "当前没有需要你处理的事项。"},
+    noTasksMatchThisFilter: {"en": "No tasks match this filter.", "zh": "当前没有符合此筛选的事项。"},
+    noResultsYet: {"en": "No results yet.", "zh": "暂无工作结果。"},
+    noRunsYet: {"en": "No runs yet.", "zh": "暂无执行记录。"},
+    nothingToImport: {"en": "No projects or sessions available to import.", "zh": "暂无可导入的项目或会话。"},
+    loading: {"en": "Loading…", "zh": "正在读取…"},
+    unreadCount: {"en": "{unread} unread", "zh": "{unread} 项未读"},
+    goalCreated: {"en": "Goal created.", "zh": "目标已创建。"},
+    taskCreated: {"en": "Task created.", "zh": "任务已创建。"},
+    projectLinked: {"en": "Project linked.", "zh": "项目已关联。"},
+    taskAssignedToProject: {"en": "Task assigned to project.", "zh": "任务已分配到项目。"},
+    taskLinked: {"en": "Task linked.", "zh": "任务已关联。"},
+    goalLinked: {"en": "Goal linked.", "zh": "目标已关联。"},
+    dependencySaved: {"en": "Dependency saved. The task will be dispatched automatically when its prerequisite is accepted.", "zh": "已保存依赖，前置任务验收后将自动派发。"},
+    workExample: {"en": "Work example", "zh": "事项示例"},
+    workPages: {"en": "Work pages", "zh": "事项页面"},
+    needsAttention: {"en": "Needs attention", "zh": "待我处理"},
+    goals: {"en": "Goals", "zh": "目标"},
+    allTasks: {"en": "All tasks", "zh": "全部任务"},
+    results: {"en": "Results", "zh": "工作结果"},
+    runHistory: {"en": "Run history", "zh": "执行记录"},
+    importSync: {"en": "Import / Sync", "zh": "导入 / 同步"},
+    retry: {"en": "Retry", "zh": "重试"},
+    searchTasks: {"en": "Search tasks", "zh": "搜索任务"},
+    filterPendingTasks: {"en": "Filter pending tasks", "zh": "筛选待判断任务"},
+    pending: {"en": "Pending", "zh": "待处理"},
+    awaitingReply: {"en": "Awaiting reply", "zh": "待答复"},
+    deferred: {"en": "Deferred", "zh": "已暂缓"},
+    previous: {"en": "Previous", "zh": "上一页"},
+    next: {"en": "Next", "zh": "下一页"},
+    title: {"en": "Title", "zh": "标题"},
+    acceptanceCriteriaOnePerLine: {"en": "Acceptance criteria, one per line", "zh": "验收条件，每行一条"},
+    registeredProject: {"en": "Registered project", "zh": "已登记项目"},
+    prerequisite: {"en": "Prerequisite", "zh": "前置任务"},
+    instructionsOnAutomaticStart: {"en": "Instructions on automatic start", "zh": "唤醒时的执行指令"},
+    cancel: {"en": "Cancel", "zh": "取消"},
+    queued: {"en": "Queued", "zh": "排队中"},
+    running: {"en": "Running", "zh": "执行中"},
+    syncing: {"en": "Syncing", "zh": "同步中"},
+  };
+  const language = document.documentElement.lang === 'en-US' ? 'en' : 'zh';
+  const separator = language === 'zh' ? '、' : ', ';
+  function t(key, values) {
+    const text = messages[key][language];
+    return values ? text.replace(/\{(\w+)\}/g, (_, name) => values[name]) : text;
+  }
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+  for (const attr of ['aria-label', 'placeholder']) {
+    const source = 'data-i18n-' + attr;
+    for (const node of document.querySelectorAll('[' + source + ']')) node.setAttribute(attr, t(node.getAttribute(source)));
+  }
+
   const nav = document.querySelector('nav');
   const pendingLink = nav.querySelector('[data-page="attention"]');
   const pendingCount = pendingLink.querySelector('small');
@@ -124,7 +250,7 @@
   function updatePendingCount(rows) {
     const count = rows?.filter(needsAttention).length;
     if (count === undefined) pendingLink.removeAttribute('aria-description');
-    else pendingLink.setAttribute('aria-description', `${count} 项待处理`);
+    else pendingLink.setAttribute('aria-description', t('pendingCount', { count }));
     pendingCount.textContent = count || '';
   }
   const heading = document.querySelector('h1');
@@ -146,9 +272,9 @@
   const editorError = editor.querySelector('#editor-error');
   const actionFeedback = document.querySelector('#action-feedback');
   const actionError = document.querySelector('#action-error');
-  const stageLabels = { backlog: '待规划', todo: '待办', in_progress: '进行中', review: '待审核', blocked: '已阻塞', done: '已完成', cancelled: '已取消' };
-  const resultLabels = { done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', timeout: '已超时', budget_exhausted: '已达限额' };
-  const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
+  const stageLabels = { backlog: t('backlog'), todo: t('toDo'), in_progress: t('inProgress'), review: t('inReview'), blocked: t('blocked'), done: t('completed'), cancelled: t('cancelled') };
+  const resultLabels = { queued: t('queued'), running: t('running'), unknown: t('syncing'), done: t('completed'), failed: t('runFailed'), cancelled: t('cancelled'), interrupted: t('interrupted'), timeout: t('timedOut'), budget_exhausted: t('limitReached') };
+  const date = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'short', timeStyle: 'short' });
   const launchIds = new Map();
   const reviews = new Map();
   let page = 'goals', revision = 0, data, timer, editing, busy = false, hosted = false;
@@ -194,15 +320,15 @@
   async function openEditor(kind, row) {
     editing = { kind, row };
     form.reset();
-    const titles = { goal: '新建目标', item: '新建任务', 'goal-item': '新建任务', link: '关联项目',
-      'assign-project': '分配到项目', 'link-item': '关联已有任务', 'link-goal': '关联目标', dependency: '设置前置任务' };
+    const titles = { goal: t('newGoal'), item: t('newTask'), 'goal-item': t('newTask'), link: t('linkProject'),
+      'assign-project': t('assignToProject'), 'link-item': t('linkExistingTask'), 'link-goal': t('linkGoal'), dependency: t('setPrerequisite') };
     const fields = {
       goal: ['title', 'description', 'criteria'], item: ['title', 'description', 'criteria', 'project'], 'goal-item': ['title', 'description', 'criteria'],
       link: ['project'], 'assign-project': ['project'], 'link-item': ['relation'], 'link-goal': ['relation'], dependency: ['dependency', 'instruction'],
     }[kind];
     editor.querySelector('#editor-title').textContent = titles[kind];
-    editor.querySelector('#description-label').textContent = kind === 'goal' ? '预期结果' : '任务说明';
-    save.textContent = kind === 'link-item' || kind === 'link-goal' ? '关联' : ['goal', 'item', 'goal-item'].includes(kind) ? '创建' : '保存';
+    editor.querySelector('#description-label').textContent = kind === 'goal' ? t('expectedResult') : t('taskDescription');
+    save.textContent = kind === 'link-item' || kind === 'link-goal' ? t('link') : ['goal', 'item', 'goal-item'].includes(kind) ? t('create') : t('save');
     const linked = editor.querySelector('#linked-goals');
     linked.replaceChildren();
     save.hidden = false;
@@ -214,10 +340,10 @@
     if (fields.includes('project')) {
       const projects = await grove.work.projects.list();
       const choices = kind === 'link' ? projects.filter(project => !project.goalId) : projects;
-      if (kind === 'assign-project' && !choices.length) throw new Error('请先创建项目。');
-      if (kind === 'link' && !choices.length) throw new Error('当前没有可关联的未分配项目。');
+      if (kind === 'assign-project' && !choices.length) throw new Error(t('createAProjectFirst'));
+      if (kind === 'link' && !choices.length) throw new Error(t('noUnassignedProjects'));
       form.elements.project.replaceChildren(
-        ...(kind === 'item' ? [new Option('独立任务', '')] : kind === 'assign-project' ? [new Option('选择目标项目', '')] : []),
+        ...(kind === 'item' ? [new Option(t('standaloneTask'), '')] : kind === 'assign-project' ? [new Option(t('chooseDestinationProject'), '')] : []),
         ...choices.map(project => new Option(project.name, project.id))
       );
     }
@@ -226,28 +352,28 @@
       const rows = forGoal ? (await grove.work.items.list()).filter(item => item.kind === 'item') : await grove.work.goals.list();
       const choices = rows.filter(candidate => forGoal ? !candidate.goalIds.includes(row.id) : !row.goalIds.includes(candidate.id));
       const label = editor.querySelector('#relation-label');
-      label.textContent = forGoal ? '选择任务' : '选择目标';
+      label.textContent = forGoal ? t('chooseTask') : t('chooseGoal');
       label.parentElement.hidden = save.hidden = !choices.length;
       form.elements.relation.required = choices.length > 0;
       form.elements.relation.replaceChildren(new Option(label.textContent, ''), ...choices.map(candidate => new Option(candidate.title, candidate.id)));
       if (!forGoal) {
         for (const goal of rows.filter(goal => row.goalIds.includes(goal.id))) {
-          const remove = action('解除关联', async () => {
+          const remove = action(t('unlink'), async () => {
             await grove.work.items.linkGoal(row.id, { goalId: goal.id, add: false });
             editor.close();
-            return '已解除关联。';
+            return t('unlinked');
           });
-          remove.setAttribute('aria-label', '解除关联 ' + goal.title);
+          remove.setAttribute('aria-label', t('unlinkTitle', { title: goal.title }));
           const line = element('div', goal.title, 'toolbar');
           line.append(remove);
           linked.append(line);
         }
       }
-      if (!choices.length && !linked.children.length) linked.textContent = forGoal ? '没有可关联的任务。' : '没有可关联的目标。';
+      if (!choices.length && !linked.children.length) linked.textContent = forGoal ? t('noTasksAvailableToLink') : t('noGoalsAvailableToLink');
     }
     if (kind === 'dependency') {
       const choices = data.rows.filter(item => item.kind === 'item' && item.id !== row.id && item.projectId === row.projectId);
-      if (!choices.length) throw new Error('请先在同一项目中创建前置任务。');
+      if (!choices.length) throw new Error(t('createPrerequisiteFirst'));
       form.elements.dependency.replaceChildren(...choices.map(item => new Option(item.title, item.id)));
     }
     editor.showModal();
@@ -256,24 +382,24 @@
   function taskActions(item) {
     if (item.kind !== 'item') return;
     const actions = element('div', '', 'toolbar');
-    if (!item.projectId && !item.parentId) actions.append(action('分配到项目', () => openEditor('assign-project', item)));
-    if (grove.work.items.linkGoal) actions.append(action('关联目标', () => openEditor('link-goal', item)));
+    if (!item.projectId && !item.parentId) actions.append(action(t('assignToProject'), () => openEditor('assign-project', item)));
+    if (grove.work.items.linkGoal) actions.append(action(t('linkGoal'), () => openEditor('link-goal', item)));
     if (['backlog', 'todo', 'blocked'].includes(item.stage)) {
-      actions.append(action('派发任务', async () => {
+      actions.append(action(t('dispatchTask'), async () => {
         const previous = launchIds.get(item.id);
         const launch = previous && !previous.taskId ? previous : { requestId: crypto.randomUUID() };
         launchIds.set(item.id, launch);
         const receipt = await grove.work.runs.start(item.id, { requestId: launch.requestId });
         launch.taskId = receipt.task_id;
-        return receipt.task_id ? '已派发「' + item.title + '」。' : '已提交派发，请检查回执。';
-      }, true), action('设置前置任务', () => openEditor('dependency', item)));
+        return receipt.task_id ? t('dispatchedTitle', { title: item.title }) : t('dispatchSubmitted');
+      }, true), action(t('setPrerequisite'), () => openEditor('dependency', item)));
     }
     if (launchIds.has(item.id)) {
-      actions.append(action('检查派发回执', async () => {
+      actions.append(action(t('checkDispatchReceipt'), async () => {
         const launch = launchIds.get(item.id);
         const receipt = await grove.work.runs.status(item.id, launch.requestId);
         launch.taskId = receipt.task_id;
-        return receipt.task_id ? '已确认执行回执。' : receipt.error || '派发状态：' + receipt.status;
+        return receipt.task_id ? t('runReceiptConfirmed') : receipt.error || t('dispatchStatusStatus', { status: receipt.status });
       }));
     }
     return actions.children.length ? actions : undefined;
@@ -285,31 +411,31 @@
     const review = reviews.get(result.id);
     const actions = element('div', '', 'toolbar');
     if (review?.acceptedResultId === result.id) {
-      panel.append(element('p', '已验收交付' + (result.deliveryVersion ? ' v' + result.deliveryVersion : '')));
+      panel.append(element('p', t('acceptedDeliveryValue', { value: result.deliveryVersion ? ' v' + result.deliveryVersion : '' })));
       return panel;
     }
     if (review) {
-      panel.append(element('p', '核对任务要求 v' + review.planVersion + (result.planVersion ? ' · 执行时要求 v' + result.planVersion : '')));
+      panel.append(element('p', t('reviewRequirementsVersion', { planVersion: review.planVersion }) + (result.planVersion ? t('runRequirements', { planVersion: result.planVersion }) : '')));
       for (const text of [review.description, review.specification, ...(review.acceptanceCriteria || [])].filter(Boolean)) {
         panel.append(element('p', text));
       }
       if (review.conflict) {
-        panel.append(element('p', '请重新核对后再验收。'));
+        panel.append(element('p', t('reviewAgainBeforeAccepting')));
       } else if (review.stage === 'review' && review.delivery?.resultId === result.id) {
-        actions.append(action('验收通过', async () => {
+        actions.append(action(t('acceptDelivery'), async () => {
           try {
             const receipt = await grove.work.deliveries.accept(result.workItemId, { resultId: result.id, expectedVersion: review.planVersion,
               ...((result.planVersion ?? 1) !== review.planVersion && { deliveryPlanVersion: result.planVersion ?? 1 }) });
             reviews.set(result.id, { ...review, acceptedResultId: receipt.resultId });
-            return '已验收「' + result.title + '」。';
+            return t('acceptedTitle', { title: result.title });
           } catch (error) {
             if (error.status === 409) reviews.set(result.id, { ...review, conflict: true });
             throw error;
           }
         }, true));
-      } else panel.append(element('p', '当前任务的待验收交付已变化。'));
+      } else panel.append(element('p', t('pendingDeliveryChanged')));
     }
-    actions.append(action(review ? '重新核对' : '核对交付', async () => {
+    actions.append(action(review ? t('reviewAgain') : t('reviewDelivery'), async () => {
       reviews.set(result.id, await grove.work.items.get(result.workItemId));
     }));
     panel.append(actions);
@@ -317,7 +443,7 @@
   }
 
   function sourceAction(kind, row) {
-    return row.hasSource ? action('返回来源消息', () => grove.work.openSource({ kind, id: row.id })) : '';
+    return row.hasSource ? action(t('returnToSourceMessage'), () => grove.work.openSource({ kind, id: row.id })) : '';
   }
 
   function report(target) {
@@ -350,7 +476,7 @@
     search.hidden = page !== 'items';
     decisionFilter.hidden = page !== 'attention';
     create.hidden = page !== 'goals' && page !== 'items';
-    create.textContent = page === 'goals' ? '新建目标' : '新建任务';
+    create.textContent = page === 'goals' ? t('newGoal') : t('newTask');
     actionError.hidden = actionFeedback.hidden = true;
     void refresh();
   }
@@ -377,7 +503,7 @@
       }
     }
     if (!list.children.length) return;
-    content.append(list, action('同步所选内容', async () => {
+    content.append(list, action(t('syncSelected'), async () => {
       const add = { projectIds: [], taskIds: [] }, remove = { projectIds: [], taskIds: [] };
       for (const kind of ['projectIds', 'taskIds']) {
         add[kind] = [...selection[kind]].filter(id => !selection.original[kind].includes(id));
@@ -385,7 +511,7 @@
       }
       await grove.work.imports.change({ add, remove });
       selectedImport = undefined;
-      return '同步范围已更新。';
+      return t('syncScopeUpdated');
     }, true));
   }
 
@@ -421,27 +547,27 @@
         const denominator = goal.progress.denominator ?? goal.progress.total;
         progress.max = denominator || 1;
         progress.value = goal.progress.completed;
-        progress.setAttribute('aria-label', '已完成任务');
+        progress.setAttribute('aria-label', t('completedTasks'));
         const tasks = element('ul');
         for (const task of goal.tasks || []) {
           const line = element('li');
           line.append(action(task.title, () => openFromRow({ page: 'items', id: task.id })));
           if (task.goalIds.includes(goal.id)) {
-            const remove = action('解除关联', async () => {
+            const remove = action(t('unlink'), async () => {
               await grove.work.items.linkGoal(task.id, { goalId: goal.id, add: false });
-              return '已解除关联。';
+              return t('unlinked');
             });
-            remove.setAttribute('aria-label', '解除关联 ' + task.title);
+            remove.setAttribute('aria-label', t('unlinkTitle', { title: task.title }));
             line.append(remove);
           }
           tasks.append(line);
         }
-        list.append(entry(goal, [goal.status === 'done' ? '已完成' : '进行中', goal.progress.label].join(' · '), [
-          goal.outcome, goal.projects.map(project => project.name).join('、'), denominator ? progress : '',
+        list.append(entry(goal, [goal.status === 'done' ? t('completed') : t('inProgress'), goal.progress.label].join(' · '), [
+          goal.outcome, goal.projects.map(project => project.name).join(separator), denominator ? progress : '',
           ...goal.acceptanceCriteria, sourceAction('goal', goal), tasks.childElementCount ? tasks : '',
-          grove.work.items.linkGoal && action('新建任务', () => openEditor('goal-item', goal)),
-          grove.work.items.linkGoal && action('关联已有任务', () => openEditor('link-item', goal)),
-          action('关联项目', () => openEditor('link', goal)),
+          grove.work.items.linkGoal && action(t('newTask'), () => openEditor('goal-item', goal)),
+          grove.work.items.linkGoal && action(t('linkExistingTask'), () => openEditor('link-item', goal)),
+          action(t('linkProject'), () => openEditor('link', goal)),
         ], openIds, { page, id: goal.id }));
       }
     } else if (page === 'items') {
@@ -450,21 +576,21 @@
       for (const item of data.rows) {
         if (![item.title, item.description, ...item.labels].some(text => text.toLocaleLowerCase().includes(query))) continue;
         if (!projects.has(item.projectId)) projects.set(item.projectId, {
-          name: item.project || (item.projectId ? '未同步项目' : '未分配项目'),
+          name: item.project || (item.projectId ? t('projectNotSynced') : t('unassigned')),
           progress: data.projects.get(item.projectId)?.progress, rows: element('ul'),
         });
         const details = data.detail?.id === item.id ? data.detail : undefined;
         const target = { page: item.kind === 'item' ? 'items' : 'sessions', id: item.id };
-        const read = action(item.kind === 'item' ? '查看任务详情' : '查看执行记录', () => openFromRow(target));
+        const read = action(item.kind === 'item' ? t('viewTaskDetails') : t('viewRunHistory'), () => openFromRow(target));
         projects.get(item.projectId).rows.append(entry(item, stageLabels[item.stage],
           [item.description, details?.specification, ...(details?.acceptanceCriteria || []), details && sourceAction('item', details),
-            item.labels.join('、'), item.dueDate && '截止 ' + item.dueDate,
-            details?.subtaskProgress?.total ? '子任务进度 · ' + details.subtaskProgress.label : '',
+            item.labels.join(separator), item.dueDate && t('dueDuedate', { dueDate: item.dueDate }),
+            details?.subtaskProgress?.total ? t('subtaskProgressLabel', { label: details.subtaskProgress.label }) : '',
             !details && read, taskActions(item)], openIds, target));
       }
       for (const project of projects.values()) {
-        content.append(element('h2', project.name + ' · ' + project.rows.children.length + ' 项'));
-        if (project.progress) content.append(element('p', '项目进度 · ' + project.progress.label));
+        content.append(element('h2', t('projectCount', { name: project.name, length: project.rows.children.length })));
+        if (project.progress) content.append(element('p', t('projectProgressLabel', { label: project.progress.label })));
         content.append(project.rows);
       }
     } else if (page === 'attention') {
@@ -478,9 +604,9 @@
       for (const item of data.filter(filters[decisionFilter.value])) {
         const questionStatus = decisionFilter.value === 'deferred' ? 'deferred' : 'open';
         const questions = item.questions?.filter(q => q.status === questionStatus) || [];
-        list.append(entry(item, [stageLabels[item.stage], item.project, item.deliveryVersion && '交付 v' + item.deliveryVersion].filter(Boolean).join(' · '),
+        list.append(entry(item, [stageLabels[item.stage], item.project, item.deliveryVersion && t('deliveryVersion', { deliveryVersion: item.deliveryVersion })].filter(Boolean).join(' · '),
           [item.reason, ...questions.map(q => [q.prompt, q.options.join(' / ')].filter(Boolean).join('\n')),
-            action('查看任务详情', () => openFromRow({ page: 'items', id: item.id }))], openIds));
+            action(t('viewTaskDetails'), () => openFromRow({ page: 'items', id: item.id }))], openIds));
       }
     } else if (page === 'imports') {
       importsList();
@@ -488,24 +614,24 @@
       for (const row of data.rows) {
         const loaded = data.detailId === row.id;
         list.append(entry(row, (resultLabels[row.status] || stageLabels[row.status] || row.status) + ' · ' + row.executor,
-          [sourceAction('session', row), loaded ? data.history.map(step => step.text).join('\n\n') || '暂无执行消息。'
-            : action('查看执行记录', () => openFromRow({ page, id: row.id }))], openIds, { page, id: row.id }));
+          [sourceAction('session', row), loaded ? data.history.map(step => step.text).join('\n\n') || t('noRunMessagesYet')
+            : action(t('viewRunHistory'), () => openFromRow({ page, id: row.id }))], openIds, { page, id: row.id }));
       }
     } else {
       for (const result of data.entries) {
-        const meta = [result.read ? '' : '未读', resultLabels[result.status], result.deliveryVersion && '交付 v' + result.deliveryVersion,
+        const meta = [result.read ? '' : t('unread'), resultLabels[result.status], result.deliveryVersion && t('deliveryVersion', { deliveryVersion: result.deliveryVersion }),
           date.format(result.at)].filter(Boolean).join(' · ');
         const files = result.files || [];
-        list.append(entry(result, meta, [result.summary || '暂无结果正文。', files.length ? '归档文件：' + files.map(file => file.name).join('、') : '',
-          ...files.map(file => action('预览 ' + file.name, () => grove.work.previewFile(result.id, file.id))),
+        list.append(entry(result, meta, [result.summary || t('noResultDetailsYet'), files.length ? t('archivedFilesValue', { value: files.map(file => file.name).join(separator) }) : '',
+          ...files.map(file => action(t('previewName', { name: file.name }), () => grove.work.previewFile(result.id, file.id))),
           sourceAction('result', result), deliveryActions(result)], openIds, { page, id: result.id, taskId: result.taskId }));
       }
     }
     if (list.children.length) content.append(list);
     if (!content.children.length) {
-      const empty = { goals: '暂无目标。', items: search.value.trim() ? '没有匹配的任务。' : '暂无任务。',
-        attention: decisionFilter.value === 'all' ? '当前没有需要你处理的事项。' : '当前没有符合此筛选的事项。',
-        results: '暂无工作结果。', sessions: '暂无执行记录。', imports: '暂无可导入的项目或会话。' };
+      const empty = { goals: t('noGoalsYet'), items: search.value.trim() ? t('noMatchingTasks') : t('noTasksYet'),
+        attention: decisionFilter.value === 'all' ? t('nothingNeedsYourAttention') : t('noTasksMatchThisFilter'),
+        results: t('noResultsYet'), sessions: t('noRunsYet'), imports: t('nothingToImport') };
       content.append(element('p', empty[page], 'empty'));
     }
     if (focused) content.querySelector(`[data-entry="${CSS.escape(focused)}"] summary`)?.focus({ preventScroll: true });
@@ -518,7 +644,7 @@
 
   async function refresh() {
     const request = ++revision;
-    if (!data) status.textContent = '正在读取…';
+    if (!data) status.textContent = t('loading');
     if (page === 'results') previous.disabled = next.disabled = true;
     alert.hidden = retry.hidden = true;
     if (page !== 'attention') void grove.work.attention.list().catch(() => undefined).then(rows => {
@@ -544,7 +670,7 @@
       data = result;
       if (page === 'attention') updatePendingCount(result);
       show();
-      status.textContent = page === 'results' ? (data.unread ? data.unread + ' 项未读' : '') : '';
+      status.textContent = page === 'results' ? (data.unread ? t('unreadCount', { unread: data.unread }) : '') : '';
     } catch (error) {
       if (request !== revision) return;
       status.textContent = '';
@@ -591,8 +717,8 @@
         kind: 'task_done', itemId: fields.get('dependency'), executor: 'internal', instruction: fields.get('instruction'),
       });
       editor.close();
-      return { goal: '目标已创建。', item: '任务已创建。', 'goal-item': '任务已创建。', link: '项目已关联。',
-        'assign-project': '任务已分配到项目。', 'link-item': '任务已关联。', 'link-goal': '目标已关联。', dependency: '已保存依赖，前置任务验收后将自动派发。' }[kind];
+      return { goal: t('goalCreated'), item: t('taskCreated'), 'goal-item': t('taskCreated'), link: t('projectLinked'),
+        'assign-project': t('taskAssignedToProject'), 'link-item': t('taskLinked'), 'link-goal': t('goalLinked'), dependency: t('dependencySaved') }[kind];
     });
   });
   form.addEventListener('keydown', event => {

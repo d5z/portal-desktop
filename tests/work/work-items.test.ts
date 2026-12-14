@@ -7,10 +7,11 @@ import path from 'node:path';
 import { archiveWorkDeliveries } from '../../desktop/main/work/deliveries';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { WorkItems } from '../../desktop/main/work/items';
+import * as sessions from '../../desktop/main/work/runs/sessions';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { AgentError } from '../../desktop/main/agent-bridge/protocol';
 import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
-import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent';
+import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
 import { submittedWorkSplits } from '../../desktop/shared/work/split';
 import type { WorkItem, WorkItemFields } from '../../desktop/shared/work/domain';
 
@@ -635,15 +636,15 @@ it.each(['manual', 'queued', 'automatic'])('resumes %s Pi dispatch interrupted b
       const dependency = await (await post('', { title: 'Input', stage: 'done' })).json();
       await post('/' + id + '/automation', { scene_id: 'scene', wakeup: { kind: 'task_done', itemId: dependency.id, executor: 'internal', instruction: 'Use the input' } });
     }
-    // Capture the on-disk state at client exit, before the task route finishes preflight.
-    const handle = network.handle.bind(network);
-    network.handle = async (request, launch) => {
-      if (!launch) return handle(request);
+    // Capture the on-disk state at client exit, before Portal admits the launch.
+    const start = vi.spyOn(sessions, 'startSession').mockImplementationOnce(async () => {
       await cp(original, checkpoint, { recursive: true });
       return Response.json({ error: 'Portal unavailable' }, { status: 503 });
-    };
-    if (mode === 'manual') expect((await run()).status).toBe(503);
-    else await network.collectResults();
+    });
+    try {
+      if (mode === 'manual') expect((await run()).status).toBe(503);
+      else await network.collectResults();
+    } finally { start.mockRestore(); }
     expect(fetcher).not.toHaveBeenCalled();
     expect((await network.snapshot()).items?.find(item => item.id === id)?.launches?.at(-1)?.status).toBe('failed');
 
@@ -858,18 +859,19 @@ it.each(['manual', 'queued', 'automatic'])('rechecks a reopened prerequisite bef
       expect((await start()).status).toBe('queued');
       fetcher.mockClear();
     }
-    const handle = network.handle.bind(network);
-    network.handle = async (request, launch) => {
-      if (launch) await command('update', { item_id: prior.id, stage: 'todo' });
-      return handle(request, launch);
-    };
-    if (mode === 'manual') await expect(start()).rejects.toThrow('材料');
-    else await network.collectResults();
+    const submit = sessions.startSession;
+    const preflight = vi.spyOn(sessions, 'startSession').mockImplementationOnce(async (...args) => {
+      await command('update', { item_id: prior.id, stage: 'todo' });
+      return submit(...args);
+    });
+    try {
+      if (mode === 'manual') await expect(start()).rejects.toThrow('材料');
+      else await network.collectResults();
+    } finally { preflight.mockRestore(); }
     expect(fetcher).not.toHaveBeenCalled();
     const pending = (await network.snapshot()).items?.find(row => row.id === task.id);
     expect(pending?.launches?.at(-1)?.status).toBe(mode === 'queued' ? 'queued' : undefined);
     if (mode === 'automatic') expect(pending?.wakeup?.status).toBe('armed');
-    network.handle = handle;
     await command('update', { item_id: prior.id, stage: 'done' });
     if (mode === 'manual') await start();
     await network.collectResults();
@@ -1285,6 +1287,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     const continuation = { message: '应用版式', question_id: question.id };
     const continuationRequest = `subagent/tasks/${receipt.task_id}/messages`;
     expect((await request(continuationRequest, 'POST', continuation, 'other-scene')).status).toBe(409);
+    // The recorded answer also consumes the follow-up budget. A rejected attempt must remain resumable.
+    expect((await request(continuationRequest, 'POST', { ...continuation, message: '文'.repeat(5_333) })).status).toBe(400);
     expect((await request(continuationRequest, 'POST', continuation)).status).toBe(200);
     const followupPrompt = '用户对「选择导出格式」的答复：使用 HTML\n\n应用版式';
     expect(send).toHaveBeenLastCalledWith('fixture', followupPrompt, undefined);
@@ -1516,7 +1520,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     const quote = '交付一个可以离线打开的首页。';
     const splitRef = await network.saveSplit(endpoint, 'scene', { title: '官网', body: quote + '\n另一项任务负责案例页。' });
     const primary = JSON.parse(await network.context('create ' + JSON.stringify({ ...fields, isolated: true, splitRef, quote }), undefined, 'scene'));
-    expect(primary.next_step).toContain('@work automate');
+    expect(primary.next_step).toContain('portal_work 的 task.automate');
     const parent = await command('create', { ...fields, title: 'Parent', stage: 'blocked' });
     const child = await command('create', { ...fields, title: 'Child', parentId: parent.id });
     const otherChild = await command('create', { ...fields, title: 'Other child', parentId: parent.id, stage: 'done' });

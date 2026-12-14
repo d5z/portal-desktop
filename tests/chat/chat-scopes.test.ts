@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState, type ChatItem } from "../../desktop/renderer/chat/models/chat";
 import { inCurrentScene, messageScene, sceneItems, sceneName, sceneTransitionNotice, stripSceneTransition, withSceneTransition } from "../../desktop/renderer/chat/models/scenes";
-import { createChatRuntime } from "../../desktop/renderer/chat/services/runtime";
+import { createChatRuntime } from "../support/scene-runtime";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 const current = { sceneId: "desktop-test", sceneLabel: "桌面·测试机" };

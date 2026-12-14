@@ -1,14 +1,19 @@
+import { t } from '../locales/work';
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTwoFilesPatch, OMIT_HEADERS } from 'diff';
 import { marked, type Token } from 'marked';
-import { localFileReference } from '../../shared/local-file';
+import { localFileReference } from '../../shared/files/local';
 import type { WorkDeliveryFile, WorkFileDiff } from '../../shared/work/domain';
 import { directoryProject } from '../agent-bridge/project-identity';
 
-export async function archiveWorkDeliveries(directory: string, projectDirectory: string, summary: string) {
+export async function archiveWorkDeliveries(
+  directory: string,
+  projectDirectory: string,
+  summary: string,
+) {
   const links = new Set<string>();
   const plainPath = summary.trim();
   const paths = new Set(path.isAbsolute(plainPath) ? [plainPath] : []);
@@ -18,14 +23,21 @@ export async function archiveWorkDeliveries(directory: string, projectDirectory:
     if (entry.type === 'link') declared.add(entry.href);
   };
   const label = /^(新增文件|交付文件|交付物|Deliverables?)\s*[:：]?$/i;
-  const blocks = marked.lexer(summary).filter(token => token.type !== 'space');
+  const blocks = marked.lexer(summary).filter((token) => token.type !== 'space');
   for (const [index, block] of blocks.entries()) {
     const previous = blocks[index - 1];
-    if (block.type === 'list' && (previous?.type === 'paragraph' || previous?.type === 'heading') &&
-        label.test(previous.text.replace(/\*\*/g, '').trim())) marked.walkTokens([block], recordDeclared);
+    if (
+      block.type === 'list' &&
+      (previous?.type === 'paragraph' || previous?.type === 'heading') &&
+      label.test(previous.text.replace(/\*\*/g, '').trim())
+    )
+      marked.walkTokens([block], recordDeclared);
   }
-  marked.walkTokens(blocks, token => {
-    if (token.type === 'paragraph' && /^(?:(?:新增文件|交付文件|交付物|Deliverables?)\s*[:：]|已新建\s)/i.test(token.text.trim())) {
+  marked.walkTokens(blocks, (token) => {
+    if (
+      token.type === 'paragraph' &&
+      /^(?:(?:新增文件|交付文件|交付物|Deliverables?)\s*[:：]|已新建\s)/i.test(token.text.trim())
+    ) {
       marked.walkTokens(token.tokens!, recordDeclared);
     }
     if (token.type === 'table') {
@@ -34,18 +46,33 @@ export async function archiveWorkDeliveries(directory: string, projectDirectory:
       }
     }
     if (token.type === 'link') links.add(token.href);
-    else if (token.type === 'codespan' && /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg|zip|css|js)$/i.test(token.text))
+    else if (
+      token.type === 'codespan' &&
+      /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg|zip|css|js)$/i.test(token.text)
+    )
       paths.add(token.text);
   });
-  const save = async (references: Set<string>) => (await Promise.all([...references].slice(0, 20).map(value =>
-    archiveWorkDelivery(directory, projectDirectory, value).catch(() => undefined)))).filter(file => file !== undefined);
+  const save = async (references: Set<string>) =>
+    (
+      await Promise.all(
+        [...references]
+          .slice(0, 20)
+          .map((value) =>
+            archiveWorkDelivery(directory, projectDirectory, value).catch(() => undefined),
+          ),
+      )
+    ).filter((file) => file !== undefined);
   // Only infer filenames when the reply has no declared deliverables or usable links.
   const explicit = await save(new Set([...declared, ...links]));
   const files = explicit.length || declared.size ? explicit : await save(paths);
-  return [...new Map(files.map(file => [file.source, file])).values()];
+  return [...new Map(files.map((file) => [file.source, file])).values()];
 }
 
-export async function archiveWorkDelivery(directory: string, projectDirectory: string, value: string): Promise<WorkDeliveryFile | undefined> {
+export async function archiveWorkDelivery(
+  directory: string,
+  projectDirectory: string,
+  value: string,
+): Promise<WorkDeliveryFile | undefined> {
   const reference = localFileReference(value, true);
   if (!reference) return;
   const source = await realpath(path.resolve(projectDirectory, reference)).catch(() => '');
@@ -68,15 +95,32 @@ export async function archiveWorkDelivery(directory: string, projectDirectory: s
   return { source, path: archived, name, sha256, bytes: content.length };
 }
 
-export async function compareWorkFiles(before: WorkDeliveryFile | undefined, after: WorkDeliveryFile): Promise<WorkFileDiff> {
-  if (before?.sha256 === after.sha256) return { message: '两版文件内容相同。' };
-  if (Math.max(before?.bytes || 0, after.bytes) > 512 * 1024) return { message: '文件较大，可打开归档版本查看。' };
-  const [oldBytes, newBytes] = await Promise.all([before ? readFile(before.path) : Buffer.alloc(0), readFile(after.path)]);
-  if ([oldBytes, newBytes].some(bytes => bytes.includes(0) || !isUtf8(bytes)))
-    return { message: '此文件无法按文本比较，可打开归档版本查看。' };
-  const patch = createTwoFilesPatch(after.name, after.name, oldBytes.toString(), newBytes.toString(), undefined, undefined,
-    { context: 3, timeout: 100, headerOptions: OMIT_HEADERS });
-  if (patch === undefined) return { message: '改动较多，可分别打开两个版本查看。' };
+export async function compareWorkFiles(
+  before: WorkDeliveryFile | undefined,
+  after: WorkDeliveryFile,
+): Promise<WorkFileDiff> {
+  if (before?.sha256 === after.sha256) return { message: t('bothVersionsAreIdentical') };
+  if (Math.max(before?.bytes || 0, after.bytes) > 512 * 1024) return { message: t('fileTooLarge') };
+  const [oldBytes, newBytes] = await Promise.all([
+    before ? readFile(before.path) : Buffer.alloc(0),
+    readFile(after.path),
+  ]);
+  if ([oldBytes, newBytes].some((bytes) => bytes.includes(0) || !isUtf8(bytes)))
+    return { message: t('nonTextDiff') };
+  const patch = createTwoFilesPatch(
+    after.name,
+    after.name,
+    oldBytes.toString(),
+    newBytes.toString(),
+    undefined,
+    undefined,
+    { context: 3, timeout: 100, headerOptions: OMIT_HEADERS },
+  );
+  if (patch === undefined) return { message: t('diffTooLarge') };
   const lines = patch.split('\n').filter(Boolean);
-  return { lines, added: lines.filter(line => line.startsWith('+')).length, removed: lines.filter(line => line.startsWith('-')).length };
+  return {
+    lines,
+    added: lines.filter((line) => line.startsWith('+')).length,
+    removed: lines.filter((line) => line.startsWith('-')).length,
+  };
 }

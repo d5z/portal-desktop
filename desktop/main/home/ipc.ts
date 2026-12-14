@@ -1,22 +1,53 @@
+import { t } from '../locales/home';
 import type { RegisterHandler } from '../app/ipc';
-import type { HomeAction, HomeBounds } from '../../shared/home';
+import type { HomeAction, HomeBounds } from '../../shared/home/api';
 import type { HomeService } from './service';
 import type { HomeViewer } from './viewer';
 import type { HomeFiles } from './files';
 import type { HomeConnectors } from './connectors';
 import type { ConnectorNetwork } from './network';
-export function registerHomeIpc(handle: RegisterHandler, home: HomeService, viewer: HomeViewer, files: HomeFiles, connectors?: HomeConnectors, network?: ConnectorNetwork, logout?: import('../app/mutations').Exclusive) {
+export function registerHomeIpc(
+  handle: RegisterHandler,
+  home: HomeService,
+  viewer: HomeViewer,
+  files: HomeFiles,
+  connectors?: HomeConnectors,
+  network?: ConnectorNetwork,
+  logout?: import('../app/mutations').Exclusive,
+) {
   handle('beings:home-files-list', (path: unknown) => files.list(path));
   handle('beings:home-files-preview', (path: unknown) => files.preview(path));
   handle('beings:home-files-download', (path: unknown) => files.download(path));
-  handle('beings:home-state', () => { home.contextChanged(); return home.state; });
+  handle('beings:home-state', () => {
+    home.contextChanged();
+    return home.state;
+  });
   handle('beings:home-refresh', () => home.refresh());
   handle('beings:home-action', (action: HomeAction) => {
-    if (!['login', 'cancel-login', 'initialize', 'bind', 'wake', 'stop', 'recreate', 'open', 'close', 'logout', 'retry-being', 'manage-binding'].includes(action)) throw new Error('不支持的云电脑操作。');
+    if (
+      ![
+        'login',
+        'cancel-login',
+        'initialize',
+        'bind',
+        'wake',
+        'stop',
+        'recreate',
+        'open',
+        'close',
+        'logout',
+        'retry-being',
+        'manage-binding',
+      ].includes(action)
+    )
+      throw new Error(t('unsupportedAction'));
     if (action === 'logout') home.cancelAutomaticConnection?.();
     return action === 'logout' && logout ? logout(() => home.action(action)) : home.action(action);
   });
-  handle('beings:home-preview', () => { home.contextChanged(); return viewer.preview(); });
+  handle('beings:home-preview', () => {
+    home.contextChanged();
+    return viewer.preview();
+  });
   handle('beings:home-bounds', (bounds: HomeBounds) => viewer.setBounds(bounds));
   if (connectors) {
     handle('beings:home-connector-open', (url: string) => connectors.openAuthorization(url));

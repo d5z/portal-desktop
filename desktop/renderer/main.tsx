@@ -1,15 +1,14 @@
-import { Component, StrictMode, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "./app/page";
-import { AppModel } from "./app/models/app";
+import { t } from './locales/app';
+import { localeTag } from '../shared/i18n';
+import { Component, StrictMode, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './app/page';
+import { AppModel } from './app/models/app';
 import { PluginWindow } from './plugins/window';
-import "./app/styles.scss";
+import './app/styles.scss';
 import { dshRuntime } from './plugins/dsh/runtime';
 
-class ErrorBoundary extends Component<
-  { children: ReactNode },
-  { failed: boolean }
-> {
+class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -19,9 +18,9 @@ class ErrorBoundary extends Component<
       return (
         <section className="startup-screen">
           <div className="startup-content">
-            <p role="alert">页面加载未完成，请重新加载。</p>
+            <p role="alert">{t('pageLoadFailed')}</p>
             <button className="secondary" onClick={() => location.reload()}>
-              重新加载
+              {t('reload')}
             </button>
           </div>
         </section>
@@ -29,22 +28,28 @@ class ErrorBoundary extends Component<
     return this.props.children;
   }
 }
+document.documentElement.lang = localeTag;
 const model = window.beingsPluginWindow ? undefined : new AppModel(window.beings);
-const root = createRoot(document.getElementById("root")!);
+const root = createRoot(document.getElementById('root')!);
 function render() {
   root.render(
-  <StrictMode>
-    <ErrorBoundary>
-      {window.beingsPluginWindow ? <PluginWindow api={window.beingsPluginWindow} /> : <App model={model!} />}
-    </ErrorBoundary>
-  </StrictMode>,
-);
+    <StrictMode>
+      <ErrorBoundary>
+        {window.beingsPluginWindow ? (
+          <PluginWindow api={window.beingsPluginWindow} />
+        ) : (
+          <App model={model!} />
+        )}
+      </ErrorBoundary>
+    </StrictMode>,
+  );
   // Town must remain usable while third-party resources or lifecycle hooks wait.
   // The compatibility runtime still orders each plugin's styles before scripts.
-  if (model) void dshRuntime.start().then(() => {
-    const notice = dshRuntime.startupNotice;
-    if (notice) model.toast(notice);
-  });
+  if (model)
+    void dshRuntime.start().then(() => {
+      const notice = dshRuntime.startupNotice;
+      if (notice) model.toast(notice);
+    });
 }
 void render();
 if (import.meta.hot) import.meta.hot.dispose(() => root.unmount());

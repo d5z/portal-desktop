@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState } from "../../desktop/renderer/chat/models/chat";
 import { sceneItems } from "../../desktop/renderer/chat/models/scenes";
-import { createChatRuntime } from "../../desktop/renderer/chat/services/runtime";
+import { createChatRuntime } from "../support/scene-runtime";
 import { HistoryCache, type HistoryMessage } from "../../desktop/renderer/chat/history/history-cache";
 
 const oldScene = { sceneId: "old-room", strict: true };
@@ -60,11 +60,70 @@ describe("scene history cache fallback", () => {
       expect(visible(state).filter(m => m.kind === 'message').map(m => m.text))
         .toEqual([old[0].content, old[1].content, live.text]);
       expect(state.items).toContain(live);
-      expect(queries[0].searchParams.get('after')).toBe('400');
+      // Probe the history version before using a legacy cache's cursor.
+      expect(queries.map(url => url.searchParams.get('after'))).toEqual([null, '400']);
       await start(runtime);
       expect(HistoryCache.prototype.read).toHaveBeenCalledTimes(1);
       expect(state.items).toContain(live);
       expect(visible(state).filter(m => m.kind === 'message')).toHaveLength(3);
+    } finally { runtime.dispose(); }
+  });
+
+  it.each([409, 200])('restarts from the latest page when a history cursor changes epoch (%s)', async status => {
+    vi.mocked(HistoryCache.prototype.read).mockResolvedValue(null);
+    vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+    const requests: [string | null, string | null][] = [];
+    const original = fetch;
+    let epoch = 'old';
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname !== '/api/history') return original(input, init);
+      const cursor = url.searchParams.get('after');
+      const requestedEpoch = url.searchParams.get('history_epoch');
+      requests.push([cursor, requestedEpoch]);
+      if (cursor && requestedEpoch !== epoch)
+        return Response.json({code: 'history_cursor_expired', history_epoch: epoch}, {status});
+      return Response.json({
+        history_epoch: epoch,
+        messages: cursor ? [] : [{...old[0], content: epoch}],
+      });
+    });
+    const changed = vi.fn();
+    const state = new ChatState(), runtime = createChatRuntime(state, {onHistoryEpochChanged: changed});
+    try {
+      await start(runtime);
+      expect(state.historyEpoch).toBe('old');
+      const cached = runtime.historySearchCache();
+      expect(visible(state).filter(row => row.kind === 'message').map(row => row.text)).toEqual(['old']);
+      epoch = 'new+/=';
+      await runtime.refreshHistory();
+      expect(runtime.historySearchCache()).not.toBe(cached);
+      expect(runtime.historySearchCache().epoch).toBe(epoch);
+      expect(state.historyEpoch).toBe(epoch);
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(visible(state).filter(row => row.kind === 'message').map(row => row.text)).toEqual([epoch]);
+      await runtime.refreshHistory();
+      expect(requests.slice(-3)).toEqual([['1', 'old'], [null, null], ['1', epoch]]);
+    } finally { runtime.dispose(); }
+  });
+
+  it('does not import different history after the user confirmed the previous epoch', async () => {
+    const url = new URL('beings://chat/?scene_id=old-room');
+    const endpoint = 'https://fixture.test/being';
+    url.searchParams.set('history_scope', endpoint);
+    url.searchParams.set('chat_cache_scope', 'loom:account:' + encodeURIComponent(endpoint));
+    vi.stubGlobal('location', url);
+    vi.spyOn(HistoryCache.prototype, 'legacyImportComplete').mockResolvedValue(false);
+    vi.spyOn(HistoryCache.prototype, 'legacyImportAvailable').mockResolvedValue(true);
+    const copy = vi.spyOn(HistoryCache.prototype, 'importLegacy').mockResolvedValue();
+    const runtime = createChatRuntime(new ChatState());
+    try {
+      await start(runtime);
+      expect(await runtime.legacyHistoryAvailable()).toBe(true);
+      expect(copy).not.toHaveBeenCalled();
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({history_epoch: 'replacement', messages: []}));
+      await expect(runtime.importLegacyHistory()).rejects.toThrow('当前对话已切换');
+      expect(copy).not.toHaveBeenCalled();
     } finally { runtime.dispose(); }
   });
 

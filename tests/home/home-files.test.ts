@@ -7,7 +7,7 @@ import { HomeService } from '../../desktop/main/home/service';
 import { HomeFiles, workspacePath } from '../../desktop/main/home/files';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { HomeLibrary } from '../../desktop/renderer/home/models/home-library';
-import { MAX_HOME_PREVIEW, type HomeFilesAPI, type HomeFileList } from '../../desktop/shared/home';
+import { MAX_HOME_PREVIEW, type HomeFilesAPI, type HomeFileList } from '../../desktop/shared/home/api';
 const dirs: string[] = [];
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { HomeTransport, validateInput } from '../../desktop/main/home/transport';
 import { framePoint, keyModifiers } from '../../desktop/renderer/home/input';
-import type { BrowserState } from '../../desktop/shared/home-viewer';
+import type { BrowserState } from '../../desktop/shared/home/viewer';
 const state: BrowserState = { ready: true, can_control: true, controller: 'human', lease_remaining_seconds: 60,
   view_mode: 'native', frame_width: 1280, frame_height: 900 };
 describe('cloud browser input boundary', () => {

@@ -1,5 +1,5 @@
 import {afterEach,describe,it,expect,vi} from 'vitest';
-import {registerDownloadBridge} from '../../desktop/renderer/chat/attachments/services/download-bridge';
+import { registerDownloadBridge } from '../../desktop/renderer/shared/services/file-preview-bridge';
 afterEach(()=>vi.unstubAllGlobals());
 describe('attachment preview operations',()=>{
  it('executes once for repeated cards, validates scope and releases the final listener',async()=>{

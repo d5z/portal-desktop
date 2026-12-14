@@ -1,8 +1,12 @@
+import { t } from '../locales/common';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../icons/icon';
 import styles from './error-indicator.module.scss';
 
-export function ErrorIndicator({ description, retry }: {
+export function ErrorIndicator({
+  description,
+  retry,
+}: {
   description: string;
   retry?: { label: string; run(): void; disabled?: boolean };
 }) {
@@ -43,7 +47,8 @@ export function ErrorIndicator({ description, retry }: {
     const tip = tooltip.current!;
     const { left, right, top, bottom } = trigger.current!.getBoundingClientRect();
     const { width, height } = tip.getBoundingClientRect();
-    tip.style.left = Math.max(8, Math.min((left + right - width) / 2, innerWidth - width - 8)) + 'px';
+    tip.style.left =
+      Math.max(8, Math.min((left + right - width) / 2, innerWidth - width - 8)) + 'px';
     const preferredTop = top >= height + 14 ? top - height - 6 : bottom + 6;
     tip.style.top = Math.max(8, Math.min(preferredTop, innerHeight - height - 8)) + 'px';
   }
@@ -56,28 +61,78 @@ export function ErrorIndicator({ description, retry }: {
   function hide() {
     tooltip.current?.hidePopover();
   }
-  return <span className={`${styles.indicator} chat-error-indicator`}>
-    <span className={styles.description} role="alert">{description}</span>
-    <button ref={trigger} className={styles.status} type="button" aria-label="错误原因" aria-describedby={id}
-      onPointerEnter={event => { if (event.pointerType !== 'touch') show(); }}
-      onPointerLeave={event => {
-        if (event.pointerType !== 'touch' && event.relatedTarget !== tooltip.current && !event.currentTarget.matches(':focus-visible')) hide();
-      }}
-      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show(); }}
-      onBlur={hide} onClick={event => {
-        event.stopPropagation();
-        if (event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === 'touch' && tooltip.current?.matches(':popover-open')) hide();
-        else show();
-      }}
-    >
-      <Icon name="chat-error" width="16" height="16" />
-    </button>
-    {retry && <button className={styles.retry} type="button" aria-label={retry.label} title={retry.label}
-      disabled={retry.disabled} onClick={event => { event.stopPropagation(); retry.run(); }}>
-      <Icon name="chat-retry" width="16" height="16" />
-    </button>}
-    <span ref={tooltip} id={id} className={styles.tooltip} role="tooltip" popover="manual" onToggle={event => setOpen(event.newState === 'open')} onPointerLeave={event => {
-      if (event.pointerType !== 'touch' && event.relatedTarget !== trigger.current && !trigger.current?.matches(':focus-visible')) hide();
-    }}>{description}</span>
-  </span>;
+  return (
+    <span className={`${styles.indicator} chat-error-indicator`}>
+      <span className={styles.description} role="alert">
+        {description}
+      </span>
+      <button
+        ref={trigger}
+        className={styles.status}
+        type="button"
+        aria-label={t('errorDetails')}
+        aria-describedby={id}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== 'touch') show();
+        }}
+        onPointerLeave={(event) => {
+          if (
+            event.pointerType !== 'touch' &&
+            event.relatedTarget !== tooltip.current &&
+            !event.currentTarget.matches(':focus-visible')
+          )
+            hide();
+        }}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(':focus-visible')) show();
+        }}
+        onBlur={hide}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (
+            event.nativeEvent instanceof PointerEvent &&
+            event.nativeEvent.pointerType === 'touch' &&
+            tooltip.current?.matches(':popover-open')
+          )
+            hide();
+          else show();
+        }}
+      >
+        <Icon name="chat-error" width="16" height="16" />
+      </button>
+      {retry && (
+        <button
+          className={styles.retry}
+          type="button"
+          aria-label={retry.label}
+          title={retry.label}
+          disabled={retry.disabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            retry.run();
+          }}
+        >
+          <Icon name="chat-retry" width="16" height="16" />
+        </button>
+      )}
+      <span
+        ref={tooltip}
+        id={id}
+        className={styles.tooltip}
+        role="tooltip"
+        popover="manual"
+        onToggle={(event) => setOpen(event.newState === 'open')}
+        onPointerLeave={(event) => {
+          if (
+            event.pointerType !== 'touch' &&
+            event.relatedTarget !== trigger.current &&
+            !trigger.current?.matches(':focus-visible')
+          )
+            hide();
+        }}
+      >
+        {description}
+      </span>
+    </span>
+  );
 }

@@ -1,17 +1,14 @@
+import { t } from '../locales/common';
 import { IconButton } from './icon-button';
 import { Icon } from '../icons/icon';
-import { useEffect, useRef } from "react";
-import clsx from "clsx";
-import styles from "./navigation-controls.module.scss";
+import { useEffect, useRef } from 'react';
+import clsx from 'clsx';
+import styles from './navigation-controls.module.scss';
 
 const gestureThreshold = 72;
 const gestureReleaseDelay = 240;
 
-function canScrollHorizontally(
-  target: EventTarget | null,
-  boundary: HTMLElement,
-  delta: number,
-) {
+function canScrollHorizontally(target: EventTarget | null, boundary: HTMLElement, delta: number) {
   let element = target instanceof HTMLElement ? target : null;
   while (element && element !== boundary) {
     const style = getComputedStyle(element);
@@ -31,19 +28,18 @@ function canScrollHorizontally(
 export function NavigationControls({
   back,
   forward,
-  appearance = "shell",
+  appearance = 'shell',
 }: {
   back?: () => void;
   forward?: () => void;
-  appearance?: "shell" | "chat";
+  appearance?: 'shell' | 'chat';
 }) {
   const controls = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = controls.current;
-    const surface = element?.closest<HTMLElement>("dialog, #settings-panel, #place-panel");
+    const surface = element?.closest<HTMLElement>('dialog, #settings-panel, #place-panel');
     const mac =
-      document.documentElement.dataset.platform === "darwin" ||
-      /^Mac/.test(navigator.platform);
+      document.documentElement.dataset.platform === 'darwin' || /^Mac/.test(navigator.platform);
     if (!surface || !mac) return;
     let distance = 0;
     let locked = false;
@@ -79,41 +75,38 @@ export function NavigationControls({
       event.stopPropagation();
       resetLater();
       if (locked) return;
-      if (distance && Math.sign(distance) !== Math.sign(event.deltaX))
-        distance = 0;
+      if (distance && Math.sign(distance) !== Math.sign(event.deltaX)) distance = 0;
       distance += event.deltaX;
       if (Math.abs(distance) < gestureThreshold) return;
       locked = true;
       distance = 0;
       action();
     };
-    surface.addEventListener("wheel", wheel, { passive: false });
+    surface.addEventListener('wheel', wheel, { passive: false });
     return () => {
       clearTimeout(release);
-      surface.removeEventListener("wheel", wheel);
+      surface.removeEventListener('wheel', wheel);
     };
   }, [back, forward]);
   if (!back && !forward) return null;
   return (
     <div
       ref={controls}
-      className={clsx(styles.controls, appearance === "chat" && styles.chat)}
+      className={clsx(styles.controls, appearance === 'chat' && styles.chat)}
       data-slot="navigation-controls"
       role="group"
-      aria-label="页面历史"
+      aria-label={t('pageHistory')}
     >
-      {back && <IconButton
-        label="回退"
-        onClick={back}
-      >
-        <Icon name="back-20" />
-      </IconButton>}
-      {forward && <IconButton
-        label="前进"
-        onClick={forward}
-      >
-        <Icon name="forward-20" />
-      </IconButton>}
+      {back && (
+        <IconButton label={t('back')} onClick={back}>
+          <Icon name="back-20" />
+        </IconButton>
+      )}
+      {forward && (
+        <IconButton label={t('forward')} onClick={forward}>
+          <Icon name="forward-20" />
+        </IconButton>
+      )}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ChatState, type Run, type Message } from '../../desktop/renderer/chat/models/chat';
-import { ChatActivity } from '../../desktop/renderer/chat/components/messages';
-import { createChatRuntime } from '../../desktop/renderer/chat/services/runtime';
+import { ChatState, type Message } from '../../desktop/renderer/chat/models/chat';
+import { type Run } from '../../desktop/renderer/shared/models/chat-activity';
+import { ChatActivity } from '../../desktop/renderer/shared/components/chat-activity';
+import { createChatRuntime } from '../support/scene-runtime';
 import { placeReplyActivity, replyBubbles } from '../../desktop/renderer/chat/models/reply-bubbles';
 
 beforeEach(() => {

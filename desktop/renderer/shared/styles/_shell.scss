@@ -1,0 +1,271 @@
+@use './neutral-palette';
+
+:root {
+  color-scheme: light;
+
+  --bg: var(--workspace-panel);
+  --surface: var(--neutral-workspace);
+  --text: var(--neutral-text);
+  --secondary: var(--neutral-secondary);
+  --muted: var(--neutral-tertiary);
+  --line: var(--neutral-border);
+  --accent: var(--neutral-text);
+  --hover: color-mix(in srgb, var(--neutral-text) var(--overlay-hover-strength), transparent);
+  --pressed: color-mix(in srgb, var(--neutral-text) 8%, transparent);
+  --selected: var(--neutral-inset);
+  --control: var(--neutral-main);
+  --button-text: var(--neutral-0);
+  --code: var(--neutral-inset);
+  --green: #36935c;
+  --error: #c83242;
+  --selection-face: var(--neutral-main);
+  --selection-edge: var(--neutral-border);
+  --selection-row: var(--neutral-inset);
+  --selection-mark: var(--neutral-tertiary);
+  --utility-surface: var(--neutral-workspace);
+  --message-surface: var(--neutral-inset);
+  --utility-radius: var(--radius-lg);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: var(--neutral-workspace);
+  --surface: var(--neutral-main);
+  --hover: #ffffff12;
+  --pressed: #ffffff20;
+  --selected: var(--neutral-raised);
+  --button-text: var(--neutral-850);
+  --green: #7fc797;
+  --error: #ff858d;
+  --selection-face: var(--neutral-raised);
+  --selection-mark: var(--neutral-secondary);
+  --utility-surface: var(--neutral-inset);
+}
+
+/* Preserve keyboard focus for controls without a component-specific rule. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--font-ui) / var(--lh-ui) var(--font-sans);
+}
+
+body {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  color: inherit;
+  border: 0;
+  background: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+button:hover:not(:disabled):where(:not([aria-pressed='true'], [aria-selected='true'])) {
+  background: var(--hover);
+}
+
+button:active:not(:disabled) {
+  background: var(--pressed);
+}
+
+button.selected:hover:not(:disabled) {
+  background: var(--selected);
+}
+
+button.selected:active:not(:disabled) {
+  background: var(--pressed);
+}
+
+button:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+svg {
+  display: block;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  font-size: var(--font-xl);
+  line-height: var(--lh-heading);
+  letter-spacing: -0.6px;
+  font-weight: 550;
+}
+
+h2 {
+  font-size: var(--font-md);
+  font-weight: 550;
+  margin-bottom: 0;
+}
+
+main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* Keep the original body's flex layout while React owns its descendants. */
+#root {
+  display: contents;
+}
+
+.icon-button,
+.close {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  padding: 0;
+  font-size: var(--font-heading);
+  line-height: 1;
+  -webkit-app-region: no-drag;
+}
+
+/* Draw the close mark independently of the platform font and its baseline. */
+.close {
+  color: var(--secondary);
+}
+
+.close::before,
+.close::after {
+  content: '';
+  grid-area: 1/1;
+  width: 14px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentcolor;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.close::after {
+  transform: rotate(-45deg);
+}
+
+.close:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.view {
+  min-height: 0;
+  flex: 1;
+  position: relative;
+}
+
+.primary,
+.secondary {
+  min-height: 34px;
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 20px;
+  background: var(--control);
+
+  &:enabled:not(:active) {
+    box-shadow: var(--control-shadow);
+  }
+}
+
+.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--accent);
+  opacity: var(--opacity-primary-hover);
+}
+
+.primary:active:not(:disabled) {
+  background: var(--accent);
+  opacity: var(--opacity-primary-pressed);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--text) 16%, var(--line));
+}
+
+.text-button {
+  font-size: var(--font-xs);
+  color: var(--secondary);
+  margin-left: auto;
+  padding: 8px;
+  border-radius: var(--radius-compact);
+}
+
+.startup-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line);
+  border-top-color: var(--secondary);
+  border-radius: var(--radius-circle);
+  animation: startup-spin 0.9s linear infinite;
+}
+
+@keyframes startup-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-spinner {
+    animation: none;
+  }
+}

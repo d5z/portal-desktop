@@ -11,7 +11,7 @@ const readViewport = () => ({
 
 /** Desktop geometry belongs to CSS; only mobile keyboards need visual viewport state. */
 export function useChatViewport(mobileWeb: boolean) {
-  const [viewport, setViewport] = useRafState(() => mobileWeb ? readViewport() : undefined);
+  const [viewport, setViewport] = useRafState(() => (mobileWeb ? readViewport() : undefined));
   const [narrow, setNarrow] = useState(() => matchMedia(narrowQuery).matches);
   const [touch, setTouch] = useState(() => matchMedia(touchQuery).matches);
   useEffect(() => {
@@ -19,7 +19,13 @@ export function useChatViewport(mobileWeb: boolean) {
     const visual = window.visualViewport;
     const resize = () => {
       const next = readViewport();
-      setViewport(previous => previous?.height === next.height && previous.width === next.width && previous.offset === next.offset ? previous : next);
+      setViewport((previous) =>
+        previous?.height === next.height &&
+        previous.width === next.width &&
+        previous.offset === next.offset
+          ? previous
+          : next,
+      );
     };
     resize();
     window.addEventListener('resize', resize);

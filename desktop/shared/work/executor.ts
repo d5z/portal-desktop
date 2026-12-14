@@ -1,3 +1,4 @@
+import { t } from '../locales/work';
 export const workRunGroupLimit = 12;
 export const agvExecutor = { id: 'agv', name: 'Antigravity CLI' } as const;
 
@@ -29,29 +30,49 @@ export type WorkAgentConnection = WorkAgentDescriptor & {
 
 export type WorkAgentRuntime = { name: string; version?: string; loginCommand?: string };
 
-export const workAgentGuides: Record<string, { url: string; commands?: { label: string; command: string }[]; setup: string }> = {
+export const workAgentGuides: Record<
+  string,
+  { url: string; commands?: { label: string; command: string }[]; setup: string }
+> = {
   codex: {
     url: 'https://developers.openai.com/codex/cli/',
-    commands: [{ label: '终端 · npm', command: 'npm install -g @openai/codex' }],
-    setup: '安装后在终端运行 codex 完成登录，再重新检测。也可使用已安装的 ChatGPT 客户端。',
+    commands: [{ label: t('terminalNpm'), command: 'npm install -g @openai/codex' }],
+    setup: t('codexSetup'),
   },
   deepseek: {
     url: 'https://www.deepseek.com/download/',
-    setup: '下载并登录 DeepSeek Harness 桌面版，配置本机连接后重启 DeepSeek Harness，再重新检测。',
+    setup: t('deepseekSetup'),
   },
   agv: {
     url: 'https://antigravity.google/docs/cli/tutorial/',
     commands: [
-      { label: 'macOS / Linux · 终端', command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
-      { label: 'Windows · PowerShell', command: 'irm https://antigravity.google/cli/install.ps1 | iex' },
+      {
+        label: t('macosLinuxTerminal'),
+        command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      },
+      {
+        label: 'Windows · PowerShell',
+        command: 'irm https://antigravity.google/cli/install.ps1 | iex',
+      },
     ],
-    setup: '安装后在终端运行 agy 完成登录，再重新检测。也可使用已登录的 Gemini 客户端自带的 CLI。',
+    setup: t('agySetup'),
   },
 };
 
-export const codexWorkSandbox = { type: 'workspaceWrite', writableRoots: [], networkAccess: false,
-  excludeTmpdirEnvVar: false, excludeSlashTmp: false } as const;
+export const codexWorkSandbox = {
+  type: 'workspaceWrite',
+  writableRoots: [],
+  networkAccess: false,
+  excludeTmpdirEnvVar: false,
+  excludeSlashTmp: false,
+} as const;
 
-export function isUnsupportedCodexMethod(method: string, error: { code?: number; message?: string } | undefined) {
-  return error?.code === -32601 || (error?.code === -32600 && error.message?.includes('unknown variant `' + method + '`') === true);
+export function isUnsupportedCodexMethod(
+  method: string,
+  error: { code?: number; message?: string } | undefined,
+) {
+  return (
+    error?.code === -32601 ||
+    (error?.code === -32600 && error.message?.includes('unknown variant `' + method + '`') === true)
+  );
 }

@@ -3,14 +3,16 @@ export class BackgroundPoll<T> {
   private busy = false;
   private next = 0;
   private failures = 0;
-  constructor(private options: {
-    revision: () => unknown;
-    allowed: () => boolean;
-    read: () => Promise<T>;
-    publish: (value: T) => void;
-    error: (error: unknown) => void;
-    now?: () => number;
-  }) {}
+  constructor(
+    private options: {
+      revision: () => unknown;
+      allowed: () => boolean;
+      read: () => Promise<T>;
+      publish: (value: T) => void;
+      error: (error: unknown) => void;
+      now?: () => number;
+    },
+  ) {}
   async tick() {
     const now = this.options.now || Date.now;
     if (this.busy || now() < this.next || !this.options.allowed()) return;
@@ -18,7 +20,8 @@ export class BackgroundPoll<T> {
     const revision = this.options.revision();
     try {
       const value = await this.options.read();
-      if (revision === this.options.revision() && this.options.allowed()) this.options.publish(value);
+      if (revision === this.options.revision() && this.options.allowed())
+        this.options.publish(value);
       this.failures = 0;
     } catch (error) {
       this.failures = Math.min(4, this.failures + 1);

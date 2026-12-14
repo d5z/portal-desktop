@@ -3,10 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import { requestTownPairCode } from '../../desktop/main/town/pairing';
+import { requestTownPairCode } from '../../desktop/shared/town/pair-code';
 import { registerTownIpc } from '../../desktop/main/town/ipc';
-import { TownClient, TownCredentials } from '../../desktop/main/town/client';
-import { TownLive } from '../../desktop/main/town/live';
+import { TownCredentials } from '../../desktop/main/town/credentials';
+import { TownClient } from '../../desktop/shared/town/client';
+import { TownLive } from '../../desktop/shared/town/live';
 import type { SettingsStore } from '../../desktop/main/app/settings';
 
 const connection = parseConnection('https://fixture.test/willow/?token=loom-private-fixture');

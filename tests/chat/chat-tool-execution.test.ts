@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ChatState, type Run } from '../../desktop/renderer/chat/models/chat';
-import { createChatRuntime } from '../../desktop/renderer/chat/services/runtime';
+import { ChatState } from '../../desktop/renderer/chat/models/chat';
+import { type Run } from '../../desktop/renderer/shared/models/chat-activity';
+import { createChatRuntime } from '../support/scene-runtime';
 
 beforeEach(() => {
   vi.useFakeTimers();

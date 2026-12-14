@@ -1,28 +1,74 @@
+import { t } from '../locales/app';
 import { access, open, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { htmlPreviewPolicy, previewLinkScript } from './html-preview';
-import { localFileReference, type LocalFilePreview, type LocalFileRevealResult, type LocalFileCheckResult } from '../../shared/local-file';
+import {
+  localFileReference,
+  type LocalFilePreview,
+  type LocalFileRevealResult,
+  type LocalFileCheckResult,
+} from '../../shared/files/local';
 
-const textTypes = new Set(['html', 'htm', 'txt', 'md', 'markdown', 'csv', 'json', 'js', 'jsx', 'ts', 'tsx', 'css', 'py', 'rs', 'yaml', 'yml', 'xml', 'log', 'sh', 'sql']);
+const textTypes = new Set([
+  'html',
+  'htm',
+  'txt',
+  'md',
+  'markdown',
+  'csv',
+  'json',
+  'js',
+  'jsx',
+  'ts',
+  'tsx',
+  'css',
+  'py',
+  'rs',
+  'yaml',
+  'yml',
+  'xml',
+  'log',
+  'sh',
+  'sql',
+]);
 const binaryTypes: Record<string, string> = {
-  pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
 };
 const resourceTypes: Record<string, string> = {
-  html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon',
-  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf',
+  html: 'text/html',
+  htm: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  ico: 'image/x-icon',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
 };
 async function readBounded(file: string, limit: number) {
   const handle = await open(file, 'r');
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) throw new Error('请选择文件，不能预览文件夹。');
-    if (stat.size > limit) throw new Error(`文件过大，预览上限为 ${limit / 1024 / 1024} MB。`);
+    if (!stat.isFile()) throw new Error(t('selectAFileFoldersCannotBe'));
+    if (stat.size > limit)
+      throw new Error(t('fileTooLargeThePreviewLimit', { value: limit / 1024 / 1024 }));
     const bytes = Buffer.alloc(stat.size + 1);
     let offset = 0;
     while (offset < bytes.length) {
@@ -30,34 +76,51 @@ async function readBounded(file: string, limit: number) {
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    if (offset > stat.size) throw new Error('文件正在写入，请稍后刷新预览。');
+    if (offset > stat.size) throw new Error(t('thisFileIsBeingWrittenRefresh'));
     return bytes.subarray(0, offset);
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Only the trusted shell creates/revokes capabilities. HTML receives no filesystem or IPC access. */
 export class LocalFilePreviews {
   private roots = new Map<string, string>();
   constructor(private workspace: () => string) {}
-  release(id: unknown) { if (typeof id === 'string') this.roots.delete(id); }
+  release(id: unknown) {
+    if (typeof id === 'string') this.roots.delete(id);
+  }
 
   private async resolveFile(reference: unknown) {
     const input = localFileReference(reference);
-    if (!input) throw Object.assign(new Error('无效的本地文件路径。'), { code: 'INVALID_PATH' });
+    if (!input) throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
     const expanded = input.startsWith('~/') ? path.join(os.homedir(), input.slice(2)) : input;
-    if (!path.isAbsolute(expanded) && !this.workspace()) throw Object.assign(new Error('请先在客户端设置中选择工作目录，或使用文件的绝对路径。'), { code: 'INVALID_PATH' });
+    if (!path.isAbsolute(expanded) && !this.workspace())
+      throw Object.assign(new Error(t('chooseAWorkingDirectoryInSettings')), {
+        code: 'INVALID_PATH',
+      });
     let file: string;
-    try { file = await realpath(path.resolve(this.workspace(), expanded)); }
-    catch (error) { throw Object.assign(new Error('本地文件不存在或无法读取，请确认文件已保存在这台电脑上。'), { code: (error as NodeJS.ErrnoException).code }); }
+    try {
+      file = await realpath(path.resolve(this.workspace(), expanded));
+    } catch (error) {
+      throw Object.assign(new Error(t('fileMissingOrUnreadableCheckThat')), {
+        code: (error as NodeJS.ErrnoException).code,
+      });
+    }
     const info = await stat(file);
-    if (!info.isFile()) throw Object.assign(new Error('请选择文件，不能预览文件夹。'), { code: 'INVALID_PATH' });
+    if (!info.isFile())
+      throw Object.assign(new Error(t('selectAFileFoldersCannotBe')), { code: 'INVALID_PATH' });
     return { file, info };
   }
 
-  async reveal(reference: unknown, showItem: (file: string) => void): Promise<LocalFileRevealResult> {
+  async reveal(
+    reference: unknown,
+    showItem: (file: string) => void,
+  ): Promise<LocalFileRevealResult> {
     let file: string;
-    try { ({ file } = await this.resolveFile(reference)); }
-    catch (error) {
+    try {
+      ({ file } = await this.resolveFile(reference));
+    } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
       if (code === 'EACCES' || code === 'EPERM') return { ok: false, reason: 'permission' };
@@ -72,33 +135,59 @@ export class LocalFilePreviews {
   async resolvePreviewFile(reference: unknown): Promise<{ file: string; extension: string }> {
     const { file, info } = await this.resolveFile(reference);
     const extension = path.extname(file).slice(1).toLowerCase();
-    if (!textTypes.has(extension) && !binaryTypes[extension]) throw Object.assign(new Error('暂不支持此文件格式的客户端预览。'), { code: 'UNSUPPORTED' });
-    if (info.size > (textTypes.has(extension) ? 2 : 128) * 1024 * 1024) throw Object.assign(new Error('文件过大，超过预览大小限制。'), { code: 'TOO_LARGE' });
+    if (!textTypes.has(extension) && !binaryTypes[extension])
+      throw Object.assign(new Error(t('theClientCantPreviewThisFile')), { code: 'UNSUPPORTED' });
+    if (info.size > (textTypes.has(extension) ? 2 : 128) * 1024 * 1024)
+      throw Object.assign(new Error(t('thisFileExceedsThePreviewSize')), { code: 'TOO_LARGE' });
     await access(file, constants.R_OK);
     return { file, extension };
   }
 
   async available(references: unknown): Promise<LocalFileCheckResult[]> {
-    if (!Array.isArray(references) || references.length > 64) throw new Error('无效的文件检查请求。');
+    if (!Array.isArray(references) || references.length > 64)
+      throw new Error(t('invalidFileCheckRequest'));
     // Only metadata is read: checking links does not read or execute file contents.
-    return Promise.all(references.map(reference => this.resolvePreviewFile(reference).then(() => true, (error): LocalFileCheckResult => {
-      switch ((error as NodeJS.ErrnoException).code) {
-        case 'ENOENT': case 'ENOTDIR': return 'missing';
-        case 'EACCES': case 'EPERM': return 'permission';
-        case 'INVALID_PATH': return 'invalid-path';
-        case 'UNSUPPORTED': return 'unsupported';
-        case 'TOO_LARGE': return 'too-large';
-        default: return 'unavailable';
-      }
-    })));
+    return Promise.all(
+      references.map((reference) =>
+        this.resolvePreviewFile(reference).then(
+          () => true,
+          (error): LocalFileCheckResult => {
+            switch ((error as NodeJS.ErrnoException).code) {
+              case 'ENOENT':
+              case 'ENOTDIR':
+                return 'missing';
+              case 'EACCES':
+              case 'EPERM':
+                return 'permission';
+              case 'INVALID_PATH':
+                return 'invalid-path';
+              case 'UNSUPPORTED':
+                return 'unsupported';
+              case 'TOO_LARGE':
+                return 'too-large';
+              default:
+                return 'unavailable';
+            }
+          },
+        ),
+      ),
+    );
   }
 
   async preview(reference: unknown): Promise<LocalFilePreview> {
     const { file, extension } = await this.resolvePreviewFile(reference);
     const bytes = await readBounded(file, (textTypes.has(extension) ? 2 : 128) * 1024 * 1024);
-    const result: LocalFilePreview = { id: randomUUID(), path: file, name: path.basename(file), extension };
+    const result: LocalFilePreview = {
+      id: randomUUID(),
+      path: file,
+      name: path.basename(file),
+      extension,
+    };
     if (textTypes.has(extension)) result.text = bytes.toString('utf8');
-    else { result.bytes = new Uint8Array(bytes); result.mime = binaryTypes[extension]; }
+    else {
+      result.bytes = new Uint8Array(bytes);
+      result.mime = binaryTypes[extension];
+    }
     if (['html', 'htm'].includes(extension)) {
       // A bounded capability exposes only preview assets inside this document's directory.
       if (this.roots.size >= 32) this.roots.delete(this.roots.keys().next().value!);
@@ -116,17 +205,30 @@ export class LocalFilePreviews {
       const root = this.roots.get(id);
       if (!root) return new Response('Preview closed', { status: 404 });
       const relative = decodeURIComponent(segments.join('/'));
-      if (relative.includes('\\') || relative.includes('\0')) return new Response('Forbidden', { status: 403 });
+      if (relative.includes('\\') || relative.includes('\0'))
+        return new Response('Forbidden', { status: 403 });
       const file = await realpath(path.resolve(root, relative));
       if (!file.startsWith(root + path.sep)) return new Response('Forbidden', { status: 403 });
       const type = resourceTypes[path.extname(file).slice(1).toLowerCase()];
       if (!type) return new Response('Unsupported resource', { status: 403 });
       const scope = `beings://preview/${id}/`;
       const bytes = await readBounded(file, 20 * 1024 * 1024);
-      return new Response(type === 'text/html' ? '<!doctype html><meta charset="utf-8">' + previewLinkScript + bytes.toString('utf8') : new Uint8Array(bytes), { headers: {
-        'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': htmlPreviewPolicy(scope),
-      } });
-    } catch { return new Response('File unavailable', { status: 404 }); }
+      return new Response(
+        type === 'text/html'
+          ? '<!doctype html><meta charset="utf-8">' + previewLinkScript + bytes.toString('utf8')
+          : new Uint8Array(bytes),
+        {
+          headers: {
+            'Content-Type': type,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+            'Content-Security-Policy': htmlPreviewPolicy(scope),
+          },
+        },
+      );
+    } catch {
+      return new Response('File unavailable', { status: 404 });
+    }
   }
 }

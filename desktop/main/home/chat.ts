@@ -1,4 +1,4 @@
-import { HOME_CHAT_PATH } from '../../shared/home';
+import { HOME_CHAT_PATH } from '../../shared/home/api';
 import { HomeError } from './protocol';
 import { HomeSessionExpired, type HomeClient } from './client';
 
@@ -11,7 +11,11 @@ const methods: Record<string, string> = {
 
 export class HomeChat {
   private readonly requests = new Set<AbortController>();
-  constructor(private readonly client: HomeClient, private readonly identityChanged: () => void, private readonly active = () => true) {}
+  constructor(
+    private readonly client: HomeClient,
+    private readonly identityChanged: () => void,
+    private readonly active = () => true,
+  ) {}
 
   abortAll() {
     for (const request of this.requests) request.abort();
@@ -21,7 +25,8 @@ export class HomeChat {
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const method = methods[url.pathname.slice(HOME_CHAT_PATH.length)];
-    if (!method || method !== request.method) return new Response(null, { status: method ? 405 : 404 });
+    if (!method || method !== request.method)
+      return new Response(null, { status: method ? 405 : 404 });
     const origin = request.headers.get('Origin');
     if (origin && origin !== 'beings://chat') return new Response(null, { status: 403 });
     const session = this.client.sessionVersion;
@@ -41,52 +46,93 @@ export class HomeChat {
         cleanup();
         return Response.json({ error: 'home_session_changed' }, { status: 409 });
       }
-      const response = await this.client.request<Response>(url.pathname + url.search, {
-        method, signal, body, headers: {
-          Accept: request.headers.get('Accept') || '*/*',
-          ...(body === undefined ? {} : { 'Content-Type': request.headers.get('Content-Type') || 'application/json' }),
-        },
-      }, async upstream => {
-        const headers = new Headers({ 'Cache-Control': 'no-store' });
-        const contentType = upstream.headers.get('Content-Type');
-        if (contentType) headers.set('Content-Type', contentType);
-        if (!upstream.body) {
-          cleanup();
-          return new Response(null, { status: upstream.status, headers });
-        }
-
-        const reader = upstream.body.getReader();
-        const cancel = () => { void reader.cancel().catch(() => {}); cleanup(); };
-        signal.addEventListener('abort', cancel, { once: true });
-        const finish = () => { signal.removeEventListener('abort', cancel); cleanup(); };
-        return new Response(new ReadableStream({
-          async pull(stream) {
-            try {
-              const next = await reader.read();
-              signal.throwIfAborted();
-              if (!current()) { cancel(); stream.error(new DOMException('Home session changed', 'AbortError')); return; }
-              if (next.done) { finish(); stream.close(); }
-              else stream.enqueue(next.value);
-            } catch (error) { finish(); stream.error(error); }
+      const response = await this.client.request<Response>(
+        url.pathname + url.search,
+        {
+          method,
+          signal,
+          body,
+          headers: {
+            Accept: request.headers.get('Accept') || '*/*',
+            ...(body === undefined
+              ? {}
+              : { 'Content-Type': request.headers.get('Content-Type') || 'application/json' }),
           },
-          async cancel() { finish(); controller.abort(); await reader.cancel().catch(() => {}); },
-        }), { status: upstream.status, headers });
-      });
+        },
+        async (upstream) => {
+          const headers = new Headers({ 'Cache-Control': 'no-store' });
+          const contentType = upstream.headers.get('Content-Type');
+          if (contentType) headers.set('Content-Type', contentType);
+          if (!upstream.body) {
+            cleanup();
+            return new Response(null, { status: upstream.status, headers });
+          }
+
+          const reader = upstream.body.getReader();
+          const cancel = () => {
+            void reader.cancel().catch(() => {});
+            cleanup();
+          };
+          signal.addEventListener('abort', cancel, { once: true });
+          const finish = () => {
+            signal.removeEventListener('abort', cancel);
+            cleanup();
+          };
+          return new Response(
+            new ReadableStream({
+              async pull(stream) {
+                try {
+                  const next = await reader.read();
+                  signal.throwIfAborted();
+                  if (!current()) {
+                    cancel();
+                    stream.error(new DOMException('Home session changed', 'AbortError'));
+                    return;
+                  }
+                  if (next.done) {
+                    finish();
+                    stream.close();
+                  } else stream.enqueue(next.value);
+                } catch (error) {
+                  finish();
+                  stream.error(error);
+                }
+              },
+              async cancel() {
+                finish();
+                controller.abort();
+                await reader.cancel().catch(() => {});
+              },
+            }),
+            { status: upstream.status, headers },
+          );
+        },
+      );
       if (!response) cleanup();
       return response ?? new Response(null, { status: 204 });
     } catch (error) {
       const wasAborted = signal.aborted;
-      controller.abort(); cleanup();
+      controller.abort();
+      cleanup();
       if (!current()) this.identityChanged();
-      const expired = error instanceof HomeSessionExpired && error.session === session && this.client.sessionVersion === session + 1;
+      const expired =
+        error instanceof HomeSessionExpired &&
+        error.session === session &&
+        this.client.sessionVersion === session + 1;
       if (error instanceof HomeError && error.response && (current() || expired)) {
         const contentType = error.response.headers.get('Content-Type');
-        return new Response(error.response.body, { status: error.status, headers: contentType ? { 'Content-Type': contentType } : {} });
+        return new Response(error.response.body, {
+          status: error.status,
+          headers: contentType ? { 'Content-Type': contentType } : {},
+        });
       }
       if (expired) return Response.json({ error: error.code }, { status: error.status });
       if (wasAborted || !current())
         return Response.json({ error: 'home_session_changed' }, { status: 409 });
-      return Response.json({ error: 'home_chat_unavailable' }, { status: error instanceof HomeError && error.status >= 400 ? error.status : 502 });
+      return Response.json(
+        { error: 'home_chat_unavailable' },
+        { status: error instanceof HomeError && error.status >= 400 ? error.status : 502 },
+      );
     }
   }
 }

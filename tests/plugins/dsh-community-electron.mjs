@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 import { build as buildRenderer, createServer } from 'vite';
 import electron from 'electron';
-import { desktopFixtureBanner } from '../support/desktop.mjs';
+import { desktopFixtureBanner, openNavigation } from '../support/desktop.mjs';
 import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,7 +10,10 @@ import os from 'node:os';
 import assert from 'node:assert/strict';
 const root = process.cwd();
 const sources = (process.env.DSH_COMMUNITY_DIRS || '').split(path.delimiter).filter(Boolean);
-if (!sources.length) throw new Error('Set DSH_COMMUNITY_DIRS to unmodified community package directories.');
+const communityCount = sources.length;
+if (!communityCount && process.env.DSH_TEST_CONTRACTS !== '1') {
+  throw new Error('Set DSH_COMMUNITY_DIRS for community packages or DSH_TEST_CONTRACTS=1 for the local contract fixture.');
+}
 const temp = await mkdtemp(path.join(os.tmpdir(), 'town-dsh-compat-'));
 const dev = process.env.DSH_TEST_DEV === '1';
 const profile = path.join(temp, 'profile'), assets = dev ? path.resolve('desktop/generated') : path.join(temp, 'renderer');
@@ -227,9 +230,8 @@ try {
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1280,860));
  console.log('PASS dark branding and 920×640 desktop settings, focus restored to Town settings');
  // Kit uses official plugins first; plugin configuration stays in client Settings.
- await page.getByRole('button',{name:'更多功能',exact:true}).click();
- await page.getByRole('button',{name:'工具库',exact:true}).click();
- await page.getByRole('tab',{name:'Plugin',exact:true}).click();
+ await openNavigation(page, '工具库');
+ await page.getByRole('radio', { name: 'Plugin', exact: true }).click();
  const pluginTabs = page.getByRole('tablist',{name:'插件类型'});
  assert.deepEqual(await pluginTabs.getByRole('tab').allTextContents(),['官方插件','第三方插件']);
  assert.equal(await pluginTabs.getByRole('tab',{name:'官方插件',exact:true}).getAttribute('aria-selected'),'true');
@@ -245,6 +247,7 @@ try {
  assert.equal(await page.getByRole('button',{name:'模型与语音',exact:true}).count(),0);
  assert.equal(await page.locator('.dsh-plugin-row').count(),0,'settings replace the plugin list');
  assert.equal(await page.locator('.settings-detail-page').count(),1);
+ assert.equal(await page.locator('.settings-detail-page').getAttribute('id'),'dsh-detail-'+targetId);
  assert.equal(await page.locator('.dsh-manager-body').evaluate(el=>getComputedStyle(el).overflowY),'visible','the embedded manager must not create a second scroll area');
  await page.screenshot({path:'output/dsh-compat/plugin-inline-settings.png'});
  for (const [width,height] of [[920,640],[1280,860]]) {
@@ -253,8 +256,12 @@ try {
  }
  await page.getByRole('button',{name:'返回插件列表',exact:true}).click();
  await detail(targetId);
+ await page.locator('#close-client-settings').click();
+ await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
+ await page.locator('#plugin-library-dsh').getByRole('button',{name:'配置 '+targetId,exact:true}).waitFor();
+ assert.equal(await page.locator('#plugin-library-dsh .settings-detail-page').count(),0,'closing settings must clear the plugin selection');
  console.log('PASS official tab first/default, keyboard tab switching, original settings inside client Settings, one scroll surface and narrow layout');
  console.log('PROFILE', temp);
  if (process.env.DSH_TEST_HOLD === '1') { await app.evaluate(({ app, BrowserWindow }) => { app.focus({ steal: true }); BrowserWindow.getAllWindows()[0].focus(); }); await new Promise(resolve => setTimeout(resolve, 180000)); }
- console.log('PASS community plugin installation, coexistence and settings');
+ console.log(communityCount ? 'PASS community plugin installation, coexistence and settings' : 'PASS local DSH contract fixture in Electron');
 } catch (error) { const page=(await app.windows())[0]; console.log('FAILURE UI', await page?.locator('body').innerText().catch(()=>'')); await page?.screenshot({path:'output/dsh-compat/failure.png'}).catch(()=>{}); throw error; } finally { await app.close(); await server?.close(); }

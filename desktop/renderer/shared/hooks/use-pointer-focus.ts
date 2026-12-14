@@ -1,17 +1,34 @@
 import { useLayoutEffect } from 'react';
 
-const navigationKeys = new Set(['Enter', ' ', 'Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const navigationKeys = new Set([
+  'Enter',
+  ' ',
+  'Home',
+  'End',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+]);
 
 export function usePointerFocus(enabled = true) {
   useLayoutEffect(() => {
     if (!enabled) return;
     const root = document.documentElement;
-    const markPointer = () => { root.setAttribute('data-pointer-focus', ''); };
-    const clearPointer = () => { root.removeAttribute('data-pointer-focus'); };
+    const markPointer = () => {
+      root.setAttribute('data-pointer-focus', '');
+    };
+    const clearPointer = () => {
+      root.removeAttribute('data-pointer-focus');
+    };
     const markKeyboard = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      const editing = event.target instanceof HTMLElement && (event.target.isContentEditable ||
-        event.target.matches("textarea, input:not([type='checkbox'], [type='radio'], [type='range'])"));
+      const editing =
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          event.target.matches(
+            "textarea, input:not([type='checkbox'], [type='radio'], [type='range'])",
+          ));
       if (event.key === 'Tab' || (!editing && navigationKeys.has(event.key))) clearPointer();
     };
 

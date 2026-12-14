@@ -1,8 +1,3 @@
-/* Keep the original body's flex layout while React owns its descendants. */
-#root {
-  display: contents;
-}
-
 #update-progress-dialog {
   width: min(420px, calc(100vw - 40px));
   padding: 28px;
@@ -67,67 +62,11 @@
   font-size: var(--font-sm);
 }
 
-.mini-tag.kit-installed-status {
-  display: inline-block;
-  color: var(--green);
-  background: color-mix(in srgb, var(--green) 10%, transparent);
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-  margin: 0;
-  font-size: var(--font-2xs);
-  line-height: 16px;
-  font-weight: 400;
-}
-
-.mini-tag.kit-installed-status.problem {
-  color: var(--secondary);
-  background: var(--hover);
-}
-
-.kit-installation-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 12px 0;
-  color: var(--secondary);
-  font-size: var(--font-xs);
-}
-
 #place-panel .paginated-view .town-meta-row {
   flex-shrink: 0;
-}
-
-.grove-tag-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.grove-tag-row .mini-tag {
-  display: inline-flex;
-  align-items: center;
-  box-sizing: border-box;
-  padding: 1px 5px;
-  font-size: var(--font-2xs);
-  line-height: 16px;
-  margin: 0;
-  white-space: nowrap;
 }
 
 .workspace-stage {
   position: relative;
   overflow: clip;
-}
-
-/* Copy and timestamp share a row so hover never shifts or covers metadata. */
-
-.social-meta .message-time-actions {
-  margin-left: auto;
-}
-
-.social-meta .message-time-actions time {
-  margin-left: 0;
 }

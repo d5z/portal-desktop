@@ -40,7 +40,7 @@ const server = createServer(async (request, response) => {
     window.addEventListener('message', event => {
       if(event.source!==document.querySelector('iframe').contentWindow) return;
       window.received.push(event.data);
-      if(event.data.type==='beings:scene-capture') event.source.postMessage({type:'beings:scene-captured',id:event.data.id},location.origin);
+      if(event.data.type==='beings:scene-capture') event.source.postMessage({type:'beings:scene-captured',id:event.data.id,revision:event.data.revision},location.origin);
     });
   </script></html>`);
 });
@@ -56,7 +56,7 @@ try {
   await page.goto(origin);
   const frame = page.frameLocator('#chat');
   const child = () => page.frames().find(frame => frame.url().includes('/loom.html'));
-  const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage(data, location.origin), data);
+  const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage({revision:'fixture', ...data}, location.origin), data);
   await frame.locator('.message.user').nth(11).waitFor();
   await post({type:'beings:chat-top-inset',value:topInset});
   await child().waitForFunction(value => document.querySelector('.chat-root').style.getPropertyValue('--chat-top-inset') === `${value}px`, topInset);

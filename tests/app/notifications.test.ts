@@ -5,7 +5,8 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DesktopNotifications } from '../../desktop/main/app/notifications';
 import { AppModel } from '../../desktop/renderer/app/models/app';
-import type { DesktopAPI, NotificationSettings, NotificationTarget } from '../../desktop/shared/types';
+import type { DesktopAPI } from '../../desktop/shared/types';
+import type { NotificationSettings, NotificationTarget } from '../../desktop/shared/host/system';
 
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });

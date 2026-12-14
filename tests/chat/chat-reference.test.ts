@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatState, type ChatRuntime } from '../../desktop/renderer/chat/models/chat';
 import { createChatBridge } from '../../desktop/renderer/chat/services/bridge';
+import { HistoryCache } from '../../desktop/renderer/chat/history/history-cache';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 function fixture() {
@@ -13,12 +14,43 @@ function fixture() {
   bridge.start(runtime as unknown as ChatRuntime, { reasoning, panel() {}, theme() {}, reading() {}, search() {}, jump() {}, reveal() {}, focus() {}, scope() {} });
   const send = (data: Record<string, unknown> = {}, origin = 'beings://desktop', source: unknown = parent) => {
     window.dispatchEvent(Object.assign(new Event('message'), { source, origin, data: {
-      type: 'beings:scene-draft', id: 'fixture-request', text: '一起看 Portal 日志\n> fixture', expiresAt: Date.now() + 2500, ...data,
+      type: 'beings:scene-draft', revision: 'fixture', id: 'fixture-request', text: '一起看 Portal 日志\n> fixture', expiresAt: Date.now() + 2500, ...data,
     } }));
   };
   const results = () => parent.postMessage.mock.calls.map(call => call[0]).filter(message => message.type === 'beings:scene-draft-result');
   return { state, bridge, runtime, send, results, parent, reasoning };
 }
+it('publishes fresh scene status after the history epoch rolls over without requiring another request', () => {
+  const f = fixture();
+  f.state.historyEpoch = 'old';
+  f.send({ type: 'beings:scene-history-status-request', revision: 'fixture', sceneIds: ['scene'] });
+  const stopped = { role: 'system', type: 'marker', scene_id: 'scene', content: '[breath interrupted]' };
+  f.bridge.observeHistory([{ ...stopped, seq: 70 }]);
+  f.state.historyEpoch = 'new';
+  f.bridge.resetHistoryStatuses();
+  f.bridge.observeHistory([{ ...stopped, seq: 1 }]);
+  expect(f.parent.postMessage.mock.calls.map(([data]) => data)
+    .filter(data => data.type === 'beings:scene-history-status').map(data => data.activity))
+    .toEqual([{ scene: 'stopped' }, {}, { scene: 'stopped' }]);
+  f.bridge.dispose();
+});
+it('discards a local history read that finishes after an epoch reset', async () => {
+  const f = fixture();
+  const read = vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([{ seq: 1, role: 'user', content: 'outdated' }]);
+  try {
+    f.state.historyEpoch = 'old';
+    f.send({ type: 'beings:local-history-request', revision: 'fixture', endpoint: location.origin, id: 'old' });
+    f.state.historyEpoch = 'new';
+    f.bridge.resetHistoryStatuses();
+    await vi.waitFor(() => expect(f.parent.postMessage.mock.calls.map(([data]) => data)
+      .filter(data => data.type === 'beings:local-history-result')).toEqual([
+        { type: 'beings:local-history-result', revision: 'fixture', endpoint: location.origin, id: 'old', ok: false },
+      ]));
+  } finally {
+    read.mockRestore();
+    f.bridge.dispose();
+  }
+});
 it('copies complete Markdown through the desktop bridge and waits for a trusted acknowledgement', async () => {
   const f = fixture();
   const text = '**完整正文**\n\n1. 第一条\n2. 第二条';
@@ -91,7 +123,7 @@ it('appends Work updates to an existing draft and leaves sending to the composer
   vi.stubGlobal('requestAnimationFrame', vi.fn());
   f.state.currentScene.sceneId = 'main';
   f.state.draft = '我写好的内容';
-  f.state.files = [{ name: 'note.txt', type: 'text/plain', base64: 'bm90ZQ==', size: 4 }];
+  f.state.files = [{ draftId: 1, name: 'note.txt', type: 'text/plain', base64: 'bm90ZQ==', size: 4 }];
   f.send({ sceneId: 'main', reference: false, append: true, text: '请同步任务当前的待审核状态。' });
   expect(f.state.draft).toBe('我写好的内容\n\n请同步任务当前的待审核状态。');
   expect(f.state.files).toHaveLength(1);
@@ -104,7 +136,7 @@ it('appends Work updates to an existing draft and leaves sending to the composer
 it.each(['draft', 'attachment'])('preserves an existing %s when a log reference is requested', kind => {
   const f = fixture();
   if (kind === 'draft') f.state.draft = 'existing draft';
-  else f.state.files = [{ name: 'private.txt', type: 'text/plain', base64: 'cHJpdmF0ZQ==', size: 7 }];
+  else f.state.files = [{ draftId: 1, name: 'private.txt', type: 'text/plain', base64: 'cHJpdmF0ZQ==', size: 7 }];
   const before = { draft: f.state.draft, files: [...f.state.files] };
   f.send();
   expect(f.results()[0]).toMatchObject({ ok: false });
@@ -120,10 +152,22 @@ it('ignores expired drafts, untrusted frames and requests after disposal', () =>
   f.bridge.dispose(); f.send(); expect(f.state.draft).toBe('');
   expect(f.runtime.send).not.toHaveBeenCalled();
 });
+it.each([undefined, 'previous'])('ignores a draft, direct reply and settings from a different frame revision (%s)', revision => {
+  const f = fixture();
+  try {
+    f.send({ revision });
+    f.send({ revision, type: 'beings:town-reply' });
+    f.send({ revision, type: 'beings:reasoning-display', show: true });
+    expect(f.state.draft).toBe('');
+    expect(f.results()).toEqual([]);
+    expect(f.runtime.send).not.toHaveBeenCalled();
+    expect(f.reasoning).not.toHaveBeenCalled();
+  } finally { f.bridge.dispose(); }
+});
 it('sends a Town reply request immediately without replacing the visible draft or attachments', async () => {
   const f = fixture();
   f.state.draft = '保留手写草稿';
-  f.state.files = [{ name: 'private.txt', type: 'text/plain', base64: 'cHJpdmF0ZQ==', size: 7 }];
+  f.state.files = [{ draftId: 1, name: 'private.txt', type: 'text/plain', base64: 'cHJpdmF0ZQ==', size: 7 }];
   f.send({ type: 'beings:town-reply', text: '请回复这条 Town 消息' });
   expect(f.runtime.send).toHaveBeenCalledWith('请回复这条 Town 消息', []);
   expect(f.state.draft).toBe('保留手写草稿');
@@ -166,6 +210,8 @@ it('accepts a syncing desktop task but rejects an unrecognized status', () => {
   const task = { id: 'a', sceneId: 'room', status: 'unknown', createdAt: 1 };
   f.send({ ...message, tasks: [task] });
   f.send({ ...message, tasks: [{ ...task, status: 'invalid' }] });
+  f.send({ ...message, tasks: [task, null] });
+  f.send({ ...message, tasks: [{ ...task, turns: '1' }] });
   expect(updateSceneTasks).toHaveBeenCalledTimes(1);
   expect(updateSceneTasks).toHaveBeenCalledWith([task], true);
   f.bridge.dispose();

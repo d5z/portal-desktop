@@ -1,3 +1,4 @@
+import { t } from '../locales/updates';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { windowsEnvironment, windowsExecutable } from '../platform/windows';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import { command, windowsModulePath } from '../portal/command';
 import { macInstallLocation, validateMacApp } from './mac-package';
 import windowsInstaller from '../../windows-installer.json';
-import type { UpdateActivity } from '../../shared/types';
+import type { UpdateActivity } from '../../shared/host/system';
 
 interface StageOptions {
   signal?: AbortSignal;
@@ -17,44 +18,72 @@ interface StageOptions {
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 const ps = (s: string) => `'${s.replaceAll("'", "''")}'`;
 export function assetName(version: string, platform = process.platform, arch = process.arch) {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('无效的更新版本。');
-  if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) return `portal-desktop-${version}-macos-${arch}.zip`;
-  if (platform === 'win32' && arch === 'x64') return `portal-desktop-${version}-windows-x64-Setup.exe`;
-  throw new Error('当前平台没有配套安装包，请查看发布页。');
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(t('invalidVersion'));
+  if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64'))
+    return `portal-desktop-${version}-macos-${arch}.zip`;
+  if (platform === 'win32' && arch === 'x64')
+    return `portal-desktop-${version}-windows-x64-Setup.exe`;
+  throw new Error(t('platformUnavailable'));
 }
-export async function downloadUpdateFile(url: string, file: string, max: number, fetcher: typeof fetch,
-  onProgress?: (received: number, total?: number) => void, signal?: AbortSignal) {
+export async function downloadUpdateFile(
+  url: string,
+  file: string,
+  max: number,
+  fetcher: typeof fetch,
+  onProgress?: (received: number, total?: number) => void,
+  signal?: AbortSignal,
+) {
   const timeout = AbortSignal.timeout(15 * 60_000);
   const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
   lifetime.throwIfAborted();
   onProgress?.(0);
   const response = await fetcher(url, { signal: lifetime });
-  if (!response.ok || !response.body) throw new Error('安装包下载失败，原服务未停止。');
-  const reader = response.body.getReader(), handle = await open(file, 'wx', 0o600), hash = createHash('sha256');
+  if (!response.ok || !response.body) throw new Error(t('downloadFailed'));
+  const reader = response.body.getReader(),
+    handle = await open(file, 'wx', 0o600),
+    hash = createHash('sha256');
   const length = Number(response.headers.get('content-length'));
   const total = Number.isSafeInteger(length) && length > 0 && length <= max ? length : undefined;
-  const cancel = () => { void reader.cancel().catch(() => {}); };
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
   lifetime.addEventListener('abort', cancel, { once: true });
   let size = 0;
   try {
     lifetime.throwIfAborted();
     onProgress?.(0, total);
     while (true) {
-      const next = await reader.read(); lifetime.throwIfAborted(); if (next.done) break;
+      const next = await reader.read();
+      lifetime.throwIfAborted();
+      if (next.done) break;
       size += next.value.byteLength;
-      if (size > max) throw new Error('安装包超出大小限制。');
-      hash.update(next.value); await handle.writeFile(next.value);
+      if (size > max) throw new Error(t('installerLimit'));
+      hash.update(next.value);
+      await handle.writeFile(next.value);
       onProgress?.(size, total);
     }
-  } finally { lifetime.removeEventListener('abort', cancel); await reader.cancel().catch(() => {}); await handle.close(); }
+  } finally {
+    lifetime.removeEventListener('abort', cancel);
+    await reader.cancel().catch(() => {});
+    await handle.close();
+  }
   return hash.digest('hex');
 }
 export function checksumFor(text: string, name: string) {
-  const matches = text.split(/\r?\n/).map(line => /^([a-f0-9]{64})  (.+)$/.exec(line)).filter(m => m?.[2] === name);
-  if (matches.length !== 1) throw new Error('发布包校验清单缺失或重复。');
+  const matches = text
+    .split(/\r?\n/)
+    .map((line) => /^([a-f0-9]{64})  (.+)$/.exec(line))
+    .filter((m) => m?.[2] === name);
+  if (matches.length !== 1) throw new Error(t('checksumMissing'));
   return matches[0]![1];
 }
-export function macInstallerScript(parentPid: number, current: string, candidate: string, backup: string, profile?: string) {
+export function macInstallerScript(
+  parentPid: number,
+  current: string,
+  candidate: string,
+  backup: string,
+  profile?: string,
+) {
   const launch = `/usr/bin/open${profile ? ` --env ${quote(`PORTAL_DESKTOP_USER_DATA=${profile}`)}` : ''} -n ${quote(current)}`;
   return `#!/bin/sh
 set -eu
@@ -97,37 +126,53 @@ exit 1
 // or timed-out attempt is cancelled so it cannot replace the app on a later exit.
 export async function launchMacInstaller(root: string, scriptFile: string, timeoutMs = 20_000) {
   const attempt = path.join(root, `install-${randomUUID()}`);
-  const ready = attempt + '.ready', cancel = attempt + '.cancel';
+  const ready = attempt + '.ready',
+    cancel = attempt + '.cancel';
   const log = await open(path.join(root, 'install.log'), 'a', 0o600);
   const child = spawn('/bin/sh', [scriptFile, ready, cancel, attempt + '.json'], {
-    detached: true, stdio: ['ignore', log.fd, log.fd],
+    detached: true,
+    stdio: ['ignore', log.fd, log.fd],
   });
   let failure: Error | undefined;
-  child.once('error', error => { failure = error; });
-  child.once('exit', (code, signal) => { failure = new Error(`安装助手在交接前退出（${signal || code}），请查看 install.log。`); });
+  child.once('error', (error) => {
+    failure = error;
+  });
+  child.once('exit', (code, signal) => {
+    failure = new Error(t('helperExited', { status: signal || code }));
+  });
   try {
     const deadline = Date.now() + timeoutMs;
     while (true) {
       if (failure) throw failure;
-      const acknowledgement = await readFile(ready, 'utf8').catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return '';
-        throw error;
-      });
+      const acknowledgement = await readFile(ready, 'utf8').catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return '';
+          throw error;
+        },
+      );
       if (failure) throw failure;
       if (acknowledgement.trim() === String(child.pid)) break;
-      if (Date.now() >= deadline) throw new Error('启动客户端安装助手超时，请查看 install.log。');
-      await new Promise(resolve => setTimeout(resolve, 50));
+      if (Date.now() >= deadline) throw new Error(t('helperTimeout'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     child.unref();
   } catch (error) {
-    try { await writeFile(cancel, 'cancelled'); }
-    finally { child.kill(); }
+    try {
+      await writeFile(cancel, 'cancelled');
+    } finally {
+      child.kill();
+    }
     throw error;
-  } finally { await log.close(); }
+  } finally {
+    await log.close();
+  }
 }
 export function windowsInstallerScript(parentPid: number, setup: string, oldExecutable: string) {
-  return `param([string]$ReadyFile, [string]$CancelFile, [string]$StatusFile)
-` + windowsModulePath + `
+  return (
+    `param([string]$ReadyFile, [string]$CancelFile, [string]$StatusFile)
+` +
+    windowsModulePath +
+    `
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $parentExited=$false
@@ -192,15 +237,23 @@ try {
   [Console]::Error.WriteLine($failure)
   exit 1
 }
-`;
+`
+  );
 }
 // Everything expensive and fallible is staged before stopping Portal.
-export async function stageInstaller(directory: string, version: string, repository: string, executable: string,
-  fetcher: typeof fetch = fetch, options: StageOptions = {}) {
+export async function stageInstaller(
+  directory: string,
+  version: string,
+  repository: string,
+  executable: string,
+  fetcher: typeof fetch = fetch,
+  options: StageOptions = {},
+) {
   options.signal?.throwIfAborted();
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error('无效的更新源。');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error(t('invalidSource'));
   const current = process.platform === 'darwin' ? await macInstallLocation(executable) : undefined;
-  const name = assetName(version), root = path.join(directory, 'client-updates', randomUUID());
+  const name = assetName(version),
+    root = path.join(directory, 'client-updates', randomUUID());
   await mkdir(root, { recursive: true, mode: 0o700 });
   let stage: string | undefined;
   const discard = async () => {
@@ -209,15 +262,29 @@ export async function stageInstaller(directory: string, version: string, reposit
   };
   try {
     const base = `https://github.com/${repository}/releases/download/v${version}/`;
-    const sums = path.join(root, 'SHA256SUMS.txt'), installer = path.join(root, name);
+    const sums = path.join(root, 'SHA256SUMS.txt'),
+      installer = path.join(root, name);
     options.onProgress?.({ phase: 'metadata' });
-    await downloadUpdateFile(base + 'SHA256SUMS.txt', sums, 64_000, fetcher, undefined, options.signal);
+    await downloadUpdateFile(
+      base + 'SHA256SUMS.txt',
+      sums,
+      64_000,
+      fetcher,
+      undefined,
+      options.signal,
+    );
     const expected = checksumFor(await readFile(sums, 'utf8'), name);
-    const actual = await downloadUpdateFile(base + name, installer, 1024 * 1024 * 1024, fetcher,
-      (received, total) => options.onProgress?.({ phase: 'downloading', received, total }), options.signal);
+    const actual = await downloadUpdateFile(
+      base + name,
+      installer,
+      1024 * 1024 * 1024,
+      fetcher,
+      (received, total) => options.onProgress?.({ phase: 'downloading', received, total }),
+      options.signal,
+    );
     options.onProgress?.({ phase: 'verifying' });
     options.signal?.throwIfAborted();
-    if (actual !== expected) throw new Error('安装包校验失败，原服务未停止。');
+    if (actual !== expected) throw new Error(t('verificationFailed'));
     options.onProgress?.({ phase: 'preparing' });
     let script: string, scriptFile: string;
     if (process.platform === 'darwin') {
@@ -225,11 +292,17 @@ export async function stageInstaller(directory: string, version: string, reposit
       await mkdir(stage, { mode: 0o700 });
       // Expanding the signed client and bundled runtime can exceed 30 seconds on Intel Macs.
       await command('/usr/bin/ditto', ['-xk', installer, stage], undefined, 120_000);
-      const apps = (await readdir(stage)).filter(name => name.endsWith('.app'));
-      if (apps.length !== 1) throw new Error('更新包内客户端结构无效。');
+      const apps = (await readdir(stage)).filter((name) => name.endsWith('.app'));
+      if (apps.length !== 1) throw new Error(t('invalidPackage'));
       const candidate = path.join(stage, apps[0]);
       await validateMacApp(candidate, version);
-      script = macInstallerScript(process.pid, current!, candidate, path.join(stage, 'Previous.app'), process.env.PORTAL_DESKTOP_USER_DATA ? directory : undefined);
+      script = macInstallerScript(
+        process.pid,
+        current!,
+        candidate,
+        path.join(stage, 'Previous.app'),
+        process.env.PORTAL_DESKTOP_USER_DATA ? directory : undefined,
+      );
       scriptFile = path.join(root, 'install.sh');
     } else {
       script = '\ufeff' + windowsInstallerScript(process.pid, installer, executable);
@@ -244,9 +317,12 @@ export async function stageInstaller(directory: string, version: string, reposit
         // Start-Process gives the worker its own hidden console and returns as
         // soon as it starts, so the worker can wait for this client to exit.
         const attempt = path.join(root, `install-${randomUUID()}`);
-        const ready = attempt + '.ready', cancel = attempt + '.cancel';
+        const ready = attempt + '.ready',
+          cancel = attempt + '.cancel';
         const args = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${scriptFile}" -ReadyFile "${ready}" -CancelFile "${cancel}" -StatusFile "${attempt}.json"`;
-        const launch = windowsModulePath + `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';
+        const launch =
+          windowsModulePath +
+          `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';
 try {
   $worker=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -ArgumentList ${ps(args)} -RedirectStandardOutput ${ps(path.join(root, 'install.log'))} -RedirectStandardError ${ps(path.join(root, 'install-error.log'))}
   $null=$worker.Handle
@@ -264,22 +340,42 @@ try {
   exit 1
 }`;
         const log = await open(path.join(root, 'install-launch.log'), 'a', 0o600);
-        const bootstrap = spawn(windowsExecutable('powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(launch, 'utf16le').toString('base64')],
-          { windowsHide: true, env: windowsEnvironment(process.env), stdio: ['ignore', log.fd, log.fd] });
+        const bootstrap = spawn(
+          windowsExecutable('powershell.exe'),
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-EncodedCommand',
+            Buffer.from(launch, 'utf16le').toString('base64'),
+          ],
+          {
+            windowsHide: true,
+            env: windowsEnvironment(process.env),
+            stdio: ['ignore', log.fd, log.fd],
+          },
+        );
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           // Wait for the bootstrap's exit, not inherited pipe handles held by
           // the worker that is itself waiting for this client to exit.
           await new Promise<void>((resolve, reject) => {
             bootstrap.once('error', reject);
-            bootstrap.once('exit', code => code === 0 ? resolve() : reject(new Error('无法启动客户端安装助手，请查看 install-launch.log。')));
-            timer = setTimeout(() => { bootstrap.kill(); reject(new Error('启动客户端安装助手超时。')); }, 30_000);
+            bootstrap.once('exit', (code) =>
+              code === 0 ? resolve() : reject(new Error(t('launchFailed'))),
+            );
+            timer = setTimeout(() => {
+              bootstrap.kill();
+              reject(new Error(t('launchTimeout')));
+            }, 30_000);
           });
         } catch (error) {
           // A delayed worker must not install if this client later exits normally.
           await writeFile(cancel, 'cancelled');
           throw error;
-        } finally { clearTimeout(timer); await log.close(); }
+        } finally {
+          clearTimeout(timer);
+          await log.close();
+        }
         return;
       }
       await launchMacInstaller(root, scriptFile);

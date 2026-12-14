@@ -1,25 +1,31 @@
-export const workCommandHint = '用 portal_work 处理事项，具体操作按需查 help。自定义目标先明确成果和验收条件，按交付拆任务、选执行器。独立任务可并行，依赖前置验收。待确认时用 goal.plan 起草可编辑方案，创建后附目标链接。';
-export const workPageHint = '用户和你正并排查看事项。';
-export const workDispatchReply = '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。queued 表示等待空位，会自动启动，无需重新派发。任务在后台执行，Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。';
+import { t } from '../locales/work';
+import { listSeparator, locale } from '../i18n';
 
 export const workStages = {
-  backlog: '待规划',
-  todo: '待办',
-  in_progress: '进行中',
-  review: '待审核',
-  blocked: '已阻塞',
-  done: '已完成',
-  cancelled: '已取消',
+  backlog: t('backlog'),
+  todo: t('toDo'),
+  in_progress: t('inProgress'),
+  review: t('inReview'),
+  blocked: t('blocked'),
+  done: t('completed'),
+  cancelled: t('cancelled'),
 } as const;
 export type WorkStage = keyof typeof workStages;
-export const workQueueNotice = '正在等待内置 Subagent 空位，空位释放后会自动启动。';
+export const workQueueNotice = t('queueNotice');
 
 export function workStatusSummary(item: WorkItem, items: WorkItem[]) {
   const signal = workItemSignal(item, items);
-  const accepted = item.stage === 'done' && (item.acceptedDeliveryVersion ?? workAcceptedDelivery(item)?.deliveryVersion);
+  const accepted =
+    item.stage === 'done' &&
+    (item.acceptedDeliveryVersion ?? workAcceptedDelivery(item)?.deliveryVersion);
   const version = accepted || workLatestDelivery(item)?.deliveryVersion;
-  return [`任务：${item.title}`, `当前状态：${signal?.label || workStages[item.stage]}`,
-    version && `${accepted ? '已验收交付' : '最近交付'}：v${version}`].filter(Boolean).join('\n');
+  return [
+    t('taskTitle', { title: item.title }),
+    t('currentStatusValue', { value: signal?.label || workStages[item.stage] }),
+    version && t(accepted ? 'acceptedDelivery' : 'latestDelivery', { version }),
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export interface WorkCompletion {
@@ -34,15 +40,26 @@ export interface WorkCompletion {
 /** Counts business tasks already selected for the requested scope. Total includes cancelled tasks. */
 export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>): WorkCompletion {
   const total = items.length;
-  const completed = items.filter(item => item.stage === 'done').length;
-  const cancelled = items.filter(item => item.stage === 'cancelled').length;
+  const completed = items.filter((item) => item.stage === 'done').length;
+  const cancelled = items.filter((item) => item.stage === 'cancelled').length;
   const denominator = total - cancelled;
-  const label = [denominator ? `${completed} / ${denominator} 项已完成` : '', cancelled ? `${cancelled} 项已取消` : '']
-    .filter(Boolean).join(' · ') || '暂无任务';
+  const label =
+    [
+      denominator ? t('completionCount', { completed, denominator }) : '',
+      cancelled ? t('cancelledCount', { cancelled }) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') || t('noTasksYet');
   return { total, completed, cancelled, remaining: denominator - completed, denominator, label };
 }
 
-export const workPriorities = { none: '无', low: '低', medium: '中', high: '高', urgent: '紧急' } as const;
+export const workPriorities = {
+  none: t('none'),
+  low: t('low'),
+  medium: t('medium'),
+  high: t('high'),
+  urgent: t('urgent'),
+} as const;
 
 export type WorkModelSelection = { model: string; provider?: string };
 
@@ -57,9 +74,17 @@ export interface WorkGoalFields {
   status: 'active' | 'done';
 }
 
-export const newWorkGoalFields: WorkGoalFields = { title: '', outcome: '', acceptanceCriteria: [], status: 'active' };
+export const newWorkGoalFields: WorkGoalFields = {
+  title: '',
+  outcome: '',
+  acceptanceCriteria: [],
+  status: 'active',
+};
 
-export interface WorkChatSource { sceneId: string; seq: number }
+export interface WorkChatSource {
+  sceneId: string;
+  seq: number;
+}
 
 export interface WorkCallbackReceipt {
   delivered: boolean;
@@ -73,10 +98,19 @@ export interface WorkQuestion {
   options: string[];
   status: 'open' | 'deferred' | 'answered';
   answer?: string;
-  resume?: { sceneId: string; taskId: string; submittedAt?: number; callback?: WorkCallbackReceipt };
+  resume?: {
+    sceneId: string;
+    taskId: string;
+    submittedAt?: number;
+    callback?: WorkCallbackReceipt;
+  };
 }
 
-export const workVerdicts = { pass: '通过', fail: '退回', unverified: '未核实' } as const;
+export const workVerdicts = {
+  pass: t('pass'),
+  fail: t('return'),
+  unverified: t('unverified'),
+} as const;
 export interface WorkCriterionReview {
   index: number;
   verdict: keyof typeof workVerdicts;
@@ -93,7 +127,10 @@ export interface WorkGoal extends WorkGoalFields {
   history: (Omit<WorkGoalFields, 'status'> & { version: number; at: number })[];
 }
 
-export interface WorkGoalRevision { goalId: string; version: number }
+export interface WorkGoalRevision {
+  goalId: string;
+  version: number;
+}
 export function workGoalRevision(goal?: WorkGoal): WorkGoalRevision | undefined {
   return goal && { goalId: goal.id, version: goal.version };
 }
@@ -113,7 +150,13 @@ export interface WorkPlanVersion extends WorkPlanFields {
   source: 'user' | 'being';
 }
 
-export interface WorkDeliveryFile { source: string; path: string; name: string; sha256: string; bytes: number }
+export interface WorkDeliveryFile {
+  source: string;
+  path: string;
+  name: string;
+  sha256: string;
+  bytes: number;
+}
 export interface WorkTaskDelivery {
   summary: string;
   files: Pick<WorkDeliveryFile, 'path' | 'name'>[];
@@ -124,7 +167,8 @@ export interface WorkTaskDelivery {
     checks: { criterion: string; review?: WorkCriterionReview }[];
   };
 }
-export type WorkFileDiff = { lines: string[]; added: number; removed: number } | { message: string };
+export type WorkFileDiff =
+  { lines: string[]; added: number; removed: number } | { message: string };
 export interface WorkRecentArtifact {
   file: Pick<WorkDeliveryFile, 'path' | 'name'>;
   resultId: string;
@@ -147,7 +191,10 @@ export interface WorkExecutionVersion {
   reviews?: WorkCriterionReview[];
 }
 
-export type WorkOrderGroup = { field: 'projectId' | 'stage' | 'priority' | 'dueDate'; value: string };
+export type WorkOrderGroup = {
+  field: 'projectId' | 'stage' | 'priority' | 'dueDate';
+  value: string;
+};
 
 export interface WorkItemFields extends WorkPlanFields {
   isolated?: boolean;
@@ -166,28 +213,39 @@ export interface WorkItemFields extends WorkPlanFields {
 }
 
 export function workGoalTasks<T extends Pick<WorkItemFields, 'projectId' | 'goalIds'>>(
-  items: readonly T[], goalId: string, projects: readonly { id: string; goalId?: string }[],
-) {
-  const linked = new Set(projects.filter(project => project.goalId === goalId).map(project => project.id));
-  return items.filter(item => linked.has(item.projectId) || item.goalIds?.includes(goalId));
-}
-
-export function workProjectProgress(items: readonly Pick<WorkItem, 'projectId' | 'parentId' | 'stage'>[], projectId: string) {
-  return workCompletion(items.filter(item => item.projectId === projectId && !item.parentId));
-}
-
-export function workSubtaskProgress(items: readonly Pick<WorkItem, 'parentId' | 'stage'>[], parentId: string) {
-  return workCompletion(items.filter(item => item.parentId === parentId));
-}
-
-export function workGoalProgressTasks<T extends Pick<WorkItem, 'id' | 'projectId' | 'goalIds' | 'parentId'>>(
   items: readonly T[],
-  goalId: string, projects: readonly { id: string; goalId?: string }[],
+  goalId: string,
+  projects: readonly { id: string; goalId?: string }[],
 ) {
-  const candidates = workGoalTasks(items, goalId, projects).filter(item => !item.parentId || item.goalIds?.includes(goalId));
-  const contributions = new Map(candidates.map(item => [item.id, item]));
-  const parents = new Map(items.map(item => [item.id, item.parentId]));
-  return [...contributions.values()].filter(item => {
+  const linked = new Set(
+    projects.filter((project) => project.goalId === goalId).map((project) => project.id),
+  );
+  return items.filter((item) => linked.has(item.projectId) || item.goalIds?.includes(goalId));
+}
+
+export function workProjectProgress(
+  items: readonly Pick<WorkItem, 'projectId' | 'parentId' | 'stage'>[],
+  projectId: string,
+) {
+  return workCompletion(items.filter((item) => item.projectId === projectId && !item.parentId));
+}
+
+export function workSubtaskProgress(
+  items: readonly Pick<WorkItem, 'parentId' | 'stage'>[],
+  parentId: string,
+) {
+  return workCompletion(items.filter((item) => item.parentId === parentId));
+}
+
+export function workGoalProgressTasks<
+  T extends Pick<WorkItem, 'id' | 'projectId' | 'goalIds' | 'parentId'>,
+>(items: readonly T[], goalId: string, projects: readonly { id: string; goalId?: string }[]) {
+  const candidates = workGoalTasks(items, goalId, projects).filter(
+    (item) => !item.parentId || item.goalIds?.includes(goalId),
+  );
+  const contributions = new Map(candidates.map((item) => [item.id, item]));
+  const parents = new Map(items.map((item) => [item.id, item.parentId]));
+  return [...contributions.values()].filter((item) => {
     for (let parentId = item.parentId; parentId; parentId = parents.get(parentId) || '') {
       if (contributions.has(parentId)) return false;
     }
@@ -197,7 +255,8 @@ export function workGoalProgressTasks<T extends Pick<WorkItem, 'id' | 'projectId
 
 export function workGoalProgress(
   items: readonly Pick<WorkItem, 'id' | 'projectId' | 'goalIds' | 'parentId' | 'stage'>[],
-  goalId: string, projects: readonly { id: string; goalId?: string }[],
+  goalId: string,
+  projects: readonly { id: string; goalId?: string }[],
 ) {
   return workCompletion(workGoalProgressTasks(items, goalId, projects));
 }
@@ -231,14 +290,30 @@ export interface WorkItem extends WorkItemFields {
   acceptedResultId?: string;
   acceptedPlanVersion?: number;
   acceptedDeliveryVersion?: number;
-  dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
+  dispatch?: {
+    id: string;
+    sceneId: string;
+    before: string;
+    expiresAt: number;
+    queued?: boolean;
+    error?: string;
+  };
   launches?: WorkLaunch[];
   runGroups?: WorkRunGroup[];
   activeRun?: { taskId: string; submittedAt?: number };
-  handoff?: WorkRule & { kind: 'review'; requireHumanAcceptance?: boolean; callback?: WorkCallbackReceipt & { resultId: string } };
+  handoff?: WorkRule & {
+    kind: 'review';
+    requireHumanAcceptance?: boolean;
+    callback?: WorkCallbackReceipt & { resultId: string };
+  };
   projectHandoffDisabled?: boolean;
-  workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
-    callback?: WorkCallbackReceipt };
+  workflow?: {
+    workerTaskId: string;
+    sceneId: string;
+    reviewTaskId?: string;
+    reviewError?: string;
+    callback?: WorkCallbackReceipt;
+  };
   dependsOn?: string[];
   wakeup?: WorkRule & WorkWakeupTrigger;
 }
@@ -259,14 +334,16 @@ export interface WorkAttentionEntry {
 
 /** Review reports have an execution record but do not create a delivery version. */
 export function workLatestDelivery(item: Pick<WorkItem, 'executions'> | undefined) {
-  return item?.executions?.findLast(run => run.deliveryVersion);
+  return item?.executions?.findLast((run) => run.deliveryVersion);
 }
 
 // Reopening a task retains its acceptance history, but requires a new decision.
 export function workAcceptedDelivery(item: WorkItem | undefined) {
   if (item?.stage !== 'done') return;
-  if (item.acceptedResultId) return item.executions?.find(run => run.resultId === item.acceptedResultId);
-  if (item.acceptedDeliveryVersion) return item.executions?.find(run => run.deliveryVersion === item.acceptedDeliveryVersion);
+  if (item.acceptedResultId)
+    return item.executions?.find((run) => run.resultId === item.acceptedResultId);
+  if (item.acceptedDeliveryVersion)
+    return item.executions?.find((run) => run.deliveryVersion === item.acceptedDeliveryVersion);
 }
 
 export function workReviewExecution(item: WorkItem | undefined) {
@@ -279,7 +356,16 @@ export function workReviewExecution(item: WorkItem | undefined) {
   return latest;
 }
 
-type ReviewState = Pick<WorkItem, 'stage' | 'handoff' | 'executions' | 'activeRun' | 'planHistory' | 'acceptedResultId' | 'acceptedDeliveryVersion'>;
+type ReviewState = Pick<
+  WorkItem,
+  | 'stage'
+  | 'handoff'
+  | 'executions'
+  | 'activeRun'
+  | 'planHistory'
+  | 'acceptedResultId'
+  | 'acceptedDeliveryVersion'
+>;
 
 export function workReviewing(item: ReviewState) {
   const rule = item.handoff;
@@ -287,17 +373,39 @@ export function workReviewing(item: ReviewState) {
   if (item.stage === 'in_progress') return !!item.activeRun && rule.runId === item.activeRun.taskId;
   if (item.stage !== 'review') return false;
   const delivery = workLatestDelivery(item);
-  if (!delivery || delivery.reviews?.some(check => check.verdict !== 'pass') || (delivery.planVersion ?? 1) !== (item.planHistory?.at(-1)?.version ?? 1)) return false;
+  if (
+    !delivery ||
+    delivery.reviews?.some((check) => check.verdict !== 'pass') ||
+    (delivery.planVersion ?? 1) !== (item.planHistory?.at(-1)?.version ?? 1)
+  )
+    return false;
   if (rule.status === 'armed' || rule.status === 'starting') return true;
   // Reopening an accepted delivery does not send its callback a second time.
-  if (item.acceptedResultId === delivery.resultId || item.acceptedDeliveryVersion === delivery.deliveryVersion) return false;
-  return rule.executor === 'being' && !!rule.callback?.delivered && rule.callback.resultId === delivery.resultId;
+  if (
+    item.acceptedResultId === delivery.resultId ||
+    item.acceptedDeliveryVersion === delivery.deliveryVersion
+  )
+    return false;
+  return (
+    rule.executor === 'being' &&
+    !!rule.callback?.delivered &&
+    rule.callback.resultId === delivery.resultId
+  );
 }
 
-export function workNeedsAttention(item: ReviewState & Pick<WorkItem, 'questions' | 'reason' | 'launches'> & { reviewing?: boolean }, includeDeferred = false) {
+export function workNeedsAttention(
+  item: ReviewState & Pick<WorkItem, 'questions' | 'reason' | 'launches'> & { reviewing?: boolean },
+  includeDeferred = false,
+) {
   if (item.stage === 'done' || item.stage === 'cancelled' || workQueuedLaunch(item)) return false;
-  return (item.stage === 'review' && !(item.reviewing ?? workReviewing(item))) || item.stage === 'blocked' || item.reason !== undefined ||
-    !!item.questions?.some(q => q.status === 'open' || (includeDeferred && q.status === 'deferred'));
+  return (
+    (item.stage === 'review' && !(item.reviewing ?? workReviewing(item))) ||
+    item.stage === 'blocked' ||
+    item.reason !== undefined ||
+    !!item.questions?.some(
+      (q) => q.status === 'open' || (includeDeferred && q.status === 'deferred'),
+    )
+  );
 }
 
 export function workDispatchStatus(item: Pick<WorkItem, 'launches' | 'dispatch'>) {
@@ -305,55 +413,99 @@ export function workDispatchStatus(item: Pick<WorkItem, 'launches' | 'dispatch'>
   if (latest?.fallback?.reason) return 'starting' as const;
   const launch = latest?.status;
   if (launch === 'queued' || launch === 'starting' || launch === 'unconfirmed') return launch;
-  if (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) return 'pending' as const;
+  if (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now())
+    return 'pending' as const;
   return launch === 'failed' ? launch : undefined;
 }
 
-export function workTaskSignal(stage: WorkStage, dispatch: ReturnType<typeof workDispatchStatus>, reviewing: boolean, question?: string, reason?: string, waiting?: string) {
+export function workTaskSignal(
+  stage: WorkStage,
+  dispatch: ReturnType<typeof workDispatchStatus>,
+  reviewing: boolean,
+  question?: string,
+  reason?: string,
+  waiting?: string,
+) {
   if (stage === 'done' || stage === 'cancelled') return;
-  if (dispatch === 'queued' && !waiting) return { kind: 'queued', label: '排队中', detail: workQueueNotice } as const;
-  if (question) return { kind: 'question', label: '待答复', detail: question } as const;
-  if (dispatch === 'unconfirmed') return { kind: 'check', label: '派发待核对', detail: reason || '请先查询原派发回执。' } as const;
+  if (dispatch === 'queued' && !waiting)
+    return { kind: 'queued', label: t('queued'), detail: workQueueNotice } as const;
+  if (question) return { kind: 'question', label: t('awaitingReply'), detail: question } as const;
+  if (dispatch === 'unconfirmed')
+    return {
+      kind: 'check',
+      label: t('checkDispatch'),
+      detail: reason || t('checkOriginalReceipt'),
+    } as const;
   if (dispatch === 'starting' || dispatch === 'pending')
-    return { kind: 'starting', label: dispatch === 'starting' ? '正在启动' : '正在安排', detail: undefined } as const;
+    return {
+      kind: 'starting',
+      label: dispatch === 'starting' ? t('starting') : t('scheduling'),
+      detail: undefined,
+    } as const;
   if (stage === 'blocked' || reason || dispatch === 'failed')
-    return { kind: 'blocked', label: dispatch === 'failed' ? '执行失败' : '已阻塞', detail: reason } as const;
-  if (reviewing) return { kind: 'reviewing', label: '自动审核中', detail: undefined } as const;
-  if (stage === 'review') return { kind: 'review', label: '待审核', detail: undefined } as const;
-  if (waiting) return { kind: 'waiting', label: '等待前置', detail: waiting } as const;
+    return {
+      kind: 'blocked',
+      label: dispatch === 'failed' ? t('runFailed') : t('blocked'),
+      detail: reason,
+    } as const;
+  if (reviewing)
+    return { kind: 'reviewing', label: t('automaticReviewInProgress'), detail: undefined } as const;
+  if (stage === 'review')
+    return { kind: 'review', label: t('inReview'), detail: undefined } as const;
+  if (waiting)
+    return { kind: 'waiting', label: t('waitingOnDependencies'), detail: waiting } as const;
 }
 
 export function workItemSignal(item: WorkItem, items: WorkItem[], attention?: WorkAttentionEntry) {
-  return workTaskSignal(item.stage, workDispatchStatus(item), workReviewing(item),
-    (item.questions ?? attention?.questions)?.find(question => question.status === 'open')?.prompt,
-    item.reason ?? attention?.reason, workPendingDependency(item, items));
+  return workTaskSignal(
+    item.stage,
+    workDispatchStatus(item),
+    workReviewing(item),
+    (item.questions ?? attention?.questions)?.find((question) => question.status === 'open')
+      ?.prompt,
+    item.reason ?? attention?.reason,
+    workPendingDependency(item, items),
+  );
 }
 
 export function workAttentionItems(items: WorkItem[]) {
-  return items.filter(item => workNeedsAttention(item, true))
+  return items
+    .filter((item) => workNeedsAttention(item, true))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 // Older single-task rules carry their dependency on the wakeup itself.
 export function workDependencyIds(item: WorkItem): string[] {
-  return item.wakeup?.kind === 'task_done' ? [item.wakeup.itemId] : item.dependsOn ?? [];
+  return item.wakeup?.kind === 'task_done' ? [item.wakeup.itemId] : (item.dependsOn ?? []);
 }
 
 export function workPrerequisites(item: WorkItem, items: WorkItem[]) {
   const ids = workDependencyIds(item);
   const children = item.wakeup?.kind === 'children_done';
   if (!ids.length && !children) return [];
-  return items.filter(row => row.projectId === item.projectId && (ids.includes(row.id) || (children && row.parentId === item.id)));
+  return items.filter(
+    (row) =>
+      row.projectId === item.projectId &&
+      (ids.includes(row.id) || (children && row.parentId === item.id)),
+  );
 }
 
 export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | undefined {
   const ids = workDependencyIds(item);
   const rows = workPrerequisites(item, items);
-  if (ids.some(id => !rows.some(row => row.id === id))) return '前置任务已移除，请调整执行依赖。';
-  const pending = rows.filter(row => row.stage !== 'done' && ids.includes(row.id));
-  if (pending.length) return '等待' + pending.map(row => '「' + row.title + '」').join('、') + '验收完成。';
-  if (item.wakeup?.kind === 'children_done' && (!rows.some(row => row.parentId === item.id) || rows.some(row => row.stage !== 'done')))
-    return '等待子任务全部验收完成。';
+  if (ids.some((id) => !rows.some((row) => row.id === id))) return t('dependencyRemoved');
+  const pending = rows.filter((row) => row.stage !== 'done' && ids.includes(row.id));
+  if (pending.length)
+    return t('waitingForApproval', {
+      value: pending
+        .map((row) => (locale === 'zh' ? `「${row.title}」` : `“${row.title}”`))
+        .join(listSeparator),
+    });
+  if (
+    item.wakeup?.kind === 'children_done' &&
+    (!rows.some((row) => row.parentId === item.id) || rows.some((row) => row.stage !== 'done'))
+  )
+    return t('waitingOnSubtasks');
 }
 
 /** A dependency gates the first launch, not follow-ups on an existing run. */
@@ -362,22 +514,42 @@ export function workPendingDependency(item: WorkItem, items: WorkItem[]) {
   return workDependencyWait(item, items);
 }
 
-export function workQuestionMatchesRun(item: WorkItem, resume: NonNullable<WorkQuestion['resume']>) {
-  return (item.activeRun?.taskId || item.runIds.at(-1)) === resume.taskId && item.activeRun?.submittedAt === resume.submittedAt;
+export function workQuestionMatchesRun(
+  item: WorkItem,
+  resume: NonNullable<WorkQuestion['resume']>,
+) {
+  return (
+    (item.activeRun?.taskId || item.runIds.at(-1)) === resume.taskId &&
+    item.activeRun?.submittedAt === resume.submittedAt
+  );
 }
 
 export function workRunQuestions(item: WorkItem) {
-  return item.questions?.filter(question => question.resume && workQuestionMatchesRun(item, question.resume)) ?? [];
+  return (
+    item.questions?.filter(
+      (question) => question.resume && workQuestionMatchesRun(item, question.resume),
+    ) ?? []
+  );
 }
 
 export function workBlockingQuestion(item: WorkItem) {
-  return workRunQuestions(item).find(question => question.status !== 'answered');
+  return workRunQuestions(item).find((question) => question.status !== 'answered');
 }
 
 interface WorkLaunchRecovery {
-  key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision;
-  promptHash: string; nativeId?: string; portalAdmission?: string; instruction?: string; deferCallback?: boolean;
-  workflowReview?: WorkRuleInput; workflowHandoff?: boolean; automatic?: 'handoff' | 'wakeup';
+  key: string;
+  executor: string;
+  submittedAt: number;
+  planVersion: number;
+  goalRevision?: WorkGoalRevision;
+  promptHash: string;
+  nativeId?: string;
+  portalAdmission?: string;
+  instruction?: string;
+  deferCallback?: boolean;
+  workflowReview?: WorkRuleInput;
+  workflowHandoff?: boolean;
+  automatic?: 'handoff' | 'wakeup';
 }
 
 export type WorkLaunch = {
@@ -401,7 +573,13 @@ export interface WorkRunGroup {
   id: string;
   sceneId: string;
   launchId: string;
-  runs: { itemId: string; executor?: string; fallbackExecutor?: string; instruction?: string; error?: string }[];
+  runs: {
+    itemId: string;
+    executor?: string;
+    fallbackExecutor?: string;
+    instruction?: string;
+    error?: string;
+  }[];
 }
 
 export interface WorkRunGroupView {
@@ -411,20 +589,47 @@ export interface WorkRunGroupView {
   status: 'running' | 'attention' | 'done';
   attention: boolean;
   next_step?: string;
-  runs: { item_id: string; work_url: string; title?: string; executor?: string; status: string; run_id?: string; result_id?: string;
-    delivery_version?: number; output?: string; error?: string; question?: { id: string; prompt?: string } }[];
+  runs: {
+    item_id: string;
+    work_url: string;
+    title?: string;
+    executor?: string;
+    status: string;
+    run_id?: string;
+    result_id?: string;
+    delivery_version?: number;
+    output?: string;
+    error?: string;
+    question?: { id: string; prompt?: string };
+  }[];
 }
 
-export type WorkWakeupTrigger = { kind: 'dependencies' } | { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
+export type WorkWakeupTrigger =
+  | { kind: 'dependencies' }
+  | { kind: 'children_done' }
+  | { kind: 'task_done'; itemId: string }
+  | { kind: 'at'; at: number };
 export type WorkRuleInput = { executor: string; instruction: string };
 export function workTaskOwner(task: WorkItem, rules?: WorkProjectRules) {
-  const review = task.stage === 'review' || (task.stage === 'in_progress' && !!task.activeRun && task.activeRun.taskId === task.handoff?.runId);
+  const review =
+    task.stage === 'review' ||
+    (task.stage === 'in_progress' &&
+      !!task.activeRun &&
+      task.activeRun.taskId === task.handoff?.runId);
   const worker = task.executor || task.wakeup?.executor || rules?.executor;
-  const executor = review ? task.handoff?.executor || (!task.projectHandoffDisabled ? rules?.handoff?.executor : undefined) : worker;
+  const executor = review
+    ? task.handoff?.executor ||
+      (!task.projectHandoffDisabled ? rules?.handoff?.executor : undefined)
+    : worker;
   return { review, executor, worker };
 }
 
-export interface WorkProjectRules { executor: string; instruction?: string; handoff?: WorkRuleInput; portalCallback?: boolean }
+export interface WorkProjectRules {
+  executor: string;
+  instruction?: string;
+  handoff?: WorkRuleInput;
+  portalCallback?: boolean;
+}
 export interface WorkRule extends WorkRuleInput {
   id: string;
   sceneId: string;
@@ -438,13 +643,19 @@ export class WorkSubmissionRejected extends Error {}
 /** Compare project paths without changing the path sent to the executor. */
 export function workDirectoryKey(directory: string): string {
   if (/^(?:[a-z]:[\\/]|\\\\)/i.test(directory)) {
-    return directory.replaceAll('/', '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\')
-      .replace(/^\\\\\?\\/, '').replace(/\\+$/, '').toLowerCase();
+    return directory
+      .replaceAll('/', '\\')
+      .replace(/^\\\\\?\\UNC\\/i, '\\\\')
+      .replace(/^\\\\\?\\/, '')
+      .replace(/\\+$/, '')
+      .toLowerCase();
   }
   return directory.replace(/\/+$/, '') || '/';
 }
 
-export async function workFailure(response: Response): Promise<{ reason: string; capacity?: number }> {
+export async function workFailure(
+  response: Response,
+): Promise<{ reason: string; capacity?: number }> {
   const text = (await response.text()).trim();
   let reason = text;
   let detail;
@@ -452,19 +663,30 @@ export async function workFailure(response: Response): Promise<{ reason: string;
     try {
       const data = JSON.parse(text);
       detail = data?.structuredContent;
-      const message = data?.isError ? data.content?.[0]?.text : data?.error?.message || data?.message || data?.error;
+      const message = data?.isError
+        ? data.content?.[0]?.text
+        : data?.error?.message || data?.message || data?.error;
       if (typeof message === 'string' && message.trim()) reason = message.trim();
-    } catch { /* The executor may return plain text with a JSON content type. */ }
+    } catch {
+      /* The executor may return plain text with a JSON content type. */
+    }
   }
   if (response.status === 409) {
     // Older Portal builds only supplied the tool's English error text.
-    const capacity = detail === undefined
-      ? Number(/^([1-9]\d*)\/\1 sub-agent tasks already running; retry after a running task completes$/.exec(reason)?.[1])
-      : detail?.code === 'subagent_capacity_reached' && detail.capacity;
+    const capacity =
+      detail === undefined
+        ? Number(
+            /^([1-9]\d*)\/\1 sub-agent tasks already running; retry after a running task completes$/.exec(
+              reason,
+            )?.[1],
+          )
+        : detail?.code === 'subagent_capacity_reached' && detail.capacity;
     if (Number.isSafeInteger(capacity) && capacity > 0)
-      return { reason: `内置 Subagent 的 ${capacity} 个执行名额已满，请等待空位。`, capacity };
+      return { reason: t('subagentAtCapacity', { capacity }), capacity };
   }
-  return { reason: reason.slice(0, 1600) || `执行器请求失败（HTTP ${response.status}）` };
+  return {
+    reason: reason.slice(0, 1600) || t('executorRequestFailed', { status: response.status }),
+  };
 }
 
 export async function workFailureReason(response: Response) {
@@ -501,31 +723,14 @@ export interface WorkResult {
   executorFailure?: true;
   delivery?: { error: string; retryAt?: number };
   /** Direct callback state reported by the built-in Subagent ledger. */
-  internalCallback?: import('../subagent').TaskCallbackState;
+  internalCallback?: import('../subagent/tasks').TaskCallbackState;
   /** Callback status shown with the work result, independent of review and read state. */
-  portalCallback?: import('../subagent').TaskCallbackState | 'retrying' | 'waiting_review';
+  portalCallback?: import('../subagent/tasks').TaskCallbackState | 'retrying' | 'waiting_review';
   workItemId?: string;
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
-}
-
-export const workDeliveryInstruction = '在最终回复中，用 Markdown 文件链接列出本轮实际交付的文件。路径含空格或括号时用尖括号包裹；引用其他任务的文件时只写文件名。';
-export const workContinuationContext = '\n\n当前任务要求（仅作本轮工作背景）\n';
-
-export function workTaskRequirements(item: WorkPlanFields) {
-  return [item.confirmedExcerpt && `用户确认的方案原文：\n${item.confirmedExcerpt.text}`,
-    item.goal && `任务目标：${item.goal}`, item.specification && `规格：${item.specification}`,
-    item.acceptanceCriteria?.length && `验收标准：\n${item.acceptanceCriteria.map(value => `- ${value}`).join('\n')}`].filter(Boolean).join('\n\n');
-}
-
-// The full text for runs originally sent before Work stopped appending project context.
-export function legacyWorkPlanPrompt(item: WorkPlanFields, goal?: Pick<WorkGoal, 'version' | 'title' | 'outcome' | 'acceptanceCriteria'>) {
-  const context = [goal && [`所属长期目标（v${goal.version}）：${goal.title}`, goal.outcome,
-    goal.acceptanceCriteria.length && `长期目标的验收条件：\n${goal.acceptanceCriteria.map(value => `- ${value}`).join('\n')}`].filter(Boolean).join('\n'),
-    workTaskRequirements(item)].filter(Boolean);
-  return context.length ? [...context, workDeliveryInstruction].join('\n\n') : '';
 }
 
 export const workPlanVersionHeader = 'X-Work-Plan-Version';

@@ -4,7 +4,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {ChatProxy} from '../../desktop/main/chat/proxy';
 import {parseConnection} from '../../desktop/main/chat/connection';
 import {uploadAttachment, type UploadProgress} from '../../desktop/renderer/chat/attachments/services/transfer';
-import {attachmentError} from '../../desktop/shared/attachment-error';
+import {attachmentError} from '../../desktop/shared/files/attachments';
 import {AttachmentMessageContent, AttachmentMessageStatus} from '../../desktop/renderer/chat/components/message-content';
 import type {Message} from '../../desktop/renderer/chat/models/chat';
 

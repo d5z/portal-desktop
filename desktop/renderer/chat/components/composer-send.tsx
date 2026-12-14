@@ -1,3 +1,4 @@
+import { t } from '../../locales/chat';
 import { shortcutAria, shortcutLabel } from '../../shared/shortcuts';
 import { AnimatePresence } from 'motion/react';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
@@ -5,7 +6,17 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 
-export function ComposerSend({ label, action, stopping, disabled, alternate, keys, mobileWeb, arrowIcon, onSubmit }: {
+export function ComposerSend({
+  label,
+  action,
+  stopping,
+  disabled,
+  alternate,
+  keys,
+  mobileWeb,
+  arrowIcon,
+  onSubmit,
+}: {
   label: string;
   action: 'send' | 'stop' | 'steer' | 'queue';
   stopping: boolean;
@@ -41,7 +52,11 @@ export function ComposerSend({ label, action, stopping, disabled, alternate, key
       if (event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.target !== trigger.current && event.target && surface.current?.contains(event.target as Node)) {
+      if (
+        event.target !== trigger.current &&
+        event.target &&
+        surface.current?.contains(event.target as Node)
+      ) {
         trigger.current?.focus({ preventScroll: true });
       }
       setOpenedBy(undefined);
@@ -60,56 +75,108 @@ export function ComposerSend({ label, action, stopping, disabled, alternate, key
     action();
   }
 
-  return <div className="composer-submit" ref={surface}
-    onPointerEnter={() => clearTimeout(closeTimer.current)}
-    onPointerLeave={event => {
-      if (event.pointerType !== 'mouse') return;
-      const focused = event.currentTarget.ownerDocument.activeElement;
-      if (openedBy === 'mouse' && !(event.currentTarget.contains(focused) && focused?.matches(':focus-visible'))) {
-        closeTimer.current = setTimeout(() => setOpenedBy(undefined), 180);
-      }
-    }}
-    onFocus={() => clearTimeout(closeTimer.current)}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpenedBy(undefined); }}>
-    <ChatActionTooltip content={label} shortcut={!disabled && action !== 'stop' && keys[0] ? shortcutLabel(keys[0]) : undefined} disabled={hasChoices || stopping}>
-      <button ref={trigger} className={`btn-icon${action === 'stop' ? ' stop' : ''}`} id="send-btn" type="button"
-        data-action={action}
-        aria-label={label} aria-busy={stopping} disabled={disabled}
-        aria-expanded={hasChoices ? visible : undefined}
-        aria-controls={visible ? popupId : undefined}
-        onPointerEnter={event => {
-          if (hasChoices && event.pointerType === 'mouse') setOpenedBy(current => current ?? 'mouse');
-        }}
-        onPointerDown={event => { pointerType.current = event.pointerType; }}
-        onPointerCancel={() => { pointerType.current = ''; }}
-        onFocus={event => {
-          if (hasChoices && event.currentTarget.matches(':focus-visible')) setOpenedBy('keyboard');
-        }}
-        onKeyDown={event => {
-          pointerType.current = '';
-          if (hasChoices && event.key === 'ArrowUp') {
-            event.preventDefault();
-            setOpenedBy('keyboard');
-          }
-        }}
-        onClick={() => {
-          const wasTouch = pointerType.current === 'touch';
-          pointerType.current = '';
-          if (wasTouch && hasChoices) setOpenedBy('touch');
-          else act(onSubmit);
-        }}>
-        <Icon name={stopping ? 'chat-busy' : action === 'stop' ? 'chat-composer-stop' : submitIcon} />
-      </button>
-    </ChatActionTooltip>
-    <AnimatePresence>{visible && alternate && <DropdownMenuMotion className="composer-queue-tip" id={popupId} role="group" aria-label="发送选项">
-      <div className="composer-queue-tip-surface">
-        <button type="button" aria-label={label} aria-keyshortcuts={shortcutAria(keys)}
-          onClick={() => act(onSubmit)}>{label}{keys[0] && <kbd aria-hidden="true">{shortcutLabel(keys[0])}</kbd>}</button>
-        <button type="button" aria-label={alternate.label} aria-keyshortcuts={shortcutAria(alternate.keys)}
-          onClick={() => act(alternate.run)}>
-          {alternate.label}{alternate.keys[0] && <kbd aria-hidden="true">{shortcutLabel(alternate.keys[0])}</kbd>}
+  return (
+    <div
+      className="composer-submit"
+      ref={surface}
+      onPointerEnter={() => clearTimeout(closeTimer.current)}
+      onPointerLeave={(event) => {
+        if (event.pointerType !== 'mouse') return;
+        const focused = event.currentTarget.ownerDocument.activeElement;
+        if (
+          openedBy === 'mouse' &&
+          !(event.currentTarget.contains(focused) && focused?.matches(':focus-visible'))
+        ) {
+          closeTimer.current = setTimeout(() => setOpenedBy(undefined), 180);
+        }
+      }}
+      onFocus={() => clearTimeout(closeTimer.current)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpenedBy(undefined);
+      }}
+    >
+      <ChatActionTooltip
+        content={label}
+        shortcut={!disabled && action !== 'stop' && keys[0] ? shortcutLabel(keys[0]) : undefined}
+        disabled={hasChoices || stopping}
+      >
+        <button
+          ref={trigger}
+          className={`btn-icon${action === 'stop' ? ' stop' : ''}`}
+          id="send-btn"
+          type="button"
+          data-action={action}
+          aria-label={label}
+          aria-busy={stopping}
+          disabled={disabled}
+          aria-expanded={hasChoices ? visible : undefined}
+          aria-controls={visible ? popupId : undefined}
+          onPointerEnter={(event) => {
+            if (hasChoices && event.pointerType === 'mouse')
+              setOpenedBy((current) => current ?? 'mouse');
+          }}
+          onPointerDown={(event) => {
+            pointerType.current = event.pointerType;
+          }}
+          onPointerCancel={() => {
+            pointerType.current = '';
+          }}
+          onFocus={(event) => {
+            if (hasChoices && event.currentTarget.matches(':focus-visible'))
+              setOpenedBy('keyboard');
+          }}
+          onKeyDown={(event) => {
+            pointerType.current = '';
+            if (hasChoices && event.key === 'ArrowUp') {
+              event.preventDefault();
+              setOpenedBy('keyboard');
+            }
+          }}
+          onClick={() => {
+            const wasTouch = pointerType.current === 'touch';
+            pointerType.current = '';
+            if (wasTouch && hasChoices) setOpenedBy('touch');
+            else act(onSubmit);
+          }}
+        >
+          <Icon
+            name={stopping ? 'chat-busy' : action === 'stop' ? 'chat-composer-stop' : submitIcon}
+          />
         </button>
-      </div>
-    </DropdownMenuMotion>}</AnimatePresence>
-  </div>;
+      </ChatActionTooltip>
+      <AnimatePresence>
+        {visible && alternate && (
+          <DropdownMenuMotion
+            className="composer-queue-tip"
+            id={popupId}
+            role="group"
+            aria-label={t('sendOptions')}
+          >
+            <div className="composer-queue-tip-surface">
+              <button
+                type="button"
+                aria-label={label}
+                aria-keyshortcuts={shortcutAria(keys)}
+                onClick={() => act(onSubmit)}
+              >
+                {label}
+                {keys[0] && <kbd aria-hidden="true">{shortcutLabel(keys[0])}</kbd>}
+              </button>
+              <button
+                type="button"
+                aria-label={alternate.label}
+                aria-keyshortcuts={shortcutAria(alternate.keys)}
+                onClick={() => act(alternate.run)}
+              >
+                {alternate.label}
+                {alternate.keys[0] && (
+                  <kbd aria-hidden="true">{shortcutLabel(alternate.keys[0])}</kbd>
+                )}
+              </button>
+            </div>
+          </DropdownMenuMotion>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }

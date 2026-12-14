@@ -1,10 +1,15 @@
+import { t } from '../../locales/app';
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { useIsPresent } from 'motion/react';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
 import { useOutsideDismiss } from '../../shared/hooks/use-menu-dismiss';
 import { useKeyboard } from '../../shared/shortcuts';
 
-export function DockMorePanel({ panel, onClose, children }: {
+export function DockMorePanel({
+  panel,
+  onClose,
+  children,
+}: {
   panel: RefObject<HTMLDivElement | null>;
   onClose(restoreFocus?: boolean): void;
   children: ReactNode;
@@ -12,8 +17,13 @@ export function DockMorePanel({ panel, onClose, children }: {
   const present = useIsPresent();
   const anchor = document.getElementById('rail-more-trigger') ?? undefined;
   useOutsideDismiss(present, panel, () => onClose(), anchor);
-  useKeyboard(event => {
-    if (present && event.key === 'Escape' && !event.isComposing && !document.querySelector('dialog[open]')) {
+  useKeyboard((event) => {
+    if (
+      present &&
+      event.key === 'Escape' &&
+      !event.isComposing &&
+      !document.querySelector('dialog[open]')
+    ) {
       event.preventDefault();
       onClose(true);
     }
@@ -33,7 +43,14 @@ export function DockMorePanel({ panel, onClose, children }: {
     return () => window.removeEventListener('resize', positionOrigin);
   }, [anchor, panel]);
 
-  return <DropdownMenuMotion ref={panel} className="rail-more-panel" role="dialog" aria-label="更多功能">
-    {children}
-  </DropdownMenuMotion>;
+  return (
+    <DropdownMenuMotion
+      ref={panel}
+      className="rail-more-panel"
+      role="dialog"
+      aria-label={t('moreFeatures')}
+    >
+      {children}
+    </DropdownMenuMotion>
+  );
 }

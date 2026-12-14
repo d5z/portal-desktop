@@ -1,3 +1,15 @@
+@use '../desktop/renderer/shared/styles/ui-tokens';
+@use '../desktop/renderer/shared/styles/composer';
+@use '../desktop/renderer/shared/styles/message-flow';
+@use '../desktop/renderer/shared/styles/interaction';
+@use '../desktop/renderer/shared/styles/typography';
+@use '../desktop/renderer/shared/styles/settings-surface';
+@use '../desktop/renderer/shared/styles/shell';
+@use '../desktop/renderer/shared/styles/forms';
+@use '../desktop/renderer/town/styles' as town;
+@use '../desktop/renderer/town/styles/social-message';
+@use '../desktop/renderer/shared/styles/segmented-tabs';
+
 @use './styles/tokens';
 @use './styles/base';
 @use './styles/navigation';
@@ -5,7 +17,7 @@
 @use './styles/chat';
 @use './styles/welcome';
 @use './styles/preferences';
-@use './styles/town';
+@use './styles/town' as web-town;
 @use './styles/scenes';
 @use './styles/responsive';
 @use './styles/install';

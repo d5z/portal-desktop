@@ -61,6 +61,7 @@ try {
       },
       setTool: async (id, input) => {
         f.updatedTool = { id, ...input };
+        (f.toolUpdates ??= []).push(f.updatedTool);
         const tool = f.toolRows.find(item => item.export === input.export);
         Object.assign(tool, { enabled: input.enabled, revision: tool.revision + 1 });
         return { ...tool, connection_id: input.connection_id, available: input.enabled };
@@ -214,6 +215,19 @@ try {
   await writeTool.click();
   await confirmation.waitFor();
   const toolSearch = settings.getByPlaceholder('按名称或描述搜索工具');
+  await writeTool.click();
+  assert.equal(await confirmation.count(), 1, 'A second click keeps the original write prompt');
+  await toolSearch.focus();
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({ state: 'hidden' });
+  assert(await settings.isVisible(), 'Escape from search closes just the pending prompt');
+  await writeTool.click();
+  await confirmation.waitFor();
+  await button('刷新工具').click();
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => connectorFixture.toolUpdates.map(tool => tool.export)), ['read_repo']);
+  await writeTool.click();
+  await confirmation.waitFor();
   await toolSearch.click({ position: { x: 20, y: 12 } });
   await page.keyboard.type('create_issue');
   assert.equal(await toolSearch.inputValue(), 'create_issue');
@@ -222,6 +236,7 @@ try {
   await confirmation.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => connectorFixture.updatedTool?.export === 'create_issue');
   assert.equal(await page.evaluate(() => connectorFixture.updatedTool.confirm_write), true);
+  assert.deepEqual(await page.evaluate(() => connectorFixture.toolUpdates.map(tool => tool.export)), ['read_repo', 'create_issue']);
   await page.evaluate(() => { connectorFixture.failTools = true; });
   await button('刷新工具').click();
   await settings.getByRole('alert').filter({ hasText: '工具加载失败' }).waitFor();

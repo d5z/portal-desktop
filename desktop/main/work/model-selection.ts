@@ -1,0 +1,63 @@
+import type { SubagentConfig } from '../../shared/subagent/tasks';
+import type { WorkModelSelection } from '../../shared/work/domain';
+import type { WorkAgentDescriptor } from '../../shared/work/executor';
+import { AgentError } from '../agent-bridge/protocol';
+import { t } from '../locales/work';
+import type { WorkState } from './runtime';
+
+// A Work group identifies a saved route without disclosing its URL or credentials.
+export function subagentModelGroups({ profiles = [] }: SubagentConfig) {
+  return profiles.map(({ id, name, model }, index) => {
+    const label = name === model ? model : name + ' · ' + model;
+    const duplicate = profiles.some((p) => p.id !== id && p.name === name && p.model === model);
+    return {
+      id,
+      name,
+      models: [{ id: model, name: duplicate ? `${label} (${index + 1})` : label }],
+    };
+  });
+}
+
+export async function subagentModels(ctx: WorkState, endpoint: string) {
+  if (!endpoint || ctx.current().endpoint !== endpoint)
+    throw new AgentError(t('beingChanged'), 409);
+  const groups = (await ctx.host.subagentModels?.()) ?? [];
+  if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+  return groups;
+}
+
+/** A saved task can outlive its profile. Resolve again when dispatching to Portal. */
+export async function workModelSelection(
+  ctx: WorkState,
+  endpoint: string,
+  input: unknown,
+  executor: string,
+  agents?: readonly WorkAgentDescriptor[],
+): Promise<WorkModelSelection | null | undefined> {
+  if (input === null || input === undefined) return input;
+  const { provider, model } = input as Partial<WorkModelSelection>;
+  if (executor === 'internal') {
+    const groups = await subagentModels(ctx, endpoint);
+    if (
+      !provider ||
+      !model ||
+      !groups.some(
+        (group) => group.id === provider && group.models.some((entry) => entry.id === model),
+      )
+    )
+      throw new AgentError(t('subagentModelUnavailable'), 400);
+    return { provider, model };
+  }
+  const agent = agents?.find((row) => row.id === executor);
+  if (
+    !agent?.capabilities?.models ||
+    typeof model !== 'string' ||
+    !model.trim() ||
+    model.length > 256 ||
+    (agent.id === 'deepseek'
+      ? typeof provider !== 'string' || !provider.trim() || provider.length > 256
+      : provider !== undefined)
+  )
+    throw new AgentError(t('invalidExecutorModel'), 400);
+  return { model, ...(provider !== undefined ? { provider } : {}) };
+}

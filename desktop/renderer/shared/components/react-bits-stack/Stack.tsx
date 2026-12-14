@@ -34,6 +34,7 @@ interface PlaceAllOptions {
 }
 
 export interface StackProps {
+  ariaLabel: string;
   cards?: ReactNode[];
   layout?: Layout;
   visible?: number;
@@ -185,6 +186,7 @@ const releaseVelocity = (samples: Sample[], time: number): Vector => {
 };
 
 export default function Stack({
+  ariaLabel,
   cards,
   layout = 'fan',
   visible = 4,
@@ -635,7 +637,7 @@ export default function Stack({
       style={style}
       tabIndex={0}
       role="group"
-      aria-label="Card stack"
+      aria-label={ariaLabel}
       onKeyDown={onKeyDown}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}

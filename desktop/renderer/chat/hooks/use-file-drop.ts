@@ -8,19 +8,34 @@ const dragEndEvents = ['dragend', 'drop', 'pointerup'];
 export function useFileDrop(scope: string, onFiles: (files: FileList) => void, enabled = true) {
   const depth = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const reset = useMemoizedFn(() => { depth.current = 0; setDragging(false); });
+  const reset = useMemoizedFn(() => {
+    depth.current = 0;
+    setDragging(false);
+  });
   useEffect(reset, [scope, reset]);
   useEventListener('blur', reset, { enable: dragging });
   useEventListener(dragEndEvents, reset, { enable: dragging, capture: true });
-  useEventListener('pointermove', event => {
-    if (event.buttons === 0 && depth.current) reset();
-  }, { enable: dragging, capture: true });
-  useEventListener('keydown', event => {
-    if (event.key === 'Escape') reset();
-  }, { enable: dragging, capture: true });
-  useEventListener('visibilitychange', () => {
-    if (document.hidden) reset();
-  }, { target: document, enable: dragging });
+  useEventListener(
+    'pointermove',
+    (event) => {
+      if (event.buttons === 0 && depth.current) reset();
+    },
+    { enable: dragging, capture: true },
+  );
+  useEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape') reset();
+    },
+    { enable: dragging, capture: true },
+  );
+  useEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) reset();
+    },
+    { target: document, enable: dragging },
+  );
 
   return {
     dragging,
@@ -36,7 +51,9 @@ export function useFileDrop(scope: string, onFiles: (files: FileList) => void, e
         event.preventDefault();
         if (--depth.current <= 0) reset();
       },
-      onDragOver(event: DragEvent) { event.preventDefault(); },
+      onDragOver(event: DragEvent) {
+        event.preventDefault();
+      },
       onDrop(event: DragEvent) {
         event.preventDefault();
         reset();

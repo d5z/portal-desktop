@@ -1,9 +1,86 @@
 import { expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ChatActivity } from '../../desktop/renderer/chat/components/messages';
-import type { Run } from '../../desktop/renderer/chat/models/chat';
-import { quietProgressRuns } from '../../desktop/renderer/chat/models/reply-bubbles';
+import { ChatActivity } from '../../desktop/renderer/shared/components/chat-activity';
+import type { Run } from '../../desktop/renderer/shared/models/chat-activity';
+import type { Message } from '../../desktop/renderer/chat/models/chat';
+import { groupVisibleMessages, messageMood, quietProgressRuns } from '../../desktop/renderer/chat/models/reply-bubbles';
+import { ConnectorCard, type CardEntry } from '../../desktop/renderer/chat/components/connector-card';
+import type { ChatBridge } from '../../desktop/renderer/chat/services/bridge';
+import { connectorToolIdentity, type ToolAction } from '../../desktop/shared/chat/connectors';
+
+it('anchors notices to merged reply fragments only while their bubble is visible', () => {
+  const bubble: Message = {
+    kind: 'message', id: 'bubble', role: 'being', text: 'combined', sourceMessageIds: ['first', 'last'],
+    timestamp: '', streaming: false, consecutive: false, label: 'Being',
+  };
+  const notice: Message = {
+    kind: 'message', id: 'retry', role: 'system', text: 'retry', statusMessageId: 'last',
+    timestamp: '', streaming: false, consecutive: false, label: 'system',
+  };
+  const group = groupVisibleMessages([bubble, notice]);
+  expect(group.visibleTimeline).toEqual([bubble]);
+  expect(group.bubbleNotices.get('last')).toEqual([notice]);
+  expect(groupVisibleMessages([notice]).visibleTimeline).toEqual([notice]);
+});
+
+function renderPermissions(entries: CardEntry[]) {
+  return renderToStaticMarkup(createElement(ConnectorCard, {
+    entries, bridge: {} as ChatBridge, cancelled: false, continueDisabled: false,
+    onRecord() {}, onCancel() {},
+  }));
+}
+
+it('collapses repeated permission receipts on reload without hiding other accounts or tools', () => {
+  const tool: ToolAction = {
+    kind: 'connector_tool_enablement', version: 1, status: 'confirmation_required',
+    installation_id: 'app', connection_id: 'account', being_profile_id: 'being',
+    component_id: 'documents', export: 'edit', contract_digest: 'digest', expected_revision: 1,
+    request_id: 'initial', expires_at: '2026-01-01T00:00:00Z',
+  };
+  const records: CardEntry[] = [
+    {}, {request_id: 'replacement'}, {installation_id: 'other'}, {connection_id: 'other'},
+    {being_profile_id: 'other'}, {component_id: 'other'}, {export: 'other'},
+  ].map((changes, index) => {
+    const key = 'enable:' + index;
+    return {key, savedRecord: {
+      key, kind: 'enable', name: 'receipt-' + index, status: index ? 'ready' : 'expired',
+      toolIdentity: connectorToolIdentity({...tool, ...changes}),
+    }};
+  });
+  const html = renderPermissions(records);
+  expect(html).not.toContain('receipt-0');
+  for (let i = 1; i < records.length; i++) expect(html).toContain('receipt-' + i);
+  expect(html).not.toContain('<button');
+});
+
+it('keeps the permission receipt that expires later across time zones', () => {
+  const tool = {kind: 'enable', status: 'ready', toolIdentity: 'docs/edit'} as const;
+  const html = renderPermissions([
+    {key: 'a', savedRecord: {...tool, key: 'a', name: 'Earlier', expiresAt: '2026-01-01T15:00:00+08:00'}},
+    {key: 'b', savedRecord: {...tool, key: 'b', name: 'Later', expiresAt: '2026-01-01T08:00:00Z'}},
+  ]);
+  expect(html).toContain('Later');
+  expect(html).not.toContain('Earlier');
+});
+
+it('shows the chosen cancelled receipt when a permission group collapses to a single card', () => {
+  const tool = {kind: 'enable', toolIdentity: 'docs/edit'} as const;
+  const html = renderPermissions([
+    {key: 'a', savedRecord: {...tool, key: 'a', name: 'Old', status: 'expired', expiresAt: '2026-01-01T07:00:00Z'}},
+    {key: 'b', savedRecord: {...tool, key: 'b', name: 'Deferred tool', status: 'cancelled', expiresAt: '2026-01-01T08:00:00Z'}},
+  ]);
+  expect(html).toContain('Deferred tool');
+  expect(html).toContain('已暂缓');
+  expect(html).not.toContain('Old');
+  expect(html).not.toContain('<button');
+});
+
+it('classifies the original replies independently of the display language', () => {
+  expect(messageMood([])).toBe('neutral');
+  expect(messageMood(['感谢你', 'I LOVE it', 'API error'])).toBe('warm');
+  expect(messageMood(['DEPLOY', '代码报错', '哈哈'])).toBe('cool');
+});
 
 const run: Run = {kind:'run',id:'quiet',start:1,status:'working',label:'处理任务',hint:'',arg:'',
   entries:[{type:'tool',text:'private diagnostic output',artifactPath:'/tmp/report.html'}]};

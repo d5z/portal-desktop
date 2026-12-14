@@ -6,6 +6,12 @@ export function requestHomeFilePreview(path: string, action: 'preview' | 'downlo
     postFilePreview({ type: 'beings:home-file-preview', path });
     return;
   }
-  window.parent.postMessage({ type: 'beings:home-file-download', path,
-    revision: new URLSearchParams(location.search).get('revision') }, '*');
+  window.parent.postMessage(
+    {
+      type: 'beings:home-file-download',
+      path,
+      revision: new URLSearchParams(location.search).get('revision'),
+    },
+    '*',
+  );
 }

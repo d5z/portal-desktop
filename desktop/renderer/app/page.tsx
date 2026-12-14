@@ -1,66 +1,76 @@
-import { DesktopConfirmation } from './components/desktop-confirmation';
+import { t } from '../locales/app';
+import { t as commonText } from '../shared/locales/common';
 import { dispatchShortcuts, useKeyboard } from '../shared/shortcuts';
 import { runGlobalShortcut } from './services/global-shortcuts';
 import { Work } from '../work/page';
-import { WorkspaceDrawer, DrawerPresence, SidePanelContext } from "../shared/components/workspace-drawer";
+import {
+  WorkspaceDrawer,
+  DrawerPresence,
+  SidePanelContext,
+} from '../shared/components/workspace-drawer';
 import { HomeFileViewer } from '../home/components/home-file-viewer';
 import { IconButton } from '../shared/components/icon-button';
 import { Icon } from '../shared/icons/icon';
+import { DesktopConfirmation } from './components/desktop-confirmation';
 import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
-import {AttachmentFileViewer} from '../preview/components/attachment-file-viewer';
-import {AttachmentImageViewer} from '../preview/components/attachment-image-viewer';
-import { useEffect, useLayoutEffect, useRef } from "react";
-import type { AppModel } from "./models/app";
-import { useModel } from "../shared/hooks/use-model";
+import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
+import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { AppModel } from './models/app';
+import { useModel } from '../shared/hooks/use-model';
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
 import { applyDesktopTheme } from '../shared/desktop-theme';
-import { useChatBridge } from "./hooks/use-chat-bridge";
-import { WorkspaceNavigation, BeingInfo } from "./components/workspace-navigation";
-import { PanelResizeHandle, usePanelWidth } from "../shared/components/panel-resize";
-import { UIExamplesPlace } from "./components/ui-examples-place";
-import { Topbar } from "./components/topbar";
-import { SceneRibbon, Companion } from "./components/workspace";
-import { Browser } from "../browser/page";
-import { Portal } from "../portal/page";
-import { Town } from "../town/page";
-import { TownAuth } from "../town/components/auth";
-import { TownComposer } from "../town/components/composer";
-import { KitInstall } from "../town/components/kit-install";
-import { KitDelete } from "../town/components/kit-delete";
-import { ChatSearch } from "./components/search";
-import { ClientSettings } from "./components/settings";
-import { SubagentModelSettings } from "../subagent/components/model-settings";
-import { SubagentTasks } from "../subagent/components/tasks";
-import { Diagnostics } from "./components/diagnostics";
+import { useChatBridge } from './hooks/use-chat-bridge';
+import { WorkspaceNavigation, BeingInfo } from './components/workspace-navigation';
+import { PanelResizeHandle, usePanelWidth } from '../shared/components/panel-resize';
+import { UIExamplesPlace } from './components/ui-examples-place';
+import { Topbar } from './components/topbar';
+import { SceneRibbon, Companion } from './components/workspace';
+import { Browser } from '../browser/page';
+import { Portal } from '../portal/page';
+import { Town } from '../town/page';
+import { TownAuth } from '../town/components/auth';
+import { TownComposer } from '../town/components/composer';
+import { KitInstall, KitDelete } from '../town/components/kit-dialogs';
+import { ChatSearch } from './components/search';
+import { ClientSettings } from './components/settings';
+import { SubagentModelSettings } from './components/model-settings';
+import { SubagentTasks } from '../subagent/components/tasks';
+import { Diagnostics } from './components/diagnostics';
 import { WorkBlockerDialog } from '../work/components/blocker-dialog';
 import { PermissionSettings, ToolApprovalDialog } from './components/permissions';
-import { EditContextMenu } from "../shared/components/context-menu";
-import { CodeClipboard } from "../shared/components/clipboard";
-import { PlaceHeading } from "./components/navigation";
+import { EditContextMenu } from '../shared/components/context-menu';
+import { CodeClipboard } from '../shared/components/clipboard';
+import { PlaceHeading } from './components/navigation';
 import { Plugins, PluginCommands, PluginSlots, PluginSidebar, PluginFrame } from '../plugins/page';
 import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../shared/work/location';
-import logo from "../../../resources/branding/logo.png";
-import logoWhite from "../../../resources/branding/logo-white.png";
+import logo from '../../../resources/branding/logo.png';
+import logoWhite from '../../../resources/branding/logo-white.png';
 export function App({ model }: { model: AppModel }) {
   const app = useModel(model),
     frame = useRef<HTMLIFrameElement>(null);
   const providerActive = !!useModel(app.plugins).workProvider;
   const chatPanel = useRef<HTMLElement>(null);
-  const [chatWidth, setChatWidth] = usePanelWidth("chat", 640);
+  const [chatWidth, setChatWidth] = usePanelWidth('chat', 640);
   usePointerFocus();
   useChatBridge(app, frame);
   useEffect(() => {
     if (!app.chatSource || app.chatLoading) return;
-    app.post({ type: 'beings:work-provider', active: providerActive, revision: new URL(app.chatSource).searchParams.get('revision') });
+    app.post({
+      type: 'beings:work-provider',
+      active: providerActive,
+      revision: new URL(app.chatSource).searchParams.get('revision'),
+    });
   }, [app, app.chatSource, app.chatLoading, providerActive]);
   useEffect(() => app.start(), [app]);
   const previousStartupNotice = useRef('');
   useEffect(() => {
     const notice = app.snapshot?.notice || '';
     if (notice) app.toast(notice);
-    else if (previousStartupNotice.current && app.toastMessage === previousStartupNotice.current) app.toast('');
+    else if (previousStartupNotice.current && app.toastMessage === previousStartupNotice.current)
+      app.toast('');
     previousStartupNotice.current = notice;
   }, [app, app.snapshot?.notice]);
   const palette = app.desktopPalette;
@@ -69,19 +79,19 @@ export function App({ model }: { model: AppModel }) {
     applyDesktopTheme(palette);
   }, [app.theme, palette]);
   useEffect(() => {
-    const changed = () => { app.postAppearance(); app.changed(); };
+    const changed = () => {
+      app.postAppearance();
+      app.changed();
+    };
     window.addEventListener('town:appearance-changed', changed);
     return () => window.removeEventListener('town:appearance-changed', changed);
   }, [app]);
   useLayoutEffect(() => {
-    document.documentElement.dataset.platform = app.api?.platform || "";
-    document.documentElement.style.setProperty(
-      "--reading-size",
-      app.readingSize + "px",
-    );
+    document.documentElement.dataset.platform = app.api?.platform || '';
+    document.documentElement.style.setProperty('--reading-size', app.readingSize + 'px');
     document.body.dataset.view = app.view;
   }, [app.view, app.readingSize, app.api]);
-  useKeyboard(event => {
+  useKeyboard((event) => {
     if (app.startup !== 'ready') return;
     dispatchShortcuts(event, {
       commands: () => runGlobalShortcut(app, 'commands'),
@@ -89,140 +99,290 @@ export function App({ model }: { model: AppModel }) {
       chat: () => runGlobalShortcut(app, 'chat'),
       settings: () => runGlobalShortcut(app, 'settings'),
     });
-    if (event.key === 'Escape' && !event.isComposing && !document.querySelector('dialog[open]') && app.workspace.open) app.workspace.toggle(false);
+    if (
+      event.key === 'Escape' &&
+      !event.isComposing &&
+      !document.querySelector('dialog[open]') &&
+      app.workspace.open
+    )
+      app.workspace.toggle(false);
   });
   return (
     <SidePanelContext.Provider value={app.occupySidePanel}>
-    <HomeFileViewer api={app.api.home} frame={frame} scope={app.chatSource} onNotice={app.toast}>
-      <CodeClipboard.Provider value={app.api.copyText}>
-      <AttachmentFileViewer scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`} frame={frame}>
-      <DshPluginSurfaces />
-      <AttachmentImageViewer key={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}`} frame={frame}/>
-      <section
-        id="startup-screen"
-        className="startup-screen"
-        aria-busy={app.startup === "loading"}
-        aria-label="客户端启动"
-        hidden={app.startup === "ready"}
-      >
-        <div className="startup-content">
-          <img className="town-logo-light" src={logo} alt="Portal Desktop" width={56} height={56} />
-          <img className="town-logo-dark" src={logoWhite} alt="Portal Desktop" width={56} height={56} />
-          <span
-            id="startup-spinner"
-            className="startup-spinner"
-            aria-hidden="true"
-            hidden={app.startup !== "loading"}
-          />
-          <p id="startup-message" role="status">
-            {app.startup === "error"
-              ? "配置加载未完成，请重试。原配置不会被覆盖。"
-              : "正在加载配置并恢复连接…"}
-          </p>
-          <button
-            id="startup-retry"
-            className="secondary"
-            hidden={app.startup !== "error"}
-            onClick={() => void app.initialize()}
+      <HomeFileViewer api={app.api.home} frame={frame} scope={app.chatSource} onNotice={app.toast}>
+        <CodeClipboard.Provider value={app.api.copyText}>
+          <AttachmentFileViewer
+            scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`}
+            frame={frame}
           >
-            重试
-          </button>
-        </div>
-      </section>
-      <main id="client-main" hidden={app.startup !== "ready"}>
-        <div className="workspace-body">
-          {app.api.platform === 'darwin' && <div className="workspace-window-drag" aria-hidden="true" />}
-          <WorkspaceNavigation app={app} />
-          <div className="workspace-stage">
-            <div className={`workspace-content${app.view !== "chat" && app.chatSplitVisible ? " split-chat" : ""}`}>
-            <WorkspaceDrawer as="section" edge="left" animateOnMount={false} ref={chatPanel} id="chat-view" className="view" open={app.view === "chat" || app.chatSplitVisible}
-              style={{ "--chat-pane-width": `${chatWidth}px` } as import("react").CSSProperties}>
-              <Topbar model={app} />
-              <SceneRibbon model={app.workspace} />
-              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitVisible} />
-              <div
-                id="welcome"
-                className={app.homeState?.authenticated ? undefined : 'welcome-login'}
-                hidden={!app.snapshot || !!app.chatSource}
-              >
-                <div className="welcome-intro">
-                  <img
-                    className="welcome-logo town-logo-light"
-                    src={logo}
-                    alt="Portal Desktop"
-                    width={88}
-                    height={88}
-                  />
-                  <img className="welcome-logo town-logo-dark" src={logoWhite} alt="Portal Desktop" width={88} height={88} />
-                  <h1>{app.homeState?.authenticated ? '正在准备你的 Being' : '从一个想法开始'}</h1>
-                  {!app.homeState?.authenticated && <p>连接你的 Being，继续对话。</p>}
-                  {app.homeState?.beingConnection === 'checking' && <p>正在连接绑定的 Being…</p>}
-                  {app.homeState?.beingConnection === 'not_bound' && <p>请先初始化或绑定你的 Being。</p>}
-                  {app.homeState?.beingConnection === 'unavailable' && <p>已登录，暂时无法连接你的 Being。</p>}
-                  {app.homeState?.beingConnection === 'legacy' && <p>暂未获取到你的 Being 连接信息。</p>}
-                </div>
-                {app.homeState?.authenticating ? <button className="welcome-connect" type="button"
-                  onClick={() => void app.homeAction('cancel-login')}>取消登录</button>
-                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect welcome-login-button" type="button"
-                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>
-                  <span>连接我的 Being</span>
-                  <span className="welcome-connect-arrow" aria-hidden="true">
-                    <Icon name="arrow-up-right-16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" />
-                  </span>
-                </button>}
-                {app.homeState?.beingConnection === 'not_bound' &&
-                  <button className="welcome-connect" type="button" disabled={!!app.homeBusy}
-                    onClick={() => void app.homeAction(app.homeState?.needsInitialization ? 'initialize' : 'manage-binding')}>
-                    {app.homeState.needsInitialization ? '初始化 Being' : '前往绑定 Being'}
-                  </button>}
-                {(app.homeState?.beingConnection === 'unavailable' || app.homeState?.beingConnection === 'not_bound' || app.homeState?.beingConnection === 'legacy') &&
-                  <button className="button" type="button" disabled={!!app.homeBusy}
-                    onClick={() => void app.homeAction('retry-being')}>重新检查连接</button>}
-                {app.homeState?.error && <p className="form-error" role="alert">{app.homeState.error}</p>}
+            <DshPluginSurfaces />
+            <AttachmentImageViewer
+              key={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}`}
+              frame={frame}
+            />
+            <section
+              id="startup-screen"
+              className="startup-screen"
+              aria-busy={app.startup === 'loading'}
+              aria-label={t('startingApp')}
+              hidden={app.startup === 'ready'}
+            >
+              <div className="startup-content">
+                <img
+                  className="town-logo-light"
+                  src={logo}
+                  alt="Portal Desktop"
+                  width={56}
+                  height={56}
+                />
+                <img
+                  className="town-logo-dark"
+                  src={logoWhite}
+                  alt="Portal Desktop"
+                  width={56}
+                  height={56}
+                />
+                <span
+                  id="startup-spinner"
+                  className="startup-spinner"
+                  aria-hidden="true"
+                  hidden={app.startup !== 'loading'}
+                />
+                <p id="startup-message" role="status">
+                  {app.startup === 'error'
+                    ? t('couldntLoadSettingsTryAgainExisting')
+                    : t('startupLoading')}
+                </p>
+                <button
+                  id="startup-retry"
+                  className="secondary"
+                  hidden={app.startup !== 'error'}
+                  onClick={() => void app.initialize()}
+                >
+                  {commonText('retry')}
+                </button>
               </div>
-              <iframe
-                id="chat-frame"
-                ref={frame}
-                aria-label="Being 对话"
-                hidden={!app.chatSource}
-                sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-                src={app.chatSource || undefined}
-                onLoad={() => {
-                  if (app.chatSource) app.frameLoaded();
-                }}
-              />
-              <Companion model={app.workspace} />
-            </WorkspaceDrawer>
-            <DrawerPresence open={app.view !== "chat"}>{app.view !== "chat" && <WorkspaceDrawer as="section" id="place-panel" className="place-surface central-place" aria-labelledby="view-title">
-              <PlaceContent app={app} view={app.view} />
-            </WorkspaceDrawer>}</DrawerPresence>
-            </div>
-          </div>
-          <SubagentTasks app={app} />
-          <BeingInfo app={app} />
-          <DrawerPresence open={app.subagentSettingsOpen && !app.settingsRoute}>{app.subagentSettingsOpen && !app.settingsRoute && <SubagentModelSettings app={app} />}</DrawerPresence>
-          <DrawerPresence open={app.view === "chat" && (!app.subagentSettingsOpen || Boolean(app.settingsRoute))}>{app.view === "chat" && (!app.subagentSettingsOpen || Boolean(app.settingsRoute)) && <PluginSidebar model={app.plugins} theme={app.colorScheme} contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`} />}</DrawerPresence>
-          <Browser model={app} />
-        </div>
-      </main>
-      {!app.settingsRoute && <Diagnostics model={app} />}
-      <ChatSearch model={app} />
-      <PluginCommands model={app.plugins} />
-      <TownComposer model={app.town} />
-      {app.settingsRoute !== "town" && <TownAuth model={app.town} />}
-      <ClientSettings model={app} />
-      <KitInstall model={app.town} />
-      <KitDelete model={app.town} />
-      <PermissionSettings app={app}/>
-      {app.snapshot?.settings.hasToken && app.work.endpoint && <WorkBlockerDialog key={app.work.endpoint} app={app}/>}
-      <ToolApprovalDialog app={app}/>
-      <DesktopConfirmation api={app.api} />
-      <Toast message={app.toastMessage} copied={app.toastCopied} tone={app.toastTone} quiet={app.view === 'work'} />
-      <EditContextMenu edit={app.api.editSelection} rootSelector="#client-main, dialog[open]"
-        selectionSelector=".reading-text, .chat-message-body, .dialog-body pre" />
-      </AttachmentFileViewer>
-      </CodeClipboard.Provider>
-    </HomeFileViewer>
+            </section>
+            <main id="client-main" hidden={app.startup !== 'ready'}>
+              <div className="workspace-body">
+                {app.api.platform === 'darwin' && (
+                  <div className="workspace-window-drag" aria-hidden="true" />
+                )}
+                <WorkspaceNavigation app={app} />
+                <div className="workspace-stage">
+                  <div
+                    className={`workspace-content${app.view !== 'chat' && app.chatSplitVisible ? ' split-chat' : ''}`}
+                  >
+                    <WorkspaceDrawer
+                      as="section"
+                      edge="left"
+                      animateOnMount={false}
+                      ref={chatPanel}
+                      id="chat-view"
+                      className="view"
+                      open={app.view === 'chat' || app.chatSplitVisible}
+                      style={
+                        { '--chat-pane-width': `${chatWidth}px` } as import('react').CSSProperties
+                      }
+                    >
+                      <Topbar model={app} />
+                      <SceneRibbon model={app.workspace} />
+                      <PanelResizeHandle
+                        panel={chatPanel}
+                        label={t('resizeSideChat')}
+                        edge="right"
+                        width={chatWidth}
+                        onResize={setChatWidth}
+                        initial={640}
+                        min={300}
+                        max={1000}
+                        disabled={app.view === 'chat' || !app.chatSplitVisible}
+                      />
+                      <div
+                        id="welcome"
+                        className={app.homeState?.authenticated ? undefined : 'welcome-login'}
+                        hidden={!app.snapshot || !!app.chatSource}
+                      >
+                        <div className="welcome-intro">
+                          <img
+                            className="welcome-logo town-logo-light"
+                            src={logo}
+                            alt="Portal Desktop"
+                            width={88}
+                            height={88}
+                          />
+                          <img
+                            className="welcome-logo town-logo-dark"
+                            src={logoWhite}
+                            alt="Portal Desktop"
+                            width={88}
+                            height={88}
+                          />
+                          <h1>
+                            {app.homeState?.authenticated
+                              ? t('preparingYourBeing')
+                              : t('startWithAnIdea')}
+                          </h1>
+                          {!app.homeState?.authenticated && (
+                            <p>{t('connectYourBeingToContinueChatting')}</p>
+                          )}
+                          {app.homeState?.beingConnection === 'checking' && (
+                            <p>{t('connectingToYourLinkedBeing')}</p>
+                          )}
+                          {app.homeState?.beingConnection === 'not_bound' && (
+                            <p>{t('setUpOrLinkYourBeing')}</p>
+                          )}
+                          {app.homeState?.beingConnection === 'unavailable' && (
+                            <p>{t('signedInOffline')}</p>
+                          )}
+                          {app.homeState?.beingConnection === 'legacy' && (
+                            <p>{t('noConnectionDetailsForYourBeing')}</p>
+                          )}
+                        </div>
+                        {app.homeState?.authenticating ? (
+                          <button
+                            className="welcome-connect"
+                            type="button"
+                            onClick={() => void app.homeAction('cancel-login')}
+                          >
+                            {t('cancelSignIn')}
+                          </button>
+                        ) : (
+                          !app.homeState?.authenticated &&
+                          app.api.home && (
+                            <button
+                              className="welcome-connect welcome-login-button"
+                              type="button"
+                              disabled={!!app.homeBusy}
+                              onClick={() => void app.homeAction('login')}
+                            >
+                              <span>{t('connectMyBeing')}</span>
+                              <span className="welcome-connect-arrow" aria-hidden="true">
+                                <Icon
+                                  name="arrow-up-right-16"
+                                  width="16"
+                                  height="16"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.25"
+                                />
+                              </span>
+                            </button>
+                          )
+                        )}
+                        {app.homeState?.beingConnection === 'not_bound' && (
+                          <button
+                            className="welcome-connect"
+                            type="button"
+                            disabled={!!app.homeBusy}
+                            onClick={() =>
+                              void app.homeAction(
+                                app.homeState?.needsInitialization
+                                  ? 'initialize'
+                                  : 'manage-binding',
+                              )
+                            }
+                          >
+                            {app.homeState.needsInitialization ? t('setUpBeing') : t('linkBeing')}
+                          </button>
+                        )}
+                        {(app.homeState?.beingConnection === 'unavailable' ||
+                          app.homeState?.beingConnection === 'not_bound' ||
+                          app.homeState?.beingConnection === 'legacy') && (
+                          <button
+                            className="button"
+                            type="button"
+                            disabled={!!app.homeBusy}
+                            onClick={() => void app.homeAction('retry-being')}
+                          >
+                            {t('checkConnectionAgain')}
+                          </button>
+                        )}
+                        {app.homeState?.error && (
+                          <p className="form-error" role="alert">
+                            {app.homeState.error}
+                          </p>
+                        )}
+                      </div>
+                      <iframe
+                        id="chat-frame"
+                        ref={frame}
+                        aria-label={t('beingChat')}
+                        hidden={!app.chatSource}
+                        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
+                        src={app.chatSource || undefined}
+                        onLoad={() => {
+                          if (app.chatSource) app.frameLoaded();
+                        }}
+                      />
+                      <Companion model={app.workspace} />
+                    </WorkspaceDrawer>
+                    <DrawerPresence open={app.view !== 'chat'}>
+                      {app.view !== 'chat' && (
+                        <WorkspaceDrawer
+                          as="section"
+                          id="place-panel"
+                          className="place-surface central-place"
+                          aria-labelledby="view-title"
+                        >
+                          <PlaceContent app={app} view={app.view} />
+                        </WorkspaceDrawer>
+                      )}
+                    </DrawerPresence>
+                  </div>
+                </div>
+                <SubagentTasks app={app} />
+                <BeingInfo app={app} />
+                <DrawerPresence open={app.subagentSettingsOpen && !app.settingsRoute}>
+                  {app.subagentSettingsOpen && !app.settingsRoute && (
+                    <SubagentModelSettings app={app} />
+                  )}
+                </DrawerPresence>
+                <DrawerPresence
+                  open={
+                    app.view === 'chat' && (!app.subagentSettingsOpen || Boolean(app.settingsRoute))
+                  }
+                >
+                  {app.view === 'chat' &&
+                    (!app.subagentSettingsOpen || Boolean(app.settingsRoute)) && (
+                      <PluginSidebar
+                        model={app.plugins}
+                        theme={app.colorScheme}
+                        contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+                      />
+                    )}
+                </DrawerPresence>
+                <Browser model={app} />
+              </div>
+            </main>
+            {!app.settingsRoute && <Diagnostics model={app} />}
+            <ChatSearch model={app} />
+            <PluginCommands model={app.plugins} />
+            <TownComposer model={app.town} />
+            {app.settingsRoute !== 'town' && <TownAuth model={app.town} />}
+            <ClientSettings model={app} />
+            <KitInstall model={app.town} />
+            <KitDelete model={app.town} />
+            <PermissionSettings app={app} />
+            {app.snapshot?.settings.hasToken && app.work.endpoint && (
+              <WorkBlockerDialog key={app.work.endpoint} app={app} />
+            )}
+            <ToolApprovalDialog app={app} />
+            <DesktopConfirmation api={app.api} />
+            <Toast
+              message={app.toastMessage}
+              copied={app.toastCopied}
+              tone={app.toastTone}
+              quiet={app.view === 'work'}
+            />
+            <EditContextMenu
+              edit={app.api.editSelection}
+              rootSelector="#client-main, dialog[open]"
+              selectionSelector=".reading-text, .chat-message-body, .dialog-body pre"
+            />
+          </AttachmentFileViewer>
+        </CodeClipboard.Provider>
+      </HomeFileViewer>
     </SidePanelContext.Provider>
   );
 }
@@ -231,35 +391,81 @@ export function App({ model }: { model: AppModel }) {
 function PlaceContent({ app, view }: { app: AppModel; view: string }) {
   useModel(app.town);
   const plugins = useModel(app.plugins);
-  const selectedPlugin = plugins.selected?.placement === 'page'
-    ? plugins.library.plugins.find(plugin => plugin.enabled && plugin.manifest.id === plugins.selected?.id)
-    : undefined;
-  if (view === "work") return <WorkPlace app={app} />;
+  const selectedPlugin =
+    plugins.selected?.placement === 'page'
+      ? plugins.library.plugins.find(
+          (plugin) => plugin.enabled && plugin.manifest.id === plugins.selected?.id,
+        )
+      : undefined;
+  if (view === 'work') return <WorkPlace app={app} />;
   return (
     <>
       <PlaceHeading
         view={view}
-        title={view === 'ui-examples' ? '智能交互示例' : view === 'plugins' ? selectedPlugin?.manifest.name : undefined}
-        actions={view !== 'ui-examples' && <>
-          <PluginSlots model={app.plugins} />
-          {view === 'plugins' && <IconButton className="plugin-manage-button" label="管理插件" onClick={() => plugins.manage()}>
-            <Icon name="more-filled" />
-          </IconButton>}
-        </>}
+        title={
+          view === 'ui-examples'
+            ? t('interactiveExamples')
+            : view === 'plugins'
+              ? selectedPlugin?.manifest.name
+              : undefined
+        }
+        actions={
+          view !== 'ui-examples' && (
+            <>
+              <PluginSlots model={app.plugins} />
+              {view === 'plugins' && (
+                <IconButton
+                  className="plugin-manage-button"
+                  label={t('managePlugins')}
+                  onClick={() => plugins.manage()}
+                >
+                  <Icon name="more-filled" />
+                </IconButton>
+              )}
+            </>
+          )
+        }
         chatExpanded={app.chatSplitVisible}
         onToggleChat={app.toggleChatSplit}
         navigate={app.navigate}
-        onBack={view !== "ui-examples" && (app.settingsRoute === "portal" || app.town.returnView) ? app.returnFromPlace : undefined}
-        onForward={view !== "ui-examples" && app.town.forwardView ? app.forwardFromPlace : undefined}
-        onClose={view === "ui-examples" ? () => app.returnFromUIExamples() : app.closePlace}
+        onBack={
+          view !== 'ui-examples' && (app.settingsRoute === 'portal' || app.town.returnView)
+            ? app.returnFromPlace
+            : undefined
+        }
+        onForward={
+          view !== 'ui-examples' && app.town.forwardView ? app.forwardFromPlace : undefined
+        }
+        onClose={view === 'ui-examples' ? () => app.returnFromUIExamples() : app.closePlace}
       />
-      {view === "ui-examples" ? <UIExamplesPlace key={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ""}`} app={app} /> : <div className="plugin-place-layout">
-        <div className="plugin-place-main">
-          {view === "portal" ? <Portal model={app} /> : view !== "plugins" && <Town model={app.town} visible />}
-          {view === 'plugins' && <Plugins model={app.plugins} theme={app.colorScheme} contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`} />}
+      {view === 'ui-examples' ? (
+        <UIExamplesPlace
+          key={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}`}
+          app={app}
+        />
+      ) : (
+        <div className="plugin-place-layout">
+          <div className="plugin-place-main">
+            {view === 'portal' ? (
+              <Portal model={app} />
+            ) : (
+              view !== 'plugins' && <Town model={app.town} visible />
+            )}
+            {view === 'plugins' && (
+              <Plugins
+                model={app.plugins}
+                theme={app.colorScheme}
+                contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+              />
+            )}
+          </div>
+          <PluginSidebar
+            model={app.plugins}
+            theme={app.colorScheme}
+            contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+          />
         </div>
-        <PluginSidebar model={app.plugins} theme={app.colorScheme} contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`} />
-      </div>}
+      )}
     </>
   );
 }
@@ -275,32 +481,81 @@ function WorkPlace({ app }: { app: AppModel }) {
       else {
         const { panel, importing, goalId, itemId, selectedId, resultTurnId, projectId } = app.work;
         if (importing) app.focusWork({ page: 'imports' });
-        else if (resultTurnId && selectedId) app.focusWork({ page: 'results', id: resultTurnId, taskId: selectedId });
+        else if (resultTurnId && selectedId)
+          app.focusWork({ page: 'results', id: resultTurnId, taskId: selectedId });
         else if (panel === 'goals') app.focusWork({ page: 'goals', id: goalId || undefined });
-        else if (panel === 'items') app.focusWork({ page: 'items', id: itemId || (isWorkProjectId(projectId) ? projectId : undefined) });
-        else if (panel === 'sessions') app.focusWork({ page: 'sessions', id: selectedId || undefined });
-        else app.focusWork({ page: panel, id: panel === 'results' && isWorkProjectId(projectId) ? projectId : undefined });
+        else if (panel === 'items')
+          app.focusWork({
+            page: 'items',
+            id: itemId || (isWorkProjectId(projectId) ? projectId : undefined),
+          });
+        else if (panel === 'sessions')
+          app.focusWork({ page: 'sessions', id: selectedId || undefined });
+        else
+          app.focusWork({
+            page: panel,
+            id: panel === 'results' && isWorkProjectId(projectId) ? projectId : undefined,
+          });
       }
     }
     previousPlugin.current = viewingPlugin;
   }, [app, viewingPlugin]);
-  const visibleId = app.workLocation.page === 'results' ? app.workLocation.taskId : app.workLocation.id;
+  const visibleId =
+    app.workLocation.page === 'results' ? app.workLocation.taskId : app.workLocation.id;
   useEffect(() => {
-    if (!viewingPlugin || app.view !== 'work' || !app.chatSplitVisible || !app.chatSource || app.chatLoading || !visibleId) return;
-    const kind = isWorkProjectId(visibleId) ? 'project' : workGoalId.test(visibleId) || workItemId.test(visibleId) || workSessionId.test(visibleId) ? 'read' : '';
+    if (
+      !viewingPlugin ||
+      app.view !== 'work' ||
+      !app.chatSplitVisible ||
+      !app.chatSource ||
+      app.chatLoading ||
+      !visibleId
+    )
+      return;
+    const kind = isWorkProjectId(visibleId)
+      ? 'project'
+      : workGoalId.test(visibleId) || workItemId.test(visibleId) || workSessionId.test(visibleId)
+        ? 'read'
+        : '';
     if (!kind) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
     app.post({ type: 'beings:work-view', revision, href: `beings://work/${visibleId}#${kind}` });
     return () => app.post({ type: 'beings:work-view', revision, href: '' });
-  }, [app, viewingPlugin, visibleId, app.view, app.chatSplitVisible, app.chatSource, app.chatLoading, app.snapshot?.chatScene?.scene_id]);
+  }, [
+    app,
+    viewingPlugin,
+    visibleId,
+    app.view,
+    app.chatSplitVisible,
+    app.chatSource,
+    app.chatLoading,
+    app.snapshot?.chatScene?.scene_id,
+  ]);
   if (!provider || !plugins.api) return <Work app={app} />;
   const view = provider.manifest.contributes.workView!;
-  return <>
-    <PlaceHeading view="work" title="事项" chatExpanded={app.chatSplitVisible} onToggleChat={app.toggleChatSplit} navigate={app.navigate} onClose={app.closePlace} />
-    <section className="plugin-page view" aria-label="事项插件">
-      <PluginFrame key={`${provider.manifest.id}:${provider.sha256}:${view}:${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.town.live?.generation}`}
-        api={plugins.api} model={plugins} id={provider.manifest.id} view={view} theme={app.colorScheme} title={provider.manifest.name}
-        workLocation={app.workLocation} onWorkFocus={app.focusWork} />
-    </section>
-  </>;
+  return (
+    <>
+      <PlaceHeading
+        view="work"
+        title={t('tasks')}
+        chatExpanded={app.chatSplitVisible}
+        onToggleChat={app.toggleChatSplit}
+        navigate={app.navigate}
+        onClose={app.closePlace}
+      />
+      <section className="plugin-page view" aria-label={t('tasksPlugin')}>
+        <PluginFrame
+          key={`${provider.manifest.id}:${provider.sha256}:${view}:${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.town.live?.generation}`}
+          api={plugins.api}
+          model={plugins}
+          id={provider.manifest.id}
+          view={view}
+          theme={app.colorScheme}
+          title={provider.manifest.name}
+          workLocation={app.workLocation}
+          onWorkFocus={app.focusWork}
+        />
+      </section>
+    </>
+  );
 }

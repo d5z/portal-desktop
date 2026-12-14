@@ -1,0 +1,380 @@
+import { translator } from '../../shared/i18n';
+
+export const messages = {
+  conversationChanged: { en: 'The conversation has changed.', zh: '当前对话已切换。' },
+  legacyHistoryUnavailable: {
+    en: 'Previous chat history is unavailable.',
+    zh: '旧聊天记录不可用。',
+  },
+  noLegacyHistory: {
+    en: 'No previous history is available to import into this conversation.',
+    zh: '当前对话没有可导入的旧记录。',
+  },
+  couldNotLoadChatHistory: { en: 'Could not load chat history.', zh: '历史记录读取失败' },
+  historyTime: { en: '{month}/{day}/{year} {time}', zh: '{year}年{month}月{day}日 {time}' },
+  couldNotLoadModelRoutes: { en: 'Could not load model routes.', zh: '无法读取模型线路。' },
+  couldNotLoadModelConfiguration: {
+    en: 'Could not load model configuration.',
+    zh: '无法读取模型配置。',
+  },
+  connectors: { en: 'Connectors', zh: '连接器' },
+  connectorDescription: {
+    en: 'Use a connected app in this message or find more apps.',
+    zh: '在本条消息中使用已连接的应用或查找可连接的应用',
+  },
+  work: { en: 'Work', zh: '事项' },
+  describeTheOutcomeBeingWillPlan: {
+    en: 'Describe the outcome. Being will plan, delegate, and follow up.',
+    zh: '描述想达成的结果，由 Being 规划、派发和跟进',
+  },
+  conversations: { en: 'Conversations', zh: '对话' },
+  findOrSwitchConversationsCreateRename: {
+    en: 'Find or switch conversations. Create, rename, or remove them in the main chat.',
+    zh: '查询和切换客户端对话，在主对话中创建、改名或移除',
+  },
+  generateImage: { en: 'Generate image', zh: '出图' },
+  imageDescription: {
+    en: 'Create or edit an image from a description.',
+    zh: '根据描述生成或编辑图片',
+  },
+  intelligentUi: { en: 'Intelligent UI', zh: '智能 UI' },
+  createOrEditAnInteractiveInterface: {
+    en: 'Create or edit an interactive interface.',
+    zh: '生成或修改可交互界面',
+  },
+  createDocument: { en: 'Create document', zh: '生成文档' },
+  createAnHtmlPageOrMarkdown: {
+    en: 'Create an HTML page or Markdown document.',
+    zh: '生成 HTML 页面或 Markdown 文档',
+  },
+  useCloudComputer: { en: 'Use cloud computer', zh: '使用云电脑' },
+  computerDescription: {
+    en: 'Run tasks and deliver files from a cloud computer.',
+    zh: '在云电脑上执行任务、生成并交付文件',
+  },
+  delegateTasksToSubagentsAndSummarize: {
+    en: 'Delegate tasks to subagents and summarize the results.',
+    zh: '委派子代理处理任务并汇总结果',
+  },
+  unlabeledConversation: { en: 'Unlabeled conversation', zh: '未标记对话' },
+  truncated: { en: '\n… Middle omitted for length …\n', zh: '\n…（内容过长，已省略中间部分）…\n' },
+  thinking: { en: 'Thinking', zh: '在思考' },
+  recalling: { en: 'Recalling', zh: '在回忆' },
+  reflecting: { en: 'Reflecting', zh: '在反思' },
+  searching: { en: 'Searching', zh: '在搜索' },
+  browsing: { en: 'Browsing', zh: '在浏览' },
+  reading: { en: 'Reading', zh: '在阅读' },
+  writing: { en: 'Writing', zh: '在编写' },
+  running: { en: 'Running', zh: '在执行' },
+  inspecting: { en: 'Inspecting', zh: '在查看' },
+  takingAction: { en: 'Taking action', zh: '在行动' },
+  registrationIncomplete: {
+    en: 'File registration incomplete. Check the tool output.',
+    zh: '转存登记未完成，请查看工具返回详情',
+  },
+  temporaryLinksHidden: {
+    en: 'Temporary download links are hidden in tool logs.',
+    zh: '短期下载引用不显示在工具记录中。',
+  },
+  retryCommandHint: {
+    en: 'Check the error details. Review the command, input files, and permissions before retrying.',
+    zh: '查看错误详情，修正命令、输入文件或授权问题后再试。',
+  },
+  wechatUpdated: {
+    en: 'The WeChat connection changed. Rediscover tools, clear the old cursor, and omit cursor on the first read. Then use the new nextCursor as returned. Do not resend messages automatically.',
+    zh: '微信连接已更新。请重新发现工具，清除旧游标，首次不带 cursor 读取，再原样使用新的 nextCursor。不要自动重发消息。',
+  },
+  wechatManaged: {
+    en: 'Automatic messaging is enabled. Stop reading manually to avoid cursor conflicts.',
+    zh: '消息由自动收发服务管理。请停止手动读取，避免争用消息游标。',
+  },
+  wechatExpired: {
+    en: 'WeChat authorization expired. Reconnect the account in app settings, then refresh the tools. Do not resend messages automatically.',
+    zh: '微信授权已失效，请到应用设置重新连接所选账户，再刷新工具。不要自动重发消息。',
+  },
+  feishuAppPermissions: {
+    en: 'Ask the app owner to enable and publish the required permissions on the Feishu Open Platform.',
+    zh: '请应用负责人在飞书开放平台开通并发布所需权限。',
+  },
+  feishuUserPermissions: {
+    en: 'Authorize this Feishu account again. Return to chat and check the original result before retrying.',
+    zh: '当前飞书账号缺少用户授权。请重新授权后回到聊天，核对原操作结果后再试。',
+  },
+  toolFailedTheServerProvidedNo: {
+    en: 'Tool failed. The server provided no details.',
+    zh: '工具执行失败，服务端未返回详情',
+  },
+  runningStatus: { en: 'Running', zh: '执行中' },
+  queued: { en: 'Queued', zh: '已排队' },
+  finished: { en: 'Finished', zh: '执行结束' },
+  failed: { en: 'Failed', zh: '执行失败' },
+  interrupted: { en: 'Interrupted', zh: '执行中断' },
+  runStatusUnknown: { en: 'Run status unknown', zh: '运行状态未知' },
+  canceled: { en: 'Canceled', zh: '执行已取消' },
+  runQuotaExhausted: { en: 'Run quota exhausted', zh: '执行额度已用尽' },
+  timedOut: { en: 'Timed out', zh: '执行超时' },
+  builtInSubagent: { en: 'Built-in subagent', zh: '内置 Subagent' },
+  viewDelivery: { en: 'View delivery', zh: '查看交付' },
+  manageTask: { en: 'Manage task', zh: '处理任务' },
+  viewTask: { en: 'View task', zh: '查看任务' },
+  answerQuestion: { en: 'Answer question', zh: '答复问题' },
+  checkOriginalAssignment: { en: 'Check original assignment', zh: '核对原派发' },
+  viewReviewProgress: { en: 'View review progress', zh: '查看审核进度' },
+  reviewDelivery: { en: 'Review delivery', zh: '审核交付' },
+  viewPrerequisite: { en: 'View prerequisite', zh: '查看前置任务' },
+  viewProgress: { en: 'View progress', zh: '查看进度' },
+  statusUnconfirmed: { en: 'Status unconfirmed', zh: '状态待核对' },
+  noDeliveryReadyForReview: { en: 'No delivery ready for review', zh: '暂无可审核交付' },
+  standaloneRun: { en: 'Standalone run', zh: '独立执行会话' },
+  openRun: { en: 'Open run', zh: '打开执行会话' },
+  upTo100AttachmentsPerMessage: {
+    en: 'Up to 100 attachments per message.',
+    zh: '每条消息最多添加 100 个附件',
+  },
+  attachmentLimit: {
+    en: 'Each attachment must be {value} MiB or smaller. {name}',
+    zh: '每个附件最大 {value} MiB：{name}',
+  },
+  draftChanged: {
+    en: 'Draft or attachments changed. Review and resend.',
+    zh: '草稿或附件已变更，请确认后重新发送。',
+  },
+  unableToLoadModelSettingsCheck: {
+    en: 'Unable to load model settings. Check the Being connection.',
+    zh: '无法读取模型设置，请检查 Being 连接。',
+  },
+  applyingSettings: { en: 'Applying settings…', zh: '正在应用设置…' },
+  enterTheProvidersApiKey: {
+    en: 'Enter the provider’s API key.',
+    zh: '请填写该服务商的 API 密钥。',
+  },
+  unableToSaveSettingsTryAgain: {
+    en: 'Unable to save settings. Try again later.',
+    zh: '设置未能保存，请稍后重试。',
+  },
+  restoredTheLastWorkingConfiguration: {
+    en: 'Restored the last working configuration',
+    zh: '已恢复上次可用配置',
+  },
+  settingsUpdated: { en: 'Settings updated', zh: '设置已更新' },
+  checkHistoryBeforeRemoval: {
+    en: 'Delivery unconfirmed. Check history before removing this queued message.',
+    zh: '发送状态待确认，请核对历史后移除待发记录',
+  },
+  unableToSaveEditsTryAgain: { en: 'Unable to save edits. Try again.', zh: '无法保存编辑，请重试' },
+  canceledLocallyServerSyncPending: {
+    en: 'Canceled locally. Server sync pending.',
+    zh: '本地已取消；服务端状态尚未同步',
+  },
+  unableToSaveCancellationTryAgain: {
+    en: 'Unable to save cancellation. Try again.',
+    zh: '无法保存取消操作，请重试',
+  },
+  unableToSaveDeliveryStatusTry: {
+    en: 'Unable to save delivery status. Try again.',
+    zh: '无法保存发送状态，请重试',
+  },
+  attachmentSendCanceled: { en: 'Attachment send canceled', zh: '已取消附件发送' },
+  attachmentCount: { en: '[Files sent: {length}]', zh: '[发送了 {length} 个文件]' },
+  deliveryStatusHasNotSyncedCheck: {
+    en: 'Delivery status has not synced. Check history.',
+    zh: '发送状态尚未同步，请核对历史',
+  },
+  attachmentDeclined: {
+    en: 'Attachment message declined. Retry or cancel.',
+    zh: '附件消息未被接受，请重试或取消',
+  },
+  deliveryUnconfirmed: {
+    en: 'Delivery unconfirmed. Check history. This message won’t be resent automatically.',
+    zh: '发送结果待确认，请核对历史；不会自动重发',
+  },
+  attachmentProcessingFailed: { en: 'Attachment processing failed.', zh: '附件处理失败' },
+  retryAttachmentProcessing: { en: 'Retry attachment processing', zh: '重试附件处理' },
+  waitingForConnectionOrLocalStorage: {
+    en: 'Waiting for connection or local storage',
+    zh: '等待连接或本地存储恢复',
+  },
+  queueAttachmentFailed: {
+    en: 'Previous attachment processing failed. Retry or remove this queued message.',
+    zh: '上次附件处理失败，请重试或删除这条排队消息',
+  },
+  queueAttachmentDiagnostic: {
+    en: 'Retry the attachment or remove this queued message. Original error: {detail}',
+    zh: '请重试附件处理或删除这条排队消息。原始错误：{detail}',
+  },
+  queueRecoveryFailed: {
+    en: 'Could not recover the local queue. Automatic sending paused. Reopen this page to try again.',
+    zh: '无法恢复本地排队记录，已暂停自动发送。请重新打开页面重试。',
+  },
+  queuedMessageNotSavedRetryBefore: {
+    en: 'Queued message not saved. Retry before sending.',
+    zh: '待发消息暂未保存，重试后才能发送',
+  },
+  retrySavingQueuedMessage: { en: 'Retry saving queued message', zh: '重试保存待发消息' },
+  thinkingStatus: { en: 'Thinking…', zh: '思考中' },
+  stopped: { en: 'Stopped', zh: '已停止' },
+  runInterrupted: { en: 'Run interrupted', zh: '运行中断' },
+  processed: { en: 'Processed', zh: '已处理' },
+  ended: { en: 'Ended', zh: '已结束' },
+  messageReceived: { en: 'Message received', zh: '消息已接收' },
+  waitingForReplyToResume: { en: 'Waiting for reply to resume', zh: '等待接续回复' },
+  runningValue: { en: 'Running {value}', zh: '正在运行 {value}' },
+  connectionUnstableRetrying: { en: 'Connection unstable. Retrying…', zh: '连接不稳定，正在重试…' },
+  reconnecting: { en: 'Reconnecting…', zh: '重连中…' },
+  connectionDetail: { en: '{banner} ({detail})', zh: '{banner}（{detail}）' },
+  offlineWillResumeWhenConnected: {
+    en: 'Offline. Will resume when connected.',
+    zh: '已离线，恢复网络后会自动继续',
+  },
+  toolRunning: { en: 'Running {value} ({secs}s)…', zh: '{value} 执行中（{secs}s）…' },
+  firstResponsePending: {
+    en: 'No response yet ({secs}s). Checking connection…',
+    zh: '还没收到第一个回应（{secs}s），正在检查连接…',
+  },
+  replyPending: {
+    en: 'Still waiting for a response ({secs}s). Checking connection…',
+    zh: '还在等待回应（{secs}s），正在检查连接…',
+  },
+  pausedToRespondToYou: { en: 'Paused to respond to you', zh: '放下手头的事，转向你' },
+  replacedByANewConversation: { en: 'Replaced by a new conversation', zh: '被新的对话取代' },
+  continuationTime: {
+    en: '· Paused to respond to you · {value} ·',
+    zh: '· 放下手头的事，转向你 · {value} ·',
+  },
+  connectingRetrying: { en: 'Connecting. Retrying…', zh: '连接中，正在重试...' },
+  connectionFailed: {
+    en: '⚠ Connection failed. Check your network and try again.',
+    zh: '⚠ 网络连接失败，请检查网络后重试',
+  },
+  retryInOriginalConversation: {
+    en: 'Return to the original conversation to retry.',
+    zh: '请切换回这条消息所属的对话后重试。',
+  },
+  stillWaitingForProgressThisTask: {
+    en: 'Still waiting for progress. This task may take a while.',
+    zh: '等了很久都没有新进展，可能是执行时间较长',
+  },
+  checkNow: { en: 'Check now', zh: '检查一下' },
+  waitingForAServerUpdate: {
+    en: 'Waiting for a server update…',
+    zh: '服务端还没有新进展，正在继续等待…',
+  },
+  connectionLostReconnecting: {
+    en: 'Connection lost. Reconnecting…',
+    zh: '连接中断了，正在自动恢复…',
+  },
+  serverIdle: {
+    en: 'No server updates. Checking again in {value}s.',
+    zh: '服务端也没有新进展，{value} 秒后再检查一次',
+  },
+  replyFailed: { en: 'Reply failed', zh: '回复失败' },
+  deliveryUnconfirmedCheckHistory: {
+    en: '⚠ Delivery unconfirmed. Check history.',
+    zh: '⚠ 发送结果待确认，请核对历史',
+  },
+  serviceUnavailableWarning: {
+    en: '⚠ The service cannot receive messages right now.',
+    zh: '⚠ 服务暂时无法接收消息',
+  },
+  invalidInterfaceContext: {
+    en: 'Invalid Intelligent UI context. Message not sent.',
+    zh: '智能 UI 上下文无效，未发送',
+  },
+  chatUnavailable: {
+    en: 'Unable to send messages. Check the startup notice and restart the client.',
+    zh: '客户端对话不可用，暂时无法发送消息。请检查启动提示并重启客户端。',
+  },
+  submissionUnconfirmed: {
+    en: 'Submission unconfirmed. Check Work before assigning again.',
+    zh: '尚未收到提交回执，请先到事项核对进度，避免重复派发。',
+  },
+  serviceUnavailable: {
+    en: 'The service cannot receive messages right now.',
+    zh: '服务暂时无法接收消息',
+  },
+  replyInterruptedRefreshHistoryToSee: {
+    en: '⚠ Reply interrupted. Refresh history to see later replies.',
+    zh: '⚠ 回复连接中断，请刷新历史查看后续回复。',
+  },
+  stoppedWaiting: { en: 'Stopped waiting', zh: '已取消等待' },
+  waitCanceled: {
+    en: 'Stopped waiting before receiving a run ID. Check whether the server received the message.',
+    zh: '已取消本次等待；尚未取得执行标识，服务端是否已接收消息仍待核对。',
+  },
+  stopUnconfirmedStillReceivingTheReply: {
+    en: 'Stop unconfirmed. Still receiving the reply.',
+    zh: '停止尚未确认，仍在接收回复',
+  },
+  stopAgain: { en: 'Stop again', zh: '再次停止' },
+  turnAlreadyEnded: {
+    en: 'This turn ended. No need to stop again.',
+    zh: '本轮处理已结束，无需再次停止。',
+  },
+  waitTimedOutResultUnconfirmed: {
+    en: 'Wait timed out. Result unconfirmed.',
+    zh: '等待超时，结果待确认',
+  },
+  replied: { en: 'Replied', zh: '已回复' },
+  idleTimeout: {
+    en: 'The server was idle for 60 seconds after accepting this message. The client stopped waiting without resending the message or stopping background tasks. Refresh the conversation.',
+    zh: '服务端持续空闲 60 秒，仍未收到这条已接收消息的回复。已释放本地等待状态，未自动重发或停止后台任务。请刷新会话。',
+  },
+  replyTimeout: {
+    en: 'No final reply after 5 minutes. Background tasks may still be running. The client stopped waiting without sending a stop request. Refresh the conversation.',
+    zh: '连续等待 5 分钟仍未确认最终回复。后台任务可能仍在运行，本次等待超时未发送停止指令。请刷新会话。',
+  },
+  switchedToCurrentConversation: { en: 'Switched to current conversation', zh: '已切换到当前对话' },
+  thisSbsActivityEndedFollowIts: {
+    en: 'This SBS activity ended. Follow its progress in the corresponding conversation.',
+    zh: 'SBS 本段活动已结束，后续进展显示在对应对话。',
+  },
+  attachmentNames: {
+    en: '[Files sent ({length}): {value}]',
+    zh: '[发送了 {length} 个文件: {value}]',
+  },
+  saveUnconfirmedCheckProgressInWork: {
+    en: 'Save unconfirmed. Check progress in Work.',
+    zh: '未收到保存回执，请到事项核对进度。',
+  },
+  textTooLongToCopy: { en: 'Text too long to copy.', zh: '复制内容过长。' },
+  conversationClosed: { en: 'Conversation closed.', zh: '对话已关闭。' },
+  invalidCredentialsReconnectToBeing: {
+    en: 'Invalid credentials. Reconnect to Being.',
+    zh: '连接凭据无效，请重新连接 Being。',
+  },
+  thisConnectionLacksPermissionToCheck: {
+    en: 'This connection lacks permission to check the task.',
+    zh: '当前连接无权查询该任务。',
+  },
+  imageNotFound: {
+    en: 'Image not found for this Being. Check the receipt or try again later.',
+    zh: '当前 Being 下找不到这张图片，请核对回执或稍后重试。',
+  },
+  tooManyRequestsTryAgainLater: {
+    en: 'Too many requests. Try again later.',
+    zh: '查询过于频繁，稍后重试。',
+  },
+  generationStatusUnavailableHttpStatus: {
+    en: 'Generation status unavailable (HTTP {status}).',
+    zh: '暂时无法查询生成状态（HTTP {status}）。',
+  },
+  taskIdMismatchCheckTheReceipt: {
+    en: 'Task ID mismatch. Check the receipt.',
+    zh: '任务标识与回执不一致，请核对回执。',
+  },
+  reconnectingSuffix: { en: ' Reconnecting…', zh: ' 正在自动重连…' },
+  connectionRetry: { en: 'Connection lost. Reconnecting…', zh: '连接中断，正在重连…' },
+  queryInterruptedTryAgain: {
+    en: 'Query interrupted. Try again.',
+    zh: '查询连接中断，请重新查询。',
+  },
+  rejectedWithCode: { en: 'Submission rejected: {code}', zh: '提交未受理：{code}' },
+  submissionRejected: { en: 'Submission rejected', zh: '提交未受理' },
+  emptyFile: { en: 'Cannot add empty file “{name}”.', zh: '不能添加空文件：{name}' },
+  attachmentReadError: {
+    en: '⚠ Unable to read attachment “{name}”.',
+    zh: '⚠ 无法读取附件：{name}',
+  },
+} as const;
+
+export const t = translator(messages);

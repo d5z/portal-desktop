@@ -9,7 +9,16 @@ export function portalConfig(settings: Settings): string {
 
 export function portalArguments(config: string, settings: Settings): string[] {
   // Managed desktop settings override legacy TOMLs without rewriting them.
-  return ['--config', config, '--name', settings.portalName,
-    '--exec-enabled', String(settings.allowExec), '--kits-enabled', String(settings.kitsEnabled),
-    '--permission-mode', permissionMode(settings.permissionMode)];
+  return [
+    '--config',
+    config,
+    '--name',
+    settings.portalName,
+    '--exec-enabled',
+    String(settings.allowExec),
+    '--kits-enabled',
+    String(settings.kitsEnabled),
+    '--permission-mode',
+    permissionMode(settings.permissionMode),
+  ];
 }

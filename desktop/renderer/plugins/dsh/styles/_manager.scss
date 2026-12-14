@@ -1,0 +1,352 @@
+.dsh-manager-backdrop {
+  background: var(--scrim-modal);
+  z-index: 1000;
+}
+
+#third-party-plugins {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 1001;
+  width: min(960px, calc(100vw - 48px));
+  height: min(800px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-dialog);
+  color: var(--text);
+  background: var(--control);
+  -webkit-app-region: no-drag;
+}
+
+#third-party-plugins[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#third-party-plugins.dsh-manager-embedded {
+  display: flex;
+  position: static;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
+  z-index: auto;
+}
+
+.dsh-manager-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 16px;
+}
+
+.dsh-manager-nav button {
+  margin-left: 0;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
+}
+
+.dsh-manager-nav button:not(.primary) {
+  color: var(--secondary);
+}
+
+.dsh-manager-nav button:not(.primary):is(:hover, [aria-expanded='true']) {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.dsh-manager-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#third-party-plugins .dsh-manager-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: auto;
+  min-height: 72px;
+  padding: 14px 24px;
+  position: static;
+  border-bottom: 1px solid var(--line);
+}
+
+.dsh-manager-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-manager-heading h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-reading);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dsh-manager-heading p {
+  margin: 6px 0 0;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+}
+
+.dsh-manager-heading .close {
+  flex: none;
+}
+
+.dsh-manager-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px 24px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding: 24px;
+}
+
+.dsh-plugin-content {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  font-size: var(--dsh-content-font-size, 14px);
+}
+
+.dsh-plugin-content > * {
+  margin-inline: auto;
+}
+
+.dsh-plugin-content > .dsh-compatibility:first-child {
+  margin: 0 0 16px;
+  padding: 0 0 8px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dsh-plugin-content :is(button, select) {
+  flex-shrink: 0;
+}
+
+.dsh-plugin-content button {
+  white-space: nowrap;
+}
+
+.dsh-plugin-content :is(input, select, textarea) {
+  max-width: 100%;
+}
+
+#third-party-plugins :is(button, input, select, textarea, summary):focus-visible,
+.dsh-rightbar-heading button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+#third-party-plugins input[type='range'] {
+  accent-color: var(--accent);
+}
+
+.dsh-install {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 24px;
+}
+
+#third-party-plugins .dsh-install label {
+  margin: 0;
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+
+.dsh-install > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-install input {
+  flex: 1 1 280px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--control);
+}
+
+.dsh-install button,
+.dsh-actions button {
+  min-height: 36px;
+}
+
+.dsh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-reload {
+  padding: 14px;
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  font-size: var(--font-sm);
+  line-height: var(--lh-reading);
+}
+
+.dsh-reload button {
+  margin-top: 8px;
+}
+
+.dsh-plugin-issue,
+.dsh-operation-issue {
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: var(--font-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.dsh-plugin-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px;
+  border-radius: var(--radius-md);
+}
+
+.dsh-plugin-issue svg {
+  flex: none;
+  width: 18px;
+  margin-top: 1px;
+  fill: none;
+  stroke: var(--warning, #a86b08);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.dsh-plugin-issue p,
+.dsh-operation-issue span {
+  margin: 3px 0 0;
+  color: var(--secondary);
+}
+
+.dsh-plugin-issue details {
+  margin-top: 6px;
+  font-size: var(--font-xs);
+}
+
+.dsh-plugin-issue summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.dsh-operation-issue {
+  display: grid;
+  padding-inline: 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dsh-compatibility {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
+}
+
+.dsh-compatibility summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+
+.dsh-settings-links {
+  display: flex;
+  flex-direction: column;
+  margin-top: 20px;
+}
+
+#client-settings-dialog #settings-panel-plugins .dsh-settings-links > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 74px;
+  padding: 16px 4px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+#client-settings-dialog #settings-panel-plugins .dsh-settings-links > button:hover {
+  background: var(--surface);
+}
+
+.dsh-settings-links > button > span {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-settings-links strong {
+  font-size: var(--font-ui);
+  font-weight: 500;
+}
+
+.dsh-settings-links small {
+  font-size: var(--font-xs);
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.dsh-settings-links svg {
+  transform: rotate(-90deg);
+  color: var(--secondary);
+}
+
+.dsh-panel-entry {
+  position: fixed;
+  left: 80px;
+  bottom: 24px;
+  z-index: 100;
+}
+
+@media (max-width: 600px) {
+  #third-party-plugins {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--radius-xl);
+  }
+
+  #third-party-plugins .dsh-manager-heading {
+    padding: 12px 20px;
+    min-height: 64px;
+  }
+
+  .dsh-manager-body {
+    padding: 20px;
+  }
+
+  .dsh-manager-heading h2 {
+    font-size: var(--font-reading);
+  }
+}

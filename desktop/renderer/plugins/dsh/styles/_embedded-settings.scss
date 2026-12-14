@@ -1,0 +1,168 @@
+/* Settings expand in the list and share the library's single scroll surface. */
+#third-party-plugins.dsh-manager-embedded .dsh-manager-heading {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dsh-manager-embedded .dsh-manager-heading h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.dsh-manager-embedded .dsh-manager-body {
+  overflow: visible;
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+
+.dsh-manager-embedded .dsh-manager-main {
+  overflow: visible;
+}
+
+#third-party-plugins.dsh-manager-embedded {
+  flex-direction: column;
+  background: transparent;
+}
+
+.dsh-list-count {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.dsh-settings-host {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.dsh-model-status {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
+  color: var(--secondary);
+}
+
+.dsh-model-status summary {
+  cursor: pointer;
+}
+
+.dsh-model-status p {
+  margin: 8px 0 0;
+}
+
+#settings-plugin-content-town .plugin-card {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 20px 0;
+}
+
+.dsh-plugin-row-heading .dsh-status {
+  margin-left: auto;
+}
+
+.dsh-utility-section {
+  position: relative;
+  padding: 20px 0;
+  margin-bottom: 20px;
+  border-block: 1px solid var(--line);
+}
+
+.dsh-utility-section > h3,
+.dsh-utility-section > section > h3 {
+  margin: 0 36px 12px 0;
+  font-size: var(--font-md);
+}
+
+.dsh-utility-close {
+  position: absolute;
+  top: 16px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+}
+
+.dsh-utility-close:hover {
+  background: var(--hover);
+}
+
+.dsh-utility-close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.dsh-services,
+.dsh-help,
+.dsh-command-section {
+  max-width: 760px;
+}
+
+@container (max-width: 600px) {
+  .dsh-manager-nav {
+    gap: 4px;
+  }
+
+  .dsh-manager-nav button {
+    padding-inline: 8px;
+  }
+
+  .dsh-plugin-row-heading .dsh-status {
+    margin-left: 0;
+  }
+}
+
+/* Public guidance uses the same compact typography as settings help. */
+.dsh-help {
+  display: grid;
+  gap: 20px;
+  padding-right: 36px;
+}
+
+.dsh-help h3 {
+  margin: 0 0 8px;
+  font-size: var(--font-sm);
+  font-weight: 550;
+}
+
+.dsh-help p {
+  margin: 8px 0 0;
+  font-size: var(--font-xs);
+}
+
+@container (min-width: 560px) {
+  .dsh-help {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+
+:is(#place-panel, #client-settings-dialog) .dsh-manager-nav button {
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+}
+
+#settings-plugin-content-town .plugin-card {
+  display: block;
+}
+
+#settings-plugin-content-town .plugin-card:first-child {
+  padding-top: 0;
+}
+
+#settings-plugin-content-town .plugin-actions {
+  display: block;
+  margin-top: 24px;
+}

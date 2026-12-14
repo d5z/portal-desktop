@@ -1,6 +1,7 @@
+import { probeStream, settledReplayEvents } from '../../desktop/renderer/chat/runtime/recovery';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {ChatState} from '../../desktop/renderer/chat/models/chat';
-import {createChatRuntime} from '../../desktop/renderer/chat/services/runtime';
+import {createChatRuntime} from '../support/scene-runtime';
 import {sceneItems} from '../../desktop/renderer/chat/models/scenes';
 
 beforeEach(() => {
@@ -51,6 +52,45 @@ async function fixture(apiPrefix = "", options: any = {}) {
     emit: (event:string, data:object) => stream.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)),
   };
 }
+
+it.each([204, 503, 'offline'])('releases an unconfirmed Home send after a bounded wait (%s)', async status => {
+  vi.stubGlobal('location', new URL('beings://chat/?home_session=1&scene_id=room'));
+  const f = await fixture('/v1/me/heart/chat');
+  try {
+    f.setPost(() => {
+      if (typeof status !== 'number') throw new TypeError('offline');
+      return new Response(null, {status});
+    });
+    await f.runtime.send('await history');
+    await vi.advanceTimersByTimeAsync(50);
+    const run = f.state.items.find(item => item.kind === 'run')!;
+    expect(run).toMatchObject({status:'waiting',waitingForReply:true});
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(run).toMatchObject({outcome:'timeout',waitingForReply:false});
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it('ignores delayed health results and browser events after the scene owner is disposed', async () => {
+  const onConnection = vi.fn();
+  const f = await fixture('', {onConnection});
+  await vi.advanceTimersByTimeAsync(10);
+  let finish!: (response: Response) => void;
+  f.fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
+  window.dispatchEvent(new Event('offline'));
+  window.dispatchEvent(new Event('online'));
+  expect(f.fetcher.mock.calls.at(-1)?.[0]).toContain('/health');
+  expect(onConnection).toHaveBeenLastCalledWith('reconnecting');
+  f.runtime.dispose();
+  f.fetcher.mockClear();
+  onConnection.mockClear();
+  finish(new Response('OK replaced'));
+  window.dispatchEvent(new Event('offline'));
+  window.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(onConnection).not.toHaveBeenCalled();
+  expect(f.fetcher).not.toHaveBeenCalled();
+});
 
 it('batches reasoning packets while preserving immediate phase changes and the last fragment', async () => {
   const f = await fixture();
@@ -213,10 +253,20 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
     expect(notice).toMatchObject({retry:expect.any(Function),retryLabel:'重试'});
     expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({outcome:'error'});
     expect(f.state.sendWillQueue).toBe(false);
+    vi.stubGlobal('FileReader', class {
+      result = 'data:text/plain;base64,cHJpdmF0ZQ==';
+      onload = () => {};
+      readAsDataURL() { this.onload(); }
+    });
+    f.state.draft = 'unrelated draft';
+    f.runtime.handleFiles([new File(['private'], 'private.txt', { type: 'text/plain' })]);
     f.setPost(()=>Response.json({queued:true},{status:202}));
     if (notice?.kind === 'message') await notice.retry!();
     await vi.advanceTimersByTimeAsync(20);
     expect(f.posts).toHaveLength(attempts + 1);
+    expect(f.posts.at(-1)).toEqual(f.posts.at(-2));
+    expect(f.state.draft).toBe('unrelated draft');
+    expect(f.state.files.map(file => file.name)).toEqual(['private.txt']);
     expect(f.state.items.filter(i=>i.kind==='message' && i.text==='second never delivered')).toHaveLength(1);
     expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({status:'queued'});
   } finally {f.runtime.dispose();}
@@ -466,7 +516,8 @@ it('brings in a short autonomous reply from history without refresh or focus', a
 });
 
 it('skips an already rendered reply when its live stream is discovered again for replay', async () => {
-  const f = await fixture();
+  const activity = vi.fn();
+  const f = await fixture('', { onSceneActivity: activity });
   try {
     await f.runtime.send('first');
     await vi.advanceTimersByTimeAsync(20);
@@ -481,6 +532,7 @@ it('skips an already rendered reply when its live stream is discovered again for
     const answers = () => f.state.items.filter(i => i.kind === 'message' && i.text === 'same answer');
     expect(answers()).toHaveLength(1);
     expect(answers()[0]).toMatchObject({historySeq:9422});
+    expect(activity).toHaveBeenLastCalledWith({room:'done'});
 
     f.setActive({stream_id:'human-1',origin:'human',scene_id:'room',finished:false,next_seq:4,events:[
       {seq:1,event:'content_block_delta',data:text},
@@ -489,6 +541,8 @@ it('skips an already rendered reply when its live stream is discovered again for
     ]});
     await vi.advanceTimersByTimeAsync(11000);
     expect(answers()).toHaveLength(1);
+    expect(activity).toHaveBeenLastCalledWith({room:'done'});
+    expect(f.state.thinking).toBe(false);
     expect(f.fetcher.mock.calls.some(([url]) => new URL(url).searchParams.get('after') === '3' &&
       new URL(url).pathname === '/api/stream/active')).toBe(true);
 
@@ -500,6 +554,63 @@ it('skips an already rendered reply when its live stream is discovered again for
     await vi.advanceTimersByTimeAsync(2000);
     expect(answers()).toHaveLength(2);
   } finally {f.runtime.dispose();}
+});
+
+it('binds reused sequence numbers to the current history and ignores a late retired receipt', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('first');
+    await vi.advanceTimersByTimeAsync(20);
+    const receipt = (epoch: string, seq = 1) => ({
+      scene_id: 'room', persisted: {kind: 'self', seq, history_epoch: epoch, from: 'final', stream_id: 'human-1'},
+    });
+    for (const epoch of ['initial', 'replacement']) {
+      f.emit('content_block_delta', {scene_id: 'room', delta: {text: epoch}});
+      f.emit('meta', receipt(epoch));
+      f.emit('message_stop', {scene_id: 'room'});
+      await vi.advanceTimersByTimeAsync(20);
+      expect(f.state.historyEpoch).toBe(epoch);
+      expect(f.state.items.filter(item => item.kind === 'message' && item.historySeq))
+        .toMatchObject([{historySeq: 1, text: epoch}]);
+    }
+    f.emit('meta', receipt('initial', 2));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.historyEpoch).toBe('replacement');
+    expect(f.state.items).toContainEqual(expect.objectContaining({historySeq: 1, text: 'replacement'}));
+  } finally { f.runtime.dispose(); }
+});
+
+it('discards partial pages if the live stream changes history while the next page fails', async () => {
+  const f = await fixture();
+  try {
+    f.history.push({seq: 1, role: 'being', scene_id: 'room', content: 'previous baseline'});
+    await f.runtime.refreshHistory();
+    await f.runtime.send('replace');
+    await vi.advanceTimersByTimeAsync(20);
+    const original = fetch;
+    let failPage!: (error: Error) => void;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname !== '/api/history') return original(input, init);
+      const after = url.searchParams.get('after');
+      if (after === '1')
+        return Response.json({messages: [{seq: 2, role: 'being', scene_id: 'room', content: 'previous page'}]});
+      if (after === '2') return new Promise<Response>((_, reject) => { failPage = reject; });
+      return Response.json({history_epoch: 'replacement', messages: []});
+    });
+    const refreshing = f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id: 'room', delta: {text: 'live reply'}});
+    f.emit('meta', {scene_id: 'room', persisted: {
+      kind: 'self', seq: 1, history_epoch: 'replacement', from: 'final', stream_id: 'human-1',
+    }});
+    await vi.advanceTimersByTimeAsync(20);
+    failPage(new Error('lost connection to previous history'));
+    await refreshing;
+    expect(f.state.historyEpoch).toBe('replacement');
+    expect(f.state.items.filter(item => item.kind === 'message' && item.historySeq))
+      .toMatchObject([{historySeq: 1, text: 'live reply'}]);
+  } finally { f.runtime.dispose(); }
 });
 
 it('keeps one activity record when a refreshed human stream finishes after replay', async () => {
@@ -518,6 +629,31 @@ it('keeps one activity record when a refreshed human stream finishes after repla
     await vi.advanceTimersByTimeAsync(3000);
     expect(f.state.items.filter(i=>i.kind==='run')).toHaveLength(1);
   } finally {f.runtime.dispose();}
+});
+
+it('retries the same replay cursor after an incomplete active snapshot', async () => {
+  const f = await fixture();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const active = {stream_id: 'retry-poll', origin: 'human', scene_id: 'room', finished: false};
+    f.setActive({...active, next_seq: 2, events: [
+      {seq: 1, event: 'content_block_delta', data: {scene_id: 'room', delta: {text: 'first'}}},
+    ]});
+    await vi.advanceTimersByTimeAsync(10020);
+    f.setActive({});
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.state.streaming).toBe(true);
+    f.setActive({...active, finished: true, next_seq: 4, events: [
+      {seq: 2, event: 'content_block_delta', data: {scene_id: 'room', delta: {text: ' second'}}},
+      {seq: 3, event: 'message_stop', data: {scene_id: 'room'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(1000);
+    const polls = f.fetcher.mock.calls.map(([url]) => new URL(url))
+      .filter(url => url.pathname === '/api/stream/active' && url.searchParams.has('after'));
+    expect(polls.map(url => url.searchParams.get('after'))).toEqual(['1', '1']);
+    expect(f.state.streaming).toBe(false);
+    expect(f.state.items.filter(item => item.kind === 'message')).toMatchObject([{text: 'first second'}]);
+  } finally { f.runtime.dispose(); }
 });
 
 it('keeps replaying a stream that makes progress beyond 30 minutes', async () => {
@@ -1061,4 +1197,21 @@ it('gives a live stream a fresh stall budget after reasoning resumes', async () 
     await vi.advanceTimersByTimeAsync(20);
     expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being')).toMatchObject([{text: 'finished'}]);
   } finally { f.runtime.dispose(); }
+});
+
+it('does not retire a stream when an active probe returns an incomplete response', async () => {
+  const transport = { apiUrl: (path: string) => path, fetch: async () => Response.json({}) };
+  expect(await probeStream(transport, 'live', 3)).toBe('unreachable');
+  transport.fetch = async () => Response.json({stream_id: 'other', finished: false});
+  expect(await probeStream(transport, 'live', 3)).toBe('superseded');
+});
+
+it('settles only the previous messages of the scene with a continuation', () => {
+  expect(settledReplayEvents([
+    {event: 'message_stop'},
+    {event: 'meta', data: {scene_id: 'other'}},
+    {event: 'message_stop'},
+    {event: 'meta', data: {scene_id: 'room', continuation: true}},
+    {event: 'message_stop'},
+  ], 'room')).toEqual([true, false, false, false, false]);
 });

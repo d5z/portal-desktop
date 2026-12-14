@@ -19,6 +19,19 @@ describe('attachment message identity', () => {
     const [a,b] = await Promise.all([service.get(id), service.get(id)]); expect(a).toBe(b); expect(request).toHaveBeenCalledTimes(1);
     expect(() => validateMessage(view,other)).toThrow();
   });
+  it('allows legacy reports without counters but rejects malformed parts before caching', async () => {
+    const part = {
+      type: 'attachment', attachment_id: 'att_one', name: 'notes.txt', mime: 'text/plain', size: 4,
+      parse_status: 'ready', parse_result_id: null, progress: { stage: 'complete', report: { artifact_id: 'report_one' } },
+    };
+    const valid = { ...view, parts: [part] };
+    expect(validateMessage(valid)).toEqual(valid);
+    for (const bad of [null, { ...part, attachment_id: 42 }, { ...part, progress: { stage: 'complete', report: {} } }]) {
+      const messages = new AttachmentMessages(async () => Response.json({ ...view, parts: [bad] }));
+      await expect(messages.get(id)).rejects.toThrow();
+      expect(messages.cache.has(id)).toBe(false);
+    }
+  });
   it('shares in-flight reads between the coordinator and bubbles',async()=>{
     const request=vi.fn(async()=>Response.json(view));
     const first=attachmentMessageReader('test-endpoint',request),second=attachmentMessageReader('test-endpoint',request);

@@ -1,3 +1,4 @@
+import { t } from './locales';
 // Keep connections across standalone-app launches. A null marker prevents a
 // disconnected credential from being restored by an older tab's session copy.
 export function readCredential(key: string): unknown {
@@ -27,7 +28,7 @@ export function writeCredential(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    throw new Error("无法在此设备保存连接，请允许网站存储后重试。");
+    throw new Error(t('storageBlocked'));
   }
   try {
     sessionStorage.removeItem(key);

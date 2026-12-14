@@ -25,4 +25,12 @@ describe('chat SSE framing', () => {
     expect(push('{}}\n')).toEqual([]);
     expect(push('\n')).toEqual([{event:'meta',data:'{"persisted":{}}'}]);
   });
+  it('preserves a split CRLF across an empty chunk and only forwards chat fields', () => {
+    const parser = new ChatEventDecoder();
+    const push = (text: string) => parser.push(new TextEncoder().encode(text));
+    expect(push('id: 4\nretry: 500\ndata: one\r')).toEqual([]);
+    expect(push('')).toEqual([]);
+    expect(push('\ndata: two\r\n\r')).toEqual([{ event: 'message', data: 'one\ntwo' }]);
+    expect(push('\nevent: unfinished\ndata: pending')).toEqual([]);
+  });
 });

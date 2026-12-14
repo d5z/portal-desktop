@@ -9,7 +9,7 @@ let browser;
 try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   const errors = [];
   const reply = Promise.withResolvers();
   let historyOffline = false;
@@ -55,6 +55,8 @@ try {
     return url.pathname.endsWith('/api/history') && url.searchParams.get('after') === '0' && url.searchParams.get('limit') === '500';
   });
   await page.goto(origin);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--workspace-rail-width')), '',
+    'Web does not load the desktop workspace stylesheet');
   const frame = page.frameLocator('iframe');
   try {
     await frame.getByRole('textbox', { name: '消息输入框' }).waitFor({ timeout: 15000 });
@@ -110,6 +112,14 @@ try {
       assert.ok(lastMessage <= composer.top, 'The final reply is visible above the composer at the bottom of the transcript');
       await page.screenshot({ path: `test-results/web-styles-${width}-${theme}.png` });
     }
+    await page.evaluate(() => { location.hash = 'directory'; });
+    const toolbar = page.locator('.web-town #town-view[data-module="town"] .town-toolbar');
+    await toolbar.waitFor({ timeout: 8000 });
+    assert.equal(await toolbar.evaluate(el => getComputedStyle(el).display), 'flex');
+    assert.equal(await toolbar.locator('#town-tabs').evaluate(el => getComputedStyle(el).overflowX), 'auto');
+    assert.ok(await toolbar.evaluate(el => el.getBoundingClientRect().right <= innerWidth), 'Town controls fit the Web viewport');
+    await page.evaluate(() => { location.hash = 'chat'; });
+    await frame.locator('#input-area').waitFor();
   }
   // A mobile keyboard changes the visual viewport while layout/dvh stay tall.
   await page.setViewportSize({ width: 375, height: 800 });
@@ -161,8 +171,39 @@ try {
   await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
   assert.equal(await picker.locator('option[value="web-old"]').textContent(),'web-old');
   assert.equal(await picker.locator('option[value="web-archived"]').textContent(),'web-archived');
+  // A preference overrides the browser and survives navigation in both documents.
+  await page.getByRole('navigation', { name: '底部导航' }).getByRole('button', { name: '设置', exact: true }).click();
+  const language = page.locator('#web-language');
+  page.once('dialog', dialog => dialog.dismiss());
+  await language.selectOption('en');
+  assert.equal(await language.inputValue(), 'system');
+  page.once('dialog', dialog => dialog.accept());
+  await language.selectOption('en');
+  await page.getByLabel('Display language', { exact: true }).waitFor({ timeout: 8000 });
+  assert.equal(await language.inputValue(), 'en');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
+  assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'test-results/language-web-en.png' });
+  await page.getByRole('navigation', { name: 'Bottom navigation' }).getByRole('button', { name: 'Chat', exact: true }).click();
+  await frame.getByRole('textbox', { name: 'Message input', exact: true }).waitFor({ timeout: 8000 });
+  assert.equal(await frame.locator('html').getAttribute('lang'), 'en-US');
+  await frame.getByText('网页样式检查', { exact: true }).waitFor();
+  const previousRevision = new URL(await page.locator('iframe').getAttribute('src'), origin).searchParams.get('revision');
+  await page.reload();
+  await frame.getByRole('textbox', { name: 'Message input', exact: true }).waitFor({ timeout: 8000 });
+  const chatUrl = page.url();
+  // Use the current frame as sender so only the revision distinguishes stale messages.
+  await frame.locator('html').evaluate((_, previous) => {
+    const revision = new URLSearchParams(location.search).get('revision');
+    if (!previous || !revision || previous === revision) throw new Error('Expected a new chat revision after reload');
+    parent.postMessage({ type: 'beings:open-settings', revision: previous }, location.origin);
+    parent.postMessage({ type: 'beings:open-place', view: 'town' }, location.origin);
+    parent.postMessage({ type: 'beings:chat-search', revision }, location.origin);
+  }, previousRevision);
+  await page.locator('#web-search').waitFor({ timeout: 8000 });
+  assert.equal(page.url(), chatUrl, 'Stale and unversioned chat messages cannot navigate the current page');
   assert.deepEqual(errors, []);
-  console.log('PASS: Web keeps scene statuses across reload, shares SCSS, retains theme switching, and fits desktop/mobile widths.');
+  console.log('PASS: Web rejects stale frame messages, retains scene statuses and themes, and lays out chat and Town independently of desktop styles.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.httpServer.close(resolve));

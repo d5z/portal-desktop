@@ -1,0 +1,269 @@
+import { validateIntelligentUIContext } from '../../shared/intelligent-ui/context';
+import {
+  withComposerCommandContext,
+  usesIntelligentUICommand,
+} from '../services/composer-command-context';
+import { formatTime } from '../history/reconcile';
+import { stripLocalFileContext } from '../services/local-file-context';
+import { t } from '../../locales/chat-runtime';
+import type {
+  Attachment,
+  PendingAttachment,
+  ChatSendOptions,
+  Message,
+  ChatState,
+} from '../models/chat';
+import { registerAttachmentSource } from '../attachments/services/source';
+import {
+  MAX_ATTACHMENT_BYTES,
+  LEGACY_WEB_ATTACHMENT_BYTES,
+} from '../../../shared/files/attachments';
+
+type SendSnapshot = { draft: string; files: Attachment[] };
+
+export function createComposerDraft(
+  state: ChatState,
+  lifetime: AbortSignal,
+  nextId: () => number,
+  updateSendButton: () => void,
+  addMessage: (role: 'system', message: string) => void,
+) {
+  const pendingFiles: PendingAttachment[] = [];
+  const pendingFileReads = new Set<Promise<void>>();
+
+  function releasePreviews() {
+    for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
+  }
+  lifetime.addEventListener('abort', releasePreviews, { once: true });
+
+  function handleFiles(fileList: Iterable<File>) {
+    for (const file of fileList) {
+      if (pendingFiles.length >= 100) {
+        addMessage('system', t('upTo100AttachmentsPerMessage'));
+        break;
+      }
+      if (!file.size) {
+        addMessage('system', t('emptyFile', { name: file.name }));
+        continue;
+      }
+      const desktop = location.protocol === 'beings:';
+      const maxBytes = desktop ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
+      if (file.size > maxBytes) {
+        addMessage(
+          'system',
+          t('attachmentLimit', { value: maxBytes / 1024 / 1024, name: file.name }),
+        );
+        continue;
+      }
+      if (desktop) {
+        const pending: PendingAttachment = {
+          draftId: nextId(),
+          name: file.name,
+          type: file.type,
+          size: file.size,
+          base64: '',
+          blob: file,
+        };
+        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+          pending.previewUrl = URL.createObjectURL(file);
+        }
+        const reading = registerAttachmentSource(file)
+          .then((token) => {
+            pending.sourceToken = token;
+          })
+          .catch(() => {});
+        pendingFileReads.add(reading);
+        void reading.finally(() => pendingFileReads.delete(reading));
+        pendingFiles.push(pending);
+        renderPendingFiles();
+        continue;
+      }
+      const pending: PendingAttachment = {
+        draftId: nextId(),
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        base64: '',
+        loading: true,
+      };
+      pendingFiles.push(pending);
+      renderPendingFiles();
+      const reader = new FileReader();
+      let fail = () => {};
+      const reading = new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        reader.onload = () => {
+          if (!lifetime.aborted && pendingFiles.includes(pending)) {
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            pending.base64 = result.split(',')[1] || result;
+            pending.loading = false;
+            renderPendingFiles();
+          }
+          finish();
+        };
+        fail = () => {
+          if (!lifetime.aborted) {
+            const index = pendingFiles.indexOf(pending);
+            if (index >= 0) pendingFiles.splice(index, 1);
+            renderPendingFiles();
+            addMessage('system', t('attachmentReadError', { name: file.name }));
+          }
+          finish();
+        };
+        reader.onerror = fail;
+        reader.onabort = finish;
+      });
+      pendingFileReads.add(reading);
+      const abort = () => reader.abort();
+      lifetime.addEventListener('abort', abort, { once: true });
+      void reading.finally(() => {
+        lifetime.removeEventListener('abort', abort);
+        pendingFileReads.delete(reading);
+      });
+      try {
+        reader.readAsDataURL(file);
+      } catch {
+        fail();
+      }
+    }
+  }
+  async function waitForPendingFiles() {
+    while (pendingFileReads.size) await Promise.allSettled([...pendingFileReads]);
+  }
+  async function prepareSend(filesOverride?: Attachment[] | null, snapshot?: SendSnapshot | null) {
+    if (Array.isArray(filesOverride)) return true;
+    const draftBeforeRead = snapshot?.draft ?? state.draft;
+    const filesBeforeRead = snapshot?.files ?? [...pendingFiles];
+    if (pendingFileReads.size) await waitForPendingFiles();
+    if (
+      state.draft !== draftBeforeRead ||
+      pendingFiles.length !== filesBeforeRead.length ||
+      filesBeforeRead.some((file, index) => pendingFiles[index] !== file)
+    ) {
+      addMessage('system', t('draftChanged'));
+      return false;
+    }
+    return true;
+  }
+  function renderPendingFiles() {
+    state.files = [...pendingFiles];
+    updateSendButton();
+  }
+  function removePending(idx: number) {
+    const [removed] = pendingFiles.splice(idx, 1);
+    if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+    renderPendingFiles();
+  }
+
+  function clearComposer() {
+    state.draft = '';
+    state.composer.intelligentUI = false;
+    releasePreviews();
+    pendingFiles.length = 0;
+    renderPendingFiles();
+  }
+
+  function validContext(text: string, sendOptions: ChatSendOptions) {
+    try {
+      validateIntelligentUIContext(
+        usesIntelligentUICommand(text || '') ||
+          !!sendOptions.uiAction ||
+          (!!state.intelligentUIEnabled &&
+            (sendOptions.intelligentUI ?? state.intelligentUIForMessage)),
+        sendOptions.uiSnapshot ??
+          state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'],
+        sendOptions.uiAction,
+      );
+      return true;
+    } catch (error) {
+      addMessage('system', error instanceof Error ? error.message : t('invalidInterfaceContext'));
+      return false;
+    }
+  }
+
+  function stageQueuedSend(
+    text: string,
+    filesOverride: Attachment[] | null = null,
+    sendOptions: ChatSendOptions = {},
+  ) {
+    if (!validContext(text, sendOptions)) return null;
+    const msg = (text || '').trim();
+    const files = Array.isArray(filesOverride) ? [...filesOverride] : [...pendingFiles];
+    if (!msg && !files.length) return null;
+    // An unsent draft must not change the active turn's grouping or run position.
+    const message: Message = {
+      ...state.currentScene,
+      kind: 'message',
+      id: `message-${nextId()}`,
+      turnId: `turn-${nextId()}`,
+      role: 'user',
+      attachmentOnly: !msg,
+      text:
+        msg ||
+        t('attachmentNames', {
+          length: files.length,
+          value: files.map((f) => f.name).join(', '),
+        }),
+      streaming: false,
+      timestamp: formatTime(),
+      createdAt: Date.now(),
+      label: 'you',
+      consecutive: false,
+      queued: true,
+    };
+    state.items.push(message);
+    const entry = {
+      text: msg,
+      files,
+      message,
+      sendOptions: {
+        intelligentUI:
+          sendOptions.intelligentUI ??
+          (state.intelligentUIEnabled && state.intelligentUIForMessage),
+        uiAction: sendOptions.uiAction,
+        uiSnapshot:
+          sendOptions.uiSnapshot ??
+          state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'],
+        workDispatch: sendOptions.workDispatch,
+      },
+    };
+    if (!Array.isArray(filesOverride) && !sendOptions.preserveComposer) clearComposer();
+    return entry;
+  }
+  function requestText(text: string, sendOptions: ChatSendOptions, sceneId?: string) {
+    return stripLocalFileContext(
+      withComposerCommandContext(
+        text,
+        !!sendOptions.uiAction ||
+          (!!state.intelligentUIEnabled &&
+            (sendOptions.intelligentUI ?? state.intelligentUIForMessage)),
+        sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[sceneId || 'global'],
+        sendOptions.uiAction,
+        sceneId,
+        sendOptions.workDispatch,
+        state.visibleWorkCommand,
+        state.desktopThemeContext,
+      ),
+    );
+  }
+
+  return {
+    validContext,
+    stageQueuedSend,
+    requestText,
+    handleFiles,
+    removePending,
+    clearComposer,
+    prepareSend,
+    waitForPendingFiles,
+    get reading() {
+      return pendingFileReads.size > 0;
+    },
+    snapshot: () => [...pendingFiles],
+  };
+}

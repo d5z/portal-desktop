@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { remoteImage } from '../../desktop/main/chat/remote-image';
-import { MAX_REMOTE_IMAGE_BYTES, remoteImageName, remoteImageURL } from '../../desktop/shared/remote-image';
+import { MAX_REMOTE_IMAGE_BYTES, remoteImageName, remoteImageURL } from '../../desktop/shared/files/images';
 import { Markdown } from '../../desktop/renderer/shared/components/markdown';
 
 const source = 'https://images.example/assets/123/view?token=signed&variant=original';

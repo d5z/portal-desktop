@@ -24,7 +24,7 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
   const scene = { scene_id: 'desktop-fixture', scene_meta: { client: 'portal-desktop/0.1.3', scene_label: '桌面·测试电脑' } };
   const snapshot = { settings: { endpoint: 'https://fixture.test/being', being: 'fixture', hasToken: true }, portal: { phase: 'stopped', logs: [] },
     chatScene: scene, chatSessions: [scene] };
-  app.post = data => document.getElementById('chat-frame')?.contentWindow?.postMessage(data, location.origin);
+  app.post = data => document.getElementById('chat-frame')?.contentWindow?.postMessage({revision:new URL(app.chatSource).searchParams.get('revision'), ...data}, location.origin);
   // HTTP transport for the fixture; production validates beings://chat and the same frame revision.
   window.addEventListener('message', event => {
     const frame = document.getElementById('chat-frame');

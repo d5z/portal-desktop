@@ -1,5 +1,5 @@
 import {stageAttachment} from '../../desktop/main/chat/attachment-staging';
-import {MAX_ATTACHMENT_BYTES} from '../../desktop/shared/attachment-limits';
+import {MAX_ATTACHMENT_BYTES} from '../../desktop/shared/files/attachments';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {ChatProxy} from '../../desktop/main/chat/proxy';

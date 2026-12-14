@@ -1,49 +1,28 @@
-export interface StreamEvent { event: string; data: string }
+import { createParser } from 'eventsource-parser';
 
-/** Decode SSE frames, independently of network chunk and UTF-8 boundaries. */
+export interface StreamEvent {
+  event: string;
+  data: string;
+}
+
+/** One decoder per response. Incomplete frames are discarded with the reader. */
 export class ChatEventDecoder {
   private readonly decoder = new TextDecoder();
-  private line = '';
+  private events: StreamEvent[] = [];
+  private readonly parser = createParser({
+    onEvent: ({ event, data }) => this.events.push({ event: event || 'message', data }),
+  });
   private afterCR = false;
-  private event = '';
-  private data: string[] = [];
 
   push(bytes: Uint8Array): StreamEvent[] {
-    const events: StreamEvent[] = [];
-    const text = this.decoder.decode(bytes, { stream: true });
-    let start = 0;
-    for (let i = 0; i < text.length; i++) {
-      const char = text[i];
-      if (this.afterCR) {
-        this.afterCR = false;
-        if (char === '\n') { start = i + 1; continue; }
-      }
-      if (char !== '\r' && char !== '\n') continue;
-      this.line += text.slice(start, i);
-      this.consumeLine(events);
-      this.line = '';
-      this.afterCR = char === '\r';
-      start = i + 1;
-    }
-    this.line += text.slice(start);
+    let text = this.decoder.decode(bytes, { stream: true });
+    if (!text) return [];
+    // Heart can end on a bare CR. Complete it now and consume a split LF once.
+    if (this.afterCR && text.startsWith('\n')) text = text.slice(1);
+    this.afterCR = text.endsWith('\r');
+    this.parser.feed(this.afterCR ? text + '\n' : text);
+    const events = this.events;
+    this.events = [];
     return events;
   }
-
-  private consumeLine(events: StreamEvent[]) {
-    if (this.line === '') {
-      if (this.data.length) events.push({ event: this.event || 'message', data: this.data.join('\n') });
-      this.event = '';
-      this.data = [];
-      return;
-    }
-    if (this.line.startsWith(':')) return;
-    const colon = this.line.indexOf(':');
-    const field = colon < 0 ? this.line : this.line.slice(0, colon);
-    let value = colon < 0 ? '' : this.line.slice(colon + 1);
-    if (value.startsWith(' ')) value = value.slice(1);
-    if (field === 'event') this.event = value;
-    if (field === 'data') this.data.push(value);
-  }
-  // An unterminated frame at EOF is deliberately discarded. It must not
-  // advance the replay cursor or apply a partially received acknowledgement.
 }

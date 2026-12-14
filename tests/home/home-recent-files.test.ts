@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeRecentFiles, homeRecentFiles } from '../../desktop/renderer/shared/models/home-recent-files';
 import { HomeLibrary } from '../../desktop/renderer/home/models/home-library';
-import type { HomeState, HomeFilePreview } from '../../desktop/shared/home';
+import type { HomeState, HomeFilePreview } from '../../desktop/shared/home/api';
 
 const state: HomeState = { authenticated: true, authenticating: false, username: 'one', binding: 'matched', viewer: 'closed' };
 const file = { path: 'artifacts/intro.txt', name: 'intro.txt', size: 4, type: 'file' as const };

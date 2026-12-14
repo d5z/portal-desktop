@@ -1,0 +1,424 @@
+#client-settings-dialog .connector-settings {
+  max-width: none;
+  padding: 4px 0 32px;
+}
+
+#client-settings-dialog .connector-toolbar {
+  position: relative;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+#client-settings-dialog .connector-search {
+  position: relative;
+  display: block;
+  flex-basis: 160px;
+  min-width: 0;
+}
+
+#client-settings-dialog .connector-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 18px;
+  height: 18px;
+  color: var(--secondary);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+#client-settings-dialog .connector-search input {
+  height: 40px;
+  min-height: 40px;
+  padding: 8px 14px 8px 40px;
+  border-radius: var(--radius-large);
+  background: var(--control);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+#client-settings-dialog .connector-search input:hover {
+  border-color: color-mix(in srgb, var(--secondary) 32%, var(--line));
+}
+
+:root:not([data-pointer-focus]) #client-settings-dialog .connector-search input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  outline: none;
+}
+
+#client-settings-dialog .connector-toolbar-utilities > button,
+#client-settings-dialog .connector-action-row button,
+#client-settings-dialog .connector-flow > button {
+  min-height: 36px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+#client-settings-dialog
+  :is(
+    .connector-toolbar-utilities > button,
+    .connector-action-row button,
+    .connector-flow > button
+  ):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--secondary) 34%, var(--line));
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog
+  :is(
+    .connector-toolbar-utilities > button,
+    .connector-action-row button,
+    .connector-flow > button
+  ):active:not(:disabled) {
+  background: var(--pressed);
+}
+
+#client-settings-dialog .connector-group {
+  margin: 0 0 28px;
+}
+
+#client-settings-dialog .connector-group h3 {
+  margin-bottom: 10px;
+  color: var(--secondary);
+  font-size: var(--font-ui);
+  font-weight: 400;
+}
+
+#client-settings-dialog .connector-recommended > h3 {
+  display: table;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--text);
+  color: var(--text);
+  font-weight: 600;
+}
+
+#client-settings-dialog .connector-grid {
+  gap: 10px;
+}
+
+#client-settings-dialog .connector-card-icon {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--settings-page);
+  color: var(--text);
+}
+
+#client-settings-dialog .connector-line-icon {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#client-settings-dialog .connector-card-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+#client-settings-dialog .connector-toolbar-utilities > button.connector-refresh {
+  position: static;
+  display: grid;
+  flex: 0 0 32px;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: transparent;
+  color: var(--secondary);
+}
+
+#client-settings-dialog .connector-refresh svg {
+  width: 18px;
+  height: 18px;
+}
+
+#client-settings-dialog
+  .settings-page:has(#settings-panel-apps:not([hidden]))
+  > .settings-page-heading {
+  border-bottom-color: transparent;
+}
+
+#client-settings-dialog .connector-detail {
+  max-width: none;
+  padding-bottom: 40px;
+}
+
+#client-settings-dialog .connector-detail-heading {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 20px;
+  margin: 8px 0 20px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+#client-settings-dialog .connector-detail-heading .connector-card-icon {
+  width: 48px;
+  height: 48px;
+  flex-basis: 48px;
+}
+
+#client-settings-dialog .connector-account-row {
+  min-height: 58px;
+  border-radius: var(--settings-radius);
+  background: var(--settings-page);
+}
+
+#client-settings-dialog .connector-account-row strong {
+  color: var(--green);
+}
+
+#client-settings-dialog .connector-detail-heading h3 {
+  font-size: var(--font-heading);
+  font-weight: 600;
+}
+
+#client-settings-dialog .connector-option {
+  margin: 8px 0;
+  padding: 14px 16px;
+  border-radius: var(--settings-radius);
+  background: var(--control);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+#client-settings-dialog .connector-option:hover {
+  border-color: color-mix(in srgb, var(--secondary) 26%, var(--line));
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .connector-preview,
+#client-settings-dialog .connector-connect-panel,
+#client-settings-dialog .connector-flow {
+  margin-top: 18px;
+  padding: 20px;
+  border: 0;
+  border-radius: var(--settings-radius);
+  background: var(--utility-surface);
+}
+
+#client-settings-dialog .connector-connect-panel p {
+  margin: 0 0 16px;
+  color: var(--secondary);
+}
+
+#client-settings-dialog .settings-page:has(#settings-panel-apps:not([hidden])) {
+  position: relative;
+}
+
+#client-settings-dialog .connector-loading > button.connector-loading-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: var(--control);
+  opacity: 1;
+}
+
+#client-settings-dialog .connector-flow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  margin-top: 14px;
+  padding: 0;
+  background: transparent;
+}
+
+#client-settings-dialog .connector-flow .connector-status {
+  margin: 0;
+}
+
+#client-settings-dialog .connector-flow > button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--button-text);
+}
+
+#client-settings-dialog .connector-flow > button.primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  opacity: 0.86;
+}
+
+#client-settings-dialog .connector-tool {
+  padding: 13px 0;
+}
+
+#client-settings-dialog .connector-tools-toggle {
+  color: var(--text);
+}
+
+#client-settings-dialog .connector-detail-heading > div:first-child {
+  flex: 1;
+  min-width: 160px;
+}
+
+#client-settings-dialog .connector-detail-name {
+  grid-column: 2;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+}
+
+#client-settings-dialog .connector-detail-name h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#client-settings-dialog .connector-detail-description {
+  margin: 0 0 12px;
+  color: var(--secondary);
+  font-size: var(--font-ui);
+  line-height: var(--lh-body);
+}
+
+#client-settings-dialog .connector-runtime-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  margin: 0;
+}
+
+#client-settings-dialog .connector-runtime-tab {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 1.3;
+}
+
+#client-settings-dialog .connector-detail-actions {
+  grid-column: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#client-settings-dialog .connector-detail-actions > button {
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-large);
+  background: var(--control);
+  color: var(--text);
+}
+
+#client-settings-dialog .connector-detail-actions > button:hover:not(:disabled) {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .connector-detail-actions > button.danger {
+  color: var(--danger, #c83242);
+  background: color-mix(in srgb, var(--danger, #c83242) 9%, var(--settings-page));
+}
+
+#client-settings-dialog .connector-account-row .is-disconnected {
+  color: var(--secondary);
+}
+
+#client-settings-dialog .connector-tools-section,
+#client-settings-dialog .connector-info-section {
+  margin-top: 28px;
+}
+
+#client-settings-dialog :is(.connector-tools-section, .connector-info-section) > h4 {
+  margin: 0 0 10px;
+  color: var(--secondary);
+  font-size: var(--font-ui);
+  font-weight: 400;
+}
+
+#client-settings-dialog .connector-tools,
+#client-settings-dialog .connector-info {
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--settings-page);
+}
+
+#client-settings-dialog .connector-tools-toggle {
+  min-height: 48px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  background: var(--utility-surface);
+  font-size: var(--font-ui);
+}
+
+#client-settings-dialog .connector-tools-toggle svg {
+  width: 16px;
+  height: 16px;
+  color: var(--secondary);
+}
+
+#client-settings-dialog .connector-tool-list {
+  margin-top: 0;
+  background: var(--settings-page);
+  padding-bottom: 8px;
+}
+
+#client-settings-dialog .connector-tool {
+  min-height: 44px;
+  border-top: 0;
+}
+
+#client-settings-dialog .connector-tool input[role='switch'] {
+  width: 48px;
+  height: 28px;
+
+  &::before {
+    width: 22px;
+    height: 22px;
+  }
+
+  &:checked::before {
+    transform: translateX(20px);
+  }
+}
+
+#client-settings-dialog .connector-tool span {
+  overflow-wrap: anywhere;
+}
+
+#client-settings-dialog .connector-info > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+}
+
+#client-settings-dialog .connector-info dd {
+  margin: 0;
+  color: var(--secondary);
+}

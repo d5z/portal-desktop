@@ -1,0 +1,153 @@
+@use '../../../shared/styles/chat-menu';
+
+/* Artifact surfaces are independent of prose typography and message bubbles. */
+.message.being .intelligent-answer {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+
+#messages .message.being .message-bubble-body:has([data-work-plan], [data-work-proposal]) {
+  flex: 1 1 100%;
+  max-width: min(100%, 820px);
+
+  > .message-push-bubble {
+    width: 100%;
+  }
+}
+
+#messages .message.user .message-bubble-row:has(> .message-bubble-body > [data-work-confirmation]) {
+  flex-direction: row;
+  max-width: 100%;
+}
+
+#messages .message.user .message-bubble-body:has(> [data-work-confirmation]) {
+  width: min(100%, 620px);
+  max-width: 100%;
+  > [data-work-confirmation] {
+    width: 100%;
+  }
+}
+
+.message.being .message-bubble-body:has(> .intelligent-answer .intelligent-ui) {
+  flex: 1;
+}
+
+.intelligent-ui {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 12px 0 20px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  overflow: visible;
+  box-shadow: 0 4px 18px #00000004;
+  font: var(--font-ui) / var(--lh-ui) var(--font-sans);
+  white-space: normal;
+}
+
+.intelligent-ui *,
+.intelligent-ui *::before,
+.intelligent-ui *::after {
+  box-sizing: border-box;
+}
+
+.intelligent-ui :is(p, h3, h4, figure) {
+  margin: 0;
+}
+
+.intelligent-ui h3 {
+  font-size: var(--font-title);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.4px;
+}
+
+.intelligent-ui h4 {
+  font-size: var(--font-body);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+}
+
+.intelligent-ui p {
+  line-height: 1.65;
+}
+
+.intelligent-ui button {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+  background: var(--bg);
+}
+
+.intelligent-ui
+  button:hover:not(:disabled):where(:not([aria-pressed='true'], [aria-selected='true'])) {
+  background: var(--bg-soft);
+  border-color: var(--accent-border);
+}
+
+.intelligent-ui button:disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+.iui-toolbar {
+  padding: 10px 20px 0;
+  border: 0;
+  color: var(--text-muted);
+  min-height: 42px;
+}
+
+.iui-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-caption);
+}
+
+.iui-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-circle);
+  background: var(--accent);
+}
+
+.iui-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.iui-toolbar-actions > button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.iui-toolbar-actions > .iui-menu-trigger {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+}
+
+.iui-menu-surface[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  color: var(--text);
+  @include chat-menu.surface(
+    var(--chat-menu-surface, var(--bg)),
+    var(--chat-menu-border, 1px solid var(--border)),
+    var(--chat-menu-shadow, 0 4px 12px #0001)
+  );
+  @include chat-menu.popover-presence;
+
+  > button {
+    @include chat-menu.action-row;
+
+    white-space: nowrap;
+  }
+}

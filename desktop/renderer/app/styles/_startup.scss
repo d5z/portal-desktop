@@ -30,24 +30,3 @@
 .startup-content button {
   -webkit-app-region: no-drag;
 }
-
-.startup-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--line);
-  border-top-color: var(--secondary);
-  border-radius: var(--radius-circle);
-  animation: startup-spin 0.9s linear infinite;
-}
-
-@keyframes startup-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .startup-spinner {
-    animation: none;
-  }
-}

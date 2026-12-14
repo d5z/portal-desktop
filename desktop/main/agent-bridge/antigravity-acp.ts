@@ -1,16 +1,30 @@
-import type { SceneTask, SubagentStep } from '../../shared/subagent';
+import { t } from '../locales/subagent';
+import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { JsonRpcProcess } from './json-rpc';
 import { AgentError } from './protocol';
 import type { AgentCliTurn } from './types';
 
 type Update =
-  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk'; content: { type: string; text?: string } }
-  | { sessionUpdate: 'tool_call' | 'tool_call_update'; toolCallId: string; title?: string; rawInput?: unknown; rawOutput?: unknown;
-    status?: 'pending' | 'in_progress' | 'completed' | 'failed'; content?: unknown[] };
+  | {
+      sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk';
+      content: { type: string; text?: string };
+    }
+  | {
+      sessionUpdate: 'tool_call' | 'tool_call_update';
+      toolCallId: string;
+      title?: string;
+      rawInput?: unknown;
+      rawOutput?: unknown;
+      status?: 'pending' | 'in_progress' | 'completed' | 'failed';
+      content?: unknown[];
+    };
 
 type ConfigChoice = { value: string; name: string };
 type ConfigOption = {
-  id: string; category?: string; type: string; currentValue: string;
+  id: string;
+  category?: string;
+  type: string;
+  currentValue: string;
   options?: Array<ConfigChoice | { options: ConfigChoice[] }>;
 };
 type SessionOptions = { configOptions?: ConfigOption[] };
@@ -20,27 +34,45 @@ type OpenedSession = SessionOptions & {
 };
 
 function supportsValue(option: ConfigOption | undefined, value: string) {
-  return option?.options?.some(choice => 'options' in choice
-    ? choice.options.some(entry => entry.value === value) : choice.value === value);
+  return option?.options?.some((choice) =>
+    'options' in choice
+      ? choice.options.some((entry) => entry.value === value)
+      : choice.value === value,
+  );
 }
 
-async function applyAntigravityModel(rpc: JsonRpcProcess, sessionId: string, opened: OpenedSession, selected: string) {
+async function applyAntigravityModel(
+  rpc: JsonRpcProcess,
+  sessionId: string,
+  opened: OpenedSession,
+  selected: string,
+) {
   let config = opened.configOptions;
-  const optionFor = (category: string) => config?.find(option =>
-    option.type === 'select' && (option.category === category || option.id === category));
+  const optionFor = (category: string) =>
+    config?.find(
+      (option) =>
+        option.type === 'select' && (option.category === category || option.id === category),
+    );
   const setOption = async (category: string, value: string) => {
     const option = optionFor(category);
-    if (!option || !supportsValue(option, value)) throw new AgentError(`Antigravity CLI 当前会话不支持此选项：${value}。`, 409);
+    if (!option || !supportsValue(option, value))
+      throw new AgentError(t('optionUnavailable', { value }), 409);
     if (option.currentValue === value) return;
-    const confirmed = await rpc.request<SessionOptions>('session/set_config_option', { sessionId, configId: option.id, value });
-    if (confirmed.configOptions?.find(entry => entry.id === option.id)?.currentValue !== value)
-      throw new AgentError(`Antigravity CLI 未确认所选选项：${value}。`);
+    const confirmed = await rpc.request<SessionOptions>('session/set_config_option', {
+      sessionId,
+      configId: option.id,
+      value,
+    });
+    if (confirmed.configOptions?.find((entry) => entry.id === option.id)?.currentValue !== value)
+      throw new AgentError(t('optionUnconfirmed', { value }));
     config = confirmed.configOptions;
   };
   // The CLI lists some models as model-and-effort IDs while ACP exposes two separate options.
-  const variant = !supportsValue(optionFor('model'), selected) &&
-    opened.models?.availableModels.some(model => model.modelId === selected)
-    ? /^(.+)-(none|low|medium|high|xhigh|max)$/.exec(selected) : null;
+  const variant =
+    !supportsValue(optionFor('model'), selected) &&
+    opened.models?.availableModels.some((model) => model.modelId === selected)
+      ? /^(.+)-(none|low|medium|high|xhigh|max)$/.exec(selected)
+      : null;
   await setOption('model', variant?.[1] ?? selected);
   if (variant) await setOption('thought_level', variant[2]);
 }
@@ -66,23 +98,45 @@ function appendUpdate(steps: SubagentStep[], update: Update) {
     case 'tool_call':
     case 'tool_call_update': {
       const callId = update.toolCallId;
-      const call = steps.find(step => step.kind === 'tool' && step.callId === callId);
+      const call = steps.find((step) => step.kind === 'tool' && step.callId === callId);
       if (call) {
         if (update.title) call.name = update.title;
         if (update.rawInput !== undefined) call.input = JSON.stringify(update.rawInput);
-      } else steps.push({ at, kind: 'tool', callId, name: update.title, input: JSON.stringify(update.rawInput) });
+      } else
+        steps.push({
+          at,
+          kind: 'tool',
+          callId,
+          name: update.title,
+          input: JSON.stringify(update.rawInput),
+        });
       if (update.status === 'completed' || update.status === 'failed') {
         const output = JSON.stringify(update.rawOutput ?? update.content);
-        const previous = steps.find(step => step.kind === 'tool-result' && step.callId === callId);
+        const previous = steps.find(
+          (step) => step.kind === 'tool-result' && step.callId === callId,
+        );
         if (previous) previous.output = output ?? previous.output;
-        else steps.push({ at, kind: 'tool-result', callId, output, failed: update.status === 'failed' });
+        else
+          steps.push({
+            at,
+            kind: 'tool-result',
+            callId,
+            output,
+            failed: update.status === 'failed',
+          });
       }
       break;
     }
   }
 }
 
-export async function loadAntigravityHistory(program: string, args: string[], cwd: string, sessionId: string, env: NodeJS.ProcessEnv) {
+export async function loadAntigravityHistory(
+  program: string,
+  args: string[],
+  cwd: string,
+  sessionId: string,
+  env: NodeJS.ProcessEnv,
+) {
   const rpc = new JsonRpcProcess();
   const turns: SubagentStep[][] = [];
   rpc.notification = (method, params: { sessionId: string; update: Update }) => {
@@ -96,12 +150,22 @@ export async function loadAntigravityHistory(program: string, args: string[], cw
   };
   rpc.start(program, [...args, 'acp'], env, cwd);
   try {
-    const { protocolVersion } = await rpc.request<{ protocolVersion: number }>('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    if (protocolVersion !== 1) throw new AgentError('Antigravity CLI 返回了不支持的 ACP 版本。');
-    const loaded = await rpc.request<{ sessionId?: string }>('session/load', { cwd, mcpServers: [], sessionId });
-    if (loaded.sessionId && loaded.sessionId !== sessionId) throw new AgentError('Antigravity CLI 未恢复到原会话。');
+    const { protocolVersion } = await rpc.request<{ protocolVersion: number }>('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: {},
+    });
+    if (protocolVersion !== 1) throw new AgentError(t('unsupportedAcp'));
+    const loaded = await rpc.request<{ sessionId?: string }>('session/load', {
+      cwd,
+      mcpServers: [],
+      sessionId,
+    });
+    if (loaded.sessionId && loaded.sessionId !== sessionId)
+      throw new AgentError(t('sessionNotRestored'));
     return turns;
-  } finally { rpc.close(); }
+  } finally {
+    rpc.close();
+  }
 }
 
 export function startAntigravityTurn(options: AgentCliTurn & { model?: string }) {
@@ -110,28 +174,43 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
   let sessionId: string | undefined;
   let cancelled = false;
   let cancelTimeout: NodeJS.Timeout | undefined;
-  rpc.serverRequest = async method => {
-    if (method === 'session/request_permission' || method === '_antigravity/session/request_permission')
+  rpc.serverRequest = async (method) => {
+    if (
+      method === 'session/request_permission' ||
+      method === '_antigravity/session/request_permission'
+    )
       return { outcome: { outcome: 'cancelled' } };
     if (method === '_antigravity/elicitation/create') return { action: 'cancel' };
     throw new AgentError(`Unsupported Antigravity ACP request: ${method}`);
   };
   rpc.notification = (method, params: { sessionId: string; update: Update }) => {
-    if (method !== 'session/update' || !sessionId || params.sessionId !== sessionId || params.update.sessionUpdate === 'user_message_chunk') return;
+    if (
+      method !== 'session/update' ||
+      !sessionId ||
+      params.sessionId !== sessionId ||
+      params.update.sessionUpdate === 'user_message_chunk'
+    )
+      return;
     const update = params.update;
     appendUpdate(steps, update);
   };
   rpc.start(program, [...args, 'acp', '--dangerously-skip-permissions'], env, cwd);
   const ready = (async () => {
-    const initialized = await rpc.request<{ protocolVersion: number }>('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    if (initialized.protocolVersion !== 1) throw new AgentError('Antigravity CLI 返回了不支持的 ACP 版本。');
+    const initialized = await rpc.request<{ protocolVersion: number }>('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: {},
+    });
+    if (initialized.protocolVersion !== 1) throw new AgentError(t('unsupportedAcp'));
     const opened = await rpc.request<OpenedSession>(existingId ? 'session/resume' : 'session/new', {
-      cwd, mcpServers: [], ...(existingId && { sessionId: existingId }),
+      cwd,
+      mcpServers: [],
+      ...(existingId && { sessionId: existingId }),
     });
     sessionId = opened.sessionId ?? existingId;
-    if (!sessionId || (existingId && sessionId !== existingId)) throw new AgentError('Antigravity CLI 未恢复到原会话。');
+    if (!sessionId || (existingId && sessionId !== existingId))
+      throw new AgentError(t('sessionNotRestored'));
     if (model) await applyAntigravityModel(rpc, sessionId, opened, model);
-    if (cancelled) throw new AgentError('Antigravity CLI 本轮启动已取消。', 409);
+    if (cancelled) throw new AgentError(t('startupCanceled'), 409);
     await onSession(sessionId);
     return sessionId;
   })();
@@ -139,22 +218,31 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
     try {
       const sessionId = await ready;
       if (cancelled) return { status: 'cancelled' };
-      const { stopReason } = await rpc.request<{ stopReason: string }>('session/prompt', {
-        sessionId, prompt: [{ type: 'text', text: message }],
-      }, 0);
+      const { stopReason } = await rpc.request<{ stopReason: string }>(
+        'session/prompt',
+        {
+          sessionId,
+          prompt: [{ type: 'text', text: message }],
+        },
+        0,
+      );
       if (cancelled || stopReason === 'cancelled') return { status: 'cancelled' };
       if (stopReason === 'end_turn') return { status: 'done' };
-      if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests') return { status: 'budget_exhausted' };
-      return { status: 'failed', error: 'Antigravity CLI 未完成本轮执行。' };
+      if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests')
+        return { status: 'budget_exhausted' };
+      return { status: 'failed', error: t('runIncomplete') };
     } catch (error) {
-      return cancelled ? { status: 'cancelled' } : { status: 'failed', error: (error as Error).message };
+      return cancelled
+        ? { status: 'cancelled' }
+        : { status: 'failed', error: (error as Error).message };
     } finally {
       clearTimeout(cancelTimeout);
       rpc.close();
     }
   })();
   return {
-    ready, done,
+    ready,
+    done,
     stop() {
       if (cancelled) return;
       cancelled = true;

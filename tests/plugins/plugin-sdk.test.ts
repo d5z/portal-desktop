@@ -4,11 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { capabilityFor, createPluginServices, type PluginCallContext, type PluginServices } from '../../desktop/main/plugins/services';
 import { PluginRegistry, readPlugin } from '../../desktop/main/plugins/registry';
-import { parsePluginManifest, pluginWorkAccessHeader, type PluginCapability, type PluginWorkRequestGrant } from '../../desktop/shared/plugins';
+import { parsePluginManifest, pluginWorkAccessHeader, type PluginCapability, type PluginWorkRequestGrant } from '../../desktop/shared/plugins/manifest';
 import { PluginsModel } from '../../desktop/renderer/plugins/model';
-import { TownClient } from '../../desktop/shared/town-client';
+import { TownClient } from '../../desktop/shared/town/client';
 import { PluginWorkspace } from '../../desktop/main/plugins/workspace';
-import type { PluginHostContext } from '../../desktop/shared/plugins';
+import type { PluginHostContext } from '../../desktop/shared/plugins/manifest';
 
 const manifest = parsePluginManifest({ schemaVersion: 1, apiVersion: 1, minSdkVersion: '1.1.0', id: 'example.sdk', name: 'SDK fixture', version: '1.1.0', author: 'Test', description: 'SDK test', entry: 'index.html', capabilities: ['storage', 'town.public.read', 'being.chat'], contributes: { views: [{ id: 'board', title: 'Board' }], commands: [{ id: 'open', title: 'Open', view: 'board' }], settingsView: 'board' } });
 const roots: string[] = [];
@@ -16,7 +16,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const being = { connected: true, name: 'Test Being', sceneId: 'scene-a', sceneLabel: 'A' };
 const context = (): PluginCallContext => ({ manifest, signal: new AbortController().signal, emit: vi.fn(), check: vi.fn() });
-function fixture(handle = vi.fn(async (_request: Request) => Response.json({})), confirmChat = vi.fn(async () => true)) {
+function fixture(handle = vi.fn(async (_request: Request) => Response.json({})), confirmChat: Parameters<typeof createPluginServices>[0]['confirmChat'] = vi.fn(async () => true)) {
   const town = vi.fn(async () => ({ ok: true as const, data: { seeds: [] }, fetchedAt: '' }));
   return { handle, confirmChat, town, services: createPluginServices({ contextKey: () => 'a', being: () => being, endpoint: () => 'http://localhost:9999', town, proxy: { handle }, confirmChat }) };
 }
@@ -106,11 +106,11 @@ describe('Being and UI SDK', () => {
     expect(await services.call('being.history', { limit: 10 }, context())).toEqual({ sceneId: 'scene-a', messages: [{ role: 'being', content: 'answer', at: 'now' }] });
     expect(handle.mock.calls[0][0].headers.get('X-Portal-Scene-Id')).toBe('scene-a');
   });
-  it('never sends when native confirmation is cancelled', async () => {
+  it('never sends when desktop confirmation is cancelled', async () => {
     const { services, handle } = fixture(undefined, vi.fn(async () => false));
     await expect(services.call('being.chat', 'hello', context())).rejects.toThrow('取消'); expect(handle).not.toHaveBeenCalled();
   });
-  it('rechecks identity after native confirmation', async () => {
+  it('rechecks identity after desktop confirmation', async () => {
     const ctx = context(); const { services, handle } = fixture(undefined, vi.fn(async () => { ctx.check = () => { throw new Error('changed'); }; return true; }));
     await expect(services.call('being.chat', 'hello', ctx)).rejects.toThrow('changed'); expect(handle).not.toHaveBeenCalled();
   });
@@ -137,6 +137,26 @@ describe('Being and UI SDK', () => {
     const pending = services.call('being.chat', 'first', context()); const rejected = expect(pending).rejects.toThrow('取消');
     await expect(services.call('being.chat', 'second', context())).rejects.toThrow('已有');
     confirmation.resolve(false); await rejected;
+  });
+  it('releases the chat prompt when its session closes and lets another session send', async () => {
+    const opened = deferred<void>();
+    const { services, handle } = fixture(
+      vi.fn(async () => new Response(null, { status: 202 })),
+      async (_name, _being, message, signal) => {
+        if (message === 'next') return true;
+        opened.resolve();
+        return new Promise<boolean>(resolve => signal.addEventListener('abort', () => resolve(false), { once: true }));
+      },
+    );
+    const { host, session } = await registry(services);
+    const cancelled = expect(host.call(session.token, 'being.chat', 'first')).rejects.toThrow('取消');
+    await opened.promise;
+    await host.close(session.token);
+    await cancelled;
+    expect(handle).not.toHaveBeenCalled();
+    const next = await host.open(manifest.id, 'board');
+    expect(await host.call(next.token, 'being.chat', 'next')).toMatchObject({ status: 'accepted' });
+    expect(handle).toHaveBeenCalledOnce();
   });
   it('restricts navigation and validates text', async () => {
     const { services } = fixture();

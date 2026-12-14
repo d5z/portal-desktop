@@ -1,0 +1,357 @@
+.connector-settings {
+  padding: 4px 0 24px;
+}
+
+.connector-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.connector-toolbar-utilities {
+  display: flex;
+  align-items: center;
+  flex: 1 1 200px;
+  min-width: 0;
+  gap: 8px;
+}
+
+.connector-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.connector-search input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.connector-runtime-filter {
+  flex-shrink: 0;
+}
+
+.connector-toolbar-utilities > button {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--secondary);
+}
+
+.connector-group {
+  margin: 20px 0 28px;
+}
+
+.connector-group h3,
+.connector-detail h4 {
+  margin: 0 0 12px;
+  font-size: var(--font-ui);
+}
+
+.connector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.connector-card-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--control);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.connector-card-icon img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.connector-installed-actions > button,
+.connector-connect-panel > button,
+.connector-flow > button {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-xs);
+}
+
+.connector-connect-panel {
+  margin-top: 18px;
+  padding: 20px;
+  border-radius: var(--radius-card);
+  background: var(--control);
+}
+
+.connector-connect-panel p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.connector-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 84px 0 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.connector-loading > button:not(:disabled) {
+  pointer-events: auto;
+}
+
+.connector-loading-spinner {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-circle);
+  animation: connector-spin 700ms linear infinite;
+}
+
+@keyframes connector-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.connector-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.connector-action-row button {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-xs);
+}
+
+.connector-empty {
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.connector-empty h3 {
+  margin: 0 0 8px;
+}
+
+.connector-empty p {
+  max-width: 360px;
+  margin: 0 auto 18px;
+  color: var(--muted);
+  line-height: var(--lh-body);
+}
+
+.connector-detail {
+  padding-bottom: 28px;
+}
+
+.connector-detail-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 24px;
+}
+
+.connector-detail-heading h3 {
+  margin: 0 0 4px;
+  font-size: var(--font-lg);
+}
+
+.connector-detail-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-xs);
+}
+
+.connector-account {
+  margin-top: 24px;
+}
+
+.connector-account h4 {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: var(--font-ui);
+  font-weight: 500;
+}
+
+.connector-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.connector-account-row strong {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.connector-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 8px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  text-align: left;
+}
+
+.connector-option strong,
+.connector-option small {
+  display: block;
+}
+
+.connector-option small {
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.connector-preview,
+.connector-flow,
+.connector-tools {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.connector-preview p,
+.connector-preview ul {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
+}
+
+.connector-preview ul {
+  padding-left: 18px;
+}
+
+.connector-field {
+  display: grid;
+  gap: 5px;
+  margin: 14px 0;
+  font-size: var(--font-xs);
+}
+
+.connector-field input {
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.connector-field small {
+  color: var(--muted);
+}
+
+.connector-adopt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  font-size: var(--font-xs);
+}
+
+.connector-preview .primary {
+  margin-top: 10px;
+}
+
+.connector-status {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+.connector-tools h4 {
+  margin-bottom: 8px;
+}
+
+.connector-tools-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.connector-tools-heading {
+  display: grid;
+  gap: 4px;
+}
+
+.connector-tools-heading strong {
+  font-size: var(--font-body);
+}
+
+.connector-tools-heading span,
+.connector-tools-chevron {
+  color: var(--muted);
+  font-size: var(--font-xs);
+}
+
+.connector-tools-chevron {
+  font-size: var(--font-lg);
+}
+
+.connector-tool-list {
+  margin-top: 14px;
+  max-height: min(360px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.connector-tool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.connector-tool span {
+  min-width: 0;
+}
+
+.connector-tool input[type='checkbox'] {
+  margin: 0;
+}
+
+@media (max-width: 660px) {
+  .connector-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,19 +1,38 @@
-import type { SceneTask, SceneTaskSnapshot } from '../subagent';
+import type { SceneTask, SceneTaskSnapshot } from '../subagent/tasks';
 
 export interface WorkProject {
-  executor?: string; nativeId?: string; id: string; name: string;
+  executor?: string;
+  nativeId?: string;
+  id: string;
+  name: string;
   /** Empty for projects used to organize goals and tasks without a filesystem workspace. */
   directory: string;
-  createdAt: number; goalId?: string; rules?: import('./domain').WorkProjectRules;
+  createdAt: number;
+  goalId?: string;
+  rules?: import('./domain').WorkProjectRules;
 }
-export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
-export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
+export interface WorkImportSelection {
+  projectIds: string[];
+  taskIds: string[];
+}
+export interface WorkImportCatalog extends WorkImportSelection {
+  projects: WorkProject[];
+  tasks: SceneTask[];
+  agents: NonNullable<WorkSnapshot['agents']>;
+}
 export interface WorkSnapshot extends SceneTaskSnapshot {
-  splits?: import('./split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./domain').WorkGoal[]; items?: import('./domain').WorkItem[];
+  splits?: import('./split').WorkSplitView[];
+  projects: WorkProject[];
+  goals?: import('./domain').WorkGoal[];
+  items?: import('./domain').WorkItem[];
   importedTaskIds?: string[];
-  removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./domain').WorkResultPage;
+  removedItemRunIds?: string[];
+  hiddenProjectSessionIds?: string[];
+  results?: import('./domain').WorkResultPage;
   goalTaskDeliveries?: Record<string, import('./domain').WorkTaskDelivery>;
-  recentArtifacts?: import('./domain').WorkRecentArtifact[]; agents?: import('./executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean;
+  recentArtifacts?: import('./domain').WorkRecentArtifact[];
+  agents?: import('./executor').WorkAgentDescriptor[];
+  portalWorkflowCallbacks?: boolean;
 }
 
 export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };

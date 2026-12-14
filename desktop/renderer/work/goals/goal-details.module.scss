@@ -267,7 +267,7 @@
   line-height: 22px;
 }
 
-.workHeader > [role='group'][aria-label='任务进度'] {
+.workHeader > .taskProgress {
   display: flex;
   align-items: center;
 }

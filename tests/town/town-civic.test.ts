@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TownClient, townRoute } from '../../desktop/shared/town-client';
-import type { DesktopAPI, TownQuery, TownResult } from '../../desktop/shared/types';
+import { TownClient, townRoute } from '../../desktop/shared/town/client';
+import type { DesktopAPI } from '../../desktop/shared/types';
+import type { TownQuery, TownResult } from '../../desktop/shared/town/types';
 import { TownModel } from '../../desktop/renderer/town/models/town';
 import { SceneStore } from '../../desktop/renderer/shared/models/scene';
 import { placeFromURL, validPlaceTarget } from '../../desktop/renderer/shared/lib/navigation';

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { c as archive } from 'tar';
 import { PluginsModel } from '../../desktop/renderer/plugins/model';
 import { PluginRegistry, readPlugin } from '../../desktop/main/plugins/registry';
-import { groveEntryKind, parsePluginManifest, pluginReleaseUrl } from '../../desktop/shared/plugins';
+import { groveEntryKind, parsePluginManifest, pluginReleaseUrl } from '../../desktop/shared/plugins/manifest';
 import { unpackKit, KitInstaller } from '../../desktop/main/kits/install';
 import type { Settings } from '../../desktop/shared/types';
 
@@ -21,6 +21,14 @@ async function fixture() {
   return { root, source, registry, bundle: await readPlugin(source) };
 }
 describe('desktop plugin contract', () => {
+  it('only supplies a default document language when the plugin omits it', async () => {
+    const { registry, source } = await fixture();
+    await writeFile(path.join(source, 'index.html'), '<!doctype html><html class="plugin" lang="fr"><p>Bonjour</p></html>');
+    await registry.install(await readPlugin(source), { kind: 'local' });
+    const session = await registry.open(manifest.id, 'board');
+    const html = await registry.document(new URL(session.url)).text();
+    expect(html.match(/<html[^>]*>/gi)).toEqual(['<html class="plugin" lang="fr">']);
+  });
   it('defaults sidebar shortcuts to hidden and persists opt-in without disabling the plugin or closing sessions', async () => {
     const { registry, source, root } = await fixture();
     await writeFile(path.join(source, 'desktop.plugin.json'), JSON.stringify({ ...manifest, capabilities: ['storage', 'ui'], contributes: {
@@ -101,7 +109,9 @@ describe('desktop plugin contract', () => {
     const document = registry.document(new URL(session.url));
     expect(document.headers.get('Content-Security-Policy')).toContain('sandbox allow-scripts');
     expect(document.headers.get('Content-Security-Policy')).toContain("connect-src 'none'");
-    expect(await document.text()).toContain('<h1>Board</h1>');
+    const html = await document.text();
+    expect(html).toContain('<html lang="zh-CN">');
+    expect(html).toContain('<h1>Board</h1>');
     await registry.call(session.token, 'storage.save', { nodes: ['task-1'] });
     expect(await registry.call(session.token, 'storage.load')).toEqual({ nodes: ['task-1'] });
     await registry.setEnabled(manifest.id, false);

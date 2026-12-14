@@ -50,14 +50,14 @@ try {
   const page = await browser.newPage(); page.setDefaultTimeout(10000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('http://lifecycle.test/**', async route => {
-    const { pathname } = new URL(route.request().url());
+    const { pathname, search } = new URL(route.request().url());
     const json = value => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) });
-    if (pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<div id="client-main"><div class="workspace-rail"><div id="nav"></div></div><button id="manager">Manage</button><button id="embed">Embed</button><div id="inline-manager"></div></div><div id="root"></div><script src="/lifecycle.js"></script>' });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<html lang="${search === '?english' ? 'en-US' : 'zh-CN'}"><div id="client-main"><div class="workspace-body"></div><div class="workspace-rail"><div id="nav"></div></div><button id="manager">Manage</button><button id="embed">Embed</button><div id="inline-manager"></div></div><div id="root"></div><script src="/lifecycle.js"></script>` });
     if (pathname === '/lifecycle.js') return route.fulfill({ contentType: 'text/javascript', body: code });
     if (pathname.startsWith('/client/')) return route.fulfill({ contentType: 'text/javascript', body: sources[decodeURIComponent(pathname.slice(8))] });
     if (pathname === '/state') return json(snapshot());
     if (pathname === '/failed') {
-      for (const {id,error} of route.request().postDataJSON()) Object.assign(plugins.find(p=>p.id===id),{enabled:false,status:'disabled',error});
+      for (const {id,error,missingClient} of route.request().postDataJSON()) Object.assign(plugins.find(p=>p.id===id),{enabled:false,status:'disabled',error,missingClient});
       return json(null);
     }
     if (pathname === '/install' && route.request().postDataJSON().source === 'dsh-plugin-whale-pet') {
@@ -65,7 +65,7 @@ try {
       return route.fulfill({status:409,body:'启用失败，插件已停用。'});
     }
     if (pathname === '/enable' && route.request().postDataJSON().id === 'dsh-plugin-whale-pet') return route.fulfill({status:409,body:'启用失败，插件已停用。'});
-    if (pathname === '/enable') { const {id,enabled}=route.request().postDataJSON(); Object.assign(plugins.find(p=>p.id===id),{enabled,status:enabled?'active':'disabled'});return json(null); }
+    if (pathname === '/enable') { const {id,enabled}=route.request().postDataJSON(); Object.assign(plugins.find(p=>p.id===id),{enabled,status:enabled?'active':'disabled',error:undefined,missingClient:undefined});return json(null); }
     if (pathname === '/remove') { plugins=plugins.filter(p=>p.id!==route.request().postDataJSON().id);return json(true); }
     if (pathname === '/install') { const {source}=route.request().postDataJSON();if(!plugins.some(p=>p.id===source))plugins.push(record(source));return json(true); }
     if (pathname === '/@town-dsh/rpc') return json({ok:true,value:route.request().postDataJSON().service === 'commands' ? [] : {writable:true,hasDocument:true,namespaces:[]}});
@@ -174,7 +174,9 @@ try {
   assert.equal(plugins.find(p=>p.id==='bad-client').enabled,false);
   await page.waitForFunction(()=>!document.querySelector('#third-party-plugins').hasAttribute('aria-busy'));
   assert.ok(await bad.getByText(/absent-client-service/).isVisible(), (await bad.textContent()) + JSON.stringify(await page.evaluate(()=>window.runtime.state.plugins.find(p=>p.id==='bad-client'))));
-  Object.assign(plugins.find(p=>p.id==='bad-client'), {enabled:true,status:'active',error:undefined});
+  const badClient = plugins.find(p => p.id === 'bad-client');
+  assert.deepEqual(badClient.missingClient, { kind: 'service', ids: ['absent-client-service'] });
+  Object.assign(badClient, {enabled:true,status:'active',error:undefined,missingClient:undefined});
   await page.goto('http://lifecycle.test/'); await ready();
   assert.match(await page.evaluate(()=>window.runtime.startupNotice),/bad-client.*不适配/);
   assert.equal(plugins.find(p=>p.id==='bad-client').enabled,false);
@@ -216,4 +218,36 @@ try {
   assert.deepEqual(errors,[]);
   console.log('PASS filtered list return, legacy/bundle deduplication, unrelated sidebar draft retention, and inline slot context');
 
+  reset(); plugins.push(record('locale-test'), record('missing-dependency'));
+  sources['locale-test'] = `window.__ModuleLoader__.load({id:'locale-test',factory:()=>({
+    inject:['locale'],apply(ctx){
+      ctx.locale.register('test.labels',{en:{title:'Panel'},zh:{title:'面板'}});
+      window.panelTitle=ctx.locale.bind('test.labels');
+      window.selectLanguage=id=>ctx.locale.setLocale(id);
+    }
+  })})`;
+  sources['missing-dependency'] = `window.__ModuleLoader__.load({id:'missing-dependency',factory:require=>require('absent-module')})`;
+  await page.goto('http://lifecycle.test/?english'); await ready();
+  assert.equal(await page.evaluate(() => window.panelTitle('title')), 'Panel');
+  assert.match(await page.evaluate(() => window.runtime.startupNotice), /missing-dependency.*Incompatible.*absent-module/);
+  assert.equal(plugins.find(p => p.id === 'missing-dependency').enabled, false);
+  await open();
+  await page.getByRole('button', { name: 'Configure missing-dependency', exact: true }).click();
+  await page.getByRole('group', { name: 'missing-dependency: Incompatible with this Town version' }).waitFor();
+  await page.evaluate(() => window.selectLanguage('zh'));
+  assert.equal(await page.evaluate(() => window.panelTitle('title')), '面板');
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en-US');
+  await page.goto('http://lifecycle.test/'); await ready(); await open();
+  await page.getByRole('button', { name: '配置 missing-dependency', exact: true }).click();
+  const restored = page.getByRole('group', { name: 'missing-dependency：与当前 Town 不适配' });
+  await restored.getByText('插件需要的界面模块不可用：absent-module。').waitFor();
+  assert.equal(await page.evaluate(() => window.runtime.startupNotice), undefined);
+  const replacement = plugins.find(p => p.id === 'missing-dependency');
+  Object.assign(replacement, { installedAt: '2', enabled: true, status: 'active', error: undefined, missingClient: undefined });
+  delete sources['missing-dependency'];
+  await page.evaluate(() => window.runtime.applyChanges());
+  assert.equal(replacement.enabled, true, 'a replacement without a client must not inherit a prior dependency failure');
+  await restored.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  console.log('PASS plugins follow the client locale, isolate explicit language changes and restore dependency issues in the selected language');
 } finally { await browser.close(); }

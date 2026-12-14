@@ -89,8 +89,18 @@ try {
     assert.equal(await toggle.isDisabled(), true);
   }
   await page.locator('#close-client-settings').click();
+  // Installation holds the mutation queue until the prompt is answered. Hiding
+  // the window or quitting must cancel the request without installing anything.
+  const prompt = page.getByRole('dialog', { name: '安装客户端插件' });
+  const requestInstall = () => page.evaluate(() => {
+    window.pendingInstall = fetch('beings://desktop/api/plugins/beings.work-example', { method: 'POST' })
+      .then(response => response.json());
+  });
+  await requestInstall();
+  await prompt.waitFor();
   const windowId = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  assert.deepEqual(await page.evaluate(() => window.pendingInstall), { installed: false });
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   // Windows deliberately has no native menu; a second launch uses the same
   // showWindow callback as the tray and restores the existing window.
@@ -98,15 +108,20 @@ try {
   else await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === '客户端').submenu.items[0].click());
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id), windowId);
+  await prompt.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.beings.confirmationPending()), null);
+  assert.deepEqual(await page.evaluate(async () => (await window.beings.plugins.list()).plugins), []);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await app.evaluate(({ app }) => app.emit('second-instance'));
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
   assert.deepEqual(errors, []);
-  const closed = app.waitForEvent('close');
+  await requestInstall();
+  await prompt.waitFor();
+  const closed = app.waitForEvent('close', { timeout: 15000 });
   await page.evaluate(() => window.beings.quit());
   await closed;
   app = null;
-  console.log('PASS: client settings without Being connection, native chrome, login toggle/readback (OS API fixture), close hides, menu/second launch restores same window, explicit exit');
+  console.log('PASS: settings, native chrome, login toggle (OS fixture), hide cancels installation, restore same window, quit with a plugin confirmation pending');
 } finally {
   if (app) await app.close();
   await rm(temporary, { recursive: true, force: true });

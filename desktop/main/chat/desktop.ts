@@ -1,5 +1,6 @@
+import { t } from '../locales/chat';
 import { app, net } from 'electron';
-import type { ChatScene } from '../../shared/types';
+import type { ChatScene } from '../../shared/chat/scenes';
 import type { ClientErrorLog } from '../app/error-log';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
@@ -11,7 +12,11 @@ import { ChatSessions, loadDesktopScene } from './scene';
 import { withScenePortal } from './scene-portal';
 
 export async function createDesktopChat(options: {
-  directory: string; store: SettingsStore; portal: PortalSupervisor; background: BackgroundPortal; errorLog: ClientErrorLog;
+  directory: string;
+  store: SettingsStore;
+  portal: PortalSupervisor;
+  background: BackgroundPortal;
+  errorLog: ClientErrorLog;
 }) {
   const { directory, store, portal, background, errorLog } = options;
   let chatScene: ChatScene | undefined;
@@ -22,30 +27,64 @@ export async function createDesktopChat(options: {
     const sessions = new ChatSessions(directory, chatScene);
     await sessions.load();
     chatSessions = sessions;
+  } catch {
+    chatSceneNotice = t('sceneStorageFailure');
   }
-  catch { chatSceneNotice = '桌面对话标识未能读取或保存，暂时无法发送消息。请检查客户端配置目录后重启。'; }
-  const sceneWithPortal = (scene: ChatScene | undefined) => withScenePortal(scene, portal.state, store.connection?.endpoint);
-  const proxy = new ChatProxy(() => store.connection, (url, init) => init?.body instanceof ReadableStream ? fetch(url, init) : net.fetch(url as string, init), () => sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene), id => sceneWithPortal(chatSessions?.list(store.connection?.endpoint).find(scene => scene.scene_id === id)), true);
+  const sceneWithPortal = (scene: ChatScene | undefined) =>
+    withScenePortal(scene, portal.state, store.connection?.endpoint);
+  const proxy = new ChatProxy(
+    () => store.connection,
+    (url, init) =>
+      init?.body instanceof ReadableStream ? fetch(url, init) : net.fetch(url as string, init),
+    () => sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene),
+    (id) =>
+      sceneWithPortal(
+        chatSessions?.list(store.connection?.endpoint).find((scene) => scene.scene_id === id),
+      ),
+    true,
+  );
   const currentPluginScene = () => chatSessions?.current(store.connection?.endpoint) || chatScene;
   return {
-    proxy, sessions: chatSessions, currentScene: currentPluginScene,
-    registerSessions(handle: RegisterHandler, exclusive: Exclusive, notice: () => string | undefined, closePluginSessions: () => void) {
-      const snapshot = () => ({ settings: store.snapshotSettings,
-        portal: store.connectionAllowed ? portal.state : { phase: 'stopped' as const, message: '', logs: [] },
+    proxy,
+    sessions: chatSessions,
+    currentScene: currentPluginScene,
+    registerSessions(
+      handle: RegisterHandler,
+      exclusive: Exclusive,
+      notice: () => string | undefined,
+      closePluginSessions: () => void,
+    ) {
+      const snapshot = () => ({
+        settings: store.snapshotSettings,
+        portal: store.connectionAllowed
+          ? portal.state
+          : { phase: 'stopped' as const, message: '', logs: [] },
         background: store.connectionAllowed ? background.state : undefined,
-        chatScene: store.connectionAllowed ? sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene) : undefined,
-        chatSessions: store.connectionAllowed ? chatSessions?.list(store.connection?.endpoint).map(scene => sceneWithPortal(scene)!) : [], notice: [notice() && errorLog.report('startup-notice', notice()), chatSceneNotice].filter(Boolean).join('\n') || undefined });
-      handle('beings:chat-session', (operation: string, value: string, endpoint: string) => exclusive(async () => {
-        if (!chatSessions || !store.connection) throw new Error('请先连接 Being，或检查对话目录。');
-        if (endpoint !== store.connection.endpoint) throw new Error('Being 连接已切换，请重试。');
-        const previousPluginScene = JSON.stringify(currentPluginScene());
-        if (operation === 'select') chatSessions.select(endpoint, value);
-        else if (operation === 'create') await chatSessions.create(endpoint, value);
-        else if (operation === 'delete') await chatSessions.remove(endpoint, value);
-        else throw new Error('无效的对话操作。');
-        if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();
-        return snapshot();
-      }));
+        chatScene: store.connectionAllowed
+          ? sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene)
+          : undefined,
+        chatSessions: store.connectionAllowed
+          ? chatSessions?.list(store.connection?.endpoint).map((scene) => sceneWithPortal(scene)!)
+          : [],
+        notice:
+          [notice() && errorLog.report('startup-notice', notice()), chatSceneNotice]
+            .filter(Boolean)
+            .join('\n') || undefined,
+      });
+      handle('beings:chat-session', (operation: string, value: string, endpoint: string) =>
+        exclusive(async () => {
+          if (!chatSessions || !store.connection) throw new Error(t('connectToABeingOrCheck'));
+          if (endpoint !== store.connection.endpoint)
+            throw new Error(t('theBeingConnectionChangedTryAgain'));
+          const previousPluginScene = JSON.stringify(currentPluginScene());
+          if (operation === 'select') chatSessions.select(endpoint, value);
+          else if (operation === 'create') await chatSessions.create(endpoint, value);
+          else if (operation === 'delete') await chatSessions.remove(endpoint, value);
+          else throw new Error(t('invalidConversationAction'));
+          if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();
+          return snapshot();
+        }),
+      );
       // Initial reads wait for configuration validation and upgrade recovery.
       handle('beings:snapshot', () => exclusive(async () => snapshot()));
       return snapshot;

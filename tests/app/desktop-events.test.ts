@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
 import { sendDesktopEvent } from '../../desktop/main/app/events';
 import type { DesktopAPI } from '../../desktop/shared/types';
-import type { PluginWindowAPI } from '../../desktop/shared/plugins';
-import type { ViewerAPI } from '../../desktop/shared/home-viewer';
+import type { PluginWindowAPI } from '../../desktop/shared/plugins/manifest';
+import type { ViewerAPI } from '../../desktop/shared/home/viewer';
 
 const bridge = vi.hoisted(() => ({ exposeInMainWorld: vi.fn() }));
 const notifications = new EventEmitter();

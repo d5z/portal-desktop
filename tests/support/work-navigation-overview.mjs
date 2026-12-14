@@ -600,10 +600,10 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await restarted.waitForFunction(() => !!window.workApp.work.endpoint);
     const restartedSplit = restarted.locator('#toggle-split-chat');
     if (await restartedSplit.getAttribute('aria-expanded') === 'true') await restartedSplit.click();
-    const saved = await restarted.evaluate(() => window.workApp.work.savedTaskViews.find(view => view.name === '现场复核'));
+    const saved = await restarted.evaluate(() => window.workApp.work.views.saved.find(view => view.name === '现场复核'));
     assert.equal(saved?.settings.search, '');
     assert.equal(saved?.pinned, true);
-    assert.equal(await restarted.evaluate(() => window.workApp.work.savedTaskViews.find(view => view.name === '旧版视图')?.settings.search), '打印');
+    assert.equal(await restarted.evaluate(() => window.workApp.work.views.saved.find(view => view.name === '旧版视图')?.settings.search), '打印');
     const restartedSidebar = restarted.getByRole('complementary', { name: '事项导航', exact: true });
     const restartedProjects = restartedSidebar.getByRole('navigation', { name: '项目列表', exact: true }).locator('[data-work-tree-project]');
     await restartedProjects.nth(2).waitFor();

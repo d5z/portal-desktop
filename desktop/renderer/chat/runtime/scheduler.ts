@@ -6,14 +6,26 @@ export function createStreamScheduler(lifetime: AbortSignal) {
   const intervals = new Set<ReturnType<typeof globalThis.setInterval>>();
   const frames = new Set<number>();
 
-  lifetime.addEventListener('abort', () => {
-    timeouts.forEach(id => globalThis.clearTimeout(id));
-    intervals.forEach(id => globalThis.clearInterval(id));
-    frames.forEach(id => globalThis.cancelAnimationFrame(id));
-    timeouts.clear();
-    intervals.clear();
-    frames.clear();
-  }, { once: true });
+  lifetime.addEventListener(
+    'abort',
+    () => {
+      timeouts.forEach((id) => globalThis.clearTimeout(id));
+      intervals.forEach((id) => globalThis.clearInterval(id));
+      frames.forEach((id) => globalThis.cancelAnimationFrame(id));
+      timeouts.clear();
+      intervals.clear();
+      frames.clear();
+    },
+    { once: true },
+  );
+
+  function listen(target: EventTarget, event: string, handler: EventListener) {
+    target?.addEventListener?.(event, handler, { signal: lifetime });
+  }
+  function visibilityState() {
+    // Without a document, keep timeouts and health probes running normally.
+    return globalThis.document?.visibilityState || 'visible';
+  }
 
   function setTimeout(fn: () => void, ms: number) {
     if (lifetime.aborted) return null;
@@ -75,5 +87,15 @@ export function createStreamScheduler(lifetime: AbortSignal) {
     });
   }
 
-  return { setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, sleepAbortable };
+  return {
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    requestAnimationFrame,
+    cancelAnimationFrame,
+    sleepAbortable,
+    listen,
+    visibilityState,
+  };
 }

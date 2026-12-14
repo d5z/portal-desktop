@@ -1,0 +1,251 @@
+@mixin styles {
+  #input-area #pending-files.active {
+    --pending-remove-overhang: 8px;
+
+    position: relative;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: var(--chat-attachment-gap);
+    padding: 0;
+    margin-inline: var(--chat-prompt-content-offset);
+    margin-block-end: 4px;
+    max-height: none;
+    overflow: visible;
+  }
+
+  #pending-files .pending-files-list {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    gap: var(--chat-attachment-gap);
+    min-width: 0;
+    padding-inline-end: var(--pending-remove-overhang);
+    padding-block-start: var(--pending-remove-overhang);
+    margin-block-start: calc(-1 * var(--pending-remove-overhang));
+    overflow: auto hidden;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--chat-edge) transparent;
+  }
+
+  @media (max-height: 460px) {
+    #composer-dock:has(.composer-queue-wrap, #pending-files.active) #input-row #input {
+      max-height: 20dvh;
+    }
+  }
+
+  #pending-files .pending-file {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: 0;
+    max-width: min(100%, var(--chat-prompt-file-width));
+    height: var(--chat-prompt-attachment-height);
+    padding: 0;
+    border: 0;
+    border-radius: var(--chat-prompt-attachment-radius);
+    background: transparent;
+    overflow: visible;
+  }
+
+  #pending-files .pending-file-content {
+    box-sizing: border-box;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--chat-prompt-attachment-label-gap);
+    width: 100%;
+    height: 100%;
+    padding: 0 var(--chat-icon-target) 0 var(--chat-prompt-attachment-inner-padding);
+    border-radius: inherit;
+    background: var(--chat-attachment-surface);
+  }
+
+  #pending-files .pending-file-icon {
+    display: block;
+    inline-size: var(--chat-icon-primary);
+    block-size: var(--chat-icon-primary);
+    color: var(--chat-secondary);
+    stroke-width: calc(1.25 * 24 / 18);
+  }
+
+  #pending-files .pending-file-label {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    text-align: start;
+
+    strong,
+    small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: start;
+    }
+
+    strong {
+      display: flex;
+      color: var(--chat-ink);
+      font:
+        500 var(--font-sm) / 18px 'Being Noto Sans SC',
+        var(--chat-reading-font);
+    }
+    small {
+      color: var(--chat-attachment-secondary);
+      font-size: var(--font-caption);
+      line-height: 16px;
+    }
+    .pending-file-size {
+      display: none;
+    }
+  }
+
+  #pending-files .remove {
+    position: static;
+    display: grid;
+    place-items: center;
+    flex: 0 0 var(--chat-icon-target);
+    width: var(--chat-icon-target);
+    height: var(--chat-icon-target);
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: var(--chat-prompt-attachment-action-radius);
+    background: transparent;
+    color: var(--chat-secondary);
+
+    > svg {
+      display: block;
+      width: var(--chat-icon-compact);
+      height: var(--chat-icon-compact);
+    }
+  }
+
+  #pending-files .pending-file .remove {
+    position: absolute;
+    inset-block-start: calc(-1 * var(--pending-remove-overhang));
+    inset-inline-end: calc(-1 * var(--pending-remove-overhang));
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 4px;
+      border-radius: var(--radius-circle);
+      background-color: var(--chat-reply-surface);
+    }
+
+    > svg {
+      position: relative;
+      width: 10px;
+      height: 10px;
+    }
+    &:active:not(:disabled)::before {
+      background-color: var(--chat-subtle-surface);
+    }
+    &:focus-visible {
+      outline: 0;
+    }
+  }
+
+  &:not([data-pointer-focus]) #pending-files .pending-file .remove:focus-visible::before {
+    outline: 1px solid var(--chat-link);
+    outline-offset: -1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    #pending-files .pending-file:not(:hover, :focus-within) .remove {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #pending-files .remove {
+      transition:
+        opacity 120ms ease,
+        background-color 120ms ease;
+    }
+  }
+
+  #pending-files .pending-file-image {
+    flex-basis: var(--chat-prompt-photo-width);
+    width: var(--chat-prompt-photo-width);
+
+    .pending-file-content {
+      padding: 0;
+      background: transparent;
+    }
+
+    .pending-file-open {
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+      cursor: zoom-in;
+      overflow: hidden;
+
+      &:focus-visible {
+        outline: 1px solid var(--chat-link);
+        outline-offset: -1px;
+      }
+    }
+
+    .pending-file-preview {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      flex: none;
+      border: 0;
+      border-radius: 0;
+      object-fit: cover;
+    }
+  }
+
+  @media (pointer: coarse) {
+    #input-area #pending-files.active {
+      --pending-remove-overhang: 0px;
+    }
+
+    #pending-files .pending-file .remove {
+      position: relative;
+      inset: auto;
+      padding: 0;
+      flex-basis: var(--touch-target);
+      width: var(--touch-target);
+      height: var(--touch-target);
+
+      &::before {
+        inset: 10px;
+      }
+      > svg {
+        width: var(--chat-icon-compact);
+        height: var(--chat-icon-compact);
+      }
+    }
+
+    #pending-files .pending-file-image {
+      flex-basis: calc(
+        var(--chat-prompt-photo-width) + var(--touch-target) + var(--chat-prompt-photo-remove-inset)
+      );
+      width: calc(
+        var(--chat-prompt-photo-width) + var(--touch-target) + var(--chat-prompt-photo-remove-inset)
+      );
+
+      .pending-file-content {
+        gap: var(--chat-prompt-photo-remove-inset);
+        background: var(--chat-attachment-surface);
+      }
+
+      .pending-file-open {
+        flex: 1 1 var(--chat-prompt-photo-width);
+        min-width: 0;
+      }
+    }
+  }
+}

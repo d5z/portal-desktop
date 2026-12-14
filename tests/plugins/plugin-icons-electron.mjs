@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 import { createServer } from 'vite';
 import electron from 'electron';
-import { desktopFixtureBanner } from '../support/desktop.mjs';
+import { desktopFixtureBanner, openNavigation } from '../support/desktop.mjs';
 import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,9 +36,8 @@ try {
     protocol.handle('https', () => Response.json({ services: {}, kits: [], count: 0 }));
   }, source);
   await page.locator('#client-main').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: '更多功能', exact: true }).click();
-  await page.getByRole('button', { name: '工具库', exact: true }).click();
-  await page.getByRole('tab', { name: 'Plugin', exact: true }).click();
+  await openNavigation(page, '工具库');
+  await page.getByRole('radio', { name: 'Plugin', exact: true }).click();
   await page.getByRole('button', { name: '导入插件目录' }).click();
   await page.locator('.plugin-card').waitFor();
   await page.getByText('显示位置与图标', { exact: true }).click();
@@ -61,9 +60,8 @@ try {
   await page.reload();
   await rail.waitFor();
   assert.equal(await rail.innerText(), '🚀');
-  await page.getByRole('button', { name: '更多功能', exact: true }).click();
-  await page.getByRole('button', { name: '工具库', exact: true }).click();
-  await page.getByRole('tab', { name: 'Plugin', exact: true }).click();
+  await openNavigation(page, '工具库');
+  await page.getByRole('radio', { name: 'Plugin', exact: true }).click();
   if (!await edit.isVisible()) await page.getByText('显示位置与图标', { exact: true }).click();
   await edit.click();
   await dialog.getByLabel('上传图标图片').setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });

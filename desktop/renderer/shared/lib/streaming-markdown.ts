@@ -25,8 +25,9 @@ export class StreamingMarkdown {
     this.previous = source;
     // Some lexer constructs consume source without producing a token (link
     // definitions), or normalize whitespace. Never infer offsets in that case.
-    if (tail.map(token => token.raw).join('') !== tailSource) return this.result;
-    let remaining = 2, cut = tail.length;
+    if (tail.map((token) => token.raw).join('') !== tailSource) return this.result;
+    let remaining = 2,
+      cut = tail.length;
     while (cut > 0 && remaining > 0) {
       cut--;
       if (tail[cut].type !== 'space') remaining--;

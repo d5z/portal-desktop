@@ -58,7 +58,7 @@ try{
   await page.emulateMedia({reducedMotion:'reduce'});
   for(const [theme,width] of [['light',1100],['dark',1100],['light',380]]){
     await page.setViewportSize({width,height:850});
-    await page.evaluate(theme=>document.querySelector('iframe').contentWindow.postMessage({type:'beings:appearance',theme},location.origin),theme);
+    await page.evaluate(theme=>document.querySelector('iframe').contentWindow.postMessage({type:'beings:appearance',theme,revision:'fixture'},location.origin),theme);
     await frame.locator('html').evaluate((el,theme)=>new Promise(resolve=>{const check=()=>el.dataset.theme===theme?resolve():requestAnimationFrame(check);check();}),theme);
     await page.screenshot({path:`test-results/scene-loading-${theme}-${width}.png`});
     assert.equal(await loading.evaluate(el=>el.scrollWidth<=el.clientWidth),true,'Loading fits its viewport');
@@ -92,6 +92,15 @@ try{
   mode='offline';await page.reload();await loading.waitFor({state:'detached'});
   await frame.getByText('本地回复',{exact:true}).waitFor();
   assert.equal(await frame.locator('.message').count(),4,'Network failure releases loading and retains cache');
+  await page.evaluate(() => {
+    addEventListener('message', ({ data }) => {
+      if (data?.type === 'beings:chat-refreshed' && data.id === 'offline') window.refreshResult = data;
+    });
+  });
+  await post({type:'beings:chat-refresh',revision:'fixture',id:'offline'});
+  await page.waitForFunction(() => window.refreshResult);
+  assert.equal(await page.evaluate(() => window.refreshResult.ok), false, 'Cached messages must not mask an offline refresh failure');
+  assert.equal(await frame.locator('.message').count(),4);
   mode='empty';
   await page.evaluate(()=>document.querySelector('iframe').src='/loom.html?revision=empty&scene_id=empty&history_scope='+encodeURIComponent(location.origin+'/empty'));
   await frame.locator('.chat-scope-empty').waitFor();

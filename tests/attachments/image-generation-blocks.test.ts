@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { imageGenerationBlocks } from '../../desktop/shared/image-generation-blocks';
+import { imageGenerationBlocks } from '../../desktop/shared/files/generation';
 import { ImageGenerationAnswer } from '../../desktop/renderer/chat/components/image-generation';
 const receipt={type:'being.image-generation',version:1,being_id:'alice',jobs:[{index:1,title:'猫咪 {窗边} 和 "阳光" \\ 测试',submission:'accepted',generation_id:'gen_one',client_request_id:'cat-one',error_code:null}]};
 const json=JSON.stringify(receipt);

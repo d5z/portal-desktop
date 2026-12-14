@@ -580,8 +580,8 @@ export async function runBookExchange({
   await page.evaluate(id => {
     const work = window.workApp.work;
     work.selectProject(id);
-    work.setTaskView({ filters: { stage: ['review', 'done'] } });
-    work.setTaskLayout('board');
+    work.views.update({ filters: { stage: ['review', 'done'] } });
+    work.views.setLayout('board');
   }, priorHandoff.projectId);
   const collection = page.getByRole('region', { name: '工作任务', exact: true });
   await rejectDrop(collection.getByRole('region', {name:'任务看板',exact:true}));

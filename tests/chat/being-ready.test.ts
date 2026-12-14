@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { verifyBeingConnection } from '../../desktop/main/chat/ready';
 import { parseConnection } from '../../desktop/main/chat/connection';
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
+import { publicErrorMessage } from '../../desktop/shared/errors';
 
 const connection = parseConnection('https://example.org/willow/?token=private-token');
 it('requires saved configuration and an authenticated Being status response', async () => {
@@ -19,6 +21,26 @@ it('blocks unauthenticated, unreachable, invalid and oversized responses without
   const failed = async () => { throw new Error('fetch https://example.org/?token=private-token failed'); };
   await expect(verifyBeingConnection(connection, failed)).rejects.toThrow('无法验证 Being 连接');
   await expect(verifyBeingConnection(connection, failed)).rejects.not.toThrow('private-token');
+});
+
+it('preserves English status guidance and hides network errors even when they start with Being', async () => {
+  const previous = locale;
+  initializeLocale('en');
+  try {
+    for (const [response, reason] of [
+      [new Response(null, { status: 401 }), 'credentials'],
+      [new Response(null, { status: 403 }), 'credentials'],
+      [new Response(null, { status: 503 }), 'unavailable'],
+      [Response.json({}), 'invalid status'],
+    ] as const) {
+      const message = await verifyBeingConnection(connection, async () => response).catch(error => publicErrorMessage(error));
+      expect(message).toContain(reason);
+    }
+    const failed = async () => { throw new Error('Being request failed at ' + connection.link); };
+    const message = await verifyBeingConnection(connection, failed).catch(error => publicErrorMessage(error));
+    expect(message).toContain('Check your network');
+    expect(message).not.toContain('private-token');
+  } finally { initializeLocale(previous); }
 });
 
 it('records the HTTP result and failing stage without URLs containing credentials or response bodies', async () => {

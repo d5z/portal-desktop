@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HomeConnectors } from '../../desktop/main/home/connectors';
 import { homeErrorMessage } from '../../desktop/main/home/protocol';
-import { connectorListQuery, connectorNetworkPath } from '../../desktop/shared/home';
+import { connectorListQuery, connectorNetworkPath } from '../../desktop/shared/home/api';
 
 describe('Home Connector transport', () => {
   it('binds local installation metadata to the Home session and keeps the raw detail body', async () => {

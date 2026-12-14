@@ -133,7 +133,7 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci
       - run: npm run package
-      - run: npm run test:e2e
+      - run: node tests/app/electron-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

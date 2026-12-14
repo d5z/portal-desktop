@@ -1,38 +1,66 @@
+import { t } from '../locales/chat';
 import { sendDesktopEvent } from '../app/events';
 import { app, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import type { RegisterHandler } from '../app/ipc';
-import { SettingsStore } from '../app/settings';
+import { type SettingsStore } from '../app/settings';
 import { readSubagentState, subagentHealth } from '../portal/status';
 import { readSubagentConfig } from '../subagent/setup';
 import { SceneTaskObserver } from '../subagent/tasks';
 import { readSubagentActivity } from '../subagent/activity';
-import { PortalSupervisor } from '../portal/supervisor';
-import { ChatProxy } from './proxy';
+import { type PortalSupervisor } from '../portal/supervisor';
+import { type ChatProxy } from './proxy';
 import { RecentChatHistory } from './recent-history';
-import { ChatSessions } from './scene';
+import { type ChatSessions } from './scene';
 export function registerChatIpc(options: {
-  handle: RegisterHandler; directory: string; store: SettingsStore; portal: PortalSupervisor; proxy: ChatProxy;
-  chatSessions?: ChatSessions; window(): BrowserWindow | null;
+  handle: RegisterHandler;
+  directory: string;
+  store: SettingsStore;
+  portal: PortalSupervisor;
+  proxy: ChatProxy;
+  chatSessions?: ChatSessions;
+  window(): BrowserWindow | null;
   publishPluginEvent(topic: PluginEventTopic): void;
   onSubagentAvailable(): void;
 }) {
-  const { handle, directory, store, portal, proxy, chatSessions, window: getWindow, publishPluginEvent } = options;
+  const {
+    handle,
+    directory,
+    store,
+    portal,
+    proxy,
+    chatSessions,
+    window: getWindow,
+    publishPluginEvent,
+  } = options;
   const taskSnapshot = async () => {
     const endpoint = store.connection?.endpoint || '';
-    const settings = store.settings, phase = portal.state.phase, pid = portal.state.pid;
-    const subagent = await readSubagentState(portal.state.runtimePath || directory, pid,
-      settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'), endpoint);
+    const settings = store.settings,
+      phase = portal.state.phase,
+      pid = portal.state.pid;
+    const subagent = await readSubagentState(
+      portal.state.runtimePath || directory,
+      pid,
+      settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
+      endpoint,
+    );
     const tasks = await sceneTasks.configure(subagent?.state_dir);
-    const current = endpoint === store.connection?.endpoint && settings.portalConfigPath === store.settings.portalConfigPath &&
-      phase === portal.state.phase && pid === portal.state.pid;
+    const current =
+      endpoint === store.connection?.endpoint &&
+      settings.portalConfigPath === store.settings.portalConfigPath &&
+      phase === portal.state.phase &&
+      pid === portal.state.pid;
     return {
-      endpoint, tasks: current ? tasks : [], subagentReady: subagent?.ready === true && phase === 'connected' && current,
-      ...(subagent && current ? {
-        subagentConfigured: subagent.configured,
-        subagentEnabled: subagent.enabled,
-      } : {}),
+      endpoint,
+      tasks: current ? tasks : [],
+      subagentReady: subagent?.ready === true && phase === 'connected' && current,
+      ...(subagent && current
+        ? {
+            subagentConfigured: subagent.configured,
+            subagentEnabled: subagent.enabled,
+          }
+        : {}),
     };
   };
   let taskPublishRevision = 0;
@@ -40,45 +68,77 @@ export function registerChatIpc(options: {
   let finished = new Set<string>();
   const publishTasks = () => {
     const revision = ++taskPublishRevision;
-    void taskSnapshot().then(snapshot => {
+    void taskSnapshot().then((snapshot) => {
       // Ledger and Portal state notifications can overlap. Only the newest
       // snapshot may reach the renderer, otherwise an older read can restore
       // a stale running/error badge after a newer done state was published.
-      if (revision !== taskPublishRevision || snapshot.endpoint !== store.connection?.endpoint) return;
+      if (revision !== taskPublishRevision || snapshot.endpoint !== store.connection?.endpoint)
+        return;
       // Portal releases the slot before publishing the terminal ledger record.
       // Tool output and callback updates also notify this watcher, but free no slots.
-      const completed = snapshot.tasks.filter(task => task.endedAt !== undefined);
-      if (snapshot.subagentReady && (snapshot.endpoint !== readyEndpoint || completed.some(task => !finished.has(task.id))))
+      const completed = snapshot.tasks.filter((task) => task.endedAt !== undefined);
+      if (
+        snapshot.subagentReady &&
+        (snapshot.endpoint !== readyEndpoint || completed.some((task) => !finished.has(task.id)))
+      )
         options.onSubagentAvailable();
       readyEndpoint = snapshot.subagentReady ? snapshot.endpoint : undefined;
-      finished = new Set(completed.map(task => task.id));
+      finished = new Set(completed.map((task) => task.id));
       const window = getWindow();
-      if (window && !window.isDestroyed()) sendDesktopEvent(window.webContents, 'beings:scene-tasks', snapshot);
+      if (window && !window.isDestroyed())
+        sendDesktopEvent(window.webContents, 'beings:scene-tasks', snapshot);
     });
   };
-  const sceneTasks = new SceneTaskObserver(() => {
-    publishPluginEvent('tasks.changed');
-    publishPluginEvent('work.changed');
-    publishTasks();
-  }, () => new Set((chatSessions?.list(store.connection?.endpoint) || []).map(scene => scene.scene_id)),
-  () => [store.connection?.token || '', store.connection?.relaySecret || '']);
+  const sceneTasks = new SceneTaskObserver(
+    () => {
+      publishPluginEvent('tasks.changed');
+      publishPluginEvent('work.changed');
+      publishTasks();
+    },
+    () =>
+      new Set(
+        (chatSessions?.list(store.connection?.endpoint) || []).map((scene) => scene.scene_id),
+      ),
+    () => [store.connection?.token || '', store.connection?.relaySecret || ''],
+  );
   // The existing runtime observer also sees installation completing while the
   // connection phase stays unchanged and no task ledger exists yet.
   portal.on('state', publishTasks);
-  app.once('will-quit', () => { taskPublishRevision++; portal.off('state', publishTasks); sceneTasks.close(); });
+  app.once('will-quit', () => {
+    taskPublishRevision++;
+    portal.off('state', publishTasks);
+    sceneTasks.close();
+  });
   handle('beings:scene-tasks', taskSnapshot);
   const taskDetails = async (endpoint: string, taskIds: string[]) => {
-    if (endpoint !== store.connection?.endpoint || !Array.isArray(taskIds) || taskIds.length > 200 ||
-      !taskIds.every(id => typeof id === 'string' && /^sub_[a-zA-Z0-9_-]{1,100}$/.test(id))) throw new Error('无效的 subagent 任务请求。');
+    if (
+      endpoint !== store.connection?.endpoint ||
+      !Array.isArray(taskIds) ||
+      taskIds.length > 200 ||
+      !taskIds.every((id) => typeof id === 'string' && /^sub_[a-zA-Z0-9_-]{1,100}$/.test(id))
+    )
+      throw new Error(t('invalidSubagentTaskRequest'));
     const pid = portal.state.pid;
-    const engine = await readSubagentState(portal.state.runtimePath || directory, pid,
-      store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'), endpoint);
+    const engine = await readSubagentState(
+      portal.state.runtimePath || directory,
+      pid,
+      store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
+      endpoint,
+    );
     if (!engine) return [];
     const available = await sceneTasks.configure(engine.state_dir);
-    const allowed = new Set(available.map(task => task.id));
+    const allowed = new Set(available.map((task) => task.id));
     const connection = store.connection;
-    const details = await Promise.all(taskIds.filter(id => allowed.has(id)).map(id =>
-      readSubagentActivity(engine.state_dir, id, [connection?.token || '', connection?.relaySecret || ''])));
+    const details = await Promise.all(
+      taskIds
+        .filter((id) => allowed.has(id))
+        .map((id) =>
+          readSubagentActivity(engine.state_dir, id, [
+            connection?.token || '',
+            connection?.relaySecret || '',
+          ]),
+        ),
+    );
     return endpoint === store.connection?.endpoint && pid === portal.state.pid ? details : [];
   };
   handle('beings:subagent-task-details', taskDetails);
@@ -86,7 +146,10 @@ export function registerChatIpc(options: {
   handle('beings:recent-chat-history', (endpoint: string) => recentHistory.read(endpoint));
   handle('beings:subagent-config', () => readSubagentConfig(directory, store.settings));
   handle('beings:subagent-status', async () => {
-    const [config, snapshot] = await Promise.all([readSubagentConfig(directory, store.settings), taskSnapshot()]);
+    const [config, snapshot] = await Promise.all([
+      readSubagentConfig(directory, store.settings),
+      taskSnapshot(),
+    ]);
     return subagentHealth(config, snapshot, portal.state.phase);
   });
   return { taskSnapshot, taskDetails };

@@ -1,18 +1,20 @@
-import { TownClient, townRoute } from '../../desktop/main/town/client';
+import { TownClient, townRoute } from '../../desktop/shared/town/client';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Catalog, CatalogDetail } from '../../desktop/renderer/town/components/catalog';
-import type { TownModel } from '../../desktop/renderer/town/models/town';
+import type { DesktopAPI } from '../../desktop/shared/types';
+import { SceneStore } from '../../desktop/renderer/shared/models/scene';
+import { TownModel } from '../../desktop/renderer/town/models/town';
 
 function town(kit: Record<string, unknown>) {
-  return {
-    tab: 'grove', search: '', view: 'kits', selectedId: kit.id, installedLoading: false, installedError: '',
-    supportsLocalKits: true,
-    installedLibrary: { enabled: true, kits: [] }, installedKit: () => undefined,
-    matches: () => true, directId: undefined, detailLoading: false, detailError: undefined,
-    detail: { fragments: [kit], query: { kind: 'kit', id: kit.id } },
-  } as unknown as TownModel;
+  const model = new TownModel({} as DesktopAPI, () => {}, () => {}, new SceneStore(), () => {}, () => {});
+  model.tab = 'grove';
+  model.view = 'kits';
+  model.selectedId = String(kit.id);
+  model.tools.library = { directory: '', enabled: true, kits: [] };
+  model.detail = { fragments: [kit], query: { kind: 'kit', id: model.selectedId } };
+  return model;
 }
 
 describe('Grove catalog presentation', () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState } from "../../desktop/renderer/chat/models/chat";
-import { createChatRuntime } from "../../desktop/renderer/chat/services/runtime";
+import { createChatRuntime } from "../support/scene-runtime";
 import { ChatProxy } from "../../desktop/main/chat/proxy";
 import { parseConnection } from "../../desktop/main/chat/connection";
 import { createElement } from "react";
@@ -331,6 +331,20 @@ describe("React chat runtime lifecycle", () => {
 });
 
 describe("React Markdown boundary", () => {
+  it.each([
+    "- [Open](/bonfire)",
+    "| Where |\n| --- |\n| [Open](/bonfire) |",
+  ])("prioritizes an explicit nested place link over an earlier keyword in %s", nested => {
+    const html = renderToStaticMarkup(
+      createElement(Markdown, {
+        content: "bonfire\n\n" + nested,
+        onPlace: () => {},
+      }),
+    );
+    expect(html).toContain("<p>bonfire</p>");
+    expect(html.match(/class="chat-place-link"/g)).toHaveLength(1);
+    expect(html).toContain(">Open</a>");
+  });
   it("renders tables, highlighted code and text without executable HTML or unsafe links", () => {
     const content =
       '```javascript\nconst message = "<img onerror=alert(1)>";\n```\n\n| One | Two |\n| --- | --- |\n| A | B |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))\n\n[x](https://user:password@example.com)';

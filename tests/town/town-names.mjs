@@ -67,7 +67,7 @@ const { outputFiles } = await build({
     } else createRoot(document.getElementById('root')).render(<>
       <TownFeed town={model} data={{ messages: feed }} filterKey={model.view + ':all'} />
       <TownComposer model={model} />
-      <button id="fixture-auth" onClick={() => { model.live = { ...model.live, phase: 'connecting', beingId: undefined, display: undefined, message: '正在确认 Town 身份' }; void model.auth(); }}>连接设置</button>
+      <button id="fixture-auth" onClick={() => { model.live = { ...model.live, phase: 'connecting', beingId: undefined, display: undefined, message: '正在确认 Town 身份' }; void model.pairing.show(); }}>连接设置</button>
       <TownAuth model={model} />
     </>);
   ` },

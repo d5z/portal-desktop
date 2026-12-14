@@ -29,6 +29,26 @@ const names = {
 } as const;
 export type IconName = keyof typeof names;
 
-export function Icon({ name, size = 22, style }: { name: IconName; size?: number; style?: CSSProperties }) {
-  return <Glyph name={names[name]} width={size} height={size} style={style} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />;
+export function Icon({
+  name,
+  size = 22,
+  style,
+}: {
+  name: IconName;
+  size?: number;
+  style?: CSSProperties;
+}) {
+  return (
+    <Glyph
+      name={names[name]}
+      width={size}
+      height={size}
+      style={style}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  );
 }

@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { ExternalPortalObserver } from '../../desktop/main/portal/external';
 import { parseConnection } from '../../desktop/main/chat/connection';
+import { PortalRuntimeError, publicErrorMessage } from '../../desktop/shared/errors';
+import { t } from '../../desktop/shared/locales/common';
+import { t as portalText } from '../../desktop/main/locales/portal';
 import type { Command } from '../../desktop/main/portal/command';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -65,5 +68,20 @@ it.each(['powershell.exe', 'portal-background-v1.exe'])('identifies owned Window
   expect(scripts[0]).toContain("$_.TaskPath -eq '\\'");
   expect(scripts.join('\n')).not.toContain('previous-token');
   expect(scripts.some(script => script.includes(`& '${binary}'`))).toBe(false);
-  await expect(observer.forUpgrade(connection, 'fixture', undefined, 0, true)).rejects.toThrow('不支持状态命令');
+  const failure = await observer.forUpgrade(connection, 'fixture', undefined, 0, true).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(PortalRuntimeError);
+  expect(failure).toMatchObject({
+    reason: 'unsupported-status', path: binary, message: portalText('unsupportedStatus', { binary }),
+    cause: { message: 'Config file not found: status' },
+  });
+  expect(publicErrorMessage(failure)).toBe(t('oldPortal'));
+  expect(publicErrorMessage(String(failure))).toBe(t('oldPortal'));
+});
+
+it('recognizes old Portal notices persisted before structured failure reasons', () => {
+  for (const text of [
+    'Config file not found: status',
+    '旧 Portal（/old/heart-portal）不支持状态命令，无法确认其守护程序。',
+    'The previous Portal (/old/heart-portal) cannot report its supervisor status. Stop it with its original manager, then select Start Portal to use the bundled version.',
+  ]) expect(publicErrorMessage(text)).toBe(t('oldPortal'));
 });

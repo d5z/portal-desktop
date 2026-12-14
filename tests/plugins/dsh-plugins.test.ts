@@ -7,7 +7,7 @@ import { DshPluginManager } from '../../desktop/main/plugins/dsh/manager';
 import { containedFile, readDshPackage } from '../../desktop/main/plugins/dsh/package';
 import { externalizePluginScripts } from '../../desktop/main/plugins/dsh/html';
 import { compileIndexInjections } from '../../desktop/main/plugins/dsh/injections';
-import { startupPluginNotice } from '../../desktop/renderer/plugins/dsh/issue';
+import { pluginIssue, startupPluginNotice } from '../../desktop/renderer/plugins/dsh/issue';
 import { runInNewContext } from 'node:vm';
 const roots: string[] = [], managers: DshPluginManager[] = [];
 let workerDirectory: string, worker: string;
@@ -187,6 +187,32 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    expect(restarted.state().plugins[0]).toMatchObject(disabled);
    expect(startupPluginNotice(restarted.state().plugins, {})).toBeUndefined();
  },10000);
+ it('retains missing client dependencies across restart and clears them on reactivation', async () => {
+   const {manager, make} = await fixture();
+   const client = await make('client-service', 'export function apply(){}');
+   const legacy = await make('legacy-error', 'export function apply(){}');
+   await manager.install(client);
+   await manager.install(legacy);
+   const { id, installedAt } = client.plugin;
+   const failure = { id, installedAt, error: 'Service required', missingClient: { kind: 'service' as const, ids: ['custom-service'] } };
+   await expect(manager.reportFailures([failure, { ...failure, missingClient: { kind: 'module', ids: [42 as unknown as string] } }])).rejects.toThrow('无效的插件启动结果');
+   expect(manager.state().plugins[0].enabled).toBe(true);
+   await manager.reportFailures([{ ...failure, installedAt: 'earlier' }]);
+   expect(manager.state().plugins[0].enabled).toBe(true);
+   await manager.reportFailures([failure, { id: legacy.plugin.id, installedAt: legacy.plugin.installedAt, error: 'legacy failure' }]);
+   await manager.stop();
+   const restarted = new DshPluginManager(manager.home, worker, manager.npmCLI, manager.shellOrigin, manager.nodeBin);
+   managers.push(restarted); await restarted.initialize();
+   const [disabled, older] = restarted.state().plugins;
+   expect(disabled).toMatchObject({ enabled: false, ...failure });
+   expect(pluginIssue(disabled)).toMatchObject({title: '与当前 Town 不适配', reason: '插件需要的界面服务不可用：custom-service。'});
+   expect(pluginIssue(older)?.detail).toBe('legacy failure');
+   expect(startupPluginNotice(restarted.state().plugins, {})).toBeUndefined();
+   await restarted.enable(id, true);
+   const active = restarted.state().plugins[0];
+   expect(active.status).toBe('active');
+   expect(pluginIssue(active)).toBeUndefined();
+ }, 15000);
  it('runs plugin disposers and rolls back a broken update while preserving configuration',async()=>{
    const {home,manager,make}=await fixture();
    const marker=path.join(home,'disposed');
@@ -311,6 +337,11 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    await manager.install(await make('configurable',`export function apply(){}`));
    const rpc=async(method:string,args:unknown[]=[])=> (await manager.resource(new Request('beings://desktop/@town-dsh/rpc',{method:'POST',body:JSON.stringify({service:'settings',method,args})}))).json();
    const before=await rpc('describe');expect(before.value.namespaces[0].revision).toBe(0);
+   for (const invalid of [null, {op:'set',path:[1]}, {op:'set',path:[],value:[]}, {op:'unset',path:['__proto__']}]) {
+     const reply = await rpc('mutate',['configurable',[{op:'set',path:['color'],value:'partial'},invalid],0]);
+     expect(reply).toMatchObject({ok:false});
+   }
+   expect((await rpc('describe')).value.namespaces[0]).toEqual(before.value.namespaces[0]);
    const saved=await rpc('mutate',['configurable',[{op:'set',path:['color'],value:'blue'}],0]);expect(saved).toMatchObject({ok:true,value:{value:{color:'blue'},revision:1}});
    expect(await rpc('mutate',['configurable',[{op:'set',path:['color'],value:'red'}],0])).toMatchObject({ok:false});
    await manager.enable('configurable',false);await manager.enable('configurable',true);
@@ -393,4 +424,31 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    expect(await (await manager.resource(new Request('beings://desktop/isolated'))).text()).toBe('3');
  });
 
+});
+
+it('ignores a late model lookup after switching to another Being', async () => {
+  const { manager } = await fixture();
+  let release!: () => void;
+  const old = new Promise<void>(resolve => { release = resolve; });
+  manager.resolveModel = async () => {
+    await old;
+    return { compatibility: { supported: true, message: 'obsolete' } };
+  };
+  const previous = manager.refreshModelCompatibility();
+  manager.resolveModel = async () => ({ compatibility: { supported: true, message: 'current' } });
+  await manager.refreshModelCompatibility();
+  release();
+  await previous;
+  expect(manager.state().modelCompatibility?.message).toBe('current');
+});
+
+it('drops access on disconnect even if a previous model lookup is still running', async () => {
+  const { manager } = await fixture();
+  manager.resolveModel = async () => ({ compatibility: { supported: true, message: 'connected' } });
+  await manager.refreshModelCompatibility();
+  const pending = manager.refreshModelCompatibility();
+  manager.clearModel();
+  expect(manager.state().modelCompatibility?.supported).toBe(false);
+  await pending;
+  expect(manager.state().modelCompatibility?.supported).toBe(false);
 });

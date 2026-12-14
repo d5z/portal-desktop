@@ -1,20 +1,22 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatState, type Message } from '../../desktop/renderer/chat/models/chat';
-import { createChatRuntime } from '../../desktop/renderer/chat/services/runtime';
+import { createSceneRuntime } from '../../desktop/renderer/chat/runtime/scenes';
+import { createStreamRuntime, type StreamRuntime } from '../../desktop/renderer/chat/runtime/stream';
 import { HistoryCache } from '../../desktop/renderer/chat/history/history-cache';
 import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
 
-const streams = vi.hoisted(() => [] as any[]);
-vi.mock('../../desktop/renderer/chat/runtime/scenes', async importOriginal => {
-  const original = await importOriginal<any>();
-  return { ...original, createSceneRuntime: (state: any, options: any, factory: any) =>
-    original.createSceneRuntime(state, options, (...args: any[]) => {
-      const runtime = factory(...args); streams.push(runtime); return runtime;
-    }) };
-});
+function historySession() {
+  const state = new ChatState();
+  const streams: StreamRuntime[] = [];
+  const runtime = createSceneRuntime(state, {}, (local, options) => {
+    const stream = createStreamRuntime(local, options);
+    streams.push(stream);
+    return stream;
+  });
+  return { state, runtime, streams };
+}
 
 beforeEach(() => {
-  streams.length = 0;
   vi.useFakeTimers();
   vi.stubGlobal('location', new URL('https://fixture.test/loom.html?scene_id=a'));
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
@@ -43,7 +45,7 @@ it.each([['direct', 'network'], ['cross-scene', 'network'], ['direct', 'cache'],
     if (url.pathname === '/api/chat/stream') return new Promise<Response>(resolve => { accept = resolve; });
     return Response.json({ sbs_enabled: false });
   }));
-  const state = new ChatState(), runtime = createChatRuntime(state);
+  const { state, runtime, streams } = historySession();
   const users = () => state.items.filter((i): i is Message => i.kind === 'message' && i.role === 'user' && i.text === text && i.historySeq !== 1);
   const rebuild = async () => {
     const pending = streams[0].reconcileHistory({ full: true });
@@ -106,7 +108,7 @@ it.each(['network','cache'])('restores older assistant replies during an active 
     if(url.pathname==='/api/chat/stream')return new Promise<Response>(()=>{});
     return Response.json({sbs_enabled:false});
   }));
-  const state=new ChatState(),runtime=createChatRuntime(state);
+  const { state, runtime, streams } = historySession();
   const replies=()=>state.items.filter((m:any)=>m.kind==='message'&&m.text==='old answer');
   try{
     const starting=runtime.start();await vi.advanceTimersByTimeAsync(100);await starting;

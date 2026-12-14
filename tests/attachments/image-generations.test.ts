@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import { generationSnapshot, generationWait, parseImageGenerationReceipt, type ImageGenerationJob } from '../../desktop/shared/image-generation';
+import { generationSnapshot, generationWait, parseImageGenerationReceipt, type ImageGenerationJob } from '../../desktop/shared/files/generation';
 import { GenerationQueryError, watchImageGeneration, type GenerationViewState } from '../../desktop/renderer/chat/services/image-generations';
 import { ImageGenerationAnswer } from '../../desktop/renderer/chat/components/image-generation';
 import { replyBubbles } from '../../desktop/renderer/chat/models/reply-bubbles';

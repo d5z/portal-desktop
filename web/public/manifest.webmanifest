@@ -1,8 +1,11 @@
 {
   "name": "Beings Town",
   "short_name": "Beings Town",
-  "description": "和 Being 对话，探索小镇社区。",
-  "lang": "zh-CN",
+  "lang": "en",
+  "description": "Chat with your Being and explore the Town community.",
+  "description_localized": {
+    "zh": { "value": "和 Being 对话，探索小镇社区。" }
+  },
   "start_url": "./index.html#chat",
   "scope": "./",
   "display": "standalone",

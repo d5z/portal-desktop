@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { TownModel } from "../../desktop/renderer/town/models/town";
 import { SceneStore } from "../../desktop/renderer/shared/models/scene";
 import { hostPluginContext } from '../../desktop/renderer/plugins/context';
-import type { DesktopAPI, KitInstallPlan, KitLibrary, LocalKit, TownResult } from "../../desktop/shared/types";
+import type { DesktopAPI } from '../../desktop/shared/types';
+import type { KitInstallPlan, KitLibrary, LocalKit } from '../../desktop/shared/host/tools';
+import type { TownResult } from '../../desktop/shared/town/types';
 
 const kit = (name: string, version = "1.0"): LocalKit => ({ name, version, directory: "/kits/" + name, description: "Kit", command: ["node", "server.mjs"], tools: [], compatible: true, eager: false });
 const library = (...kits: LocalKit[]): KitLibrary => ({ directory: "/kits", enabled: true, kits });
@@ -21,6 +23,47 @@ function fixture(overrides: Partial<DesktopAPI> = {}) {
 }
 
 describe("Kit installation status", () => {
+  it('keeps the newest Kit inventory when an earlier page load finishes last', async () => {
+    let finish!: (value: KitLibrary) => void;
+    const stale = new Promise<KitLibrary>(resolve => { finish = resolve; });
+    const localKits = vi.fn().mockReturnValueOnce(stale).mockResolvedValueOnce(library(kit('new')));
+    const { model } = fixture({ localKits });
+    model.tab = 'local';
+    const initial = model.load();
+    await model.tools.refreshKits();
+    finish(library(kit('old')));
+    await initial;
+    expect(model.library?.kits.map(item => item.name)).toEqual(['new']);
+    localKits.mockRejectedValueOnce(new Error('directory unavailable'));
+    await model.load(true);
+    expect(model.tools.error).toContain('directory unavailable');
+    expect(model.tools.findKit('new')).toBeDefined();
+  });
+
+  it.each(['preparing', 'installing'])('releases the previous Being’s ticket when switching while %s', async phase => {
+    const discardKit = vi.fn(async () => {});
+    const { model } = fixture({
+      discardKit,
+      prepareKit: async () => plan,
+      installKit: async () => { throw new Error('previous install failed'); },
+    });
+    const connected = { phase: 'connected' as const, sync: 1, message: '', versions: { bonfire: 0, mail: 0, firesides: 0 } };
+    model.receiveLive({ ...connected, generation: 1, revision: 1, beingId: 'willow' });
+    let pending = model.tools.prepare('alpha-id');
+    if (phase === 'installing') {
+      await pending;
+      model.tools.environment = { TOKEN: 'willow' };
+      pending = model.tools.install();
+    }
+    model.receiveLive({ ...connected, generation: 2, revision: 2, beingId: 'river' });
+    await pending;
+    expect(discardKit).toHaveBeenCalledExactlyOnceWith(plan.ticket);
+    expect(model.tools.plan).toBeUndefined();
+    expect(model.tools.environment).toEqual({});
+    expect(model.tools.installError).toBe('');
+    expect(model.tools.installRetried).toBe(false);
+  });
+
   it('reports history only after a successful install, not when reading lists or retrying a failure', async () => {
     const reportLocalKitHistory = vi.fn().mockRejectedValue(new Error('接口未上线'));
     const installKit = vi.fn().mockRejectedValueOnce(new Error('安装失败')).mockResolvedValue({ name: 'alpha', message: '已安装', tools: 0 });
@@ -29,17 +72,17 @@ describe("Kit installation status", () => {
       home: { connectors: { reportLocalKitHistory } } as unknown as DesktopAPI['home'],
     });
     await model.load();
-    await model.refreshInstalledKits();
-    await model.prepareKit('town-source-id');
+    await model.tools.refreshKits();
+    await model.tools.prepare('town-source-id');
     expect(reportLocalKitHistory).not.toHaveBeenCalled();
-    await model.install();
+    await model.tools.install();
     expect(reportLocalKitHistory).not.toHaveBeenCalled();
-    await model.install();
+    await model.tools.install();
     expect(reportLocalKitHistory).toHaveBeenCalledExactlyOnceWith({ source_id: 'town-source-id', version: plan.version });
-    expect(model.installError).toBe('');
-    expect(model.plan).toBeUndefined();
+    expect(model.tools.installError).toBe('');
+    expect(model.tools.plan).toBeUndefined();
     await model.load();
-    await model.refreshInstalledKits();
+    await model.tools.refreshKits();
     expect(reportLocalKitHistory).toHaveBeenCalledTimes(1);
   });
 
@@ -102,10 +145,10 @@ describe("Kit installation status", () => {
     });
     model.localOnly = false;
     model.tab = 'grove';
-    model.pendingDeleteKit = local;
-    await model.confirmDeleteKit();
+    model.tools.pendingDelete = local;
+    await model.tools.confirmDelete();
     expect(town).not.toHaveBeenCalled();
-    expect(model.installedLibrary?.kits).toHaveLength(0);
+    expect(model.tools.library?.kits).toHaveLength(0);
   });
 
   it('commits remote selection with its detail request and rejects an older response', async () => {
@@ -176,36 +219,36 @@ describe("Kit installation status", () => {
     const files = [kit("alpha", "0.9"), kit("imported")];
     const { model, api } = fixture({ localKits: vi.fn(async () => library(...files)) });
     await model.load();
-    expect(model.installedKit("alpha")?.version).toBe("0.9");
-    expect(model.installedKit("imported")).toBe(files[1]);
-    expect(model.installedKit("absent")).toBeUndefined();
+    expect(model.tools.findKit("alpha")?.version).toBe("0.9");
+    expect(model.tools.findKit("imported")).toBe(files[1]);
+    expect(model.tools.findKit("absent")).toBeUndefined();
     files.splice(0, 1);
     await model.load();
     expect(api.localKits).toHaveBeenCalledTimes(2);
-    expect(model.installedKit("alpha")).toBeUndefined();
-    expect(model.installedKit("imported")).toBe(files[0]);
+    expect(model.tools.findKit("alpha")).toBeUndefined();
+    expect(model.tools.findKit("imported")).toBe(files[0]);
   });
 
   it("keeps the selected Grove item and ignores older disk reads after installation", async () => {
     let finishOld!: (value: KitLibrary) => void;
     const localKits = vi.fn().mockImplementationOnce(() => new Promise<KitLibrary>(resolve => { finishOld = resolve; })).mockResolvedValue(library(kit("alpha"), kit("beta")));
     const { model } = fixture({ localKits });
-    const older = model.refreshInstalledKits();
-    model.plan = plan;
+    const older = model.tools.refreshKits();
+    model.tools.plan = plan;
     model.selectedId = "alpha-id";
     model.search = "alpha";
     const detail = { query: { kind: "kit" as const, id: "alpha-id" }, fragments: [{ name: "alpha" }] };
     model.detail = detail;
-    await model.install();
-    expect(model.installedKit("alpha")?.version).toBe("1.0");
+    await model.tools.install();
+    expect(model.tools.findKit("alpha")?.version).toBe("1.0");
     finishOld(library()); await older;
-    expect(model.installedKit("alpha")?.version).toBe("1.0");
-    expect(model.installedKit("beta")?.version).toBe("1.0");
+    expect(model.tools.findKit("alpha")?.version).toBe("1.0");
+    expect(model.tools.findKit("beta")?.version).toBe("1.0");
     expect(model.tab).toBe("grove");
     expect(model.selectedId).toBe("alpha-id");
     expect(model.detail).toBe(detail);
     expect(model.search).toBe("alpha");
-    expect(model.plan).toBeUndefined();
+    expect(model.tools.plan).toBeUndefined();
     await model.showInstalledKit("alpha");
     expect(model.tab).toBe("local");
     expect(model.localOnly).toBe(true);
@@ -216,26 +259,26 @@ describe("Kit installation status", () => {
   it("keeps installation success separate from a failed status read, then retries", async () => {
     const localKits = vi.fn().mockRejectedValueOnce(new Error("目录暂时不可读")).mockResolvedValue(library(kit("alpha")));
     const { model, api } = fixture({ localKits });
-    model.plan = plan;
-    await model.install();
-    expect(model.plan).toBeUndefined();
-    expect(model.installError).toBe("");
-    expect(model.installedError).toBe("目录暂时不可读");
-    expect(model.installedLibrary).toBeNull();
-    await model.refreshInstalledKits();
-    expect(model.installedError).toBe("");
-    expect(model.installedKit("alpha")?.version).toBe("1.0");
+    model.tools.plan = plan;
+    await model.tools.install();
+    expect(model.tools.plan).toBeUndefined();
+    expect(model.tools.installError).toBe("");
+    expect(model.tools.error).toBe("目录暂时不可读");
+    expect(model.tools.library).toBeNull();
+    await model.tools.refreshKits();
+    expect(model.tools.error).toBe("");
+    expect(model.tools.findKit("alpha")?.version).toBe("1.0");
     expect(api.installKit).toHaveBeenCalledTimes(1);
   });
 
   it("does not report installation success for a failed install", async () => {
     const { model, api } = fixture({ installKit: vi.fn(async () => { throw new Error("依赖安装失败"); }) });
-    await model.refreshInstalledKits();
-    model.plan = plan;
-    await model.install();
-    expect(model.plan).toBe(plan);
-    expect(model.installError).toBe("依赖安装失败");
-    expect(model.installedKit("alpha")).toBeUndefined();
+    await model.tools.refreshKits();
+    model.tools.plan = plan;
+    await model.tools.install();
+    expect(model.tools.plan).toBe(plan);
+    expect(model.tools.installError).toBe("依赖安装失败");
+    expect(model.tools.findKit("alpha")).toBeUndefined();
     expect(api.localKits).toHaveBeenCalledTimes(1);
   });
 });

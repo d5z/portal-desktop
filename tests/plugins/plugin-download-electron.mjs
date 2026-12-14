@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
     const bytes = await readFile(tarball);
     const registry = new PluginRegistry(path.join(root, 'registry'));
     const confirmations = new Map();
-    const window = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+    const window = Object.assign(new EventEmitter(), { isDestroyed: () => false, isVisible: () => true });
     window.webContents = Object.assign(new EventEmitter(), {
       isDestroyed: () => false,
       send() {

@@ -125,7 +125,7 @@
     font-size: var(--font-sm);
     font-variant-numeric: tabular-nums;
   }
-  [data-file-change='新增'] {
+  [data-file-change='added'] {
     color: var(--diff-add);
   }
 }

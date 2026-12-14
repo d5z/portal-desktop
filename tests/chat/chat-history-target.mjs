@@ -23,7 +23,7 @@ import {HistoryCache} from './desktop/renderer/chat/history/history-cache';
   app.applySnapshot({settings:{endpoint:location.origin,being:'fixture',hasToken:true},portal:{phase:'stopped',logs:[]},chatScene:scenes[0],chatSessions:scenes});
   window.app=app;window.received=[];window.sent=[];
   const frame=document.querySelector('iframe');
-  app.post=data=>{window.sent.push(data);frame.contentWindow.postMessage(data,location.origin);};
+  app.post=data=>{window.sent.push(data);frame.contentWindow.postMessage({revision:new URL(app.chatSource).searchParams.get('revision'), ...data},location.origin);};
   addEventListener('message',event=>{
     if(event.source!==frame.contentWindow||event.origin!==location.origin)return;
     window.received.push(event.data);

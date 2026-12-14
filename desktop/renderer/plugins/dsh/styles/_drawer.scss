@@ -1,0 +1,26 @@
+/* Use the same workspace slot and drawer motion as the built-in panels. */
+.workspace-body > .dsh-rightbar {
+  position: relative;
+  inset: auto;
+  flex: 0 0 360px;
+  width: 360px;
+  min-width: 0;
+  margin-left: var(--panel-gap);
+  border: 0;
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+}
+
+.workspace-body > .dsh-rightbar.fullscreen {
+  position: absolute;
+  inset: 8px 8px 8px 76px;
+  width: auto;
+}
+
+@media (max-width: 1099px) {
+  .workspace-body > .dsh-rightbar {
+    position: absolute;
+    inset: 8px 8px 8px auto;
+    width: min(400px, calc(100% - 88px));
+  }
+}

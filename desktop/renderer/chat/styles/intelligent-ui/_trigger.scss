@@ -1,0 +1,74 @@
+#input-area #input-row > .iui-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+#input-area #input-row > .iui-trigger:hover,
+#input-area #input-row > .iui-trigger[aria-expanded='true'] {
+  background: var(--bg-softer);
+  color: var(--text);
+}
+
+#input-area #input-row > .iui-trigger[data-enabled='true'] {
+  color: var(--text);
+  background: var(--bg-soft);
+  box-shadow: none;
+}
+
+.iui-trigger-dot {
+  display: none;
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-circle);
+  background: var(--green);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.iui-trigger[data-enabled='true'] .iui-trigger-dot {
+  display: block;
+}
+
+.iui-beta-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  min-height: 40px;
+  color: var(--text);
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+
+.iui-beta-toggle input {
+  appearance: auto;
+  -webkit-appearance: checkbox;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+
+.iui-beta-toggle input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.iui-beta-description {
+  padding: 0 12px 16px;
+  font-size: var(--font-xs);
+  line-height: 1.75;
+  max-width: 440px;
+}

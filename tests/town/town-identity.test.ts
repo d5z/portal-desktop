@@ -3,9 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { feedMessages, feedReplyAuthor, mailReply } from '../../desktop/renderer/town/models/feed';
-import { TownClient, TownCredentials, townRoute } from '../../desktop/main/town/client';
-import { TownLive } from '../../desktop/main/town/live';
-import { townDisplayName } from '../../desktop/shared/town-identity';
+import { TownCredentials } from '../../desktop/main/town/credentials';
+import { TownClient, townRoute } from '../../desktop/shared/town/client';
+import { TownLive } from '../../desktop/shared/town/live';
+import { townDisplayName } from '../../desktop/shared/town/identity';
 
 describe('official Town client identity fields (2026-09-14)', () => {
   it('uses a clean Town display name without exposing its opaque ID suffix', () => {
@@ -69,6 +70,7 @@ describe('official Town client identity fields (2026-09-14)', () => {
 
   it.each([
     ['inbox', { sender_being_id: 'river_internal', sender_display_name: 'Seam Walker' }, 'Seam Walker'],
+    ['inbox', { sender_display_name: 'Unknown' }, 'Unknown'],
     ['inbox', { sender_being_id: 'river_internal', sender_name: 'Old Name', sender_display: 'Seam Walker (t_River)' }, 'Seam Walker'],
     ['sent', { recipient_being_id: 'river_internal', recipient_display: 'Seam Walker (t_River)' }, 'Seam Walker'],
     ['inbox', { sender_being_id: 'river_internal', sender: { town_id: 't_RiverCase', display: 'Seam Walker' } }, 't_RiverCase'],

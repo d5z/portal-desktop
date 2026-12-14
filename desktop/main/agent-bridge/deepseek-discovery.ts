@@ -8,7 +8,9 @@ export async function installDeepSeekDiscovery(home: string) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const file = path.join(directory, 'discovery.mjs');
   const destination = path.join(directory, 'host.json');
-  await writeFile(file, `import { writeFile, readFile, unlink } from 'node:fs/promises';
+  await writeFile(
+    file,
+    `import { writeFile, readFile, unlink } from 'node:fs/promises';
 export const inject = ['webServer', 'connection'];
 export function apply(ctx) {
   const file = ${JSON.stringify(destination)};
@@ -26,12 +28,22 @@ export function apply(ctx) {
   const settled = ctx.get('loader')?.await();
   void (settled ? settled.then(ready) : ready());
 }
-`, { mode: 0o600 });
+`,
+    { mode: 0o600 },
+  );
   const profile = path.join(home, 'profiles/desktop');
   await mkdir(profile, { recursive: true });
   const patch = path.join(profile, 'cordis.patch.yml');
-  const previous = await readFile(patch, 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
+  const previous = await readFile(patch, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
   if (!previous.includes('id: town-work-discovery')) {
-    await writeFile(patch, previous.replace(/^\s*\[\]\s*$/, '') + `\n- insert:\n    - id: town-work-discovery\n      name: ${JSON.stringify(pathToFileURL(file).href)}\n`, { mode: 0o600 });
+    await writeFile(
+      patch,
+      previous.replace(/^\s*\[\]\s*$/, '') +
+        `\n- insert:\n    - id: town-work-discovery\n      name: ${JSON.stringify(pathToFileURL(file).href)}\n`,
+      { mode: 0o600 },
+    );
   }
 }

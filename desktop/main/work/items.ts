@@ -1,10 +1,24 @@
+import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { newWorkGoalFields, workPrerequisites, workPriorities, workRunQuestions, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work/domain';
+import {
+  newWorkGoalFields,
+  workPrerequisites,
+  workPriorities,
+  workRunQuestions,
+  workStages,
+  type WorkBlocker,
+  type WorkGoal,
+  type WorkGoalFields,
+  type WorkGoalRevision,
+  type WorkItem,
+  type WorkItemFields,
+  type WorkPlanVersion,
+  type WorkResult,
+} from '../../shared/work/domain';
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work/split';
 import { workGoalId } from '../../shared/work/location';
-import type { WorkAgentDescriptor } from '../../shared/work/executor';
 import { AgentError } from '../agent-bridge/protocol';
 
 export interface PendingWorkResult {
@@ -37,77 +51,121 @@ export interface WorkData {
   since: number;
 }
 
-export function linkWorkChatSource(target: Pick<WorkItem, 'sourceSceneId' | 'chatSource'>, source: WorkItem['chatSource']) {
+export function linkWorkChatSource(
+  target: Pick<WorkItem, 'sourceSceneId' | 'chatSource'>,
+  source: WorkItem['chatSource'],
+) {
   if (!source || (target.sourceSceneId && target.sourceSceneId !== source.sceneId)) return;
   target.chatSource ??= source;
   target.sourceSceneId ??= target.chatSource.sceneId;
 }
 
 export function managedNativeSessions(data: WorkData) {
-  const runs = [...data.items.flatMap(item => item.runIds), ...(data.removedItemRunIds || [])];
-  return new Set([...(data.nativeSessionIds || []), ...runs.filter(id => id.startsWith('agent_'))]);
+  const runs = [...data.items.flatMap((item) => item.runIds), ...(data.removedItemRunIds || [])];
+  return new Set([
+    ...(data.nativeSessionIds || []),
+    ...runs.filter((id) => id.startsWith('agent_')),
+  ]);
 }
 
 export function nativeSourceScenes(data: WorkData) {
   const scenes = new Map<string, string>();
   for (const row of [...data.results, ...data.pending]) {
-    if (row.taskId.startsWith('agent_') && row.sceneId && !scenes.has(row.taskId)) scenes.set(row.taskId, row.sceneId);
+    if (row.taskId.startsWith('agent_') && row.sceneId && !scenes.has(row.taskId))
+      scenes.set(row.taskId, row.sceneId);
   }
   return scenes;
 }
 
-export function workModelSelection(input: unknown, agent?: WorkAgentDescriptor): WorkModelSelection | null | undefined {
-  if (input === null || input === undefined) return input;
-  const selection = input as Partial<WorkModelSelection>;
-  if (!agent?.capabilities?.models || typeof selection.model !== 'string' || !selection.model.trim() || selection.model.length > 256 ||
-      (agent.id === 'deepseek' ? typeof selection.provider !== 'string' || !selection.provider.trim() || selection.provider.length > 256
-        : selection.provider !== undefined))
-    throw new AgentError('请选择此执行器的有效模型。', 400);
-  return { model: selection.model, ...(selection.provider !== undefined ? { provider: selection.provider } : {}) };
-}
-
 function workGoalIds(value: unknown): string[] {
-  if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && workGoalId.test(id)))
-    throw new AgentError('请提交有效的关联目标 ID。', 400);
+  if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && workGoalId.test(id)))
+    throw new AgentError(t('invalidGoalId'), 400);
   return [...new Set(value)];
 }
 
 export function requireWorkGoals(data: WorkData, ids: readonly string[] | undefined) {
-  if (ids?.some(id => !data.goals?.some(goal => goal.id === id)))
-    throw new AgentError('关联目标不存在或不属于当前 Being。', 404);
+  if (ids?.some((id) => !data.goals?.some((goal) => goal.id === id)))
+    throw new AgentError(t('linkedGoalMissing'), 404);
 }
 
-export function workItemFields(input: unknown, agents?: readonly WorkAgentDescriptor[]): WorkItemFields {
+export function workItemFields(
+  input: unknown,
+  modelSelection: WorkItemFields['modelSelection'],
+): WorkItemFields {
   const body = input as Partial<WorkItemFields> | null;
-  if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
-      typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
-      (body.isolated !== undefined && typeof body.isolated !== 'boolean') ||
-      typeof body.projectId !== 'string' || typeof body.executor !== 'string' ||
-      typeof body.stage !== 'string' || !Object.hasOwn(workStages, body.stage) ||
-      typeof body.priority !== 'string' || !Object.hasOwn(workPriorities, body.priority) ||
-      !Array.isArray(body.labels) || body.labels.length > 20 || !body.labels.every(label => typeof label === 'string' && label.length <= 40) ||
-      typeof body.dueDate !== 'string' || (body.dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ||
-        !Number.isFinite(Date.parse(body.dueDate)) || new Date(body.dueDate).toISOString().slice(0, 10) !== body.dueDate)) ||
-      typeof body.parentId !== 'string') throw new AgentError('请检查工作标题、描述和属性。', 400);
-  if (body.goal !== undefined && (typeof body.goal !== 'string' || Buffer.byteLength(body.goal) > 2000))
-    throw new AgentError('goal 必须是字符串，最多 2000 字节。', 400);
-  if (body.specification !== undefined && (typeof body.specification !== 'string' || Buffer.byteLength(body.specification) > 5000))
-    throw new AgentError('specification 必须是字符串，最多 5000 字节。', 400);
-  if (body.acceptanceCriteria !== undefined && (!Array.isArray(body.acceptanceCriteria) || body.acceptanceCriteria.length > 20 ||
-      !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400)))
-    throw new AgentError('acceptanceCriteria 必须是字符串数组，最多 20 项，每项最多 400 字节。', 400);
-  return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
+  if (
+    !body ||
+    typeof body.title !== 'string' ||
+    !body.title.trim() ||
+    body.title.length > 200 ||
+    typeof body.description !== 'string' ||
+    Buffer.byteLength(body.description) > 15000 ||
+    (body.isolated !== undefined && typeof body.isolated !== 'boolean') ||
+    typeof body.projectId !== 'string' ||
+    typeof body.executor !== 'string' ||
+    typeof body.stage !== 'string' ||
+    !Object.hasOwn(workStages, body.stage) ||
+    typeof body.priority !== 'string' ||
+    !Object.hasOwn(workPriorities, body.priority) ||
+    !Array.isArray(body.labels) ||
+    body.labels.length > 20 ||
+    !body.labels.every((label) => typeof label === 'string' && label.length <= 40) ||
+    typeof body.dueDate !== 'string' ||
+    (body.dueDate &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ||
+        !Number.isFinite(Date.parse(body.dueDate)) ||
+        new Date(body.dueDate).toISOString().slice(0, 10) !== body.dueDate)) ||
+    typeof body.parentId !== 'string'
+  )
+    throw new AgentError(t('invalidTaskFields'), 400);
+  if (
+    body.goal !== undefined &&
+    (typeof body.goal !== 'string' || Buffer.byteLength(body.goal) > 2000)
+  )
+    throw new AgentError(t('goalLength'), 400);
+  if (
+    body.specification !== undefined &&
+    (typeof body.specification !== 'string' || Buffer.byteLength(body.specification) > 5000)
+  )
+    throw new AgentError(t('specificationLength'), 400);
+  if (
+    body.acceptanceCriteria !== undefined &&
+    (!Array.isArray(body.acceptanceCriteria) ||
+      body.acceptanceCriteria.length > 20 ||
+      !body.acceptanceCriteria.every(
+        (value) => typeof value === 'string' && Buffer.byteLength(value) <= 400,
+      ))
+  )
+    throw new AgentError(t('criteriaLength'), 400);
+  return {
+    title: body.title.trim(),
+    description: body.description.trim(),
+    projectId: body.projectId,
+    executor: body.executor,
     ...(body.goalIds === undefined ? {} : { goalIds: workGoalIds(body.goalIds) }),
     ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
-    ...(body.acceptanceCriteria === undefined ? {} : { acceptanceCriteria: body.acceptanceCriteria.map(value => value.trim()).filter(Boolean) }),
-    ...(body.modelSelection === undefined ? {} : { modelSelection: workModelSelection(body.modelSelection, agents?.find(agent => agent.id === body.executor)) }),
-    stage: body.stage, priority: body.priority, labels: [...new Set(body.labels.map(label => label.trim()).filter(Boolean))],
-    dueDate: body.dueDate, parentId: body.parentId };
+    ...(body.acceptanceCriteria === undefined
+      ? {}
+      : {
+          acceptanceCriteria: body.acceptanceCriteria.map((value) => value.trim()).filter(Boolean),
+        }),
+    // Keep the field order used by persisted creation fingerprints.
+    ...(modelSelection === undefined ? {} : { modelSelection }),
+    stage: body.stage,
+    priority: body.priority,
+    labels: [...new Set(body.labels.map((label) => label.trim()).filter(Boolean))],
+    dueDate: body.dueDate,
+    parentId: body.parentId,
+  };
 }
 
-export interface WorkSplitSource { id: string; sceneId: string | null; quote?: unknown }
+export interface WorkSplitSource {
+  id: string;
+  sceneId: string | null;
+  quote?: unknown;
+}
 
 export function checkWorkDependencyCycle(item: WorkItem, items: WorkItem[]) {
   const visited = new Set<string>();
@@ -118,7 +176,12 @@ export function checkWorkDependencyCycle(item: WorkItem, items: WorkItem[]) {
     path.push(current);
     for (const dependency of workPrerequisites(current, items)) {
       if (dependency.id === item.id)
-        throw new AgentError('执行依赖形成循环：' + [...path, item].map(row => row.title).join(' → '), 409);
+        throw new AgentError(
+          t('circularDependencyValue', {
+            value: [...path, item].map((row) => row.title).join(' → '),
+          }),
+          409,
+        );
       visit(dependency);
     }
     path.pop();
@@ -128,17 +191,34 @@ export function checkWorkDependencyCycle(item: WorkItem, items: WorkItem[]) {
 
 // Reserve the ID in the same ledger write as the new object. Keep the receipt
 // when the object is deleted so a delayed retry cannot recreate it.
-function creationId(data: WorkData, kind: 'goal' | 'work', fields: object, scene: string | undefined,
-  split: WorkSplitSource | undefined, requestId: unknown, sourceRef: unknown) {
+function creationId(
+  data: WorkData,
+  kind: 'goal' | 'work',
+  fields: object,
+  scene: string | undefined,
+  split: WorkSplitSource | undefined,
+  requestId: unknown,
+  sourceRef: unknown,
+) {
   if (requestId === undefined && !split) return { id: kind + '_' + randomUUID() };
-  if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId)))
-    throw new AgentError('创建请求 ID 须为 1 到 80 位字母、数字、下划线或短横线。', 400);
-  const fingerprint = createHash('sha256').update(JSON.stringify([fields, split?.id, split?.quote, sourceRef])).digest('hex');
-  const key = JSON.stringify([kind, scene || '', requestId ?? null, requestId === undefined ? fingerprint : null]);
-  const receipts = data.creations ??= {};
+  if (
+    requestId !== undefined &&
+    (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId))
+  )
+    throw new AgentError(t('createRequestId'), 400);
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify([fields, split?.id, split?.quote, sourceRef]))
+    .digest('hex');
+  const key = JSON.stringify([
+    kind,
+    scene || '',
+    requestId ?? null,
+    requestId === undefined ? fingerprint : null,
+  ]);
+  const receipts = (data.creations ??= {});
   const saved = receipts[key];
   if (saved) {
-    if (saved.fingerprint !== fingerprint) throw new AgentError('此 request_id 已用于不同的创建参数。', 409);
+    if (saved.fingerprint !== fingerprint) throw new AgentError(t('createRequestConflict'), 409);
     return { id: saved.id, replay: true };
   }
   const id = kind + '_' + randomUUID();
@@ -146,61 +226,99 @@ function creationId(data: WorkData, kind: 'goal' | 'work', fields: object, scene
   return { id };
 }
 
-export function linkWorkSplit(data: WorkData, source: WorkSplitSource | undefined, targetId: string) {
+export function linkWorkSplit(
+  data: WorkData,
+  source: WorkSplitSource | undefined,
+  targetId: string,
+) {
   if (!source) return;
-  const record = data.splits?.find(row => row.id === source.id && row.sceneId === source.sceneId);
-  if (!record) throw new AgentError('找不到本次对话确认的拆分记录。', 400);
+  const record = data.splits?.find((row) => row.id === source.id && row.sceneId === source.sceneId);
+  if (!record) throw new AgentError(t('splitRecordMissing'), 400);
   const { quote } = source;
-  if (quote !== undefined && (typeof quote !== 'string' || !quote.trim() || quote.length > 2000 || !record.body.includes(quote)))
-    throw new AgentError('请从本次确认方案正文中逐字引用本任务的要求，最多 2000 字。', 400);
+  if (
+    quote !== undefined &&
+    (typeof quote !== 'string' ||
+      !quote.trim() ||
+      quote.length > 2000 ||
+      !record.body.includes(quote))
+  )
+    throw new AgentError(t('quoteRequirements'), 400);
   if (!record.targetIds.includes(targetId)) record.targetIds.push(targetId);
   if (typeof quote === 'string') return { splitId: record.id, text: quote };
 }
 
-export function workPlanVersion(fields: WorkItemFields, version: number, at: number, source: WorkPlanVersion['source']): WorkPlanVersion {
-  return { version, at, source, title: fields.title, description: fields.description,
+export function workPlanVersion(
+  fields: WorkItemFields,
+  version: number,
+  at: number,
+  source: WorkPlanVersion['source'],
+): WorkPlanVersion {
+  return {
+    version,
+    at,
+    source,
+    title: fields.title,
+    description: fields.description,
     ...(fields.confirmedExcerpt && { confirmedExcerpt: fields.confirmedExcerpt }),
-    goal: fields.goal || '', specification: fields.specification || '', acceptanceCriteria: fields.acceptanceCriteria || [] };
+    goal: fields.goal || '',
+    specification: fields.specification || '',
+    acceptanceCriteria: fields.acceptanceCriteria || [],
+  };
 }
 
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
   private writing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string, private onSaved?: (endpoint: string, previous: WorkData, current: WorkData) => void) {}
+  constructor(
+    private directory: string,
+    private onSaved?: (endpoint: string, previous: WorkData, current: WorkData) => void,
+  ) {}
   private file(endpoint: string) {
     return path.join(this.directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
   }
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
     if (!data) {
-      data = readFile(this.file(endpoint), 'utf8').then(text => {
-        const saved = JSON.parse(text) as WorkData;
-        for (const item of saved.items) {
-          // Earlier clients kept an accepted task closed when its requirements changed.
-          const plan = item.planHistory?.at(-1);
-          if (item.stage === 'done' && plan && item.acceptedPlanVersion !== undefined && item.acceptedPlanVersion < plan.version) {
-            item.stage = 'review';
-            (item.stageHistory ??= []).push({ from: 'done', to: 'review', at: plan.at });
+      data = readFile(this.file(endpoint), 'utf8').then(
+        (text) => {
+          const saved = JSON.parse(text) as WorkData;
+          for (const item of saved.items) {
+            // Earlier clients kept an accepted task closed when its requirements changed.
+            const plan = item.planHistory?.at(-1);
+            if (
+              item.stage === 'done' &&
+              plan &&
+              item.acceptedPlanVersion !== undefined &&
+              item.acceptedPlanVersion < plan.version
+            ) {
+              item.stage = 'review';
+              (item.stageHistory ??= []).push({ from: 'done', to: 'review', at: plan.at });
+            }
+            // Older clients stored an empty activeRun when retry returned a tool envelope.
+            if (item.activeRun && !item.activeRun.taskId) {
+              delete item.activeRun;
+              if (item.runPlans) delete item.runPlans.undefined;
+              if (item.runGoals) delete item.runGoals.undefined;
+            }
+            if (item.stage === 'review' && workRunQuestions(item).length) {
+              item.stage = 'blocked';
+              (item.stageHistory ??= []).push({
+                from: 'review',
+                to: 'blocked',
+                at: item.updatedAt,
+              });
+            }
           }
-          // Older clients stored an empty activeRun when retry returned a tool envelope.
-          if (item.activeRun && !item.activeRun.taskId) {
-            delete item.activeRun;
-            if (item.runPlans) delete item.runPlans.undefined;
-            if (item.runGoals) delete item.runGoals.undefined;
+          for (const row of [...saved.items, ...(saved.goals || [])]) {
+            if (row.chatSource && !row.sourceSceneId) row.sourceSceneId = row.chatSource.sceneId;
           }
-          if (item.stage === 'review' && workRunQuestions(item).length) {
-            item.stage = 'blocked';
-            (item.stageHistory ??= []).push({ from: 'review', to: 'blocked', at: item.updatedAt });
-          }
-        }
-        for (const row of [...saved.items, ...(saved.goals || [])]) {
-          if (row.chatSource && !row.sourceSceneId) row.sourceSceneId = row.chatSource.sceneId;
-        }
-        return saved;
-      }, error => {
-        if (error.code !== 'ENOENT') throw error;
-        return { items: [], results: [], pending: [], since: Date.now() };
-      });
+          return saved;
+        },
+        (error) => {
+          if (error.code !== 'ENOENT') throw error;
+          return { items: [], results: [], pending: [], since: Date.now() };
+        },
+      );
       this.loads.set(endpoint, data);
     }
     return data;
@@ -222,44 +340,75 @@ export class WorkItems {
     return write;
   }
   rememberNative(endpoint: string, taskId: string, pending?: Omit<PendingWorkResult, 'taskId'>) {
-    return this.update(endpoint, data => {
+    return this.update(endpoint, (data) => {
       data.nativeSessionIds = [...new Set([...(data.nativeSessionIds || []), taskId])];
       if (pending) data.pending.push({ taskId, ...pending });
     });
   }
   saveSplit(endpoint: string, sceneId: string, split: SubmittedWorkSplit) {
-    const id = createHash('sha256').update(JSON.stringify([sceneId, split])).digest('hex').slice(0, 24);
-    return this.update(endpoint, data => {
-      const records = data.splits ??= [];
-      if (!records.some(record => record.id === id)) {
-        records.push({ id, sceneId, ...split, at: Date.now(), targetIds: split.scope ? [split.scope] : [] });
+    const id = createHash('sha256')
+      .update(JSON.stringify([sceneId, split]))
+      .digest('hex')
+      .slice(0, 24);
+    return this.update(endpoint, (data) => {
+      const records = (data.splits ??= []);
+      if (!records.some((record) => record.id === id)) {
+        records.push({
+          id,
+          sceneId,
+          ...split,
+          at: Date.now(),
+          targetIds: split.scope ? [split.scope] : [],
+        });
       }
       return id;
     });
   }
-  saveGoal(endpoint: string, id: string | undefined, input: unknown, source?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource']) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AgentError('请提交目标属性。', 400);
-    return this.update(endpoint, data => {
-      const goals = data.goals ??= [];
-      const goal = goals.find(row => row.id === id);
-      if (id && !goal) throw new AgentError('目标不存在。', 404);
-      const fields = { ...(goal ?? newWorkGoalFields), ...input } as Partial<WorkGoalFields> & { expectedVersion?: number };
+  saveGoal(
+    endpoint: string,
+    id: string | undefined,
+    input: unknown,
+    source?: WorkSplitSource,
+    sceneId?: string,
+    chatSource?: WorkItem['chatSource'],
+  ) {
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+      throw new AgentError(t('provideGoalProperties'), 400);
+    return this.update(endpoint, (data) => {
+      const goals = (data.goals ??= []);
+      const goal = goals.find((row) => row.id === id);
+      if (id && !goal) throw new AgentError(t('goalNotFound'), 404);
+      const fields = { ...(goal ?? newWorkGoalFields), ...input } as Partial<WorkGoalFields> & {
+        expectedVersion?: number;
+      };
       if (typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
-        throw new AgentError('请填写目标标题，最多 200 个字符。', 400);
+        throw new AgentError(t('goalTitleLength'), 400);
       if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
-        throw new AgentError('预期结果须为文本，最多 2500 个 UTF-8 字节。', 400);
+        throw new AgentError(t('outcomeLength'), 400);
       if (!Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12)
-        throw new AgentError('请按列表提交验收条件，最多 12 条。', 400);
-      const invalidCriterion = fields.acceptanceCriteria.findIndex(value => typeof value !== 'string' || Buffer.byteLength(value) > 400);
+        throw new AgentError(t('goalCriteriaLimit'), 400);
+      const invalidCriterion = fields.acceptanceCriteria.findIndex(
+        (value) => typeof value !== 'string' || Buffer.byteLength(value) > 400,
+      );
       if (invalidCriterion >= 0)
-        throw new AgentError(`第 ${invalidCriterion + 1} 条验收条件须为文本，最多 400 个 UTF-8 字节。可将详细说明写入任务规格。`, 400);
-      if (fields.status !== 'active' && fields.status !== 'done') throw new AgentError('目标状态须为 active 或 done。', 400);
-      const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
+        throw new AgentError(t('criterionLength', { value: invalidCriterion + 1 }), 400);
+      if (fields.status !== 'active' && fields.status !== 'done')
+        throw new AgentError(t('invalidGoalStatus'), 400);
+      const criteria = {
+        title: fields.title.trim(),
+        outcome: fields.outcome.trim(),
+        acceptanceCriteria: fields.acceptanceCriteria.map((value) => value.trim()).filter(Boolean),
+      };
       const status = fields.status;
       const at = Date.now();
       if (goal) {
-        if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version) throw new AgentError('目标已更新，请重新打开目标再编辑。', 409);
-        if (goal.title !== criteria.title || goal.outcome !== criteria.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria))
+        if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version)
+          throw new AgentError(t('goalUpdated'), 409);
+        if (
+          goal.title !== criteria.title ||
+          goal.outcome !== criteria.outcome ||
+          JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria)
+        )
           goal.history.push({ ...criteria, version: ++goal.version, at });
         linkWorkSplit(data, source, goal.id);
         linkWorkChatSource(goal, chatSource);
@@ -267,14 +416,31 @@ export class WorkItems {
         return goal;
       }
       const payload = input as { request_id?: unknown; sourceRef?: unknown };
-      const creation = creationId(data, 'goal', { ...criteria, status }, sceneId, source, payload.request_id, payload.sourceRef);
+      const creation = creationId(
+        data,
+        'goal',
+        { ...criteria, status },
+        sceneId,
+        source,
+        payload.request_id,
+        payload.sourceRef,
+      );
       if (creation.replay) {
-        const existing = goals.find(row => row.id === creation.id);
-        if (!existing) throw new AgentError('原请求创建的目标已删除。', 410);
+        const existing = goals.find((row) => row.id === creation.id);
+        if (!existing) throw new AgentError(t('originalGoalDeleted'), 410);
         return existing;
       }
-      const created = { ...criteria, status, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id: creation.id, version: 1,
-        createdAt: at, updatedAt: at, history: [{ ...criteria, version: 1, at }] };
+      const created = {
+        ...criteria,
+        status,
+        ...(sceneId && { sourceSceneId: sceneId }),
+        ...(chatSource && { chatSource }),
+        id: creation.id,
+        version: 1,
+        createdAt: at,
+        updatedAt: at,
+        history: [{ ...criteria, version: 1, at }],
+      };
       linkWorkSplit(data, source, created.id);
       goals.push(created);
       return created;
@@ -282,9 +448,9 @@ export class WorkItems {
   }
   linkGoal(endpoint: string, id: string, goalId: unknown, add: boolean) {
     const [target] = workGoalIds([goalId]);
-    return this.update(endpoint, data => {
-      const item = data.items.find(row => row.id === id);
-      if (!item) throw new AgentError('任务不存在。', 404);
+    return this.update(endpoint, (data) => {
+      const item = data.items.find((row) => row.id === id);
+      if (!item) throw new AgentError(t('taskNotFound'), 404);
       requireWorkGoals(data, [target]);
       const goals = new Set(item.goalIds);
       if (add) goals.add(target);
@@ -293,24 +459,48 @@ export class WorkItems {
       return { id, goalIds: item.goalIds };
     });
   }
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource'], requestId?: unknown, sourceRef?: unknown) {
-    return this.update(endpoint, data => {
+  create(
+    endpoint: string,
+    fields: WorkItemFields,
+    source: WorkPlanVersion['source'] = 'user',
+    split?: WorkSplitSource,
+    sceneId?: string,
+    chatSource?: WorkItem['chatSource'],
+    requestId?: unknown,
+    sourceRef?: unknown,
+  ) {
+    return this.update(endpoint, (data) => {
       const { id, replay } = creationId(data, 'work', fields, sceneId, split, requestId, sourceRef);
       if (replay) {
-        const existing = data.items.find(row => row.id === id);
-        if (!existing) throw new AgentError('原请求创建的任务已删除。', 410);
+        const existing = data.items.find((row) => row.id === id);
+        if (!existing) throw new AgentError(t('originalTaskDeleted'), 410);
         return existing;
       }
       requireWorkGoals(data, fields.goalIds);
-      if (data.removedProjects?.some(project => project.id === fields.projectId))
-        throw new AgentError('项目已删除，请重新选择项目。', 409);
-      if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
-        throw new AgentError('请选择同项目中的父任务。', 400);
+      if (data.removedProjects?.some((project) => project.id === fields.projectId))
+        throw new AgentError(t('projectDeleted'), 409);
+      if (
+        fields.parentId &&
+        !data.items.some(
+          (item) => item.id === fields.parentId && item.projectId === fields.projectId,
+        )
+      )
+        throw new AgentError(t('parentProjectMismatch'), 400);
       const now = Date.now();
       const excerpt = linkWorkSplit(data, split, id);
       if (excerpt) fields = { ...fields, confirmedExcerpt: excerpt };
-      const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id, createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
-        planHistory: [workPlanVersion(fields, 1, now, source)] };
+      const item: WorkItem = {
+        ...fields,
+        ...(sceneId && { sourceSceneId: sceneId }),
+        ...(chatSource && { chatSource }),
+        id,
+        createdAt: now,
+        updatedAt: now,
+        runIds: [],
+        artifacts: [],
+        notes: [],
+        planHistory: [workPlanVersion(fields, 1, now, source)],
+      };
       data.items.push(item);
       return item;
     });

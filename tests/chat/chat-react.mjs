@@ -154,7 +154,7 @@ const server = createServer(async (request, response) => {
     window.addEventListener('message', event => {
       if(event.source!==document.querySelector('iframe').contentWindow) return;
       window.received.push(event.data);
-      if(event.data.type==='beings:scene-capture') event.source.postMessage({type:'beings:scene-captured',id:event.data.id},location.origin);
+      if(event.data.type==='beings:scene-capture') event.source.postMessage({type:'beings:scene-captured',id:event.data.id,revision:event.data.revision},location.origin);
     });
   </script></html>`);
 });
@@ -170,7 +170,7 @@ try {
   await page.goto(origin);
   const frame = page.frameLocator('#chat');
   const child = () => page.frames().find(frame => frame.url().includes('/loom.html'));
-  const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage(data, location.origin), data);
+  const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage({revision:'fixture', ...data}, location.origin), data);
   await frame.locator('.message.user').nth(11).waitFor();
   const deliveredFile = frame.getByRole('button', {name:'预览文件：文件交付链路测试',exact:true});
   await deliveredFile.waitFor();
@@ -1008,6 +1008,46 @@ try {
   await page.waitForFunction(() => window.received.some(item => item.type === 'beings:scene-draft-result' && item.id === 'work-goal-draft' && item.ok));
   assert.equal(await input.evaluate(el=>el.editor.getMarkdown()), '/work 保留主对话草稿\n\n' + goalDraft);
   assert(!requests.some(request => request.message.includes(goalDraft)));
+
+  // The desktop publishes verified models for this scene. Confirm through the card
+  // and inspect the actual stream request, independently of the composer's draft.
+  await post({
+    type: 'beings:work-splits', revision: 'fixture', sceneId: 'desktop-fixture',
+    progress: { records: [], targets: [], subagentModels: [
+      { id: 'profile-review', name: '布局检查', models: [{ id: 'review-v2', name: '移动端审查' }] },
+    ] },
+  });
+  await detailsMode.click();
+  await sectionButton.click();
+  await plan.getByRole('button', { name: /2. 检查布局/ }).click();
+  const executor = stepForm.getByLabel('执行器', { exact: true });
+  const stepModel = stepForm.getByLabel('Subagent 模型', { exact: true });
+  assert.equal(await executor.inputValue(), 'internal');
+  assert.equal(await stepModel.inputValue(), '');
+  await stepModel.selectOption({ label: '移动端审查' });
+  await executor.selectOption('codex');
+  assert.equal(await stepModel.count(), 0);
+  await executor.selectOption('internal');
+  assert.equal(await stepModel.inputValue(), '', 'Switching executors clears the previous model');
+  await stepModel.selectOption({ label: '移动端审查' });
+  await stepForm.getByRole('button', { name: '保存', exact: true }).click();
+  await briefMode.click();
+  await plan.getByRole('list', { name: '初始任务预览' }).getByText(/review-v2/).waitFor();
+  const beforePlan = requests.length;
+  await plan.getByRole('button', { name: '创建并开工', exact: true }).click();
+  await waitUntil(() => requests.length > beforePlan, 'Confirmed plan reaches /api/chat/stream');
+  const confirmation = requests[beforePlan];
+  assert.equal(confirmation.scene_id, 'desktop-fixture');
+  assert.match(confirmation.message, /^\/work 我已确认.*搭建产品官网/);
+  assert.match(confirmation.message, /2\. 检查布局｜内置 Subagent｜等待任务 1\n核对移动端布局\n[^\n]+modelSelection=/);
+  assert.deepEqual(
+    [...confirmation.message.matchAll(/modelSelection=(\{[^\n]+\})/g)].map(match => JSON.parse(match[1])),
+    [{ provider: 'profile-review', model: 'review-v2' }],
+  );
+  assert.match(confirmation.message, /按这个方案开工/);
+  await submittedPlan.getByRole('heading', { name: '搭建产品官网' }).waitFor();
+  assert.equal(requests.length, beforePlan + 1);
+  assert.equal(await input.evaluate(el => el.editor.getMarkdown()), '/work 保留主对话草稿\n\n' + goalDraft);
 
   // The standalone browser build exposes its own React settings controls.
   await page.goto(origin + '/loom.html');

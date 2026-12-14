@@ -1,0 +1,229 @@
+/* Local declarative interfaces use the chat theme and never inject model CSS. */
+.intelligent-ui {
+  margin: 12px 0;
+  border: 1px solid var(--border, #38404a);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  text-align: left;
+  min-width: 0;
+  color: inherit;
+}
+
+.iui-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  font-size: var(--font-xs);
+  flex-wrap: wrap;
+}
+
+.iui-toolbar {
+  border-bottom: 1px solid var(--border, #38404a);
+}
+
+.iui-toolbar small,
+.iui-metric > span {
+  opacity: 0.65;
+}
+
+.intelligent-ui button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border, #38404a);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+
+.iui-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.iui-body h3,
+.iui-body p,
+.iui-body figure {
+  margin: 0;
+}
+
+.iui-body h3 {
+  font-size: var(--font-lg);
+}
+
+.iui-text {
+  line-height: var(--lh-body);
+}
+
+.iui-stack {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.iui-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.iui-row > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.iui-field {
+  display: grid;
+  gap: 8px;
+}
+
+.iui-field label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iui-field input:not([type='range']),
+.iui-field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--bg, #15191f);
+  border: 1px solid var(--border, #38404a);
+  border-radius: var(--radius-sm);
+}
+
+.iui-field input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent, #7cbfa6);
+}
+
+.iui-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.iui-toggle input {
+  accent-color: var(--accent, #7cbfa6);
+}
+
+.iui-metric {
+  display: grid;
+  gap: 4px;
+  padding: 18px;
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
+}
+
+.iui-metric output {
+  font-size: 32px;
+  line-height: 1.2;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.iui-reset {
+  justify-self: start;
+}
+
+.iui-chart {
+  display: grid;
+  gap: 10px;
+}
+
+.iui-bar-row {
+  display: grid;
+  grid-template-columns: minmax(50px, 1fr) minmax(40px, 3fr) minmax(35px, auto);
+  gap: 12px;
+  align-items: center;
+  font-size: var(--font-sm);
+}
+
+.iui-bar-row span {
+  overflow-wrap: anywhere;
+}
+
+.iui-bar-track {
+  background: var(--bg-softer);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
+.iui-bar {
+  height: 12px;
+  background: var(--accent, #7cbfa6);
+  border-radius: var(--radius-xs);
+}
+
+.iui-table {
+  overflow: auto;
+}
+
+.iui-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.iui-table td,
+.iui-table th {
+  padding: 8px;
+  border-bottom: 1px solid var(--border, #38404a);
+  text-align: left;
+}
+
+.iui-source {
+  margin: 0;
+  padding: 16px;
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-xs);
+}
+
+.iui-notice {
+  padding: 10px 16px;
+  opacity: 0.75;
+  font-size: var(--font-xs);
+}
+
+.intelligent-ui :focus-visible {
+  outline: 2px solid var(--accent, #7cbfa6);
+  outline-offset: 3px;
+}
+
+.iui-beta-description {
+  padding: 0 16px 12px;
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: var(--lh-body);
+  color: var(--text-dim);
+}
+
+#input-row .btn-icon[data-enabled='true'] {
+  color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+
+#input-area #input-row {
+  grid-template-columns: 32px 32px minmax(0, 1fr) 36px;
+}
+
+#input-area #input-row > .btn-icon[data-enabled] {
+  grid-column: 1;
+}
+
+#input-area #input {
+  grid-column: 3;
+  min-width: 0;
+}
+
+#input-area #input-row #send-btn {
+  grid-column: 4;
+}

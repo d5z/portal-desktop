@@ -8,7 +8,7 @@ const fixture = vi.hoisted(() => ({ directory: '', packaged: false, startup: und
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events');
   const app = Object.assign(new EventEmitter(), {
-    setName: vi.fn(), setAppUserModelId: vi.fn(), setAboutPanelOptions: vi.fn(), setPath: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
+    getPreferredSystemLanguages: () => ['zh-CN'], setName: vi.fn(), setAppUserModelId: vi.fn(), setAboutPanelOptions: vi.fn(), setPath: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
     getPath: (name: string) => { if (name === 'appData') throw new Error("Failed to get 'appData' path"); return fixture.directory; },
     getAppPath: () => process.cwd(), getVersion: () => '0.1.6',
     requestSingleInstanceLock: () => true, quit: vi.fn(),

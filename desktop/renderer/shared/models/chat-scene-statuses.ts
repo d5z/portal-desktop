@@ -1,20 +1,24 @@
-import type { ChatScene } from '../../../shared/types';
-import type { ChatSceneActivity } from '../../../shared/chat-activity';
+import type { ChatScene } from '../../../shared/chat/scenes';
+import type { ChatSceneActivity } from '../../../shared/chat/activity';
 
 export class ChatSceneStatuses {
   live: Record<string, ChatSceneActivity> = {};
   private recovered: Record<string, ChatSceneActivity> = {};
   private observed = new Set<string>();
 
-  get current() { return { ...this.recovered, ...this.live }; }
+  get current() {
+    return { ...this.recovered, ...this.live };
+  }
 
   unobservedSceneIds(scenes: ChatScene[]) {
     if (scenes.length < 2) return [];
-    return scenes.map(scene => scene.scene_id).filter(id => !this.observed.has(id));
+    return scenes.map((scene) => scene.scene_id).filter((id) => !this.observed.has(id));
   }
 
   recover(activity: Record<string, ChatSceneActivity>) {
-    this.recovered = Object.fromEntries(Object.entries(activity).filter(([id]) => !this.observed.has(id)));
+    this.recovered = Object.fromEntries(
+      Object.entries(activity).filter(([id]) => !this.observed.has(id)),
+    );
   }
 
   observe(activity: Record<string, ChatSceneActivity>) {

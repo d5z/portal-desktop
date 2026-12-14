@@ -25,7 +25,14 @@ const enterFullScreen = async () => {
     const window = BrowserWindow.getAllWindows()[0];
     app.focus({ steal: true });
     window.show(); window.focus();
-    await new Promise(resolve => setImmediate(resolve));
+    // A new macOS app can still be activating after the previous fullscreen Space closes.
+    // Wait for the window, since a single event-loop turn does not imply native focus.
+    if (!window.isFocused()) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Native window did not gain focus before fullscreen')), 15000);
+        window.once('focus', () => { clearTimeout(timer); resolve(); });
+      });
+    }
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Native fullscreen entry timed out: ' + JSON.stringify({
         windows: BrowserWindow.getAllWindows().map(w => ({ id: w.id, url: w.webContents.getURL(), visible: w.isVisible(), focused: w.isFocused(), resizable: w.isResizable(), fullscreen: w.isFullScreen(), fullscreenable: w.isFullScreenable() })),
@@ -99,13 +106,18 @@ try {
     } }],
     loader: { '.py': 'text', '.ps1': 'text' }, outfile: path.join(root, 'main.cjs') });
 
-  const nativeScenarios = process.platform === 'darwin' ? ['fullscreen-close', 'fullscreen-reopen', 'fullscreen-enter-quit', 'fullscreen-leave-quit', 'fullscreen-auxiliary'] : [];
+  // Run recovery with a saved English preference and the existing Chinese
+  // takeover record. The default suite still exercises every native transition.
+  const windowedEnglish = process.argv.includes('--windowed-en');
+  const nativeFullscreen = process.platform === 'darwin' && !windowedEnglish;
+  const nativeScenarios = nativeFullscreen ? ['fullscreen-close', 'fullscreen-reopen', 'fullscreen-enter-quit', 'fullscreen-leave-quit', 'fullscreen-auxiliary'] : [];
   const scenarios = ['paused-install', 'offline-rollback', 'retry-rollback', 'download-race', ...nativeScenarios];
-  const selected = process.argv.slice(2);
+  const selected = process.argv.slice(2).filter(arg => arg !== '--windowed-en');
   assert(selected.every(scenario => scenarios.includes(scenario)), 'Unknown or unsupported recovery scenario');
   for (const scenario of selected.length ? selected : scenarios) {
     const profile = path.join(root, scenario);
     await mkdir(profile);
+    if (windowedEnglish) await writeFile(path.join(profile, 'language'), 'en');
     await writeFile(path.join(profile, 'connection.json'), JSON.stringify({ version: 1,
       settings: { workspace: root, portalName: 'fixture', autoStart: false, backgroundEnabled: false, allowExec: false, kitsEnabled: false },
       credential: Buffer.from(JSON.stringify({ link: 'https://fixture.invalid/fixture/?token=fixture' })).toString('base64') }));
@@ -125,7 +137,8 @@ try {
     await page.waitForFunction(() => Boolean(window.beings));
     // snapshot queues behind startup, so all startup decisions are complete.
     const state = await page.evaluate(() => window.beings.snapshot());
-    if (process.platform === 'darwin' && scenario !== 'fullscreen-enter-quit') await enterFullScreen();
+    if (windowedEnglish) assert.equal(await page.evaluate(() => window.beings.locale), 'en');
+    if (nativeFullscreen && scenario !== 'fullscreen-enter-quit') await enterFullScreen();
     if (scenario === 'fullscreen-close' || scenario === 'fullscreen-reopen') {
       const result = await app.evaluate(async ({ app, BrowserWindow }, reopen) => {
         const window = BrowserWindow.getAllWindows()[0];
@@ -232,7 +245,7 @@ try {
       assert.equal((await page.evaluate(() => window.beings.updateState())).activity.phase, 'ready');
       if (process.platform === 'darwin') {
         assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreenable()), true);
-        await enterFullScreen();
+        if (nativeFullscreen) await enterFullScreen();
       }
       await app.evaluate(() => { globalThis.failHandoff = false; });
       const closed = app.waitForEvent('close', { timeout: 15000 });
@@ -252,7 +265,7 @@ try {
     app = undefined;
     if (process.platform === 'darwin') {
       const events = await json(path.join(profile, 'fullscreen-events.json'));
-      const count = scenario === 'fullscreen-auxiliary' ? 2 : 1;
+      const count = windowedEnglish ? 0 : scenario === 'fullscreen-auxiliary' ? 2 : 1;
       assert.equal(events.filter(event => event === 'entered').length, count, JSON.stringify(events));
       assert.equal(events.filter(event => event === 'left').length, count, JSON.stringify(events));
     }

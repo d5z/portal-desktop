@@ -1,12 +1,14 @@
 import type { CSSProperties } from 'react';
-import type { DesktopTheme } from '../../../shared/desktop-theme';
+import type { DesktopTheme } from '../../../shared/theme';
 
 type Rgb = readonly number[];
 const black = [0, 0, 0];
 const white = [255, 255, 255];
 
-const rgb = (hex: string): Rgb => [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
-const mix = (base: Rgb, color: Rgb, amount: number): Rgb => base.map((value, index) => value + (color[index] - value) * amount);
+const rgb = (hex: string): Rgb =>
+  [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+const mix = (base: Rgb, color: Rgb, amount: number): Rgb =>
+  base.map((value, index) => value + (color[index] - value) * amount);
 
 function luminance(color: Rgb) {
   return color.reduce((sum, channel, index) => {
@@ -32,9 +34,13 @@ export function readableWorkTheme(theme: DesktopTheme): CSSProperties {
     const selected = mix(sidebar, accent, 0.11);
     return [surface, sidebar, mix(surface, ink, 0.08), selected, mix(selected, ink, 0.04)];
   };
-  const meets = (ink: Rgb, surfaces: Rgb[], minimum = 4.5) => surfaces.every(paper => contrast(ink, paper) >= minimum);
-  const text = meets(foreground, backgroundForText(foreground)) ? foreground
-    : contrast(black, surface) >= contrast(white, surface) ? black : white;
+  const meets = (ink: Rgb, surfaces: Rgb[], minimum = 4.5) =>
+    surfaces.every((paper) => contrast(ink, paper) >= minimum);
+  const text = meets(foreground, backgroundForText(foreground))
+    ? foreground
+    : contrast(black, surface) >= contrast(white, surface)
+      ? black
+      : white;
   if (text !== foreground) overrides['--text'] = text === black ? 'black' : 'white';
   const surfaces = backgroundForText(text);
   const secondary = mix(surface, foreground, 0.76);
@@ -51,9 +57,13 @@ export function readableWorkTheme(theme: DesktopTheme): CSSProperties {
 
   if (theme.semanticColors) {
     const { diffAdded, diffRemoved } = theme.semanticColors;
-    for (const [role, color] of [['added', diffAdded], ['removed', diffRemoved]] as const) {
+    for (const [role, color] of [
+      ['added', diffAdded],
+      ['removed', diffRemoved],
+    ] as const) {
       const ink = rgb(color);
-      if (contrast(ink, mix(surface, ink, 0.08)) < 4.5) overrides['--work-diff-' + role + '-ink'] = 'var(--text)';
+      if (contrast(ink, mix(surface, ink, 0.08)) < 4.5)
+        overrides['--work-diff-' + role + '-ink'] = 'var(--text)';
     }
   }
   return overrides as CSSProperties;

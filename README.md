@@ -22,9 +22,13 @@ Try `/work Group this week's feedback by topic and write a short summary. Show m
 3. **Resolve blockers.** Answer questions from the progress panel or attention queue. Continue the discussion to prepare a draft for your Being. If the connection is uncertain, refresh the original session before retrying.
 4. **Review the delivery.** Open the files and compare them with the requirements. Record evidence for each check. Review reports remain separate. Recheck the delivery if requirements change. Request revisions in the original session or accept the work and find it later in Results.
 
+In **Settings → Models → subagent**, add and verify self-hosted models or custom APIs. In a chat plan or Work task, choose the built-in Subagent and a model for each task. Parallel tasks can use different models. A change during a run applies to the next follow-up or retry.
+
 See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Commands run with your operating system account's privileges.
 
 ## Other features
+
+Choose **Settings → General → Display language** for English, Simplified Chinese or the system preference. Quit and reopen the desktop app to apply the change. With no explicit preference, the app uses the first supported system language and falls back to English.
 
 | View | What you can do |
 | --- | --- |

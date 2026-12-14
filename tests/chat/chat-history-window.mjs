@@ -36,7 +36,7 @@ const server = createServer(async (request, response) => {
     window.addEventListener('message', event => {
       if(event.source!==document.querySelector('iframe').contentWindow) return;
       window.received.push(event.data);
-      if(event.data.type==='beings:scene-capture') event.source.postMessage({type:'beings:scene-captured',id:event.data.id},location.origin);
+      if(event.data.type==='beings:scene-capture') event.source.postMessage({type:'beings:scene-captured',id:event.data.id,revision:event.data.revision},location.origin);
     });
   </script></html>`);
 });

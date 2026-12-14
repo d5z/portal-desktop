@@ -5,6 +5,14 @@ import { upstreamRequest, ChatProxy } from '../../desktop/main/chat/proxy';
 
 const connection = parseConnection('https://echo.example/alice/?token=fixture-token&relay_secret=relay-key');
 describe('connection and credential boundary', () => {
+  it('forwards a bounded history epoch only for history requests', () => {
+    const epoch = 'x'.repeat(256);
+    const forwarded = (route: string, value: string) =>
+      new URL(upstreamRequest(new Request(`beings://chat/api/${route}?history_epoch=${value}`), connection).url).searchParams.get('history_epoch');
+    expect(forwarded('history', epoch)).toBe(epoch);
+    expect(forwarded('history', epoch + 'x')).toBeNull();
+    expect(forwarded('status', epoch)).toBeNull();
+  });
   it('keeps the catalog route as one query parameter through the proxy', () => {
     const route = 'local / 中文&route=second';
     const request = new Request('beings://chat' + llmCatalogPath(route));

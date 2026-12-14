@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatState } from "../desktop/renderer/chat/models/chat";
-import { createChatRuntime } from "../desktop/renderer/chat/services/runtime";
+import { createChatRuntime } from "./support/scene-runtime";
 
 afterEach(() => {
   vi.useRealTimers();

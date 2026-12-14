@@ -11,7 +11,12 @@ export interface ClientHistory {
   scenes(): Promise<SceneSummary[]>;
 }
 
-export async function handleClientCommand(history: ClientHistory, verb: string, args: string, sceneId?: string): Promise<string> {
+export async function handleClientCommand(
+  history: ClientHistory,
+  verb: string,
+  args: string,
+  sceneId?: string,
+): Promise<string> {
   if (verb === 'context') {
     const target = args.trim() || sceneId;
     if (!target) throw new Error('No calling scene. Use @context <scene_id> or @scenes.');
@@ -23,7 +28,10 @@ export async function handleClientCommand(history: ClientHistory, verb: string, 
     const lines: string[] = [];
     for (const message of [...messages].reverse()) {
       const text = `[${message.at || 'time unknown'}] ${message.role}${message.from ? ` (${message.from})` : ''}: ${message.content}`;
-      const line = text.length > Math.min(budget, 8000) ? text.slice(0, Math.min(budget, 8000)) + '\n[truncated]' : text;
+      const line =
+        text.length > Math.min(budget, 8000)
+          ? text.slice(0, Math.min(budget, 8000)) + '\n[truncated]'
+          : text;
       lines.unshift(line);
       budget -= line.length;
       if (budget <= 0) break;
@@ -34,9 +42,20 @@ export async function handleClientCommand(history: ClientHistory, verb: string, 
     if (args.trim()) throw new Error('Usage: @scenes');
     const scenes = await history.scenes();
     if (!scenes.length) return 'No locally cached scenes.';
-    return 'Locally cached scenes (message counts cover cached history):\n' + scenes
-      .sort((a, b) => (b.lastActive || '').localeCompare(a.lastActive || '') || a.sceneId.localeCompare(b.sceneId))
-      .map(s => `${s.sceneId}${s.label ? ` — ${s.label}` : ''} | last active: ${s.lastActive || 'unknown'} | messages: ${s.messageCount}`).join('\n');
+    return (
+      'Locally cached scenes (message counts cover cached history):\n' +
+      scenes
+        .sort(
+          (a, b) =>
+            (b.lastActive || '').localeCompare(a.lastActive || '') ||
+            a.sceneId.localeCompare(b.sceneId),
+        )
+        .map(
+          (s) =>
+            `${s.sceneId}${s.label ? ` — ${s.label}` : ''} | last active: ${s.lastActive || 'unknown'} | messages: ${s.messageCount}`,
+        )
+        .join('\n')
+    );
   }
   throw new Error(`unknown client command: @${verb}`);
 }

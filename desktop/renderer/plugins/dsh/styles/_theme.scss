@@ -1,0 +1,100 @@
+/* DSH's semantic aliases are supplied by Town. Plugin overrides flow back into
+   Town through separate variables, avoiding a circular token reference. */
+:root {
+  --dsw-alias-bg-base: #fff;
+  --dsw-alias-bg-layer-1: #f7f7f6;
+  --dsw-alias-bg-layer-2: #f4f4f3;
+  --dsw-alias-bg-layer-3: #fff;
+  --dsw-alias-label-primary: #242424;
+  --dsw-alias-label-secondary: #686868;
+  --dsw-alias-label-tertiary: #737373;
+  --dsw-alias-border-l2: #ddd;
+  --dsw-alias-border-l3: #e9e9e7;
+  --dsw-specific-sidebar-fill: #f7f7f6;
+}
+
+:root[data-theme='dark'] {
+  --dsw-alias-bg-base: #212121;
+  --dsw-alias-bg-layer-1: #292929;
+  --dsw-alias-bg-layer-2: #303030;
+  --dsw-alias-bg-layer-3: #252525;
+  --dsw-alias-label-primary: #ececec;
+  --dsw-alias-label-secondary: #adadad;
+  --dsw-alias-label-tertiary: #858585;
+  --dsw-alias-border-l2: #454545;
+  --dsw-alias-border-l3: #ffffff12;
+  --dsw-specific-sidebar-fill: #1c1c1c;
+}
+
+/* Translate the complete surface palette, rather than mixing plugin text with
+   Town's default controls. Action buttons retain Town's high-contrast treatment. */
+body[data-town-dsh-theme] {
+  --bg: var(--dsw-alias-bg-base);
+  --sidebar: var(--dsw-specific-sidebar-fill);
+  --surface: var(--dsw-alias-bg-layer-1);
+  --control: var(--dsw-alias-bg-overlay);
+  --text: var(--dsw-alias-label-primary);
+  --secondary: var(--dsw-alias-label-secondary);
+  --muted: color-mix(in srgb, var(--text) 78%, var(--control));
+  --line: color-mix(in srgb, var(--text) 20%, var(--control));
+  --accent: var(--text);
+  --button-text: var(--control);
+  --theme-brand: var(--dsw-alias-brand-primary);
+  --hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --pressed: color-mix(in srgb, var(--text) 14%, transparent);
+  --selected: color-mix(in srgb, var(--text) 14%, var(--surface));
+  --selection-face: var(--selected);
+  --selection-edge: color-mix(in srgb, var(--text) 28%, var(--surface));
+  --selection-shadow: 0 1px 4px #0002;
+  --selection-row: var(--selected);
+  --selection-mark: var(--theme-brand);
+  --utility-surface: var(--surface);
+  --message-surface: var(--dsw-alias-bg-layer-2);
+  --code: var(--dsw-alias-bg-layer-2);
+  --green: var(--dsw-alias-state-success-primary);
+
+  background: var(--bg);
+}
+
+body[data-town-dsh] #welcome,
+body[data-town-dsh] .workspace-stage,
+body[data-town-dsh] #chat-view {
+  background: transparent;
+}
+
+body[data-town-dsh-theme] .workspace-rail {
+  --rail-surface: var(--sidebar);
+}
+
+body[data-town-dsh-wallpaper] #chat-frame {
+  background: transparent;
+}
+
+body[data-town-dsh-wallpaper] {
+  --bg: transparent;
+
+  background: transparent;
+}
+
+/* Dialogs remain readable when a wallpaper plugin makes the base transparent. */
+body[data-town-dsh-theme] dialog {
+  background: var(--control);
+}
+
+/* Keep settings readable when a wallpaper plugin makes the base transparent. */
+body[data-town-dsh] :is(#client-settings-dialog, #third-party-plugins) {
+  --bg: var(--control);
+
+  background: var(--control);
+}
+
+body[data-town-dsh-theme] .settings-tabs [aria-selected='true'],
+body[data-town-dsh-theme] :is(.theme-options, .chat-session-scope) [aria-pressed='true'] {
+  color: var(--text);
+  background: var(--selected);
+}
+
+body[data-town-dsh-theme] ::selection {
+  color: var(--text);
+  background: var(--selected);
+}

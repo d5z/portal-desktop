@@ -54,33 +54,6 @@
   font-size: var(--font-reading);
 }
 
-.plugin-library {
-  overflow: auto;
-  padding: 18px 22px;
-}
-
-.plugin-card {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 18px;
-  margin: 16px 0;
-  flex-wrap: wrap;
-}
-
-.plugin-card h3 {
-  margin: 0;
-}
-
-.plugin-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
 .plugin-frame {
   flex: 1;
   width: 100%;

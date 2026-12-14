@@ -391,7 +391,7 @@
   --task-selection: var(--task-list-gutter, 20px);
 }
 
-@container (max-width: 475px) {
+@container (max-width: 520px) {
   .row {
     padding-inline-end: 8px;
   }

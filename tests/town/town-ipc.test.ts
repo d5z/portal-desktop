@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { SettingsStore } from '../../desktop/main/app/settings';
-import { TownClient, TownCredentials } from '../../desktop/main/town/client';
-import { TownLive } from '../../desktop/main/town/live';
+import { TownCredentials } from '../../desktop/main/town/credentials';
+import { TownClient } from '../../desktop/shared/town/client';
+import { TownLive } from '../../desktop/shared/town/live';
 import { registerTownIpc } from '../../desktop/main/town/ipc';
 
 it('persists pairing display through IPC, exposes saved metadata without confirming identity, and clears it with the token', async () => {

@@ -1,0 +1,141 @@
+.general-settings-group {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.general-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+
+.download-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.download-setting-info {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-sm);
+}
+
+.download-setting-info p {
+  margin: 6px 0 0;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-setting-change {
+  flex-shrink: 0;
+  min-width: 60px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--font-xs);
+  line-height: var(--lh-heading);
+}
+
+.general-setting-help {
+  margin: 0 12px 12px;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
+  color: var(--muted);
+}
+
+.notification-switches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 12px 8px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--radius-md);
+}
+
+.general-settings-actions {
+  margin: 12px 0 0;
+}
+
+.general-settings-group > button {
+  margin: 4px 12px;
+  font-size: var(--font-xs);
+}
+
+.settings-group h3 {
+  font-size: var(--font-xs);
+  font-weight: 500;
+  color: var(--muted);
+  margin: 0 10px 8px;
+}
+
+.settings-group > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  font-size: var(--font-sm);
+  color: var(--text);
+}
+
+.settings-group > button span {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .options-menu button {
+    transition: none;
+  }
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px;
+  margin: 0 28px 8px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+}
+
+.settings-tabs button {
+  flex: 1;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+  color: var(--secondary);
+  white-space: nowrap;
+}
+
+.settings-tabs [aria-selected='true'] {
+  background: var(--control);
+  color: var(--text);
+  box-shadow: 0 1px 4px #00000008;
+}
+
+/* Keep the shell fixed while only the active settings pane scrolls. */
+#client-settings-dialog [role='tabpanel'] {
+  min-height: 0;
+}
+
+#client-settings-dialog input[type='range'] {
+  accent-color: var(--accent);
+}

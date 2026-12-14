@@ -1,24 +1,24 @@
 type InstallPrompt = Event & {
   prompt(): Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 };
-export type InstallPlatform = "ios" | "android" | "mac-safari" | "desktop";
+export type InstallPlatform = 'ios' | 'android' | 'mac-safari' | 'desktop';
 export function installPlatform(
-  navigator: Pick<Navigator, "userAgent" | "platform" | "maxTouchPoints">,
+  navigator: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'>,
 ): InstallPlatform {
   if (
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   )
-    return "ios";
-  if (/Android/.test(navigator.userAgent)) return "android";
+    return 'ios';
+  if (/Android/.test(navigator.userAgent)) return 'android';
   if (
     /Mac/.test(navigator.platform) &&
     /Safari/.test(navigator.userAgent) &&
     !/Chrome|Chromium|Edg|OPR/.test(navigator.userAgent)
   )
-    return "mac-safari";
-  return "desktop";
+    return 'mac-safari';
+  return 'desktop';
 }
 
 /** Keep the browser's single-use prompt even before the settings page is opened. */
@@ -33,7 +33,7 @@ export class InstallController {
     this.platform = installPlatform(host.navigator);
     this.secure = host.isSecureContext;
     this.display = host.matchMedia(
-      "(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)",
+      '(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)',
     );
     this.state = {
       installed: this.standalone(),
@@ -43,8 +43,7 @@ export class InstallController {
   }
   private standalone = () =>
     this.display.matches ||
-    (this.host.navigator as Navigator & { standalone?: boolean }).standalone ===
-      true;
+    (this.host.navigator as Navigator & { standalone?: boolean }).standalone === true;
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -58,11 +57,7 @@ export class InstallController {
   }
   start() {
     const ready = (event: Event) => {
-      if (
-        typeof (event as InstallPrompt).prompt !== "function" ||
-        this.state.installed
-      )
-        return;
+      if (typeof (event as InstallPrompt).prompt !== 'function' || this.state.installed) return;
       event.preventDefault();
       this.deferred = event as InstallPrompt;
       this.update({ available: true });
@@ -75,22 +70,20 @@ export class InstallController {
       if (this.standalone()) installed();
       else this.update({ installed: false });
     };
-    this.host.addEventListener("beforeinstallprompt", ready);
-    this.host.addEventListener("appinstalled", installed);
-    this.display.addEventListener("change", display);
+    this.host.addEventListener('beforeinstallprompt', ready);
+    this.host.addEventListener('appinstalled', installed);
+    this.display.addEventListener('change', display);
     return () => {
-      this.host.removeEventListener("beforeinstallprompt", ready);
-      this.host.removeEventListener("appinstalled", installed);
-      this.display.removeEventListener("change", display);
+      this.host.removeEventListener('beforeinstallprompt', ready);
+      this.host.removeEventListener('appinstalled', installed);
+      this.display.removeEventListener('change', display);
     };
   }
-  async install(): Promise<
-    "accepted" | "dismissed" | "guide" | "busy" | "installed"
-  > {
-    if (this.state.installed) return "installed";
-    if (this.state.busy) return "busy";
+  async install(): Promise<'accepted' | 'dismissed' | 'guide' | 'busy' | 'installed'> {
+    if (this.state.installed) return 'installed';
+    if (this.state.busy) return 'busy';
     const event = this.deferred;
-    if (!event) return "guide";
+    if (!event) return 'guide';
     this.deferred = undefined;
     this.update({ available: false, busy: true });
     try {
@@ -98,7 +91,7 @@ export class InstallController {
       await event.prompt();
       return (await event.userChoice).outcome;
     } catch {
-      return "guide";
+      return 'guide';
     } finally {
       this.update({ busy: false });
     }

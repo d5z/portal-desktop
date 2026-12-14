@@ -16,7 +16,7 @@ import { PortalTakeover } from '../../desktop/main/portal/takeover';
 import * as ready from '../../desktop/main/chat/ready';
 import * as resources from '../../desktop/main/app/resources';
 import * as runtime from '../../desktop/main/updates/runtime';
-import type { PortalState } from '../../desktop/shared/types';
+import type { PortalState } from '../../desktop/shared/host/portal';
 
 vi.mock('../../desktop/main/app/confirmation', () => ({ showConfirmation: vi.fn() }));
 vi.mock('electron', () => ({ app: { isPackaged: false, getVersion: () => 'fixture-version' }, net: { fetch: vi.fn() } }));

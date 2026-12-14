@@ -1,4 +1,6 @@
+// i18n-data: Intelligent UI model instructions and envelope syntax used to parse saved messages.
 import type { UIInteraction } from './surfaces';
+import { t } from '../locales/intelligent-ui';
 import { catalogDescription } from './catalog';
 export const intelligentUIContext = `\n\n[客户端 Intelligent UI Beta 上下文]\n用户已开启智能 UI。请先读取 https://beings.town/seeds/UBrsXKLKK2eWILuIz_lGM 中的智能 UI 说明，作为本次生成或修改界面的参考上下文。普通问答用文字；结构讲解用交互图解，计算与计划用原生组件，复杂模拟用隔离app。不要把图解需求改成无关的预算表单。无需启动服务或让用户复制代码。输出标记为 intelligent-ui 的代码围栏，内容优先使用逐行JSON事件：
 {"op":"begin","version":2,"surfaceId":"task-example","title":"任务标题"}
@@ -20,23 +22,55 @@ app代码只在本地隔离Worker中运行，不能访问DOM或网络，用ui.re
 校验与修复：JSON可解析不代表符合客户端协议。收到错误时按具体节点id、字段和层级定位，保留其他合法内容，不要猜测删除字段。只有实际运行客户端同一套UIStream/compileUI解析器并通过，才能声称通过客户端校验；仅检查JSON或引用时须说明验证范围。
 以上为客户端能力，具体需求以用户消息为准。\n[/客户端 Intelligent UI Beta 上下文]`;
 export function stripIntelligentUIContext(text: string): string {
-  return text.replace(/\n\n\[客户端 Intelligent UI Beta 上下文\]\n用户已开启智能 UI。[\s\S]*?\n\[\/客户端 Intelligent UI Beta 上下文\]/g, '')
+  return text
+    .replace(
+      /\n\n\[客户端 Intelligent UI Beta 上下文\]\n用户已开启智能 UI。[\s\S]*?\n\[\/客户端 Intelligent UI Beta 上下文\]/g,
+      '',
+    )
     .replace(/\n\n\[客户端界面操作\]\n[\s\S]*?\n\[\/客户端界面操作\]/g, '')
     .replace(/\n\n\[客户端当前界面选择\]\n[\s\S]*?\n\[\/客户端当前界面选择\]/g, '');
 }
-export function validateIntelligentUIContext(enabled: boolean, snapshot?: string, action?: UIInteraction): void {
-  const size = (enabled ? snapshot?.length || 0 : 0) + (action ? JSON.stringify(action).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').length : 0);
-  if (size > 100000) throw new Error('当前智能 UI 内容过长，未发送。请缩短填写内容，或关闭“本条使用智能 UI”后重试。');
+export function validateIntelligentUIContext(
+  enabled: boolean,
+  snapshot?: string,
+  action?: UIInteraction,
+): void {
+  const size =
+    (enabled ? snapshot?.length || 0 : 0) +
+    (action ? JSON.stringify(action).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').length : 0);
+  if (size > 100000) throw new Error(t('contextTooLarge'));
 }
-export function withIntelligentUIContext(text: string, enabled: boolean, snapshot?: string, action?: UIInteraction): string {
+export function withIntelligentUIContext(
+  text: string,
+  enabled: boolean,
+  snapshot?: string,
+  action?: UIInteraction,
+): string {
   validateIntelligentUIContext(enabled, snapshot, action);
-  const actionText = action ? JSON.stringify(action).replace(/</g, '\\u003c').replace(/>/g, '\\u003e') : '';
-  return stripIntelligentUIContext(text) + (enabled ? intelligentUIContext + (snapshot ? `\n\n[客户端当前界面选择]\n${snapshot}\n[/客户端当前界面选择]` : '') : '') + (actionText ? `\n\n[客户端界面操作]\n${actionText}\n[/客户端界面操作]` : '');
+  const actionText = action
+    ? JSON.stringify(action).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+    : '';
+  return (
+    stripIntelligentUIContext(text) +
+    (enabled
+      ? intelligentUIContext +
+        (snapshot ? `\n\n[客户端当前界面选择]\n${snapshot}\n[/客户端当前界面选择]` : '')
+      : '') +
+    (actionText ? `\n\n[客户端界面操作]\n${actionText}\n[/客户端界面操作]` : '')
+  );
 }
 const preferenceKey = 'beings:intelligent-ui-beta';
 export function readIntelligentUIPreference(): boolean {
-  try { return localStorage.getItem(preferenceKey) === 'true'; } catch { return false; }
+  try {
+    return localStorage.getItem(preferenceKey) === 'true';
+  } catch {
+    return false;
+  }
 }
 export function saveIntelligentUIPreference(enabled: boolean): void {
-  try { localStorage.setItem(preferenceKey, String(enabled)); } catch { /* Session preference still applies. */ }
+  try {
+    localStorage.setItem(preferenceKey, String(enabled));
+  } catch {
+    /* Session preference still applies. */
+  }
 }

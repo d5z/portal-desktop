@@ -28,9 +28,10 @@ it('routes model saves through renderer fetch and preserves failures without ret
     }, request);
   }), before = vi.fn(), after = vi.fn();
   let quitting = false;
+  let endpoint = 'https://example.org/alice';
   registerPortalIpc({ handle: (channel, fn) => handlers.set(channel, fn), exclusive: new MutationQueue().run,
     controller: { save, subagentConfig: async () => ({default_thinking: 'off'}) } as unknown as PortalController, network, isQuitting: () => quitting,
-    beforeSave: before, afterSave: after, snapshot: () => ({ settings: { being: 'alice' } } as Snapshot),
+    beforeSave: before, afterSave: after, snapshot: () => ({ settings: { being: 'alice', endpoint } } as Snapshot),
   });
   electron.ipcRenderer.invoke.mockReset().mockImplementation((channel, ...args) => handlers.get(channel)!(...args));
   const requests: Request[] = [];
@@ -81,4 +82,16 @@ it('routes model saves through renderer fetch and preserves failures without ret
     expect(JSON.parse(String(upstream.mock.calls.at(-1)?.[1]?.body)).model).toBe('fixture');
     expect(save.mock.calls.at(-1)?.[0].subagentSetup?.model).toBe('fixture');
   }
+
+  const ticket = await handlers.get('beings:subagent-network-prepare')!({
+    subagentSetup: { provider: 'openai', model: 'fixture', api_key: 'alice-key', thinking: 'off' },
+  }) as { key: string; url: string; body: string };
+  endpoint = 'https://other.example/alice';
+  save.mockClear();
+  const stale = await network.handle(new Request(ticket.url, {
+    method: 'POST', body: ticket.body, headers: { 'X-Subagent-Access': ticket.key },
+  }));
+  expect(save).not.toHaveBeenCalled();
+  expect(stale.ok).toBe(false);
+  expect(() => network.result(ticket.key)).toThrow();
 });

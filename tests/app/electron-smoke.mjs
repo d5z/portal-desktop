@@ -212,7 +212,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   await writeFile(importedConfig, `workspace = ${JSON.stringify(path.join(dir, '工作目录'))}\nkits_dir = ${JSON.stringify(path.join(dir, 'kits'))}\nkits_enabled = true\n[tools]\nexec = false\nscreenshot = false\n`);
   await page.evaluate(async config => { const { settings } = await window.beings.snapshot(); await window.beings.save({ ...settings, portalConfigPath: config, kitsEnabled: true }); }, importedConfig);
   await openPlace(page, 'portal');
-  await page.waitForFunction(() => document.querySelector('#portal-phase').textContent === '已连接', { timeout: 20000 });
+  await page.locator('#portal-phase').filter({ hasText: '已连接' }).waitFor({ timeout: 20000 });
   pid = (await page.evaluate(() => window.beings.snapshot())).portal.pid;
   const list = await rpc('tools/list');
   assert(list.tools.some(tool => tool.name === 'portal_file_write'));
@@ -250,7 +250,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   assert(rejected.isError || JSON.stringify(rejected).includes('outside workspace'));
   await openPlace(page, 'chat');
   // Attachment upload/parse/delivery uses the dedicated real transport fixture
-  // in test:attachments-ui; this relay smoke test exercises Portal tool calls.
+  // in tests/attachments/attachments-electron.mjs; this relay smoke test exercises Portal tool calls.
   await frame.locator('#input').fill('请帮我写一份问候。');
   await frame.locator('#send-btn').dispatchEvent('click');
   await page.getByRole('dialog', { name: '此操作需要你的允许' }).getByRole('button', { name: /^允许(这一次|并记住)$/ }).click();
@@ -369,9 +369,14 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   await openPlace(page, 'portal');
   const beforeRestart = handshakeCount;
   await toolWithApproval(page, 'portal_restart', {}, true);
-  await page.waitForTimeout(5500);
-  await page.waitForFunction(() => document.querySelector('#portal-phase').textContent === '已连接', { timeout: 15000 });
-  assert(handshakeCount > beforeRestart);
+  const restartDeadline = Date.now() + 20000;
+  while (handshakeCount === beforeRestart && Date.now() < restartDeadline) await new Promise(resolve => setTimeout(resolve, 100));
+  assert(handshakeCount > beforeRestart, 'Portal restart must establish a new connection');
+  await page.waitForFunction(async () => (await window.beings.snapshot()).portal.phase === 'connected', null, { timeout: 15000 });
+  // Tool approval can dismiss settings. Reopen the view to check its rendered state.
+  if (!await page.locator('#client-settings-dialog').isVisible()) await openClientSettings(page);
+  await page.getByRole('tab', { name: 'Portal', exact: true }).click();
+  await page.locator('#portal-phase').filter({ hasText: '已连接' }).waitFor({ timeout: 15000 });
   pid = (await page.evaluate(() => window.beings.snapshot())).portal.pid;
   await page.screenshot({ path: 'test-results/portal.png' });
   const saved = await readFile(path.join(dir, 'profile/connection.json'), 'utf8'); assert(!saved.includes(token));

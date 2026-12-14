@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatState } from '../../desktop/renderer/chat/models/chat';
-import { createChatRuntime } from '../../desktop/renderer/chat/services/runtime';
+import { createChatRuntime } from '../support/scene-runtime';
 import { intelligentUIContext, stripIntelligentUIContext, withIntelligentUIContext } from '../../desktop/renderer/shared/intelligent-ui/context';
 import { compileStreamingUI } from '../../desktop/renderer/shared/intelligent-ui/runtime';
 import { demoSource } from '../../desktop/renderer/shared/intelligent-ui/examples';

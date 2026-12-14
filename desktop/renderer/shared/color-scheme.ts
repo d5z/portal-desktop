@@ -19,5 +19,7 @@ export function selectColorScheme(scheme: ColorScheme, mode: ThemeMode = scheme)
 }
 export function bindThemeController(next: ThemeController) {
   controller = next;
-  return () => { if (controller === next) controller = undefined; };
+  return () => {
+    if (controller === next) controller = undefined;
+  };
 }

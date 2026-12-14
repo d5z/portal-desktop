@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatScene, PortalState } from '../../desktop/shared/types';
+import type { ChatScene } from '../../desktop/shared/chat/scenes';
+import type { PortalState } from '../../desktop/shared/host/portal';
 import { withComposerCommandContext } from '../../desktop/renderer/chat/services/composer-command-context';
 import { withScenePortal } from '../../desktop/main/chat/scene-portal';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
@@ -80,19 +81,21 @@ describe('scene Portal identity', () => {
       return sent.at(-1).message as string;
     };
     const plainWork = withComposerCommandContext('/work 查进度', false);
+    expect(plainWork).toContain('用 portal_work 处理事项');
     expect(await send(plainWork)).toBe(plainWork);
-    const besideGoal = withComposerCommandContext('/work 查进度', false, undefined, undefined, a.scene_id, undefined, false, '@work goal goal_a');
-    expect(besideGoal).toContain('@work goal goal_a');
+    const besideGoal = withComposerCommandContext('/work 查进度', false, undefined, undefined, a.scene_id, undefined, 'goal.get id=goal_a');
+    expect(besideGoal).toContain('goal.get id=goal_a');
     expect(await send(besideGoal)).toBe(besideGoal);
     expect(sent.at(-1).scene_id).toBe(a.scene_id);
-    const first = await send();
+    const review = '结合之前讨论的产品定位，帮我审阅这篇飞书文章';
+    const first = await send(review);
     expect(first).toContain('场景 ID：desktop-a；本机 Portal：laptop；状态：已连接');
-    expect(first).toContain('已有事项的派发、排查和续跑都用 portal_work');
-    expect(first).toContain('独立委托才用 portal_subagent_spawn，scene_id 使用本条场景 ID');
-    expect(first).toContain('收到各项启动回执后立即结束本轮');
-    expect(first).toContain('在原对话汇总交付');
+    expect(first).toContain('portal_client {"operation":"/help"}');
+    expect(first).not.toMatch(/subagent|子代理|委派|派发|kit_prepare_tool_enablement|confirmation_required/i);
+    expect(first).not.toMatch(/portal_work|@work|\/work|事项|派发轮|启动回执|汇总交付/);
+    expect(first).toContain('kit_search_tools');
     expect(first).not.toMatch(/\bpi\b/i);
-    expect(stripClientMessageContext(first)).toBe('继续');
+    expect(stripClientMessageContext(first)).toBe(review);
     expect(await send()).toBe('继续');
     // A restart/reconnect can finish between sends with the same name/status.
     proxy.portalStateChanged();
@@ -114,6 +117,6 @@ describe('scene Portal identity', () => {
     expect(stripClientMessageContext(transitioned)).toBe('继续');
     runtime = { phase: 'stopped', message: '', logs: [] };
     expect(await send()).toContain('本机 Portal：未确认');
-    expect(await send(first)).toBe('继续');
+    expect(await send(first)).toBe(review);
   });
 });

@@ -1,5 +1,14 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useReducedMotion, type Transition, type Variants } from 'motion/react';
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useIsPresent,
+  useMotionValue,
+  useReducedMotion,
+  type Transition,
+  type Variants,
+} from 'motion/react';
 import styles from './navigation-menu-motion.module.scss';
 
 // Animate UI Navigation Menu's content swap and viewport morph. The existing
@@ -21,14 +30,32 @@ const contentSwap = {
 
 function NavigationMenuContent({ children, shift }: { children: ReactNode; shift: number }) {
   const present = useIsPresent();
-  return <motion.div data-navigation-menu-content inert={!present} aria-hidden={!present || undefined}
-    variants={contentSwap} custom={shift} initial="enter" animate="rest" exit="leave">
-    {children}
-  </motion.div>;
+  return (
+    <motion.div
+      data-navigation-menu-content
+      inert={!present}
+      aria-hidden={!present || undefined}
+      variants={contentSwap}
+      custom={shift}
+      initial="enter"
+      animate="rest"
+      exit="leave"
+    >
+      {children}
+    </motion.div>
+  );
 }
 
-export function NavigationMenuMotion({ page, forward, className, children }: {
-  page: string; forward: boolean; className: string; children: ReactNode;
+export function NavigationMenuMotion({
+  page,
+  forward,
+  className,
+  children,
+}: {
+  page: string;
+  forward: boolean;
+  className: string;
+  children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
@@ -37,7 +64,9 @@ export function NavigationMenuMotion({ page, forward, className, children }: {
 
   useLayoutEffect(() => {
     const viewport = ref.current!;
-    const content = viewport.querySelector<HTMLElement>(':scope > [data-navigation-menu-content]:not([inert])')!;
+    const content = viewport.querySelector<HTMLElement>(
+      ':scope > [data-navigation-menu-content]:not([inert])',
+    )!;
     let target: number | undefined;
     const measure = () => {
       // A native popover can mount its viewport while it is still hidden.
@@ -54,9 +83,13 @@ export function NavigationMenuMotion({ page, forward, className, children }: {
     return () => observer.disconnect();
   }, [height, page, reduce]);
 
-  return <motion.div ref={ref} className={`${styles.viewport} ${className}`} style={{ height }}>
-    <AnimatePresence initial={false} custom={shift}>
-      <NavigationMenuContent key={page} shift={shift}>{children}</NavigationMenuContent>
-    </AnimatePresence>
-  </motion.div>;
+  return (
+    <motion.div ref={ref} className={`${styles.viewport} ${className}`} style={{ height }}>
+      <AnimatePresence initial={false} custom={shift}>
+        <NavigationMenuContent key={page} shift={shift}>
+          {children}
+        </NavigationMenuContent>
+      </AnimatePresence>
+    </motion.div>
+  );
 }

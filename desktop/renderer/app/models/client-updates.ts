@@ -1,9 +1,15 @@
-import type { DesktopAPI, UpdateState } from '../../../shared/types';
+import { t } from '../../locales/app';
+import type { DesktopAPI } from '../../../shared/types';
+import type { UpdateState } from '../../../shared/host/system';
 
 type UpdateAPI = Pick<DesktopAPI, 'onUpdate' | 'updateState' | 'checkUpdates' | 'downloadUpdate'>;
 
 export class ClientUpdates {
-  constructor(private api: UpdateAPI, private changed: () => void, private toast: (error: unknown) => void) {}
+  constructor(
+    private api: UpdateAPI,
+    private changed: () => void,
+    private toast: (error: unknown) => void,
+  ) {}
 
   state?: UpdateState;
   checking = false;
@@ -12,19 +18,22 @@ export class ClientUpdates {
   start() {
     let active = true;
     const initialRevision = this.revision;
-    const unsubscribe = this.api.onUpdate(state => {
+    const unsubscribe = this.api.onUpdate((state) => {
       if (!active) return;
       this.revision++;
       this.state = state;
       this.changed();
     });
-    void this.api.updateState().then(state => {
-      if (!active || this.revision !== initialRevision) return;
-      this.state = state;
-      this.changed();
-    }).catch(error => {
-      if (active) this.toast(error);
-    });
+    void this.api
+      .updateState()
+      .then((state) => {
+        if (!active || this.revision !== initialRevision) return;
+        this.state = state;
+        this.changed();
+      })
+      .catch((error) => {
+        if (active) this.toast(error);
+      });
     return () => {
       active = false;
       unsubscribe();
@@ -32,20 +41,24 @@ export class ClientUpdates {
   }
 
   async check() {
-    if (this.checking || this.state?.phase === "checking" || this.state?.activity) return;
+    if (this.checking || this.state?.phase === 'checking' || this.state?.activity) return;
     this.checking = true;
     ++this.revision;
     this.changed();
     try {
       const state = await this.api.checkUpdates();
       if (!this.state?.activity) this.state = state;
-      if (state.phase !== "available") this.toast(state.message);
+      if (state.phase !== 'available') this.toast(state.message);
     } catch (error) {
       // An IPC rejection may arrive after the main process broadcast checking.
       // Release that UI state so a second click can retry without reloading.
-      if (this.state?.phase === "checking" && !this.state.activity) {
-        this.state = { ...this.state, phase: "unavailable", latestVersion: undefined,
-          message: "更新检查未完成，请再次点击检查更新。" };
+      if (this.state?.phase === 'checking' && !this.state.activity) {
+        this.state = {
+          ...this.state,
+          phase: 'unavailable',
+          latestVersion: undefined,
+          message: t('updateCheckFailed'),
+        };
       }
       this.toast(error);
     } finally {
@@ -54,8 +67,12 @@ export class ClientUpdates {
     }
   }
   async download() {
-    if (this.state?.phase !== "available" || !this.state.latestVersion || this.state.activity) return;
-    const activity: NonNullable<UpdateState["activity"]> = { phase: "metadata", version: this.state.latestVersion };
+    if (this.state?.phase !== 'available' || !this.state.latestVersion || this.state.activity)
+      return;
+    const activity: NonNullable<UpdateState['activity']> = {
+      phase: 'metadata',
+      version: this.state.latestVersion,
+    };
     this.state = { ...this.state, activity };
     this.changed();
     try {

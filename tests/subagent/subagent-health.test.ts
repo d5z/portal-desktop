@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { subagentHealth } from '../../desktop/main/portal/status';
-import type { SubagentConfig, SceneTask } from '../../desktop/shared/subagent';
+import type { SubagentConfig, SceneTask } from '../../desktop/shared/subagent/tasks';
 const config: SubagentConfig = { provider: 'openrouter', model: 'test', thinking: 'medium', inherit_model: true, api_key_configured: false };
 it('shows missing credentials independently of the engine ready flag', () => {
   expect(subagentHealth(config, { endpoint: '', tasks: [], subagentReady: true }, 'connected')).toMatchObject({ health: 'warning', apiKeyConfigured: false, ready: true });
@@ -20,4 +20,14 @@ it('does not attribute an old model failure to a newly verified configuration', 
   const current = { ...config, api_key_configured: true, validated_at: 3 };
   expect(subagentHealth(current, { endpoint: '', tasks: [old], subagentReady: true }, 'connected')).toMatchObject({ health: 'ok' });
   expect(subagentHealth(current, { endpoint: '', tasks: [{ ...old, id: 'new', createdAt: 4, endedAt: 5 }], subagentReady: true }, 'connected')).toMatchObject({ health: 'error' });
+});
+
+it('keeps a different profile’s failure out of the default model health', () => {
+  const profile = { ...config, api_key_configured: true, name: 'primary', id: 'primary', selfHosted: false, isDefault: true };
+  const current = { ...config, api_key_configured: true, profiles: [profile] };
+  const failed: SceneTask = { id: 'failed', sceneId: 'a', status: 'failed', createdAt: 4, modelSelection: { provider: 'other', model: config.model } };
+  const snapshot = { endpoint: '', subagentReady: true, tasks: [failed] };
+  expect(subagentHealth(current, snapshot, 'connected').health).toBe('ok');
+  failed.modelSelection = { provider: profile.id, model: config.model };
+  expect(subagentHealth(current, snapshot, 'connected').health).toBe('error');
 });

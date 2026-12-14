@@ -42,18 +42,36 @@ function Stop-PortalSandboxTasks($roots, [DateTime]$stopDeadline) {
 `;
 
 /** Wait for the foreground engine's sandbox descendants to revoke their ACLs. */
-export function signalWindowsSandboxCancel(pid: number, platform = process.platform): Promise<boolean> {
+export function signalWindowsSandboxCancel(
+  pid: number,
+  platform = process.platform,
+): Promise<boolean> {
   if (platform !== 'win32') return Promise.resolve(false);
   const script = `$env:PSModulePath="$PSHOME\\Modules"; $ErrorActionPreference='Stop'; ${windowsSandboxCancellation}
     $roots=@(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' | Where-Object ParentProcessId -eq ${process.pid});
     Stop-PortalSandboxTasks $roots ([DateTime]::UtcNow.AddSeconds(10)); exit 0`;
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  return new Promise(resolve => {
-    const child = spawn(windowsExecutable('powershell'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], env: windowsEnvironment(process.env),
+  return new Promise((resolve) => {
+    const child = spawn(
+      windowsExecutable('powershell'),
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+      {
+        windowsHide: true,
+        stdio: ['ignore', 'ignore', 'ignore'],
+        env: windowsEnvironment(process.env),
+      },
+    );
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(false);
+    }, 14_000);
+    child.once('error', () => {
+      clearTimeout(timer);
+      resolve(false);
     });
-    const timer = setTimeout(() => { child.kill(); resolve(false); }, 14_000);
-    child.once('error', () => { clearTimeout(timer); resolve(false); });
-    child.once('close', code => { clearTimeout(timer); resolve(code === 0); });
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
   });
 }

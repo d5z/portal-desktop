@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { TownClient, TownCredentials, townRoute } from '../../desktop/main/town/client';
-import type { TownQuery } from '../../desktop/shared/types';
+import { TownCredentials } from '../../desktop/main/town/credentials';
+import { TownClient, townRoute } from '../../desktop/shared/town/client';
+import type { TownQuery } from '../../desktop/shared/town/types';
 
 describe('Town reads', () => {
   it('accepts configurable bonfire batches within the server limit', () => {

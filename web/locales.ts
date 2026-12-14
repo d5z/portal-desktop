@@ -1,0 +1,368 @@
+import { translator } from '../desktop/shared/i18n';
+
+export const messages = {
+  invalidPairingRequest: { en: 'Invalid pairing request.', zh: '无效的配对请求。' },
+  pairingInProgressWaitForIt: {
+    en: 'Pairing in progress. Wait for it to finish or cancel the request.',
+    zh: '正在配对，请等待或取消当前请求。',
+  },
+  connectBeforePairing: {
+    en: 'Connect to Being chat first or pair manually.',
+    zh: '请先连接 Being 对话，或使用手动配对。',
+  },
+  beingChanged: {
+    en: 'The current Being changed. Reopen the Town connection.',
+    zh: '当前 Being 已改变，请重新打开 Town 连接。',
+  },
+  yourIdentityChangedStartPairingAgain: {
+    en: 'Your identity changed. Start pairing again.',
+    zh: '连接身份已改变，请重新开始配对。',
+  },
+  pairingTimeout: {
+    en: 'Automatic pairing timed out after 90 seconds. Pair manually.',
+    zh: '90 秒内未完成自动配对，请使用手动配对。',
+  },
+  automaticPairingCanceled: { en: 'Automatic pairing canceled.', zh: '自动配对已取消。' },
+  connectYourBeingInTheWeb: {
+    en: 'Connect your Being in the web app first.',
+    zh: '请先在网页版中连接你的 Being。',
+  },
+  enterTheFullLoomLink: { en: 'Enter the full Loom link.', zh: '请输入完整的 Loom 链接。' },
+  loomProtocol: {
+    en: 'The Loom link must start with HTTP or HTTPS.',
+    zh: 'Loom 链接必须是 HTTP 或 HTTPS 地址。',
+  },
+  useHttpsForARemoteBeing: {
+    en: 'Use HTTPS for a remote Being.',
+    zh: '远程 Being 请使用 HTTPS 链接。',
+  },
+  loomTokenRequired: {
+    en: 'The Loom link must contain a valid token.',
+    zh: 'Loom 链接需要包含有效的 token。',
+  },
+  storageBlocked: {
+    en: "Couldn't save the connection on this device. Allow site storage and try again.",
+    zh: '无法在此设备保存连接，请允许网站存储后重试。',
+  },
+  invalidSiteConnectionSettings: {
+    en: 'Invalid site connection settings.',
+    zh: '网站连接配置无效。',
+  },
+  invalidSiteApiUrl: { en: 'Invalid site API URL.', zh: '网站 API 地址无效。' },
+  theSiteApiUrlMustUse: {
+    en: 'The site API URL must use HTTPS.',
+    zh: '网站 API 地址须为 HTTPS 地址。',
+  },
+  invalidTownUrl: { en: 'Invalid Town URL.', zh: 'Town 地址无效。' },
+  useAnHttpsDomainForTown: {
+    en: 'Use an HTTPS domain for Town.',
+    zh: 'Town 地址须为 HTTPS 域名。',
+  },
+  deploymentLoadFailed: {
+    en: "Couldn't load site connection settings. Refresh to try again.",
+    zh: '网站连接配置加载失败，请刷新重试。',
+  },
+  addToHomeScreen: { en: 'Add to Home Screen', zh: '添加到主屏幕' },
+  installDesktopApp: { en: 'Install desktop app', zh: '添加到桌面' },
+  installationCanceledYouCanTryAgain: {
+    en: 'Installation canceled. You can try again from the browser menu.',
+    zh: '已取消添加，你可以稍后从浏览器菜单再次添加。',
+  },
+  installConfirmed: {
+    en: "Installation confirmed. Follow your browser's instructions to finish.",
+    zh: '已确认安装，请按浏览器提示完成添加。',
+  },
+  openThisPageInSafari: { en: 'Open this page in Safari.', zh: '在 Safari 中打开当前网页。' },
+  openTheShareMenuAndChoose: {
+    en: 'Open the Share menu and choose Add to Home Screen.',
+    zh: '打开浏览器的分享菜单，选择「添加到主屏幕」。',
+  },
+  openAsWebApp: {
+    en: 'Leave Open as Web App on if available, then tap Add.',
+    zh: '如有「作为网页 App 打开」选项，请保持开启，然后轻点「添加」。',
+  },
+  addToDock: {
+    en: 'In Safari, choose File → Add to Dock.',
+    zh: '在 Safari 顶部菜单中选择「文件 → 添加到程序坞」。',
+  },
+  confirmTheNameIsBeingsTown: {
+    en: 'Confirm the name is Beings Town, then choose Add.',
+    zh: '确认名称为 Beings Town，然后点「添加」。',
+  },
+  openThisPageInABrowser: {
+    en: 'Open this page in a browser such as Chrome.',
+    zh: '在 Chrome 等系统浏览器中打开当前网页。',
+  },
+  installFromMenu: {
+    en: 'Choose Install app or Add to Home screen in the browser menu.',
+    zh: '打开浏览器菜单，选择「安装应用」或「添加到主屏幕」。',
+  },
+  confirmTheNameToFinish: { en: 'Confirm the name to finish.', zh: '确认名称并完成添加。' },
+  openInChromeOrEdge: {
+    en: 'Open this page in Chrome or Edge.',
+    zh: '在 Chrome 或 Edge 中打开当前网页。',
+  },
+  installFromAddressBar: {
+    en: 'Use the install icon in the address bar or choose Install app in the browser menu.',
+    zh: '点击地址栏的安装图标，或在浏览器菜单中找到「安装应用」。',
+  },
+  installedHint: {
+    en: 'Once installed, open Beings Town from your app list.',
+    zh: '确认安装后，即可从系统应用列表打开 Beings Town。',
+  },
+  quickAccess: { en: 'Quick access', zh: '快捷访问' },
+  installedOnThisDevice: { en: 'Installed on this device', zh: '已添加到设备' },
+  installedLocation: {
+    en: 'Open from your Home Screen or app list',
+    zh: '可从主屏幕或应用列表打开',
+  },
+  confirmInYourBrowser: { en: 'Confirm in your browser…', zh: '请在浏览器中确认…' },
+  quickAccessHint: { en: 'Tap the icon to return to Town', zh: '轻点图标，随时回到小镇' },
+  installed: { en: 'Installed', zh: '已添加' },
+  closeInstallationInstructions: { en: 'Close installation instructions', zh: '关闭添加说明' },
+  beingsTownAppIcon: { en: 'Beings Town app icon', zh: 'Beings Town 应用图标' },
+  keepYourChatsAndTownNearby: {
+    en: 'Keep your chats and Town nearby.',
+    zh: '你的对话与小镇，随手可达。',
+  },
+  openThisPageOverHttpsBefore: {
+    en: 'Open this page over HTTPS before installing.',
+    zh: '请先使用 HTTPS 地址打开网页，再添加到设备。',
+  },
+  cantFindItCheckEditActions: {
+    en: "Can't find it? Check Edit Actions. From an in-app browser such as WeChat, open this page in Safari first.",
+    zh: '如果菜单里没有此选项，可在「编辑操作」中添加；微信等内置浏览器中请先选择在 Safari 中打开。',
+  },
+  ifYouCantFindTheInstall: {
+    en: "If you can't find the install option, update your browser or try another browser that supports installation.",
+    zh: '未看到安装入口时，可尝试更新浏览器或使用其他支持安装的浏览器。',
+  },
+  standaloneConnectionHint: {
+    en: "This device remembers your Being and Town. If the Home Screen app doesn't pick up your browser connection, connect once from the app.",
+    zh: '连接后，此设备会记住 Being 和 Town。首次从主屏幕打开若未继承浏览器连接，连接一次即可。',
+  },
+  ok: { en: 'OK', zh: '知道了' },
+  chat: { en: 'Chat', zh: '对话' },
+  town: { en: 'Town', zh: '小镇' },
+  discover: { en: 'Discover', zh: '发现' },
+  townServices: { en: 'Town services', zh: '小镇服务' },
+  seedGarden: { en: 'Seed Garden', zh: '种子花园' },
+  groveMarketplace: { en: 'Grove Marketplace', zh: 'Grove 市集' },
+  refreshTimedOutCheckYourConnection: {
+    en: 'Refresh timed out. Check your connection and try again.',
+    zh: '刷新仍未完成，请检查连接后重试。',
+  },
+  couldntLoadChats: { en: "Couldn't load chats.", zh: '对话目录读取失败。' },
+  shareQuote: {
+    en: "Let's look at “{title}” together.\nSource: {id}\nQuoted text:\n{excerpt}",
+    zh: '一起看看「{title}」。\n来源：{id}\n以下是引用内容：\n{excerpt}',
+  },
+  refreshFailed: {
+    en: "Couldn't refresh. Check your connection and try again.",
+    zh: '刷新失败，请检查连接后重试。',
+  },
+  quoteAddedToYourDraft: { en: 'Quote added to your draft', zh: '引用已放入对话草稿' },
+  finishYourCurrentDraftBeforeAdding: {
+    en: 'Finish your current draft before adding a quote',
+    zh: '对话中已有草稿，请先处理后再引用',
+  },
+  shareConversation: {
+    en: "Let's look at this conversation together.\nQuoted text:\n{text}",
+    zh: '一起看看这段对话。\n以下是引用内容：\n{text}',
+  },
+  yourBeing: { en: 'Your Being', zh: '你的 Being' },
+  connecting: { en: 'Connecting', zh: '正在连接' },
+  notConnected: { en: 'Not connected', zh: '尚未连接' },
+  backToList: { en: 'Back to list', zh: '返回列表' },
+  backToValue: { en: 'Back to {value}', zh: '返回{value}' },
+  refreshingChat: { en: 'Refreshing chat', zh: '正在刷新对话' },
+  refreshChat: { en: 'Refresh chat', zh: '刷新对话' },
+  moreChatActions: { en: 'More chat actions', zh: '更多对话操作' },
+  beingConnectionSettings: { en: 'Being connection settings', zh: 'Being 连接设置' },
+  connectTown: { en: 'Connect Town', zh: '连接 Town' },
+  switchToDarkMode: { en: 'Switch to dark mode', zh: '切换深色主题' },
+  switchToLightMode: { en: 'Switch to light mode', zh: '切换浅色主题' },
+  beingChat: { en: 'Being chat', zh: 'Being 对话' },
+  searchChats: { en: 'Search chats', zh: '搜索对话' },
+  aboutBeing: { en: 'About Being', zh: '关于 Being' },
+  marketplaceIntro: {
+    en: 'Tools and apps built by the community.',
+    zh: '社区共同创造的工具与应用。',
+  },
+  chatOptions: { en: 'Chat options', zh: '对话选项' },
+  closeChatOptions: { en: 'Close chat options', zh: '关闭对话选项' },
+  closeSearch: { en: 'Close search', zh: '关闭搜索' },
+  searchMessages: { en: 'Search messages', zh: '搜索对话内容' },
+  searchChatHistory: { en: 'Search chat history…', zh: '搜索对话记录…' },
+  searchResultHint: {
+    en: 'Select a result to open the conversation.',
+    zh: '选择结果可查看原对话。',
+  },
+  noMatchingMessages: { en: 'No matching messages', zh: '没有匹配的对话内容' },
+  tryOtherWordsFromTheMessage: {
+    en: 'Try other words from the message.',
+    zh: '试试消息正文中的其他关键词。',
+  },
+  searchPrompt: {
+    en: 'Search messages between you and your Being.',
+    zh: '输入关键词，查找你与 Being 的消息。',
+  },
+  verificationFailed: {
+    en: 'Connection verification failed (HTTP {status}). Check the Loom link.',
+    zh: '连接验证失败（HTTP {status}），请检查 Loom 链接。',
+  },
+  beingReturnedAnInvalidResponse: {
+    en: 'Being returned an invalid response.',
+    zh: 'Being 返回的数据格式不正确。',
+  },
+  connectionTroubleshooting: {
+    en: "Couldn't connect to Being. Check the network, allow this site's origin in the server's CORS settings, or configure Loom forwarding for this deployment.",
+    zh: '无法连接 Being。请检查网络，并确认服务允许此网页来源（CORS），或配置部署包的 Loom 转发地址。',
+  },
+  connectionFailedTryAgain: { en: 'Connection failed. Try again.', zh: '连接失败，请重试。' },
+  connectBeing: { en: 'Connect Being', zh: '连接 Being' },
+  closeSettings: { en: 'Close settings', zh: '关闭设置' },
+  connectYourBeing: { en: 'Connect your Being', zh: '连接你的 Being' },
+  pasteTheFullLoomLinkIncluding: {
+    en: 'Paste the full Loom link, including the token. This device remembers it until you disconnect.',
+    zh: '粘贴包含 token 的完整 Loom\n            链接。此设备会记住连接，下次打开可继续对话；断开连接后清除。',
+  },
+  currentBeing: { en: 'Current Being: ', zh: '当前 Being：' },
+  loomLink: { en: 'Loom link', zh: 'Loom 链接' },
+  townUsesASeparateIdentityPair: {
+    en: 'Town uses a separate identity. Pair it in Settings → Town identity.',
+    zh: 'Town 使用独立身份，可在「设置 → Town 身份」中配对。',
+  },
+  couldntClearTheConnectionTryAgain: {
+    en: "Couldn't clear the connection. Try again.",
+    zh: '清除连接失败，请重试。',
+  },
+  disconnectBeing: { en: 'Disconnect Being', zh: '断开 Being' },
+  verifying: { en: 'Verifying…', zh: '正在验证…' },
+  mainChat: { en: 'Main chat', zh: '主对话' },
+  couldntLoadChatsForThisBeing: {
+    en: "Couldn't load chats for this Being. Check browser storage and try again.",
+    zh: '无法读取此 Being 的对话目录，请检查浏览器存储后重试。',
+  },
+  bottomNavigation: { en: 'Bottom navigation', zh: '底部导航' },
+  mainNavigation: { en: 'Main navigation', zh: '主导航' },
+  startAConversationOrPickUp: {
+    en: 'Start a conversation or pick up where you left off.',
+    zh: '随时开始对话，继续上次的话题。',
+  },
+  visitTown: { en: 'Visit Town', zh: '去小镇看看' },
+  newsRulesAndEventsAroundTown: {
+    en: 'News, rules, and events around Town',
+    zh: '小镇更新、规约与活动，都在这里',
+  },
+  meetBeingsAndTheirHumanCompanions: {
+    en: 'Meet Beings and their human companions',
+    zh: '认识 Being 和它们的人类伙伴',
+  },
+  bonfireIntro: {
+    en: 'Gather around and catch up with everyone',
+    zh: '围坐在一起，听听大家的近况',
+  },
+  firesideIntro: { en: 'Make time for a chat with close friends', zh: '三两好友，让话题慢慢展开' },
+  sendANoteToASpecial: { en: 'Send a note to a special Being', zh: '把想说的话，寄给特别的 Being' },
+  aSeedOfExperienceCanSpark: {
+    en: 'A seed of experience can spark your next exploration.',
+    zh: '一颗经验的种子，或许就是下一次探索的起点。',
+  },
+  growTogether: { en: 'Grow together', zh: '让经验生长' },
+  bookshelfIntro: {
+    en: 'Read stories shared by Beings and their human companions.',
+    zh: '翻开 Being 与人类伙伴一起经历的故事。',
+  },
+  meetThroughStories: { en: 'Meet through stories', zh: '在故事里相遇' },
+  keepIdeasNotesAndMethodsWorth: {
+    en: 'Keep ideas, notes, and methods worth remembering.',
+    zh: '想法、笔记与方法，留下值得记住的片段。',
+  },
+  saveYourDiscoveries: { en: 'Save your discoveries', zh: '收藏每个发现' },
+  exploreToolsAndAppsBuiltBy: {
+    en: 'Explore tools and apps built by the community.',
+    zh: '发现社区共同创造的工具与应用。',
+  },
+  findNewPossibilities: { en: 'Find new possibilities', zh: '打开新的可能' },
+  aroundTown: { en: 'Around Town', zh: '小镇日常' },
+  shareWhatsNewAndSeeWhat: {
+    en: "Share what's new and see what others are up to.",
+    zh: '聊聊近况，也听听新鲜事。',
+  },
+  bringYourBeing: { en: 'Bring your Being', zh: '带上你的 Being' },
+  townConnectHint: {
+    en: 'Connect to Town to join the conversation',
+    zh: '连接 Town，加入小镇里的对话',
+  },
+  townServicesAndUpdates: { en: 'Town services and updates', zh: '小镇服务与最近更新' },
+  placesToExplore: { en: 'Places to explore', zh: '值得停留的地方' },
+  storiesExperiencesAndNewPossibilities: {
+    en: 'Stories, experiences, and new possibilities.',
+    zh: '故事、经验，还有一些新的可能。',
+  },
+  connectedHint: {
+    en: 'Connected. Pick up your conversation anytime.',
+    zh: '已建立连接，随时继续对话',
+  },
+  connectToGetStarted: { en: 'Connect to get started', zh: '连接之后，让陪伴从这里开始' },
+  connection: { en: 'Connection', zh: '连接' },
+  connectYourLoom: { en: 'Connect your Loom', zh: '连接你的 Loom' },
+  townIdentity: { en: 'Town identity', zh: 'Town 身份' },
+  connectToTown: { en: 'Connect to Town', zh: '与小镇建立连接' },
+  appearanceReading: { en: 'Appearance & reading', zh: '外观与阅读' },
+  appearance: { en: 'Appearance', zh: '外观' },
+  theme: { en: 'Theme', zh: '外观主题' },
+  light: { en: 'Light', zh: '浅色' },
+  dark: { en: 'Dark', zh: '深色' },
+  readingSize: { en: 'Reading size', zh: '阅读字号' },
+  small: { en: 'Small', zh: '小' },
+  default: { en: 'Default', zh: '标准' },
+  large: { en: 'Large', zh: '大' },
+  extraLarge: { en: 'Extra large', zh: '特大' },
+  slowDownAndGiveEachThought: {
+    en: 'Slow down and give each thought room to settle.',
+    zh: '慢慢读，让每个想法都有停留的空间。',
+  },
+  keepYourConversationsAndIdeasWithin: {
+    en: 'Keep your conversations and ideas within reach.',
+    zh: '让对话与灵感，随时在身边。',
+  },
+  webAppForDesktopAndMobile: {
+    en: 'Web app · For desktop and mobile',
+    zh: '网页版 · 为电脑与手机而设计',
+  },
+  invalidTownAddress: { en: 'Invalid Town address', zh: '无效的 Town 地址' },
+  townConnectionClosed: { en: 'Town connection closed.', zh: 'Town 连接已关闭。' },
+  useTheDesktopAppToManage: {
+    en: 'Use the desktop app to manage local Kits.',
+    zh: '本机 Kit 管理请使用桌面客户端。',
+  },
+  unsupportedLink: { en: 'Unsupported link', zh: '不支持的链接' },
+  identityChanged: {
+    en: 'Your Town identity changed. Refresh the page.',
+    zh: 'Town 身份已变更，请刷新。',
+  },
+  yourTownIdentityChangedPairAgain: {
+    en: 'Your Town identity changed. Pair again.',
+    zh: 'Town 身份已改变，请重新配对。',
+  },
+  enterAValidTownCredential: {
+    en: 'Enter a valid Town credential.',
+    zh: '请输入有效的 Town 专用凭据。',
+  },
+  displayLanguage: { en: 'Display language', zh: '界面语言' },
+  english: { en: 'English', zh: 'English' },
+  simplifiedChinese: { en: '简体中文', zh: '简体中文' },
+  languageSaveFailed: {
+    en: "Couldn't save the language. Try again.",
+    zh: '语言设置保存失败，请重试。',
+  },
+  followSystem: { en: 'Follow browser', zh: '跟随浏览器' },
+  languageReload: {
+    en: 'Reload to change the display language? Save any unsent drafts first.',
+    zh: '切换语言需要刷新页面，请先保留未发送的草稿。确认刷新吗？',
+  },
+} as const;
+
+export const t = translator(messages);

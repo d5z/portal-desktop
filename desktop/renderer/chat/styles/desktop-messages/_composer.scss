@@ -1,0 +1,300 @@
+@use '../../../shared/styles/chat-icon-control';
+
+@mixin styles {
+  #composer-dock {
+    max-width: var(--chat-prompt-width);
+    margin-inline: auto;
+  }
+
+  #input-area,
+  #input-area:focus-within {
+    --chat-prompt-border-width: 0px;
+    --chat-prompt-frame-padding: calc(var(--chat-prompt-inset) - var(--chat-prompt-border-width));
+
+    background: var(--chat-reply-surface);
+    border: 0;
+    padding: var(--chat-prompt-frame-padding);
+    border-radius: var(--chat-prompt-radius);
+    box-shadow: var(--chat-prompt-shadow);
+  }
+
+  #input-area:focus-within {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--focus-ring) 50%, var(--chat-edge)),
+      0 0 0 3px color-mix(in srgb, var(--focus-ring) 8%, transparent),
+      var(--panel-shadow);
+  }
+
+  #app #input-area {
+    outline: none;
+  }
+
+  &:not([data-pointer-focus]) #app #input-area:has(#input:focus-visible) {
+    outline: 1px solid color-mix(in srgb, var(--chat-link) 65%, var(--chat-edge));
+    outline-offset: -1px;
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    #app #input-area {
+      --chat-prompt-border-width: 1px;
+
+      border: var(--chat-prompt-border-width) solid var(--chat-secondary);
+      box-shadow: none;
+    }
+  }
+
+  #input-area #input-row {
+    display: flex;
+    align-items: center;
+    gap: 2px var(--chat-prompt-control-gap);
+    min-height: var(--chat-prompt-control-size);
+  }
+
+  #input-area #input-row > .chat-composer {
+    min-width: 0;
+  }
+
+  #input-area #input-row :is(.composer-add-trigger, #send-btn, [data-queue-save]) {
+    inline-size: var(--chat-prompt-control-size);
+    block-size: var(--chat-prompt-control-size);
+    min-inline-size: var(--chat-prompt-control-size);
+    min-block-size: var(--chat-prompt-control-size);
+  }
+
+  #input-area:is(
+    [data-long-draft],
+    [data-queue-editing],
+    :has(#pending-files.active, .iui-context-target)
+  ) {
+    // Align content with the visible plus, inside its larger hit area.
+    --chat-prompt-content-offset: calc(
+      (var(--chat-prompt-control-size) - var(--chat-prompt-plus-ink-width)) / 2
+    );
+
+    padding-block-start: calc(var(--chat-prompt-frame-padding) + var(--chat-prompt-content-offset));
+    border-radius: var(--chat-prompt-radius);
+
+    #input-row {
+      flex-wrap: wrap;
+      row-gap: var(--chat-prompt-row-gap);
+    }
+
+    #input-row > .chat-composer {
+      order: -2;
+      flex: 0 0 100%;
+      padding-inline: var(--chat-prompt-content-offset);
+    }
+
+    #input-row > .composer-add {
+      margin-inline-end: auto;
+    }
+    #input-row :is(#input, [data-slot='composer-highlight']) {
+      padding-inline: 0;
+    }
+  }
+
+  #input-area[data-long-draft]:not(
+      [data-queue-editing],
+      :has(#pending-files.active, .iui-context-target)
+    ) {
+    padding-block-start: calc(
+      var(--chat-prompt-frame-padding) +
+        var(--chat-prompt-content-offset) - var(--chat-prompt-expanded-text-inset)
+    );
+
+    #input-row > .chat-composer {
+      padding-inline-start: var(--chat-prompt-inline-text-start);
+    }
+  }
+
+  #input-area #input-row #input,
+  #input-area #input-row [data-slot='composer-highlight'] {
+    color: var(--chat-ink);
+    font-size: var(--font-sm);
+    line-height: 24px;
+  }
+
+  #input-area #input-row #input.markdown-input {
+    font-family: var(--theme-font-ui, var(--chat-reading-font));
+    font-size: var(--chat-prompt-text-size);
+  }
+
+  #input-area #input-row #input {
+    max-height: min(240px, 32dvh);
+    border: 0;
+    outline: 0;
+    caret-color: var(--chat-link);
+
+    &::placeholder,
+    &[data-empty='true']::before {
+      color: var(--chat-placeholder);
+    }
+  }
+
+  #composer-dock:has(.composer-queue-wrap, #pending-files.active) #input-row #input {
+    max-height: min(240px, 28dvh);
+  }
+
+  #input-area #input-row #input::selection,
+  #input-area #input-row #input *::selection {
+    background: color-mix(in srgb, var(--chat-ink) 24%, transparent);
+  }
+
+  #input-area .markdown-input input[type='checkbox'] {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 1px solid var(--neutral-tertiary);
+    border-radius: 3px;
+    background: transparent;
+
+    &:checked {
+      border-color: var(--chat-action);
+      background: var(--chat-action);
+
+      &::after {
+        content: '';
+        width: 12px;
+        height: 12px;
+        background: var(--chat-sent-foreground);
+        mask: var(--chat-task-check) center / contain no-repeat;
+      }
+    }
+
+    &:focus-visible {
+      outline: 1px solid var(--chat-secondary);
+      outline-offset: 2px;
+    }
+  }
+
+  #input-area #input-row [data-code='true'] #input {
+    color: transparent;
+  }
+
+  #input-area #input-row :is(#send-btn, [data-queue-save]) {
+    background: var(--chat-composer-primary-surface);
+    color: var(--chat-composer-primary-foreground);
+
+    &:hover:not(:disabled) {
+      background: color-mix(
+        in srgb,
+        var(--chat-composer-primary-surface) 80%,
+        var(--chat-reply-surface)
+      );
+    }
+    &:active:not(:disabled) {
+      background: var(--chat-composer-primary-surface);
+    }
+  }
+
+  #input-area #input-row #send-btn:not(.stop, :disabled) {
+    background: var(--chat-action);
+    color: var(--chat-sent-foreground);
+
+    &:hover {
+      background: var(--chat-action-hover);
+    }
+    &:active {
+      background: var(--chat-action-pressed);
+    }
+  }
+
+  #input-area #input-row :is(#send-btn, [data-queue-save]):disabled:not([aria-busy='true']) {
+    background: var(--chat-subtle-surface);
+    color: var(--neutral-disabled);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #input-area #input-row button[aria-busy='true'] > svg {
+      animation: run-spin 900ms linear infinite;
+    }
+  }
+
+  #input-area .composer-add-trigger {
+    @include chat-icon-control.feedback;
+
+    border-radius: var(--radius-circle);
+
+    &:is(:hover, [aria-expanded='true']):not([data-active='true']) {
+      color: var(--chat-secondary);
+    }
+  }
+
+  #input-area[data-queue-editing] #input-row > .composer-queue-edit-actions {
+    margin-inline-start: auto;
+    align-items: center;
+    gap: var(--space-xs);
+  }
+
+  #input-area .iui-context-target {
+    box-sizing: border-box;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    margin: 0 0 4px;
+    padding: 2px 4px 2px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--chat-being-bubble);
+    color: var(--chat-secondary);
+    font: 400 var(--font-xs) / 18px var(--font-sans);
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  #input-area .iui-context-target > button,
+  #input-area .composer-queue-edit-actions > button {
+    display: grid;
+    place-items: center;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--radius-compact);
+    color: var(--chat-secondary);
+
+    @include chat-icon-control.feedback;
+
+    &:focus-visible {
+      outline: 1px solid var(--chat-secondary);
+      outline-offset: -1px;
+    }
+    &:disabled {
+      color: var(--neutral-disabled);
+    }
+  }
+
+  #input-area[data-queue-editing] #input-row [data-queue-save] {
+    flex-basis: var(--chat-prompt-control-size);
+    border-radius: var(--radius-circle);
+  }
+
+  #input-area .composer-queue-edit-actions button[aria-busy='true'] {
+    color: var(--chat-secondary);
+    cursor: progress;
+  }
+  #input-area .composer-queue-edit-actions button[aria-busy='true'] svg {
+    animation: chat-refresh-spin 0.85s linear infinite;
+  }
+
+  @media (pointer: coarse) {
+    #input-area .composer-queue-edit-actions > button {
+      flex-basis: var(--touch-target);
+      width: var(--touch-target);
+      height: var(--touch-target);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #input-area .composer-queue-edit-actions button[aria-busy='true'] svg {
+      animation: none;
+    }
+  }
+}

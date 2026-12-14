@@ -7,7 +7,7 @@ const bundle = await build({ stdin: { contents: `
 import {createRoot} from 'react-dom/client';
 import {StrictMode} from 'react';
 import {Store} from './desktop/renderer/shared/models/store';
-import {SubagentModelSettings} from './desktop/renderer/subagent/components/model-settings';
+import {SubagentModelSettings} from './desktop/renderer/app/components/model-settings';
 import './desktop/renderer/app/styles.scss';
 const main={provider:'portal-custom',model:'local-model',base_url:'http://127.0.0.1:9900/v1',api:'openai-completions',thinking:'high'};
 const defaultModel={...main,model:'glm5.3flash',enabled:true,inherit_model:true,api_key_configured:true};

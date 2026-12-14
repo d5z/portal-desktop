@@ -1,4 +1,4 @@
-import type { ActivityEntry } from './chat';
+import type { ActivityEntry } from '../../shared/models/chat-activity';
 import { completeToolActivity, newToolActivity } from './tool-activity';
 
 const MAX_ENTRIES = 50;
@@ -14,10 +14,12 @@ export class RunActivity {
   private entries: ActivityEntry[] = [];
   private published?: ActivityEntry[];
 
-  get length() { return this.entries.length; }
+  get length() {
+    return this.entries.length;
+  }
 
   get latestTool() {
-    return this.entries.findLast(entry => entry.type === 'tool' && !entry.done && !entry.error);
+    return this.entries.findLast((entry) => entry.type === 'tool' && !entry.done && !entry.error);
   }
 
   private append(entry: ActivityEntry) {
@@ -25,7 +27,7 @@ export class RunActivity {
     this.entries.push(entry);
     // Keep every pending call until we can pair its result.
     while (this.entries.length > MAX_ENTRIES) {
-      const completed = this.entries.findIndex(item => item.done);
+      const completed = this.entries.findIndex((item) => item.done);
       if (completed < 0) break;
       this.entries.splice(completed, 1);
     }
@@ -71,14 +73,16 @@ export class RunActivity {
 
   snapshot() {
     // Only in-flight entries can change. Reuse completed steps across frames.
-    return this.published ??= this.entries.map(entry => {
+    return (this.published ??= this.entries.map((entry) => {
       if (entry.done) return entry;
-      return entry.type === 'think' ? { ...entry, preview: reasoningPreview(entry.text) } : { ...entry };
-    });
+      return entry.type === 'think'
+        ? { ...entry, preview: reasoningPreview(entry.text) }
+        : { ...entry };
+    }));
   }
 
   reset(entries: ActivityEntry[] = []) {
     this.published = entries;
-    this.entries = entries.map(entry => entry.done ? entry : { ...entry });
+    this.entries = entries.map((entry) => (entry.done ? entry : { ...entry }));
   }
 }

@@ -1,9 +1,4 @@
-@use '../../shared/styles/neutral-palette';
-
 :root {
-  color-scheme: light;
-
-  --bg: var(--workspace-panel);
   --sidebar: var(--neutral-workspace);
   --workspace-frame: #e9ecf1;
   --workspace-frame-border: var(--neutral-border);
@@ -13,47 +8,13 @@
   --panel-gap: var(--space-sm);
   --panel-radius: var(--radius-xl);
   --panel-border: var(--workspace-panel-border);
-  --surface: var(--neutral-workspace);
-  --text: var(--neutral-text);
-  --secondary: var(--neutral-secondary);
-  --muted: var(--neutral-tertiary);
-  --line: var(--neutral-border);
-  --accent: var(--neutral-text);
-  --hover: color-mix(in srgb, var(--neutral-text) var(--overlay-hover-strength), transparent);
-  --pressed: color-mix(in srgb, var(--neutral-text) 8%, transparent);
-  --selected: var(--neutral-inset);
   --navigation-hover: color-mix(in srgb, var(--text) var(--overlay-hover-strength), transparent);
   --navigation-selected: light-dark(var(--neutral-main), var(--neutral-raised));
-  --control: var(--neutral-main);
-  --button-text: var(--neutral-0);
-  --code: var(--neutral-inset);
-  --green: #36935c;
-  --error: #c83242;
-  --selection-face: var(--neutral-main);
-  --selection-edge: var(--neutral-border);
-  --selection-row: var(--neutral-inset);
-  --selection-mark: var(--neutral-tertiary);
-  --utility-surface: var(--neutral-workspace);
-  --message-surface: var(--neutral-inset);
-  --utility-radius: var(--radius-lg);
 }
 
 :root[data-theme='dark'] {
-  color-scheme: dark;
-
-  --bg: var(--neutral-workspace);
   --workspace-frame: #121315;
   --workspace-frame-border: var(--neutral-750);
-  --surface: var(--neutral-main);
-  --hover: #ffffff12;
-  --pressed: #ffffff20;
-  --selected: var(--neutral-raised);
-  --button-text: var(--neutral-850);
-  --green: #7fc797;
-  --error: #ff858d;
-  --selection-face: var(--neutral-raised);
-  --selection-mark: var(--neutral-secondary);
-  --utility-surface: var(--neutral-inset);
 }
 
 :root[data-custom-theme] {

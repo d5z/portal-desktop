@@ -6,7 +6,13 @@ import { portalArguments } from './config';
 import { ps, windowsModulePath } from './command';
 import { windowsLogCopy } from './windows-log-copy';
 
-const xml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+const xml = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
 export function launchAgent(label: string, root: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
 <key>Label</key><string>${xml(label)}</string><key>ProgramArguments</key><array><string>/bin/sh</string><string>${xml(path.join(root, 'run.sh'))}</string></array>
@@ -14,15 +20,26 @@ export function launchAgent(label: string, root: string): string {
 <key>StandardOutPath</key><string>${xml(path.join(root, 'supervisor.log'))}</string><key>StandardErrorPath</key><string>${xml(path.join(root, 'supervisor.err.log'))}</string>
 </dict></plist>`;
 }
-export const macConnectionExport = (root: string) => `export PORTAL_CONNECT_LINK="$(cat ${sh(path.join(root, 'connection.url'))})"`;
+export const macConnectionExport = (root: string) =>
+  `export PORTAL_CONNECT_LINK="$(cat ${sh(path.join(root, 'connection.url'))})"`;
 function environmentEntries(environment: Record<string, string>) {
-  return Object.entries(environment).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string' && !value.includes('\0'));
+  return Object.entries(environment).filter(
+    ([key, value]) =>
+      /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string' && !value.includes('\0'),
+  );
 }
-export function unixRunner(root: string, config: string, settings: Settings, binary: string, environment: Record<string, string> = {}): string {
+export function unixRunner(
+  root: string,
+  config: string,
+  settings: Settings,
+  binary: string,
+  environment: Record<string, string> = {},
+): string {
   // Keep exec so launchd's PID remains the engine PID. Persist the attempt count
   // across launchd retries. The failure marker stops KeepAlive recovery while
   // normal exits (including the native portal_restart tool) still restart.
-  return `#!/bin/sh\nset -eu\numask 077
+  return (
+    `#!/bin/sh\nset -eu\numask 077
 failure=${sh(path.join(root, '.portal-start-failure'))}
 attempt=${sh(path.join(root, '.portal-start-attempt'))}
 if [ -s "$failure" ]; then exit 0; fi
@@ -36,18 +53,29 @@ fi
 if [ "$((now - previous))" -ge 60 ]; then crashes=0; fi
 if [ "$crashes" -ge 6 ]; then printf '%s' crash-limit > "$failure"; exit 0; fi
 printf '%s %s\\n' "$now" "$((crashes + 1))" > "$attempt"
-${environmentEntries(environment).map(([key, value]) => `export ${key}=${sh(value)}\n`).join('')}cd ${sh(settings.workspace)}\nexport PATH=${sh(settings.portalEnvironmentPath || environment.PATH || process.env.PATH || '/usr/local/bin:/usr/bin:/bin')}\n${macConnectionExport(root)}\nexport HEART_PORTAL_LOG_FILE=${sh(path.join(root, 'portal.log'))}\nexport HEART_PORTAL_SUPERVISED=1 HEART_PORTAL_CLIENT_MANAGED=1 RUST_LOG=info NO_COLOR=1\n` +
+${environmentEntries(environment)
+  .map(([key, value]) => `export ${key}=${sh(value)}\n`)
+  .join(
+    '',
+  )}cd ${sh(settings.workspace)}\nexport PATH=${sh(settings.portalEnvironmentPath || environment.PATH || process.env.PATH || '/usr/local/bin:/usr/bin:/bin')}\n${macConnectionExport(root)}\nexport HEART_PORTAL_LOG_FILE=${sh(path.join(root, 'portal.log'))}\nexport HEART_PORTAL_SUPERVISED=1 HEART_PORTAL_CLIENT_MANAGED=1 RUST_LOG=info NO_COLOR=1\n` +
     `export HEART_PORTAL_STATUS_FILE=${sh(path.join(root, '.portal-connection-status.json'))}\nexport HEART_PORTAL_STATUS_NONCE="$(/usr/bin/uuidgen)"\nprintf '%s' "$HEART_PORTAL_STATUS_NONCE" >${sh(path.join(root, '.portal-status-nonce'))}\n` +
     `printf '%s' "$HEART_PORTAL_STATUS_NONCE" >${sh(path.join(root, '.portal-launch-nonce'))}\n` +
     `export HEART_PORTAL_READY_FILE=${sh(path.join(root, '.portal-ready.json'))}\nexport HEART_PORTAL_READY_NONCE="$HEART_PORTAL_STATUS_NONCE"\n` +
     `for log in ${sh(path.join(root, 'portal.log'))} ${sh(path.join(root, 'portal.err.log'))}; do [ ! -f "$log" ] || mv -f "$log" "$log.previous"; done\n` +
     macRuntimeActivation(path.join(root, portalBinaryName('darwin')), binary) +
-    `exec ${sh(binary)} ${portalArguments(config, settings).map(sh).join(' ')} >${sh(path.join(root, 'portal.log'))} 2>${sh(path.join(root, 'portal.err.log'))}\n`;
+    `exec ${sh(binary)} ${portalArguments(config, settings).map(sh).join(' ')} >${sh(path.join(root, 'portal.log'))} 2>${sh(path.join(root, 'portal.err.log'))}\n`
+  );
 }
-export function windowsRunner(root: string, config: string, settings: Settings, environment: Record<string, string> = {}): string {
+export function windowsRunner(
+  root: string,
+  config: string,
+  settings: Settings,
+  environment: Record<string, string> = {},
+): string {
   // The scheduled task owns this process tree; it has no client/Electron dependency.
-  return `$ErrorActionPreference = 'Stop'\n$root = ${ps(root)}\n` +
-`function Write-PortalSupervisorLog([string]$message, [bool]$isError = $false) {
+  return (
+    `$ErrorActionPreference = 'Stop'\n$root = ${ps(root)}\n` +
+    `function Write-PortalSupervisorLog([string]$message, [bool]$isError = $false) {
   $name = if ($isError) { 'supervisor.err.log' } else { 'supervisor.log' }
   $file = Join-Path $root $name
   if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -ge 524288) {
@@ -63,7 +91,9 @@ if (Test-Path -LiteralPath $failure) {
   Write-PortalSupervisorLog 'recovery-paused: use Start Portal to reset the failure marker'
   exit 0
 }
-${environmentEntries(environment).map(([key, value]) => `$env:${key}=${ps(value)}\n`).join('')}${windowsModulePath}$stage = 'decrypt-credential'
+${environmentEntries(environment)
+  .map(([key, value]) => `$env:${key}=${ps(value)}\n`)
+  .join('')}${windowsModulePath}$stage = 'decrypt-credential'
 $env:PORTAL_CONNECT_LINK = [System.Net.NetworkCredential]::new('', (Get-Content -LiteralPath (Join-Path $root 'connection.dpapi') -Raw | ConvertTo-SecureString)).Password
 $PID | Set-Content -LiteralPath (Join-Path $root 'supervisor.pid')
 $env:HEART_PORTAL_SUPERVISED = '1'
@@ -147,6 +177,9 @@ while ($true) {
   exit 1
 }
 exit 0
-`;
+`
+  );
 }
-export function windowsArgument(value: string) { return '"' + value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"'; }
+export function windowsArgument(value: string) {
+  return '"' + value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"';
+}

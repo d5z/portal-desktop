@@ -140,7 +140,13 @@ try {
   await remove.click();
   await deletion.getByRole('button', { name: '取消', exact: true }).click();
   await deletion.waitFor({ state: 'hidden' });
+  await remove.click();
+  await deletion.waitFor();
+  await changeHome({ session: 11, account: 'second' });
+  await deletion.waitFor({ state: 'hidden' });
+  await card.getByRole('alert').filter({ hasText: '连接已切换' }).waitFor();
   assert.equal(await app.evaluate(() => globalThis.fixture.calls.filter(call => call.method === 'DELETE').length), 0);
+  await changeHome({ session: 12, account: 'first' });
   await remove.click();
   const deleted = page.waitForResponse(response => response.url() === 'beings://desktop' + resource &&
     response.request().method() === 'DELETE');

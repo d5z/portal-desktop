@@ -3,11 +3,32 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import { PortalRuntimeError, publicErrorMessage } from '../../desktop/shared/errors';
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
+import { t as pluginText } from '../../desktop/main/locales/plugins';
+import { t as sharedText } from '../../desktop/shared/locales/common';
+import { t as updateText } from '../../desktop/main/locales/updates';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { portalLogText } from '../../desktop/main/portal/diagnostics';
 import { WorkspaceModel } from '../../desktop/renderer/app/models/workspace';
 
 const cliXml = 'powershell.exe (1): Error: Config file not found: status\n#< CLIXML\n<Objs><S S="Error">Portal lifecycle command failed_x000D__x000A_</S></Objs>';
+
+it('retains actionable English update, rollback and recovery messages across IPC', () => {
+  const previous = locale;
+  initializeLocale('en');
+  try {
+    const id = '@example/upgrade-plugin';
+    for (const message of [
+      updateText('signatureFailed'),
+      sharedText('resumeFailed'),
+      sharedText('unidentifiedGuardian'),
+      pluginText('rolledBack', { id, reason: pluginText('missingServices', { services: 'agents, sessions' }) }),
+      pluginText('rolledBack', { id, reason: pluginText('checkHostLog') }),
+    ]) {
+      expect(publicErrorMessage("Error invoking remote method 'beings:test': Error: " + message)).toBe(message);
+    }
+  } finally { initializeLocale(previous); }
+});
 
 it('keeps a safe trace ID copyable when a detailed request error is hidden', () => {
   const traceId = '0123456789abcdef0123456789abcdef';

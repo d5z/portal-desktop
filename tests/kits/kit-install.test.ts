@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { HomeKitPreparation } from '../../desktop/shared/home';
+import type { HomeKitPreparation } from '../../desktop/shared/home/api';
 import { localKits } from '../../desktop/main/kits/catalog';
 import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';

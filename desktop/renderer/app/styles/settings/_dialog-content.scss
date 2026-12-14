@@ -1,0 +1,124 @@
+/* Final settings pass: one quiet surface language for navigation, controls, and app cards. */
+#client-settings-dialog {
+  --settings-sidebar: var(--surface);
+  --settings-page: var(--bg);
+  --settings-hover: var(
+    --theme-hover-overlay,
+    color-mix(in srgb, var(--selected) 58%, transparent)
+  );
+  --settings-radius: var(--radius-card);
+
+  width: min(960px, calc(100vw - 48px));
+  height: min(760px, calc(100dvh - 48px));
+  overflow: hidden;
+  background: var(--settings-page);
+}
+
+#client-settings-dialog .client-settings-content {
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading,
+#client-settings-dialog .settings-tabs {
+  background: var(--settings-sidebar);
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading {
+  padding: 22px 20px 16px;
+}
+
+#client-settings-dialog .settings-tabs {
+  padding: 12px 10px 20px;
+}
+
+#client-settings-dialog .settings-tabs button {
+  color: var(--secondary);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+#client-settings-dialog .settings-tabs button:active:not(:disabled) {
+  background: var(--pressed);
+}
+
+#client-settings-dialog .settings-page-heading {
+  min-height: 84px;
+  padding-inline: 36px;
+  border-bottom: 1px solid var(--line);
+  background: var(--settings-page);
+}
+
+#client-settings-dialog .settings-page-title {
+  font-size: var(--font-heading);
+  font-weight: 500;
+}
+
+#client-settings-dialog .settings-page-back {
+  margin-inline-start: -8px;
+  color: var(--secondary);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+#client-settings-dialog .dialog-body,
+#client-settings-dialog .settings-inline-body {
+  padding-inline: 36px;
+  background: var(--settings-page);
+  scrollbar-color: var(--secondary) transparent;
+}
+
+#client-settings-dialog .settings-inline-body {
+  padding-top: 24px;
+}
+
+#client-settings-dialog .settings-item {
+  padding-inline: 12px;
+  border-radius: 0;
+  transition: background-color 140ms ease;
+}
+
+#client-settings-dialog label.settings-item:has(input:enabled):hover,
+#client-settings-dialog .settings-item:focus-within {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .permission-settings-section {
+  background: var(--settings-card);
+  border-color: var(--utility-divider);
+}
+
+#client-settings-dialog .appearance-settings-group > .reading-setting {
+  margin: 0;
+  padding: 16px 12px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#client-settings-dialog .appearance-settings-group > .history-setting {
+  padding: 0;
+  border: 0;
+}
+
+#client-settings-dialog .settings-page-link,
+#client-settings-dialog .settings-plugin-link {
+  border-radius: var(--radius-lg);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+#client-settings-dialog .settings-page-link::after {
+  inset-inline: 0;
+}
+
+#client-settings-dialog .settings-page-link:hover:not(:disabled),
+#client-settings-dialog .settings-plugin-link:hover:not(:disabled) {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .settings-page-link:active:not(:disabled),
+#client-settings-dialog .settings-plugin-link:active:not(:disabled) {
+  background: var(--pressed);
+}

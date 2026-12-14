@@ -1,7 +1,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-export function clientUserData(appData: string | (() => string), override?: string, exists = existsSync) {
+export function clientUserData(
+  appData: string | (() => string),
+  override?: string,
+  exists = existsSync,
+) {
   if (override) return path.resolve(override);
   const directory = typeof appData === 'function' ? appData() : appData;
   const current = path.join(directory, 'portal-desktop');
@@ -10,6 +14,10 @@ export function clientUserData(appData: string | (() => string), override?: stri
   // Prefer an explicitly configured current profile, otherwise keep using the
   // legacy profile in place so encrypted credentials and recovery journals are
   // neither copied while live nor silently abandoned.
-  if (!exists(path.join(current, 'connection.json')) && exists(path.join(legacy, 'connection.json'))) return legacy;
+  if (
+    !exists(path.join(current, 'connection.json')) &&
+    exists(path.join(legacy, 'connection.json'))
+  )
+    return legacy;
   return current;
 }

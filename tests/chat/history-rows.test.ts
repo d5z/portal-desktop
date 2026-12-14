@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mergeHistoryRow, normalizeHistoryRows } from '../../desktop/renderer/chat/history/history-cache';
+import { HistoryCache, mergeHistoryRow, normalizeHistoryRows } from '../../desktop/renderer/chat/history/history-cache';
 import { SceneHistoryStatuses } from '../../desktop/renderer/chat/history/scene-history-status';
 
 describe('durable history rows', () => {
@@ -55,4 +55,28 @@ it('keeps a recovered stop until a readable reply arrives', () => {
   expect(publish.mock.calls).toEqual([[{ room: 'stopped' }]]);
   statuses.observe([{ ...reply, seq: 13, from: 'final', content: 'saved reply' }]);
   expect(publish.mock.calls).toEqual([[{ room: 'stopped' }], [{}]]);
+});
+
+
+it.each([409, 200])('restarts a scene scan at zero on a %i epoch change without contaminating the previous cache', async (status) => {
+  const publish = vi.fn();
+  const statuses = new SceneHistoryStatuses(new Set(['room', 'old']), publish);
+  const cache = new HistoryCache('https://fixture.test', 'before');
+  const marker = { role: 'system', type: 'marker', content: '[breath interrupted]' };
+  vi.spyOn(cache, 'readScene').mockImplementation(async id => id === 'old' ? [{ ...marker, seq: 90, scene_id: id }] : []);
+  const write = vi.spyOn(cache, 'write').mockResolvedValue();
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ history_epoch: 'before', messages: [{ ...marker, seq: 20, scene_id: 'room' }] }))
+    .mockResolvedValueOnce(Response.json({ code: 'history_cursor_expired', history_epoch: 'new epoch' }, { status }))
+    .mockResolvedValueOnce(Response.json({ history_epoch: 'new epoch', messages: [{ ...marker, seq: 1, scene_id: 'room' }] }))
+    .mockResolvedValueOnce(Response.json({ history_epoch: 'new epoch', messages: [] }));
+  await statuses.recover(cache, request, new AbortController().signal);
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    '/api/history?limit=500&after=0&history_epoch=before',
+    '/api/history?limit=500&after=20&history_epoch=before',
+    '/api/history?limit=500&after=0&history_epoch=new%20epoch',
+    '/api/history?limit=500&after=1&history_epoch=new%20epoch',
+  ]);
+  expect(publish.mock.calls).toEqual([[{ old: 'stopped' }], [{}], [{ room: 'stopped' }]]);
+  expect(write).not.toHaveBeenCalled();
 });

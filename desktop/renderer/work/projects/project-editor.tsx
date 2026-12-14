@@ -1,10 +1,16 @@
+import { t } from '../../locales/work';
+import { t as commonText } from '../../shared/locales/common';
 import { useRef, useState } from 'react';
 import { Dialog } from '../../shared/components/dialog';
-import { WorkButton } from '../components/button';
+import { WorkButton } from '../components/controls';
 import styles from '../work.module.scss';
 
 type ProjectEditorProps = { close: () => void } & (
-  { choose: () => Promise<string | null | undefined>; create: (input: { name: string; directory?: string }) => Promise<void>; directoryRequired?: boolean }
+  | {
+      choose: () => Promise<string | null | undefined>;
+      create: (input: { name: string; directory?: string }) => Promise<void>;
+      directoryRequired?: boolean;
+    }
   | { initialName: string; rename: (name: string) => Promise<void> }
 );
 
@@ -24,49 +30,123 @@ export function WorkProjectEditor(props: ProjectEditorProps) {
     operationPending.current = true;
     setActive(kind);
     setError('');
-    try { await action(); }
-    catch (error) { setError((error as Error).message); }
-    finally {
+    try {
+      await action();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
       operationPending.current = false;
       setActive(undefined);
     }
   };
-  return <Dialog open busy={busy} onClose={close} className={`${styles.itemDialog} ${styles.standardDialog}`} aria-labelledby="work-project-editor-title">
-    <form className={`dialog-form ${styles.itemEditor}`} onKeyDown={event => {
-      if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-    }} onSubmit={event => {
-      event.preventDefault();
-      if (canCreate) void perform('create', async () => {
-        if (creating) await props.create({ name: name.trim(), ...(directory && { directory }) });
-        else await props.rename(name.trim());
-        close();
-      });
-    }}>
-      <header className="dialog-heading"><h2 id="work-project-editor-title">{creating ? '新建项目' : '重命名项目'}</h2></header>
-      <div className={`dialog-body ${styles.itemEditorBody}`}>
-        <label>项目名称<input className={styles.textField} autoFocus required maxLength={200} placeholder="输入项目名称" value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
-        {creating && <fieldset className={styles.projectDirectoryField}>
-          {directoryRequired && <legend>关联执行文件夹（必选）</legend>}
-          {directory && <p>{directory}</p>}
-          <div className={styles.itemActions}>
-            <WorkButton icon="folder" variant={directoryRequired ? 'secondary' : 'ghost'} pending={active === 'directory'} disabled={busy} onClick={() => void perform('directory', async () => {
-              const selected = await props.choose();
-              if (!selected) return;
-              setDirectory(selected);
-              setName(previous => previous.trim() ? previous : (selected.split(/[\\/]/).filter(Boolean).at(-1) || selected).slice(0, 200));
-            })}>{directory ? '更换文件夹' : '选择文件夹'}</WorkButton>
-            {directory && <WorkButton disabled={busy} onClick={() => setDirectory('')}>移除关联</WorkButton>}
-          </div>
-        </fieldset>}
-        {error && <p className={styles.itemError} role="alert">{error}</p>}
-      </div>
-      <footer className="dialog-footer">
-        <div className={styles.itemActions}>
-          <WorkButton variant="secondary" disabled={busy} onClick={close}>取消</WorkButton>
-          <WorkButton type="submit" variant="primary" icon={creating ? "add" : "edit"} pending={active === 'create'} disabled={!canCreate}
-            disabledReason={!name.trim() ? '请输入项目名称' : directoryRequired && !directory ? '请选择执行文件夹' : undefined}>{creating ? '创建项目' : '保存名称'}</WorkButton>
+  return (
+    <Dialog
+      open
+      busy={busy}
+      onClose={close}
+      className={`${styles.itemDialog} ${styles.standardDialog}`}
+      aria-labelledby="work-project-editor-title"
+    >
+      <form
+        className={`dialog-form ${styles.itemEditor}`}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229))
+            event.preventDefault();
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canCreate)
+            void perform('create', async () => {
+              if (creating)
+                await props.create({ name: name.trim(), ...(directory && { directory }) });
+              else await props.rename(name.trim());
+              close();
+            });
+        }}
+      >
+        <header className="dialog-heading">
+          <h2 id="work-project-editor-title">{creating ? t('newProject') : t('renameProject')}</h2>
+        </header>
+        <div className={`dialog-body ${styles.itemEditorBody}`}>
+          <label>
+            {t('projectName')}
+            <input
+              className={styles.textField}
+              autoFocus
+              required
+              maxLength={200}
+              placeholder={t('enterProjectName')}
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          {creating && (
+            <fieldset className={styles.projectDirectoryField}>
+              {directoryRequired && <legend>{t('linkAWorkingFolderRequired')}</legend>}
+              {directory && <p>{directory}</p>}
+              <div className={styles.itemActions}>
+                <WorkButton
+                  icon="folder"
+                  variant={directoryRequired ? 'secondary' : 'ghost'}
+                  pending={active === 'directory'}
+                  disabled={busy}
+                  onClick={() =>
+                    void perform('directory', async () => {
+                      const selected = await props.choose();
+                      if (!selected) return;
+                      setDirectory(selected);
+                      setName((previous) =>
+                        previous.trim()
+                          ? previous
+                          : (selected.split(/[\\/]/).filter(Boolean).at(-1) || selected).slice(
+                              0,
+                              200,
+                            ),
+                      );
+                    })
+                  }
+                >
+                  {directory ? t('changeFolder') : t('chooseFolder')}
+                </WorkButton>
+                {directory && (
+                  <WorkButton disabled={busy} onClick={() => setDirectory('')}>
+                    {t('unlinkFolder')}
+                  </WorkButton>
+                )}
+              </div>
+            </fieldset>
+          )}
+          {error && (
+            <p className={styles.itemError} role="alert">
+              {error}
+            </p>
+          )}
         </div>
-      </footer>
-    </form>
-  </Dialog>;
+        <footer className="dialog-footer">
+          <div className={styles.itemActions}>
+            <WorkButton variant="secondary" disabled={busy} onClick={close}>
+              {commonText('cancel')}
+            </WorkButton>
+            <WorkButton
+              type="submit"
+              variant="primary"
+              icon={creating ? 'add' : 'edit'}
+              pending={active === 'create'}
+              disabled={!canCreate}
+              disabledReason={
+                !name.trim()
+                  ? t('enterAProjectName')
+                  : directoryRequired && !directory
+                    ? t('chooseAWorkingFolder')
+                    : undefined
+              }
+            >
+              {creating ? t('createProject') : t('saveName')}
+            </WorkButton>
+          </div>
+        </footer>
+      </form>
+    </Dialog>
+  );
 }

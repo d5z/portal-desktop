@@ -279,7 +279,7 @@ try {
     const kits = Array.from({ length: 26 }, (_, i) => ({ name: 'Local Kit ' + i, description: 'Local fixture',
       version: '1.0.0', directory: '/fixture', command: [], tools: [], compatible: true, eager: false }));
     town.api.localKits = async () => ({ directory: '/fixture', enabled: true, kits });
-    await town.refreshInstalledKits();
+    await town.tools.refreshKits();
     town.localOnly = true; town.groveKind = 'kit'; town.changed();
   });
   await page.locator('.tools-library .reading-title').getByText('Local Kit 0', { exact: true }).waitFor();

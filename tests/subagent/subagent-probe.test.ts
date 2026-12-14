@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
+import { publicErrorMessage } from '../../desktop/shared/errors';
 import { probeSubagentModel } from '../../desktop/main/subagent/probe';
 const stream = (content = 'OK', end = true) => new Response('data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] }) + '\n\n' + (end ? 'data: [DONE]\n\n' : ''), { headers: { 'content-type': 'text/event-stream' } });
 const model = { provider: 'portal-custom', model: 'glm5.3flash', base_url: 'https://101.132.86.87/llm/test-being/v1', api: 'openai-completions', api_key: 'private-test-token' };
@@ -48,4 +50,28 @@ it.each([
 ] as const)('rejects incomplete %s results even when they contain text', async (api, response) => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response));
   await expect(probeSubagentModel({ ...model, api }, request)).rejects.toThrow('未收到完整生成结果');
+});
+
+it.each([401, 503])('keeps short English validation guidance for HTTP %s when the gateway gives no details', async status => {
+  const previous = locale;
+  initializeLocale('en');
+  try {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
+    const guidance = await probeSubagentModel(model, request).catch(error => publicErrorMessage(error));
+    expect(guidance).toContain('HTTP ' + status);
+    expect(guidance).toContain(status === 401 ? 'API key' : 'endpoint');
+  } finally { initializeLocale(previous); }
+});
+
+it.each([
+  ['https://gateway.test/google', '/google/v1beta'],
+  ['https://gateway.test/google/v1beta/', '/google/v1beta'],
+  ['https://gateway.test/v1', '/v1'],
+  ['https://gateway.test/v1alpha', '/v1alpha'],
+])('uses exactly one Google API version on %s', async (base_url, route) => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'OK' }] } }],
+  }));
+  await probeSubagentModel({ ...model, api: 'google-generative-ai', base_url }, request);
+  expect(request.mock.calls[0][0]).toBe('https://gateway.test' + route + '/models/glm5.3flash:generateContent');
 });

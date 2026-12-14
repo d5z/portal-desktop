@@ -81,40 +81,77 @@ try {
 } finally { [PortalTaskbarIcons]::Close($ownerProcess) }
 `;
 
-export function installWindowsTaskbarIcons(report: (error: Error) => void, watchTheme = watchSystemTheme) {
+export function installWindowsTaskbarIcons(
+  report: (error: Error) => void,
+  watchTheme = watchSystemTheme,
+) {
   if (process.platform !== 'win32') return;
-  const worker = spawn(windowsExecutable('powershell.exe'), [
-    '-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(taskbarIconScript, 'utf16le').toString('base64'),
-  ], { windowsHide: true, env: windowsEnvironment(process.env), stdio: ['pipe', 'pipe', 'pipe'] });
-  let stopped = false, dark = true, timer: ReturnType<typeof setTimeout> | undefined;
+  const worker = spawn(
+    windowsExecutable('powershell.exe'),
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-OutputFormat',
+      'Text',
+      '-EncodedCommand',
+      Buffer.from(taskbarIconScript, 'utf16le').toString('base64'),
+    ],
+    { windowsHide: true, env: windowsEnvironment(process.env), stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  let stopped = false,
+    dark = true,
+    timer: ReturnType<typeof setTimeout> | undefined;
   const windows = new Map<BrowserWindow, string>();
   const write = (data: object) => {
-    if (!stopped && !worker.stdin.destroyed) worker.stdin.write(JSON.stringify({ process: process.pid, ...data }) + '\n');
+    if (!stopped && !worker.stdin.destroyed)
+      worker.stdin.write(JSON.stringify({ process: process.pid, ...data }) + '\n');
   };
   const refresh = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => write({ windows: [...windows.values()], icon: brandingPath(dark ? 'logo-white.ico' : 'logo-black.ico') }), 75);
+    timer = setTimeout(
+      () =>
+        write({
+          windows: [...windows.values()],
+          icon: brandingPath(dark ? 'logo-white.ico' : 'logo-black.ico'),
+        }),
+      75,
+    );
   };
   const track = (_event: unknown, window: BrowserWindow) => {
     const handle = window.getNativeWindowHandle();
-    const id = (handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE())).toString();
+    const id = (
+      handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE())
+    ).toString();
     windows.set(window, id);
     window.hookWindowMessage(0x001a, refreshSystemTheme);
     window.on('show', refresh);
-    window.once('closed', () => { windows.delete(window); write({ remove: id }); });
+    window.once('closed', () => {
+      windows.delete(window);
+      write({ remove: id });
+    });
     refresh();
   };
   worker.stdout.resume();
-  worker.stderr.on('data', data => report(new Error(String(data).trim())));
+  worker.stderr.on('data', (data) => report(new Error(String(data).trim())));
   worker.on('error', report);
-  worker.stdin.on('error', error => { if (!stopped) report(error); });
-  worker.once('exit', code => { if (!stopped) report(new Error(`Taskbar icon worker exited (${code})`)); stopped = true; });
-  const stopTheme = watchTheme(value => { dark = value; refresh(); });
+  worker.stdin.on('error', (error) => {
+    if (!stopped) report(error);
+  });
+  worker.once('exit', (code) => {
+    if (!stopped) report(new Error(`Taskbar icon worker exited (${code})`));
+    stopped = true;
+  });
+  const stopTheme = watchTheme((value) => {
+    dark = value;
+    refresh();
+  });
   app.on('browser-window-created', track);
   screen.on('display-metrics-changed', refresh);
   for (const window of BrowserWindow.getAllWindows()) track(undefined, window);
   app.once('will-quit', () => {
-    stopped = true; clearTimeout(timer); stopTheme();
+    stopped = true;
+    clearTimeout(timer);
+    stopTheme();
     app.removeListener('browser-window-created', track);
     screen.removeListener('display-metrics-changed', refresh);
     worker.stdin.end();

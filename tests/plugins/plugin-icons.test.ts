@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { PluginRegistry, readPlugin } from '../../desktop/main/plugins/registry';
 import { PluginsModel } from '../../desktop/renderer/plugins/model';
-import { MAX_PLUGIN_ICON_BYTES, parsePluginIcon } from '../../desktop/shared/plugin-icon';
-import { parsePluginManifest, type DesktopPluginAPI } from '../../desktop/shared/plugins';
+import { MAX_PLUGIN_ICON_BYTES, parsePluginIcon } from '../../desktop/shared/plugins/icon';
+import { parsePluginManifest, type DesktopPluginAPI } from '../../desktop/shared/plugins/manifest';
 
 const manifest = { schemaVersion: 1, apiVersion: 1, id: 'example.icons', name: 'Icons', version: '1.0.0', description: 'Icons', author: 'Test', entry: 'index.html', capabilities: [], contributes: { views: [{ id: 'board', title: 'Board', icon: '🌟' }, { id: 'settings', title: 'Settings' }] }, icon: '🧩' };
 const roots: string[] = [];

@@ -1,3 +1,4 @@
+import { t } from '../locales/common';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type RefObject } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -10,19 +11,44 @@ import { EditorState, Selection } from '@tiptap/pm/state';
 import type { Extensions } from '@tiptap/core';
 import { detectStructuredText, hasStructuredTextSuffix } from '../lib/structured-text';
 
-export interface ComposerHandle { focus: (caret?: number) => void; appendText: (text: string) => void }
+export interface ComposerHandle {
+  focus: (caret?: number) => void;
+  appendText: (text: string) => void;
+}
 
 // Empty list items/headings still carry user-entered Markdown structure.
 // Only the initial, empty paragraph should display the input placeholder.
 function isBlankParagraph(editor: Editor): boolean {
   const doc = editor.state.doc;
-  return doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph' && doc.firstChild.content.size === 0;
+  return (
+    doc.childCount === 1 &&
+    doc.firstChild?.type.name === 'paragraph' &&
+    doc.firstChild.content.size === 0
+  );
 }
 
-export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, label, shortcuts, placeholder, disabled, suggestions, extensions = [] }: {
-  value: string; onChange: (value: string) => void; inputRef: RefObject<ComposerHandle | null>;
+export function MarkdownEditor({
+  value,
+  onChange,
+  onSourcePaste,
+  inputRef,
+  id,
+  label,
+  shortcuts,
+  placeholder,
+  disabled,
+  suggestions,
+  extensions = [],
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  inputRef: RefObject<ComposerHandle | null>;
   onSourcePaste?: (value: string, caret: number) => void;
-  id?: string; label?: string; shortcuts?: string; placeholder?: string; disabled?: boolean;
+  id?: string;
+  label?: string;
+  shortcuts?: string;
+  placeholder?: string;
+  disabled?: boolean;
   suggestions?: { controls?: string; active?: string; autocomplete?: string };
   extensions?: Extensions;
 }) {
@@ -34,8 +60,14 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
   const wantsFocus = useRef(false);
   const editor: Editor | null = useEditor({
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false, isAllowedUri: url => Boolean(safeLink(url)) }, underline: false, trailingNode: false }),
-      TableKit, TaskList, TaskItem.configure({ nested: true }),
+      StarterKit.configure({
+        link: { openOnClick: false, isAllowedUri: (url) => Boolean(safeLink(url)) },
+        underline: false,
+        trailingNode: false,
+      }),
+      TableKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
       Markdown.configure({ markedOptions: { gfm: true, breaks: true } }),
       ...extensions,
     ],
@@ -44,12 +76,24 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     editorProps: {
-      attributes: { id: id || '', class: 'markdown-input', role: 'textbox', 'aria-multiline': 'true',
-        'aria-label': label || '输入内容', 'data-placeholder': placeholder || '', spellcheck: 'false', 'data-empty': String(!value) },
+      attributes: {
+        id: id || '',
+        class: 'markdown-input',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': label || t('enterText'),
+        'data-placeholder': placeholder || '',
+        spellcheck: 'false',
+        'data-empty': String(!value),
+      },
       handleDOMEvents: {
         beforeinput: (view, event) => {
           // The browser can emit a paragraph insertion while the IME is still composing.
-          if (!view.composing || (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak')) return false;
+          if (
+            !view.composing ||
+            (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak')
+          )
+            return false;
           event.preventDefault();
           return true;
         },
@@ -63,11 +107,18 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
         const selection = view.dom.ownerDocument.getSelection();
         const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
         // The edit menu can restore the DOM selection just before native paste.
-        const { from, to } = range && view.dom.contains(range.commonAncestorContainer)
-          ? { from: view.posAtDOM(range.startContainer, range.startOffset), to: view.posAtDOM(range.endContainer, range.endOffset) }
-          : view.state.selection;
+        const { from, to } =
+          range && view.dom.contains(range.commonAncestorContainer)
+            ? {
+                from: view.posAtDOM(range.startContainer, range.startOffset),
+                to: view.posAtDOM(range.endContainer, range.endOffset),
+              }
+            : view.state.selection;
         const pasteSource = sourcePaste.current;
-        if (pasteSource && (detectStructuredText(text) || (blank && hasStructuredTextSuffix(text)))) {
+        if (
+          pasteSource &&
+          (detectStructuredText(text) || (blank && hasStructuredTextSuffix(text)))
+        ) {
           if (blank) pasteSource(text, text.length);
           else {
             // Serialize the insertion position through the same Markdown writer
@@ -75,9 +126,16 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
             let placeholder = 'JSONPASTE';
             const draft = editor.getMarkdown();
             while (draft.includes(placeholder)) placeholder += 'X';
-            const doc = view.state.tr.replaceWith(from, to, view.state.schema.text(placeholder)).doc;
+            const doc = view.state.tr.replaceWith(
+              from,
+              to,
+              view.state.schema.text(placeholder),
+            ).doc;
             const source = editor.markdown!.serialize(doc.toJSON());
-            pasteSource(source.replace(placeholder, () => text), source.indexOf(placeholder) + text.length);
+            pasteSource(
+              source.replace(placeholder, () => text),
+              source.indexOf(placeholder) + text.length,
+            );
           }
           return true;
         }
@@ -92,7 +150,10 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
           // A single paragraph replaces the selection inline, as native paste does.
           // Inserting a whole Markdown document here splits the surrounding paragraph.
           const content = parsed.content;
-          const insertion = content?.length === 1 && content[0].type === 'paragraph' ? content[0].content || [] : content || [];
+          const insertion =
+            content?.length === 1 && content[0].type === 'paragraph'
+              ? content[0].content || []
+              : content || [];
           editor.commands.insertContentAt({ from, to }, insertion);
         }
         return true;
@@ -104,7 +165,9 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
         return false;
       },
     },
-    onCreate: ({ editor }) => { editor.view.dom.dataset.empty = String(isBlankParagraph(editor)); },
+    onCreate: ({ editor }) => {
+      editor.view.dom.dataset.empty = String(isBlankParagraph(editor));
+    },
     onUpdate: ({ editor }) => {
       editor.view.dom.dataset.empty = String(isBlankParagraph(editor));
       const source = editor.getMarkdown();
@@ -112,37 +175,47 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
       latest.current(source);
     },
   });
-  useImperativeHandle(inputRef, () => ({
-    focus: () => {
-      wantsFocus.current = true;
-      if (!editor) return;
-      if (editor.view.hasFocus()) {
-        // A queued focus on the next frame would take focus back from the next control.
-        const { tr } = editor.state;
-        const end = Selection.atEnd(tr.doc);
-        if (!tr.selection.eq(end)) tr.setSelection(end);
-        editor.view.dispatch(tr.scrollIntoView());
-      } else editor.commands.focus('end');
-    },
-    appendText: (text: string) => {
-      if (!editor || !text.trim()) return;
-      // Explicit text nodes keep Markdown-looking selections literal and preserve undo history.
-      const paragraphs = text.trim().split(/\r?\n(?:[ \t]*\r?\n)+/).map(block => ({
-        type: 'paragraph',
-        content: block.split(/\r?\n/).flatMap((line, index) => [
-          ...(index ? [{ type: 'hardBreak' }] : []),
-          ...(line ? [{ type: 'text', text: line }] : []),
-        ]),
-      }));
-      const doc = editor.state.doc, last = doc.lastChild;
-      // Reuse the empty input/trailing paragraph instead of surrounding the text
-      // with empty blocks. Keep this one transaction so Undo restores the draft.
-      const end = doc.content.size;
-      const from = last?.type.name === 'paragraph' && last.content.size === 0
-        ? end - last.nodeSize : end;
-      editor.commands.insertContentAt({ from, to: end }, paragraphs);
-    },
-  }), [editor]);
+  useImperativeHandle(
+    inputRef,
+    () => ({
+      focus: () => {
+        wantsFocus.current = true;
+        if (!editor) return;
+        if (editor.view.hasFocus()) {
+          // A queued focus on the next frame would take focus back from the next control.
+          const { tr } = editor.state;
+          const end = Selection.atEnd(tr.doc);
+          if (!tr.selection.eq(end)) tr.setSelection(end);
+          editor.view.dispatch(tr.scrollIntoView());
+        } else editor.commands.focus('end');
+      },
+      appendText: (text: string) => {
+        if (!editor || !text.trim()) return;
+        // Explicit text nodes keep Markdown-looking selections literal and preserve undo history.
+        const paragraphs = text
+          .trim()
+          .split(/\r?\n(?:[ \t]*\r?\n)+/)
+          .map((block) => ({
+            type: 'paragraph',
+            content: block
+              .split(/\r?\n/)
+              .flatMap((line, index) => [
+                ...(index ? [{ type: 'hardBreak' }] : []),
+                ...(line ? [{ type: 'text', text: line }] : []),
+              ]),
+          }));
+        const doc = editor.state.doc,
+          last = doc.lastChild;
+        // Reuse the empty input/trailing paragraph instead of surrounding the text
+        // with empty blocks. Keep this one transaction so Undo restores the draft.
+        const end = doc.content.size;
+        const from =
+          last?.type.name === 'paragraph' && last.content.size === 0 ? end - last.nodeSize : end;
+        editor.commands.insertContentAt({ from, to: end }, paragraphs);
+      },
+    }),
+    [editor],
+  );
   useLayoutEffect(() => {
     if (!editor) return;
     // EditorContent adopts the view into the floating window after Tiptap creates it.
@@ -158,15 +231,21 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
     const { doc, plugins } = editor.state;
     editor.view.updateState(EditorState.create({ doc, plugins, selection: Selection.atEnd(doc) }));
   }, [editor, value]);
-  useLayoutEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
   useLayoutEffect(() => {
-    editor?.view.dom.setAttribute('aria-label', label || '输入内容');
+    editor?.setEditable(!disabled, false);
+  }, [editor, disabled]);
+  useLayoutEffect(() => {
+    editor?.view.dom.setAttribute('aria-label', label || t('enterText'));
     if (shortcuts) editor?.view.dom.setAttribute('aria-keyshortcuts', shortcuts);
     else editor?.view.dom.removeAttribute('aria-keyshortcuts');
   }, [editor, label, shortcuts]);
   useEffect(() => {
     if (!editor) return;
-    for (const [attribute, value] of Object.entries({ 'aria-controls': suggestions?.controls, 'aria-activedescendant': suggestions?.active, 'aria-autocomplete': suggestions?.autocomplete })) {
+    for (const [attribute, value] of Object.entries({
+      'aria-controls': suggestions?.controls,
+      'aria-activedescendant': suggestions?.active,
+      'aria-autocomplete': suggestions?.autocomplete,
+    })) {
       if (value) editor.view.dom.setAttribute(attribute, value);
       else editor.view.dom.removeAttribute(attribute);
     }

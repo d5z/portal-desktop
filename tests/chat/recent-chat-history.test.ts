@@ -3,7 +3,7 @@ import { RecentChatHistory } from '../../desktop/main/chat/recent-history';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { recentMessagePreview, recentQuestionGroups } from '../../desktop/renderer/app/models/recent-history';
-import { isHistoryQuestion } from '../../desktop/shared/chat-history';
+import { isHistoryQuestion } from '../../desktop/shared/chat/history';
 
 const endpoint = 'https://fixture.test/being';
 const row = (seq: number) => ({ seq, role: 'user', content: `question ${seq}`, scene_id: seq % 2 ? 'remote' : 'local', scene_meta: { scene_label: '场景' } });
@@ -55,6 +55,34 @@ describe('recent scene questions', () => {
     expect(messages.map(row => row.seq)).toEqual([2, 1]);
     expect(messages[1].content).toHaveLength(64000);
     expect(handle).toHaveBeenCalledTimes(3);
+  });
+  it.each([0, 50])('restarts an expired epoch at cursor zero after reading through %i', async last => {
+    const connection = parseConnection(endpoint + '?token=fixture');
+    const epoch = 'new / + &after=999';
+    const seen: [string | null, string | null][] = [];
+    const upstream = async (input: URL | RequestInfo) => {
+      const query = new URL(String(input)).searchParams;
+      const after = query.get('after');
+      const current = query.get('history_epoch');
+      seen.push([after, current]);
+      if (!current || (last && seen.length === 2)) {
+        return Response.json({ history_epoch: 'old', messages: last && !current ? [row(last)] : [] });
+      }
+      if (current === 'old') return Response.json({ code: 'history_cursor_expired', history_epoch: epoch }, { status: 409 });
+      return Response.json({ history_epoch: epoch, messages: after === '0' ? [row(1)] : [] });
+    };
+    const reader = new RecentChatHistory(new ChatProxy(() => connection, upstream), () => connection);
+    expect((await reader.read(endpoint)).map(m => m.seq)).toEqual(last ? [last] : []);
+    expect((await reader.read(endpoint)).map(m => m.seq)).toEqual([1]);
+    expect(seen.slice(-3)).toEqual([[String(last), 'old'], ['0', epoch], ['1', epoch]]);
+  });
+  it.each([{ code: 'other', history_epoch: 'new' }, { code: 'history_cursor_expired', history_epoch: 'old' }])('rejects unrelated or unchanged conflicts without looping', async conflict => {
+    const identity = { endpoint };
+    const handle = vi.fn()
+      .mockResolvedValueOnce(Response.json({ history_epoch: 'old', messages: [row(1)] }))
+      .mockResolvedValueOnce(Response.json(conflict, { status: 409 }));
+    await expect(new RecentChatHistory({ handle }, () => identity).read(endpoint)).rejects.toThrow('最近消息读取失败');
+    expect(handle).toHaveBeenCalledTimes(2);
   });
   it('rejects stale identity before starting and after reading, including reconnection to the same endpoint', async () => {
     let identity = { endpoint: endpoint + '-other' };

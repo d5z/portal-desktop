@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newToolActivity, completeToolActivity } from '../../desktop/renderer/chat/models/tool-activity';
-import type { ActivityEntry } from '../../desktop/renderer/chat/models/chat';
+import type { ActivityEntry } from '../../desktop/renderer/shared/models/chat-activity';
 
 const start = (id?: string, name = 'portal_exec') => newToolActivity([], { call_id: id, name, input: { command: 'echo hello' } }, `row-${id}`, 1)!;
 

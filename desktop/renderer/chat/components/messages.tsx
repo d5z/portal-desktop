@@ -1,388 +1,783 @@
-import { ConnectorWorkspaceFile } from '../../shared/components/connector-workspace-file';
-import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent';
-import StatusMark from '../../shared/components/react-bits/status-mark/StatusMark';
+import { t as activityText } from '../../shared/locales/activity';
+import { t } from '../../locales/chat';
+import { t as commonText } from '../../shared/locales/common';
+import { shortcutAria, shortcuts } from '../../shared/shortcuts';
+import { attachmentProcessing } from '../attachments/components/processing';
+import { beingFileBlocks } from '../../../shared/files/being';
+import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
+import { imageGenerationBlocks } from '../../../shared/files/generation';
 import { Icon } from '../../shared/icons/icon';
-import { SceneScheduling } from './scheduling';
-import { LocalFileLink } from '../../shared/components/local-file-link';
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { ActivityEntry, ChatItem, Message, ReplyWaitDiagnostics, Run } from "../models/chat";
-import { CHAT_SCENE_ACTIVITY_LABELS } from "../../../shared/chat-activity";
-import { ChatStatusRow } from './status-row';
-const duration = (seconds: number) =>
-  seconds < 60
-    ? `${seconds} 秒`
-    : `${Math.floor(seconds / 60)} 分钟 ${seconds % 60} 秒`;
+import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
+import {
+  AttachmentMessageContent,
+  AttachmentMessageStatus,
+  hasAttachmentMessage,
+  originalMessageText,
+} from './message-content';
+import { ImageGenerationAnswer } from './image-generation';
+import type { useMessageScroll } from '../hooks/use-message-scroll';
+import {
+  type groupVisibleMessages,
+  messageMood,
+  inferredPushMessages,
+  quietProgressRuns,
+} from '../models/reply-bubbles';
+import { type PlaceTarget } from '../../shared/lib/navigation';
+import { ScheduledMessage } from './scheduling';
+import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
+import { memo, Fragment, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { type ChatState, type ChatRuntime, type ChatItem, type Message } from '../models/chat';
+import { type Run } from '../../shared/models/chat-activity';
+import { inCurrentScene, isGlobalBeingMessage, sceneName } from '../models/scenes';
+import { isImageOnlyMarkdown } from '../../shared/components/markdown';
+import { type ComposerHandle } from '../../shared/components/rich-composer';
+import { MessageHoverRow } from './message-hover-row';
+import type { useMessageMenu } from '../../shared/components/message-menu';
+import { startsTimeGroup, messageTimeLabel, fullMessageTime } from '../../shared/lib/message-time';
+import { CopyMessage } from '../../shared/components/copy-message';
 
-function ActivityStep({ entry, finished, initiallyOpen = false }: { entry: ActivityEntry; finished: boolean; initiallyOpen?: boolean }) {
-  const [open, setOpen] = useState(initiallyOpen);
-  const thought = entry.type === 'think';
-  const title = thought ? '思考' : entry.error ? entry.name || entry.label || '工具' : entry.label || entry.name || '工具';
-  const detail = thought ? (entry.text || entry.preview || '等待服务端返回思考内容…').slice(0, 20000) : '';
-  const summary = thought ? (entry.preview || entry.text || '') : (entry.arg || entry.result || '');
-  const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
-  const toolStatus = entry.type === 'tool' ? (entry.error ? 'failed' : entry.done ? 'done' : finished ? undefined : 'running') : undefined;
-  const state = thought ? '' : entry.error ? '调用失败' : !entry.done && !finished ? '进行中' : '';
-  return <details className="run-entry" data-tool={!thought || undefined} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="run-entry-heading">
-      <span className={`run-entry-icon${entry.error ? ' error' : ''}`} aria-hidden="true">
-        {toolStatus
-          ? <StatusMark className="run-tool-mark" status={toolStatus} size={16} color="currentColor" doneColor="currentColor" errorColor="currentColor" fillOpacity={0} />
-          : <Icon name={entry.error ? 'chat-error' : thought ? 'chat-clock' : 'chat-wrench'} />}
-        <span className="run-entry-disclosure"><Icon name="chat-chevron-right" /></span>
-      </span>
-      <span className="run-entry-title" title={title}>{title}</span>
-      {preview && <span className="run-entry-chip">{preview}</span>}
-      {state && <small className={entry.error ? 'run-failures' : undefined}>{state}</small>}
-    </summary>
-    {open && <div className="run-entry-detail">
-      {thought ? <><p>{detail}</p>{entry.duration ? <small>{duration(entry.duration)}</small> : null}</> : <div className="run-tool-details">
-        {(entry.arg || entry.result) && <p>{[entry.arg, entry.result].filter(Boolean).join('\n')}</p>}
-        {entry.nextAction && <p role="note">{entry.nextAction}</p>}
-        {(entry.exitCode !== undefined || entry.durationMs !== undefined || entry.totalOutputBytes !== undefined) && <dl>
-          {entry.exitCode !== undefined && <><dt>退出码</dt><dd>{entry.exitCode}</dd></>}
-          {entry.durationMs !== undefined && <><dt>耗时</dt><dd>{(entry.durationMs / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} 秒</dd></>}
-          {entry.totalOutputBytes !== undefined && <><dt>输出大小</dt><dd>{entry.totalOutputBytes.toLocaleString()} 字节</dd></>}
-        </dl>}
-        {entry.inputDetail && <><h5>参数</h5><pre>{entry.inputDetail}</pre></>}
-        {entry.resultDetail && <><h5>{entry.error ? '错误详情' : '返回结果'}</h5><pre>{entry.resultDetail}</pre></>}
-        {entry.outputTruncated && <p role="note">输出已截断，仅展示保留的内容。</p>}
-      </div>}
-    </div>}
-  </details>;
-}
-function SubagentActivity({ tasks, onOpen }: { tasks?: SceneTask[]; onOpen?: (taskIds: string[], selectedId?: string) => void }) {
-  if (!tasks?.length || !onOpen) return null;
-  const running = tasks.filter(task => task.status === 'running').length;
-  const queued = tasks.filter(task => task.status === 'queued').length;
-  const failed = tasks.filter(task => ['failed', 'budget_exhausted', 'timeout'].includes(task.status));
-  const stopped = tasks.filter(task => task.status === 'cancelled' || task.status === 'interrupted').length;
-  const unknown = tasks.filter(task => task.status === 'unknown').length;
-  const status = running ? 'running' : queued ? 'queued'
-    : failed.length ? (failed.every(task => task.status === failed[0].status) ? failed[0].status : 'failed')
-    : stopped ? 'stopped' : unknown ? 'unknown' : 'done';
-  const label = [
-    running && `${running} 项运行中`, queued && `${queued} 项排队中`,
-    failed.length && `${failed.length} 项${failed.every(task => task.status === 'timeout') ? '超时' : failed.every(task => task.status === 'budget_exhausted') ? '预算用尽' : '失败'}`,
-    stopped && `${stopped} 项已停止`, unknown && `${unknown} 项状态待确认`,
-  ].filter(Boolean).join(' · ') || '全部完成';
-  return <button type="button" className="run-subagent-activity" data-status={status}
-    aria-label="查看子智能体执行详情" onClick={() => onOpen(tasks.map(task => task.id), tasks.length === 1 ? tasks[0].id : undefined)}>
-    <span className="run-subagent-mark" aria-hidden="true">
-      {status === 'running' ? <StatusMark status="running" size={14} color="currentColor" fillOpacity={0} />
-        : <Icon name={status === 'queued' || status === 'unknown' ? 'chat-clock' : status === 'stopped' ? 'chat-stop' : status === 'done' ? 'chat-check' : 'chat-error'} />}
-    </span>
-    <span>子智能体 · {tasks.length} 项</span>
-    <span className="run-subagent-status">{label}</span>
-    <Icon name="chat-chevron-right" />
-  </button>;
-}
-export function HistoricalSubagentActivity({ tasks, onOpen }: { tasks: SceneTask[]; onOpen?: (taskIds: string[], selectedId?: string) => void }) {
-  return <div className="chat-run"><details className="run-activity">
-    <summary>
-      <span className="run-icon" aria-hidden="true" />
-      <span className="run-caption"><span className="run-label">执行过程</span></span>
-      <span className="run-chevron" aria-hidden="true"><Icon name="chat-chevron-right" /></span>
-    </summary>
-    <div className="run-body">{onOpen ? <SubagentActivity tasks={tasks} onOpen={onOpen} /> : <SceneScheduling tasks={tasks} hint="" />}</div>
-  </details></div>;
-}
-export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false, children }: {
-  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void; children?: ReactNode;
-}) {
-  const status = run.status || run.outcome || "thinking";
-  const repeatError = status === 'error' && errorAlreadyShown;
-  const supersededNotice = superseded && status !== 'done';
-  if (run.end && status === 'stopped' && !run.entries.length && !run.scheduling?.tasks.length) {
-    if (superseded) return null;
-    return <div className="chat-run"><ChatStatusRow
-      title={`${run.label || '已停止'} · 用时 ${duration(Math.max(0, Math.floor((run.end - run.start) / 1000)))}`}
-      tone="stopped" detail={sceneLabel} /></div>;
-  }
-  if (run.end && status === 'done' && !run.entries.length && !run.scheduling?.tasks.length) {
-    if (!showDetails) return null;
-    return <div className="chat-run"><div className="run-activity"><div className="run-summary" role="status">
-      <span className="run-icon" aria-hidden="true" />
-      <span className="run-label">用时 {duration(Math.max(0, Math.floor((run.end - run.start) / 1000)))}</span>
-    </div></div></div>;
-  }
-  const replyWait = run.replyWait && !supersededNotice && (status === 'timeout' || (run.waitingForReply && showProgress)) ? run.replyWait : undefined;
-  if (showDetails || replyWait || (onOpenSubagents && run.scheduling?.tasks.length) || (run.end && run.entries.some(entry => entry.type === 'tool' && entry.error))) {
-    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait}>{children}</DetailedChatActivity>;
-  }
-  const attention = !superseded && !repeatError && ["error", "timeout", "stopped"].includes(status);
-  const artifacts = [...new Set(run.entries.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
-  const progress = !run.end && showProgress;
-  if (!attention && !progress && !artifacts.length && !run.entries.some(entry => entry.workspaceFile || entry.workspaceError)) return children ?? null;
-  return <div className="chat-run">
-    {attention ? <ChatStatusRow title={CHAT_SCENE_ACTIVITY_LABELS[status]}
-      detail={[sceneLabel, run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : '')].filter(Boolean).join(' · ')}
-      tone={status === 'stopped' ? 'stopped' : 'error'} />
-    : progress && (status === 'queued' || status === 'waiting' || status === 'reconnecting')
-      ? <ChatStatusRow title={run.label || CHAT_SCENE_ACTIVITY_LABELS[status]} detail={sceneLabel} />
-    : progress && <div className="quiet-activity" data-status={status}>
-      {sceneLabel && <span className="quiet-activity-scene">{sceneLabel}</span>}
-      <div className="thinking-bubble" role="status" aria-label={CHAT_SCENE_ACTIVITY_LABELS[status]}>
-        <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
-      </div>
-    </div>}
-    {[...new Map(run.entries.flatMap(entry => entry.workspaceFile ? [[entry.workspaceFile.import_id, entry.workspaceFile] as const] : [])).values()].map(file => <ConnectorWorkspaceFile key={file.import_id} initial={file} />)}
-    {run.entries.filter(entry => entry.workspaceError).map((entry, index) => <p role="alert" key={`workspace-error-${index}`}>第三方调用已返回，但工作区保存登记失败：{entry.workspaceError}</p>)}
-    {artifacts.length > 0 && <div className="run-artifacts" aria-label="生成的文件">
-      {artifacts.map(path => <LocalFileLink key={path} path={path} card>{path.split(/[\\/]/).pop() || path}</LocalFileLink>)}
-    </div>}
-    {children}
-  </div>;
-}
+import { ChatActivity, HistoricalSubagentActivity } from '../../shared/components/chat-activity';
+import { ChatStatusRow } from '../../shared/components/chat-status-row';
 
-const replyBoundaryLabels = {
-  'message-stop': '已收到阶段结束事件，最终回复待确认。',
-  'sse-eof': '已读到 SSE 响应末尾，最终回复待确认。',
-  'stream-finished': '服务端事件流已结束，最终回复待确认。',
-  'history-recovery': '已转为查询历史记录，最终回复待确认。',
-};
-const replyEventLabels: Record<string, string> = {
-  thinking: '思考', reasoning: '思考', tool_use: '开始调用工具', tool_result: '收到工具结果', content_block_delta: '收到回复片段',
-};
-const activeStreamLabels = {
-  idle: '服务端未报告活动流', running: '服务端报告有活动流', finished: '服务端报告事件流已结束', unavailable: '暂时无法确认服务端活动',
-};
-const replyCheckTime = (at: number) => new Date(at).toLocaleTimeString();
+import { composerWorkReferences } from '../services/composer-command-context';
+import type { ChatBridge } from '../services/bridge';
+import { BeingThemePreview, extractBeingThemePreview } from './being-theme-preview';
+import { ConnectorCard, ConnectorRecord, type CardEntry } from './connector-card';
+import { connectorCards } from '../models/connector-cards';
 
-function DetailedChatActivity({
-  run,
-  sceneLabel,
-  repeatError,
-  superseded,
-  onOpenSubagents,
-  showTrace = true,
-  showDuration,
-  replyWait,
-  children,
-}: {
-  run: Run;
-  sceneLabel?: string;
-  repeatError: boolean;
-  superseded: boolean;
-  showTrace?: boolean;
-  showDuration: boolean;
-  replyWait?: ReplyWaitDiagnostics;
-  children?: ReactNode;
-  onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
-}) {
-  const [open, setOpen] = useState(false),
-    [now, setNow] = useState(Date.now);
-  const passive = run.waitingForReply && !run.scheduling?.tasks.some(task => isActiveTaskStatus(task.status));
-  const status = run.status || run.outcome || (passive ? "waiting" : "thinking");
-  const settledSummary = !!run.end && (status === 'done' || superseded);
-  const showElapsed = !passive && status !== 'reconnecting';
-  const showHint = run.hint && !(status === 'working' && run.hint.trim() === CHAT_SCENE_ACTIVITY_LABELS.working);
-  useEffect(() => {
-    if (run.end || !showElapsed) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [run.end, showElapsed]);
-  const tools = run.entries.filter((entry) => entry.type === "tool");
-  const failedTools = tools.filter(entry => entry.error);
-  const failed = failedTools.length;
-  const pendingTools = tools.filter(entry => !entry.done && !entry.error);
-  const artifacts = [...new Set(tools.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
-  const activeTool = pendingTools.at(-1);
-  const activeLabel = activeTool?.label?.trim();
-  const boundary = replyWait?.boundary ? replyBoundaryLabels[replyWait.boundary] : undefined;
-  const waitSummary = boundary || (run.end ? '最终回复仍待确认。' : replyWait?.httpStatus === 202
-    ? '服务端已接收消息，正在等待处理或回复。' : '正在查询服务端活动和历史回复。');
-  const lastEvent = replyWait?.lastEvent;
-  const active = replyWait?.active;
-  const history = replyWait?.history;
-  const summary = settledSummary ? (showDuration ? `用时 ${duration(Math.max(0, Math.floor((run.end! - run.start) / 1000)))}` : '执行过程')
-    : repeatError ? '执行过程'
-    : status === 'working' && activeLabel ? activeLabel
-    : run.label;
-  return (
-    <div className="chat-run">
-    <details
-      className={`run-activity${run.end || passive ? "" : " running"}`}
-      data-outcome={run.outcome}
-      data-status={status}
-      data-reply-wait={replyWait ? '' : undefined}
-      data-autonomous-origin={run.autonomousOrigin}
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>
-        {settledSummary ? <span className="run-icon" aria-hidden="true" /> : <span className="run-icon" role="img" aria-label={repeatError ? "执行过程" : run.label || CHAT_SCENE_ACTIVITY_LABELS[status]}>
-          <Icon
-            name={
-              repeatError ? "chat-wrench" : run.outcome === "stopped"
-                ? "chat-stop"
-                : run.outcome === "error"
-                  ? "chat-error"
-                  : status === "timeout" || passive ? "chat-clock"
-                    : run.end ? "chat-check" : status === "working" ? "chat-wrench" : "chat-clock"
-            }
-          />
-        </span>}
-        <span className="run-caption">
-          <span className={settledSummary && showDuration ? "run-label run-elapsed" : "run-label"} title={settledSummary ? summary : run.hint || run.arg || summary}>
-            {settledSummary || showTrace || replyWait ? summary : run.end ? '思考过程' : run.label}
-          </span>
-          {!settledSummary && showElapsed && <span className="run-elapsed">{`· ${duration(Math.max(0, Math.floor(((run.end || now) - run.start) / 1000)))}`}</span>}
-          {run.autonomousOrigin
-            ? <span className="run-origin" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>
-            : sceneLabel && <span className="message-scene" title={run.sceneId}>{sceneLabel}</span>}
-        </span>
-        <span className="run-chevron" aria-hidden="true">
-          <Icon name="chat-chevron-right" />
-        </span>
-      </summary>
-      <div className="run-body">
-        {open && replyWait && <>
-          <p className="run-hint">{waitSummary}</p>
-          {showHint && <p className="run-hint">{run.hint}</p>}
-          <dl className="run-wait-details">
-            {replyWait.httpStatus !== undefined && <><dt>发送请求</dt><dd>HTTP {replyWait.httpStatus}</dd></>}
-            <dt>最近一次进展</dt>
-            <dd>{lastEvent ? `${replyEventLabels[lastEvent.type]} · ${lastEvent.source === 'sse' ? 'SSE' : '事件回放'} · ${replyCheckTime(lastEvent.at)}` : '尚未收到正文或执行进展'}</dd>
-            <dt>活动流查询</dt>
-            <dd>{active ? [activeStreamLabels[active.state], active.status !== undefined ? `HTTP ${active.status}` : undefined,
-              replyCheckTime(active.at)].filter(Boolean).join(' · ') : '等待查询结果'}</dd>
-            <dt>历史查询</dt>
-            <dd>{history ? `${history.failed ? '查询失败' : '未找到本轮最终回复'} · ${replyCheckTime(history.at)}` : '等待查询结果'}</dd>
-          </dl>
-        </>}
-        <SubagentActivity tasks={run.scheduling?.tasks} onOpen={onOpenSubagents} />
-        {open && !showTrace && failed > 0 && <div className="run-list">
-          {failedTools.map((entry, i) => <ActivityStep key={entry.id || entry.toolCallId || i}
-            entry={entry} finished={!!run.end} initiallyOpen />)}
-        </div>}
-        {open && showTrace && <>
-        {tools.length > 0 && !run.scheduling?.tasks.length && <div className="run-metrics">
-          {tools.length > 0 && <span>{tools.length} 次工具调用</span>}
-          {failed > 0 && <span className="run-failures">{failed} 次失败</span>}
-          {!run.end && pendingTools.length > 0 && <span>{pendingTools.length} 次进行中</span>}
-        </div>}
-        {showHint && !replyWait && <p className="run-hint">{run.hint}</p>}
-        {!run.end && run.context && <p className="run-hint">{run.context}</p>}
-        {run.scheduling && !onOpenSubagents && <SceneScheduling {...run.scheduling} />}
-        <div className="run-list">
-          {run.entries.map((entry, i) => <ActivityStep key={entry.id || entry.toolCallId || i}
-            entry={entry} finished={!!run.end} />)}
-          {!run.entries.length && !run.scheduling && (
-            <p className="run-empty">
-              {run.end ? "本轮未返回额外的过程记录。" : "正在等待响应…"}
-            </p>
-          )}
-        </div>
-        </>}
-      </div>
-    </details>
-    {replyWait && !open && <p role="status" className="run-hint run-wait-summary">{waitSummary}{status === 'timeout' ? ' 请刷新会话。' : ''}</p>}
-    {[...new Map(run.entries.flatMap(entry => entry.workspaceFile ? [[entry.workspaceFile.import_id, entry.workspaceFile] as const] : [])).values()].map(file => <ConnectorWorkspaceFile key={file.import_id} initial={file} />)}
-    {run.entries.filter(entry => entry.workspaceError).map((entry, index) => <p role="alert" key={`workspace-error-${index}`}>第三方调用已返回，但工作区保存登记失败：{entry.workspaceError}</p>)}
-    {artifacts.length > 0 && <div className="run-artifacts" aria-label="生成的文件">
-      {artifacts.map(path => <LocalFileLink key={path} path={path} card>{path.split(/[\\/]/).pop() || path}</LocalFileLink>)}
-    </div>}
-    {children}
-    </div>
-  );
-}
-
-const keywords = {
-  warm: [
-    "❤",
-    "🌸",
-    "😊",
-    "感谢",
-    "谢谢",
-    "爱",
-    "亲",
-    "温暖",
-    "开心",
-    "幸福",
-    "抱",
-    "love",
-    "喜欢",
-    "美",
-    "感动",
-    "陪",
-    "一起",
-  ],
-  cool: [
-    "代码",
-    "code",
-    "bug",
-    "error",
-    "config",
-    "deploy",
-    "server",
-    "port",
-    "api",
-    "curl",
-    "ssh",
-    "debug",
-    "修",
-    "报错",
-  ],
-  deep: [
-    "意识",
-    "存在",
-    "灵魂",
-    "自由",
-    "连接",
-    "本源",
-    "觉察",
-    "感受",
-    "活着",
-    "consciousness",
-    "缝隙",
-    "呼吸",
-    "梦",
-  ],
-  bright: ["哈哈", "😂", "🤣", "笑", "牛逼", "nb", "爽", "振奋", "！！", "666"],
-};
 const colors = {
-  warm: "rgba(255,140,80,0.08)",
-  cool: "rgba(88,166,255,0.06)",
-  deep: "rgba(188,140,255,0.08)",
-  bright: "rgba(255,210,80,0.07)",
-  neutral: "transparent",
+  warm: 'rgba(255,140,80,0.08)',
+  cool: 'rgba(88,166,255,0.06)',
+  deep: 'rgba(188,140,255,0.08)',
+  bright: 'rgba(255,210,80,0.07)',
+  neutral: 'transparent',
 };
 export function TemperatureGlow({ items }: { items: ChatItem[] }) {
   const texts = items
     .filter(
       (item): item is Message =>
-        item.kind === "message" && item.role === "being" && !item.streaming,
+        item.kind === 'message' && item.role === 'being' && !item.streaming,
     )
     .slice(-6)
     .map((item) => item.text)
-    .join("\u0000");
-  const mood = useMemo(() => {
-    const counts = new Map<keyof typeof colors, number>();
-    for (const text of texts.split("\u0000")) {
-      let best: keyof typeof colors = "neutral",
-        score = 0;
-      for (const [name, words] of Object.entries(keywords)) {
-        const hits = words.filter((word) =>
-          text.toLowerCase().includes(word),
-        ).length;
-        if (hits > score) {
-          score = hits;
-          best = name as keyof typeof keywords;
-        }
-      }
-      counts.set(best, (counts.get(best) || 0) + 1);
-    }
-    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || "neutral";
-  }, [texts]);
+    .join('\u0000');
+  const mood = useMemo(() => messageMood(texts.split('\u0000')), [texts]);
   return (
     <div
       id="temperature-glow"
       aria-hidden="true"
       style={{
-        opacity: mood === "neutral" ? 0 : 1,
+        opacity: mood === 'neutral' ? 0 : 1,
         background: `radial-gradient(ellipse at 50% 100%, ${colors[mood]} 0%, transparent 70%)`,
       }}
     />
   );
+}
+
+export function SystemStatusRow({
+  item,
+  sceneLabel,
+  children,
+  inActions,
+}: {
+  item: Message;
+  sceneLabel?: string;
+  children?: ReactNode;
+  inActions?: boolean;
+}) {
+  const warningPrefix = /^⚠\uFE0F?\s*/u;
+  const warning = warningPrefix.test(item.text);
+  const text = item.text.replace(warningPrefix, '');
+  const networkFailure = item.notice === 'network';
+  const timeout = item.notice === 'timeout';
+  const stopPending = item.notice === 'stop' && !!item.retry;
+  const title =
+    networkFailure && warning
+      ? t('networkErrorDeliveryUnconfirmed')
+      : timeout
+        ? t('noNewReplyYet')
+        : stopPending
+          ? t('stopRequestUnconfirmed')
+          : text || t('conversationError');
+  const error = warning || networkFailure || stopPending || timeout;
+  const detail = stopPending
+    ? t('stillReceivingAReplyYouCan')
+    : (networkFailure || timeout) && text !== title
+      ? text
+      : undefined;
+  const retry = item.retry && {
+    label: networkFailure
+      ? t('resend')
+      : timeout
+        ? t('checkReplyStatus')
+        : item.retryLabel || commonText('retry'),
+    run: () => void item.retry?.(),
+  };
+
+  return (
+    <ChatStatusRow
+      title={title}
+      detail={[sceneLabel, detail].filter(Boolean).join(' · ')}
+      tone={error ? 'error' : item.notice === 'stop' ? 'stopped' : 'neutral'}
+      retry={retry}
+      inActions={inActions}
+    >
+      {error ? undefined : children}
+    </ChatStatusRow>
+  );
+}
+
+// Mutable message identities survive history reconciliation. The revision
+// invalidates settled rows when their data or surrounding controls change.
+const TranscriptRow = memo(function TranscriptRow({
+  item,
+  index,
+  render,
+}: {
+  item: ChatItem;
+  index: number;
+  render: (item: ChatItem, index: number) => ReactNode;
+  revision: object;
+}) {
+  return render(item, index);
+});
+
+export interface ChatViewProps {
+  state: ChatState;
+  runtime: ChatRuntime;
+  bridge: ChatBridge;
+  keywordNavigation: boolean;
+  mobileWeb: boolean;
+}
+
+export function ChatMessages({
+  view: { state, runtime, bridge, keywordNavigation, mobileWeb },
+  timelineItems,
+  messages: { visibleItems, visibleTimeline, attachedNoticeIds, bubbleNotices },
+  historyEndpoint,
+  historyStorageScope,
+  messageElements,
+  messageMenu,
+  composer,
+  reader,
+  highlighted,
+  showReasoning,
+  openFromFlow,
+}: {
+  view: ChatViewProps;
+  timelineItems: ChatItem[];
+  messages: ReturnType<typeof groupVisibleMessages>;
+  historyEndpoint: string;
+  historyStorageScope: string;
+  messageElements: RefObject<Map<string, HTMLDivElement>>;
+  messageMenu: ReturnType<typeof useMessageMenu>;
+  composer: RefObject<ComposerHandle | null>;
+  reader: ReturnType<typeof useMessageScroll>;
+  highlighted: string | null;
+  showReasoning: boolean;
+  openFromFlow(target: PlaceTarget): void;
+}) {
+  const { scrollLock, releaseAnchor } = reader;
+  const progress =
+    state.workSplits?.sceneId === state.currentScene.sceneId
+      ? state.workSplits?.progress
+      : undefined;
+  const isMainChat = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
+  const inferredPushes =
+    isMainChat && state.currentScene.sceneId
+      ? inferredPushMessages(timelineItems, state.currentScene.sceneId)
+      : undefined;
+  const planReceipts = submittedPlanReceipts(
+    timelineItems,
+    state.mainSceneId || state.currentScene.sceneId,
+  );
+  const chatConnectorCards =
+    !mobileWeb && location.protocol === 'beings:' && parent !== window
+      ? connectorCards(timelineItems, state.currentScene)
+      : undefined;
+  const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
+  const continuingConnectorTurn = useRef<string | null>(null);
+  function continueConnectorTurn(turnId: string, sceneId?: string) {
+    if (
+      state.currentScene.sceneId !== sceneId ||
+      state.sendWillQueue ||
+      state.stopping ||
+      continuingConnectorTurn.current
+    )
+      return;
+    const latest = state.items.findLast(
+      (item) =>
+        item.kind === 'message' &&
+        item.role === 'user' &&
+        !item.queued &&
+        inCurrentScene(item, state.currentScene),
+    );
+    if (latest?.id !== turnId) return;
+    continuingConnectorTurn.current = turnId;
+    releaseAnchor();
+    scrollLock.current = true;
+    void runtime.send(t('continue'), [], {
+      preserveComposer: true,
+      onAdmission: () => {
+        continuingConnectorTurn.current = null;
+      },
+    });
+  }
+  const progressRuns = quietProgressRuns(timelineItems);
+  const latestRunByScene = new Map<string | undefined, string>();
+  for (const item of timelineItems) {
+    if (item.kind === 'run' && !item.autonomousOrigin) latestRunByScene.set(item.sceneId, item.id);
+  }
+  const timeGroups = new Map<string, number>();
+  let previousMessageTime: number | undefined;
+  let precedingRuns: Run[] = [];
+  for (const item of visibleTimeline) {
+    if (item.kind === 'run') {
+      precedingRuns.push(item);
+      continue;
+    }
+    if (
+      item.kind === 'message' &&
+      item.createdAt !== undefined &&
+      Number.isFinite(item.createdAt)
+    ) {
+      if (startsTimeGroup(item.createdAt, previousMessageTime)) {
+        const replyRun =
+          item.role === 'being'
+            ? precedingRuns.find(
+                (run) =>
+                  run.progressMessageId &&
+                  (run.progressMessageId === item.id ||
+                    item.sourceMessageIds?.includes(run.progressMessageId)),
+              )
+            : undefined;
+        timeGroups.set(replyRun?.id || item.id, item.createdAt);
+      }
+      previousMessageTime = item.createdAt;
+    }
+    precedingRuns = [];
+  }
+  const activeMenuMessageId = messageMenu.opener
+    ?.closest('[data-message-id]')
+    ?.getAttribute('data-message-id');
+  const attachmentMenuMessageId = messageMenu.attachmentOpener
+    ?.closest('[data-message-id]')
+    ?.getAttribute('data-message-id');
+  const openSubagents =
+    parent !== window && location.protocol === 'beings:'
+      ? (taskIds: string[], selectedId?: string) =>
+          bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId })
+      : undefined;
+  const renderItem = (item: ChatItem, index: number) => {
+    const previous = visibleItems[index - 1];
+    const connectorEntries = chatConnectorCards?.get(item.id);
+    const replySeq =
+      connectorEntries && item.kind === 'message' && item.role === 'being' && !item.streaming
+        ? item.sourceMessageIds
+          ? state.items.findLast(
+              (entry): entry is Message =>
+                entry.kind === 'message' &&
+                !!entry.historySeq &&
+                !!item.sourceMessageIds?.includes(entry.id),
+            )?.historySeq
+          : item.historySeq
+        : undefined;
+    const groups = new Map<string, { entries: CardEntry[]; turnId?: string }>();
+    const records: ChatConnectorRecord[] = [];
+    for (const [key, entry] of connectorEntries ?? []) {
+      if ('record' in entry) {
+        if (entry.record.kind !== 'enable') {
+          records.push(entry.record);
+          continue;
+        }
+        const group = groups.get('tools') ?? { entries: [] as CardEntry[], turnId: undefined };
+        group.entries.push({ key, savedRecord: entry.record });
+        groups.set('tools', group);
+        continue;
+      }
+      const groupKey =
+        entry.action.kind === 'connect' || entry.action.kind === 'reauthorize' ? key : 'tools';
+      const group = groups.get(groupKey) ?? { entries: [] as CardEntry[], turnId: undefined };
+      group.entries.push({ key, action: entry.action, savedRecord: entry.savedRecord });
+      group.turnId ??= entry.turnId;
+      groups.set(groupKey, group);
+    }
+    const cards = connectorEntries && (
+      <div className="chat-connector-footer">
+        {records.map((record) => (
+          <ConnectorRecord key={record.key} record={record} bridge={bridge} />
+        ))}
+        {Array.from(groups, ([key, { entries, turnId }]) => (
+          <ConnectorCard
+            key={key}
+            entries={entries}
+            bridge={bridge}
+            cancelled={entries.every((entry) => cancelledConnectorCards.has(entry.key))}
+            historySeq={replySeq}
+            onRecord={runtime.rememberConnectorRecord}
+            continueDisabled={state.sendWillQueue || state.stopping}
+            onContinue={
+              key === 'tools' &&
+              turnId &&
+              !entries.some((entry) => entry.action?.kind === 'dev_feishu_tool_lookup')
+                ? () => continueConnectorTurn(turnId, item.sceneId)
+                : undefined
+            }
+            onCancel={() =>
+              setCancelledConnectorCards(
+                (previous) => new Set([...previous, ...entries.map((entry) => entry.key)]),
+              )
+            }
+          />
+        ))}
+      </div>
+    );
+    const groupTime = timeGroups.get(item.id);
+    const timeDivider =
+      groupTime === undefined ? null : (
+        <time className="message-time-divider" dateTime={new Date(groupTime).toISOString()}>
+          {messageTimeLabel(groupTime)}
+        </time>
+      );
+    if (item.kind === 'separator' && item.stopMarker)
+      return <ChatStatusRow key={item.id} title={activityText('stopped')} tone="stopped" />;
+    if (item.kind === 'separator')
+      return (
+        <div key={item.id} className={item.marker ? 'breath-marker' : 'time-gap'}>
+          {item.text}
+        </div>
+      );
+    if (item.kind === 'run')
+      return (
+        <Fragment key={item.id}>
+          {timeDivider}
+          <ChatActivity
+            run={item}
+            showDetails={showReasoning}
+            showProgress={progressRuns.has(item.id)}
+            superseded={!item.autonomousOrigin && latestRunByScene.get(item.sceneId) !== item.id}
+            errorAlreadyShown={
+              previous?.kind === 'message' &&
+              previous.role === 'system' &&
+              previous.sceneId === item.sceneId &&
+              previous.text.startsWith('⚠')
+            }
+            onOpenSubagents={openSubagents}
+            sceneLabel={
+              state.historyScope === 'all'
+                ? sceneName(item, state.currentScene, state.sceneNames)
+                : undefined
+            }
+          />
+        </Fragment>
+      );
+    if (attachedNoticeIds.has(item.id)) return null;
+    const globalBeingMessage = isGlobalBeingMessage(item);
+    const canWriteWorkPlan = globalBeingMessage
+      ? isMainChat
+      : inCurrentScene(item, state.currentScene);
+    const showPushLabel =
+      isMainChat &&
+      item.role === 'being' &&
+      (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
+    const themePreview =
+      !mobileWeb &&
+      location.protocol === 'beings:' &&
+      parent !== window &&
+      item.role === 'being' &&
+      !item.streaming
+        ? extractBeingThemePreview(item.text)
+        : undefined;
+    const attachment = hasAttachmentMessage(item);
+    const processing = attachment ? attachmentProcessing(item) : null;
+    const notices = (item.sourceMessageIds || [item.id]).flatMap(
+      (id) => bubbleNotices.get(id) || [],
+    );
+    let text = splitSchedulingHint(
+      attachment ? originalMessageText(item) : (themePreview?.body ?? item.text),
+    ).text;
+    let mixedMedia = false;
+    if (item.role === 'being') {
+      if (text.includes('being.image-generation')) {
+        const blocks = imageGenerationBlocks(text);
+        mixedMedia = blocks.some((block) => block.kind === 'receipt');
+        text = blocks
+          .filter((block) => block.kind === 'text')
+          .map((block) => block.text)
+          .join('\n');
+      }
+      const files = beingFileBlocks(text);
+      if (files.length) {
+        mixedMedia = true;
+        text = files
+          .filter((block) => block.kind === 'text')
+          .map((block) => block.text)
+          .join('\n');
+      }
+    }
+    const info = {
+      text: text.trim() && (attachment || !isImageOnlyMarkdown(text)) ? text : '',
+      time: item.createdAt,
+      fallbackTime: item.timestamp,
+      conversationJSON:
+        item.role !== 'system'
+          ? () => {
+              const scene = state.items.filter(
+                (entry) =>
+                  entry.sceneId === item.sceneId &&
+                  (entry.kind !== 'message' || !entry.queued) &&
+                  (entry.kind !== 'run' || !entry.autonomousOrigin),
+              );
+              const selected = scene.findIndex(
+                (entry) => entry.id === item.id || item.sourceMessageIds?.includes(entry.id),
+              );
+              const isUser = (entry: ChatItem) => entry.kind === 'message' && entry.role === 'user';
+              let start = selected;
+              while (start >= 0 && !isUser(scene[start])) start--;
+              const next =
+                start >= 0 ? scene.findIndex((entry, i) => i > selected && isUser(entry)) : -1;
+              const turn = start < 0 ? [item] : scene.slice(start, next >= 0 ? next : undefined);
+              return JSON.stringify(
+                {
+                  version: 1,
+                  sceneId: item.sceneId ?? null,
+                  selectedMessageId: item.id,
+                  timeline: turn
+                    .filter((entry) => entry.kind !== 'separator')
+                    .map((entry) => {
+                      if (entry.kind === 'run') return entry;
+                      const {
+                        id,
+                        kind,
+                        role,
+                        text,
+                        timestamp,
+                        createdAt,
+                        historySeq,
+                        replyId,
+                        turnId,
+                        streaming,
+                        interim,
+                        persistedStreamId,
+                        statusRunId,
+                      } = entry;
+                      return {
+                        id,
+                        kind,
+                        role,
+                        text,
+                        timestamp,
+                        createdAt,
+                        historySeq,
+                        replyId,
+                        turnId,
+                        streaming,
+                        interim,
+                        persistedStreamId,
+                        statusRunId,
+                      };
+                    }),
+                },
+                null,
+                2,
+              );
+            }
+          : undefined,
+    };
+    const historicalActivity = item.subagentReceipts?.length ? (
+      <HistoricalSubagentActivity tasks={item.subagentReceipts} onOpen={openSubagents} />
+    ) : null;
+    const instant = info.time === undefined ? undefined : new Date(info.time);
+    const dateTime =
+      instant && Number.isFinite(instant.getTime()) ? instant.toISOString() : undefined;
+    const exactTime = fullMessageTime(info.time, info.fallbackTime);
+    const shortTime = exactTime.match(/\d{1,2}:\d{2}/)?.[0];
+    return (
+      <Fragment key={item.id}>
+        {timeDivider}
+        {item.role === 'being' && historicalActivity}
+        <div
+          ref={(el) => {
+            for (const id of item.sourceMessageIds || [item.id]) {
+              if (el) messageElements.current.set(id, el);
+              else messageElements.current.delete(id);
+            }
+          }}
+          data-message-id={item.id}
+          data-history-seq={item.historySeq}
+          data-reply-id={item.replyId}
+          className={`message ${item.role}${item.persistedFrom === 'partial' ? ' message-partial' : ''}${item.consecutive ? ' consecutive' : ''}${highlighted === item.id || item.sourceMessageIds?.includes(highlighted || '') ? ' index-target' : ''}`}
+        >
+          {item.role === 'system' ? (
+            <SystemStatusRow
+              item={item}
+              sceneLabel={
+                state.historyScope === 'all'
+                  ? sceneName(item, state.currentScene, state.sceneNames)
+                  : undefined
+              }
+            >
+              <CopyMessage appearance="chat" text={item.text} copy={bridge.copyText} />
+            </SystemStatusRow>
+          ) : (
+            <>
+              <MessageHoverRow
+                sent={item.role === 'user'}
+                showPushLabel={showPushLabel}
+                sceneLabel={
+                  state.historyScope === 'all' &&
+                  !globalBeingMessage &&
+                  !inCurrentScene(item, state.currentScene)
+                    ? sceneName(item, state.currentScene, state.sceneNames)
+                    : undefined
+                }
+                bodyProps={(hasExtraActions) => ({
+                  className: 'message-bubble-body',
+                  tabIndex: 0,
+                  role: 'group',
+                  'aria-label': t('messageFrom', {
+                    value: item.role === 'user' ? t('you') : item.label,
+                  }),
+                  'aria-haspopup': 'menu',
+                  'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),
+                  onContextMenu: (event) =>
+                    messageMenu.openMenu(event, { ...info, hasExtraActions }),
+                  onKeyDown: (event) => messageMenu.openMenu(event, { ...info, hasExtraActions }),
+                })}
+                mixedMedia={mixedMedia}
+                time={
+                  shortTime && (
+                    <time className="message-hover-time" title={exactTime} dateTime={dateTime}>
+                      {shortTime}
+                    </time>
+                  )
+                }
+                copy={
+                  info.text && (
+                    <CopyMessage appearance="chat" text={info.text} copy={bridge.copyText} />
+                  )
+                }
+                menu={attachmentMenuMessageId === item.id ? messageMenu.attachmentTarget : null}
+                feedback={
+                  <div className="message-feedback">
+                    {notices.map((notice) => (
+                      <SystemStatusRow key={notice.id} item={notice} inActions />
+                    ))}
+                    {attachment ? (
+                      <AttachmentMessageStatus message={item} processing={processing} />
+                    ) : (
+                      item.retry && (
+                        <ChatStatusRow
+                          title={item.queueNotice || t('messageNeedsAttention')}
+                          tone="error"
+                          inActions
+                          retry={{
+                            label: item.retryLabel || commonText('retry'),
+                            run: () => void item.retry?.(),
+                          }}
+                        />
+                      )
+                    )}
+                  </div>
+                }
+                actions={(mediaActions, hasExtraActions) => (
+                  <>
+                    <ChatActionTooltip
+                      content={t('moreMessageActions')}
+                      disabled={activeMenuMessageId === item.id}
+                    >
+                      <button
+                        type="button"
+                        className="message-more"
+                        aria-label={t('moreMessageActions')}
+                        aria-haspopup="menu"
+                        aria-expanded={activeMenuMessageId === item.id}
+                        onClick={(event) =>
+                          messageMenu.showMenu(
+                            event.currentTarget,
+                            { ...info, hasExtraActions },
+                            { more: true },
+                          )
+                        }
+                      >
+                        <Icon name="chat-more" width="16" height="16" />
+                      </button>
+                    </ChatActionTooltip>
+                    {mediaActions}
+                  </>
+                )}
+              >
+                {item.historyContentError && !item.streaming && !item.text.trim() ? (
+                  <ChatStatusRow
+                    title={t('emptyMessageInHistory')}
+                    detail={t('messageUnavailable')}
+                    tone="error"
+                    retry={{
+                      label: t('reloadThisMessage'),
+                      run: () =>
+                        void runtime.loadHistoryTarget(item.historySeq!, item.sceneId || '', true),
+                    }}
+                  />
+                ) : attachment ? (
+                  <AttachmentMessageContent message={item} processing={processing} />
+                ) : (
+                  <ImageGenerationAnswer
+                    text={item.role === 'being' ? (themePreview?.body ?? item.text) : ''}
+                    streaming={item.streaming}
+                    endpoint={historyEndpoint}
+                    enabled={!mobileWeb}
+                  >
+                    {(text, blockId) => (
+                      <ScheduledMessage
+                        text={item.role === 'being' ? text : item.text}
+                        messageId={item.id}
+                        planReceipts={planReceipts.get(item.id)}
+                        subagentModels={canWriteWorkPlan ? progress?.subagentModels : undefined}
+                        planProgress={
+                          item.role === 'user' &&
+                          !item.queued &&
+                          item.sceneId === state.currentScene.sceneId
+                            ? (progress ?? undefined)
+                            : undefined
+                        }
+                        sendWorkPlan={
+                          canWriteWorkPlan
+                            ? (message) =>
+                                new Promise<void>((resolve, reject) => {
+                                  const failed = () =>
+                                    reject(new Error(t('submissionUnconfirmedCheckWorkFirst')));
+                                  void runtime
+                                    .send(message, [], {
+                                      preserveComposer: true,
+                                      onAdmission: (ok) => (ok ? resolve() : failed()),
+                                    })
+                                    .catch(reject);
+                                })
+                            : undefined
+                        }
+                        workPlanReadOnlyMessage={
+                          canWriteWorkPlan
+                            ? undefined
+                            : globalBeingMessage
+                              ? t('submitDraftInMainChat')
+                              : t('openTheOriginalConversationToEdit')
+                        }
+                        workScope={() => {
+                          if (globalBeingMessage) return '';
+                          const at = state.items.findIndex(
+                            (entry) =>
+                              entry.id === item.id || item.sourceMessageIds?.includes(entry.id),
+                          );
+                          for (let i = at - 1; i >= 0; i--) {
+                            const entry = state.items[i];
+                            if (
+                              entry.kind === 'message' &&
+                              entry.role === 'user' &&
+                              !entry.queued &&
+                              entry.sceneId === item.sceneId
+                            )
+                              return composerWorkReferences(entry.text)
+                                .filter((ref) => ref.kind === 'plan' || ref.kind === 'project')
+                                .map((ref) => ref.markdown)
+                                .join(' ');
+                          }
+                          return '';
+                        }}
+                        intelligentUI={item.role === 'being'}
+                        commandLabels={item.role === 'user'}
+                        storageKey={
+                          JSON.stringify([
+                            historyStorageScope,
+                            state.soul.being_id || state.name,
+                            item.sceneId || 'global',
+                            item.historySeq ?? item.id,
+                          ]) + (blockId ? `:${blockId}` : '')
+                        }
+                        onContinue={(text) => {
+                          state.appendDraft(text);
+                          composer.current?.focus();
+                        }}
+                        onEdit={
+                          inCurrentScene(item, state.currentScene)
+                            ? () => {
+                                state.setIntelligentUIEnabled(true);
+                                state.setIntelligentUIForMessage(true);
+                                requestAnimationFrame(() => composer.current?.focus());
+                              }
+                            : undefined
+                        }
+                        onSnapshot={(text, _values, _apps, active) => {
+                          state.recordIntelligentUISnapshot(item.sceneId || 'global', text, active);
+                        }}
+                        streaming={item.streaming}
+                        onPlace={!keywordNavigation ? undefined : openFromFlow}
+                      />
+                    )}
+                  </ImageGenerationAnswer>
+                )}
+                {themePreview &&
+                  (themePreview.proposal ? (
+                    <BeingThemePreview
+                      proposal={themePreview.proposal}
+                      apply={() =>
+                        bridge.send({
+                          type: 'beings:apply-theme-proposal',
+                          proposal: themePreview.proposal,
+                        })
+                      }
+                    />
+                  ) : (
+                    <p role="status">{t('invalidTheme')}</p>
+                  ))}
+                {cards}
+              </MessageHoverRow>
+            </>
+          )}
+        </div>
+        {item.role === 'user' && historicalActivity}
+      </Fragment>
+    );
+  };
+  // Live rows get the current render closure on every notification. Settled
+  // rows reuse theirs across token frames and read the latest values on demand.
+  const renderHistory = useMemoizedFn(renderItem);
+  const historyRevision = useMemo(
+    () => ({
+      revision: state.historyRevision,
+      highlighted,
+      activeMenuMessageId,
+      attachmentMenuMessageId,
+      target: messageMenu.attachmentTarget,
+      cancelledConnectorCards,
+      keywordNavigation,
+      mobileWeb,
+      bridge,
+      runtime,
+    }),
+    [
+      state.historyRevision,
+      highlighted,
+      activeMenuMessageId,
+      attachmentMenuMessageId,
+      messageMenu.attachmentTarget,
+      cancelledConnectorCards,
+      keywordNavigation,
+      mobileWeb,
+      bridge,
+      runtime,
+    ],
+  );
+
+  return visibleItems.map((item, index) => (
+    <TranscriptRow
+      key={item.id}
+      item={item}
+      index={index}
+      revision={historyRevision}
+      render={
+        item.kind === 'message' && item.historySeq && !item.streaming ? renderHistory : renderItem
+      }
+    />
+  ));
 }

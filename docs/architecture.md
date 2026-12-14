@@ -29,47 +29,125 @@ flowchart TD
 | --- | --- | --- |
 | 桌面启动与本机能力 | [启动组装](../desktop/main/app/bootstrap.ts) · [preload](../desktop/preload/preload.ts) | 各功能的主进程模块管理权限、本地资源和写入 |
 | 业务接口 | [协议入口](../desktop/main/app/protocol.ts) · [模型协议](../desktop/shared/llm.ts) | 页面用 `fetch(beings://…)`，主进程处理真实鉴权，保留上游状态与正文 |
-| 聊天流与重放 | [会话调度](../desktop/renderer/chat/runtime/scenes.ts) · [流处理](../desktop/renderer/chat/runtime/stream.ts) | 会话拥有运行实例，流实例负责请求、计时和清理 |
+| Town 连接 | [本机凭据](../desktop/main/town/credentials.ts) · [共享客户端](../desktop/shared/town/client.ts) | 主进程持有本机密钥和持久化逻辑，桌面与 Web 复用请求协议 |
+| 聊天流与重放 | [会话挂载](../desktop/renderer/chat/hooks/use-chat-session.ts) · [会话调度](../desktop/renderer/chat/runtime/scenes.ts) · [流处理](../desktop/renderer/chat/runtime/stream.ts) | 会话拥有运行实例，流实例负责请求、计时和清理 |
 | 思考与工具记录 | [轮次活动](../desktop/renderer/chat/models/run-activity.ts) · [工具回执](../desktop/renderer/chat/models/tool-activity.ts) | 每个流实例持有独立记录，界面读取已发布的快照 |
+| 设置与连接器 | [设置导航](../desktop/renderer/app/components/settings.tsx) · [连接器目录](../desktop/renderer/connectors/hooks/use-connector-catalog.ts) · [工具开关](../desktop/renderer/connectors/hooks/use-connector-tools.ts) | 各分区管理局部交互，[授权会话](../desktop/renderer/connectors/runtime/connector-session.ts)在切换详情时保留待确认的授权 |
 | 事项 | [接口分发](../desktop/main/work/network.ts) · [查询](../desktop/main/work/queries) · [执行](../desktop/main/work/runs) | 查询只读，执行模块负责派发与生命周期，路由处理 HTTP |
 | Web 部署 | [浏览器入口](../web/main.tsx) · [服务入口](../web/server.mjs) · [部署方式](../web/README.md) | 浏览器负责页面和本地连接，独立服务负责静态资源与转接 |
 | 插件 | [SDK](../plugins/sdk/README.md) · [宿主](../desktop/main/plugins) · [兼容性](../plugins/DSH-COMPATIBILITY.md) | SDK 定义公开契约，宿主校验权限并释放订阅 |
 
+### 模块和依赖方向
+
+- 跨进程协议按功能归入 [chat](../desktop/shared/chat)、[town](../desktop/shared/town)、[plugins](../desktop/shared/plugins)、[work](../desktop/shared/work)、[home](../desktop/shared/home)、[files](../desktop/shared/files) 和 [subagent](../desktop/shared/subagent)。[host](../desktop/shared/host) 维护窗口、系统、工具库和 Portal 的宿主接口。[桌面接口](../desktop/shared/types.ts)组合这些能力，保留设置和快照。功能协议不依赖聚合接口或 IPC 映射。插件作者使用[公开 SDK](../plugins/sdk)，宿主内部的[清单](../desktop/shared/plugins/manifest.ts)和[命令参数校验](../desktop/shared/plugins/agent.ts)独立维护。
+- 在同一功能内，页面组合组件，模型持有可跨视图保留的状态。聊天与事项复用[活动视图](../desktop/renderer/shared/components/chat-activity.tsx)，聊天与预览复用[附件下载](../desktop/renderer/shared/components/attachment-download.tsx)和[图片浏览](../desktop/renderer/shared/components/attachment-gallery.tsx)。[模型设置](../desktop/renderer/app/components/model-settings.tsx)由应用壳组合。
+- 组件私有样式留在功能内。桌面和 Web 分别从[桌面样式](../desktop/renderer/app/styles.scss)和[网页样式](../web/styles.scss)引入需要的公共样式与 [Town 样式](../desktop/renderer/town/styles.scss)。Web [聊天帧](../web/page.tsx)的消息须匹配当前窗口、来源与会话版本。
+
+### 功能模块与状态归属
+
+参考 DeepSeek Harness 的[客户端目录](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client)和[状态归属规则](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/AGENTS.md)，Town 在现有进程目录内按功能组织代码。页面组合各部分，局部交互跟随组件，共享状态跟随所属实例。拆分时先确认谁负责创建、更新和释放资源。
+
+| Harness 目录 | Town 对应模块 | 职责 |
+| --- | --- | --- |
+| `ui-conversation` | [聊天页](../desktop/renderer/chat/page.tsx) · [会话切换](../desktop/renderer/app/models/chat-sessions.ts) · [宿主桥接](../desktop/renderer/chat/hooks/use-chat-bridge.ts) | 桌面壳管理会话选择和历史定位，聊天帧挂载及注销消息监听。 |
+| `ui-primitives` | [Markdown](../desktop/renderer/shared/components/markdown) · [图标](../desktop/renderer/shared/icons/icon.tsx) | 消息和预览复用渲染逻辑。用 `marked` 遍历嵌套链接，用 `lucide-react` 提供通用图标，定制路径按用途存放。 |
+| `ui-plugin-manager` | [管理页](../desktop/renderer/plugins/dsh/plugin-manager.tsx) · [详情](../desktop/renderer/plugins/dsh/plugin-detail.tsx) · [安装](../desktop/renderer/plugins/dsh/plugin-installer.tsx) | 管理页协调操作和离开确认，安装弹窗管理来源输入，详情页展示插件能力与配置。 |
+| `ui-goal`、`ui-plan` | [目标](../desktop/renderer/work/goals) · [快照同步](../desktop/renderer/work/runtime/snapshot-sync.ts) · [执行会话](../desktop/renderer/work/runtime/session-runs.ts) | 视图持有局部选择，事项实例按 Being 管理快照、执行与草稿，旧请求不能覆盖当前选择。 |
+
+[流解码](../desktop/renderer/chat/runtime/sse.ts)为每个响应创建独立的 `eventsource-parser`，处理跨分块的 UTF-8 与换行符。[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责游标和重放。主进程的 [Portal 后台服务](../desktop/main/portal/background.ts)管理启停与回滚，[注册记录](../desktop/main/portal/service-record.ts)、[状态读取](../desktop/main/portal/service-status.ts)、[历史清理](../desktop/main/portal/service-history.ts)和 [Windows 服务命令](../desktop/main/portal/windows-service.ts)各自独立。
+
 ### 跨端改动放在哪里
 
-- **桌面通知**　从[事件参数表](../desktop/shared/desktop-events.ts)开始。[主进程](../desktop/main/app/events.ts)按通道发送对应参数，[preload](../desktop/preload/events.ts)剥离 Electron 事件，只向页面暴露具名订阅。注册订阅的组件负责调用返回的取消函数。见[窗口隔离和清理测试](../tests/app/desktop-events.test.ts)。
-- **Home 连接器**　[协议表](../desktop/shared/home.ts)声明 HTTP 方法、资源路径和允许的 JSON 字段。preload 直接构造 Home 的查询参数和请求正文。[主进程](../desktop/main/home/network.ts)处理预检和访问控制，[连接器](../desktop/main/home/connectors.ts)校验业务字段并通过 HomeClient 发出请求。Network 保留上游状态、内容类型和错误正文，界面单独处理冲突提示。打开授权页和领取本机访问凭据仍用 IPC。
-- **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat-scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。
+- **桌面 IPC**　[请求和事件](../desktop/shared/host/ipc.ts)约束[主进程注册](../desktop/main/app/ipc.ts)与 [preload 调用](../desktop/preload/ipc.ts)。普通请求复用 `DesktopAPI` 的参数和返回值，文件路径等转换单独声明。主进程核对发送窗口、来源和业务输入。[通知](../desktop/main/app/events.ts)只向页面暴露具名订阅，preload 剥离 Electron 事件。注册订阅的组件负责调用返回的取消函数。见[窗口隔离和清理测试](../tests/app/desktop-events.test.ts)。
+- **操作确认**　[主进程确认队列](../desktop/main/app/confirmation.ts)按窗口管理请求。[桌面壳](../desktop/renderer/app/components/desktop-confirmation.tsx)只展示队首，回答须匹配当前请求 ID。关闭插件会话只撤销它的请求。隐藏主窗口、重载或退出时取消队列，释放等待中的安装事务。页面内的确认复用[对话框](../desktop/renderer/shared/components/confirmation-dialog.tsx)，提交前核对当前账号和会话。见[队列测试](../tests/app/desktop-boundaries.test.ts)和[实机退出测试](../tests/app/client-lifecycle.mjs)。
+- **Home 连接器**　[协议表](../desktop/shared/home/api.ts)声明 HTTP 方法、资源路径和允许的 JSON 字段。preload 直接构造 Home 的查询参数和请求正文。[主进程](../desktop/main/home/network.ts)处理预检和访问控制，[连接器](../desktop/main/home/connectors.ts)校验业务字段并通过 HomeClient 发出请求。Network 保留上游状态、内容类型和错误正文，界面单独处理冲突提示。打开授权页和领取本机访问凭据仍用 IPC。
+- **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat/scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。
 - **随包插件**　[打包清单](../desktop/main/plugins/bundled.ts)由 Forge 和插件宿主共用。安装请求只能按清单 ID 选择受信目录，宿主读取包后核对 manifest，再请求用户确认。见[多插件与身份错配测试](../tests/plugins/bundled-plugins.test.ts)。
+- **Town 状态**　[配对模型](../desktop/renderer/town/models/pairing.ts)管理一次弹窗的凭据和取消操作。配对成功先退出忙碌状态，再刷新列表。[工具库](../desktop/renderer/town/models/tool-library.ts)持有本机清单、安装票据和删除确认。Town 和连接器共用安装进度，切换账号时释放旧票据，旧请求不能写入当前清单。
+- **DSH 插件**　[宿主协议](../desktop/shared/plugins/dsh.ts)定义进程消息和配置快照。[本地服务](../desktop/main/plugins/dsh/local-services.ts)校验外部参数后再写配置。插件作者使用的接口见 [SDK](../plugins/sdk/dsh.d.ts)，兼容范围和测试命令见[兼容性说明](../plugins/DSH-COMPATIBILITY.md)。
 
 ### 沿一条事件找代码
 
+[输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
+
+[消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天帧和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
+
+[队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
+
 以聊天工具回执为例。实时事件与重放事件进入同一个 `applySceneEvent`。流实例把 `tool_result` 交给 `RunActivity`，由 `completeToolActivity` 匹配调用标识。仍有并发工具未结束时，界面继续显示执行状态。回复结束只会结束思考记录，未收到结果的工具仍待确认。
 
-修改回执匹配时从[工具测试](../tests/chat/tool-activity.test.ts)开始。修改快照或恢复时看[活动记录测试](../tests/chat/run-activity.test.ts)和[流式恢复测试](../tests/chat/chat-activity-recovery.test.ts)。界面行为用 `npm run test:chat-sessions` 验证。
+修改回执匹配时从[工具测试](../tests/chat/tool-activity.test.ts)开始。修改快照或恢复时看[活动记录测试](../tests/chat/run-activity.test.ts)和[流式恢复测试](../tests/chat/chat-activity-recovery.test.ts)。界面行为在 `npm run build:chat` 后用 `node tests/chat/chat-sessions-electron.mjs` 验证。
 
 ### 从编辑任务到验收
+
+[事项页面](../desktop/renderer/work/page.tsx)组合侧栏、任务和预览。[保存视图](../desktop/renderer/work/models/saved-views.ts)按 Being 隔离筛选条件和编辑草稿。[任务面板](../desktop/renderer/work/tasks/task-panel.tsx)负责列表、[编辑器](../desktop/renderer/work/tasks/task-editor.tsx)与[详情](../desktop/renderer/work/tasks/task-detail.tsx)之间的切换。详情组合[执行组](../desktop/renderer/work/tasks/task-execution.tsx)、[运行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)、[复核](../desktop/renderer/work/tasks/task-review.tsx)和[交付验收](../desktop/renderer/work/tasks/task-delivery.tsx)。[检查点](../desktop/renderer/work/tasks/task-checkpoints.tsx)按任务匹配最近的执行轮次。
 
 1. [自动执行面板](../desktop/renderer/work/projects/automation.tsx)从[事项模型](../desktop/renderer/work/models/work.ts)读取尚未提交的字段，其余值来自当前任务。单独保存前置关系时，保留未提交的指令和触发条件。
 2. [事项路由](../desktop/main/work/routes/items.ts)处理请求。[执行规则](../desktop/main/work/runs/lifecycle.ts)检查当前前置交付和任务状态。[派发](../desktop/main/work/runs/dispatch.ts)和[自动执行](../desktop/main/work/runs/automation.ts)在真正启动时复查条件。等待期间前置任务被重开，队列中其他满足条件的任务仍能开工。
 3. [共享规则](../desktop/shared/work/domain.ts)计算待验收和阻塞状态。预览只读，确认验收要对应用户看到的交付物和计划版本。旧轮次的审核结果不能关闭重开的任务。
 
-规则变动先跑 [Work 测试](../tests/work/work-items.test.ts)。界面联动可在 `npm run build:chat` 后运行 `node tests/work/work-electron.mjs --work-task-goals`，跨插件验收用 `npm run test:work-plugin-journey`。
+[直接创建会话](../desktop/main/work/routes/sessions.ts)和事项派发调用同一套[启动逻辑](../desktop/main/work/runs/sessions.ts)。队列恢复时也直接调用执行层，避免在主进程内部重发页面请求。输入上限按 UTF-8 字节计算。[会话历史](../desktop/renderer/work/models/session-history.ts)按 Being 隔离缓存，切换后由事项模型决定是否提交异步结果。
+
+[Subagent 配置](../desktop/main/subagent/profiles.ts)按 Being 保存已验证模型。设置页通过[模型转接](../desktop/main/subagent/network.ts)验证后写入本机私有配置。Work 和主对话方案只接收模型目录的公开字段。内置执行器的 `run.models` 返回配置组，`modelSelection` 中的 `provider` 是组 ID，`model` 是模型 ID。[派发校验](../desktop/main/work/model-selection.ts)在保存任务和启动执行时核对两者。Portal 在每次执行前解析配置，密钥只交给对应的 Pi 进程。续聊或重试时省略选择沿用上一轮，传 `null` 恢复默认。运行 `node tests/work/work-electron.mjs --work-subagent-models` 检查切换和重派。
+
+Home 自动连接成功后记录 Portal 实际使用的配置路径。新增或编辑模型沿用同一份目录，保持现有任务的模型 ID。模型验证票据绑定当前 Being 的完整端点，排队后在保存前复核。Network 保留上游状态、内容类型与正文，仅在提供方回显本次鉴权凭据时遮蔽该值。Google 自定义端点已有 `/v1`、`/v1alpha` 或 `/v1beta` 时，验证和 Pi 执行沿用该版本，其他地址默认使用 `/v1beta`。
+
+规则变动先跑 [Work 测试](../tests/work/work-items.test.ts)。界面联动可在 `npm run build:chat` 后运行 `node tests/work/work-electron.mjs --work-task-goals`，跨插件验收用 `node tests/work/work-electron.mjs --work-plugin-journey`。
 
 ## English
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 
-[Desktop event payloads](../desktop/shared/desktop-events.ts) are shared by the sender and [preload subscriptions](../desktop/preload/events.ts). The caller owns the unsubscribe function. Only named subscriptions reach the page. [Home routes](../desktop/shared/home.ts) define the method, path and accepted JSON fields for both the client and [request dispatch](../desktop/main/home/network.ts). DevTools shows the Home query, request body and original response. Preload translates conflicts for the UI. Desktop and Web share [scene directory validation](../desktop/shared/chat-scenes.ts) while each keeps its storage and legacy ID rules. Forge and the plugin host read the same [list of bundled plugins](../desktop/main/plugins/bundled.ts).
+Town follows the [Harness client package layout](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client) within each process. [Chat session selection](../desktop/renderer/app/models/chat-sessions.ts) belongs to the shell. The [chat bridge](../desktop/renderer/chat/hooks/use-chat-bridge.ts) releases frame listeners on unmount. Each [SSE decoder](../desktop/renderer/chat/runtime/sse.ts) has its own `eventsource-parser`. Shared [Markdown components](../desktop/renderer/shared/components/markdown) use `marked` for token traversal. [Icons](../desktop/renderer/shared/icons/icon.tsx) use named `lucide-react` imports alongside custom glyphs.
 
-Start at [bootstrap](../desktop/main/app/bootstrap.ts) to see which services handle [local protocol requests](../desktop/main/app/protocol.ts). For a model change, follow the [shared protocol](../desktop/shared/llm.ts) and verify the original method, response status and body in [Electron Network tests](../tests/app/being-model-network-electron.mjs). Keep credentials in the main process. [Web deployment](../web/README.md) uses a separate [server](../web/server.mjs) and [proxy](../web/proxy.mjs).
+The [plugin manager](../desktop/renderer/plugins/dsh/plugin-manager.tsx) handles pending changes while the [installer](../desktop/renderer/plugins/dsh/plugin-installer.tsx) owns the source input. Work owns [snapshot synchronization](../desktop/renderer/work/runtime/snapshot-sync.ts) and [session runs](../desktop/renderer/work/runtime/session-runs.ts) per Being. The [Portal service](../desktop/main/portal/background.ts) manages startup, shutdown and rollback. Registration records, status reads, history cleanup and Windows service commands live in separate modules.
+
+[Desktop IPC contracts](../desktop/shared/host/ipc.ts) connect [main handlers](../desktop/main/app/ipc.ts) and [preload calls](../desktop/preload/ipc.ts). Requests reuse `DesktopAPI` signatures unless preload converts the payload, such as a file to a path. Main checks the sender, origin and business inputs. Preload exposes named methods and strips Electron events from [notifications](../desktop/main/app/events.ts). The caller owns the unsubscribe function. [Home routes](../desktop/shared/home/api.ts) define the method, path and accepted JSON fields for both the client and [request dispatch](../desktop/main/home/network.ts). DevTools shows the Home query, request body and original response. Preload translates conflicts for the UI. Desktop and Web share [scene directory validation](../desktop/shared/chat/scenes.ts) while each keeps its storage and legacy ID rules. Forge and the plugin host read the same [list of bundled plugins](../desktop/main/plugins/bundled.ts).
+
+The [main process](../desktop/main/app/confirmation.ts) queues confirmations per window. The [shell](../desktop/renderer/app/components/desktop-confirmation.tsx) can answer only the current request ID. Closing a plugin session withdraws its own request. Hiding or reloading the main window and quitting the app release all pending confirmations, including those holding the installation queue. In-page actions reuse the [dialog](../desktop/renderer/shared/components/confirmation-dialog.tsx) and check the current account and session before writing.
+
+Start at [bootstrap](../desktop/main/app/bootstrap.ts) to see which services handle [local protocol requests](../desktop/main/app/protocol.ts). For a model change, follow the [shared renderer service](../desktop/renderer/shared/services/being-model.ts) and [shared protocol](../desktop/shared/llm.ts) and verify the original method, response status and body in [Electron Network tests](../tests/app/being-model-network-electron.mjs). Keep credentials in the main process. [Web deployment](../web/README.md) uses a separate [server](../web/server.mjs) and [proxy](../web/proxy.mjs).
+
+The main process owns [local Town credentials](../desktop/main/town/credentials.ts). Desktop and Web share the [Town client](../desktop/shared/town/client.ts). Each [chat session](../desktop/renderer/chat/hooks/use-chat-session.ts) creates the scene coordinator and supplies its stream factory. The session releases both the runtime and the bridge on unmount.
+
+Shared contracts live under [chat](../desktop/shared/chat), [town](../desktop/shared/town), [work](../desktop/shared/work), [plugins](../desktop/shared/plugins), [home](../desktop/shared/home), [files](../desktop/shared/files) and [subagent](../desktop/shared/subagent). The [desktop API](../desktop/shared/types.ts) composes feature protocols and [host capabilities](../desktop/shared/host). Feature protocols stay independent of the assembled API and IPC map.
+
+The [pairing dialog](../desktop/renderer/town/models/pairing.ts) releases its credentials before refreshing the page. Town and Connectors share the [installation state](../desktop/renderer/town/models/tool-library.ts). Switching identities invalidates pending reads and discards installation tickets. The [DSH protocol](../desktop/shared/plugins/dsh.ts) defines host messages and configuration snapshots. [Local services](../desktop/main/plugins/dsh/local-services.ts) validate external inputs before committing changes.
+
+The renderer shares [activity views](../desktop/renderer/shared/components/chat-activity.tsx) and [attachment actions](../desktop/renderer/shared/components/attachment-download.tsx). The app shell composes [model settings](../desktop/renderer/app/components/model-settings.tsx). The [desktop](../desktop/renderer/app/styles.scss) and [Web](../web/styles.scss) style entries each load the shared styles they use. The [Web shell](../web/page.tsx) checks the sender, origin and current frame revision before acting on a message.
+
+[Settings navigation](../desktop/renderer/app/components/settings.tsx) switches between sections. The [connector catalog](../desktop/renderer/connectors/hooks/use-connector-catalog.ts) and [tool toggles](../desktop/renderer/connectors/hooks/use-connector-tools.ts) share a [connector session](../desktop/renderer/connectors/runtime/connector-session.ts) that tracks pending authorizations across detail views.
+
+[Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
+
+The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat frame and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
+
+The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) owns editing and focus. One [outbox](../desktop/renderer/chat/runtime/outbox.ts) per Being coordinates send order, attachment retries and cancellation across scenes. Its [store](../desktop/renderer/chat/runtime/queue.ts) persists unconfirmed messages. [Transport](../desktop/renderer/chat/runtime/transport.ts) prefetches history and the active stream. [Recovery](../desktop/renderer/chat/runtime/recovery.ts) classifies probes and replay events by scene. [History sync](../desktop/renderer/chat/history/sync.ts) manages pagination, cache and cursor ownership. [Local history](../desktop/renderer/chat/history/history-cache.ts) separates accounts and history epochs. With user confirmation, a legacy database contributes missing rows to a single account. Epoch changes restart sync from zero. Loading a search result leaves the sync cursor in place. [Reconciliation](../desktop/renderer/chat/history/reconcile.ts) matches local messages to persisted records.
 
 For a tool result, follow [stream events](../desktop/renderer/chat/runtime/stream.ts) through [run activity](../desktop/renderer/chat/models/run-activity.ts) to [call matching](../desktop/renderer/chat/models/tool-activity.ts). Each scene has its own live log. Renderers consume snapshots. A reply can end while a tool result is still outstanding.
 
-For Work, the [model](../desktop/renderer/work/models/work.ts) keeps only edited draft fields. [Routes](../desktop/main/work/routes) handle HTTP and [queries](../desktop/main/work/queries) read persisted data. [Execution](../desktop/main/work/runs) rechecks prerequisites before a queued task can start. An acceptance applies to a specific delivery and plan version. The [plugin SDK](../plugins/sdk/README.md) exposes the type contract, and the [plugin host](../desktop/main/plugins) enforces permissions. Run `npm run test:work-plugin-journey` to check that a stale acceptance is rejected and a dependent task starts once.
+[Saved task views](../desktop/renderer/work/models/saved-views.ts) isolate filters and drafts by Being. The [task panel](../desktop/renderer/work/tasks/task-panel.tsx) switches between the list, [editor](../desktop/renderer/work/tasks/task-editor.tsx) and [detail view](../desktop/renderer/work/tasks/task-detail.tsx). Details combine [execution groups](../desktop/renderer/work/tasks/task-execution.tsx), [run settings](../desktop/renderer/work/tasks/task-run-settings.tsx), [review](../desktop/renderer/work/tasks/task-review.tsx) and [deliveries](../desktop/renderer/work/tasks/task-delivery.tsx). [Checkpoints](../desktop/renderer/work/tasks/task-checkpoints.tsx) match each task to its latest execution.
+
+For Work, the [model](../desktop/renderer/work/models/work.ts) keeps only edited draft fields. [Routes](../desktop/main/work/routes) handle HTTP and [queries](../desktop/main/work/queries) read persisted data. [Dispatch](../desktop/main/work/runs/dispatch.ts) rechecks prerequisites before a queued task can start. It calls the same [session launcher](../desktop/main/work/runs/sessions.ts) as direct creation. Prompt limits count UTF-8 bytes. [Session history](../desktop/renderer/work/models/session-history.ts) caches details per Being. An acceptance applies to a specific delivery and plan version. The [plugin SDK](../plugins/sdk/README.md) exposes the type contract, and the [plugin host](../desktop/main/plugins) enforces permissions. Run `node tests/work/work-electron.mjs --work-plugin-journey` to check that a stale acceptance is rejected and a dependent task starts once.
+
+The [Subagent catalog](../desktop/main/subagent/profiles.ts) scopes verified models to a Being. The settings panel verifies a model through the [network relay](../desktop/main/subagent/network.ts) before saving it. For the built-in executor, `run.models` returns public groups. In `modelSelection`, `provider` is the saved group ID and `model` is the model ID. [Work](../desktop/main/work/model-selection.ts) checks both on save and dispatch. Portal resolves credentials for each Pi worker locally. Follow-ups and retries inherit the previous selection when omitted and use the current default for `null`.
+
+## Localization
+
+| Owner / 所属模块 | Dictionaries / 词典 |
+| --- | --- |
+| Desktop services / 主进程服务 | [main/locales](../desktop/main/locales) |
+| Shell, Chat, Town and Work / 渲染层业务 | [renderer/locales](../desktop/renderer/locales) |
+| Reusable controls and interactive views / 通用控件与智能交互 | [renderer/shared/locales](../desktop/renderer/shared/locales) |
+| Cross-process contracts / 跨进程协议 | [shared/locales](../desktop/shared/locales) |
+| Preload and Web / 预加载与网页版 | [preload/locales.ts](../desktop/preload/locales.ts), [web/locales.ts](../web/locales.ts) |
+
+[Language selection and interpolation](../desktop/shared/i18n.ts) are shared. Each feature imports its own dictionary directly. The [desktop launch module](../desktop/main/app/launch.ts) and [Web entry](../web/language.ts) apply the preference before loading modules with static labels. Keep saved identities, error classification and dispatch independent of the displayed language.
+
+每个功能只导入自己的词典。入口在静态菜单和标签初始化前确定语言。主进程持有桌面偏好，网页按站点保存，切换后分别在重启和刷新时生效。业务状态、错误分类和派发依据稳定标识。历史文本保留原文。
 
 ## Checks / 验证
 
-- `npm run check` runs TypeScript, architecture, React and style checks after `npm ci`. 插件 SDK 的公开声明单独执行严格类型检查，无需构建 Portal 或安装签名证书。
-- [Architecture tests](../tests/architecture.test.ts) check local synchronous import cycles and layer boundaries. 类型依赖和异步加载不计入同步环，跨进程限制仍检查显式的类型导入和动态导入。
+- `npm run check` checks types, localization, architecture, lint rules and formatting after `npm ci`. 插件 SDK 的公开声明单独执行严格类型检查，无需构建 Portal 或安装签名证书。
+- [Architecture tests](../tests/architecture.test.ts) check local synchronous import cycles and layer boundaries. 类型依赖和异步加载不计入同步环。跨进程检查仍覆盖类型导入和动态导入。检查也覆盖跨功能私有样式和事项执行层对 HTTP 路由的反向调用。
 - [Contributing](../CONTRIBUTING.md) lists targeted checks. [开发约定](../AGENTS.md)列出需要真实客户端验证的场景。

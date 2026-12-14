@@ -19,16 +19,18 @@ const chatCollaboration = workProgressDock || process.argv.includes('--work-chat
 const attentionDelivery = process.argv.includes('--attention-delivery');
 const workResults = process.argv.includes('--work-results');
 const bookExchange = attentionDelivery || chatCollaboration || process.argv.includes('--book-exchange');
+const workI18n = process.argv.includes('--work-i18n');
 const workPluginJourney = process.argv.includes('--work-plugin-journey');
 const workTakeover = process.argv.includes('--work-takeover');
 const workTaskProgress = process.argv.includes('--work-task-progress');
 const workTaskGoals = process.argv.includes('--work-task-goals');
+const workSubagentModels = process.argv.includes('--work-subagent-models');
 const workFallback = process.argv.includes('--work-fallback');
 const workProjectRename = process.argv.includes('--work-project-rename');
 const workManualGoal = process.argv.includes('--work-manual-goal');
 const workFrame = process.argv.includes('--work-frame');
 const chatFixture = bookExchange || workTakeover || sessionRuns || workFrame;
-const workPlugin = workDefaultDirectory || workTakeover || workPluginJourney || process.argv.includes('--work-plugin');
+const workPlugin = workI18n || workDefaultDirectory || workTakeover || workPluginJourney || process.argv.includes('--work-plugin');
 const projectDirectory = path.join(root, bookExchange ? '交换会现场' : 'Town-Client');
 const managedFile = path.join(projectDirectory, 'results', 'Managed preview.html');
 const otherProjectDirectory = path.join(root, 'Design-System');
@@ -106,15 +108,19 @@ const server=createServer(async(req,res)=>{
     res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('本轮暂时无法停止'); return;
   }
   if(req.url.endsWith('/cancel')) {if (!sessionRuns) tasks.find(t=>t.id===id).status='cancelled';res.setHeader('Content-Type','application/json');res.end('{}');return;}
-  if(req.url==='/api/subagent/tasks/sub_active/steer' || sessionRuns && req.url.endsWith('/steer')) {
+  if(req.url==='/api/subagent/tasks/sub_active/steer' || (sessionRuns || workSubagentModels) && req.url.endsWith('/steer')) {
     res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,queued:'steer'}));return;
   }
-  if ((bookExchange || sessionRuns) && (req.url === '/api/subagent/tasks' || req.url.endsWith('/messages'))) {
+  if ((bookExchange || sessionRuns || workSubagentModels) && (req.url === '/api/subagent/tasks' || req.url.endsWith('/messages') || workSubagentModels && req.url.endsWith('/retry'))) {
     const input = JSON.parse(body);
     const parent = tasks.find(task => task.id === id);
     const task = {id:'sub_book_' + tasks.length, sceneId:input.scene_id ?? parent?.sceneId, workdir:input.workdir ?? parent?.workdir,
       session:parent?.session ?? 'work-' + req.headers['x-work-launch'], parentTaskId:parent?.id, brief:input.brief ?? input.message,
       status:'running', createdAt:Date.now()};
+    if (workSubagentModels) {
+      task.modelSelection = input.modelSelection === undefined ? parent?.modelSelection : input.modelSelection ?? undefined;
+      task.brief ??= parent?.brief;
+    }
     tasks.push(task);
     details[task.id] = {taskId:task.id, steps:[{kind:'started', at:task.createdAt, input:task.brief}]};
     res.writeHead(200, {'Content-Type':'application/json'});
@@ -208,7 +214,7 @@ workTest: try {
     for (const name of ['loom.html','chat.js','chat.css','highlight.css']) await copyFile(path.join('desktop/generated',name),path.join(assets,name));
   }
   await writeFile(path.join(root,'.portal-ready.json'),JSON.stringify({pid:123,nonce:'work-fixture'}));
-  await writeFile(path.join(root,'.portal-work.json'),JSON.stringify({pid:123,nonce:'work-fixture',port,token:'fixture-private-capability',launchAdmission:'fixture-epoch',images:true,steerAttachments:true,workflowCallbacks:true,questionCallbacks:true}));
+  await writeFile(path.join(root,'.portal-work.json'),JSON.stringify({pid:123,nonce:'work-fixture',port,token:'fixture-private-capability',launchAdmission:'fixture-epoch',images:true,steerAttachments:true,workflowCallbacks:true,questionCallbacks:true,modelSelection:workSubagentModels}));
   await writeFile(path.join(assets,'index.html'),'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/work.css"><div id="root"></div><script type="module" src="/work.js"></script>');
   await rendererBuild({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client';
@@ -219,7 +225,7 @@ workTest: try {
     window.chooseWorkProject=directory=>projectDirectories.unshift(directory);
     const app = new AppModel({prepareWorkSessionDirectory:window.beings.prepareWorkSessionDirectory,revealLocalFile:window.beings.revealLocalFile,platform:'darwin',plugins:${workPlugin} ? window.beings.plugins : undefined,onToolApproval:window.beings.onToolApproval,toolApprovalPending:window.beings.toolApprovalPending,answerToolApproval:window.beings.answerToolApproval,copyText:text=>window.beings.copyText(text),openCodexThread:id=>window.beings.openCodexThread(id),choose:async()=>projectDirectories.shift()||null,appearance:async theme=>theme||'light',notifications:async()=>({supported:false,preferences:{}}),clientStartup:async()=>({supported:false}),browserBounds:async()=>{},browserState:async()=>({open:false,tabs:[]}),onBrowser:()=>()=>{},onWorkChanged:window.beings.onWorkChanged,onSceneTasks:()=>()=>{},sceneTasks:async()=>({endpoint:'fixture-being',tasks:[]})});
     app.start=()=>()=>{};app.startup='ready';app.connection='online';app.sbsKnown=true;
-    app.snapshot={settings:{hasToken:true,being:'Willow',endpoint:'fixture-being'},portal:{phase:'connected',logs:[]},kits:[],chatScene:{scene_id:'scene-main',scene_meta:{scene_label:'主对话'}},chatSessions:[{scene_id:'scene-main',scene_meta:{scene_label:'主对话'}}]};
+    app.snapshot={settings:{hasToken:true,being:'Willow',endpoint:'fixture-being'},portal:{phase:'connected',logs:[]},kits:[],chatScene:{scene_id:'scene-main',scene_meta:{scene_label:${JSON.stringify(workI18n ? 'Main chat' : '主对话')}}},chatSessions:[{scene_id:'scene-main',scene_meta:{scene_label:${JSON.stringify(workI18n ? 'Main chat' : '主对话')}}}]};
     if (${workFrame}) {
       app.snapshot.settings.being = 'willow-id';
       app.homeState = { authenticated: true, desktopAccess: 'linked', beingName: 'My Being', viewer: 'closed' };
@@ -242,7 +248,7 @@ workTest: try {
     import {codexDetail} from './desktop/main/agent-bridge/codex';
     import {ChatProxy} from './desktop/main/chat/proxy';
     import {createDesktopCommands} from './desktop/main/chat/desktop-commands';
-    import {TownClient} from './desktop/main/town/client';
+    import { TownClient } from './desktop/shared/town/client';
     import {registerLocalProtocol} from './desktop/main/app/protocol';
     import {LocalFilePreviews} from './desktop/main/app/local-file-preview';
     import {PluginRegistry,readPlugin} from './desktop/main/plugins/registry';
@@ -394,6 +400,10 @@ workTest: try {
         return response.json();
       });
       network.sceneIds=()=>['scene-main'];
+      if (${workSubagentModels}) network.subagentModels=async()=>[
+        {id:'primary',name:'Primary',models:[{id:'model-a',name:'Primary A'}]},
+        {id:'secondary',name:'Secondary',models:[{id:'model-b',name:'Secondary B'}]},
+      ];
       network.readDetails=(_endpoint,ids)=>Promise.all(ids.map(id=>net.fetch('http://127.0.0.1:${port}/fixture/details/'+id).then(r=>r.json())));
       let collecting = true;
       globalThis.setWorkCollection = enabled => { collecting = enabled; };
@@ -411,10 +421,10 @@ workTest: try {
         if (route==='/api/stream/active') return new Response(null,{status:204});
         if (route==='/api/history') return net.fetch('http://127.0.0.1:${port}/fixture/history'+new URL(url).search);
         return Response.json({being_name:'Willow',sbs_enabled:false});
-      },{scene_id:'scene-main',scene_meta:{scene_label:'主对话'}}) : new ChatProxy(()=>undefined);
+      },{scene_id:'scene-main',scene_meta:{scene_label:${JSON.stringify(workI18n ? 'Main chat' : '主对话')}}}) : new ChatProxy(()=>undefined);
       network.resolveChatSource=(_endpoint,scene,ref,signal)=>proxy.workChatSource('https://fixture.test',scene,ref,signal);
       if (${chatCollaboration}) proxy.onWorkSplit=(_endpoint,scene,split)=>network.saveSplit('fixture-being',scene,split);
-      const window=new BrowserWindow({width:1280,height:900,webPreferences:{contextIsolation:true,sandbox:true,nodeIntegration:false,preload:${JSON.stringify(path.join(root,'preload.cjs'))}}});
+      const window=new BrowserWindow({width:1280,height:900,webPreferences:{additionalArguments:${JSON.stringify(workI18n ? ['--town-locale=en'] : [])},contextIsolation:true,sandbox:true,nodeIntegration:false,preload:${JSON.stringify(path.join(root,'preload.cjs'))}}});
       let plugins;
       if (${workPlugin}) {
         plugins = new PluginRegistry(${JSON.stringify(path.join(root, 'plugins'))}, {
@@ -422,7 +432,7 @@ workTest: try {
           call: async () => { throw new Error('Unexpected plugin service'); },
         }, event => window.webContents.send('beings:plugin-event',event));
         if (!(await plugins.list()).plugins.some(plugin=>plugin.manifest.id==='beings.work-example'))
-          await plugins.install(await readPlugin('plugins/work-example'), {kind:'local'});
+          await plugins.install(await readPlugin('plugins/work-example'), {kind:${JSON.stringify(workI18n ? 'bundled' : 'local')}});
         const handle = (channel,callback) => ipcMain.handle(channel,(_event,...args)=>callback(...args));
         registerPluginsIpc({handle,exclusive:operation=>operation(),window:()=>window,registry:plugins,fetcher:globalThis.fetch});
         handle('beings:plugins-context',()=>{});
@@ -430,7 +440,7 @@ workTest: try {
       registerLocalProtocol(${JSON.stringify(assets)}, proxy, { plugins, localFiles: files, work: network, town });
       if (${attentionDelivery}) {
         const handle=network.handle.bind(network);
-        network.handle=(request, launch)=>{
+        network.handle=request=>{
           if (globalThis.fixtureUnavailableAttention && request.method === 'GET' && new URL(request.url).pathname === '/api/work/attention') {
             return Promise.resolve(Response.json({error:'测试队列暂时不可用'}, {status:503, headers:{'Access-Control-Allow-Origin':'beings://desktop'}}));
           }
@@ -439,7 +449,7 @@ workTest: try {
             globalThis.fixtureUnavailableAsk=undefined;
             return Promise.resolve(Response.json({error:'测试连接中断，请重试。'}, {status:503, headers:{'Access-Control-Allow-Origin':'beings://desktop'}}));
           }
-          return handle(request, launch);
+          return handle(request);
         };
       }
       network.onChanged=endpoint=>{
@@ -451,7 +461,7 @@ workTest: try {
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         workContext:(args,signal,sceneId)=>network.context(args,signal,sceneId),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
-      network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workFallback ? 'full-access' : 'supervised')};
+      network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workI18n || workFallback ? 'full-access' : 'supervised')};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
       network.confirmCommand=(title,detail,signal,livePermissionMode)=>commands.confirmOperation({title,message:'允许 Being 执行此事项操作？',detail,signal,livePermissionMode});
@@ -478,7 +488,7 @@ workTest: try {
     });
     app.on('window-all-closed',()=>app.quit());
   `},bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:path.join(root,'main.cjs')});
-  const launchOptions={executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}};
+  const launchOptions={executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,TOWN_LOCALE:workI18n ? 'en' : 'zh',PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}};
   app=await launchDesktop(launchOptions);
   const page=await app.firstWindow();page.setDefaultTimeout(12000);
   const callWork=(verb,fields,sceneId)=>app.evaluate((_electron,{raw,sceneId})=>globalThis.beingWorkCommand(raw,sceneId),
@@ -488,7 +498,41 @@ workTest: try {
   cdp.on('Network.responseReceived',({response})=>{if(response.url.includes('/api/subagent/')||response.url.includes('/api/work/')||response.url.endsWith('/api/contacts')||response.url.startsWith('beings://codex/')||response.url.startsWith('beings://deepseek/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.reload();
+  if (workI18n) {
+    await page.getByRole('button', { name: 'Plan a goal with Being' }).waitFor();
+    const plugin = page.frameLocator('iframe.plugin-frame');
+    await page.evaluate(async () => {
+      await window.workApp.plugins.refresh();
+      window.workApp.plugins.open('beings.work-example', 'main');
+    });
+    await plugin.getByRole('navigation', { name: 'Work pages' }).waitFor();
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('事项示例')), false);
+    assert.equal(await plugin.locator('html').getAttribute('lang'), 'en-US');
+    await plugin.getByRole('button', { name: 'New goal' }).click();
+    const form = plugin.getByRole('dialog');
+    const title = '保留原文 {title}';
+    await form.getByLabel('Title').fill(title);
+    const request = page.waitForResponse(response => new URL(response.url()).pathname === '/api/work/goals' && response.request().method() === 'POST');
+    await form.getByRole('button', { name: 'Create', exact: true }).click();
+    const response = await request;
+    assert.equal(response.status(), 201);
+    assert.equal(response.request().postDataJSON().title, title);
+    assert.equal((await response.json()).version, 1);
+    await plugin.getByText(title, { exact: true }).waitFor();
+    await plugin.getByRole('button', { name: 'All tasks' }).click();
+    await plugin.getByRole('searchbox', { name: 'Search tasks' }).waitFor();
+    await page.screenshot({ path: path.join(output, 'work-english.png'), animations: 'disabled' });
+    assert.deepEqual(errors, []);
+    console.log('PASS: English Work and Grove, localized navigation and form labels, unmodified goal text.');
+    break workTest;
+  }
   await page.getByRole('button',{name:'事项',exact:true}).waitFor();
+  if (workSubagentModels) {
+    const { runSubagentModels } = await import('./work-model-journey.mjs');
+    await runSubagentModels({ page, received, tasks, callWork });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
   if (workFrame) {
     await page.setViewportSize({ width: 1440, height: 900 });
     const sidebar = page.getByRole('complementary', { name: '事项导航' });
@@ -855,7 +899,7 @@ workTest: try {
     assert.deepEqual(await progressValues(projectProgress.getByRole('progressbar')), [1, 2]);
     assert.equal((await callWork('project ' + project.id)).progress.label, expected);
     await projectTabs.getByRole('tab', { name: '任务', exact: true }).click();
-    await page.evaluate(() => window.workApp.work.setTaskView({ filters: { stage: ['todo'] } }));
+    await page.evaluate(() => window.workApp.work.views.update({ filters: { stage: ['todo'] } }));
     const visibleTaskRows = taskCollection.locator('[data-work-item^="work_"]');
     await visibleTaskRows.nth(1).waitFor();
     assert.equal(await visibleTaskRows.count(), 2);

@@ -41,6 +41,7 @@ try {
       preview: async (release, input) => { f.previews++; f.previewInput = input; return { id: 'mail-intent', expires_at: new Date(Date.now() + 60000).toISOString(), requires_adoption: false, read_actions: ['list_messages'], write_actions: ['send_mail'], scopes: [], permission_notes: ['仅使用你授权的邮箱。'] }; },
       confirm: async (id, input) => {
         f.confirmInput = input;
+        await new Promise(resolve => { f.releaseConfirm = resolve; });
         f.accounts = [{ id: 'qq-account', display_name: input.values.email, auth_type: 'custom_credential', status: 'active', usable: true, grant_revoked: false, requires_adoption: false, installation_ids: ['mail-install'] }];
         f.installed = [{ id: 'mail-install', root_release_id: 'qq-mail', desired_state: 'enabled', status: 'ready', revision: 1 }];
         return { id, release_id: 'qq-mail', status: 'ready', connection_id: 'qq-account', installation_id: 'mail-install' };
@@ -78,7 +79,12 @@ try {
   await settings.screenshot({ path: 'output/playwright/connectors-mail-form.png' });
   await settings.getByLabel(/^Email Address/).fill('fixture@qq.com');
   await settings.getByLabel(/^Authorization Code/).fill('fixture-code-only');
-  await settings.getByRole('button', { name: '连接并启用', exact: true }).click();
+  const confirmConnection = settings.getByRole('button', { name: '连接并启用', exact: true });
+  await confirmConnection.click();
+  await page.waitForFunction(() => mailFixture.releaseConfirm);
+  assert(await confirmConnection.isDisabled(), 'A pending confirmation cannot be submitted twice');
+  assert(await settings.getByRole('button', { name: '取消授权', exact: true }).isDisabled(), 'Cancellation waits for confirmation to settle');
+  await page.evaluate(() => mailFixture.releaseConfirm());
   await settings.locator('.connector-tools-toggle[aria-expanded=false]').click();
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).waitFor();
   assert(await settings.getByRole('button', { name: 'fixture@qq.com 已连接', exact: true }).getAttribute('aria-pressed') === 'true');
@@ -118,6 +124,23 @@ try {
   await settings.getByRole('switch', { name: 'send_mail', exact: true }).waitFor();
   assert(await settings.getByRole('switch', { name: 'send_mail', exact: true }).isChecked(), 'Tool changes persist after reopening');
   assert(!await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked());
+  // A successful save must not cache a different tool's uncommitted optimistic value.
+  await page.evaluate(() => { mailFixture.holdUpdate = true; });
+  await settings.getByRole('switch', { name: 'list_messages', exact: true }).check();
+  await page.waitForFunction(() => mailFixture.releaseUpdate);
+  await page.evaluate(() => { mailFixture.holdUpdate = false; mailFixture.rows[0].revision++; });
+  await settings.getByRole('switch', { name: 'send_mail', exact: true }).uncheck();
+  await settings.locator('input[aria-label="send_mail"]:not(:disabled)').waitFor();
+  await page.evaluate(() => { mailFixture.releaseUpdate(); mailFixture.releaseUpdate = undefined; });
+  await settings.getByRole('alert').filter({ hasText: '工具设置已变化' }).waitFor();
+  await back();
+  await card().click();
+  await settings.locator('.connector-tools-toggle[aria-expanded=false]').click();
+  assert(!await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked(), 'Reopening discards the failed change');
+  assert(!await settings.getByRole('switch', { name: 'send_mail', exact: true }).isChecked(), 'Reopening preserves the concurrent successful save');
+  await settings.getByRole('switch', { name: 'send_mail', exact: true }).click();
+  await settings.getByRole('button', { name: '确认开启', exact: true }).click();
+  await page.waitForFunction(() => mailFixture.rows[1].enabled);
   // An external tool change must recover the latest revision before a retry.
   await page.evaluate(() => mailFixture.rows[0].revision++);
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).click();

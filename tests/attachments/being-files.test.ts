@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeFileReference, parseBeingFiles, beingFileBlocks } from '../../desktop/shared/being-files';
+import { homeFileReference, parseBeingFiles, beingFileBlocks } from '../../desktop/shared/files/being';
 const path = 'artifacts/报告 #100%.html';
 const url = 'https://home.beings.town/v1/me/files/content?' + new URLSearchParams({ path });
 const file = { path, url, name: '文件交付链路测试', size: 5446, content_type: 'text/html', sha256: 'e'.repeat(64), caption: '云电脑生成 · 自包含 · 无外链' };

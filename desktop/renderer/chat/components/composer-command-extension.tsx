@@ -1,3 +1,4 @@
+import { t } from '../../locales/chat';
 import { Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { AllSelection, Plugin, Selection, type EditorState } from '@tiptap/pm/state';
@@ -7,21 +8,29 @@ import { workDraftReference, workMentionMarkdown } from '../../shared/lib/naviga
 import { Icon } from '../../shared/icons/icon';
 import styles from './work-draft-references.module.scss';
 
-export type WorkReferencePresentation = (href: string) => { context: string; open: () => void } | undefined;
+export type WorkReferencePresentation = (
+  href: string,
+) => { context: string; open: () => void } | undefined;
 
 const nodeName = 'composerCommand';
-const commandFor = (token: string) => composerCommands.find(command =>
-  [command.id, ...command.aliases].some(name => '/' + name.toLowerCase() === token.toLowerCase()));
+const commandFor = (token: string) =>
+  composerCommands.find((command) =>
+    [command.id, ...command.aliases].some(
+      (name) => '/' + name.toLowerCase() === token.toLowerCase(),
+    ),
+  );
 
 /** Keep slash source and Work references in Markdown while presenting them as atomic labels. */
 function normalizeCommands(state: EditorState) {
   const existing: { from: number; to: number; token: string }[] = [];
   const workMentions: { from: number; to: number; token: string; href: string }[] = [];
   state.doc.descendants((node, pos) => {
-    if (node.type.name === nodeName && !node.attrs.href) existing.push({ from: pos, to: pos + node.nodeSize, token: node.attrs.token });
+    if (node.type.name === nodeName && !node.attrs.href)
+      existing.push({ from: pos, to: pos + node.nodeSize, token: node.attrs.token });
     if (node.text?.startsWith('@')) {
-      const href = node.marks.find(mark => mark.type.name === 'link')?.attrs.href;
-      if (href && workDraftReference(href)) workMentions.push({ from: pos, to: pos + node.nodeSize, token: node.text, href });
+      const href = node.marks.find((mark) => mark.type.name === 'link')?.attrs.href;
+      if (href && workDraftReference(href))
+        workMentions.push({ from: pos, to: pos + node.nodeSize, token: node.text, href });
     }
   });
   const desired: { from: number; to: number; token: string; id: string }[] = [];
@@ -31,33 +40,52 @@ function normalizeCommands(state: EditorState) {
     const positions: number[] = [];
     first.forEach((node, offset) => {
       const from = offset + 1;
-      const text = node.marks.length ? '\ufffc' : node.isText ? node.text! : node.type.name === nodeName && !node.attrs.href ? String(node.attrs.token) : '\ufffc';
-      for (let i = 0; i < text.length; i++) positions[source.length + i] = from + (node.isText ? i : 0);
+      const text = node.marks.length
+        ? '\ufffc'
+        : node.isText
+          ? node.text!
+          : node.type.name === nodeName && !node.attrs.href
+            ? String(node.attrs.token)
+            : '\ufffc';
+      for (let i = 0; i < text.length; i++)
+        positions[source.length + i] = from + (node.isText ? i : 0);
       source += text;
       positions[source.length] = from + node.nodeSize;
     });
     const pattern = /\s*(\/[^\s/]+)(\s+|$)/gy;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(source))) {
-      const token = match[1], command = commandFor(token);
+      const token = match[1],
+        command = commandFor(token);
       if (!command) break;
       const start = match.index + match[0].indexOf('/');
-      const from = positions[start], to = positions[start + token.length];
+      const from = positions[start],
+        to = positions[start + token.length];
       // An unfinished token stays editable while the slash picker is filtering.
-      if (!match[2] && !existing.some(node => node.from === from && node.to === to)) break;
+      if (!match[2] && !existing.some((node) => node.from === from && node.to === to)) break;
       desired.push({ from, to, token, id: command.id });
     }
   }
   const changes = [
-    ...existing.filter(node => !desired.some(next => next.from === node.from && next.to === node.to))
-      .map(node => ({ ...node, content: state.schema.text(node.token) })),
-    ...desired.filter(node => !existing.some(prev => prev.from === node.from && prev.to === node.to))
-      .map(node => ({ ...node, content: state.schema.nodes[nodeName].create({ id: node.id, token: node.token }) })),
-    ...workMentions.map(({ from, to, token, href }) => ({ from, to, content: state.schema.nodes[nodeName].create({ token, href }) })),
+    ...existing
+      .filter((node) => !desired.some((next) => next.from === node.from && next.to === node.to))
+      .map((node) => ({ ...node, content: state.schema.text(node.token) })),
+    ...desired
+      .filter((node) => !existing.some((prev) => prev.from === node.from && prev.to === node.to))
+      .map((node) => ({
+        ...node,
+        content: state.schema.nodes[nodeName].create({ id: node.id, token: node.token }),
+      })),
+    ...workMentions.map(({ from, to, token, href }) => ({
+      from,
+      to,
+      content: state.schema.nodes[nodeName].create({ token, href }),
+    })),
   ];
   if (!changes.length) return null;
   const tr = state.tr;
-  for (const change of changes.sort((a, b) => b.from - a.from)) tr.replaceWith(change.from, change.to, change.content);
+  for (const change of changes.sort((a, b) => b.from - a.from))
+    tr.replaceWith(change.from, change.to, change.content);
   return tr;
 }
 
@@ -68,24 +96,62 @@ function CommandLabel({ node, selected, extension, editor, getPos }: NodeViewPro
   if (reference) {
     const title = String(node.attrs.token).slice(1);
     const label = reference.context + ' · ' + title;
-    return <NodeViewWrapper as="span" className={styles.reference} contentEditable={false} data-work-mention>
-      <button type="button" onClick={reference.open} aria-label={'查看引用 · ' + label} title={label}>
-        <Icon name="rail-work" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        <span>{title}</span>
-      </button>
-      <button type="button" aria-label={'移除引用 · ' + label} onClick={() => {
-        const from = getPos();
-        if (typeof from === 'number') editor.chain().deleteRange({ from, to: from + node.nodeSize }).focus().run();
-      }}>
-        <Icon name="chat-close" width="12" height="12" />
-      </button>
-    </NodeViewWrapper>;
+    return (
+      <NodeViewWrapper
+        as="span"
+        className={styles.reference}
+        contentEditable={false}
+        data-work-mention
+      >
+        <button
+          type="button"
+          onClick={reference.open}
+          aria-label={t('viewReference', { label })}
+          title={label}
+        >
+          <Icon
+            name="rail-work"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+          />
+          <span>{title}</span>
+        </button>
+        <button
+          type="button"
+          aria-label={t('removeReference', { label })}
+          onClick={() => {
+            const from = getPos();
+            if (typeof from === 'number')
+              editor
+                .chain()
+                .deleteRange({ from, to: from + node.nodeSize })
+                .focus()
+                .run();
+          }}
+        >
+          <Icon name="chat-close" width="12" height="12" />
+        </button>
+      </NodeViewWrapper>
+    );
   }
-  return <NodeViewWrapper as="span" className={`composer-command-token${selected ? ' is-selected' : ''}`}
-    style={mention ? { maxWidth: '100%', overflowWrap: 'anywhere' } : { whiteSpace: 'nowrap' }} contentEditable={false} data-command={command?.id}
-    data-work-mention={mention || undefined} title={node.attrs.token} aria-label={command ? `${command.label} (${node.attrs.token})` : node.attrs.token}>
-    {command && <ComposerMenuIcon kind={command.id}/>}<span>{command?.label || node.attrs.token}</span>
-  </NodeViewWrapper>;
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={`composer-command-token${selected ? ' is-selected' : ''}`}
+      style={mention ? { maxWidth: '100%', overflowWrap: 'anywhere' } : { whiteSpace: 'nowrap' }}
+      contentEditable={false}
+      data-command={command?.id}
+      data-work-mention={mention || undefined}
+      title={node.attrs.token}
+      aria-label={command ? `${command.label} (${node.attrs.token})` : node.attrs.token}
+    >
+      {command && <ComposerMenuIcon kind={command.id} />}
+      <span>{command?.label || node.attrs.token}</span>
+    </NodeViewWrapper>
+  );
 }
 
 const ComposerCommandNode = Node.create<{ workReference?: WorkReferencePresentation }>({
@@ -98,7 +164,10 @@ const ComposerCommandNode = Node.create<{ workReference?: WorkReferencePresentat
   addAttributes: () => ({ id: { default: '' }, token: { default: '' }, href: { default: '' } }),
   renderHTML: ({ node }) => ['span', { 'data-composer-command': node.attrs.id }, node.attrs.token],
   renderText: ({ node }) => node.attrs.token,
-  renderMarkdown: node => node.attrs?.href ? workMentionMarkdown(node.attrs.token, node.attrs.href) : node.attrs?.token || '',
+  renderMarkdown: (node) =>
+    node.attrs?.href
+      ? workMentionMarkdown(node.attrs.token, node.attrs.href)
+      : node.attrs?.token || '',
   addNodeView: () => ReactNodeViewRenderer(CommandLabel),
   addKeyboardShortcuts() {
     const remove = (direction: 'before' | 'after') => {
@@ -112,20 +181,32 @@ const ComposerCommandNode = Node.create<{ workReference?: WorkReferencePresentat
     const collapseAll = (end: boolean) => {
       const { state, view } = this.editor;
       if (!(state.selection instanceof AllSelection)) return false;
-      view.dispatch(state.tr.setSelection(end ? Selection.atEnd(state.doc) : Selection.atStart(state.doc)));
+      view.dispatch(
+        state.tr.setSelection(end ? Selection.atEnd(state.doc) : Selection.atStart(state.doc)),
+      );
       return true;
     };
-    return { Backspace: () => remove('before'), Delete: () => remove('after'),
-      ArrowLeft: () => collapseAll(false), ArrowRight: () => collapseAll(true) };
+    return {
+      Backspace: () => remove('before'),
+      Delete: () => remove('after'),
+      ArrowLeft: () => collapseAll(false),
+      ArrowRight: () => collapseAll(true),
+    };
   },
   onCreate() {
     const tr = normalizeCommands(this.editor.state);
     if (tr) this.editor.view.dispatch(tr);
   },
   addProseMirrorPlugins() {
-    return [new Plugin({ appendTransaction: (transactions, _oldState, state) =>
-      transactions.some(tr => tr.docChanged) ? normalizeCommands(state) : null })];
+    return [
+      new Plugin({
+        appendTransaction: (transactions, _oldState, state) =>
+          transactions.some((tr) => tr.docChanged) ? normalizeCommands(state) : null,
+      }),
+    ];
   },
 });
 
-export const composerEditorExtensions = (workReference: WorkReferencePresentation) => [ComposerCommandNode.configure({ workReference })];
+export const composerEditorExtensions = (workReference: WorkReferencePresentation) => [
+  ComposerCommandNode.configure({ workReference }),
+];

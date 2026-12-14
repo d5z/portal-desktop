@@ -1,0 +1,227 @@
+#client-settings-dialog .connector-accounts {
+  display: grid;
+  gap: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--settings-page);
+}
+
+#client-settings-dialog button.connector-account-row {
+  width: 100%;
+  min-height: 58px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+}
+
+#client-settings-dialog .connector-accounts > .connector-account-row[aria-pressed='true'] {
+  background: transparent;
+}
+
+#client-settings-dialog button.connector-account-row:hover:not(:disabled) {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .connector-account-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  > .connector-account-row {
+    flex: 1;
+    min-width: 0;
+  }
+
+  > .connector-account-connect {
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: var(--radius-xl);
+  }
+}
+
+#client-settings-dialog .connector-account-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  color: var(--secondary);
+  background: transparent;
+  font-weight: 400;
+  text-align: left;
+}
+
+#client-settings-dialog .connector-account-add:hover:not(:disabled) {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .connector-account-add .connector-line-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+#client-settings-dialog .connector-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+#client-settings-dialog .connector-section-heading h4 {
+  margin: 0;
+}
+
+#client-settings-dialog .connector-app-summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 80px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--settings-page);
+}
+
+#client-settings-dialog .connector-app-summary small,
+#client-settings-dialog .connector-apps-heading span {
+  color: var(--secondary);
+  font-weight: 400;
+}
+
+#client-settings-dialog .connector-auto-channel {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#client-settings-dialog .connector-auto-channel-copy {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#client-settings-dialog .connector-auto-channel-copy .form-error {
+  margin: 0;
+}
+
+#client-settings-dialog .connector-auto-channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#client-settings-dialog .connector-info-section > .connector-apps-heading {
+  color: var(--text);
+  font-weight: 500;
+}
+
+#client-settings-dialog .connector-skills-section {
+  margin-top: 28px;
+}
+
+#client-settings-dialog .connector-skills-section > h4 {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: var(--font-ui);
+  font-weight: 500;
+}
+
+#client-settings-dialog .connector-skills-section > h4 span {
+  color: var(--secondary);
+  font-weight: 400;
+}
+
+#client-settings-dialog .connector-skill-list {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--settings-page);
+}
+
+#client-settings-dialog .connector-skill-row {
+  min-width: 0;
+  padding: 12px 20px;
+  overflow-wrap: anywhere;
+}
+
+#client-settings-dialog .connector-skill-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+#client-settings-dialog .connector-skill-copy > svg {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin-top: 0;
+  color: var(--secondary);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+#client-settings-dialog .connector-skill-copy h5 {
+  margin: 0 0 4px;
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+
+#client-settings-dialog .connector-skill-copy p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 1.45;
+}
+
+#client-settings-dialog .connector-skills-more {
+  width: 100%;
+  padding: 16px 24px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  font-size: var(--font-sm);
+  text-align: right;
+}
+
+#client-settings-dialog .connector-skills-more:hover {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .connector-account-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#client-settings-dialog .connector-account-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+#client-settings-dialog .connector-account-edit {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--secondary);
+}
+
+#client-settings-dialog .connector-account-row > strong {
+  flex-shrink: 0;
+  margin-left: 16px;
+}

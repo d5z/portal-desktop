@@ -1,0 +1,131 @@
+/* Cue-inspired settings and Being profile surfaces. */
+#client-settings-dialog {
+  width: min(1080px, calc(100vw - 48px));
+  height: min(760px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  box-shadow:
+    0 24px 90px rgb(20 24 32 / 18%),
+    0 4px 16px rgb(20 24 32 / 8%);
+
+  --utility-radius: var(--radius-surface);
+}
+
+#client-settings-dialog .client-settings-content {
+  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-rows: 78px minmax(0, 1fr);
+  background: var(--bg);
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading,
+#client-settings-dialog .settings-tabs {
+  background: var(--control);
+  border-right: 1px solid var(--line);
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading {
+  padding: 24px 24px 16px;
+}
+
+#client-settings-dialog .dialog-heading h2 {
+  font-size: var(--font-title);
+  letter-spacing: -0.02em;
+}
+
+#client-settings-dialog .settings-tabs {
+  gap: 0;
+  padding: 12px 14px 24px;
+}
+
+#client-settings-dialog .settings-tab-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#client-settings-dialog .settings-tab-separator {
+  display: block;
+  height: 1px;
+  margin: 12px 10px;
+  background: var(--line);
+}
+
+#client-settings-dialog .settings-tabs button {
+  min-height: 44px;
+  padding: 11px 12px;
+  border-radius: var(--radius-lg);
+  font-size: var(--font-sm);
+}
+
+#client-settings-dialog .settings-tabs button[aria-selected='true'] {
+  background: var(--surface);
+  box-shadow: none;
+}
+
+#client-settings-dialog .settings-page-heading {
+  min-height: 84px;
+  padding: 24px 48px 20px;
+}
+
+#client-settings-dialog .settings-page-title {
+  font-size: var(--font-xl);
+  letter-spacing: -0.025em;
+}
+
+#client-settings-dialog .dialog-body {
+  padding: 0 48px 36px;
+}
+
+#client-settings-dialog .settings-inline-body {
+  padding-inline: 48px;
+}
+
+#client-settings-dialog .settings-item-list {
+  display: grid;
+  gap: 12px;
+}
+
+#client-settings-dialog .settings-item-list > .settings-item,
+#client-settings-dialog .permission-settings-section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--control);
+}
+
+#client-settings-dialog .settings-item-list > .settings-item {
+  min-height: 72px;
+  padding: 18px 20px;
+  border-bottom: 0;
+}
+
+#client-settings-dialog .settings-group,
+#client-settings-dialog .general-settings-group {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#client-settings-dialog .settings-group h3 {
+  margin: 12px 0 6px;
+}
+
+#client-settings-dialog .permission-settings-section {
+  margin: 0;
+  padding: 18px 20px;
+}
+
+#client-settings-dialog .settings-inline-body :is(.portal-card, .settings-page-link, .llm-current) {
+  border-radius: var(--radius-surface);
+}
+
+#client-settings-dialog .settings-page-link {
+  width: 100%;
+  margin-inline: 0;
+  padding: 16px 12px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+}

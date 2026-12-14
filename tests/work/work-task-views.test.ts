@@ -1,4 +1,8 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { WorkModel } from '../../desktop/renderer/work/models/work';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { WorkLabelChips } from '../../desktop/renderer/work/tasks/task-labels';
 import { combineTaskFilters, defaultTaskView, orderTaskView, taskGroups, matchTaskView, readSavedTaskViews, showTaskField, taskFilterOptions, taskStageVisible, type TaskDisplay, type TaskFilters } from '../../desktop/renderer/work/models/task-view';
 import type { WorkItem } from '../../desktop/shared/work/domain';
 
@@ -15,6 +19,63 @@ const groups = (rows: WorkItem[], display: TaskDisplay, grouping: 'none' | 'proj
   taskGroups(orderTaskView(rows.filter(row => taskStageVisible(row.stage, display)), display.sort, display.direction), grouping, projects,
     taskFilterOptions(rows, projects, scope), scope, {}, display);
 const ids = (rows: readonly WorkItem[]) => rows.map(task => task.id);
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('owns draft navigation, group expansion and pinned task views per Being', () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  const work = new WorkModel();
+  const leave = vi.fn();
+  work.configure('first');
+  work.openGoals('origin');
+  work.views.togglePinnedView('sessions');
+  work.views.start('new');
+  work.views.updateDraft({ name: 'Review' });
+  work.views.setGroupOpen('priority', 'high', true);
+  expect(work.views.deferNavigation(leave)).toBe(true);
+  work.configure('second');
+  expect(work.views.draft).toBeUndefined();
+  expect(work.views.pendingNavigation).toBeUndefined();
+  expect(work.views.pinned).toEqual([]);
+  work.configure('first');
+  expect(work.panel).toBe('items');
+  expect(work.views.pinned).toEqual(['sessions']);
+  expect(work.views.draft?.definition.name).toBe('Review');
+  expect(work.views.groupOpen('priority', 'high', false)).toBe(false);
+  expect(work.views.cancelDraft()).toBe(true);
+  expect(work.panel).toBe('goals');
+  expect(work.goalId).toBe('origin');
+  expect(leave).not.toHaveBeenCalled();
+});
+
+it('retains the edited view and defers navigation when persistence fails', () => {
+  const work = new WorkModel();
+  const leave = vi.fn();
+  work.configure('first');
+  vi.stubGlobal('localStorage', { setItem() { throw new DOMException('full', 'QuotaExceededError'); } });
+  work.views.start('new');
+  work.views.updateDraft({ name: 'Review' });
+  expect(work.views.deferNavigation(leave)).toBe(true);
+  work.views.leaveEditor('save');
+  expect(leave).not.toHaveBeenCalled();
+  expect(work.views.error).toBeTruthy();
+  expect(work.views.draft?.definition.name).toBe('Review');
+  expect(work.views.saved).toEqual([]);
+});
+
+it('keeps saved label text and colors when the display language changes', () => {
+  const chips = renderToStaticMarkup(createElement(WorkLabelChips, { labels: ['生活', 'Personal'] }));
+  expect(chips).toContain('生活');
+  expect(chips).toContain('Personal');
+  expect(chips.match(/background-color:#78a18b/g)).toHaveLength(2);
+  const custom = renderToStaticMarkup(createElement(WorkLabelChips, { labels: ['Personal notes'] }));
+  expect(custom).toContain('Personal notes');
+  expect(custom).not.toContain('background-color:');
+});
 
 it('uses quiet defaults for new views while retaining existing view settings', () => {
   const current = defaultTaskView.display;

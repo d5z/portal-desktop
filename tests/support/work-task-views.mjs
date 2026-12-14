@@ -135,7 +135,6 @@ export async function runWorkTaskViews({ page, reopen }) {
 
   const appointment = await request('items', 'POST', { projectId: project.id, title: '预约体检', labels: ['生活'], dueDate: '2026-12-15' });
   const guarded = await request('items', 'POST', { projectId: project.id, title: '派发待确认' });
-  await request('items/' + guarded.id + '/dispatch', 'POST', { scene_id: 'scene-main', before: '' });
   await request('items/' + first.id, 'PATCH', { dueDate: '2026-12-18', priority: 'high', labels: ['采购'] });
   const owner = { townId: 't_fixture_collaborator' };
   await request('items/' + first.id + '/assignee', 'PATCH', { assignee: owner });
@@ -247,6 +246,9 @@ export async function runWorkTaskViews({ page, reopen }) {
   await request('items/' + first.id, 'PATCH', { title: longTitle });
   await refresh();
   await projectTask.getByText(longTitle, { exact: true }).waitFor();
+  // Pending dispatches expire. Use a persistent signal to exercise the label at both widths.
+  const signal = row(list, 'sub_failed').locator('[data-signal="blocked"]');
+  await signal.locator('span').waitFor();
   await page.mouse.move(760, 490);
   await capture('task-list-linear-spacing-light');
   await page.evaluate(() => window.workApp.setTheme('dark'));
@@ -254,7 +256,9 @@ export async function runWorkTaskViews({ page, reopen }) {
   await page.setViewportSize({ width: 830, height: 690 });
   await assertProjectColumns();
   assert(await projectTask.evaluate(button => button.scrollWidth > button.clientWidth));
-  assert.equal(await row(list, guarded.id).locator('[data-signal] > span').isVisible(), false);
+  assert(await signal.isVisible(), 'the status dot stays visible in a narrow list');
+  assert.match(await signal.getAttribute('aria-label'), /已阻塞/);
+  assert.equal(await signal.locator('span').isVisible(), false);
   assert(await list.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
   await capture('task-list-linear-spacing-dark-narrow');
   await request('items/' + first.id, 'PATCH', { title: first.title });
@@ -420,6 +424,8 @@ export async function runWorkTaskViews({ page, reopen }) {
   await selection.getByText('成功 2 项，失败 0 项。').waitFor();
   assert.deepEqual((await item(first.id)).labels, ['采购', '本周']);
   assert.deepEqual((await item(appointment.id)).labels, ['生活', '本周']);
+  await request('items/' + guarded.id + '/dispatch', 'POST', { scene_id: 'scene-main', before: '' });
+  await refresh();
   await choose(first);
   await choose(guarded);
   await selection.getByRole('combobox', { name: '批量状态' }).selectOption('cancelled');
@@ -589,7 +595,7 @@ export async function runWorkTaskViews({ page, reopen }) {
     .then(() => viewMenu.getByRole('menuitem', { name: action, exact: true }).click());
   const rowsFor = (area, ids) => area.locator('[data-work-item]').evaluateAll((elements, accepted) =>
     elements.map(element => element.dataset.workItem).filter(id => accepted.includes(id)), ids);
-  const configuredViews = () => page.evaluate(() => structuredClone(window.workApp.work.savedTaskViews));
+  const configuredViews = () => page.evaluate(() => structuredClone(window.workApp.work.views.saved));
   const savedView = name => savedList.getByRole('button', { name, exact: true });
   const edit = page.getByRole('form', { name: '编辑视图', exact: true });
   const saveMenu = page.getByRole('dialog', { name: '保存视图', exact: true });
@@ -794,12 +800,12 @@ export async function runWorkTaskViews({ page, reopen }) {
   const restored = restarted.getByRole('form', { name: '编辑视图', exact: true });
   await restored.waitFor();
   assert.equal(await restored.getByRole('textbox', { name: '视图名称' }).inputValue(), '跨项目复核 · 草稿恢复');
-  assert.equal(await restarted.evaluate(() => window.workApp.work.savedTaskViews[0].name), '跨项目复核');
+  assert.equal(await restarted.evaluate(() => window.workApp.work.views.saved[0].name), '跨项目复核');
   const restoredSidebar = restarted.getByRole('complementary', { name: '事项导航', exact: true });
   await restoredSidebar.getByRole('button', { name: '全部任务', exact: true }).click();
   await restarted.getByRole('dialog', { name: '保存视图修改？', exact: true }).getByRole('button', { name: '保存', exact: true }).click();
   await restarted.locator('#view-title').getByText('全部任务', { exact: true }).waitFor();
-  assert.deepEqual(await restarted.evaluate(() => window.workApp.work.savedTaskViews.map(view => view.name)), ['跨项目复核 · 草稿恢复', '体检复核']);
+  assert.deepEqual(await restarted.evaluate(() => window.workApp.work.views.saved.map(view => view.name)), ['跨项目复核 · 草稿恢复', '体检复核']);
   const restoredViews = restoredSidebar.getByRole('navigation', { name: '视图', exact: true });
   const deleteView = async name => {
     await restoredViews.getByRole('button', { name, exact: true }).click({ button: 'right' });
@@ -839,6 +845,6 @@ export async function runWorkTaskViews({ page, reopen }) {
   }
   await restore.click();
   await restarted.getByRole('region', { name: '任务列表', exact: true }).getByText('发布网站首页', { exact: true }).waitFor();
-  assert.equal(await restarted.evaluate(() => window.workApp.work.taskView.display.showCancelled), false);
+  assert.equal(await restarted.evaluate(() => window.workApp.work.views.current.display.showCancelled), false);
   console.log('PASS task layout, filters, saved view lifecycle, draft persistence, exact conditions, ordering, and deletion');
 }

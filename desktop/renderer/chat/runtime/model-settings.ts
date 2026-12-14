@@ -1,6 +1,8 @@
-import { llmPaths } from '../../../shared/llm';
-import type { ChatState, ConfigResult, LlmConfig, RuntimeOptions } from '../models/chat';
-import { readLlmResponse } from '../services/llm-response';
+import { t } from '../../locales/chat-runtime';
+import { llmPaths, type ConfigResult, type LlmConfig } from '../../../shared/llm';
+import type { ChatState, RuntimeOptions } from '../models/chat';
+
+import { readLlmResponse } from '../../shared/services/being-model';
 import type { createStreamScheduler } from './scheduler';
 import type { createChatTransport } from './transport';
 
@@ -9,14 +11,17 @@ type ModelOptions = Pick<RuntimeOptions, 'onSbs'> & {
 };
 
 export function createModelSettings(
-  state: ChatState, options: ModelOptions, lifetime: AbortSignal,
+  state: ChatState,
+  options: ModelOptions,
+  lifetime: AbortSignal,
   { fetch, apiUrl, homeChat, configHeaders }: ReturnType<typeof createChatTransport>,
   { setTimeout, clearTimeout }: ReturnType<typeof createStreamScheduler>,
-  changed: () => void, effectiveDotClass: () => string,
+  changed: () => void,
+  effectiveDotClass: () => string,
 ) {
   let configStatusTimer: ReturnType<typeof setTimeout> = null,
     configReadRevision = 0;
-  function setConfigStatus(text: string, className = "") {
+  function setConfigStatus(text: string, className = '') {
     clearTimeout(configStatusTimer);
     state.configStatus = text;
     state.configStatusClass = className;
@@ -28,19 +33,16 @@ export function createModelSettings(
     state.configLoading = true;
     changed();
     try {
-      const res = await fetch(apiUrl(llmPaths.config), { cache: "no-store" });
+      const res = await fetch(apiUrl(llmPaths.config), { cache: 'no-store' });
       const cfg = await readLlmResponse<LlmConfig>(res);
-      if (!res.ok) throw new Error(cfg.error || "无法读取模型设置，请检查 Being 连接。");
+      if (!res.ok) throw new Error(cfg.error || t('unableToLoadModelSettingsCheck'));
       if (revision !== configReadRevision) return;
       state.config = cfg;
-      if (
-        sbsRevision === sbsConfigRevision &&
-        typeof cfg.sbs_enabled === "boolean"
-      )
+      if (sbsRevision === sbsConfigRevision && typeof cfg.sbs_enabled === 'boolean')
         setSbsEnabled(cfg.sbs_enabled, false);
-    } catch (e: any) {
+    } catch (e) {
       if (!lifetime.aborted && revision === configReadRevision)
-        setConfigStatus(e.message, "error");
+        setConfigStatus(e instanceof Error ? e.message : String(e), 'error');
     } finally {
       if (revision === configReadRevision) {
         state.configLoading = false;
@@ -51,35 +53,35 @@ export function createModelSettings(
   async function applyConfigChange(patch: Record<string, unknown>) {
     ++configReadRevision;
     state.configLoading = false;
-    setConfigStatus("正在应用设置…", "applying");
+    setConfigStatus(t('applyingSettings'), 'applying');
     try {
       const res = await fetch(apiUrl(llmPaths.config), {
-        method: "PATCH",
+        method: 'PATCH',
         headers: configHeaders(),
         body: JSON.stringify(patch),
       });
       const data = await readLlmResponse<ConfigResult>(res);
       if (data.needs_key) {
-        setConfigStatus(data.error || "请填写该服务商的 API 密钥。", "error");
+        setConfigStatus(data.error || t('enterTheProvidersApiKey'), 'error');
         return { ...data, ok: false, http_status: data.http_status || res.status };
       }
       const saved = res.ok && data.ok;
       if (data.config && (saved || data.rolled_back)) {
         state.config = data.config;
-        if (typeof patch.model === "string") state.beingModel.confirm(data.config);
+        if (typeof patch.model === 'string') state.beingModel.confirm(data.config);
       }
       if (!saved) {
-        setConfigStatus(data.error || "设置未能保存，请稍后重试。", "error");
+        setConfigStatus(data.error || t('unableToSaveSettingsTryAgain'), 'error');
         return { ...data, ok: false, http_status: data.http_status || res.status };
       }
       setConfigStatus(
-        data.rolled_back ? "已恢复上次可用配置" : "设置已更新",
-        "success",
+        data.rolled_back ? t('restoredTheLastWorkingConfiguration') : t('settingsUpdated'),
+        'success',
       );
-      configStatusTimer = setTimeout(() => setConfigStatus(""), 3000);
+      configStatusTimer = setTimeout(() => setConfigStatus(''), 3000);
       return data;
-    } catch (e: any) {
-      if (!lifetime.aborted) setConfigStatus(e.message, "error");
+    } catch (e) {
+      if (!lifetime.aborted) setConfigStatus(e instanceof Error ? e.message : String(e), 'error');
       return null;
     }
   }
@@ -89,7 +91,7 @@ export function createModelSettings(
   // as liveliness — breathing when the being's own heartbeat runs, dim and still
   // when it only wakes for you. applyDotClass publishes both layers together.
   let sbsEnabled = state.sbsEnabled;
-  let sbsTransition = ""; // '' | 'waking' | 'sleeping'
+  let sbsTransition = ''; // '' | 'waking' | 'sleeping'
   let sbsTransitionTimer: ReturnType<typeof setTimeout> = null;
   let sbsToggling = false;
   let sbsConfigRevision = 0;
@@ -101,11 +103,10 @@ export function createModelSettings(
     const status = effectiveDotClass();
     state.dotClass = [
       status,
-      sbsTransition ||
-        (!sbsEnabled && status !== "thinking" ? "sbs-off" : ""),
+      sbsTransition || (!sbsEnabled && status !== 'thinking' ? 'sbs-off' : ''),
     ]
       .filter(Boolean)
-      .join(" ");
+      .join(' ');
     changed();
   }
 
@@ -119,17 +120,17 @@ export function createModelSettings(
     options.onSbs?.(enabled);
     clearTimeout(sbsTransitionTimer);
     if (!animate || !changed) {
-      sbsTransition = "";
+      sbsTransition = '';
       applyDotClass();
       return;
     }
-    sbsTransition = enabled ? "waking" : "sleeping";
+    sbsTransition = enabled ? 'waking' : 'sleeping';
     applyDotClass();
     // Keyframe durations live in CSS (#status-dot.waking / .sleeping); these must
     // match, otherwise the class is dropped mid-animation and the dot snaps.
     sbsTransitionTimer = setTimeout(
       () => {
-        sbsTransition = "";
+        sbsTransition = '';
         applyDotClass();
       },
       enabled ? 600 : 800,
@@ -143,11 +144,11 @@ export function createModelSettings(
     try {
       const next = !sbsEnabled;
       const data = await applyConfigChange({
-        sbs_enabled: next ? "on" : "off",
+        sbs_enabled: next ? 'on' : 'off',
       });
       // Trust the server's echo, not our optimistic guess: a rejected patch must
       // leave the dot showing what the being is actually doing.
-      if (data && data.ok && typeof data.config?.sbs_enabled === "boolean") {
+      if (data && data.ok && typeof data.config?.sbs_enabled === 'boolean') {
         setSbsEnabled(data.config.sbs_enabled, true);
       }
     } finally {
@@ -166,15 +167,15 @@ export function createModelSettings(
     sbsLoading = (async () => {
       try {
         const res = await fetch(apiUrl(llmPaths.config), {
-          cache: "no-store",
+          cache: 'no-store',
         });
         if (!res.ok) return;
         const cfg = await readLlmResponse<LlmConfig>(res);
         if (revision !== sbsConfigRevision) return sbsEnabled;
-        if (typeof cfg.sbs_enabled !== "boolean") return;
+        if (typeof cfg.sbs_enabled !== 'boolean') return;
         setSbsEnabled(cfg.sbs_enabled, false);
         return cfg.sbs_enabled;
-      } catch (_: any) {
+      } catch {
         return undefined;
       } finally {
         sbsLoading = null;

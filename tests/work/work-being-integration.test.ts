@@ -9,7 +9,7 @@ import { WorkItems } from '../../desktop/main/work/items';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { AgentError } from '../../desktop/main/agent-bridge/protocol';
 import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
-import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent';
+import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
 import type { WorkModelSelection } from '../../desktop/shared/work/domain';
 
 it('keeps Being authorship when a Work command has no scene metadata', async () => {

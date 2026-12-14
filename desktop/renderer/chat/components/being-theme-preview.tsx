@@ -1,4 +1,5 @@
-import { readBeingThemeProposal, type BeingThemeProposal } from '../../../shared/being-theme';
+import { t } from '../../locales/chat';
+import { readBeingThemeProposal, type BeingThemeProposal } from '../../../shared/theme';
 import styles from './being-theme-preview.module.scss';
 
 export function extractBeingThemePreview(text: string) {
@@ -13,27 +14,46 @@ export function extractBeingThemePreview(text: string) {
   }
 }
 
-export function BeingThemePreview({ proposal, apply }: {
+export function BeingThemePreview({
+  proposal,
+  apply,
+}: {
   proposal: BeingThemeProposal;
   apply: () => void;
 }) {
   const swatches = [
-    ['背景色', proposal.surface],
-    ['前景色', proposal.foreground],
-    ['强调色', proposal.accent],
+    [t('background'), proposal.surface],
+    [t('foreground'), proposal.foreground],
+    [t('accent'), proposal.accent],
   ];
-  return <section className={styles.card} aria-label="主题预览">
-    <div className={styles.sample} style={{ backgroundColor: proposal.surface, color: proposal.foreground }}>
-      <strong>{proposal.variant === 'light' ? '浅色主题' : '深色主题'}</strong>
-      <span>从一个想法开始</span>
-      <span className={styles.accent} style={{ backgroundColor: proposal.accent }} aria-hidden="true" />
-    </div>
-    <dl className={styles.swatches}>
-      {swatches.map(([label, color]) => <div key={label}>
-        <dt><span style={{ backgroundColor: color }} aria-hidden="true" />{label}</dt>
-        <dd>{color.toUpperCase()}</dd>
-      </div>)}
-    </dl>
-    <button type="button" className={styles.apply} onClick={apply}>应用主题</button>
-  </section>;
+  return (
+    <section className={styles.card} aria-label={t('themePreview')}>
+      <div
+        className={styles.sample}
+        style={{ backgroundColor: proposal.surface, color: proposal.foreground }}
+      >
+        <strong>{proposal.variant === 'light' ? t('lightTheme') : t('darkTheme')}</strong>
+        <span>{t('startWithAnIdea')}</span>
+        <span
+          className={styles.accent}
+          style={{ backgroundColor: proposal.accent }}
+          aria-hidden="true"
+        />
+      </div>
+      <dl className={styles.swatches}>
+        {swatches.map(([label, color]) => (
+          <div key={label}>
+            <dt>
+              <span style={{ backgroundColor: color }} aria-hidden="true" />
+              {label}
+            </dt>
+            <dd>{color.toUpperCase()}</dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" className={styles.apply} onClick={apply}>
+        {t('applyTheme')}
+      </button>
+    </section>
+  );
 }

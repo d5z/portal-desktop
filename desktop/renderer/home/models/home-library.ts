@@ -1,8 +1,15 @@
-import { MAX_HOME_PREVIEW, type HomeFilesAPI, type HomeFileEntry, type HomeFilePreview } from '../../../shared/home';
+import { localeTag } from '../../../shared/i18n';
+import { t } from '../../locales/home';
+import {
+  MAX_HOME_PREVIEW,
+  type HomeFilesAPI,
+  type HomeFileEntry,
+  type HomeFilePreview,
+} from '../../../shared/home/api';
 import { Store, errorText } from '../../shared/models/store';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 
-const nameOrder = new Intl.Collator('zh-CN', { numeric: true });
+const nameOrder = new Intl.Collator(localeTag, { numeric: true });
 
 export class HomeLibrary extends Store {
   path = '';
@@ -19,56 +26,115 @@ export class HomeLibrary extends Store {
   private generation = 0;
   private listing = 0;
   private previewRequest = 0;
-  constructor(private api: HomeFilesAPI) { super(); }
+  constructor(private api: HomeFilesAPI) {
+    super();
+  }
   reset() {
-    this.generation++; this.listing++; this.previewRequest++;
-    this.path = ''; this.entries = []; this.loaded = false; this.loading = false;
-    this.busy = false; this.error = ''; this.notice = ''; this.selected = null;
-    this.preview = null; this.previewError = ''; this.previewLoading = false; this.changed();
+    this.generation++;
+    this.listing++;
+    this.previewRequest++;
+    this.path = '';
+    this.entries = [];
+    this.loaded = false;
+    this.loading = false;
+    this.busy = false;
+    this.error = '';
+    this.notice = '';
+    this.selected = null;
+    this.preview = null;
+    this.previewError = '';
+    this.previewLoading = false;
+    this.changed();
   }
   async load(path = this.path) {
     const ticket = ++this.listing;
-    if (this.path !== path) { this.entries = []; this.loaded = false; }
-    this.path = path; this.loading = true; this.error = ''; this.changed();
+    if (this.path !== path) {
+      this.entries = [];
+      this.loaded = false;
+    }
+    this.path = path;
+    this.loading = true;
+    this.error = '';
+    this.changed();
     try {
       const result = await this.api.list(path);
       if (ticket !== this.listing) return;
-      this.entries = [...result.entries].sort((a, b) => Number(b.type === 'directory') - Number(a.type === 'directory') || nameOrder.compare(a.name, b.name));
+      this.entries = [...result.entries].sort(
+        (a, b) =>
+          Number(b.type === 'directory') - Number(a.type === 'directory') ||
+          nameOrder.compare(a.name, b.name),
+      );
       this.loaded = true;
     } catch (error) {
       if (ticket !== this.listing) return;
       // Failed auth/identity validation must not leave old private entries visible.
-      this.entries = []; this.loaded = false; this.error = errorText(error);
-    } finally { if (ticket === this.listing) { this.loading = false; this.changed(); } }
+      this.entries = [];
+      this.loaded = false;
+      this.error = errorText(error);
+    } finally {
+      if (ticket === this.listing) {
+        this.loading = false;
+        this.changed();
+      }
+    }
   }
-  closePreview() { this.previewRequest++; this.selected = null; this.preview = null; this.previewError = ''; this.previewLoading = false; this.changed(); }
+  closePreview() {
+    this.previewRequest++;
+    this.selected = null;
+    this.preview = null;
+    this.previewError = '';
+    this.previewLoading = false;
+    this.changed();
+  }
   async open(entry: HomeFileEntry) {
     if (entry.type === 'directory') return this.load(entry.path);
     const ticket = ++this.previewRequest;
-    this.notice = ''; this.error = '';
-    this.selected = entry; this.preview = null; this.previewError = ''; this.previewLoading = entry.size <= MAX_HOME_PREVIEW; this.changed();
-    if (!this.previewLoading) { homeRecentFiles.record(entry); return; }
+    this.notice = '';
+    this.error = '';
+    this.selected = entry;
+    this.preview = null;
+    this.previewError = '';
+    this.previewLoading = entry.size <= MAX_HOME_PREVIEW;
+    this.changed();
+    if (!this.previewLoading) {
+      homeRecentFiles.record(entry);
+      return;
+    }
     try {
       const result = await this.api.preview(entry.path);
       if (ticket === this.previewRequest) {
         this.preview = result;
         homeRecentFiles.record({ ...entry, name: result.name, size: result.bytes.byteLength });
       }
-    } catch (error) { if (ticket === this.previewRequest) this.previewError = errorText(error); }
-    finally { if (ticket === this.previewRequest) { this.previewLoading = false; this.changed(); } }
+    } catch (error) {
+      if (ticket === this.previewRequest) this.previewError = errorText(error);
+    } finally {
+      if (ticket === this.previewRequest) {
+        this.previewLoading = false;
+        this.changed();
+      }
+    }
   }
   async download(path: string): Promise<boolean> {
     if (this.busy) return false;
     const generation = this.generation;
-    this.busy = true; this.error = ''; this.notice = ''; this.changed();
+    this.busy = true;
+    this.error = '';
+    this.notice = '';
+    this.changed();
     try {
       const saved = await this.api.download(path);
       if (generation !== this.generation || !saved) return false;
-      this.notice = '文件已保存';
+      this.notice = t('fileSaved');
       return true;
     } catch (error) {
       if (generation === this.generation) this.error = errorText(error);
       return false;
-    } finally { if (generation === this.generation) { this.busy = false; this.changed(); } }
+    } finally {
+      if (generation === this.generation) {
+        this.busy = false;
+        this.changed();
+      }
+    }
   }
 }

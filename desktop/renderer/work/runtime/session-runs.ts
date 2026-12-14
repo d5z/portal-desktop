@@ -1,0 +1,321 @@
+import { t } from '../../locales/work';
+import type { DesktopAPI } from '../../../shared/types';
+import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
+import {
+  WorkSubmissionRejected,
+  workPlanVersionToken,
+  type WorkModelSelection,
+} from '../../../shared/work/domain';
+import { WorkSessionStartError, workSessionTransport } from '../../../shared/work/transport';
+import { checkWorkFiles } from '../../../shared/work/attachments';
+import type { SessionRunTarget, WorkModel } from '../models/work';
+
+export class SessionRuns {
+  constructor(private readonly work: WorkModel) {}
+  private attachmentDrafts: Record<string, File[]> = {};
+  private modelDrafts = new Map<string, WorkModelSelection | null>();
+  pendingTask?: SceneTask;
+  private stopTarget?: SessionRunTarget;
+  private submission?: symbol;
+  configure() {
+    this.submission = undefined;
+    this.work.sending = false;
+    this.stopTarget = undefined;
+    this.pendingTask = undefined;
+    this.attachmentDrafts = {};
+    this.modelDrafts.clear();
+  }
+  get sessionModel() {
+    const selected = this.work.selected;
+    if (!selected) return;
+    return this.modelDrafts.has(selected.id)
+      ? this.modelDrafts.get(selected.id)
+      : selected.tasks.at(-1)?.modelSelection;
+  }
+  readonly selectSessionModel = (model: WorkModelSelection | null) => {
+    const selected = this.work.selected;
+    if (!selected || this.work.sending) return;
+    this.modelDrafts.set(selected.id, model);
+    this.work.changed();
+  };
+  private beginSubmission() {
+    const submission = Symbol();
+    this.submission = submission;
+    this.work.sending = true;
+    this.work.error = '';
+    this.work.changed();
+    return submission;
+  }
+  private finishSubmission(submission: symbol) {
+    if (submission !== this.submission) return;
+    this.work.sending = false;
+    this.work.changed();
+  }
+  reconcile(tasks: SceneTask[]) {
+    if (this.stopTarget) {
+      const target = this.stopTarget;
+      const run = tasks.find((row) => row.id === target.taskId);
+      if (
+        run &&
+        ((!isActiveTaskStatus(run.status) && run.status !== 'unknown') ||
+          (target.turnId && run.latestTurnId && !run.latestTurnId.endsWith(':' + target.turnId)))
+      )
+        this.stopTarget = undefined;
+    }
+    if (tasks.some((task) => task.id === this.pendingTask?.id)) this.pendingTask = undefined;
+  }
+  private get attachmentKey() {
+    return this.work.creating
+      ? `new:${this.work.newProjectId}:${this.work.executor}`
+      : this.work.selected?.id || '';
+  }
+  get draftAttachments(): readonly File[] {
+    return this.attachmentDrafts[this.attachmentKey] || [];
+  }
+  addDraftAttachments(files: File[]) {
+    if (!this.work.attachmentMode) throw new Error(t('executorAttachmentsUnsupported'));
+    const attachments = [...this.draftAttachments, ...files];
+    checkWorkFiles(this.work.attachmentMode, attachments);
+    this.attachmentDrafts[this.attachmentKey] = attachments;
+    this.work.changed();
+  }
+  removeDraftAttachment(index: number) {
+    this.attachmentDrafts[this.attachmentKey] = this.draftAttachments.filter(
+      (_, position) => position !== index,
+    );
+    this.work.changed();
+  }
+  readonly createTask = async (
+    sceneId: string,
+    prepareDirectory?: DesktopAPI['prepareWorkSessionDirectory'],
+  ) => {
+    const project = this.work.draftProject;
+    const draft = this.work.newDraft;
+    const message = draft.trim();
+    const files = this.draftAttachments;
+    const attachmentKey = this.attachmentKey;
+    const model = this.work.newModel;
+    if (this.work.sending || !this.work.ready || (!message && !files.length) || !sceneId) return;
+    if (files.length && !this.work.attachmentMode) throw new Error(t('attachmentsUnavailable'));
+    const executor = this.work.executor;
+    const endpoint = this.work.endpoint;
+    const stillCreating = () =>
+      this.work.creating &&
+      this.work.draftProject?.id === project?.id &&
+      this.work.executor === executor;
+    const submission = this.beginSubmission();
+    try {
+      const directory =
+        project?.directory || (await prepareDirectory?.(endpoint, sceneId, executor));
+      if (submission !== this.submission) return;
+      if (directory === undefined) throw new Error(t('defaultFolderFailed'));
+      const receipt = await workSessionTransport(executor, endpoint, sceneId).start(
+        directory,
+        message,
+        model ?? undefined,
+        files,
+        !project?.directory,
+      );
+      if (submission !== this.submission) return;
+      if (executor !== 'internal')
+        this.pendingTask = {
+          id: receipt.task_id,
+          nativeId: receipt.task_id.slice(`agent_${executor}_`.length),
+          executor,
+          projectId: project?.id,
+          workdir: directory || undefined,
+          sceneId,
+          brief: message || files[0]?.name,
+          userMessage: message,
+          status: 'queued',
+          createdAt: Date.now(),
+        };
+      if (this.work.newDraft === draft) this.work.newDraft = '';
+      if (this.attachmentDrafts[attachmentKey] === files)
+        delete this.attachmentDrafts[attachmentKey];
+      if (stillCreating()) {
+        this.work.newModel = null;
+        this.work.creating = false;
+        this.work.projectId = project?.id || 'unassigned';
+        this.work.filter = 'all';
+        this.work.query = '';
+        this.work.selectedId = receipt.task_id;
+      }
+      await this.work.refresh({ changed: true });
+    } catch (error) {
+      if (submission !== this.submission) return;
+      if (error instanceof WorkSessionStartError) {
+        const id = `agent_${executor}_${error.nativeId}`;
+        this.work.drafts[id] = draft;
+        this.attachmentDrafts[id] = files.slice();
+        await this.work.refresh({ changed: true });
+        if (submission !== this.submission) return;
+        if (stillCreating()) this.work.select(id);
+        throw new Error(t('firstMessageUnconfirmed'), { cause: error });
+      }
+      this.work.submissionIssue = {
+        id: crypto.randomUUID(),
+        executor,
+        title: draft.trim().split('\n')[0] || project?.name || t('standaloneRunSession'),
+        reason: (error as Error).message,
+        retry:
+          error instanceof WorkSubmissionRejected
+            ? async () => {
+                if (
+                  submission !== this.submission ||
+                  !stillCreating() ||
+                  this.work.newDraft !== draft ||
+                  !this.work.ready
+                )
+                  throw new Error(t('draftOrExecutorChanged'));
+                await this.createTask(sceneId, prepareDirectory);
+              }
+            : undefined,
+      };
+      throw error;
+    } finally {
+      this.finishSubmission(submission);
+    }
+  };
+  get sessionRunTarget(): SessionRunTarget | undefined {
+    const selected = this.work.selected;
+    const task = selected?.tasks.at(-1);
+    if (!selected || !task || !isActiveTaskStatus(task.status)) return;
+    const turnId =
+      task.executor === 'codex'
+        ? (task.activeTurnId || this.work.conversation.at(-1)?.task.id)?.split(':').at(-1)
+        : undefined;
+    if (task.executor === 'codex' && task.status === 'running' && (!turnId || turnId === task.id))
+      return;
+    return { sessionId: selected.id, taskId: task.id, turnId };
+  }
+  get awaitingStop() {
+    return this.work.selected && this.stopTarget?.sessionId === this.work.selected.id
+      ? this.stopTarget
+      : undefined;
+  }
+  readonly stopSessionRun = async (target: SessionRunTarget, sceneId?: string) => {
+    const current = this.sessionRunTarget;
+    if (
+      !current ||
+      current.taskId !== target.taskId ||
+      current.sessionId !== target.sessionId ||
+      current.turnId !== target.turnId ||
+      this.work.sending ||
+      this.work.syncError ||
+      this.awaitingStop
+    )
+      throw new Error(t('runStatusChanged'));
+    this.stopTarget = target;
+    await this.send(true, sceneId, target.turnId);
+  };
+  readonly send = async (cancel = false, sceneId?: string, turnId?: string) => {
+    const selected = this.work.selected;
+    if (!selected || this.work.sending) return;
+    const task = selected.tasks.at(-1)!;
+    const submittedDraft = this.work.drafts[selected.id] || '';
+    const draft = submittedDraft.trim();
+    const files = this.draftAttachments;
+    const steering = !cancel && task.status === 'running';
+    if (
+      !cancel &&
+      ((!draft && !files.length) || task.status === 'queued' || task.status === 'unknown')
+    )
+      return;
+    if (!cancel && files.length && !this.work.attachmentMode)
+      throw new Error(t('attachmentDraftSaved'));
+    const item = !cancel && !steering ? this.work.item : undefined;
+    const goal = this.work.goalForProject(item?.projectId);
+    const version = item
+      ? workPlanVersionToken(item.planHistory?.at(-1)?.version || 1, goal)
+      : undefined;
+    const endpoint = this.work.endpoint;
+    const submission = this.beginSubmission();
+    try {
+      await workSessionTransport(
+        task.executor || 'internal',
+        endpoint,
+        task.sceneId || sceneId,
+      ).send(task, draft, {
+        action: cancel ? 'cancel' : steering ? 'steer' : 'messages',
+        modelSelection: this.modelDrafts.get(selected.id),
+        files,
+        planVersion: version,
+        turnId: turnId ?? this.work.conversation.at(-1)?.task.id.split(':')[1],
+      });
+      if (submission !== this.submission) return;
+      if (!cancel && !steering) this.modelDrafts.delete(selected.id);
+      if (!cancel && this.work.drafts[selected.id] === submittedDraft)
+        this.work.drafts[selected.id] = '';
+      if (!cancel && this.attachmentDrafts[selected.id] === files)
+        delete this.attachmentDrafts[selected.id];
+      await this.work.refresh({ changed: true });
+    } catch (error) {
+      if (submission !== this.submission) return;
+      if (cancel) {
+        this.stopTarget = undefined;
+        throw error;
+      }
+      this.work.submissionIssue = {
+        id: crypto.randomUUID(),
+        executor: task.executor || 'internal',
+        title: this.work.item?.title || task.brief || t('runSessions'),
+        taskId: task.id,
+        reason: (error as Error).message,
+        retry:
+          error instanceof WorkSubmissionRejected
+            ? async () => {
+                if (
+                  submission !== this.submission ||
+                  this.work.selected?.tasks.at(-1)?.id !== task.id ||
+                  this.work.drafts[selected.id] !== submittedDraft
+                )
+                  throw new Error(t('draftOrSessionChanged'));
+                await this.send(false, sceneId);
+              }
+            : undefined,
+      };
+      throw error;
+    } finally {
+      this.finishSubmission(submission);
+    }
+  };
+  readonly retry = async (task: SceneTask, sceneId: string) => {
+    if (this.work.sending) return;
+    const selected = this.work.selected;
+    const sessionId =
+      !task.executor && selected?.tasks.at(-1)?.id === task.id ? selected.id : undefined;
+    const submission = this.beginSubmission();
+    try {
+      const modelSelection = sessionId ? this.modelDrafts.get(sessionId) : undefined;
+      await this.work.request(
+        `/${task.id}/retry`,
+        { modelSelection },
+        'tasks',
+        sceneId || undefined,
+      );
+      if (submission !== this.submission) return;
+      if (sessionId) this.modelDrafts.delete(sessionId);
+      await this.work.refresh({ changed: true });
+    } catch (error) {
+      if (submission !== this.submission) return;
+      this.work.submissionIssue = {
+        id: crypto.randomUUID(),
+        retry:
+          error instanceof WorkSubmissionRejected
+            ? async () => {
+                if (submission !== this.submission) throw new Error(t('runStatusChanged'));
+                await this.retry(task, sceneId);
+              }
+            : undefined,
+        executor: task.executor || 'internal',
+        title: this.work.item?.title || task.brief || t('runSessions'),
+        taskId: task.id,
+        reason: (error as Error).message,
+      };
+      throw error;
+    } finally {
+      this.finishSubmission(submission);
+    }
+  };
+}

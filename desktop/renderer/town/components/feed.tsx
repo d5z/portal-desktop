@@ -1,7 +1,10 @@
+import { localeTag } from '../../../shared/i18n';
+import { t } from '../../locales/town';
+import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { SmallMenuDetails } from '../../shared/components/small-menu-details';
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   feedMessages,
   feedDisplayName,
@@ -9,15 +12,19 @@ import {
   newFeedFilters,
   type FeedFilters,
   type FeedMessage,
-} from "../models/feed";
-import { TownModel } from '../models/town';
+} from '../models/feed';
+import { type TownModel } from '../models/town';
 import { list, str, type Data } from '../models/data';
-import { sceneExcerpt } from "../../shared/models/scene";
+import { sceneExcerpt } from '../../shared/models/scene';
 import { collectMentionNames } from '../models/mentions';
-import {useMessageMenu} from '../../shared/components/message-menu';
+import { useMessageMenu } from '../../shared/components/message-menu';
 import { TownMessage } from './message';
-const messageKey = (message: FeedMessage) => str(message.entry.id || message.entry.seq ||
-  `${message.authorId}:${message.rawDate}:${message.index}`);
+const messageKey = (message: FeedMessage) =>
+  str(
+    message.entry.id ||
+      message.entry.seq ||
+      `${message.authorId}:${message.rawDate}:${message.index}`,
+  );
 export function TownFeed({
   town,
   data,
@@ -27,19 +34,16 @@ export function TownFeed({
   town: TownModel;
   data: Data;
   filterKey: string;
-  heading?: import("react").ReactNode;
+  heading?: import('react').ReactNode;
 }) {
   const [filters, setFilters] = useState<FeedFilters>(
     () => town.feedFilters[filterKey] || newFeedFilters(),
   );
-  const [selected, setSelected] = useState("");
-  const messageMenu=useMessageMenu(text=>town.api.copyText(text),filterKey);
+  const [selected, setSelected] = useState('');
+  const messageMenu = useMessageMenu((text) => town.api.copyText(text), filterKey);
   const more = useRef<HTMLDetailsElement>(null);
-  const me = town.me || (typeof data.being === "string" ? data.being : "");
-  const mail =
-    town.view === "mail"
-      ? (town.tab as "all" | "inbox" | "sent")
-      : undefined;
+  const me = town.me || (typeof data.being === 'string' ? data.being : '');
+  const mail = town.view === 'mail' ? (town.tab as 'all' | 'inbox' | 'sent') : undefined;
   const normalize = useMemo(() => {
     const cache = new WeakMap<Data, FeedMessage>();
     return (entry: Data, index: number) => {
@@ -51,17 +55,21 @@ export function TownFeed({
     };
   }, [me, mail]);
   const messages = useMemo(() => list(data, 'messages').map(normalize), [data, normalize]);
-  const onSelect = useCallback((message: FeedMessage) => {
-    const id = messageKey(message);
-    setSelected(id);
-    town.choose({
-      id: 'message:' + id, title: `${message.author} 的发言`,
-      author: message.authorId || message.author,
-      revision: str(message.entry.revised_at || message.rawDate),
-      excerpt: sceneExcerpt(message.content),
-      private: Boolean(town.view === 'firesides' || mail),
-    });
-  }, [town, mail]);
+  const onSelect = useCallback(
+    (message: FeedMessage) => {
+      const id = messageKey(message);
+      setSelected(id);
+      town.choose({
+        id: 'message:' + id,
+        title: t('postsBy', { author: message.author }),
+        author: message.authorId || message.author,
+        revision: str(message.entry.revised_at || message.rawDate),
+        excerpt: sceneExcerpt(message.content),
+        private: Boolean(town.view === 'firesides' || mail),
+      });
+    },
+    [town, mail],
+  );
   const onJumpReply = useCallback((message: FeedMessage, domId: string) => {
     setSelected(messageKey(message));
     requestAnimationFrame(() => {
@@ -78,10 +86,14 @@ export function TownFeed({
     }
     return locations;
   }, [mail, messages]);
-  const mentionNames = useMemo(() => collectMentionNames([
-    ...list(data, 'messages'),
-    { town_id: town.me, display: town.live?.display },
-  ], town.mentionNames), [data, town.mentionNames, town.me, town.live?.display]);
+  const mentionNames = useMemo(
+    () =>
+      collectMentionNames(
+        [...list(data, 'messages'), { town_id: town.me, display: town.live?.display }],
+        town.mentionNames,
+      ),
+    [data, town.mentionNames, town.me, town.live?.display],
+  );
   const authors = useMemo(
     () =>
       [
@@ -91,19 +103,23 @@ export function TownFeed({
             feedDisplayName(message.author, message.authorId),
           ]),
         ).entries(),
-      ].sort((a, b) => a[1].localeCompare(b[1], "zh-CN")),
+      ].sort((a, b) => a[1].localeCompare(b[1], localeTag)),
     [messages],
   );
-  const relation = !mail && me && filters.relation === "about" ? "about" : "all";
+  const relation = !mail && me && filters.relation === 'about' ? 'about' : 'all';
   const effective = {
     ...filters,
     relation,
-    author: authors.some(([id]) => id === filters.author) ? filters.author : "",
+    author: authors.some(([id]) => id === filters.author) ? filters.author : '',
   };
   const query = town.search.trim();
-  const hasFilters = effective.relation !== "all" || effective.days !== "all" || Boolean(effective.author);
+  const hasFilters =
+    effective.relation !== 'all' || effective.days !== 'all' || Boolean(effective.author);
   const filtered = filterMessages(messages, effective, town.search);
-  const countLabel = filtered.length === messages.length ? `已加载 ${messages.length} 条` : `匹配 ${filtered.length} 条 · 已加载 ${messages.length} 条`;
+  const countLabel =
+    filtered.length === messages.length
+      ? t('loadedCount', { length: messages.length })
+      : t('matchCount', { length: filtered.length, length2: messages.length });
   const serialized = JSON.stringify({ ...effective, search: town.search });
   useEffect(() => {
     if (!town.visible) return;
@@ -111,30 +127,23 @@ export function TownFeed({
     town.scenes.update({
       count: filtered.length,
       filters: { tab: town.tab, ...JSON.parse(serialized) },
-      scope: `${countLabel}；未确认阅读`,
+      scope: t('unconfirmedRead', { countLabel }),
     });
   }, [town, town.visible, filterKey, serialized, filtered.length, countLabel, town.tab]);
   useEffect(() => {
     const outside = (event: Event) => {
-      if (more.current && !more.current.contains(event.target as Node))
-        more.current.open = false;
+      if (more.current && !more.current.contains(event.target as Node)) more.current.open = false;
     };
-    document.addEventListener("click", outside);
-    return () => document.removeEventListener("click", outside);
+    document.addEventListener('click', outside);
+    return () => document.removeEventListener('click', outside);
   }, []);
-  const select = (
-    label: string,
-    values: [string, string][],
-    key: "order" | "days" | "author",
-  ) => (
+  const select = (label: string, values: [string, string][], key: 'order' | 'days' | 'author') => (
     <label className="feed-select">
       {label}
       <select
         aria-label={label}
         value={effective[key]}
-        onChange={(event) =>
-          setFilters({ ...effective, [key]: event.target.value })
-        }
+        onChange={(event) => setFilters({ ...effective, [key]: event.target.value })}
       >
         {values.map(([value, caption]) => (
           <option value={value} key={value}>
@@ -146,7 +155,7 @@ export function TownFeed({
   );
   const summary = (
     <div className="feed-summary" role="status">
-      {`${countLabel}${me ? "" : " · 配对后可识别 @我和我的发言"}`}
+      {`${countLabel}${me ? '' : t('pairToIdentifyMentions')}`}
     </div>
   );
   return (
@@ -155,46 +164,58 @@ export function TownFeed({
         {heading}
         <div className="feed-controls">
           {!mail && (
-            <SegmentedTabs choice className="feed-relations" label="消息关系筛选" value={relation}
-              options={[{ value: "all", label: "全部" }, { value: "about", label: "关于我", disabled: !me }]}
-              onChange={relation => setFilters({ ...effective, relation })} />
+            <SegmentedTabs
+              choice
+              className="feed-relations"
+              label={t('messageFilter')}
+              value={relation}
+              options={[
+                { value: 'all', label: commonText('all') },
+                { value: 'about', label: t('aboutMe'), disabled: !me },
+              ]}
+              onChange={(relation) => setFilters({ ...effective, relation })}
+            />
           )}
           {summary}
           <SmallMenuDetails
             className="feed-options"
             surfaceClassName="feed-selectors"
-            summary={effective.order !== "newest" || effective.days !== "all" || effective.author ? "筛选 · 已设置" : "筛选"}
+            summary={
+              effective.order !== 'newest' || effective.days !== 'all' || effective.author
+                ? t('filtersActive')
+                : t('filters')
+            }
             ref={more}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
+              if (event.key === 'Escape') {
                 event.stopPropagation();
                 // Let the native picker close before dismissing its filter panel.
-                if (event.target instanceof Element && event.target.closest("select:open")) return;
+                if (event.target instanceof Element && event.target.closest('select:open')) return;
                 event.preventDefault();
                 event.currentTarget.open = false;
-                event.currentTarget.querySelector("summary")?.focus();
+                event.currentTarget.querySelector('summary')?.focus();
               }
             }}
           >
             {select(
-              "排序",
+              t('sort'),
               [
-                ["newest", "最新在前"],
-                ["oldest", "最早在前"],
+                ['newest', t('newestFirst')],
+                ['oldest', t('oldestFirst')],
               ],
-              "order",
+              'order',
             )}
             {select(
-              "时间",
+              t('time'),
               [
-                ["all", "全部时间"],
-                ["1", "最近 24 小时"],
-                ["7", "最近 7 天"],
-                ["30", "最近 30 天"],
+                ['all', t('anyTime')],
+                ['1', t('last24Hours')],
+                ['7', t('last7Days')],
+                ['30', t('last30Days')],
               ],
-              "days",
+              'days',
             )}
-            {select("作者", [["", "全部作者"], ...authors], "author")}
+            {select(t('author'), [['', t('allAuthors')], ...authors], 'author')}
           </SmallMenuDetails>
         </div>
       </div>
@@ -220,16 +241,44 @@ export function TownFeed({
         })}
         {!filtered.length && (
           <EmptyResults
-            title={query || hasFilters ? "没有匹配的消息" : mail === "inbox" ? "收件箱暂无私信" : mail === "sent" ? "还没有发送私信" : "暂无消息"}
-            description={query || hasFilters ? "结果仅来自已加载的消息。可以换个关键词或放宽筛选。" : "有新消息时，会显示在这里。"}
-            icon={query || hasFilters ? undefined : mail ? "rail-mail" : town.view === "firesides" ? "rail-firesides" : "rail-bonfire"}
-            action={query || hasFilters ? {
-              label: hasFilters ? (query ? "清除搜索与筛选" : "清除筛选") : "清除搜索",
-              onClick: () => {
-                if (hasFilters) setFilters({ ...newFeedFilters(), order: effective.order });
-                if (query) town.setSearch("");
-              },
-            } : undefined}
+            title={
+              query || hasFilters
+                ? t('noMatchingMessages')
+                : mail === 'inbox'
+                  ? t('inboxEmpty')
+                  : mail === 'sent'
+                    ? t('noSentMessages')
+                    : t('noMessages')
+            }
+            description={
+              query || hasFilters
+                ? t('onlyLoadedMessagesAreSearchedTry')
+                : t('newMessagesAppearHere')
+            }
+            icon={
+              query || hasFilters
+                ? undefined
+                : mail
+                  ? 'rail-mail'
+                  : town.view === 'firesides'
+                    ? 'rail-firesides'
+                    : 'rail-bonfire'
+            }
+            action={
+              query || hasFilters
+                ? {
+                    label: hasFilters
+                      ? query
+                        ? t('clearSearchAndFilters')
+                        : commonText('clearFilters')
+                      : commonText('clearSearch'),
+                    onClick: () => {
+                      if (hasFilters) setFilters({ ...newFeedFilters(), order: effective.order });
+                      if (query) town.setSearch('');
+                    },
+                  }
+                : undefined
+            }
           />
         )}
       </div>

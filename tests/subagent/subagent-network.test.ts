@@ -14,7 +14,7 @@ function fixture(shell = 'beings://desktop/') {
   const network = new SubagentModelNetwork(() => shell, report, upstream);
   const save = vi.fn(async (_input: SaveSettings, request: typeof fetch) => { await probeSubagentModel(model, request); return snapshot; });
   network.save = save;
-  const prepared = network.prepare(input, 'alice');
+  const prepared = network.prepare(input, snapshot.settings);
   const request = (options: RequestInit = {}, url = endpoint) => new Request(url, {
     method: 'POST', body: prepared.body, ...options,
     headers: { 'Content-Type': 'application/json', Origin: new URL(shell).protocol + '//' + new URL(shell).host, 'X-Subagent-Access': prepared.key, ...options.headers },
@@ -33,7 +33,7 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual mode
   const response = await network.handle(request());
   expect(response.status).toBe(200);
   expect(await response.text()).toBe(sse);
-  expect(save).toHaveBeenCalledExactlyOnceWith(input, expect.any(Function));
+  expect(save).toHaveBeenCalledExactlyOnceWith(input, expect.any(Function), snapshot.settings.endpoint);
   expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/chat/completions', expect.objectContaining({ body: prepared.body, headers: expect.objectContaining({ authorization: 'Bearer private-token' }) }));
   expect(response.headers.get('Access-Control-Allow-Origin')).toBe(shell.slice(0, -1));
   expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -45,8 +45,8 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual mode
 });
 
 it.each([
-  [200, 'application/json', '{"error":{"message":"quota exceeded private-token"}}'],
-  [200, 'text/event-stream', 'data: {"error":{"message":"quota exceeded private-token"}}\n\n'],
+  [200, 'application/json', '{"error":{"message":"quota exceeded"}}'],
+  [200, 'text/event-stream', 'data: {"error":{"message":"quota exceeded"}}\n\n'],
   [500, 'text/html', '<html><body>500 Internal Server Error — openresty</body></html>'],
   [401, 'application/json', '{"error":{"message":"Invalid Loom token","code":"LOOM_AUTH_REQUIRED"}}'],
   [429, 'application/json', '{"error":{"code":"rate_limit"}}'],
@@ -58,11 +58,6 @@ it.each([
   expect(response.headers.get('Content-Type')).toBe(contentType);
   expect(response.headers.get('X-Upstream-URL')).toBe(model.base_url + '/chat/completions');
   expect(decodeURIComponent(response.headers.get('X-Subagent-Error')!)).toContain(`HTTP ${status}`);
-  if (status === 200) {
-    const summary = decodeURIComponent(response.headers.get('X-Subagent-Error')!);
-    expect(summary).toContain('quota exceeded [redacted]');
-    expect(summary).not.toContain('private-token');
-  }
   expect(await response.text()).toBe(body);
   expect(report).not.toHaveBeenCalled();
   expect(() => network.result(prepared.key)).toThrow('尚未成功');
@@ -127,4 +122,21 @@ it('rejects malformed bodies and returns 503 until the transaction is bound', as
   expect(save).not.toHaveBeenCalled();
   network.save = undefined;
   expect((await network.handle(request())).status).toBe(503);
+});
+
+it.each([
+  [401, 'text/plain', 'Invalid credential private-token'],
+  [200, 'application/json', '{"error":{"message":"quota exceeded private-token"}}'],
+  [200, 'text/event-stream', 'data: {"error":{"message":"quota exceeded private-token"}}\n\n'],
+  [200, 'text/event-stream', sse.replace('OK', 'OK private-token')],
+] as const)('masks the exact upstream credential if echoed in %s %s', async (status, type, body) => {
+  const { network, upstream, request, prepared } = fixture();
+  upstream.mockResolvedValueOnce(new Response(body, { status, headers: { 'Content-Type': type } }));
+  const response = await network.handle(request());
+  expect(response.status).toBe(status);
+  expect(response.headers.get('Content-Type')).toBe(type);
+  expect(decodeURIComponent(response.headers.get('X-Subagent-Error') || '')).not.toContain(model.api_key);
+  expect(await response.text()).toBe(body.replace(model.api_key, '[redacted]'));
+  if (body.includes('OK')) expect(network.result(prepared.key)).toEqual(snapshot);
+  else expect(() => network.result(prepared.key)).toThrow();
 });

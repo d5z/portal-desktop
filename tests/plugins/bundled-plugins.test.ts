@@ -1,8 +1,9 @@
-import { dialog, protocol, type BrowserWindow } from 'electron';
+import { protocol, type BrowserWindow } from 'electron';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { showConfirmation } from '../../desktop/main/app/confirmation';
 import { registerLocalProtocol } from '../../desktop/main/app/protocol';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
 import { bundledPluginDirectories } from '../../desktop/main/plugins/bundled';
@@ -12,7 +13,9 @@ import work from '../../plugins/work-example/desktop.plugin.json';
 
 vi.mock('electron', () => ({
   app: {}, session: {}, shell: {}, protocol: { handle: vi.fn() },
-  dialog: { showMessageBox: vi.fn(async () => ({ response: 1 })) },
+}));
+vi.mock('../../desktop/main/app/confirmation', () => ({
+  showConfirmation: vi.fn(async () => ({ response: 1, checkboxChecked: false })),
 }));
 
 const board = {
@@ -58,12 +61,23 @@ it('installs one bundled release and upgrades another without changing its enabl
   expect(upgrade.status).toBe(200);
   expect(await upgrade.json()).toEqual({ installed: true, version: board.version });
   expect((await request(board.id)).status).toBe(409);
-  expect(dialog.showMessageBox).toHaveBeenCalledTimes(2);
+  expect(showConfirmation).toHaveBeenCalledTimes(2);
   expect(closeWindows).toHaveBeenCalledExactlyOnceWith(board.id);
   expect((await registry.list()).plugins).toEqual(expect.arrayContaining([
     expect.objectContaining({ manifest: work, enabled: true, source: { kind: 'bundled' } }),
     expect.objectContaining({ manifest: board, enabled: false, source: { kind: 'bundled' } }),
   ]));
+});
+
+it.each([0, -1])('leaves the registry untouched after cancelling or dismissing a bundled install (%i)', async response => {
+  const { registry, request, closeWindows } = await fixture();
+  vi.mocked(showConfirmation).mockResolvedValueOnce({ response, checkboxChecked: false });
+  const result = await request(board.id);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ installed: false });
+  expect(showConfirmation).toHaveBeenCalledOnce();
+  expect((await registry.list()).plugins).toEqual([]);
+  expect(closeWindows).not.toHaveBeenCalled();
 });
 
 it('isolates a mislabelled bundle and rejects unknown or unauthorized requests before confirmation', async () => {
@@ -78,6 +92,6 @@ it('isolates a mislabelled bundle and rejects unknown or unauthorized requests b
   expect(mismatch.status).toBe(500);
   expect(mismatch.headers.get('content-type')).toBe('application/json');
   expect(await mismatch.json()).toEqual({ error: '官方插件 ID 不匹配。' });
-  expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  expect(showConfirmation).not.toHaveBeenCalled();
   expect((await registry.list()).plugins).toEqual([]);
 });

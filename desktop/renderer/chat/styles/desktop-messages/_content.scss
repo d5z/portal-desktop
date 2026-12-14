@@ -1,0 +1,154 @@
+@use '../../../shared/styles/chat-message';
+@use '../../../shared/styles/chat-icon-control';
+
+@mixin styles {
+  .message-bubble-body
+    :is(.content:not(.attachment-message, .attachment-deferred), .attachment-message-copy) {
+    @include chat-message.text;
+  }
+
+  &[data-custom-theme]
+    #messages
+    .message-bubble-body
+    :is(.content, .attachment-message-copy, .attachment-original-text) {
+    font-family: var(--theme-font-content);
+  }
+
+  #messages .message-bubble-body .content {
+    @include chat-message.rich-size;
+  }
+
+  .message.user .message-bubble-body .attachment-message-copy {
+    color: var(--chat-sent-foreground);
+  }
+
+  .message.user .attachment-caption > .attachment-message-copy {
+    gap: var(--chat-attachment-gap);
+  }
+
+  .message.user .content .markdown-task-marker {
+    border-color: var(--chat-sent-foreground);
+
+    &[data-checked='true'] {
+      background: var(--chat-sent-foreground);
+      color: var(--chat-sent);
+    }
+  }
+
+  .message.being .content {
+    border: 0;
+    border-radius: var(--chat-text-bubble-radius);
+    box-shadow: none;
+  }
+
+  .thinking-bubble {
+    border: 0;
+    border-radius: var(--chat-bubble-radius);
+    box-shadow: none;
+  }
+
+  .message .content {
+    @include chat-message.prose;
+
+    .markdown-code-modes > button {
+      min-height: 26px;
+      border-radius: var(--radius-compact);
+
+      @include chat-icon-control.feedback;
+
+      &[aria-pressed='true'] {
+        box-shadow: none;
+      }
+      &:focus-visible {
+        outline: 1px solid var(--chat-secondary);
+        outline-offset: -2px;
+      }
+    }
+
+    .hljs {
+      color: var(--syntax-text);
+    }
+    /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
+    :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in) {
+      color: var(--syntax-keyword);
+    }
+    :is(.hljs-string, .hljs-regexp, .hljs-quote) {
+      color: var(--syntax-string);
+    }
+    :is(.hljs-attr, .hljs-attribute, .hljs-bullet) {
+      color: var(--syntax-attribute);
+    }
+    :is(.hljs-number, .hljs-literal, .hljs-title, .hljs-section) {
+      color: var(--syntax-value);
+    }
+    :is(.hljs-comment, .hljs-code) {
+      color: var(--syntax-muted);
+    }
+  }
+
+  @include chat-message.table-controls;
+
+  .message.being .content {
+    --syntax-text: var(--chat-ink);
+    --syntax-keyword: #843d86;
+    --syntax-string: #26665a;
+    --syntax-attribute: #795717;
+    --syntax-value: #305e99;
+    --syntax-muted: var(--neutral-tertiary);
+  }
+
+  &[data-theme='dark'] .message.being .content,
+  .message.user .content {
+    --syntax-text: var(--chat-sent-foreground);
+    --syntax-keyword: #eed2ff;
+    --syntax-string: #c6f2d7;
+    --syntax-attribute: #fbe4b2;
+    --syntax-value: #caeaff;
+    --syntax-muted: #e1e9f8;
+  }
+
+  &[data-theme='dark'] .message.being .content {
+    --syntax-text: var(--chat-ink);
+  }
+
+  &[data-custom-theme] .message.being .content {
+    --syntax-keyword: var(--theme-skill, var(--theme-accent));
+    --syntax-string: var(--theme-diff-added, var(--chat-ink));
+    --syntax-attribute: var(--theme-accent);
+    --syntax-value: color-mix(in srgb, var(--theme-accent) 65%, var(--chat-ink));
+  }
+
+  .message.user .content .code-block {
+    .code-lang {
+      color: var(--chat-sent-foreground);
+    }
+    .markdown-code-modes > .ui-segments {
+      --segment-ink: var(--chat-sent-foreground);
+      --segment-muted: var(--chat-sent-foreground);
+      --segment-track: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
+      --segment-selected: color-mix(in srgb, var(--chat-sent-foreground) 20%, transparent);
+      --segment-shadow: none;
+
+      border-color: var(--segment-selected);
+    }
+
+    .markdown-code-modes > .ui-segments > button:focus-visible {
+      outline-color: currentcolor;
+    }
+    .markdown-code-modes > button {
+      color: var(--chat-sent-foreground);
+
+      @include chat-icon-control.feedback(var(--chat-sent-foreground), 12%, 20%);
+
+      &:is(:hover, [aria-pressed='true']) {
+        box-shadow: none;
+      }
+      &:focus-visible {
+        outline-color: currentcolor;
+      }
+      &[data-failed] {
+        color: #ffd0d5;
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { once } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -164,9 +164,12 @@ it("uses only deployment-configured Loom targets and rejects cross-origin writes
 
 it("allows only configured OSS origins, including preflight and streaming responses", async () => {
   let calls = 0;
+  const trace = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+  let forwarded: IncomingHttpHeaders | undefined;
   const upstream = await listen(
-    createServer((_req, res) => {
+    createServer((req, res) => {
       calls++;
+      forwarded = req.headers;
       res.setHeader("Content-Type", "text/event-stream");
       res.end("event: hello\ndata: {}\n\n");
     }),
@@ -183,15 +186,25 @@ it("allows only configured OSS origins, including preflight and streaming respon
     headers: {
       ...headers,
       "Access-Control-Request-Method": "GET",
-      "Access-Control-Request-Headers": "authorization",
+      "Access-Control-Request-Headers": "authorization, traceparent",
     },
   });
   expect(preflight.status).toBe(204);
   expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+  const allowed = preflight.headers
+    .get("access-control-allow-headers")
+    ?.toLowerCase()
+    .split(/,\s*/);
+  expect(allowed).toEqual(
+    expect.arrayContaining(["authorization", "traceparent"]),
+  );
+  expect(allowed).not.toContain("x-private");
   expect(calls).toBe(0);
   const stream = await fetch(proxy + "/town-api/api/client/stream", {
-    headers,
+    headers: { ...headers, traceparent: trace, "X-Private": "browser-only" },
   });
+  expect(forwarded).toMatchObject({ traceparent: trace });
+  expect(forwarded).not.toHaveProperty("x-private");
   expect(stream.headers.get("access-control-allow-origin")).toBe(origin);
   expect(await stream.text()).toContain("event: hello");
   expect(

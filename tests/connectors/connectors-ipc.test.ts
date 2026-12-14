@@ -4,6 +4,7 @@ import { HomeConnectors } from '../../desktop/main/home/connectors';
 import { registerHomeIpc } from '../../desktop/main/home/ipc';
 import { HomeError } from '../../desktop/main/home/protocol';
 import { ConnectorNetwork } from '../../desktop/main/home/network';
+import { chatConnectorResources } from '../../desktop/renderer/shared/services/connector-resources';
 
 const electron = vi.hoisted(() => ({
   contextBridge: { exposeInMainWorld: vi.fn() },
@@ -12,6 +13,29 @@ const electron = vi.hoisted(() => ({
 }));
 vi.mock('electron', () => electron);
 afterEach(() => vi.unstubAllGlobals());
+
+it('keeps a workspace deletion decision open past the network timeout', async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal('window', { parent: { postMessage } });
+  vi.stubGlobal('location', { search: '?revision=fixture' });
+  vi.useFakeTimers();
+  try {
+    const decision = chatConnectorResources.confirmDelete!();
+    const context = { session: 1, endpoint: 'being', account: 'owner', canWriteFiles: true };
+    const read = chatConnectorResources.request(context, '/v1/me/connector-imports/export');
+    vi.advanceTimersByTime(66_000);
+    const [prompt] = postMessage.mock.calls;
+    expect(prompt[0]).toMatchObject({ operation: 'confirm-delete', revision: 'fixture' });
+    prompt[2][0].postMessage({ value: true });
+    await Promise.all([
+      expect(read).rejects.toThrow('工作区请求超时'),
+      expect(decision).resolves.toBe(true),
+    ]);
+  } finally {
+    for (const [, , [port]] of postMessage.mock.calls) port.close();
+    vi.useRealTimers();
+  }
+});
 
 async function connect() {
   vi.stubGlobal('process', { ...process, isMainFrame: true });

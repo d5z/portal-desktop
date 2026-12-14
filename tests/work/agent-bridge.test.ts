@@ -450,6 +450,34 @@ it('uploads an internal Subagent file before submitting its receipt with the pro
   });
 });
 
+it('checks the internal prompt budget before reading images or uploading files', async () => {
+  const document = new File(['text'], 'report.txt', { type: 'text/plain' });
+  const image = new File(['image'], 'image.png', { type: 'image/png' });
+  const task = { id: 'sub_one', sceneId: 'scene-a', status: 'running', createdAt: 0 } as const;
+  const transport = vi.fn<typeof fetch>(async (url) =>
+    Response.json(String(url).includes('/attachments?') ? { receipt_id: 'file' } : { task_id: task.id }),
+  );
+  const encode = vi.fn(async () => 'data:image/png;base64,aW1hZ2U=');
+  const session = workSessionTransport('internal', 'being', task.sceneId, transport, encode);
+  const limit = '文'.repeat(5_332) + '📎';
+  const imageLimit = '📎'.repeat(16_384);
+  const over = limit + '!';
+  await expect(session.start('', over, undefined, [image, document])).rejects.toThrow(/400.*16000/);
+  await expect(session.start('', imageLimit + '!', undefined, [image])).rejects.toThrow(/400.*65536/);
+  await expect(session.send(task, over, { action: 'steer', files: [document] })).rejects.toThrow(/400/);
+  await expect(session.send(task, over, { action: 'messages', files: [document] })).rejects.toThrow(/400/);
+  await expect(session.send(task, over, { action: 'messages', files: [image] })).rejects.toThrow(/400/);
+  expect(transport).not.toHaveBeenCalled();
+  expect(encode).not.toHaveBeenCalled();
+
+  await session.start('', limit, undefined, [document]);
+  expect(transport).toHaveBeenCalledTimes(2);
+  await session.start('', imageLimit, undefined, [image]);
+  await session.send(task, imageLimit, { action: 'steer', files: [image] });
+  expect(encode).toHaveBeenCalledTimes(2);
+  expect(transport).toHaveBeenCalledTimes(4);
+});
+
 it('requests native user approval and a workspace sandbox on both resume and turn start', async () => {
   const calls: { url: string; body: any }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({}); }));

@@ -333,7 +333,7 @@ declare global {
 | `contributes.agent` | 可选的插件行为契约与字段定义，需要 `agent.read` 和 `minSdkVersion: "1.4.0"` |
 | `contributes.slots` | 可选侧栏或资源菜单入口，需要 `ui` 能力 |
 
-插件、页面、命令和插槽 ID 使用小写字母、数字、点或连字符，以字母开头，最长 100 字符；同一列表内 ID 不得重复。完整校验规则见 [清单定义](desktop/shared/plugins.ts)。
+插件、页面、命令和插槽 ID 使用小写字母、数字、点或连字符，以字母开头，最长 100 字符；同一列表内 ID 不得重复。完整校验规则见 [清单定义](desktop/shared/plugins/manifest.ts)。
 
 所有视图共用 `entry`，通过 `grove.view` 区分页面；`grove.command` 和 `grove.slot` 标识命令或插槽入口。命令从 `Ctrl/⌘ + Shift + P` 面板打开，设置页由插件自行绘制。
 
@@ -703,7 +703,7 @@ Content-Type: application/json
 
 ## 参考资料
 
-- [SDK 类型定义](plugins/sdk/index.d.ts) · [清单定义](desktop/shared/plugins.ts) · [插件示例：Starmap](https://github.com/chunqing-liu/starmap)
+- [SDK 类型定义](plugins/sdk/index.d.ts) · [清单定义](desktop/shared/plugins/manifest.ts) · [插件示例：Starmap](https://github.com/chunqing-liu/starmap)
 - Town 服务端帮助：[种子](https://beings.town/api/seeds/help)、[Grove](https://beings.town/api/grove/help)、[卷轴](https://beings.town/api/scrolls/help)、[公告](https://beings.town/api/announcements/help)、[通讯录](https://beings.town/api/contacts/help)
 - 协议参考：[Heart / Loom](https://github.com/d5z/loom-local/blob/b113faad06613ca3b19baaba7723191e8cc6d5b7/loom.html) · [Town 客户端指南](https://github.com/jeremyliu16/beings-town-client-sdk/blob/ba33a8ed7ae5fdca689ef3cabb65d5d7d6d5ae00/client-sdk-guide.md)
 

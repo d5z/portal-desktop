@@ -46,12 +46,13 @@ async function run() {
   await build({ entryPoints: ['desktop/main/main.ts'], outfile: path.join(buildDirectory, 'main.js'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], loader: { '.py': 'text', '.ps1': 'text' }, plugins: [{ name: 'offline-fixture-store', setup(build) {
     build.onLoad({ filter: /desktop[\\/]main[\\/]app[\\/]bootstrap\.ts$/ }, async args => {
       const source = await readFile(args.path, 'utf8');
-      const anchor = 'const chatIpc = registerChatIpc({';
-      assert(source.includes(anchor));
-      return { contents: source.replace(anchor, `
+      // Match the portal shorthand only in the chat registration, regardless of line wrapping.
+      const registration = /\bconst\s+chatIpc\s*=\s*registerChatIpc\s*\(\s*\{(?:\s*\w+\s*,)*\s*portal(?=\s*,)/g;
+      assert.equal(source.match(registration)?.length, 1, 'Expected a single portal in registerChatIpc');
+      return { contents: source.replace(registration, `
         const pluginFixturePortal = new PortalSupervisor(directory);
         Object.assign(globalThis, { pluginFixtureStore: store, pluginFixturePortal });
-        ${anchor}`).replace('handle, directory, store, portal, proxy, chatSessions,', 'handle, directory, store, portal: pluginFixturePortal, proxy, chatSessions,'), loader: 'ts' };
+        $&: pluginFixturePortal`), loader: 'ts' };
     });
   } }], banner: desktopFixtureBanner, define: {
     PORTAL_DESKTOP_DEV_ASSETS: JSON.stringify(packaged ? rendererAssets : path.resolve('desktop/generated')),
@@ -243,8 +244,9 @@ async function run() {
     await page.frameLocator('.plugin-frame:visible').locator('.pipeline-comments summary').click();
   await page.frameLocator('.plugin-frame:visible').getByText('评论也通过插件存储保存', { exact: true }).waitFor();
   await page.getByRole('button', { name: '管理插件', exact: true }).click();
-  await page.getByRole('button', { name: '卸载', exact: true }).click();
-  await page.getByRole('button', { name: '卸载', exact: true }).waitFor({ state: 'detached' });
+  const uninstall = page.locator('.plugin-card').getByRole('button', { name: '卸载', exact: true });
+  await uninstall.click();
+  await uninstall.waitFor({ state: 'detached' });
   assert.equal((await page.evaluate(() => window.beings.plugins.list())).plugins.length, 0);
   // Use the original Release archive when supplied; exercise download IPC offline.
   const bundleFile = process.env.STARMAP_PLUGIN_ARCHIVE
@@ -303,7 +305,7 @@ async function run() {
     const store = globalThis.pluginFixtureStore;
     store.connection = { endpoint: 'https://sdk-fixture.test/test', being: 'test', token: 'fixture-only-token', relaySecret: 'fixture-only-secret', link: '' };
     store.settings = { ...store.settings, endpoint: store.connection.endpoint, being: 'test', hasToken: true };
-    globalThis.pluginSent = []; globalThis.pluginConfirm = true;
+    globalThis.pluginSent = [];
     protocol.unhandle('https');
     protocol.handle('https', async request => {
       const url = new URL(request.url);
@@ -362,16 +364,36 @@ async function run() {
   await independentSDK.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await page.evaluate(() => window.beings.appearance('dark'));
   await independentSDK.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  const independentStream = await independentSDK.evaluate(async () => {
-    let text = ''; const dispose = grove.being.onDelta(data => { text += data.text; });
-    await grove.being.chat('独立窗口 SDK 消息'); dispose(); return text;
-  });
+  const chatReview = page.getByRole('dialog', { name: '插件发起 Being 对话', exact: true });
+  const mainWindow = await app.browserWindow(page);
+  await mainWindow.evaluate(window => window.hide());
+  assert.equal(await mainWindow.evaluate(window => window.isVisible()), false);
+  const [independentStream] = await Promise.all([
+    independentSDK.evaluate(async () => {
+      let text = ''; const dispose = grove.being.onDelta(data => { text += data.text; });
+      await grove.being.chat('独立窗口 SDK 消息'); dispose(); return text;
+    }),
+    (async () => {
+      await chatReview.getByText('独立窗口 SDK 消息', { exact: false }).waitFor();
+      assert.equal(await mainWindow.evaluate(window => window.isVisible()), true);
+      assert.equal(await app.evaluate(() => globalThis.pluginSent.length), 0);
+      await chatReview.getByRole('button', { name: '发送', exact: true }).click();
+    })(),
+  ]);
   assert.equal(independentStream, 'SDK 建议');
+  await chatReview.waitFor({ state: 'hidden' });
   await app.evaluate(() => { globalThis.pluginSent = []; });
+  // Revoking the initiating session must dismiss only its own pending request.
+  await independentSDK.evaluate(() => { void grove.being.chat('失效的独立窗口请求').catch(() => {}); });
+  await chatReview.getByText('失效的独立窗口请求', { exact: false }).waitFor();
   const revokedWindowToken = new URL(independentSDK.url()).pathname.slice(1, -5);
   const sdkClosed = sdkWindow.waitForEvent('close');
   await page.evaluate(() => window.beings.plugins.setEnabled('community.pipeline', false));
   await sdkClosed;
+  await chatReview.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.beings.confirmationPending()), null);
+  assert.equal(await app.evaluate(() => globalThis.pluginSent.length), 0);
+  console.log('PASS: detached plugin reveals the hidden shell for chat review, and session revocation cancels its next request without sending.');
   assert.match(await page.evaluate(async token => { try { await window.beings.plugins.call(token, 'storage.load'); return ''; } catch (e) { return e.message; } }, revokedWindowToken), /关闭/);
   await page.evaluate(() => window.beings.plugins.setEnabled('community.pipeline', true));
   await page.getByRole('button', { name: '管理插件', exact: true }).click();
@@ -381,13 +403,19 @@ async function run() {
   assert.equal(await page.frameLocator('#chat-frame').locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), 'SDK 草稿');
   assert.deepEqual(await sdkFrame.evaluate(() => grove.being.compose('不能覆盖')), { inserted: false });
   assert.equal((await app.evaluate(() => globalThis.pluginSent)).length, 0);
-  await app.evaluate(() => { globalThis.pluginConfirm = false; });
-  assert.match(await sdkFrame.evaluate(async () => { try { await grove.being.chat('取消的消息'); return ''; } catch (error) { return error.message; } }), /取消/);
-  await app.evaluate(() => { globalThis.pluginConfirm = true; });
-  const streamed = await sdkFrame.evaluate(async () => {
-    let text = ''; const dispose = grove.being.onDelta(data => { text += data.text; });
-    const reply = await grove.being.chat('SDK 测试消息'); dispose(); return { reply, text };
-  });
+  const [cancelled] = await Promise.all([
+    sdkFrame.evaluate(async () => { try { await grove.being.chat('取消的消息'); return ''; } catch (error) { return error.message; } }),
+    chatReview.getByRole('button', { name: '取消', exact: true }).click(),
+  ]);
+  assert.match(cancelled, /取消/);
+  await chatReview.waitFor({ state: 'hidden' });
+  const [streamed] = await Promise.all([
+    sdkFrame.evaluate(async () => {
+      let text = ''; const dispose = grove.being.onDelta(data => { text += data.text; });
+      const reply = await grove.being.chat('SDK 测试消息'); dispose(); return { reply, text };
+    }),
+    chatReview.getByRole('button', { name: '发送', exact: true }).click(),
+  ]);
   assert.equal(streamed.text, 'SDK 建议'); assert.equal(streamed.reply.status, 'completed');
   const sent = await app.evaluate(() => globalThis.pluginSent); assert.equal(sent.length, 1); assert.equal(sent[0].scene_id, scene);
   await sdkFrame.getByRole('button', { name: 'Town / Being 协作', exact: true }).press('Control+Shift+P');

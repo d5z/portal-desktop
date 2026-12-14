@@ -13,14 +13,27 @@ const copyFeedbackMotion = {
 export function CopyFeedbackIcon({ copied, children }: { copied: boolean; children: ReactNode }) {
   const reduce = useReducedMotion();
   if (reduce) return children;
-  return <AnimatePresence initial={false} mode="popLayout">
-    <motion.span key={copied ? 'check' : 'copy'} aria-hidden="true" style={{ display: 'inline-flex' }} {...copyFeedbackMotion}>
-      {children}
-    </motion.span>
-  </AnimatePresence>;
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.span
+        key={copied ? 'check' : 'copy'}
+        aria-hidden="true"
+        style={{ display: 'inline-flex' }}
+        {...copyFeedbackMotion}
+      >
+        {children}
+      </motion.span>
+    </AnimatePresence>
+  );
 }
 
 export function CopySuccessText({ children }: { children: ReactNode }) {
   const reduce = useReducedMotion();
-  return reduce ? children : <motion.span style={{ display: 'inline-block' }} {...copyFeedbackMotion}>{children}</motion.span>;
+  return reduce ? (
+    children
+  ) : (
+    <motion.span style={{ display: 'inline-block' }} {...copyFeedbackMotion}>
+      {children}
+    </motion.span>
+  );
 }

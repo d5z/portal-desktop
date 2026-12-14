@@ -59,7 +59,7 @@ try {
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
     import {useState} from 'react';
     import {WorkTaskPreview} from './desktop/renderer/chat/components/work-task-preview';
-    import {ChatActivity} from './desktop/renderer/chat/components/messages';
+    import {ChatActivity} from './desktop/renderer/shared/components/chat-activity';
     import {newToolActivity, completeToolActivity} from './desktop/renderer/chat/models/tool-activity';
     const entries = [newToolActivity([], {call_id:'file-write',name:'portal_file_write'}, 'entry', Date.now())];
     completeToolActivity(entries, {call_id:'file-write',path:${JSON.stringify(file)},is_error:false,summary:'文件已保存'});
@@ -165,6 +165,10 @@ try {
   const markdownLink = deliveryFiles.getByRole('button', {name: 'plan-week1.md', exact: true});
   await markdownLink.waitFor();
   await deliveryFiles.getByRole('button', {name: '八字排盘工具.html', exact: true}).waitFor();
+  // Resolving a missing file adds a second line and moves the disclosure below it.
+  const missingDelivery = deliveryFiles.getByRole('button', {name: '查看文件问题：missing.html', exact: true});
+  await missingDelivery.waitFor();
+  await taskPreview.evaluate(dialog => Promise.all(dialog.getAnimations().map(animation => animation.finished)));
   assert.equal(await deliveryFiles.getByRole('listitem').count(), 3);
   assert.equal(await deliveryFiles.locator('[data-slot="file-card"], details, [aria-expanded]').count(), 0);
   const fileRowAppearance = row => row.evaluate(node => {
@@ -180,8 +184,6 @@ try {
   await executionNotes.click();
   await taskPreview.getByText('文件已生成', {exact: true}).waitFor();
   await executionNotes.click();
-  const missingDelivery = deliveryFiles.getByRole('button', {name: '查看文件问题：missing.html', exact: true});
-  await missingDelivery.waitFor();
   assert.deepEqual(await fileRowAppearance(missingDelivery), {...detailFileAppearance, minHeight: '48px'});
   assert.equal(await missingDelivery.getAttribute('data-local-file'), path.join(workspace, 'missing.html'));
   assert.match(await missingDelivery.locator('small').innerText(), new RegExp(missingReason));

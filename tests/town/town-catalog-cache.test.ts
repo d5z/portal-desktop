@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {TownClient} from '../../desktop/shared/town-client';
+import {TownClient} from '../../desktop/shared/town/client';
 import {TownModel} from '../../desktop/renderer/town/models/town';
 import {SceneStore} from '../../desktop/renderer/shared/models/scene';
 import type {DesktopAPI} from '../../desktop/shared/types';

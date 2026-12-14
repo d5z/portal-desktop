@@ -1,0 +1,103 @@
+.dsh-list-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dsh-list-toolbar input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.dsh-list-toolbar :is(input, select) {
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--control);
+  color: var(--text);
+}
+
+.dsh-plugin-row {
+  border-bottom: 1px solid var(--line);
+}
+
+.dsh-plugin-select:hover {
+  background: var(--hover);
+}
+
+.dsh-plugin-select {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 20px 36px 20px 0;
+  text-align: left;
+}
+
+.dsh-plugin-row-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  line-height: var(--lh-ui);
+}
+
+.dsh-plugin-row-heading strong {
+  font-size: var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+.dsh-status,
+.dsh-plugin-version {
+  font-size: var(--font-xs);
+  color: var(--secondary);
+}
+
+.dsh-status[data-issue] {
+  color: var(--warning, #a86b08);
+}
+
+.dsh-plugin-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  margin: 6px 0;
+  font-size: var(--font-sm);
+  line-height: var(--lh-body);
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.dsh-row-open {
+  position: absolute;
+  right: 8px;
+  top: 24px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  color: var(--secondary);
+}
+
+.dsh-row-open svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  transform: rotate(-90deg);
+}
+
+.dsh-empty {
+  padding: 48px 12px;
+  text-align: center;
+  color: var(--secondary);
+  line-height: var(--lh-reading);
+}
+
+.dsh-empty h3 {
+  color: var(--text);
+}

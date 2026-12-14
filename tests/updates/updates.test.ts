@@ -88,7 +88,7 @@ it('runs a fresh check after a completed one and returns a user-facing message',
 
 it('publishes download activity and keeps periodic checks from replacing an active upgrade', async () => {
   let calls = 0;
-  const published: import('../../desktop/shared/types').UpdateState[] = [];
+  const published: import('../../desktop/shared/host/system').UpdateState[] = [];
   const checker = new UpdateChecker('0.1.9', 'example/portal-desktop', (async () => {
     calls++; return Response.json(release());
   }) as typeof fetch, state => published.push(state));

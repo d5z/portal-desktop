@@ -11,14 +11,14 @@ const history = [
   {seq:4,role:'being',content:'旧场景回复二',scene_id:'old',at:'2026-10-01T01:01:01Z'},
   ...Array.from({length:100},(_,i)=>({seq:i+5,role:i%2?'being':'user',content:'其他场景消息 '+i,scene_id:'recent',at:'2026-10-20T01:00:00Z'})),
 ];
-let offline=false, sends=0;
+let offline=false, targetOffline=false, sends=0;
 const active={stream_id:'background',origin:'callback',scene_id:null,finished:false,next_seq:2,
   events:[{seq:1,event:'tool_use',data:{scene_id:null,name:'wait',input:{}}}]};
 const server=createServer((request,response)=>{
   const url=new URL(request.url,'http://localhost');
   const json=(data,status=200)=>{response.writeHead(status,{'Content-Type':'application/json'});response.end(JSON.stringify(data));};
   if(url.pathname==='/api/history') {
-    if(offline)return json({error:'offline fixture'},503);
+    if(offline || (targetOffline && url.searchParams.get('after') === '105' && url.searchParams.get('limit') === '1')) return json({error:'offline fixture'},503);
     const after=url.searchParams.get('after'),limit=Number(url.searchParams.get('limit')||100);
     return json({messages:after===null?history.slice(-limit):history.filter(row=>row.seq>Number(after)).slice(0,limit)});
   }
@@ -88,13 +88,23 @@ try {
   await missing.getByText('历史消息内容为空',{exact:true}).waitFor();
   assert.equal(await chat.getByText('历史消息内容为空',{exact:true}).count(),1);
 
-  // A failed retry retains the placeholder; a repaired server row replaces it in place.
-  offline=true;
+  // On an offline reload, a failed version probe must not issue an unscoped target read.
+  const beforeRetry = responses.length;
+  const probe = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/history' && !url.searchParams.has('after');
+  });
+  await missing.getByRole('button',{name:'重新读取这条消息'}).click();
+  assert.equal((await probe).status(), 503);
+  assert.equal(responses.length, beforeRetry);
+  // Once the version is known, verify the actual single-row request and error body.
+  offline=false;
+  targetOffline=true;
   const failed=page.waitForResponse(r=>r.url().includes('/api/history?after=105&limit=1'));
   await missing.getByRole('button',{name:'重新读取这条消息'}).click();
   assert.equal((await failed).status(),503);
   assert.equal(await missing.getByText('历史消息内容为空',{exact:true}).count(),1);
-  offline=false;
+  targetOffline=false;
   history.find(row=>row.seq===106).content='服务端修复后的完整回复';
   await missing.getByRole('button',{name:'重新读取这条消息'}).click();
   await missing.getByText('服务端修复后的完整回复',{exact:true}).waitFor();

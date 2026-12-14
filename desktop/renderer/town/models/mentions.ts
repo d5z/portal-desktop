@@ -1,10 +1,13 @@
-import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town-identity';
+import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town/identity';
+import type { Data } from './data';
 
-type Entry = Record<string, unknown>;
 export type MentionNames = ReadonlyMap<string, { name: string; at: number }>;
 
 // Use only server identity metadata. Message prose is never a name directory.
-export function collectMentionNames(entries: Entry[], previous: MentionNames = new Map()): MentionNames {
+export function collectMentionNames(
+  entries: Data[],
+  previous: MentionNames = new Map(),
+): MentionNames {
   const names = new Map(previous);
   for (const entry of entries) {
     const date = Date.parse(String(entry.at || entry.created_at || ''));
@@ -17,18 +20,30 @@ export function collectMentionNames(entries: Entry[], previous: MentionNames = n
     };
     remember(entry.town_id, entry.display_name || entry.speaker_name || entry.display);
     for (const side of ['sender', 'recipient']) {
-      remember(entry[`${side}_town_id`], entry[`${side}_display`] || entry[`${side}_display_name`] || entry[`${side}_name`]);
+      remember(
+        entry[`${side}_town_id`],
+        entry[`${side}_display`] || entry[`${side}_display_name`] || entry[`${side}_name`],
+      );
       const nested = entry[side];
       if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-        const value = nested as Entry;
-        remember(value.town_id || value.townId, value.display_name || value.displayName || value.display || value.name);
+        const value = nested as Data;
+        remember(
+          value.town_id || value.townId,
+          value.display_name || value.displayName || value.display || value.name,
+        );
       }
     }
-    remember(entry.reply_to_town_id || entry.reply_to_sender, entry.reply_to_display || entry.reply_to_sender_display);
+    remember(
+      entry.reply_to_town_id || entry.reply_to_sender,
+      entry.reply_to_display || entry.reply_to_sender_display,
+    );
   }
-  return names.size === previous.size && [...names].every(([id, value]) =>
-    previous.get(id)?.name === value.name && previous.get(id)?.at === value.at)
-    ? previous : names;
+  return names.size === previous.size &&
+    [...names].every(
+      ([id, value]) => previous.get(id)?.name === value.name && previous.get(id)?.at === value.at,
+    )
+    ? previous
+    : names;
 }
 
 export function mentionParts(text: string, names: MentionNames): { text: string; id?: string }[] {
@@ -46,4 +61,6 @@ export function mentionParts(text: string, names: MentionNames): { text: string;
 }
 
 export const mentionText = (text: string, names: MentionNames) =>
-  mentionParts(text, names).map(part => part.text).join('');
+  mentionParts(text, names)
+    .map((part) => part.text)
+    .join('');

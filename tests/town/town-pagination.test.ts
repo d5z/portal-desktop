@@ -5,7 +5,8 @@ import { TownModel } from '../../desktop/renderer/town/models/town';
 import { SceneStore } from '../../desktop/renderer/shared/models/scene';
 import { Pagination } from '../../desktop/renderer/town/components/catalog';
 import { collectTownPages, paginate } from '../../desktop/renderer/town/models/pagination';
-import type { DesktopAPI, TownQuery, TownResult } from '../../desktop/shared/types';
+import type { DesktopAPI } from '../../desktop/shared/types';
+import type { TownQuery, TownResult } from '../../desktop/shared/town/types';
 
 const ok = (data: Record<string, unknown>): TownResult => ({ ok: true, data, fetchedAt: '2026-10-09T00:00:00Z' });
 function fixture(read: DesktopAPI['town']) {
@@ -14,13 +15,46 @@ function fixture(read: DesktopAPI['town']) {
 }
 
 describe('filtered Town pagination', () => {
+  it('refreshes a scroll using Unicode offsets and stops when the user opens a different document', async () => {
+    const read = vi.fn(async (query: TownQuery) => ok({
+      id: query.id, offset: query.offset || 0, content: query.offset ? 'tail' : '🌱山', has_more: !query.offset,
+    }));
+    const town = fixture(read);
+    town.view = 'scrolls';
+    const first = { kind: 'scroll', id: 'first' } as const;
+    await town.loadDetail(first);
+    await town.loadDetail({ ...first, offset: 2 }, true);
+    await town.loadDetail(first, false, true);
+    expect(read.mock.calls.map(([query]) => query.offset)).toEqual([undefined, 2, undefined, 2]);
+    expect(town.detail?.fragments.map(page => page.content)).toEqual(['🌱山', 'tail']);
+
+    read.mockClear();
+    const refresh = town.loadDetail(first, false, true);
+    await town.loadDetail({ kind: 'scroll', id: 'second' });
+    await refresh;
+    expect(read.mock.calls.map(([query]) => query.id)).toEqual(['first', 'second']);
+    expect(town.detail?.query.id).toBe('second');
+  });
+
+  it('discards a pending local app list after Town is stopped', async () => {
+    const town = fixture(async () => ok({}));
+    town.api.onTownLive = () => () => {};
+    town.api.townLive = vi.fn().mockRejectedValue(new Error('offline'));
+    town.api.localApps = async () => [{ id: 'one', name: 'One', path: '/app', exists: true }];
+    const stop = town.start();
+    const pending = town.tools.refreshApps();
+    stop();
+    await pending;
+    expect(town.tools.apps).toEqual([]);
+  });
+
   it('searches remote metadata after merging local tools and searches plugin authors', () => {
     const town = fixture(async () => ok({ kits: [] }));
     town.view = 'kits'; town.tab = 'grove';
     town.data = { kits: [{ id: 'app-1', name: 'Remote name', kind: 'app', title: 'Remote title',
       description: 'Remote description', display_name: 'River', being_id: 't_author', status: 'grown',
       tags: ['automation', { name: 'productivity' }] }] };
-    town.localApps = [{ id: 'app-1', name: 'Local name', path: '/app', exists: true }];
+    town.tools.apps = [{ id: 'app-1', name: 'Local name', path: '/app', exists: true }];
     town.plugins = { library: { plugins: [{ manifest: { id: 'board', name: 'Board', description: '', author: 'Willow' },
       source: { kind: 'local' } }] } } as any;
     for (const query of ['Remote name', 'Remote title', 'Remote description', 'River', 't_author', 'grown', 'automation', 'productivity']) {

@@ -238,7 +238,7 @@
   .resultHead [data-slot='file-card-open'],
   .resultHead button.resultTitle {
     justify-content: center;
-    padding: calc(var(--library-art-row) + 12px) 4px 4px;
+    padding: calc(var(--thumbnail-row) + 12px) 4px 4px;
     text-align: center;
 
     > :first-child {

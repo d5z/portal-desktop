@@ -1,5 +1,11 @@
+import { beingReviewPrompt } from '../prompts';
+import { t } from '../../locales/work';
 import { createHash } from 'node:crypto';
-import { workQuestionMatchesRun, workRunQuestions, type WorkResult } from '../../../shared/work/domain';
+import {
+  workQuestionMatchesRun,
+  workRunQuestions,
+  type WorkResult,
+} from '../../../shared/work/domain';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker } from '../execution';
 import { startItem } from './dispatch';
@@ -13,15 +19,35 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
   if (ctx.current().endpoint !== endpoint) return;
   const state = await ctx.items.read(endpoint);
   for (const item of state.items) {
-    if (item.stage === 'cancelled' || item.stage === 'done' || ctx.startingItems.has(endpoint + ':' + item.id)) continue;
+    if (
+      item.stage === 'cancelled' ||
+      item.stage === 'done' ||
+      ctx.startingItems.has(endpoint + ':' + item.id)
+    )
+      continue;
     const launch = item.launches?.at(-1);
     if (!launch?.fallback?.reason) continue;
     if (workRunQuestions(item).length) continue;
-    const requestId = 'fallback-' + createHash('sha256').update(launch.id).digest('hex').slice(0, 32);
+    const requestId =
+      'fallback-' + createHash('sha256').update(launch.id).digest('hex').slice(0, 32);
     // A changed item may have started or been cancelled since this snapshot.
-    await startItem(ctx, endpoint, item.id, launch.sceneId, AbortSignal.timeout(30_000), {}, undefined, {
-      requestId, executor: launch.fallback.executor, instruction: launch.fallback.instruction, replaces: launch.id,
-    }).catch(error => { if (!(error instanceof AgentError)) throw error; });
+    await startItem(
+      ctx,
+      endpoint,
+      item.id,
+      launch.sceneId,
+      AbortSignal.timeout(30_000),
+      {},
+      undefined,
+      {
+        requestId,
+        executor: launch.fallback.executor,
+        instruction: launch.fallback.instruction,
+        replaces: launch.id,
+      },
+    ).catch((error) => {
+      if (!(error instanceof AgentError)) throw error;
+    });
   }
   await dispatchRules(ctx, endpoint);
   if (!runtime.pid) return;
@@ -29,123 +55,294 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
   const { items, results } = currentState;
   // Heart accepts the webhook while a human turn is still streaming, but
   // may not wake Being for that event until the active turn has finished.
-  const questionAnswers = ctx.host.chatSending() ? [] : items.flatMap(item => (item.questions || []).flatMap(question => {
-    const resume = question.resume;
-    if (!resume || question.status !== 'answered' || resume.callback?.delivered ||
-        (resume.callback?.error && (!resume.callback.retryAt || resume.callback.retryAt > Date.now()))) return [];
-    if (workQuestionMatchesRun(item, resume) && awaitingResult(item, currentState)) return [];
-    return [{ item, question, resume }];
-  })).slice(0, 10);
-  const answerDeliveries = Promise.all(questionAnswers.map(async ({ item, question, resume }) => {
-    const receipt = item.stage === 'done' || item.stage === 'cancelled' || !workQuestionMatchesRun(item, resume)
-      ? { delivered: false, error: '事项或原执行已经变化。' }
-      : !ctx.host.sceneIds().includes(resume.sceneId) ? { delivered: false, error: '来源对话已不可用。' }
-        : await sendPortalCallback(ctx, runtime, '/api/work/questions/answered', {
-          item_id: item.id, question_id: question.id, scene_id: resume.sceneId, task_id: resume.taskId,
-        });
-    return { itemId: item.id, questionId: question.id, receipt };
-  }));
-  const scheduled = results.filter(row => row.executor !== 'internal' && row.status !== 'cancelled' && !row.deferCallback && !row.delivered &&
-    (!row.delivery || (row.delivery.retryAt !== undefined && row.delivery.retryAt <= Date.now()))).slice(0, 10);
-  const callbacks = items.flatMap(item => {
-    const flow = item.workflow;
-    if (!flow || flow.callback?.delivered || (flow.callback && (flow.callback.retryAt === undefined || flow.callback.retryAt > Date.now()))) return [];
-    const worker = results.find(result => result.taskId === flow.workerTaskId);
-    if (!worker) return [];
-    const review = results.find(result => result.taskId === flow.reviewTaskId);
-    const reviewError = flow.reviewError;
-    if (worker.status === 'done' && !review && !reviewError) return [];
-    const title = item.title.slice(0, 200);
-    const summary = [`[查看事项任务](beings://work/${item.id})`,
-      `执行（${worker.executor}）：${worker.summary.slice(-600) || worker.status}`,
-      review ? `审核（${review.executor}）：${review.summary.slice(-600) || review.status}` : reviewError && `审核派发失败：${reviewError.slice(0, 240)}`,
-    ].filter(Boolean).join('\n\n');
-    return [{ itemId: item.id, result: { ...worker, id: `${worker.taskId}:workflow`, sceneId: flow.sceneId,
-      title, summary, status: review?.status || (reviewError ? 'failed' as const : worker.status) }, reviewTaskId: review?.taskId,
-      resultIds: review ? [worker.id, review.id] : [worker.id] }];
-  }).slice(0, 10);
+  const questionAnswers = ctx.host.chatSending()
+    ? []
+    : items
+        .flatMap((item) =>
+          (item.questions || []).flatMap((question) => {
+            const resume = question.resume;
+            if (
+              !resume ||
+              question.status !== 'answered' ||
+              resume.callback?.delivered ||
+              (resume.callback?.error &&
+                (!resume.callback.retryAt || resume.callback.retryAt > Date.now()))
+            )
+              return [];
+            if (workQuestionMatchesRun(item, resume) && awaitingResult(item, currentState))
+              return [];
+            return [{ item, question, resume }];
+          }),
+        )
+        .slice(0, 10);
+  const answerDeliveries = Promise.all(
+    questionAnswers.map(async ({ item, question, resume }) => {
+      const receipt =
+        item.stage === 'done' || item.stage === 'cancelled' || !workQuestionMatchesRun(item, resume)
+          ? { delivered: false, error: t('theTaskOrOriginalRunChanged') }
+          : !ctx.host.sceneIds().includes(resume.sceneId)
+            ? { delivered: false, error: t('missingSourceChat') }
+            : await sendPortalCallback(ctx, runtime, '/api/work/questions/answered', {
+                item_id: item.id,
+                question_id: question.id,
+                scene_id: resume.sceneId,
+                task_id: resume.taskId,
+              });
+      return { itemId: item.id, questionId: question.id, receipt };
+    }),
+  );
+  const scheduled = results
+    .filter(
+      (row) =>
+        row.executor !== 'internal' &&
+        row.status !== 'cancelled' &&
+        !row.deferCallback &&
+        !row.delivered &&
+        (!row.delivery ||
+          (row.delivery.retryAt !== undefined && row.delivery.retryAt <= Date.now())),
+    )
+    .slice(0, 10);
+  const callbacks = items
+    .flatMap((item) => {
+      const flow = item.workflow;
+      if (
+        !flow ||
+        flow.callback?.delivered ||
+        (flow.callback &&
+          (flow.callback.retryAt === undefined || flow.callback.retryAt > Date.now()))
+      )
+        return [];
+      const worker = results.find((result) => result.taskId === flow.workerTaskId);
+      if (!worker) return [];
+      const review = results.find((result) => result.taskId === flow.reviewTaskId);
+      const reviewError = flow.reviewError;
+      if (worker.status === 'done' && !review && !reviewError) return [];
+      const title = item.title.slice(0, 200);
+      const summary = [
+        t('taskLink', { id: item.id }),
+        t('runSummary', {
+          executor: worker.executor,
+          value: worker.summary.slice(-600) || worker.status,
+        }),
+        review
+          ? t('reviewSummary', {
+              executor: review.executor,
+              value: review.summary.slice(-600) || review.status,
+            })
+          : reviewError && t('reviewDispatchFailedValue', { value: reviewError.slice(0, 240) }),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      return [
+        {
+          itemId: item.id,
+          result: {
+            ...worker,
+            id: `${worker.taskId}:workflow`,
+            sceneId: flow.sceneId,
+            title,
+            summary,
+            status: review?.status || (reviewError ? ('failed' as const) : worker.status),
+          },
+          reviewTaskId: review?.taskId,
+          resultIds: review ? [worker.id, review.id] : [worker.id],
+        },
+      ];
+    })
+    .slice(0, 10);
   // The receipt acknowledges delivery to Being. Only the version-checked Work update accepts the task.
-  const beingReviews = items.flatMap(item => {
-    const rule = item.handoff;
-    if (rule?.executor !== 'being' || !['armed', 'started'].includes(rule.status)) return [];
-    if (workRunQuestions(item).length) return [];
-    const run = item.executions?.at(-1);
-    if (!run || run.status === 'cancelled') return [];
-    if (run.status === 'done' ? item.stage !== 'review' || !run.deliveryVersion : item.stage !== 'blocked') return [];
-    const previous = rule.callback;
-    if (previous?.resultId === run.resultId && (previous.delivered || !previous.retryAt || previous.retryAt > Date.now())) return [];
-    const worker = results.find(result => result.id === run.resultId);
-    if (!worker) return [];
-    const summary = run.status !== 'done'
-      ? `[查看事项任务](beings://work/${item.id})\n执行结束（${run.status}）：${worker.summary.slice(-1500) || run.status}`
-      : [
-      '事项自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
-      `先用 portal_work 的 task.get 读任务 ${item.id} 摘要，再用 delivery.get 读取回执 ${worker.id}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
-      ...(item.workspace ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`] : []),
-      `审核要求：${rule.instruction}`,
-      `通过后登记产物，用 @work accept 提交 item_id、resultId:"${worker.id}" 和核对时的 expectedVersion；跨版本验收还须提供交付原要求版本 deliveryPlanVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
-      '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 @work artifact {item_id,value} 登记已核验的项目文件。',
-    ].join('\n');
-    return [{ reviewRuleId: rule.id, itemId: item.id, result: { ...worker, sceneId: rule.sceneId, title: item.title, summary,
-      id: worker.executor === 'internal' ? worker.taskId + ':workflow' : worker.id + ':being-review' },
-      reviewTaskId: undefined, workerResultId: worker.id }];
-  }).slice(0, 10);
-  const events: { result: WorkResult; itemId?: string; reviewTaskId?: string; reviewRuleId?: string; workerResultId?: string; resultIds?: string[] }[] = [
-    ...scheduled.map(result => {
-      const child = items.find(item => item.id === result.workItemId);
-      const parent = items.find(item => item.id === child?.parentId);
-      const launch = child?.launches?.find(row => row.taskId === result.taskId);
-      const group = launch && parent?.runGroups?.find(row => row.launchId === (launch.replaces || launch.id));
-      if (!parent || !group || child?.executions?.find(row => row.taskId === result.taskId)?.resultId !== result.id) return { result };
+  const beingReviews = items
+    .flatMap((item) => {
+      const rule = item.handoff;
+      if (rule?.executor !== 'being' || !['armed', 'started'].includes(rule.status)) return [];
+      if (workRunQuestions(item).length) return [];
+      const run = item.executions?.at(-1);
+      if (!run || run.status === 'cancelled') return [];
+      if (
+        run.status === 'done'
+          ? item.stage !== 'review' || !run.deliveryVersion
+          : item.stage !== 'blocked'
+      )
+        return [];
+      const previous = rule.callback;
+      if (
+        previous?.resultId === run.resultId &&
+        (previous.delivered || !previous.retryAt || previous.retryAt > Date.now())
+      )
+        return [];
+      const worker = results.find((result) => result.id === run.resultId);
+      if (!worker) return [];
+      const summary =
+        run.status !== 'done'
+          ? t('runFinished', {
+              id: item.id,
+              status: run.status,
+              value: worker.summary.slice(-1500) || run.status,
+            })
+          : beingReviewPrompt(item, run, worker.id, rule.instruction);
+      return [
+        {
+          reviewRuleId: rule.id,
+          itemId: item.id,
+          result: {
+            ...worker,
+            sceneId: rule.sceneId,
+            title: item.title,
+            summary,
+            id:
+              worker.executor === 'internal'
+                ? worker.taskId + ':workflow'
+                : worker.id + ':being-review',
+          },
+          reviewTaskId: undefined,
+          workerResultId: worker.id,
+        },
+      ];
+    })
+    .slice(0, 10);
+  const events: {
+    result: WorkResult;
+    itemId?: string;
+    reviewTaskId?: string;
+    reviewRuleId?: string;
+    workerResultId?: string;
+    resultIds?: string[];
+  }[] = [
+    ...scheduled.map((result) => {
+      const child = items.find((item) => item.id === result.workItemId);
+      const parent = items.find((item) => item.id === child?.parentId);
+      const launch = child?.launches?.find((row) => row.taskId === result.taskId);
+      const group =
+        launch && parent?.runGroups?.find((row) => row.launchId === (launch.replaces || launch.id));
+      if (
+        !parent ||
+        !group ||
+        child?.executions?.find((row) => row.taskId === result.taskId)?.resultId !== result.id
+      )
+        return { result };
+      // i18n-ignore: Workflow callback instructions for Being.
       const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。等其余子任务回执到齐后再做整组汇报。`;
-      return { result: { ...result, summary: [result.summary.slice(-1600), hint].filter(Boolean).join('\n\n') } };
+      return {
+        result: {
+          ...result,
+          summary: [result.summary.slice(-1600), hint].filter(Boolean).join('\n\n'),
+        },
+      };
     }),
     ...callbacks,
     ...beingReviews,
   ];
-  const deliveries = await Promise.all(events.map(async ({ result, itemId, reviewTaskId, reviewRuleId, workerResultId, resultIds }) => {
-    const payload = { task_id: result.taskId, event_id: result.id, scene_id: result.sceneId, executor: result.executor,
-      title: result.title.slice(0, 200), status: result.status, summary: itemId ? result.summary : result.summary.slice(-2000),
-      ...(itemId && (!reviewRuleId || result.executor === 'internal') ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } } : {}) };
-    const { delivered, error, retryAt } = await sendPortalCallback(ctx, runtime, '/api/subagent/results', payload);
-    return { itemId, reviewRuleId, workerResultId, id: result.id, resultIds: resultIds || [workerResultId || result.id],
-      delivered, delivery: error ? { error, retryAt } : undefined };
-  }));
+  const deliveries = await Promise.all(
+    events.map(
+      async ({ result, itemId, reviewTaskId, reviewRuleId, workerResultId, resultIds }) => {
+        const payload = {
+          task_id: result.taskId,
+          event_id: result.id,
+          scene_id: result.sceneId,
+          executor: result.executor,
+          title: result.title.slice(0, 200),
+          status: result.status,
+          summary: itemId ? result.summary : result.summary.slice(-2000),
+          ...(itemId && (!reviewRuleId || result.executor === 'internal')
+            ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } }
+            : {}),
+        };
+        const { delivered, error, retryAt } = await sendPortalCallback(
+          ctx,
+          runtime,
+          '/api/subagent/results',
+          payload,
+        );
+        return {
+          itemId,
+          reviewRuleId,
+          workerResultId,
+          id: result.id,
+          resultIds: resultIds || [workerResultId || result.id],
+          delivered,
+          delivery: error ? { error, retryAt } : undefined,
+        };
+      },
+    ),
+  );
   const answers = await answerDeliveries;
-  if (deliveries.length || answers.length) await ctx.items.update(endpoint, current => {
-    for (const { itemId, questionId, receipt } of answers) {
-      const question = current.items.find(item => item.id === itemId)?.questions?.find(row => row.id === questionId);
-      if (question?.resume) question.resume.callback = receipt;
-    }
-    for (const { itemId, reviewRuleId, workerResultId, id, resultIds, ...delivery } of deliveries) {
-      for (const resultId of resultIds) {
-        const result = current.results.find(row => row.id === resultId);
-        if (result) Object.assign(result, delivery);
+  if (deliveries.length || answers.length)
+    await ctx.items.update(endpoint, (current) => {
+      for (const { itemId, questionId, receipt } of answers) {
+        const question = current.items
+          .find((item) => item.id === itemId)
+          ?.questions?.find((row) => row.id === questionId);
+        if (question?.resume) question.resume.callback = receipt;
       }
-      if (reviewRuleId && workerResultId) {
-        const owner = current.items.find(row => row.id === itemId);
-        const rule = owner?.handoff;
-        if (!rule || rule.id !== reviewRuleId || owner?.executions?.at(-1)?.resultId !== workerResultId) continue;
-        rule.callback = { resultId: workerResultId, delivered: delivery.delivered, ...delivery.delivery };
-        if (delivery.delivered) rule.status = 'started';
-        else if (!delivery.delivery?.retryAt) {
-          rule.status = 'failed';
-          rule.error = delivery.delivery?.error;
-          queueBlocker(current, { itemId, title: owner.title, executor: 'being', rule: 'handoff', sceneId: rule.sceneId, reason: rule.error || '审核请求发送失败' });
+      for (const {
+        itemId,
+        reviewRuleId,
+        workerResultId,
+        id,
+        resultIds,
+        ...delivery
+      } of deliveries) {
+        for (const resultId of resultIds) {
+          const result = current.results.find((row) => row.id === resultId);
+          if (result) Object.assign(result, delivery);
         }
-      } else if (itemId) {
-        const flow = current.items.find(item => item.id === itemId)?.workflow;
-        if (flow && `${flow.workerTaskId}:workflow` === id) flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
+        if (reviewRuleId && workerResultId) {
+          const owner = current.items.find((row) => row.id === itemId);
+          const rule = owner?.handoff;
+          if (
+            !rule ||
+            rule.id !== reviewRuleId ||
+            owner?.executions?.at(-1)?.resultId !== workerResultId
+          )
+            continue;
+          rule.callback = {
+            resultId: workerResultId,
+            delivered: delivery.delivered,
+            ...delivery.delivery,
+          };
+          if (delivery.delivered) rule.status = 'started';
+          else if (!delivery.delivery?.retryAt) {
+            rule.status = 'failed';
+            rule.error = delivery.delivery?.error;
+            queueBlocker(current, {
+              itemId,
+              title: owner.title,
+              executor: 'being',
+              rule: 'handoff',
+              sceneId: rule.sceneId,
+              reason: rule.error || t('couldNotSendReviewRequest'),
+            });
+          }
+        } else if (itemId) {
+          const flow = current.items.find((item) => item.id === itemId)?.workflow;
+          if (flow && `${flow.workerTaskId}:workflow` === id)
+            flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
+        }
       }
-    }
-  });
+    });
 }
 
-async function sendPortalCallback(ctx: WorkState, runtime: WorkEndpoint, pathname: string, payload: object) {
-  const response = await portalRequest(ctx, runtime, pathname, payload, AbortSignal.timeout(30_000), {}).catch(() => undefined);
+async function sendPortalCallback(
+  ctx: WorkState,
+  runtime: WorkEndpoint,
+  pathname: string,
+  payload: object,
+) {
+  const response = await portalRequest(
+    ctx,
+    runtime,
+    pathname,
+    payload,
+    AbortSignal.timeout(30_000),
+    {},
+  ).catch(() => undefined);
   if (response?.ok) return { delivered: true };
   const status = response?.status;
-  const retry = status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
-  return { delivered: false, error: status ? `回执送达失败（HTTP ${status}）` : '无法连接 Portal 回执接口',
-    retryAt: retry ? Date.now() + 30_000 : undefined };
+  const retry =
+    status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
+  return {
+    delivered: false,
+    error: status ? t('receiptDeliveryFailed', { status }) : t('receiptEndpointUnavailable'),
+    retryAt: retry ? Date.now() + 30_000 : undefined,
+  };
 }

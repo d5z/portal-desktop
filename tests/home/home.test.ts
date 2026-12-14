@@ -7,7 +7,7 @@ import { HomeClient, type PendingOperation } from '../../desktop/main/home/clien
 import { HomeService } from '../../desktop/main/home/service';
 import { HOME_CALLBACK, HOME_CLIENT, HOME_ORIGIN, HomeError, ticketURL, verifyIdentityToken, viewerNavigation } from '../../desktop/main/home/protocol';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import type { HomeComputer } from '../../desktop/shared/home';
+import type { HomeComputer } from '../../desktop/shared/home/api';
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map(p => rm(p, { recursive: true, force: true }))); });
 const storage = { isEncryptionAvailable: () => true, encryptString: (value: string) => Buffer.from(value), decryptString: (value: Buffer) => value.toString() };

@@ -1,3 +1,4 @@
+import { t } from '../locales/portal';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, writeFile, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -6,9 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { readPortalSample, readPortalReady, portalSampleState } from './status';
 import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
-import type { Connection } from '../chat/connection';
-import { redact } from '../chat/connection';
-import type { PortalState, Settings } from '../../shared/types';
+import { redact, type Connection } from '../chat/connection';
+import type { PortalState } from '../../shared/host/portal';
+import type { Settings } from '../../shared/types';
 import { signalWindowsSandboxCancel } from './windows';
 import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 import { saveForegroundRecord } from './foreground-record';
@@ -23,21 +24,37 @@ export class PortalSupervisor extends EventEmitter {
   private crashes = 0;
   private secrets: string[] = [];
   private stopPromise: Promise<void> | null = null;
-  private run: { settings: Settings; connection: Connection; configPath: string; environment: Record<string, string> } | null = null;
+  private run: {
+    settings: Settings;
+    connection: Connection;
+    configPath: string;
+    environment: Record<string, string>;
+  } | null = null;
   private launchNonce = '';
   private logPublishTimer: ReturnType<typeof setTimeout> | null = null;
-  state: PortalState = { phase: 'stopped', message: '本机 Portal 尚未启动', logs: [] };
+  state: PortalState = { phase: 'stopped', message: t('notStarted'), logs: [] };
 
-  get managing() { return Boolean(this.child || this.wanted); }
+  get managing() {
+    return Boolean(this.child || this.wanted);
+  }
 
-  constructor(private directory: string, private spawnProcess: typeof spawn = spawn) { super(); }
+  constructor(
+    private directory: string,
+    private spawnProcess: typeof spawn = spawn,
+  ) {
+    super();
+  }
   private publish(patch: Partial<PortalState>) {
     const logsPending = this.logPublishTimer !== null;
     if (this.logPublishTimer) clearTimeout(this.logPublishTimer);
     this.logPublishTimer = null;
     // Heartbeats verify ownership every second, but an unchanged sample is
     // not a UI update. State transitions also flush any buffered log refresh.
-    if (!logsPending && Object.entries(patch).every(([key, value]) => this.state[key as keyof PortalState] === value)) return;
+    if (
+      !logsPending &&
+      Object.entries(patch).every(([key, value]) => this.state[key as keyof PortalState] === value)
+    )
+      return;
     this.state = { ...this.state, ...patch };
     this.emit('state', this.state);
   }
@@ -52,60 +69,116 @@ export class PortalSupervisor extends EventEmitter {
       this.logPublishTimer.unref?.();
     }
   }
-  async start(settings: Settings, connection: Connection, environment: Record<string, string> = {}) {
+  async start(
+    settings: Settings,
+    connection: Connection,
+    environment: Record<string, string> = {},
+  ) {
     if (this.stopPromise) await this.stopPromise;
     if (this.wanted || this.child) return this.state;
-    await access(settings.portalBinary, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
+    await access(
+      settings.portalBinary,
+      process.platform === 'win32' ? constants.F_OK : constants.X_OK,
+    );
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    const configPath = settings.portalConfigPath || path.join(this.directory, 'desktop-portal.toml');
+    const configPath =
+      settings.portalConfigPath || path.join(this.directory, 'desktop-portal.toml');
     if (settings.portalConfigPath) await access(configPath, constants.R_OK);
     else await writeFile(configPath, portalConfig(settings), { mode: 0o600 });
-    const runtime = environment.HEART_PORTAL_RUNTIME_DIR || await ensurePortalRuntime(settings.portalBinary, this.directory);
+    const runtime =
+      environment.HEART_PORTAL_RUNTIME_DIR ||
+      (await ensurePortalRuntime(settings.portalBinary, this.directory));
     this.secrets = [connection.token, connection.relaySecret];
     const portalBinary = await prepareForegroundExecutable(this.directory, settings.portalBinary);
-    this.run = { settings: { ...settings, portalBinary }, connection: { ...connection }, configPath,
-      environment: { ...environment, ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}) } };
+    this.run = {
+      settings: { ...settings, portalBinary },
+      connection: { ...connection },
+      configPath,
+      environment: { ...environment, ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}) },
+    };
     this.wanted = true;
     this.crashes = 0;
     const failure = this.launch();
-    if (failure) { await this.stop(); throw failure; }
+    if (failure) {
+      await this.stop();
+      throw failure;
+    }
     return this.state;
   }
   async waitReady(timeoutMs = 25_000) {
-    const child = this.child, nonce = this.launchNonce;
+    const child = this.child,
+      nonce = this.launchNonce;
     const deadline = Date.now() + timeoutMs;
     let readySince = 0;
     try {
       while (Date.now() < deadline) {
-        if (!child?.pid || this.child !== child || !this.wanted || child.exitCode !== null || child.signalCode !== null) {
-          throw new Error('配套 Portal 在启动检查期间退出。');
+        if (
+          !child?.pid ||
+          this.child !== child ||
+          !this.wanted ||
+          child.exitCode !== null ||
+          child.signalCode !== null
+        ) {
+          throw new Error(t('exitedOnStartup'));
         }
-        if (await readPortalReady(path.join(this.directory, '.portal-ready.json'), child.pid, nonce)) {
+        if (
+          await readPortalReady(path.join(this.directory, '.portal-ready.json'), child.pid, nonce)
+        ) {
           if (!readySince) readySince = Date.now();
           if (Date.now() - readySince >= 2000) return;
         } else readySince = 0;
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      throw new Error('配套 Portal 未通过本地启动检查。');
-    } catch (error) { await this.stop(); throw error; }
+      throw new Error(t('bundledCheckFailed'));
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
   }
   private launch() {
     if (!this.wanted || !this.run) return;
     const { settings, connection, configPath, environment } = this.run;
-    this.publish({ phase: 'starting', message: '正在启动本机 Portal…', pid: undefined, managed: true, runtimePath: undefined, conflict: false, portalName: settings.portalName, beingEndpoint: connection.endpoint });
+    this.publish({
+      phase: 'starting',
+      message: t('startingLocal'),
+      pid: undefined,
+      managed: true,
+      runtimePath: undefined,
+      conflict: false,
+      portalName: settings.portalName,
+      beingEndpoint: connection.endpoint,
+    });
     const startedAt = Date.now();
     const nonce = randomUUID();
     this.launchNonce = nonce;
     const root = this.directory;
     const statusPath = path.join(root, '.portal-connection-status.json');
-    const inherited = [process.env, environment, ...(settings.portalEnvironmentPath ? [{ PATH: settings.portalEnvironmentPath }] : [])];
+    const inherited = [
+      process.env,
+      environment,
+      ...(settings.portalEnvironmentPath ? [{ PATH: settings.portalEnvironmentPath }] : []),
+    ];
     const child = this.spawnProcess(settings.portalBinary, portalArguments(configPath, settings), {
       cwd: settings.workspace,
-      shell: false, windowsHide: true, detached: process.platform !== 'win32',
+      shell: false,
+      windowsHide: true,
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...(process.platform === 'win32' ? windowsEnvironment(...inherited) : Object.assign({}, ...inherited)), HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'), PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_STATUS_FILE: statusPath, HEART_PORTAL_STATUS_NONCE: nonce,
-        HEART_PORTAL_READY_FILE: path.join(root, '.portal-ready.json'), HEART_PORTAL_READY_NONCE: nonce,
-        RUST_LOG: 'info', NO_COLOR: '1' },
+      env: {
+        ...(process.platform === 'win32'
+          ? windowsEnvironment(...inherited)
+          : Object.assign({}, ...inherited)),
+        HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
+        PORTAL_CONNECT_LINK: connection.link,
+        HEART_PORTAL_SUPERVISED: '1',
+        HEART_PORTAL_CLIENT_MANAGED: '1',
+        HEART_PORTAL_STATUS_FILE: statusPath,
+        HEART_PORTAL_STATUS_NONCE: nonce,
+        HEART_PORTAL_READY_FILE: path.join(root, '.portal-ready.json'),
+        HEART_PORTAL_READY_NONCE: nonce,
+        RUST_LOG: 'info',
+        NO_COLOR: '1',
+      },
     });
     this.child = child;
     let conflict = false;
@@ -123,7 +196,10 @@ export class PortalSupervisor extends EventEmitter {
         // Drop oversized incomplete lines, rather than exposing secrets split at chunk boundaries.
         if (pending.length > 64_000) pending = '';
       });
-      stream?.on('end', () => { pending += decoder.end(); if (pending) this.line(pending); });
+      stream?.on('end', () => {
+        pending += decoder.end();
+        if (pending) this.line(pending);
+      });
     }
     let finished = false;
     let polling = false;
@@ -139,15 +215,30 @@ export class PortalSupervisor extends EventEmitter {
           this.publish(portalSampleState(null));
           return;
         }
-        if (sample) { boot = sample.boot_id; lastSequence = sample.sequence; }
-        const ready = !sample && await readPortalReady(path.join(root, '.portal-ready.json'), child.pid, nonce);
+        if (sample) {
+          boot = sample.boot_id;
+          lastSequence = sample.sequence;
+        }
+        const ready =
+          !sample &&
+          (await readPortalReady(path.join(root, '.portal-ready.json'), child.pid, nonce));
         if (finished || this.child !== child || !this.wanted) return;
         // Reassert launch identity on every verified sample. Main-process
         // observers may temporarily replace the public state while takeover or
         // background discovery runs; a connected foreground Portal must still
         // expose the PID and ownership of the child this supervisor launched.
-        this.publish({ ...portalSampleState(sample, Boolean(ready)), pid: child.pid, managed: true, runtimePath: root, conflict: false, portalName: settings.portalName, beingEndpoint: connection.endpoint });
-      } finally { polling = false; }
+        this.publish({
+          ...portalSampleState(sample, Boolean(ready)),
+          pid: child.pid,
+          managed: true,
+          runtimePath: root,
+          conflict: false,
+          portalName: settings.portalName,
+          beingEndpoint: connection.endpoint,
+        });
+      } finally {
+        polling = false;
+      }
     }, 1000);
     statusTimer.unref?.();
     const finish = (error?: Error, code?: number | null) => {
@@ -156,36 +247,56 @@ export class PortalSupervisor extends EventEmitter {
       clearInterval(statusTimer);
       if (this.child === child) this.child = null;
       // Tool processes may inherit pipes. Never use the 'close' event to gate recovery.
-      child.stdout?.destroy(); child.stderr?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       if (error) this.line(error.message);
       if (code === 73 || conflict) {
         this.wanted = false;
-        this.publish({ phase: 'external', conflict: true, message: '同一个 Being 已有本机 Portal 在运行，已停止重复启动；正在切换到客户端 Portal。' });
+        this.publish({ phase: 'external', conflict: true, message: t('duplicateSwitch') });
       }
       if (!this.wanted) {
-        this.publish({ pid: undefined, ...(this.state.phase === 'external' ? {} : { phase: 'stopped', message: '本机 Portal 已停止' }) });
+        this.publish({
+          pid: undefined,
+          ...(this.state.phase === 'external' ? {} : { phase: 'stopped', message: t('stopped') }),
+        });
         return;
       }
       if (Date.now() - startedAt > 60_000) this.crashes = 0;
       if (error || ++this.crashes > 5) {
         this.wanted = false;
-        this.publish({ phase: 'error', pid: undefined, message: 'Portal 启动失败或连续退出，请检查文件、权限和日志后重试。' });
+        this.publish({ phase: 'error', pid: undefined, message: t('repeatedExit') });
         return;
       }
-      this.publish({ phase: 'reconnecting', pid: undefined, message: `Portal 已退出（${code ?? 'signal'}），5 秒后重启…` });
-      this.retry = setTimeout(() => { this.retry = null; this.launch(); }, 5000);
+      this.publish({
+        phase: 'reconnecting',
+        pid: undefined,
+        message: t('restarting', { code: code ?? 'signal' }),
+      });
+      this.retry = setTimeout(() => {
+        this.retry = null;
+        this.launch();
+      }, 5000);
     };
-    child.once('error', error => finish(error));
-    child.once('exit', code => finish(undefined, code));
+    child.once('error', (error) => finish(error));
+    child.once('exit', (code) => finish(undefined, code));
     if (process.platform === 'win32' && child.pid) {
       try {
-        saveForegroundRecord(root, { schema: 1, pid: child.pid, parentPid: process.pid, binary: settings.portalBinary,
-          config: configPath, identity: `${new URL(connection.endpoint).host.toLowerCase()}/${connection.being}`,
-          nonce, before: startedAt, after: Date.now() });
+        saveForegroundRecord(root, {
+          schema: 1,
+          pid: child.pid,
+          parentPid: process.pid,
+          binary: settings.portalBinary,
+          config: configPath,
+          identity: `${new URL(connection.endpoint).host.toLowerCase()}/${connection.being}`,
+          nonce,
+          before: startedAt,
+          after: Date.now(),
+        });
       } catch (error) {
-        this.line(`无法保存 Portal 恢复记录：${(error as Error).message}`);
-        void this.stop().then(() => this.publish({ phase: 'error', message: '无法保存 Portal 恢复记录，请检查配置目录权限后重试。' }))
-          .catch(failure => this.line(String(failure)));
+        this.line(t('saveRecoveryError', { message: (error as Error).message }));
+        void this.stop()
+          .then(() => this.publish({ phase: 'error', message: t('saveRecoveryFailed') }))
+          .catch((failure) => this.line(String(failure)));
         return error instanceof Error ? error : new Error(String(error));
       }
     }
@@ -194,25 +305,35 @@ export class PortalSupervisor extends EventEmitter {
     this.publish({ pid: child.pid });
   }
   async stop(): Promise<PortalState> {
-    if (this.stopPromise) { await this.stopPromise; return this.state; }
+    if (this.stopPromise) {
+      await this.stopPromise;
+      return this.state;
+    }
     this.wanted = false;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     const child = this.child;
     if (!child) {
-      this.publish({ phase: 'stopped', pid: undefined, message: '客户端管理的 Portal 已停止' });
+      this.publish({ phase: 'stopped', pid: undefined, message: t('managedStopped') });
       return this.state;
     }
-    this.publish({ phase: 'stopping', message: '正在停止 Portal 并清理任务…' });
+    this.publish({ phase: 'stopping', message: t('stopping') });
     this.stopPromise = new Promise<void>((resolve, reject) => {
       let done = false;
-      const finish = () => { if (done) return; done = true; clearTimeout(timer); clearTimeout(deadline); resolve(); };
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        clearTimeout(deadline);
+        resolve();
+      };
       const deadline = setTimeout(() => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        child.removeListener('exit', finish); child.removeListener('error', finish);
-        this.publish({ phase: 'error', message: '无法确认 Portal 已停止，请检查进程或系统权限后重试。' });
+        child.removeListener('exit', finish);
+        child.removeListener('error', finish);
+        this.publish({ phase: 'error', message: t('stopUnconfirmed') });
         reject(new Error('Portal process cleanup was not confirmed'));
       }, 18_000);
       let forcing = false;
@@ -224,21 +345,34 @@ export class PortalSupervisor extends EventEmitter {
           if (process.platform === 'win32') {
             await signalWindowsSandboxCancel(pid);
             if (done || child.exitCode !== null || child.signalCode !== null) return;
-            const killer = spawn(windowsExecutable('taskkill'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
-            killer.on('error', () => { child.kill(); });
+            const killer = spawn(windowsExecutable('taskkill'), ['/PID', String(pid), '/T', '/F'], {
+              windowsHide: true,
+            });
+            killer.on('error', () => {
+              child.kill();
+            });
           } else {
-            try { process.kill(-pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+            try {
+              process.kill(-pid, 'SIGKILL');
+            } catch {
+              child.kill('SIGKILL');
+            }
           }
         })();
       };
       const timer = setTimeout(force, 12_000);
       child.once('exit', finish);
       child.once('error', finish);
-      if (process.platform === 'win32') force(); else child.kill('SIGTERM');
+      if (process.platform === 'win32') force();
+      else child.kill('SIGTERM');
       if (child.exitCode !== null || child.signalCode !== null) finish();
     });
-    try { await this.stopPromise; } finally { this.stopPromise = null; }
-    this.publish({ phase: 'stopped', pid: undefined, message: '本机 Portal 已停止' });
+    try {
+      await this.stopPromise;
+    } finally {
+      this.stopPromise = null;
+    }
+    this.publish({ phase: 'stopped', pid: undefined, message: t('stopped') });
     return this.state;
   }
 }

@@ -1,0 +1,82 @@
+.dsh-detail-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+
+.dsh-detail-summary p,
+.dsh-services > p,
+.dsh-help p {
+  font-size: var(--font-sm);
+  line-height: var(--lh-reading);
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.dsh-detail-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dsh-detail-tabs button {
+  min-height: 40px;
+  padding: 8px 12px;
+  color: var(--secondary);
+}
+
+.dsh-detail-tabs button[aria-current='page'] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.dsh-more summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: var(--font-sm);
+}
+
+.dsh-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.dsh-more button {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.dsh-command-section {
+  margin-bottom: 28px;
+}
+
+.dsh-services h3,
+.dsh-help h3,
+.dsh-command-section h3 {
+  margin-top: 0;
+  font-size: var(--font-md);
+}
+
+.dsh-help h3:not(:first-child) {
+  margin-top: 28px;
+}
+
+.dsh-detail-summary > details {
+  flex: 1;
+  min-width: 120px;
+}
+
+.dsh-detail-summary > details > summary {
+  cursor: pointer;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  padding: 6px 0;
+}

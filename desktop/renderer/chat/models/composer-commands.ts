@@ -1,22 +1,82 @@
+import { t } from '../../locales/chat-runtime';
+
+// i18n-data: Slash commands in saved drafts and chat history must parse in every language.
+const commandAliases = {
+  connector: ['应用', '连接器'],
+  work: ['事项', '工作', '项目', '任务'],
+  scene: ['对话', '场景', '对话场景'],
+  image: ['出图', '图片', 'imagegen'],
+  ui: ['智能UI', '智能ui', '界面'],
+  doc: ['文档', 'html', 'md', 'markdown', 'document'],
+  computer: ['云电脑', '电脑', 'cloud'],
+  subagent: ['子代理', 'agent'],
+} as const;
+
 export const composerCommands = [
-  { id: 'connector', label: '连接器', description: '在本条消息中使用已连接的应用或查找可连接的应用', aliases: ['应用', '连接器'] },
-  { id: 'work', label: '事项', description: '描述想达成的结果，由 Being 规划、派发和跟进', aliases: ['事项', '工作', '项目', '任务'] },
-  { id: 'scene', label: '对话', description: '查询和切换客户端对话，在主对话中创建、改名或移除', aliases: ['对话', '场景', '对话场景'] },
-  { id: 'image', label: '出图', description: '根据描述生成或编辑图片', aliases: ['出图', '图片', 'imagegen'] },
-  { id: 'ui', label: '智能 UI', description: '生成或修改可交互界面', aliases: ['智能UI', '智能ui', '界面'] },
-  { id: 'doc', label: '生成文档', description: '生成 HTML 页面或 Markdown 文档', aliases: ['文档', 'html', 'md', 'markdown', 'document'] },
-  { id: 'computer', label: '使用云电脑', description: '在云电脑上执行任务、生成并交付文件', aliases: ['云电脑', '电脑', 'cloud'] },
-  { id: 'subagent', label: 'Subagent', description: '委派子代理处理任务并汇总结果', aliases: ['子代理', 'agent'] },
+  {
+    id: 'connector',
+    label: t('connectors'),
+    description: t('connectorDescription'),
+    aliases: commandAliases.connector,
+  },
+  {
+    id: 'work',
+    label: t('work'),
+    description: t('describeTheOutcomeBeingWillPlan'),
+    aliases: commandAliases.work,
+  },
+  {
+    id: 'scene',
+    label: t('conversations'),
+    description: t('findOrSwitchConversationsCreateRename'),
+    aliases: commandAliases.scene,
+  },
+  {
+    id: 'image',
+    label: t('generateImage'),
+    description: t('imageDescription'),
+    aliases: commandAliases.image,
+  },
+  {
+    id: 'ui',
+    label: t('intelligentUi'),
+    description: t('createOrEditAnInteractiveInterface'),
+    aliases: commandAliases.ui,
+  },
+  {
+    id: 'doc',
+    label: t('createDocument'),
+    description: t('createAnHtmlPageOrMarkdown'),
+    aliases: commandAliases.doc,
+  },
+  {
+    id: 'computer',
+    label: t('useCloudComputer'),
+    description: t('computerDescription'),
+    aliases: commandAliases.computer,
+  },
+  {
+    id: 'subagent',
+    label: 'Subagent',
+    description: t('delegateTasksToSubagentsAndSummarize'),
+    aliases: commandAliases.subagent,
+  },
 ] as const;
-export type ComposerCommand = typeof composerCommands[number];
+export type ComposerCommand = (typeof composerCommands)[number];
 export type ComposerCommandId = ComposerCommand['id'];
 
 function findCommand(token: string) {
-  return composerCommands.find(command => [command.id, ...command.aliases].some(name => name.toLowerCase() === token.toLowerCase()));
+  return composerCommands.find((command) =>
+    [command.id, ...command.aliases].some((name) => name.toLowerCase() === token.toLowerCase()),
+  );
 }
 
 /** Only leading, complete tokens are commands. Paths, prose and code stay literal. */
-export function parseComposerCommands(text: string): { commands: ComposerCommandId[]; rest: string; prefix: string } {
+export function parseComposerCommands(text: string): {
+  commands: ComposerCommandId[];
+  rest: string;
+  prefix: string;
+} {
   const commands: ComposerCommandId[] = [];
   let rest = text.trimStart();
   let prefix = text.slice(0, text.length - rest.length);
@@ -47,7 +107,11 @@ export function composerCommandQuery(text: string): string | null {
 }
 
 export function matchingComposerCommands(query: string) {
-  return composerCommands.filter(command => [command.id, command.label, ...command.aliases].some(value => value.toLowerCase().includes(query)));
+  return composerCommands.filter((command) =>
+    [command.id, command.label, ...command.aliases].some((value) =>
+      value.toLowerCase().includes(query),
+    ),
+  );
 }
 
 export function insertComposerCommand(text: string, id: ComposerCommandId): string {

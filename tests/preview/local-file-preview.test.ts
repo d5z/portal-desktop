@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { localFileReference } from '../../desktop/shared/local-file';
+import { localFileReference } from '../../desktop/shared/files/local';
 import { LocalFilePreviews } from '../../desktop/main/app/local-file-preview';
 import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-link';
 import { Markdown } from '../../desktop/renderer/shared/components/markdown';

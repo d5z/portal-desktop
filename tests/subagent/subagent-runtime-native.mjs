@@ -18,7 +18,7 @@ import {createRequire} from 'node:module';
 const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'subagent-native-')));
 const modelModule=path.join(root,'model-settings.cjs');
 await build({entryPoints:['desktop/main/subagent/setup.ts'],bundle:true,platform:'node',format:'cjs',outfile:modelModule});
-const {saveSubagentPreferences,syncSubagentModel}=createRequire(import.meta.url)(modelModule);
+const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig}=createRequire(import.meta.url)(modelModule);
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
@@ -31,13 +31,15 @@ let workNetwork, openWorkNetwork;
 if (defaultWorkDirectoryOnly) {
  const workModule=path.join(root,'work-network.cjs');
  await build({stdin:{contents:`export { WorkNetwork } from './desktop/main/work/network';
- export { publicSceneTasks } from './desktop/main/subagent/tasks';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:workModule});
- const {WorkNetwork,publicSceneTasks}=createRequire(import.meta.url)(workModule);
+ export { publicSceneTasks } from './desktop/main/subagent/tasks';
+ export { subagentModelGroups } from './desktop/main/work/model-selection';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:workModule});
+ const {WorkNetwork,publicSceneTasks,subagentModelGroups}=createRequire(import.meta.url)(workModule);
  openWorkNetwork=()=>{
   const endpoint='fixture';
   const scene='subagent-test-scene';
   const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,endpoint,pid:child.pid}));
   network.sceneIds=()=>[scene];
+  network.subagentModels=async()=>subagentModelGroups(await readSubagentConfig(root,{endpoint,portalConfigPath:configFile}));
   network.readTasks=async()=>({endpoint,subagentReady:true,tasks:publicSceneTasks(
    JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8').catch(error=>{
     if(error.code==='ENOENT')return '{"tasks":[]}';throw error;
@@ -582,9 +584,19 @@ async function runDefaultWorkDirectoryCases() {
   assert(response.ok,text);
   return JSON.parse(text);
  };
+ const settings={endpoint:'fixture',portalConfigPath:configFile};
+ const custom={provider:'portal-custom',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off'};
+ for (const model of ['model-a','model-b']) {
+  await saveSubagentPreferences(root,settings,{...custom,model,api_key:model==='model-a'?'fixture-model-key':''},
+   undefined,fetch,{profile:{action:'add',endpoint:settings.endpoint}});
+ }
+ const groups=await workNetwork.subagentModels();
+ assert.doesNotMatch(JSON.stringify(groups),/127\.0\.0\.1|fixture-model-key/);
+ const [primary,secondary]=groups.map(group=>({provider:group.id,model:group.models[0].id}));
  const project=await post('subagent/projects',{name:'无目录项目'});
  const [itemA,itemB,grouped]=await Promise.all([
-  post('work/items',{title:'CASE:workDirectoryA'}),post('work/items',{title:'CASE:workDirectoryB'}),
+  post('work/items',{title:'CASE:workDirectoryA',executor:'internal',modelSelection:primary}),
+  post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary}),
   post('work/items',{title:'CASE:workDirectoryProject',projectId:project.id}),
  ]);
  const runA={item_id:itemA.id,scene_id,executor:'internal',request_id:'first'};
@@ -608,6 +620,8 @@ async function runDefaultWorkDirectoryCases() {
  await workNetwork.collectResults();
  const snapshot=await workNetwork.snapshot();
  const [first,second,third]=receipts.map(run=>snapshot.tasks.find(task=>task.id===run.task_id));
+ assert.deepEqual(first.modelSelection,primary);
+ assert.deepEqual(second.modelSelection,secondary);
  assert.notEqual(first.workdir,second.workdir);
  assert.deepEqual(snapshot.projects,[project]);
  assert.deepEqual(snapshot.items.map(item=>[item.id,item.runIds[0]]).sort(),
@@ -624,19 +638,25 @@ async function runDefaultWorkDirectoryCases() {
   assert.equal(path.dirname(copy.path),task.workdir);
   assert.equal(await readFile(copy.path,'utf8'),content);
  }
- const follow=await post('subagent/tasks/'+first.id+'/messages',{message:'CASE:workDirectoryRework'});
+ const follow=await post('subagent/tasks/'+first.id+'/messages',{message:'CASE:workDirectoryRework',modelSelection:secondary});
  assert.equal((await finish(follow)).status,'done');
  assert.equal(await readFile(path.join(first.workdir,'revised.txt'),'utf8'),'Revised in the original directory');
+ for (const [name,model] of [['workDirectoryA','model-a'],['workDirectoryB','model-b'],['workDirectoryRework','model-b'],['workDirectoryProject','model-a']]) {
+  const calls=requests.filter(row=>row.case===name);
+  assert(calls.length && calls.every(row=>row.authorized && row.model===model),name);
+ }
  const session=await post('subagent/tasks',{brief:'CASE:workDirectoryB',scene_id});
  assert.equal((await finish(session)).status,'done');
  const standalone=(await workNetwork.snapshot()).tasks.find(task=>task.id===session.task_id);
  assert.notEqual(standalone.workdir,first.workdir);
  assert.equal(standalone.projectId,undefined);
+ assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-a');
+ console.log('PASS persisted Desktop profiles, concurrent Work assignments, follow-up switch and default (real Portal + Pi)');
  console.log('PASS work-default-directory (real Portal + Pi; local model fixture)');
 
  workDirectoryGate=new Promise(resolve=>{releaseWorkDirectory=resolve;});
  const occupied=await Promise.all(Array.from({length:6},()=>post('subagent/tasks',{brief:'CASE:workDirectoryA',scene_id})));
- const extra=await post('work/items',{title:'CASE:workDirectoryB'});
+ const extra=await post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary});
  const submit=()=>workNetwork.context('run '+JSON.stringify({scene_id,item_id:extra.id,executor:'internal',request_id:'waiting'}),undefined,scene_id).then(JSON.parse);
  const blockers=async()=> (await workNetwork.handle(new Request('beings://desktop/api/work/blockers',{headers:{'X-Being-Endpoint':'fixture'}}))).json();
  try {
@@ -657,6 +677,7 @@ async function runDefaultWorkDirectoryCases() {
  await workNetwork.collectResults();
  const done=(await workNetwork.snapshot()).items.find(item=>item.id===extra.id);
  assert.deepEqual(done.runIds,[resumed.task_id]);
+ assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-b');
  assert.equal(done.stage,'review');
  assert.deepEqual(await blockers(),[]);
  const result=done.executions.at(-1);

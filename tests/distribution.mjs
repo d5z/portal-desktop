@@ -103,7 +103,12 @@ for (const [label, files] of Object.entries({ server, site })) {
     assert.ok(files[name] && readFileSync(source).equals(files[name]), `${label} needs the upstream ${name}`);
   }
   const notices = Buffer.from(files['THIRD-PARTY-LICENSES.txt']);
-  for (const source of ['node_modules/@deepseek-ai/dsh-client-ui-renderer/LICENSE', 'scripts/licenses/ahooks/LICENSE']) {
+  for (const source of [
+    'node_modules/@deepseek-ai/dsh-client-ui-renderer/LICENSE',
+    'node_modules/eventsource-parser/LICENSE',
+    'node_modules/lucide-react/LICENSE',
+    'scripts/licenses/ahooks/LICENSE',
+  ]) {
     assert.ok(notices.includes(readFileSync(source)), `${label} needs ${source}`);
   }
 }

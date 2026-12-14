@@ -8,7 +8,7 @@ import { createSceneRuntime } from '../support/scene-runtime';
 import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
 import { workDraftLink } from '../../desktop/renderer/shared/lib/navigation';
 import type { ChatItem } from '../../desktop/renderer/chat/models/chat';
-import type { SceneTask } from '../../desktop/shared/subagent';
+import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 
 it('matches delayed Work execution by recorded request rather than timestamp or transport token', () => {
   const origin = { kind: 'message', role: 'user', id: 'origin', sceneId: 'a', createdAt: 1,

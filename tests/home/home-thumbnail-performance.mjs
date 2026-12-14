@@ -5,7 +5,7 @@ import { build } from '../../scripts/renderer-build.mjs';
 
 const bundle = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
 import { createRoot } from 'react-dom/client';
-import { HomeFileThumbnail } from './desktop/renderer/home/components/home-file-thumbnail';
+import { FileThumbnail } from './desktop/renderer/shared/components/file-thumbnail';
 const root = createRoot(document.querySelector('#root'));
 const source = document.createElement('canvas'); source.width = 4096; source.height = 3072;
 source.getContext('2d').fillRect(0, 0, source.width, source.height);
@@ -16,7 +16,13 @@ const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(
 URL.createObjectURL = blob => { const url = create(blob); window.urls.push(url); return url; };
 URL.revokeObjectURL = url => { window.revoked.push(url); revoke(url); };
 const api = { preview: async () => { window.previewCalls++; return { bytes }; } };
-root.render(<HomeFileThumbnail file={{ name: 'large.png', path: 'large.png', type: 'file', size: bytes.length }} api={api} />);
+root.render(<FileThumbnail file={{ name: 'large.png', path: 'large.png', size: bytes.length }} source={api} />);
+window.localCalls = [];
+window.beings = {
+  previewLocalFile: async path => { window.localCalls.push(path); return { bytes, id: 'local-preview', url: 'blob:local' }; },
+  releaseLocalFilePreview: async id => { window.localCalls.push(id); },
+};
+window.showLocal = () => root.render(<FileThumbnail file={{ name: 'result.png', path: '/work/result.png', size: bytes.length }} source="local" />);
 window.unmount = () => root.unmount();
 ` }, bundle: true, write: false, jsx: 'automatic', format: 'esm', outfile: 'thumbnail.js', define: { 'process.env.NODE_ENV': '"production"' } });
 const server = createServer((req, res) => {
@@ -37,6 +43,10 @@ try {
   const size = await page.locator('img').first().evaluate(image => ({ width: image.naturalWidth, height: image.naturalHeight }));
   assert.ok(size.width <= 208 && size.height <= 152, `Retained thumbnail is bounded: ${JSON.stringify(size)}`);
   assert.equal(await page.evaluate(() => window.previewCalls), 1);
+  await page.evaluate(() => window.showLocal());
+  await page.waitForFunction(() => window.urls.length === 2 && document.querySelector('img')?.naturalWidth > 0);
+  assert.deepEqual(await page.evaluate(() => window.localCalls), ['/work/result.png', 'local-preview']);
+  assert.equal(await page.evaluate(() => window.previewCalls), 1, 'Local results do not use the cloud preview API');
   await page.evaluate(() => window.unmount());
   assert.deepEqual(await page.evaluate(() => window.revoked), await page.evaluate(() => window.urls), 'Unmount releases every thumbnail URL');
   assert.deepEqual(errors, []);

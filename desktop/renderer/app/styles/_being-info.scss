@@ -1,0 +1,275 @@
+#being-info .being-overview {
+  padding: 12px 18px 0;
+}
+
+#being-info .being-home-title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 36px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+#being-info .being-info-close {
+  z-index: 1;
+  top: 14px;
+  right: 18px;
+  color: var(--secondary);
+}
+
+#being-info .being-info-close > svg {
+  width: 17px;
+  height: 17px;
+}
+
+#being-info .being-profile {
+  min-height: 128px;
+  padding: 10px 0 24px;
+}
+
+#being-info .being-avatar {
+  --avatar-ink: light-dark(#3c6467, #a2c4c2);
+
+  border: 1px solid var(--line);
+  background: light-dark(var(--neutral-0), var(--neutral-card));
+  color: var(--avatar-ink);
+  font-weight: 500;
+
+  &[data-palette='indigo'] {
+    --avatar-ink: light-dark(#595372, #bab2ce);
+  }
+
+  &[data-palette='clay'] {
+    --avatar-ink: light-dark(#79574d, #cdb0a4);
+  }
+
+  &[data-palette='blue'] {
+    --avatar-ink: light-dark(#465d76, #aabed3);
+  }
+}
+
+#being-info .being-avatar {
+  width: 62px;
+  height: 62px;
+  margin-bottom: 12px;
+  font: 500 27px / 33px var(--font-sans);
+}
+
+#being-info .being-profile h2 {
+  margin: 0;
+  font-size: var(--font-heading);
+  line-height: 26px;
+}
+
+#being-info .being-status {
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: var(--font-caption);
+  line-height: 18px;
+
+  > span {
+    width: 6px;
+    height: 6px;
+  }
+}
+
+#being-info .being-tabs {
+  align-self: center;
+  width: min(240px, 100%);
+
+  > button {
+    flex-basis: 0;
+  }
+}
+
+#being-info .being-info-content {
+  padding: 22px 8px 24px;
+  margin-inline: -8px;
+  scrollbar-gutter: auto;
+}
+
+#being-info .being-info-content > section {
+  padding: 0;
+}
+
+#being-info .being-info-content > #being-profile-panel {
+  padding-block-start: 8px;
+}
+
+#being-info #being-profile-panel h3 {
+  margin: 0 0 12px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+#being-info :is(.being-details, .being-config-actions) {
+  margin: 0;
+  border-radius: var(--utility-radius);
+  background: var(--utility-group);
+}
+
+#being-info .being-details {
+  margin-bottom: 28px;
+}
+
+#being-info :is(.being-details > div, .being-action-row) {
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 0;
+}
+
+#being-info .being-details > div {
+  position: relative;
+  gap: 12px;
+  min-width: 0;
+}
+
+#being-info .being-details dt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+  font-size: var(--font-sm);
+  line-height: 18px;
+}
+
+#being-info .being-details dd {
+  min-width: 0;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+#being-info #being-profile-panel svg {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  color: var(--secondary);
+}
+
+#being-info :is(.being-details > div + div, .being-action-row + .being-action-row)::after {
+  content: '';
+  position: absolute;
+  inset-inline: 16px;
+  top: 0;
+  height: 1px;
+  background: var(--utility-divider);
+  pointer-events: none;
+}
+
+#being-info .being-details .being-wake-switch {
+  gap: 6px;
+  height: 20px;
+  padding: 0;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+#being-info .being-wake-track {
+  width: 29px;
+  height: 16px;
+  padding: 2px;
+
+  &::after {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+#being-info .being-wake-switch[aria-checked='true'] .being-wake-track::after {
+  transform: translateX(13px);
+}
+
+#being-info .being-action-row {
+  gap: 12px;
+  border-radius: var(--utility-radius);
+  background: transparent;
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
+}
+
+#being-info .being-config-actions {
+  --hover: color-mix(in srgb, var(--text) 5%, transparent);
+
+  position: relative;
+  isolation: isolate;
+}
+
+/* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
+#being-info .being-config-actions > .glide-select__pill {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  inset-inline: 0;
+  border-radius: var(--utility-radius);
+  background: var(--hover);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--ui-motion-surface) var(--ui-ease),
+    opacity var(--ui-motion-fast) ease;
+}
+
+#being-info .being-action-row::before {
+  inset: 0;
+  border-radius: inherit;
+}
+
+#being-info .being-config-actions[data-gliding] > .being-action-row:hover:not(:active)::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
+  #being-info .being-config-actions > .glide-select__pill {
+    transition: none;
+  }
+}
+
+#being-info .being-action-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+#being-info #being-profile-panel .being-action-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--secondary);
+}
+
+#being-info .being-action-row small {
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#being-info #being-library-panel > div,
+#being-info #being-computer-panel > figure {
+  margin-top: 0;
+}
+
+#being-info #being-library-panel > p {
+  min-height: 120px;
+  border-radius: var(--utility-radius);
+  background: var(--utility-group);
+  margin: 0;
+  padding: 34px 12px;
+  color: var(--secondary);
+  text-align: center;
+}
+
+#being-info #being-computer-panel .being-computer-screen,
+#being-info #being-computer-panel .being-computer-preview {
+  border: 0;
+  border-radius: var(--utility-radius);
+  background: var(--utility-group);
+  box-shadow: none;
+}

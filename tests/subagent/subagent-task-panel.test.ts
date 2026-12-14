@@ -2,10 +2,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { ChatMessageMarkdown } from '../../desktop/renderer/shared/components/markdown';
-import { HistoricalSubagentActivity } from '../../desktop/renderer/chat/components/messages';
+import { HistoricalSubagentActivity, SceneScheduling } from '../../desktop/renderer/shared/components/chat-activity';
 import { SubagentTaskPanel } from '../../desktop/renderer/subagent/components/tasks';
-import { SceneScheduling } from '../../desktop/renderer/chat/components/scheduling';
-import type { SceneTask, SubagentStep } from '../../desktop/shared/subagent';
+
+import type { SceneTask, SubagentStep } from '../../desktop/shared/subagent/tasks';
 
 const task: SceneTask = { id: 'sub_live', sceneId: 'scene', status: 'running', createdAt: 1, brief: '文件校验\n完整任务说明' };
 const steps: SubagentStep[] = [

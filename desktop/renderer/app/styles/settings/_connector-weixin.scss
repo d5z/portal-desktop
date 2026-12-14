@@ -1,0 +1,29 @@
+.connector-weixin-dialog {
+  width: 440px;
+}
+
+.connector-weixin-body > p {
+  text-align: center;
+}
+
+.connector-weixin-permissions {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--control);
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+}
+
+.connector-weixin-permissions summary {
+  cursor: pointer;
+}
+
+.connector-weixin-qr {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  margin: 16px auto;
+  background: white;
+}

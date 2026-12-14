@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneItems } from "../../desktop/renderer/chat/models/scenes";
 import { replyBubbles } from "../../desktop/renderer/chat/models/reply-bubbles";
 import { ChatState, type Message } from "../../desktop/renderer/chat/models/chat";
-import { createChatRuntime } from "../../desktop/renderer/chat/services/runtime";
+import { createChatRuntime } from "../support/scene-runtime";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -217,7 +217,7 @@ describe("stream progress and persisted replies", () => {
     } finally { f.runtime.dispose(); }
   });
 
-  it.each(['finished', 'gone', 'streaming'])('rechecks a startup replay snapshot after history hydration (%s)', async latest => {
+  it.each(['finished', 'gone', 'unavailable', 'streaming'])('rechecks a startup replay snapshot after history hydration (%s)', async latest => {
     let probes = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       const url = new URL(input);
@@ -225,6 +225,7 @@ describe("stream progress and persisted replies", () => {
       if (url.pathname === '/health') return new Response('OK fixture');
       if (url.pathname === '/api/stream/active') {
         probes++;
+        if (probes > 1 && latest === 'unavailable') return new Response(null, {status:503});
         if (probes > 1 && latest === 'gone') return new Response(null,{status:204});
         return Response.json({stream_id:'startup',scene_id:'desktop-test',origin:'human',finished:probes>1&&latest==='finished',
           events:[{seq:1,event:'content_block_delta',data:{scene_id:'desktop-test',delta:{text:probes===1?'已经完整':'下一段'}}},

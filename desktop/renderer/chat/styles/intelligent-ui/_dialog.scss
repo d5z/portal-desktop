@@ -1,0 +1,75 @@
+/* The inline card and dialog share one mounted UI runtime. */
+dialog.intelligent-ui {
+  display: block;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+}
+
+.intelligent-ui.iui-expanded {
+  --iui-expanded-inset: 20px;
+
+  position: fixed;
+  inset: calc(var(--chat-top-inset, 0px) + var(--iui-expanded-inset)) var(--iui-expanded-inset)
+    var(--iui-expanded-inset);
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 48px;
+}
+
+.iui-expanded::backdrop {
+  background: var(--scrim-modal);
+}
+
+.iui-expanded .iui-toolbar {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 3;
+  padding-bottom: 10px;
+}
+
+.iui-expanded .iui-body {
+  max-width: 1040px;
+  margin: auto;
+}
+
+.iui-expanded .iui-source {
+  max-height: none;
+}
+
+@media (max-width: 600px) {
+  .iui-body {
+    padding: 12px 16px 18px;
+    gap: 16px;
+  }
+
+  .iui-toolbar {
+    padding: 8px 12px 0;
+  }
+
+  .intelligent-ui h3 {
+    font-size: var(--font-heading);
+  }
+
+  .iui-diagram-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intelligent-ui.iui-expanded {
+    --iui-expanded-inset: 8px;
+  }
+
+  .intelligent-ui button {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iui-diagram-part {
+    transition: none;
+  }
+}

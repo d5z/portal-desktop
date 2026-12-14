@@ -1,0 +1,317 @@
+import type { StreamContext } from './types';
+import { t } from '../../locales/chat-runtime';
+import type { createStreamActivity } from './stream-activity';
+import type { Message } from '../models/chat';
+import type { ReplyWaitDiagnostics } from '../../shared/models/chat-activity';
+import type { HistoryOptions } from '../history/reconcile';
+import type { createHistorySync } from '../history/sync';
+import { inCurrentScene, messageScene } from '../models/scenes';
+import type { ActiveStream } from './recovery';
+
+// Follow a submitted message through progress, history confirmation and late replies.
+export function createReplyWait(
+  { state, turn, lifetime, transport, scheduler, changed }: StreamContext,
+  {
+    activity,
+    restoredHistory,
+    reconcileHistory,
+    checkActiveStream,
+    recoverViaHistory,
+    publishStreamState,
+  }: {
+    activity: ReturnType<typeof createStreamActivity>;
+    restoredHistory: HistoryOptions['restoredHistory'];
+    reconcileHistory: ReturnType<typeof createHistorySync>['reconcileHistory'];
+    checkActiveStream(): Promise<NonNullable<ReplyWaitDiagnostics['active']>>;
+    recoverViaHistory(historyChecked?: boolean): Promise<boolean>;
+    publishStreamState(): void;
+  },
+) {
+  const { setTimeout, clearTimeout } = scheduler;
+  const { activityLog, anchorRunToMessage, snapshotActivity } = activity;
+  const { traceNetwork } = transport;
+  // Queued sends and missing final receipts share one bounded history wait.
+  const CATCH_UP_INITIAL_MS = 2000;
+  const CATCH_UP_MAX_INTERVAL_MS = 30000;
+  const CATCH_UP_ABSOLUTE_MAX_MS = 5 * 60 * 1000;
+  let catchUpTimer: ReturnType<typeof setTimeout> = null;
+  let catchUpGeneration = 0;
+  function logReplyWait(
+    event: string,
+    reply = turn.pendingReply,
+    timeoutReason?: 'server-idle' | 'deadline',
+  ) {
+    console.info(
+      '[chat-reply-wait]',
+      JSON.stringify({
+        event,
+        at: new Date().toISOString(),
+        sceneId: state.currentScene.sceneId,
+        streamId: turn.recoveryId,
+        runId: turn.run?.id,
+        phase: reply?.phase,
+        submittedAt: reply?.submittedAt,
+        lastProgressAt: turn.lastProgressAt,
+        waitDeadline: reply?.waitDeadline,
+        timeoutReason,
+        ...reply?.diagnostics,
+        toolCount: turn.run?.entries.filter((entry) => entry.type === 'tool').length ?? 0,
+      }),
+    );
+  }
+  function stopCatchUpWatcher() {
+    // Invalidate history reads already in flight, not just scheduled ticks.
+    catchUpGeneration++;
+    if (catchUpTimer) {
+      clearTimeout(catchUpTimer);
+      catchUpTimer = null;
+    }
+  }
+  function settleReplyBoundary(boundary: NonNullable<ReplyWaitDiagnostics['boundary']>) {
+    if (!turn.pendingReply) return;
+    if (turn.pendingReply.phase !== 'queued') turn.pendingReply.diagnostics.boundary = boundary;
+    if (finishPendingReplyIfAnswered()) return;
+    // Heart can end a breath during a scene switch without emitting a reply.
+    // Keep the submitted request unresolved instead of showing a success check.
+    turn.pendingReply.phase = 'reply';
+    startCatchUpWatcher();
+    publishStreamState();
+  }
+  function finishPendingReply(answer?: Message, idle = false) {
+    if (!turn.pendingReply) return;
+    const failed = !answer;
+    logReplyWait(
+      failed ? 'timeout' : 'replied',
+      turn.pendingReply,
+      failed ? (idle ? 'server-idle' : 'deadline') : undefined,
+    );
+    turn.timedOutReply = failed && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
+    turn.pendingReply = null;
+    stopCatchUpWatcher();
+    activityLog.finishReasoning();
+    if (turn.run && !turn.run.end) {
+      if (answer) anchorRunToMessage(answer);
+      turn.run.entries = snapshotActivity();
+      turn.run.end = Date.now();
+      turn.run.waitingForReply = false;
+      turn.run.replyWait = failed ? turn.timedOutReply?.reply.diagnostics : undefined;
+      turn.run.replyConfirmed = !failed;
+      turn.run.outcome = failed ? 'timeout' : 'done';
+      turn.run.status = turn.run.outcome;
+      turn.run.label = failed ? t('waitTimedOutResultUnconfirmed') : t('replied');
+      turn.run.hint = idle ? t('idleTimeout') : failed ? t('replyTimeout') : '';
+    }
+    turn.settled = true;
+    changed();
+  }
+  function findPendingReply(reply = turn.pendingReply): Message | undefined {
+    return reply
+      ? state.items.find(
+          (item): item is Message =>
+            item.kind === 'message' &&
+            item.role === 'being' &&
+            !item.proactive &&
+            inCurrentScene(item, state.currentScene) &&
+            !item.streaming &&
+            !item.interim &&
+            !reply.baseline.has(item) &&
+            !restoredHistory?.has(item) &&
+            (!Number.isFinite(item.createdAt) ||
+              item.createdAt! >= Math.floor(reply.submittedAt / 1000) * 1000),
+        )
+      : undefined;
+  }
+  function finishPendingReplyIfAnswered() {
+    const answer = findPendingReply();
+    if (!answer) return false;
+    finishPendingReply(answer);
+    return true;
+  }
+  function startCatchUpWatcher() {
+    stopCatchUpWatcher();
+    if (!turn.pendingReply || turn.pendingReply.phase === 'processing') return;
+    const generation = catchUpGeneration;
+    const reply = turn.pendingReply;
+    // A scene stop, shared EOF and recovery can settle the same wait repeatedly.
+    // Only this scene's resumed processing starts a new waiting budget.
+    const deadline = (reply.waitDeadline ??= Date.now() + CATCH_UP_ABSOLUTE_MAX_MS);
+    logReplyWait('started');
+    let delay = CATCH_UP_INITIAL_MS;
+    const tick = async () => {
+      catchUpTimer = null;
+      if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
+      await reconcileHistory({ preserve: true });
+      // Progress, cancellation, or a new wait may arrive while history loads.
+      if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
+      reply.diagnostics.history = { at: Date.now(), failed: !!state.historyLoadFailed };
+      if (finishPendingReplyIfAnswered()) return;
+      const active = await checkActiveStream();
+      if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
+      reply.diagnostics.active = active;
+      changed();
+      if (!turn.pendingReply || catchUpTimer) return;
+      if (Date.now() >= deadline) {
+        finishPendingReply();
+        return;
+      }
+      // A live stream may belong to an earlier turn; keep watching queued work.
+      delay = Math.min(delay * 2, CATCH_UP_MAX_INTERVAL_MS);
+      catchUpTimer = setTimeout(tick, Math.min(delay, Math.max(0, deadline - Date.now())));
+    };
+    catchUpTimer = setTimeout(tick, Math.min(delay, Math.max(0, deadline - Date.now())));
+    void checkActiveStream();
+  }
+
+  function captureActivity() {
+    return {
+      epoch: turn.epoch,
+      request: transport.revision,
+      reply: turn.pendingReply,
+      seq: turn.seq,
+      progress: turn.lastProgressAt,
+      streamId: turn.streamId,
+      busy: transport.inFlight > 0,
+    };
+  }
+  const STALE_STREAM_GRACE_MS = 30000;
+  async function reconcileActivity(
+    data: ActiveStream | null,
+    snapshot: ReturnType<typeof captureActivity>,
+    status: number,
+  ) {
+    // An old idle response must never reset a newer POST, reader or live event.
+    const isCurrent = () =>
+      !lifetime.aborted &&
+      !snapshot.busy &&
+      !transport.inFlight &&
+      snapshot.epoch === turn.epoch &&
+      snapshot.request === transport.revision &&
+      snapshot.reply === turn.pendingReply &&
+      snapshot.streamId === turn.streamId &&
+      snapshot.seq === turn.seq &&
+      snapshot.progress === turn.lastProgressAt;
+    if (!isCurrent()) return;
+    const id = turn.streamId || turn.recovery?.streamId;
+    const terminal = !data || data.finished === true || (id && data.stream_id !== id);
+    if (!terminal && turn.pendingReply) turn.pendingReply.terminalObservedAt = undefined;
+    if (
+      terminal &&
+      (turn.streaming || turn.recovery) &&
+      (id || (turn.routed && Date.now() - turn.lastProgressAt >= STALE_STREAM_GRACE_MS))
+    ) {
+      // Start the grace period at the first terminal snapshot, even if the
+      // preceding tool ran silently for longer. New SSE progress restarts it.
+      const terminalAt =
+        turn.reader && turn.pendingReply
+          ? (turn.pendingReply.terminalObservedAt ??= Date.now())
+          : undefined;
+      const drainingReader =
+        terminalAt !== undefined && Date.now() - terminalAt < STALE_STREAM_GRACE_MS;
+      if (drainingReader && !findPendingReply()) {
+        await reconcileHistory({ preserve: true });
+        if (!isCurrent() || !findPendingReply()) return;
+      }
+      traceNetwork('reset-stale-stream', {
+        streamId: id || null,
+        reason: !data ? 'gone' : data.finished ? 'finished' : 'superseded',
+      });
+      await recoverViaHistory(drainingReader);
+    } else {
+      finishPendingReplyIfAnswered();
+    }
+    const reply = turn.pendingReply;
+    if (!reply || reply.phase !== 'queued' || turn.streaming || turn.recovery) return;
+    if (data && data.finished !== true) {
+      reply.idleSince = reply.idleObservedAt = undefined;
+      return;
+    }
+    const now = Date.now();
+    // Only consecutive, successful idle observations count. A failed poll or
+    // any active stream must not turn a legitimate queue into a timeout.
+    if (!reply.idleObservedAt || now - reply.idleObservedAt > 20000) reply.idleSince = now;
+    reply.idleObservedAt = now;
+    if (now - (reply.idleSince ?? now) < 60000) return;
+    await reconcileHistory({ preserve: true });
+    if (
+      lifetime.aborted ||
+      turn.pendingReply !== reply ||
+      turn.epoch !== snapshot.epoch ||
+      transport.revision !== snapshot.request ||
+      turn.streaming ||
+      transport.inFlight
+    )
+      return;
+    reply.diagnostics.history = { at: Date.now(), failed: !!state.historyLoadFailed };
+    reply.diagnostics.active = {
+      at: now,
+      status,
+      state: data ? 'finished' : 'idle',
+      streamId: data?.stream_id,
+      sceneId: data ? messageScene(data).sceneId : undefined,
+    };
+    if (finishPendingReplyIfAnswered()) return;
+    traceNetwork('reset-orphaned-wait', {
+      reason: 'server-idle-without-reply',
+      idleMs: now - reply.idleSince!,
+    });
+    finishPendingReply(undefined, true);
+    publishStreamState();
+  }
+
+  function recordProgress(type: string, source: 'sse' | 'replay') {
+    const reply = turn.pendingReply;
+    if (!reply) return;
+    reply.terminalObservedAt = undefined;
+    const { diagnostics } = reply;
+    if (diagnostics.lastEvent?.type !== type || diagnostics.lastEvent.source !== source)
+      diagnostics.lastEvent = { type, at: Date.now(), source };
+    else diagnostics.lastEvent.at = Date.now();
+    if (reply.phase === 'processing') return;
+    logReplyWait('progress');
+    reply.phase = 'processing';
+    reply.waitDeadline = undefined;
+    diagnostics.boundary = undefined;
+    diagnostics.history = undefined;
+    diagnostics.active = undefined;
+    stopCatchUpWatcher();
+  }
+
+  function settleHistoryReply() {
+    if (finishPendingReplyIfAnswered()) return;
+    if (
+      !turn.pendingReply &&
+      turn.timedOutReply &&
+      turn.run === turn.timedOutReply.run &&
+      turn.run.outcome === 'timeout'
+    ) {
+      const answer = findPendingReply(turn.timedOutReply.reply);
+      if (!answer) return;
+      // Only reconcile the latest unresolved request. A newer send clears
+      // this reference, so its answer cannot retroactively finish this run.
+      const { progressMessageId } = turn.run;
+      const anchor = state.items.find((item) => item.id === progressMessageId);
+      if (anchor?.kind !== 'message' || anchor.role !== 'being')
+        turn.run.progressMessageId = answer.id;
+      turn.run.end = Date.now();
+      turn.run.outcome = turn.run.status = 'done';
+      turn.run.replyConfirmed = true;
+      turn.run.label = t('replied');
+      turn.run.hint = '';
+      turn.run.replyWait = undefined;
+      logReplyWait('late-reply', turn.timedOutReply.reply);
+      turn.timedOutReply = null;
+      changed();
+    }
+  }
+  return {
+    stopCatchUpWatcher,
+    startCatchUpWatcher,
+    settleReplyBoundary,
+    findPendingReply,
+    finishPendingReplyIfAnswered,
+    settleHistoryReply,
+    captureActivity,
+    reconcileActivity,
+    recordProgress,
+  };
+}

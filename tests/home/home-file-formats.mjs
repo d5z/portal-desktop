@@ -41,7 +41,12 @@ const files = {
   }).map(([name, text]) => [name, Array.from(strToU8(text))])),
 };
 const bundle = await build({ plugins: [{ name: 'worker-fixture', setup(builder) {
-  builder.onLoad({ filter: /xlsx-preview\.tsx$/ }, async args => ({ loader: 'tsx', contents: (await readFile(args.path, 'utf8')).replace("new URL('./xlsx-worker.ts',import.meta.url)", "new URL('/xlsx-worker.js',location.href)") }));
+  builder.onLoad({ filter: /xlsx-preview\.tsx$/ }, async args => {
+    const source = await readFile(args.path, 'utf8');
+    const workerURL = /new\s+URL\s*\(\s*(['"])\.\/xlsx-worker\.ts\1\s*,\s*import\.meta\.url\s*,?\s*\)/g;
+    assert.equal(source.match(workerURL)?.length, 1, 'Expected a single XLSX worker URL');
+    return { loader: 'tsx', contents: source.replace(workerURL, "new URL('/xlsx-worker.js', location.href)") };
+  });
 } }], stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
   import { createRoot } from 'react-dom/client';
   import { HomeLibrary } from './desktop/renderer/home/models/home-library';

@@ -3,10 +3,10 @@ import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { LocalApps } from '../../desktop/main/app/local-apps';
-import { toolEntries } from '../../desktop/renderer/town/components/tools-library';
-import { parsePluginManifest, pluginUpgradeAvailable, type InstalledPlugin } from '../../desktop/shared/plugins';
+import { toolEntries } from '../../desktop/renderer/town/models/tool-library';
+import { parsePluginManifest, pluginUpgradeAvailable, type InstalledPlugin } from '../../desktop/shared/plugins/manifest';
 import officialWork from '../../plugins/work-example/desktop.plugin.json';
-import type { LocalKit } from '../../desktop/shared/types';
+import type { LocalKit } from '../../desktop/shared/host/tools';
 const temporary: string[] = [];
 afterEach(async () => { for (const folder of temporary.splice(0)) await rm(folder, { recursive: true, force: true }); });
 it('merges local and remote entries by type while retaining sideloaded plugins and kits', () => {

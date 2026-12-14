@@ -57,3 +57,16 @@ it('opens main on upgrade without replacing a saved conversation or its label', 
   expect(() => loadScenes('alice', local)).toThrow();
   expect(local.getItem('town-web:scenes:alice')).toBe('corrupt');
 });
+
+it('localizes a generated main title without rewriting storage or a custom label', () => {
+  const local = storage();
+  const key = 'town-web:scenes:alice';
+  const main = loadScenes('alice', local);
+  for (const title of ['Main chat', 'Travel plans']) {
+    main.scenes[0].scene_meta.scene_label = title;
+    const raw = JSON.stringify(main);
+    local.setItem(key, raw);
+    expect(loadScenes('alice', local).scenes[0].scene_meta.scene_label).toBe(title === 'Main chat' ? '主对话' : title);
+    expect(local.getItem(key)).toBe(raw);
+  }
+});

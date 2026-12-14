@@ -1,3 +1,4 @@
+import { t } from '../locales/portal';
 import { constants } from 'node:fs';
 import { access, cp, mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import { renameFile as rename, removeFile as rm } from '../platform/file-operations';
@@ -8,54 +9,79 @@ import { PortalRuntimeError } from '../../shared/errors';
 
 const runtimeInstalls = new Map<string, Promise<string>>();
 export const portalRuntimeDirectory = (profile: string) => path.join(profile, 'portal-runtimes');
-export const installedPortalRuntime = (profile: string, id: string) => path.join(portalRuntimeDirectory(profile), id);
+export const installedPortalRuntime = (profile: string, id: string) =>
+  path.join(portalRuntimeDirectory(profile), id);
 const renameTimeoutMs = 10_000;
-export const isRuntimeId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+export const isRuntimeId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 /** Standalone engines may omit the sidecar; client packages always carry it. */
 export async function portalRuntimeId(binary: string): Promise<string | undefined> {
   const manifest = path.join(path.dirname(binary), 'portal-runtime/runtime.json');
-  const invalidManifest = 'Portal 内置运行时清单无效。';
-  const value = await readPortalJson<{ schema: number; id: string }>(manifest, invalidManifest)
-    .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error; });
+  const invalidManifest = t('invalidBundledRuntime');
+  const value = await readPortalJson<{ schema: number; id: string }>(
+    manifest,
+    invalidManifest,
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
   if (value === undefined) return undefined;
-  if (value?.schema !== 1 || !isRuntimeId(value.id)) throw Object.assign(new Error(invalidManifest), { path: manifest });
+  if (value?.schema !== 1 || !isRuntimeId(value.id))
+    throw Object.assign(new Error(invalidManifest), { path: manifest });
   return value.id;
 }
 
 async function runtimeManifestId(root: string) {
   const document = await readPortalJson<{
-    schema?: number; id?: string; python?: { path?: string }; node?: { path?: string }; pi?: { path?: string };
-  }>(path.join(root, 'runtime.json'), 'Portal 运行时清单无效。');
-  if (document?.schema !== 1 || !isRuntimeId(document.id) ||
-      !document.python?.path || !document.node?.path) return undefined;
+    schema?: number;
+    id?: string;
+    python?: { path?: string };
+    node?: { path?: string };
+    pi?: { path?: string };
+  }>(path.join(root, 'runtime.json'), t('invalidRuntime'));
+  if (
+    document?.schema !== 1 ||
+    !isRuntimeId(document.id) ||
+    !document.python?.path ||
+    !document.node?.path
+  )
+    return undefined;
   const paths = [document.python.path, document.node.path];
   if (document.pi) {
     if (!document.pi.path) return undefined;
     paths.push(document.pi.path);
   }
   for (const relative of paths) {
-    if (!relative.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')) return undefined;
+    if (!relative.split(/[\\/]/).every((part) => part && part !== '.' && part !== '..'))
+      return undefined;
     const executable = path.join(root, relative);
     if (!(await stat(executable)).isFile()) return undefined;
-    await access(executable, relative === document.pi?.path || process.platform === 'win32' ? constants.R_OK : constants.X_OK);
+    await access(
+      executable,
+      relative === document.pi?.path || process.platform === 'win32'
+        ? constants.R_OK
+        : constants.X_OK,
+    );
   }
   return document.id;
 }
 
 /** Install one user-level runtime copy shared by foreground and background Portal. */
 export async function ensurePortalRuntime(binary: string, directory: string, runtimeId?: string) {
-  const id = runtimeId ?? await portalRuntimeId(binary);
+  const id = runtimeId ?? (await portalRuntimeId(binary));
   if (id === undefined) return undefined;
   const source = path.join(path.dirname(binary), 'portal-runtime');
   const root = installedPortalRuntime(directory, id);
   const installing = runtimeInstalls.get(root);
   if (installing) return installing;
   const install = (async () => {
-    if (await runtimeManifestId(root).catch(() => undefined) === id) return root;
-    const invalidRuntime = 'Portal 内置 Python/Node 运行时损坏或版本不一致，请修复或重新安装客户端。';
-    const sourceId = await runtimeManifestId(source).catch(cause => {
-      throw Object.assign(new Error(invalidRuntime, { cause }), { path: path.join(source, 'runtime.json') });
+    if ((await runtimeManifestId(root).catch(() => undefined)) === id) return root;
+    const invalidRuntime = t('runtimeDamaged');
+    const sourceId = await runtimeManifestId(source).catch((cause) => {
+      throw Object.assign(new Error(invalidRuntime, { cause }), {
+        path: path.join(source, 'runtime.json'),
+      });
     });
     if (sourceId !== id) {
       throw Object.assign(new Error(invalidRuntime), { path: path.join(source, 'runtime.json') });
@@ -69,21 +95,34 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
       // Keep the completed copy and wait briefly for those handles to close.
       const deadline = Date.now() + renameTimeoutMs;
       for (;;) {
-        try { await rename(temporary, root); break; }
-        catch (error) {
+        try {
+          await rename(temporary, root);
+          break;
+        } catch (error) {
           const code = (error as NodeJS.ErrnoException).code;
           if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
           const remaining = deadline - Date.now();
-          if (remaining <= 0) throw new PortalRuntimeError('runtime-directory-busy', { path: root, cause: error,
-            detail: `Portal 运行时目录重命名失败（已等待 ${renameTimeoutMs / 1000} 秒）。\n${String(error)}` });
-          await new Promise(resolve => setTimeout(resolve, Math.min(500, remaining)));
+          if (remaining <= 0)
+            throw new PortalRuntimeError('runtime-directory-busy', {
+              path: root,
+              cause: error,
+              detail: t('runtimeRenameFailed', {
+                seconds: renameTimeoutMs / 1000,
+                error: String(error),
+              }),
+            });
+          await new Promise((resolve) => setTimeout(resolve, Math.min(500, remaining)));
         }
       }
     } catch (error) {
-      await rm(temporary, { recursive: true, force: true }).catch(cleanup => {
-        const detail = `${String(error)}\n临时运行时清理失败：${String(cleanup)}`;
+      await rm(temporary, { recursive: true, force: true }).catch((cleanup) => {
+        const detail = t('tempCleanupFailed', {
+          error: String(error),
+          cleanupError: String(cleanup),
+        });
         const failures = new AggregateError([error, cleanup], detail);
-        if (error instanceof PortalRuntimeError) throw new PortalRuntimeError(error.reason, { path: error.path, cause: failures, detail });
+        if (error instanceof PortalRuntimeError)
+          throw new PortalRuntimeError(error.reason, { path: error.path, cause: failures, detail });
         throw failures;
       });
       throw error;
@@ -99,20 +138,44 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
 }
 
 /** Reconcile Desktop's installed cache, including candidates left without a service record. */
-export async function prunePortalRuntimes(directory: string, retained: Set<string | undefined>, protectedPaths: Set<string>, onlyId?: string) {
+export async function prunePortalRuntimes(
+  directory: string,
+  retained: Set<string | undefined>,
+  protectedPaths: Set<string>,
+  onlyId?: string,
+) {
   const cache = portalRuntimeDirectory(directory);
-  const entries = await readdir(cache, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
+  const entries = await readdir(cache, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    },
+  );
   if (!entries.length) return;
   const canonical = await realpath(cache);
   for (const entry of entries) {
-    if (!entry.isDirectory() || !isRuntimeId(entry.name) || retained.has(entry.name) || (onlyId && entry.name !== onlyId)) continue;
-    const root = path.join(cache, entry.name), resolved = path.join(canonical, entry.name);
-    if (runtimeInstalls.has(root) || [...protectedPaths].some(file =>
-      file === root || file.startsWith(root + path.sep) || file === resolved || file.startsWith(resolved + path.sep))) continue;
+    if (
+      !entry.isDirectory() ||
+      !isRuntimeId(entry.name) ||
+      retained.has(entry.name) ||
+      (onlyId && entry.name !== onlyId)
+    )
+      continue;
+    const root = path.join(cache, entry.name),
+      resolved = path.join(canonical, entry.name);
+    if (
+      runtimeInstalls.has(root) ||
+      [...protectedPaths].some(
+        (file) =>
+          file === root ||
+          file.startsWith(root + path.sep) ||
+          file === resolved ||
+          file.startsWith(resolved + path.sep),
+      )
+    )
+      continue;
     // A matching directory name alone does not identify a managed runtime.
-    if (await runtimeManifestId(root).catch(() => undefined) === entry.name) await rm(root, { recursive: true, force: true });
+    if ((await runtimeManifestId(root).catch(() => undefined)) === entry.name)
+      await rm(root, { recursive: true, force: true });
   }
 }

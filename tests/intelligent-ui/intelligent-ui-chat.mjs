@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { compileAsync } from 'sass';
 const assets = new Map(await Promise.all(['loom.html', 'chat.js', 'chat.css', 'highlight.css', 'iui-runtime.html'].map(async f => ['/' + f, await readFile('desktop/generated/' + f)])));
-const policy = (await readFile('desktop/main/app/protocol.ts', 'utf8')).match(/const CHAT_CONTENT_SECURITY_POLICY = "([^"]+)"/)[1];
+const protocol = await readFile('desktop/main/app/protocol.ts', 'utf8');
+const declaration = protocol.match(/\bconst\s+CHAT_CONTENT_SECURITY_POLICY\s*=\s*"([^"]+)"\s*;/);
+assert(declaration, 'Expected the chat content security policy in the desktop protocol');
+const policy = declaration[1];
 const source = JSON.stringify({ version: 1, title: '实时预算', state: { count: 8 }, body: [
   { id: 'count', type: 'slider', label: '人数', bind: 'count', min: 1, max: 50 },
   { id: 'total', type: 'metric', label: '费用', value: { op: 'mul', args: [{ state: 'count' }, 29] } },

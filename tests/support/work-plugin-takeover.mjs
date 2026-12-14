@@ -53,7 +53,7 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   };
   await send('这个任务现在做到哪里？');
   await chat.getByText('已读取右侧任务。', { exact: true }).waitFor();
-  assert(contextText.includes('@work ' + item.id));
+  assert(contextText.includes('task.get id=' + item.id));
   await chat.locator('body').evaluate(() => {
     window.workContexts = [];
     window.addEventListener('message', event => {
@@ -65,6 +65,9 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   const chatFrame = page.frames().find(frame => frame.url().startsWith('beings://chat/'));
   await chatFrame.waitForFunction(() => window.workContexts.at(-1) === '');
   await splitToggle.click();
+  // The chat frame loses the Work reference when hidden. Wait for the current
+  // item to be restored before navigating back through the resized plugin.
+  await chatFrame.waitForFunction(id => window.workContexts.at(-1) === `beings://work/${id}#read`, item.id);
   const sourceResponse = page.waitForResponse(row => row.url() === `beings://desktop/api/work/items/${item.id}?view=source`);
   await entry(item.id).getByRole('button', { name: '返回来源消息' }).click();
   assert.deepEqual(await (await sourceResponse).json(), { sceneId: 'scene-main', seq: 1 });

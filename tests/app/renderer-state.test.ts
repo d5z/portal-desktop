@@ -9,12 +9,8 @@ import {
   filterMessages,
   newFeedFilters,
 } from "../../desktop/renderer/town/models/feed";
-import type {
-  DesktopAPI,
-  Snapshot,
-  TownLiveState,
-  TownResult,
-} from "../../desktop/shared/types";
+import type { DesktopAPI, Snapshot } from '../../desktop/shared/types';
+import type { TownLiveState, TownResult } from '../../desktop/shared/town/types';
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -226,7 +222,7 @@ describe("React desktop state lifecycle", () => {
       await settle();
       expect(model.displayName).toBe("柳树");
       expect(model.live?.phase).toBe("connecting");
-      expect(model.authOpen).toBe(false);
+      expect(model.pairing.open).toBe(false);
       const changed = vi.fn();
       const unsubscribe = model.subscribe(changed);
       receive({ ...live(1, 2, "t_Willow"), display: "新柳树" });
@@ -234,7 +230,7 @@ describe("React desktop state lifecycle", () => {
       expect(model.displayName).toBe("新柳树");
       expect(changed).toHaveBeenCalled();
       expect(model.live?.phase).toBe("connected");
-      expect(model.authOpen).toBe(false);
+      expect(model.pairing.open).toBe(false);
       expect(townQuery).not.toHaveBeenCalled();
       expect(autoPairTown).not.toHaveBeenCalled();
       unsubscribe();
@@ -544,6 +540,27 @@ describe("React desktop state lifecycle", () => {
     expect(app.workspace.scenes.reference).toBeNull();
     expect(app.workspace.open).toBe(false);
   });
+  it('keeps search for a routine snapshot but clears it before a replacement frame loads', () => {
+    const app = new AppModel(api().value);
+    app.applySnapshot(state());
+    app.frameLoaded();
+    app.searchOpen = app.searchLoading = true;
+    app.search = 'private';
+    app.searchError = 'offline';
+    app.searchEntries = [{ id: 'history-1', text: 'private message', at: '', role: 'user', sceneId: 'room', sceneLabel: '' }];
+    app.applySnapshot(state());
+    expect(app.searchEntries).toHaveLength(1);
+
+    app.applySnapshot(state('other'));
+    expect(app.chatLoading).toBe(true);
+    expect(app).toMatchObject({ searchOpen: false, search: '', searchEntries: [], searchLoading: false, searchError: '' });
+    app.search = 'later';
+    const offline = state('other');
+    offline.settings.hasToken = false;
+    app.applySnapshot(offline);
+    expect(app.search).toBe('');
+  });
+
   it("invalidates SBS on refresh and waits for confirmed state instead of toggling optimistically", () => {
     const app = new AppModel(api().value), post = vi.fn();
     app.post = post;
@@ -840,10 +857,10 @@ describe("React desktop state lifecycle", () => {
   it("routes direct Town authentication requests through the shared settings frame", async () => {
     const app = new AppModel(api().value);
     app.applySnapshot(state());
-    await app.town.auth();
+    await app.town.pairing.show();
     expect(app.settingsRoute).toBe("town");
-    expect(app.town.authOpen).toBe(true);
-    await app.town.closeAuth();
+    expect(app.town.pairing.open).toBe(true);
+    await app.town.pairing.close();
     app.closeClientSettings();
   });
   it("starts an already configured subagent directly", async () => {
@@ -906,14 +923,14 @@ describe("Town request and identity isolation", () => {
     const autoPairTown = vi.fn(async () => { throw new Error('自动配对超时'); });
     const { model } = town({ townAuth: async () => ({ configured: false, chatBeing: 'willow' }), autoPairTown });
     model.view = 'chat';
-    await model.auth();
-    expect(model.authManual).toBe(false);
-    await model.autoPair();
+    await model.pairing.show();
+    expect(model.pairing.manual).toBe(false);
+    await model.pairing.autoPair();
     expect(autoPairTown).toHaveBeenCalledWith({ requestId: expect.any(String), beingId: 'willow' });
-    expect(model.authManual).toBe(true);
-    expect(model.authBeing).toBe('willow');
-    expect(model.authError).toContain('超时');
-    expect(model.authBusy).toBe(false);
+    expect(model.pairing.manual).toBe(true);
+    expect(model.pairing.being).toBe('willow');
+    expect(model.pairing.error).toContain('超时');
+    expect(model.pairing.busy).toBe(false);
   });
   it('closes after cancellation even if the aborted request rejects before the cancel reply arrives', async () => {
     let reject!: (error: Error) => void;
@@ -921,29 +938,47 @@ describe("Town request and identity isolation", () => {
     const cancelTownPair = vi.fn(async () => { reject(new Error('自动配对已取消')); await settle(); return true; });
     const { model } = town({ townAuth: async () => ({ configured: false, chatBeing: 'willow' }), autoPairTown, cancelTownPair });
     model.view = 'chat';
-    await model.auth();
-    const pending = model.autoPair();
-    await model.autoPair();
+    await model.pairing.show();
+    const pending = model.pairing.autoPair();
+    await model.pairing.autoPair();
     expect(autoPairTown).toHaveBeenCalledOnce();
-    await model.closeAuth();
+    await model.pairing.close();
     await pending;
     expect(cancelTownPair).toHaveBeenCalledOnce();
-    expect(model.authOpen).toBe(false);
-    expect(model.authBusy).toBe(false);
-    expect(model.authError).toBe('');
+    expect(model.pairing.open).toBe(false);
+    expect(model.pairing.busy).toBe(false);
+    expect(model.pairing.error).toBe('');
+  });
+  it("allows pairing to reopen while the new account is still loading", async () => {
+    const refresh = deferred<TownResult>();
+    const { model } = town({ saveTownToken: async () => {}, town: () => refresh.promise });
+    model.view = "bonfire";
+    await model.pairing.show();
+    model.pairing.token = "first";
+    const saving = model.pairing.saveToken(false);
+    await settle();
+    expect(model.pairing.open).toBe(false);
+    await model.pairing.show();
+    expect(model.pairing.busy).toBe(false);
+    model.pairing.token = "second";
+    refresh.resolve(result({ messages: [] }));
+    await saving;
+    expect(model.pairing.token).toBe("second");
+    await model.pairing.close();
+    expect(model.pairing.open).toBe(false);
   });
   it('keeps a completed pairing when cancellation arrives during atomic credential storage', async () => {
     const pending = deferred<void>();
     const { model } = town({ townAuth: async () => ({ configured: false, chatBeing: 'willow' }), autoPairTown: () => pending.promise, cancelTownPair: async () => false });
     model.view = 'chat';
-    await model.auth();
-    const run = model.autoPair();
-    await model.closeAuth();
-    expect(model.authOpen).toBe(true);
-    expect(model.authBusy).toBe(true);
+    await model.pairing.show();
+    const run = model.pairing.autoPair();
+    await model.pairing.close();
+    expect(model.pairing.open).toBe(true);
+    expect(model.pairing.busy).toBe(true);
     pending.resolve(); await run;
-    expect(model.authOpen).toBe(false);
-    expect(model.authBusy).toBe(false);
+    expect(model.pairing.open).toBe(false);
+    expect(model.pairing.busy).toBe(false);
   });
   it("ignores a response from the previous page", async () => {
     const pending = deferred<TownResult>();
@@ -1026,7 +1061,7 @@ describe("Town request and identity isolation", () => {
     expect(model.sendNotice).toBe('');
   });
   it("loads the private All tab by merging inbox and sent messages", async () => {
-    const townApi = vi.fn(async (query: import("../../desktop/shared/types").TownQuery) =>
+    const townApi = vi.fn(async (query: import("../../desktop/shared/town/types").TownQuery) =>
       result({
         messages:
           query.kind === "inbox"
@@ -1060,7 +1095,7 @@ describe("Town request and identity isolation", () => {
     expect(model.refreshError).toBe('');
   });
   it("keeps the private-message tab selected after sending", async () => {
-    const townApi = vi.fn(async (_query: import("../../desktop/shared/types").TownQuery) =>
+    const townApi = vi.fn(async (_query: import("../../desktop/shared/town/types").TownQuery) =>
       result({ messages: [] }),
     );
     const sendTown = vi.fn(async () => result({ ok: true }));
@@ -1091,29 +1126,29 @@ describe("Town request and identity isolation", () => {
     await model.send();
     expect(sendTown).not.toHaveBeenCalled();
     expect(model.sendError).toContain("身份已改变");
-    model.authOpen = true;
-    model.pairCode = "ABC123";
-    model.token = "secret";
-    model.closeAuth();
-    expect(model.token).toBe("");
-    expect(model.pairCode).toBe("");
+    model.pairing.open = true;
+    model.pairing.pairCode = "ABC123";
+    model.pairing.token = "secret";
+    model.pairing.close();
+    expect(model.pairing.token).toBe("");
+    expect(model.pairing.pairCode).toBe("");
   });
   it('prefills saved Town identity and display while keeping writes gated until hello confirms it', async () => {
     const { model } = town({ townAuth: async () => ({ configured: true, pairedBeingId: 't_Paired', display: '配对的柳树', suggestedBeingId: 'another-loom-being' }) });
     model.view = 'mail';
     model.live = { ...live(), phase: 'connecting', beingId: undefined, message: '正在确认 Town 身份' };
-    await model.auth();
-    expect(model.authBeing).toBe('t_Paired');
-    expect(model.authState).toContain('配对的柳树');
-    expect(model.authState).toContain('正在确认 Town 身份');
+    await model.pairing.show();
+    expect(model.pairing.being).toBe('t_Paired');
+    expect(model.pairing.status).toContain('配对的柳树');
+    expect(model.pairing.status).toContain('正在确认 Town 身份');
     expect(model.me).toBe('');
     model.compose();
     expect(model.sendTarget).toBeUndefined();
-    model.closeAuth();
+    model.pairing.close();
     model.api.townAuth = async () => ({ configured: false, suggestedBeingId: 'another-loom-being' });
-    await model.auth();
-    expect(model.authState).toBe('尚未配对。');
-    expect(model.authBeing).toBe('another-loom-being');
+    await model.pairing.show();
+    expect(model.pairing.status).toBe('尚未配对。');
+    expect(model.pairing.being).toBe('another-loom-being');
   });
   it("keeps loaded text while reconciling new activity", async () => {
     vi.useFakeTimers();
@@ -1170,7 +1205,7 @@ describe("Town request and identity isolation", () => {
   it("keeps the fireside list and current thread mounted during refresh", async () => {
     const listRefresh = deferred<TownResult>();
     const roomRefresh = deferred<TownResult>();
-    const townApi = vi.fn((query: import("../../desktop/shared/types").TownQuery) =>
+    const townApi = vi.fn((query: import("../../desktop/shared/town/types").TownQuery) =>
       query.kind === "firesides" ? listRefresh.promise : roomRefresh.promise,
     );
     const { model } = town({ town: townApi });
@@ -1208,7 +1243,7 @@ describe("Town request and identity isolation", () => {
     ]);
   });
   it("loads fireside members beside messages without making member failure fatal", async () => {
-    const townApi = vi.fn(async (query: import("../../desktop/shared/types").TownQuery) =>
+    const townApi = vi.fn(async (query: import("../../desktop/shared/town/types").TownQuery) =>
       query.kind === "fireside-members"
         ? result({ members: [{ town_id: "t_Willow", display_name: "柳树" }] })
         : result({ messages: [{ seq: 1, message: "围炉消息" }] }),
@@ -1253,7 +1288,7 @@ describe("Town request and identity isolation", () => {
   });
   it("shows members before messages and retries only the member request", async () => {
     const messages = deferred<TownResult>();
-    const townApi = vi.fn(async (query: import("../../desktop/shared/types").TownQuery) =>
+    const townApi = vi.fn(async (query: import("../../desktop/shared/town/types").TownQuery) =>
       query.kind === "fireside" ? messages.promise
         : result({ members: [{ town_id: "t_Willow", display_name: "柳树" }] }));
     const { model } = town({ town: townApi });
@@ -1378,11 +1413,11 @@ describe('Town cached refresh', () => {
     model.show('kits');
     await settle();
     localKits.mockRejectedValue(new Error('unavailable'));
-    const refresh = model.refreshInstalledKits();
-    expect(model.installedLibrary).toBe(library);
+    const refresh = model.tools.refreshKits();
+    expect(model.tools.library).toBe(library);
     await refresh;
-    expect(model.installedLibrary).toBe(library);
-    expect(model.installedError).toContain('unavailable');
+    expect(model.tools.library).toBe(library);
+    expect(model.tools.error).toContain('unavailable');
   });
   it('refreshes all loaded scroll fragments atomically and keeps them on partial failure', async () => {
     const townApi = vi.fn(async query => result({ title: 'scroll', offset: query.offset || 0,
@@ -1628,12 +1663,28 @@ describe("shared reading behavior", () => {
 });
 
 describe("pending work on renderer disposal", () => {
+  it("does not clear a new pairing dialog when an earlier token save completes", async () => {
+    const pending = deferred<void>();
+    const { model } = town({ saveTownToken: () => pending.promise });
+    const stop = model.start();
+    await model.pairing.show();
+    model.pairing.token = "first";
+    const saving = model.pairing.saveToken(false);
+    stop();
+    expect(model.pairing.token).toBe("");
+    await model.pairing.show();
+    model.pairing.token = "second";
+    pending.resolve();
+    await saving;
+    expect(model.pairing).toMatchObject({ open: true, busy: false, token: "second" });
+  });
+
   it("discards a Kit prepared after the renderer was unmounted", async () => {
-    const pending = deferred<import("../../desktop/shared/types").KitInstallPlan>();
+    const pending = deferred<import("../../desktop/shared/host/tools").KitInstallPlan>();
     const discardKit = vi.fn(async () => {});
     const { model } = town({ prepareKit: () => pending.promise, discardKit });
     const stop = model.start();
-    const preparing = model.prepareKit("kit");
+    const preparing = model.tools.prepare("kit");
     stop();
     pending.resolve({
       ticket: "staged-ticket",
@@ -1649,7 +1700,7 @@ describe("pending work on renderer disposal", () => {
     });
     await preparing;
     expect(discardKit).toHaveBeenCalledWith("staged-ticket");
-    expect(model.plan).toBeUndefined();
+    expect(model.tools.plan).toBeUndefined();
   });
   it("does not apply a Portal snapshot requested by an earlier mount", async () => {
     const pending = deferred<Snapshot>();

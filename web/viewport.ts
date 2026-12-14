@@ -8,13 +8,20 @@ export function installWebViewport(win: Window = window) {
   function editing() {
     let active = win.document.activeElement;
     // Focus inside the same-origin chat iframe is not a focus event on the shell.
-    while (active?.tagName === "IFRAME") {
+    while (active?.tagName === 'IFRAME') {
       try {
         active = (active as HTMLIFrameElement).contentDocument?.activeElement ?? null;
-      } catch { return false; }
+      } catch {
+        return false;
+      }
     }
-    return !!active && (active.matches("textarea, input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])") ||
-      (active as HTMLElement).isContentEditable);
+    return (
+      !!active &&
+      (active.matches(
+        'textarea, input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])',
+      ) ||
+        (active as HTMLElement).isContentEditable)
+    );
   }
 
   function resize() {
@@ -28,21 +35,21 @@ export function installWebViewport(win: Window = window) {
     }
     if (!editing()) restingHeight = layoutHeight;
     else restingHeight = Math.max(restingHeight, layoutHeight);
-    root.style.setProperty("--web-viewport-height", `${height}px`);
-    root.style.setProperty("--web-viewport-offset", `${viewport?.offsetTop || 0}px`);
+    root.style.setProperty('--web-viewport-height', `${height}px`);
+    root.style.setProperty('--web-viewport-offset', `${viewport?.offsetTop || 0}px`);
     root.dataset.keyboard = String(Math.max(layoutHeight, restingHeight) - height > 120);
   }
 
   resize();
-  viewport?.addEventListener("resize", resize);
-  viewport?.addEventListener("scroll", resize);
-  win.addEventListener("resize", resize);
+  viewport?.addEventListener('resize', resize);
+  viewport?.addEventListener('scroll', resize);
+  win.addEventListener('resize', resize);
   return () => {
-    viewport?.removeEventListener("resize", resize);
-    viewport?.removeEventListener("scroll", resize);
-    win.removeEventListener("resize", resize);
-    root.style.removeProperty("--web-viewport-height");
-    root.style.removeProperty("--web-viewport-offset");
+    viewport?.removeEventListener('resize', resize);
+    viewport?.removeEventListener('scroll', resize);
+    win.removeEventListener('resize', resize);
+    root.style.removeProperty('--web-viewport-height');
+    root.style.removeProperty('--web-viewport-offset');
     delete root.dataset.keyboard;
   };
 }

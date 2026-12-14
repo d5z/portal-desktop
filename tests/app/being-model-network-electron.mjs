@@ -19,7 +19,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname.endsWith('/keys')) { res.writeHead(429, {'Content-Type':'text/plain'}); res.end('fixture raw key rejection'); return; }
   res.setHeader('Content-Type', 'application/json');
   if (url.pathname.endsWith('/config')) return res.end(JSON.stringify(req.method==='PATCH' ? {ok:true, config:{provider:'openai',model:'changed-being'}} : {provider:'openai',model:'being-only',thinking:'medium'}));
-  res.end(JSON.stringify(url.pathname.endsWith('/routes') ? {routes:[{id:'openai',name:'OpenAI',has_key:true}]} : {models:[{id:'being-only',name:'Being only'}]}));
+  if (url.searchParams.get('route') === 'self-hosted') return res.end(JSON.stringify({models:[{id:'hosted-second'}]}));
+  res.end(JSON.stringify(url.pathname.endsWith('/routes') ? {routes:[{id:'openai',name:'OpenAI',has_key:true},{id:'self-hosted',name:'Hosted'}]} : {models:[{id:'being-only',name:'Being only'}]}));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const endpoint = `http://127.0.0.1:${server.address().port}/fixture`;
@@ -31,7 +32,7 @@ try {
   await writeFile(path.join(assets,'index.html'), `<!doctype html><html>${csp}<meta charset="utf-8"><link rel="stylesheet" href="/ui.css"><div id="root"></div><script src="/ui.js"></script></html>`);
   await rendererBuild({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client';
-    import {SubagentModelSettings} from './desktop/renderer/subagent/components/model-settings';
+    import {SubagentModelSettings} from './desktop/renderer/app/components/model-settings';
     import './desktop/renderer/app/styles.scss';
     import { AppModel } from './desktop/renderer/app/models/app';
     const app = new AppModel(window.beings);
@@ -56,15 +57,19 @@ try {
       const settings={endpoint:connection.endpoint,being:connection.being,workspace:root,portalName:'fixture',allowExec:false,kitsEnabled:false};
       const modelNetwork = new SubagentModelNetwork(()=> 'beings://desktop/', ()=> '配置验证失败', async (_target, init)=> {
         const body=JSON.parse(String(init?.body));
+        if (body.model==='hosted-second' && init.headers.authorization!=='Bearer fixture-token') throw new Error('missing gateway authentication');
+        if (body.model==='custom-second' && init.headers.authorization!=='Bearer fixture-subagent-key') throw new Error('missing saved endpoint authentication');
         if (body.reasoning_effort===50) return Response.json({error:{message:'reasoning_effort: Invalid option: expected one of high|medium|low'}},{status:400});
         if (body.model==='stream-error') return new Response('data: {"error":{"message":"model queue is full"}}'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
         return body.model==='rejected' ? new Response('raw model unauthorized',{status:401,headers:{'Content-Type':'text/plain'}}) : new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+String.fromCharCode(10,10)+'data: [DONE]'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
       });
       modelNetwork.save=async(input,request)=>{
-        await saveSubagentPreferences(root,settings,input.subagentSetup,connection,request,input.subagentDefaultThinking);
+        await saveSubagentPreferences(root,settings,input.subagentSetup,connection,request,{
+          defaultThinking:input.subagentDefaultThinking, selfHostedModel:input.subagentSelfHostedModel, profile:input.subagentProfile,
+        });
         return {settings};
       };
-      ipcMain.handle('beings:subagent-network-prepare',(_event,input,named)=>modelNetwork.prepare(input,connection.being,named));
+      ipcMain.handle('beings:subagent-network-prepare',(_event,input,named)=>modelNetwork.prepare(input,settings,named));
       ipcMain.handle('beings:subagent-network-result',(_event,key)=>modelNetwork.result(key));
       ipcMain.handle('beings:subagent-config',()=>readSubagentConfig(root,settings));
       ipcMain.handle('beings:subagent-status',async()=>{
@@ -154,6 +159,40 @@ try {
   await page.getByRole('button',{name:'取消',exact:true}).click();
   await current.getByRole('heading',{name:'custom-model',exact:true}).waitFor();
   assert.equal(await current.getByRole('button',{name:'更换',exact:true}).evaluate(button=>document.activeElement===button),true);
+  const add=page.locator('#subagent-add-model');
+  const submit=page.getByRole('button',{name:'验证并保存',exact:true});
+  const row=name=>page.getByRole('listitem',{name,exact:true});
+  const checkedModel=async(model,route)=>{
+    const verified=page.waitForResponse(res=>res.url()==='beings://desktop'+route && res.request().method()==='POST');
+    await submit.click();
+    const response=await verified;
+    assert.equal(response.status(),200);
+    const payload=response.request().postDataJSON();
+    assert.equal(payload.model,model);
+    assert.doesNotMatch(JSON.stringify(payload), /profile|api_key|fixture-token|workspace|fixture-subagent-key|base_url/);
+    assert.match(await response.text(),/\[DONE\]/);
+    await row(model).waitFor();
+  };
+  await add.click();
+  await page.locator('#subagent-self-hosted-model').selectOption('hosted-second');
+  await checkedModel('hosted-second','/llm/fixture/v1/chat/completions');
+  await add.click();
+  await page.locator('#subagent-source').selectOption('custom');
+  await page.locator('#subagent-saved-endpoint').selectOption({index:1});
+  await page.locator('#subagent-custom-model').fill('custom-second');
+  assert.equal(await page.locator('#subagent-custom-key').inputValue(),'');
+  await checkedModel('custom-second','/v1/chat/completions');
+  const saved=await page.evaluate(()=>window.beings.subagentConfig());
+  assert.doesNotMatch(JSON.stringify(saved),/fixture-token|fixture-subagent-key/);
+  assert.deepEqual(saved.profiles.map(p=>p.model),['glm5.3flash','custom-model','hosted-second','custom-second']);
+  assert.equal(saved.model,'custom-model');
+  await row('hosted-second').getByRole('button',{name:'设为默认'}).click();
+  await current.getByRole('heading',{name:'hosted-second',exact:true}).waitFor();
+  await page.reload();
+  await page.getByRole('tab',{name:'subagent',exact:true}).click();
+  await current.getByRole('heading',{name:'hosted-second',exact:true}).waitFor();
+  await row('custom-second').waitFor();
+  console.log('PASS: self-hosted list and custom model at a saved endpoint, private credentials, default switch and reload.');
   await writeFile('output/playwright/review-model-network.json',JSON.stringify({kind:'Actual Electron and production protocol/preload/UI; isolated model responses',network,raw,failedBody,requests},null,2));
   console.log('PASS: native Electron Network paths/status/raw responses, default/custom models, failed verification rollback, Being/subagent independence. Model responses are fixtures; no production credentials used.');
 } catch(error) { if(app){const pages=app.windows();for(const page of pages){console.error((await page.locator('body').innerText().catch(()=>'' )).slice(-5000));}} throw error;

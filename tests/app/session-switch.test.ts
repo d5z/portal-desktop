@@ -1,0 +1,176 @@
+import { expect, it, vi } from 'vitest';
+import { AppModel } from '../../desktop/renderer/app/models/app';
+import type { DesktopAPI, Snapshot } from '../../desktop/shared/types';
+
+function snapshot(being: string): Snapshot {
+  return {
+    settings: {
+      being,
+      endpoint: 'https://fixture.test/' + being,
+      hasToken: true,
+      workspace: '/workspace',
+      portalBinary: '/portal',
+      portalName: 'portal',
+      autoStart: false,
+      allowExec: true,
+      kitsEnabled: true,
+    },
+    portal: { phase: 'stopped', message: '', logs: [] },
+    chatScene: { scene_id: being, scene_meta: { client: 'portal-desktop', scene_label: being } },
+  };
+}
+
+it('ignores a pending session choice after reconnecting to the same endpoint', async () => {
+  let finish!: (state: Snapshot) => void;
+  const pending = new Promise<Snapshot>((resolve) => {
+    finish = resolve;
+  });
+  const app = new AppModel({ changeChatSession: () => pending } as unknown as DesktopAPI);
+  app.post = vi.fn();
+  app.applySnapshot(snapshot('first'));
+  const select = app.changeChatSession('select', 'stale');
+  app.applySnapshot(snapshot('second'));
+  app.applySnapshot(snapshot('first'));
+  finish({ ...snapshot('first'), chatScene: snapshot('stale').chatScene });
+  await select;
+  expect(app.snapshot?.chatScene?.scene_id).toBe('first');
+  expect(app.post).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'beings:session-select' }),
+  );
+});
+
+it('does not apply a Portal reply from the previous Being', async () => {
+  let finish!: (portal: Snapshot['portal']) => void;
+  const pending = new Promise<Snapshot['portal']>((resolve) => {
+    finish = resolve;
+  });
+  const refresh = vi.fn(async () => snapshot('first'));
+  const app = new AppModel({
+    startPortal: () => pending,
+    snapshot: refresh,
+  } as unknown as DesktopAPI);
+  app.applySnapshot(snapshot('first'));
+  const change = app.changePortal('start');
+  app.applySnapshot(snapshot('second'));
+  finish({ ...snapshot('first').portal, message: 'first Portal' });
+  await change;
+  expect(app.snapshot?.settings.being).toBe('second');
+  expect(app.snapshot?.portal.message).toBe('');
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+function pendingResult<T>() {
+  let resolve!: (result: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function linkedApp(overrides: Partial<DesktopAPI>) {
+  const account = {
+    authenticated: true,
+    authenticating: false,
+    desktopAccess: 'linked' as const,
+    accountId: 'first',
+    sessionVersion: 1,
+    viewer: 'closed' as const,
+  };
+  const app = new AppModel({
+    home: { refresh: async () => ({ ...account, accountId: 'second', sessionVersion: 2 }) },
+    snapshot: async () => snapshot('second'),
+    connectionDefaults: async () => ({ portalName: 'p_first' }),
+    ...overrides,
+  } as DesktopAPI);
+  app.homeState = account;
+  app.applySnapshot(snapshot('first'));
+  return app;
+}
+
+function connectionDraft(overrides: Partial<DesktopAPI>) {
+  const app = linkedApp(overrides);
+  app.openConnectionSettings('portal');
+  app.editForm('workspace', '/first-edited');
+  return app;
+}
+
+it('does not save the old workspace after switching Home accounts during Portal name discovery', async () => {
+  const defaults = pendingResult<{ portalName: string }>();
+  const save = vi.fn<DesktopAPI['save']>(async () => snapshot('first'));
+  const app = connectionDraft({ connectionDefaults: () => defaults.promise, save });
+  const saving = app.saveSettings();
+  app.refreshHome();
+  await vi.waitFor(() => expect(app.snapshot?.settings.being).toBe('second'));
+  defaults.resolve({ portalName: 'p_first' });
+  await saving;
+  expect(save).not.toHaveBeenCalled();
+  expect(app.saving).toBe(false);
+  expect(app.settingsOpen).toBe(false);
+});
+
+it.each(['saved', 'failed', 'subagent'] as const)(
+  'ignores a stale %s response while the replacement draft saves',
+  async (stage) => {
+    const first = pendingResult<Snapshot>();
+    const second = pendingResult<Snapshot>();
+    const config = pendingResult<Awaited<ReturnType<DesktopAPI['subagentConfig']>>>();
+    const subagentConfig = vi.fn(() => config.promise);
+    const save = vi
+      .fn<DesktopAPI['save']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const app = connectionDraft({ save, subagentConfig });
+    app.editForm('portalName', 'first-portal');
+    if (stage === 'subagent') app.editForm('subagentEnabled', true);
+    const saving = app.saveSettings();
+    if (stage === 'subagent') {
+      first.resolve(snapshot('first'));
+      await vi.waitFor(() => expect(subagentConfig).toHaveBeenCalled());
+    }
+    app.refreshHome();
+    await vi.waitFor(() => expect(app.snapshot?.settings.being).toBe('second'));
+    app.openConnectionSettings('portal');
+    app.editForm('portalName', 'second-portal');
+    const next = app.saveSettings();
+    expect(save).toHaveBeenCalledTimes(2);
+    if (stage === 'saved') first.resolve(snapshot('first'));
+    else if (stage === 'failed') first.reject(new Error('old save failed'));
+    else config.reject(new Error('old configuration failed'));
+    await saving;
+    expect(app.snapshot?.settings.being).toBe('second');
+    expect(app.form?.portalName).toBe('second-portal');
+    expect(app.formError).toBe('');
+    expect(app.toastMessage).toBe('');
+    expect(app.saving).toBe(true);
+    second.reject(new Error('new save failed'));
+    await next;
+    expect(app.saving).toBe(false);
+    expect(app.formError).toContain('new save failed');
+    expect(app.form?.portalName).toBe('second-portal');
+  },
+);
+
+it('discards the Town pairing session when the Home account changes', async () => {
+  const townAuth = vi
+    .fn<DesktopAPI['townAuth']>()
+    .mockResolvedValueOnce({ configured: false, chatBeing: 'first' })
+    .mockResolvedValueOnce({ configured: false, chatBeing: 'second' });
+  const app = linkedApp({ townAuth });
+  const pairing = app.town.pairing;
+  app.openTownSettings();
+  await vi.waitFor(() => expect(pairing.chatBeing).toBe('first'));
+  pairing.pairCode = 'unsaved-code';
+  pairing.token = 'unsaved-token';
+
+  app.refreshHome();
+  await vi.waitFor(() => expect(app.snapshot?.settings.being).toBe('second'));
+  expect(pairing.open).toBe(false);
+  expect(pairing.pairCode).toBe('');
+  expect(pairing.token).toBe('');
+
+  app.openTownSettings();
+  await vi.waitFor(() => expect(pairing.chatBeing).toBe('second'));
+  expect(townAuth).toHaveBeenCalledTimes(2);
+});

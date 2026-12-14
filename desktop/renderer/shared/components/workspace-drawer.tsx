@@ -61,11 +61,16 @@ function measureDrawer(item: DrawerRecord, keepAxis = false) {
   const css = getComputedStyle(node);
   if (item.open) item.overlay = css.position === 'absolute' || css.position === 'fixed';
   if (!keepAxis)
-    item.vertical = !item.overlay && getComputedStyle(node.parentElement!).flexDirection.startsWith('column');
+    item.vertical =
+      !item.overlay && getComputedStyle(node.parentElement!).flexDirection.startsWith('column');
   const box = node.getBoundingClientRect();
   const margin = item.vertical
-    ? edge === 'left' ? 'marginBottom' : 'marginTop'
-    : edge === 'left' ? 'marginRight' : 'marginLeft';
+    ? edge === 'left'
+      ? 'marginBottom'
+      : 'marginTop'
+    : edge === 'left'
+      ? 'marginRight'
+      : 'marginLeft';
   return {
     size: item.vertical ? box.height : box.width,
     crossSize: item.vertical ? box.width : box.height,
@@ -92,8 +97,12 @@ function schedule(record: DrawerRecord) {
     for (const item of drawers) {
       if (!item.size && !item.open && !item.motion) continue;
       const parent = item.node.parentElement!;
-      if (parents.has(parent) || (!parent.closest('[data-workspace-drawer]') &&
-          [...parents.keys()].some(root => root.contains(parent)))) pending.add(item);
+      if (
+        parents.has(parent) ||
+        (!parent.closest('[data-workspace-drawer]') &&
+          [...parents.keys()].some((root) => root.contains(parent)))
+      )
+        pending.add(item);
     }
     const moving = [...pending];
     pending.clear();
@@ -126,7 +135,9 @@ function schedule(record: DrawerRecord) {
     }
     // Keep the outgoing split axis if an outer panel crosses its breakpoint.
     // A returning split starts from the last measured size on its new axis.
-    const targets = moving.map(item => measureDrawer(item, !parents.get(item.node.parentElement!)));
+    const targets = moving.map((item) =>
+      measureDrawer(item, !parents.get(item.node.parentElement!)),
+    );
     moving.forEach((item, index) => {
       const node = item.node,
         start = starts[index],

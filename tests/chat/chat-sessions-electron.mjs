@@ -22,6 +22,7 @@ review: try {
     import React, {useRef, useEffect, useState, useSyncExternalStore} from 'react';
     import {createRoot} from 'react-dom/client';
     import {AppModel} from './desktop/renderer/app/models/app';
+    import {ChatSearch} from './desktop/renderer/app/components/search';
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
     import {ChatHistoryPicker} from './desktop/renderer/shared/components/chat-history-picker';
     import topbarStyles from './desktop/renderer/app/components/topbar.module.scss';
@@ -58,6 +59,7 @@ review: try {
             <button key={status} onClick={()=>showTask(status)}>{label}</button>)}
         </div>}
         <section id="chat-view" className="view"><iframe id="chat-frame" ref={frame} src={app.chatSource || undefined} onLoad={() => app.frameLoaded()} /></section>
+        <ChatSearch model={app} />
         <EditContextMenu edit={async () => true} rootSelector="#client-main, dialog[open]" selectionSelector=".reading-text, .dialog-body, #town-body" />
         {${budgetReview} && app.subagentTaskIds.length > 0 && <SubagentTaskPanel tasks={tasks} details={[]} error="" onRetry={()=>{}} onClose={app.closeSubagentTasks} />}
       </div>;
@@ -539,12 +541,12 @@ review: try {
   const dispatchChip = chat.locator('.message.user').getByRole('button',{name:'@'+itemTitles[0],exact:true});
   await dispatchChip.waitFor();
   const sentBubble = chat.locator('.message.user').filter({hasText:'已有的对话草稿'});
-  assert(!(await sentBubble.innerText()).includes('@work run'));
+  assert(!(await sentBubble.innerText()).includes('run.start'));
   const scopedRequest = (await scopedSend).postDataJSON();
-  const dispatch = /@work run (\{[^\n]+?\})/.exec(scopedRequest.message)?.[1];
+  const dispatch = /run\.start input=(\{[^\n]+?\})/.exec(scopedRequest.message)?.[1];
   assert(dispatch);
   assert.deepEqual(JSON.parse(dispatch), { item_id: itemIds[0], scene_id: original, request_id: 'after-fixture-run' });
-  assert(scopedRequest.message.includes(`@work status ${itemIds[0]}`));
+  assert(scopedRequest.message.includes(`run.status id=${itemIds[0]}`));
   await dispatchChip.click();
   await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.chatSplitOpen && window.fixtureApp.work.itemId===id, itemIds[0]);
   const resultScene = await page.evaluate(() => window.fixtureApp.snapshot.chatSessions.find(scene => scene.scene_id !== window.fixtureApp.snapshot.chatScene.scene_id).scene_id);
@@ -553,7 +555,7 @@ review: try {
   await chat.getByText('升级前的旧消息',{exact:true}).waitFor();
   await page.evaluate(text => window.fixtureApp.draftWorkMessage(text), reviewText);
   await workMention.getByText(itemTitles[1],{exact:true}).waitFor();
-  assert(!(await compose.innerText()).includes('@work'));
+  assert(!(await compose.innerText()).includes('portal_work'));
   assert.equal((await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')))).length,0);
   const reviewSend = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().postData()?.includes('#stage=review'));
   await chat.locator('#send-btn').click();
@@ -563,10 +565,10 @@ review: try {
   const routedReviews=await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')));
   assert.equal(routedReviews.length,1);
   assert.equal(routedReviews[0].scene_id,resultScene);
-  assert(reviewRequest.message.includes(`@work ${itemIds[1]}`));
+  assert(reviewRequest.message.includes(`task.get id=${itemIds[1]}`));
   assert(reviewRequest.message.includes('delivery.get'));
   assert(reviewRequest.message.includes('只做评估'));
-  assert(!reviewRequest.message.includes('@work run '));
+  assert(!reviewRequest.message.includes('run.start'));
   await chooseScene(original);
   await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,original);
   const viewHref=`beings://work/${itemIds[0]}#read`;
@@ -575,7 +577,7 @@ review: try {
   await compose.fill('右侧这个任务进度如何？');
   const viewRequest=page.waitForRequest(request=>request.url().endsWith('/api/chat/stream')&&request.postData()?.includes('右侧这个任务进度如何'));
   await chat.locator('#send-btn').click();
-  assert((await viewRequest).postDataJSON().message.includes(`通过 portal_exec 调用 @work ${itemIds[0]} 读取当前对象`));
+  assert((await viewRequest).postDataJSON().message.includes(`用 portal_work 的 task.get id=${itemIds[0]} 读取当前对象`));
   await chat.locator('.message.being').filter({hasText:'回复：右侧这个任务进度如何'}).last().waitFor();
   await compose.fill('/work 帮我做产品官网');
   await chat.locator('#send-btn').click();
@@ -1038,5 +1040,55 @@ review: try {
   await application.evaluate(() => { globalThis.fixture.activeStream = undefined; });
   await restoredHistory.getByRole('button',{name:'发布讨论',exact:true}).waitFor();
   await restarted.getByRole('group',{name:'对话列表',exact:true}).screenshot({path:'test-results/work/chat-scene-status-restart.png'});
+  // The upstream no longer returns this row. Only an explicit import from the
+  // pre-account IndexedDB can make it visible to a linked desktop account.
+  await restoredHistory.getByRole('button',{name:'旧方案讨论',exact:true}).click();
+  const linkedChat = restarted.frameLocator('#chat-frame');
+  const legacyRow = linkedChat.getByText('升级前的旧消息', { exact: true });
+  await legacyRow.waitFor();
+  await application.evaluate(() => { globalThis.fixture.history.length = 0; });
+  const linkAccount = async accountId => {
+    const loaded = restarted.waitForEvent('framenavigated', frame =>
+      new URL(frame.url()).searchParams.get('chat_cache_scope')?.startsWith('loom:' + accountId + ':'));
+    const visibleSearch = await restarted.evaluate(accountId => {
+      const app = window.fixtureApp;
+      app.updateHome({ desktopAccess: 'linked', accountId });
+      return [app.searchOpen, app.search, app.searchEntries.length];
+    }, accountId);
+    assert.deepEqual(visibleSearch, [false, '', 0], 'Clear the old search before the new chat loads');
+    await loaded;
+    await waitForChatReady(restarted);
+  };
+  await linkAccount('alice');
+  const offer = linkedChat.getByRole('button', { name: '导入旧聊天记录', exact: true });
+  const confirm = linkedChat.getByRole('dialog', { name: '导入旧聊天记录' });
+  await offer.click();
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await confirm.waitFor({ state: 'hidden' });
+  assert.equal(await legacyRow.count(), 0);
+  await offer.click();
+  await confirm.screenshot({ path: 'test-results/history-import-confirmation.png' });
+  await confirm.getByRole('button', { name: '确认归属并导入' }).click();
+  await legacyRow.waitFor();
+  await offer.waitFor({ state: 'hidden' });
+  const searchImported = async () => {
+    await restarted.evaluate(() => window.fixtureApp.openSearch());
+    await restarted.locator('#chat-search-input').fill('升级前的旧消息');
+  };
+  await searchImported();
+  const match = restarted.locator('#chat-search-results').getByText('升级前的旧消息', { exact: true });
+  await match.waitFor();
+  assert.equal(await match.count(), 1);
+  await linkAccount('bob');
+  assert.equal(await legacyRow.count(), 0);
+  assert.equal(await offer.count(), 0);
+  await searchImported();
+  await restarted.getByText('没有匹配的对话内容', { exact: true }).waitFor();
+  assert.equal(await match.count(), 0);
+  await linkAccount('alice');
+  await legacyRow.waitFor();
+  assert.equal(await legacyRow.count(), 1);
+  assert.equal(await offer.count(), 0);
+  console.log('PASS: cancel and confirm legacy import, isolate messages and search on account switch, and restore the owner without a second import.');
   console.log('PASS: chat history and scene statuses across restart, website plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
 } finally { await application?.close(); await rm(directory,{recursive:true,force:true}); }

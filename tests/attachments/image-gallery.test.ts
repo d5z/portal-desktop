@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageGallery } from '../../desktop/shared/image-gallery';
+import { imageGallery } from '../../desktop/shared/files/images';
 
 describe('desktop image gallery boundary', () => {
   const item = {src:'https://beings.town/image?token=a%2Fb',name:'第一张'};

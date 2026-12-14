@@ -79,7 +79,13 @@ await bundle('main.cjs', `
       const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
       return new Response(await readFile(path.join(${JSON.stringify(path.resolve('desktop/generated'))}, file)), { headers: { 'Content-Type': type } });
     });
-    const win = new BrowserWindow({ width: 1000, height: 780, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true } });
+    // On macOS a frontmost app change closes popovers mid-interaction. Keep this
+    // fixture offscreen and rendering while testing real shell/iframe focus.
+    const show = process.platform !== 'darwin';
+    const win = new BrowserWindow({
+      width: 1000, height: 780, show,
+      webPreferences: { backgroundThrottling: show, preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true },
+    });
     globalThis.fixtureEdit = (command, scope) => editChat(win, command, scope);
     ipcMain.handle('beings:chat-edit', (event, command) => {
       if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== 'beings://desktop/') throw new Error('Untrusted sender');
@@ -157,6 +163,7 @@ try {
     assert.equal(await frame.getByRole('menu').count(),0,'No custom menu on blank space or controls');
   }
   await input.fill('保留草稿与选区');
+  await child.waitForFunction(() => document.hasFocus());
   await open();
   assert.equal(await menu.getByRole('menuitem').count(), 4);
   assert.equal(await menu.getByText(/撤销|重做/).count(), 0);
@@ -206,6 +213,11 @@ try {
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   await open(); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await menu.waitFor({ state: 'hidden' });
   await open(); await message.click(); await menu.waitFor({ state: 'hidden' });
+  // Moving focus to the shell closes the iframe's menu without a pointer event.
+  await open();
+  await page.getByRole('button', { name: '打开篝火' }).focus();
+  assert.equal(await child.evaluate(() => document.hasFocus()), false);
+  await menu.waitFor({ state: 'hidden' });
   await open(); await child.evaluate(() => window.dispatchEvent(new Event('resize'))); await menu.waitFor({ state: 'hidden' });
 
   await mkdir('test-results', { recursive: true });
@@ -264,7 +276,7 @@ try {
   if (app) {
     const page = await app.firstWindow();
     console.error(await page.frames().find(frame => frame.url().startsWith('beings://chat/'))?.evaluate(() => ({
-      viewport: [innerWidth, innerHeight], menu: document.querySelector('[role="menu"][aria-label="编辑菜单"]')?.outerHTML,
+      focused: document.hasFocus(), viewport: [innerWidth, innerHeight], menu: document.querySelector('[role="menu"][aria-label="编辑菜单"]')?.outerHTML,
       bounds: document.querySelector('[role="menu"][aria-label="编辑菜单"]')?.getBoundingClientRect().toJSON(),
       draft: document.querySelector('#input')?.outerHTML,
       markdown: document.querySelector('#input')?.editor?.getMarkdown(),

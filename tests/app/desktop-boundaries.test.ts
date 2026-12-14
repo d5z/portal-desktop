@@ -1,21 +1,32 @@
 import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { registerConfirmationIpc, setConfirmationsBlocked, showConfirmation } from '../../desktop/main/app/confirmation';
 import type { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { createTrustedHandler } from '../../desktop/main/app/ipc';
 import { DesktopLifecycle } from '../../desktop/main/app/lifecycle';
 import { MutationQueue } from '../../desktop/main/app/mutations';
+import type { invoke } from '../../desktop/preload/ipc';
+import type { LanguagePreference } from '../../desktop/shared/i18n';
+import type { DesktopAPI } from '../../desktop/shared/types';
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>(),
   app: undefined as unknown as EventEmitter & { whenReady: () => Promise<void>; quit: ReturnType<typeof vi.fn> },
   createWindow: vi.fn(),
-  messageBox: vi.fn(async () => ({ response: 0 })),
+  expose: vi.fn(),
+  invoke: vi.fn(),
 }));
 vi.mock('electron', () => ({
   get app() { return mocks.app; },
+  contextBridge: { exposeInMainWorld: mocks.expose },
+  ipcRenderer: { invoke: mocks.invoke },
+  nativeTheme: { on: vi.fn(), shouldUseDarkColors: false },
   ipcMain: { handle: (channel: string, callback: (event: IpcMainInvokeEvent) => Promise<unknown>) => mocks.handlers.set(channel, callback) },
-  dialog: { showMessageBox: mocks.messageBox, showErrorBox: vi.fn() },
+  dialog: { showErrorBox: vi.fn() },
 }));
 vi.mock('../../desktop/main/app/window', () => ({ createMainWindow: mocks.createWindow }));
 
@@ -26,7 +37,6 @@ beforeEach(() => {
   mocks.handlers.clear();
   mocks.app = Object.assign(new EventEmitter(), { whenReady: () => new Promise<void>(() => {}), quit: vi.fn() });
   mocks.createWindow.mockReset();
-  mocks.messageBox.mockClear();
 });
 
 describe('desktop mutation serialization', () => {
@@ -55,17 +65,85 @@ describe('desktop mutation serialization', () => {
 describe('trusted desktop IPC', () => {
   const setup = () => {
     const frame = { url: 'beings://desktop/' };
-    const contents = { mainFrame: frame };
-    let window = { webContents: contents } as unknown as BrowserWindow | null;
+    const contents = Object.assign(new EventEmitter(), { mainFrame: frame, isDestroyed: () => false, send: vi.fn() });
+    const owner = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false, isVisible: () => true }) as unknown as BrowserWindow;
+    let window: BrowserWindow | null = owner;
     const state = { quitting: false, blocked: false };
     const errorLog = log();
     const handle = createTrustedHandler({ window: () => window, shellURL: () => 'beings://desktop/',
       isQuitting: () => state.quitting, recoveryBlocked: () => state.blocked, errorLog });
-    const callback = vi.fn(async () => 'allowed');
-    for (const channel of ['beings:save', 'beings:portal-start', 'beings:portal-stop', 'beings:portal-force-start', 'beings:diagnostics', 'beings:browser-bounds']) handle(channel, callback);
+    const callback = vi.fn().mockResolvedValue('allowed');
+    for (const channel of ['beings:save', 'beings:portal-start', 'beings:portal-stop', 'beings:portal-force-start', 'beings:diagnostics', 'beings:browser-bounds'] as const) handle(channel, callback);
     const invoke = (channel = 'beings:save', event = eventFor(contents, frame)) => mocks.handlers.get(channel)!(event);
-    return { frame, contents, state, callback, handle, invoke, errorLog, close: () => { window = null; } };
+    return { frame, contents, owner, state, callback, handle, invoke, errorLog, close: () => { window = null; } };
   };
+
+  it('answers only the current confirmation and rejects stale or invalid choices', async () => {
+    const { handle, owner, contents, frame, invoke } = setup();
+    registerConfirmationIpc(handle, () => owner);
+    const prompt = { title: 'Review', message: 'Install?', buttons: ['Cancel', 'Install'] };
+    const first = showConfirmation(owner, prompt);
+    const second = showConfirmation(owner, { ...prompt, checkboxLabel: 'Remember' });
+    const current = () => invoke('beings:confirmation-pending') as ReturnType<NonNullable<DesktopAPI['confirmationPending']>>;
+    const answer = (id: string, response: number) => mocks.handlers.get('beings:confirmation-answer')!(
+      eventFor(contents, frame), id, { response, checkboxChecked: true });
+    const id = (await current())!.id;
+    expect(contents.send).toHaveBeenCalledOnce();
+    for (const invalid of [-2, 0.5, 2]) await answer(id, invalid);
+    expect((await current())!.id).toBe(id);
+    await answer(id, 1);
+    expect(await first).toEqual({ response: 1, checkboxChecked: false });
+    const next = (await current())!.id;
+    expect(next).not.toBe(id);
+    await answer(id, 1);
+    expect((await current())!.id).toBe(next);
+    await answer(next, 1);
+    expect(await second).toEqual({ response: 1, checkboxChecked: true });
+    expect(await current()).toBeNull();
+    expect(contents.eventNames()).toEqual([]);
+    expect(owner.eventNames()).toEqual([]);
+  });
+
+  it('withdraws just the closed plugin session without consuming another confirmation', async () => {
+    const { handle, owner, contents, invoke } = setup();
+    registerConfirmationIpc(handle, () => owner);
+    const prompt = { title: 'Plugin', message: 'Send?', buttons: ['Cancel', 'Send'] };
+    const first = new AbortController();
+    const second = new AbortController();
+    const active = showConfirmation(owner, prompt, first.signal);
+    const queued = showConfirmation(owner, prompt, second.signal);
+    const install = showConfirmation(owner, { ...prompt, title: 'Install' });
+    second.abort();
+    expect((await queued).response).toBe(-1);
+    expect(contents.send).toHaveBeenCalledOnce();
+    expect(await invoke('beings:confirmation-pending')).toMatchObject({ title: 'Plugin' });
+    first.abort();
+    expect((await active).response).toBe(-1);
+    expect(await invoke('beings:confirmation-pending')).toMatchObject({ title: 'Install' });
+    owner.emit('hide');
+    expect((await install).response).toBe(-1);
+    expect((await showConfirmation(owner, prompt, first.signal)).response).toBe(-1);
+    vi.spyOn(owner, 'isVisible').mockReturnValue(false);
+    expect((await showConfirmation(owner, prompt)).response).toBe(-1);
+    expect(await invoke('beings:confirmation-pending')).toBeNull();
+  });
+
+  it.each(['navigate', 'hide', 'closed', 'crash', 'shutdown'])('cancels all requests on %s', async reason => {
+    const { handle, owner, contents, invoke } = setup();
+    registerConfirmationIpc(handle, () => owner);
+    const requests = ['A', 'B'].map(title => showConfirmation(owner, { title, message: 'Install?', buttons: ['Cancel', 'Install'] }));
+    contents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
+    contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+    expect(await invoke('beings:confirmation-pending')).toMatchObject({ title: 'A' });
+    if (reason === 'navigate') contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    else if (reason === 'crash') contents.emit('render-process-gone');
+    else if (reason === 'shutdown') setConfirmationsBlocked(owner, true);
+    else owner.emit(reason);
+    expect(await invoke('beings:confirmation-pending')).toBeNull();
+    expect((await Promise.all(requests)).map(answer => answer.response)).toEqual([-1, -1]);
+    expect(contents.eventNames()).toEqual([]);
+    expect(owner.eventNames()).toEqual([]);
+  });
 
   it('rejects another window, child frames, navigated shells and closed windows before invoking capabilities', async () => {
     const fixture = setup();
@@ -95,9 +173,42 @@ describe('trusted desktop IPC', () => {
 
   it('reports capability failures without leaking the original message', async () => {
     const fixture = setup();
-    fixture.handle('beings:failure', () => { throw new Error('private credential'); });
-    await expect(fixture.invoke('beings:failure')).rejects.toThrow('redacted error');
-    expect(fixture.errorLog.report).toHaveBeenCalledWith('beings:failure', expect.any(Error));
+    fixture.handle('beings:language', () => { throw new Error('private credential'); });
+    await expect(fixture.invoke('beings:language')).rejects.toThrow('redacted error');
+    expect(fixture.errorLog.report).toHaveBeenCalledWith('beings:language', expect.any(Error));
+  });
+
+  it('keeps named requests typed and validates language changes before committing them', async () => {
+    const { handle, contents, frame } = setup();
+    type LanguageHandler = Parameters<typeof handle<'beings:language'>>[1];
+    expectTypeOf<LanguageHandler>().parameters.toEqualTypeOf<[preference?: LanguagePreference]>();
+    expectTypeOf<LanguageHandler>().returns.toEqualTypeOf<LanguagePreference | Promise<LanguagePreference>>();
+    expectTypeOf<typeof invoke<'beings:language'>>().returns.toEqualTypeOf<Promise<LanguagePreference>>();
+    expectTypeOf<typeof invoke<'beings:attachment-source'>>().parameters.toEqualTypeOf<['beings:attachment-source', string]>();
+
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'town-ipc-'));
+    try {
+      const { loadAppearance } = await import('../../desktop/main/app/appearance');
+      const appearance = await loadAppearance(directory, () => null);
+      appearance.registerIpc(handle, new MutationQueue().run, vi.fn());
+      handle('beings:update-state', () => ({ phase: 'idle' as const, currentVersion: '1', message: '', releaseUrl: '' }));
+      mocks.invoke.mockImplementation((channel, ...args) => mocks.handlers.get(channel)!(eventFor(contents, frame), ...args));
+      vi.stubGlobal('process', { ...process, isMainFrame: true });
+      await import('../../desktop/preload/preload');
+      const [name, api] = mocks.expose.mock.calls[0] as [string, DesktopAPI];
+      expect(name).toBe('beings');
+      expect(api).not.toHaveProperty('invoke');
+      expect(await api.appearance()).toBe('light');
+      expect(await api.updateState()).toMatchObject({ phase: 'idle' });
+      expect(await api.language!()).toBe('system');
+      expect(await api.language!('en')).toBe('en');
+      await expect(mocks.invoke('beings:language', 'invalid')).rejects.toThrow('redacted error');
+      expect(await api.language!()).toBe('en');
+      expect(await readFile(path.join(directory, 'language'), 'utf8')).toBe('en');
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 
@@ -111,17 +222,18 @@ describe('desktop lifecycle', () => {
       recoverPlugins: vi.fn(), matchesPlugin: () => false,
     };
     const lifecycle = new DesktopLifecycle(options);
-    lifecycle.start(async () => {});
-    return { queue, options, lifecycle };
-  };
-
-  it('defers second-launch visibility until the shell is ready and reuses its native window', () => {
-    const { lifecycle } = setup();
     const window = Object.assign(new EventEmitter(), {
-      webContents: new EventEmitter(), isDestroyed: () => false, isMinimized: () => false, isResizable: () => true,
+      webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() }),
+      isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isResizable: () => true,
       show: vi.fn(), focus: vi.fn(),
     });
     mocks.createWindow.mockReturnValue({ window, browser: {} });
+    lifecycle.start(async () => {});
+    return { queue, options, lifecycle, window };
+  };
+
+  it('defers second-launch visibility until the shell is ready and reuses its native window', () => {
+    const { lifecycle, window } = setup();
     mocks.app.emit('second-instance', {}, []);
     expect(mocks.createWindow).not.toHaveBeenCalled();
     lifecycle.openWhenReady();
@@ -140,14 +252,46 @@ describe('desktop lifecycle', () => {
     expect(shutdown).toHaveBeenCalledExactlyOnceWith('0.1.12');
   });
 
+  it.each(['quit', 'installer'] as const)('releases pending and queued plugin reviews before %s cleanup', async trigger => {
+    const { lifecycle, queue, options, window } = setup();
+    lifecycle.openWhenReady();
+    const contents = window.webContents;
+    const review = () => showConfirmation(lifecycle.window!, { title: 'Plugin', message: 'Install?', buttons: ['Cancel', 'Install'] });
+    const active = queue.run(review);
+    const queued = queue.run(review);
+    await Promise.resolve();
+    expect(contents.send).toHaveBeenCalledWith('beings:confirmation-changed');
+    if (trigger === 'quit') {
+      mocks.app.emit('before-quit', { preventDefault: vi.fn() });
+    } else {
+      lifecycle.setInstallerShutdown(options.cleanup);
+      mocks.app.emit('second-instance', {}, ['--prepare-installer=0.1.12']);
+    }
+    await queue.revision;
+    expect((await active).response).toBe(-1);
+    expect((await queued).response).toBe(-1);
+    expect(options.cleanup).toHaveBeenCalledOnce();
+    expect(queue.pending).toBe(0);
+    if (trigger === 'installer') {
+      // The install callback returned without quitting. Reviews must work again.
+      contents.send.mockClear();
+      const resumed = review();
+      expect(contents.send).toHaveBeenCalledWith('beings:confirmation-changed');
+      window.emit('hide');
+      await resumed;
+    }
+  });
+
   it('resumes after failed cleanup and permits an explicit retry', async () => {
-    const { lifecycle, options, queue } = setup();
+    const { lifecycle, options, queue, window } = setup();
+    lifecycle.openWhenReady();
     options.cleanup.mockRejectedValueOnce(new Error('stop failed'));
     const event = { preventDefault: vi.fn() };
     mocks.app.emit('before-quit', event);
     await queue.revision;
     await vi.waitFor(() => expect(lifecycle.error).toContain('退出未完成'));
     expect(lifecycle.quitting).toBe(false);
+    expect(window.webContents.send).toHaveBeenCalledWith('beings:confirmation-changed');
     expect(options.resumeAfterFailedShutdown).toHaveBeenCalledOnce();
     expect(mocks.app.quit).not.toHaveBeenCalled();
     mocks.app.emit('before-quit', event);

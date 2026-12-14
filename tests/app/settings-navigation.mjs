@@ -232,22 +232,22 @@ try {
   // Closing from another category must still protect the connection draft and cancel pairing.
   await page.evaluate(()=>fixtureApp.openConnectionSettings('portal'));
   await settings.locator('#workspace-input').fill('/fixture/draft-before-pairing');
-  await page.evaluate(()=>fixtureApp.town.auth());
+  await page.evaluate(()=>fixtureApp.town.pairing.show());
   await settings.locator('#town-auth-form').waitFor({state:'visible'});
   await page.keyboard.press('Escape');
   await settings.getByRole('button',{name:'继续编辑',exact:true}).click();
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/draft-before-pairing');
   assert.equal(await page.locator('dialog[open]').count(),1);
-  assert.equal(await page.evaluate(()=>fixtureApp.town.authOpen),false);
+  assert.equal(await page.evaluate(()=>fixtureApp.town.pairing.open),false);
   assert.equal(await page.evaluate(()=>fixtureApp.hasConnectionDraft),true,'Returning from Town preserves the dirty baseline');
-  await page.evaluate(()=>fixtureApp.town.auth());
+  await page.evaluate(()=>fixtureApp.town.pairing.show());
   await settings.locator('#town-auth-form').waitFor({state:'visible'});
   assert.equal(await page.evaluate(()=>fixtureApp.hasConnectionDraft),true);
   await page.keyboard.press('Escape');
   await settings.getByRole('button',{name:'放弃并关闭',exact:true}).click();
   await settings.waitFor({state:'hidden'});
   assert.equal(await page.locator('dialog[open]').count(),0);
-  assert.equal(await page.evaluate(()=>fixtureApp.town.authOpen),false);
+  assert.equal(await page.evaluate(()=>fixtureApp.town.pairing.open),false);
   await page.evaluate(()=>fixtureApp.navigate('bonfire'));
   await page.locator('#town-auth-button').click();
   await settings.locator('#town-auth-form').waitFor({state:'visible'});

@@ -59,33 +59,34 @@ try {
   await requirePortalSource();
   await npm('typecheck', ['run', 'typecheck']);
   await npm('styles-lint', ['run', 'lint:styles']);
-  await npm('style-architecture', ['run', 'check:styles']);
-  await npm('style-format', ['run', 'format:styles:check']);
+  await step('style-architecture', process.execPath, ['scripts/check-styles.mjs']);
+  await npm('client-format', ['run', 'format:check']);
   await npm('web-styles-ui', ['run', 'test:web-styles']);
-  await npm('react-hooks-lint', ['run', 'lint:react']);
-  await npm('chat-hooks', ['run', 'test:chat-hooks']);
+  await npm('client-lint', ['run', 'lint:code']);
+  await step('chat-hooks', process.execPath, ['tests/chat/chat-hooks.mjs']);
   // Build the bundled Portal and renderer assets once, before native Vitest and browser fixtures.
-  if (flags.has('--reuse-package')) await npm('prepare-desktop', ['run', 'prepare:desktop']);
+  if (flags.has('--reuse-package')) await step('prepare-desktop', process.execPath, ['scripts/prepare-desktop.mjs']);
   else await npm('package', ['run', 'package']);
   if (process.platform === 'win32') {
     await step('sandbox-cancellation-native', process.execPath, ['tests/windows/windows-sandbox-cancellation-native.mjs']);
-    await npm('portal-permissions-native', ['run', 'test:portal-permissions']);
+    await step('portal-permissions-native', process.execPath, ['tests/portal/portal-permissions-native.mjs']);
   }
   await npm('unit', ['test', '--', '--reporter=default', '--reporter=junit', '--outputFile.junit=test-results/unit.xml']);
-  await npm('menu-keyboard', ['run', 'test:menu-keyboard']);
-  await npm('taskbar-icons', ['run', 'test:taskbar-icons']);
-  await npm('update-progress', ['run', 'test:update-progress']);
+  await step('menu-keyboard', process.execPath, ['tests/ui/menu-keyboard.mjs']);
+  await step('taskbar-icons', process.execPath, ['tests/windows/taskbar-icons-native.mjs']);
+  await step('update-progress', process.execPath, ['tests/updates/update-progress.mjs']);
   await step('update-recovery-electron', process.execPath, ['tests/updates/update-recovery-electron.mjs']);
-  await npm('town-names', ['run', 'test:town-names']);
-  await npm('seed-garden', ['run', 'test:seed-garden']);
+  await step('town-names', process.execPath, ['tests/town/town-names.mjs']);
+  await step('seed-garden', process.execPath, ['tests/town/seed-garden.mjs']);
   await step('home-library-ui', process.execPath, ['tests/home/home-library-ui.mjs']);
   await step('home-file-formats', process.execPath, ['tests/home/home-file-formats.mjs']);
   await step('being-files-ui', process.execPath, ['tests/attachments/being-files-ui.mjs']);
   await step('home-files-electron', process.execPath, ['tests/home/home-files-electron.mjs']);
   await step('html-preview-electron', process.execPath, ['tests/preview/html-preview-electron.mjs']);
+  await step('local-file-preview-electron', process.execPath, ['tests/preview/local-file-preview-electron.mjs']);
   await step('preview-browser-split', process.execPath, ['tests/preview/preview-browser-split.mjs']);
   await step('sbs-refresh', process.execPath, ['tests/chat/sbs-refresh.mjs']);
-  await npm('recent-history', ['run', 'test:recent-history']);
+  await step('recent-history', process.execPath, ['tests/chat/recent-chat-history-ui.mjs']);
   await step('history-cache', process.execPath, ['tests/chat/history-cache.mjs']);
   await step('chat-history-recovery', process.execPath, ['tests/chat/chat-history-recovery.mjs']);
   await step('chat-history-empty', process.execPath, ['tests/chat/chat-history-empty.mjs']);
@@ -95,7 +96,8 @@ try {
   await step('chat-streaming-text', process.execPath, ['tests/chat/chat-streaming-text.mjs']);
   await step('chat-render-performance', process.execPath, ['tests/chat/chat-render-performance.mjs']);
   await step('chat-lazy-resources', process.execPath, ['tests/chat/chat-lazy-resources.mjs']);
-  await npm('settings-navigation', ['run', 'test:settings-navigation']);
+  await step('settings-navigation', process.execPath, ['tests/app/settings-navigation.mjs']);
+  await step('plugin-settings-navigation', process.execPath, ['tests/plugins/plugin-settings-navigation.mjs']);
   await step('connectors-network', process.execPath, ['tests/connectors/connectors-network-electron.mjs']);
   await step('connector-workspace-electron', process.execPath, ['tests/connectors/connector-workspace-electron.mjs']);
   await step('connectors-navigation', process.execPath, ['tests/connectors/connectors-navigation.mjs']);
@@ -108,14 +110,16 @@ try {
   // Some engine tests share process-level environment variables; serialize Rust tests.
   const rustArgs = ['test', '--locked', '-p', 'heart-portal', '--', '--test-threads=1'];
   await step('portal-rust', 'cargo', rustArgs, source, { ...process.env, HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime') });
+  await step('desktop-languages', process.execPath, ['tests/app/language-electron.mjs']);
   await step('packaged-resources', process.execPath, ['tests/updates/packaged-resources.mjs']);
-  await npm('packaged-runtime', ['run', 'test:packaged-runtime']);
+  await step('packaged-runtime', process.execPath, ['tests/updates/packaged-runtime.mjs']);
   await step('home-viewer-packaged', process.execPath, ['tests/home/home-viewer-electron.mjs', '--packaged']);
-  await npm('model-catalog', ['run', 'test:model-catalog']);
+  await step('model-catalog', process.execPath, ['tests/app/model-catalog-ui.mjs']);
+  await step('subagent-models', process.execPath, ['tests/subagent/subagent-model-ui.mjs']);
   await step('being-model-network', process.execPath, ['tests/app/being-model-network-electron.mjs']);
   await step('chat-react', process.execPath, ['tests/chat/chat-react.mjs']);
-  await npm('chat-surface-interaction', ['run', 'test:chat-surface-interaction']);
-  await npm('town-feed-layout', ['run', 'test:town-feed-layout']);
+  await step('chat-surface-interaction', process.execPath, ['tests/chat/chat-surface-interaction.mjs']);
+  await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
   await step('chat-scroll', process.execPath, ['tests/chat/chat-scroll.mjs']);
   await step('chat-preview-scroll', process.execPath, ['tests/chat/chat-preview-scroll.mjs']);
@@ -129,30 +133,35 @@ try {
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
   await step('work-callback-questions', process.execPath, ['tests/work/work-electron.mjs', '--work-callback-questions']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
+  await step('work-languages', process.execPath, ['tests/work/work-electron.mjs', '--work-i18n']);
   await step('work-task-goals', process.execPath, ['tests/work/work-electron.mjs', '--work-task-goals']);
+  await step('work-subagent-models', process.execPath, ['tests/work/work-electron.mjs', '--work-subagent-models']);
   await step('work-journey', process.execPath, ['tests/work/work-electron.mjs', '--book-exchange']);
   await step('pi-tool-bridge', process.execPath, ['tests/portal/pi-tool-bridge.mjs']);
   if (process.platform === 'darwin') {
+    await step('subagent-model-profiles', 'cargo', [
+      'test', '--locked', '-p', 'heart-portal', 'parallel_profiles_and_model_changes_use_private_pi_workers', '--', '--ignored',
+    ], source, { ...process.env, PORTAL_TEST_RUNTIME: path.resolve('resources/portal-runtime') });
     await npm('work-queue', ['run', 'test:subagent-runtime', '--', '--work-default-directory']);
     await npm('subagent-compaction', ['run', 'test:subagent-runtime', '--', '--compaction-only']);
   }
-  await npm('work-fallback', ['run', 'test:work-fallback']);
-  await npm('work-disclosure', ['run', 'test:work-disclosure']);
-  await npm('subagent-request-budget', ['run', 'test:subagent-request-budget']);
-  await npm('work-plugin', ['run', 'test:work-plugin']);
-  await npm('work-plugin-journey', ['run', 'test:work-plugin-journey']);
+  await step('work-fallback', process.execPath, ['tests/work/work-electron.mjs', '--work-fallback']);
+  await step('work-disclosure', process.execPath, ['tests/work/work-disclosure-electron.mjs']);
+  await step('subagent-request-budget', process.execPath, ['tests/subagent/subagent-request-budget-electron.mjs']);
+  await step('work-plugin', process.execPath, ['tests/work/work-electron.mjs', '--work-plugin']);
+  await step('work-plugin-journey', process.execPath, ['tests/work/work-electron.mjs', '--work-plugin-journey']);
   await step('work-takeover', process.execPath, ['tests/work/work-electron.mjs', '--work-takeover']);
-  await npm('work-plugin-install', ['run', 'test:work-plugin-install']);
+  await step('work-plugin-install', process.execPath, ['tests/work/work-plugin-install-electron.mjs']);
   await step('plugin-quickstart', process.execPath, ['tests/plugins/plugins-electron.mjs', '--quickstart']);
-  await npm('plugin-network', ['run', 'test:plugin-network']);
-  await npm('client-lifecycle', ['run', 'test:client-lifecycle']);
-  await npm('approval-ui', ['run', 'test:approval-ui']);
-  await npm('portal-runtime', ['run', 'test:portal-e2e']);
-  await npm('town-sdk', ['run', 'test:town-sdk']);
-  await npm('notifications', ['run', 'test:notifications']);
-  await npm('desktop-e2e', ['run', 'test:e2e']);
-  await npm('town-e2e', ['run', 'test:town-ui']);
-  await npm('browser-e2e', ['run', 'test:browser']);
+  await step('plugin-network', process.execPath, ['tests/plugins/plugin-network-electron.mjs']);
+  await step('client-lifecycle', process.execPath, ['tests/app/client-lifecycle.mjs']);
+  await step('approval-ui', process.execPath, ['tests/chat/approval-dialog-electron.mjs']);
+  await step('portal-runtime', process.execPath, ['tests/portal/portal-runtime-e2e.mjs']);
+  await step('town-sdk', process.execPath, ['tests/town/town-sdk.mjs']);
+  await step('notifications', process.execPath, ['tests/app/notifications-electron.mjs']);
+  await step('desktop-e2e', process.execPath, ['tests/app/electron-smoke.mjs']);
+  await step('town-e2e', process.execPath, ['tests/town/town-ui.mjs']);
+  await step('browser-e2e', process.execPath, ['tests/app/browser-e2e.mjs']);
   const failed = report.steps.filter(step => step.status === 'failed');
   if (failed.length) throw new Error(`测试失败：${failed.map(step => step.name).join('、')}，详见 test-results 中对应日志。`);
   report.status = 'passed';

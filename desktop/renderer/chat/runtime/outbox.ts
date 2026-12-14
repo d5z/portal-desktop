@@ -1,0 +1,757 @@
+import { locale } from '../../../shared/i18n';
+import { t } from '../../locales/chat-runtime';
+import { prepareAttachments } from '../attachments/services/attachments';
+import {
+  AttachmentMessages,
+  type AttachmentMessage,
+  type AttachmentRequest,
+} from '../attachments/services/messages';
+import { inCurrentScene, stripSceneTransition } from '../models/scenes';
+import type { ChatRuntime, ChatItem, ChatState, ChatSendOptions, Message } from '../models/chat';
+import type { MessageScene } from '../../shared/models/chat-activity';
+import { SceneQueueStore, type SavedSceneSend } from './queue';
+import type { ActiveStream } from './recovery';
+import type { SceneSession } from './types';
+
+type QueueEntry = NonNullable<ReturnType<SceneSession['runtime']['stageQueuedSend']>>;
+type QueuedSend = {
+  session: SceneSession;
+  entry: QueueEntry;
+  saved: SavedSceneSend;
+  controller: AbortController;
+  persisted: boolean;
+  claimed: boolean;
+  cancelled: boolean;
+  editing: boolean;
+};
+
+// The Being shares one durable send order across all of its scenes.
+export function createSceneOutbox(
+  state: ChatState,
+  {
+    sessions,
+    cacheScope,
+    requestActive,
+    publish,
+    onUserTextChanged,
+    attachmentIds,
+    attachmentRequest,
+    attachmentEndpoint,
+    messageViews,
+    desktopAttachments,
+  }: {
+    sessions: ReadonlyMap<string | undefined, SceneSession>;
+    cacheScope: string;
+    requestActive(): Promise<{ active: ActiveStream | null } | undefined>;
+    publish(): void;
+    onUserTextChanged(message: Message): void;
+    attachmentIds(message: Message): string[];
+    attachmentRequest(sceneId?: string, signal?: AbortSignal): AttachmentRequest;
+    attachmentEndpoint: string;
+    messageViews: AttachmentMessages;
+    desktopAttachments: boolean;
+  },
+) {
+  const queueStore = new SceneQueueStore(cacheScope);
+  let disposed = false;
+  const sendQueue: QueuedSend[] = [];
+  let drainScheduled = false,
+    dispatching = false;
+  let submission = Promise.resolve();
+  let queueReady = false,
+    drainTimer: ReturnType<typeof setTimeout> | undefined;
+  let queueStoreClosed = false;
+  function closeQueueStore() {
+    if (queueStoreClosed) return;
+    queueStoreClosed = true;
+    queueStore.close();
+  }
+  function retryDrain() {
+    if (!disposed && !drainTimer)
+      drainTimer = setTimeout(() => {
+        drainTimer = undefined;
+        scheduleDrain();
+      }, 2000);
+  }
+
+  function offerAttachmentRetry({ saved, entry }: QueuedSend) {
+    entry.message.retryLabel = t('retryAttachmentProcessing');
+    entry.message.retry = async () => {
+      for (const file of saved.files)
+        if (file.parseFailed) {
+          file.jobId = undefined;
+          file.forceParse = true;
+          file.parseFailed = false;
+        }
+      saved.phase = 'queued';
+      saved.error = undefined;
+      await queueStore.write(saved);
+      entry.message.retry = undefined;
+      entry.message.queueNotice = undefined;
+      scheduleDrain();
+      publish();
+    };
+  }
+
+  function attachQueued(
+    target: SceneSession,
+    entry: QueueEntry,
+    saved: SavedSceneSend,
+    persisted = true,
+  ): QueuedSend {
+    const queued: QueuedSend = {
+      session: target,
+      entry,
+      saved,
+      persisted,
+      claimed: false,
+      cancelled: false,
+      editing: false,
+      controller: new AbortController(),
+    };
+    if (saved.attachment) {
+      if (saved.attachment.messageId) entry.message.attachmentEndpoint = attachmentEndpoint;
+      entry.message.attachmentUploads = saved.files.map((f) => ({
+        name: f.name,
+        size: f.size,
+        mime: f.type,
+        blob: f.blob,
+        progress:
+          f.uploadProgress ||
+          (f.attachmentId ? { phase: 'complete', loaded: f.size, total: f.size } : undefined),
+      }));
+    }
+    sendQueue.push(queued);
+    entry.message.canInterruptQueued = persisted && saved.phase === 'queued' && !saved.attachment;
+    target.local.queued++;
+    entry.message.queueNotice =
+      saved.phase === 'sending' ? t('checkHistoryBeforeRemoval') : undefined;
+    entry.message.setQueuedEditing = (editing: boolean) => {
+      if (
+        editing &&
+        (queued.claimed ||
+          queued.cancelled ||
+          saved.phase !== 'queued' ||
+          !sendQueue.includes(queued))
+      )
+        return false;
+      queued.editing = editing;
+      if (!editing) scheduleDrain();
+      return true;
+    };
+    entry.message.editQueued = async (text: string) => {
+      if (
+        queued.claimed ||
+        saved.phase !== 'queued' ||
+        saved.attachment ||
+        !sendQueue.includes(queued)
+      )
+        return false;
+      queued.claimed = true;
+      try {
+        await queueStore.write({ ...saved, text });
+        entry.text = entry.message.text = saved.text = text;
+        onUserTextChanged(entry.message);
+        queued.persisted = true;
+        entry.message.queueNotice = undefined;
+        entry.message.retry = undefined;
+        return true;
+      } catch {
+        entry.message.queueNotice = t('unableToSaveEditsTryAgain');
+        entry.message.queueNoticeTone = 'error';
+        return false;
+      } finally {
+        queued.claimed = false;
+        publish();
+      }
+    };
+    entry.message.moveQueued = async (offset: number) => {
+      const peers = sendQueue.filter(
+        (item) => item.session === queued.session && item.saved.phase === 'queued' && !item.claimed,
+      );
+      const destination = Math.max(
+        0,
+        Math.min(peers.length - 1, peers.indexOf(queued) + (offset < 0 ? -1 : 1)),
+      );
+      await entry.message.reorderQueued?.(peers[destination]?.entry.message.id || '');
+    };
+    entry.message.reorderQueued = async (targetId: string) => {
+      if (queued.claimed || saved.phase !== 'queued' || !sendQueue.includes(queued)) return;
+      const current = sendQueue.indexOf(queued);
+      const peers = sendQueue.filter(
+        (item) => item.session === queued.session && item.saved.phase === 'queued' && !item.claimed,
+      );
+      const peerIndex = peers.indexOf(queued),
+        destination = peers.findIndex((item) => item.entry.message.id === targetId);
+      if (peerIndex < 0 || destination < 0) return;
+      if (destination === peerIndex) return;
+      const other = peers[destination];
+      const movingDown = peerIndex < destination;
+      sendQueue.splice(current, 1);
+      const targetIndex = sendQueue.indexOf(other) + (movingDown ? 1 : 0);
+      sendQueue.splice(targetIndex, 0, queued);
+      // The composer derives its rows from state.items, so mirror the queue
+      // order there while leaving history and other scenes untouched.
+      const ordered = sendQueue
+        .filter((item) => item.session === queued.session)
+        .map((item) => item.entry.message);
+      const sceneQueueItems = new Set<ChatItem>(ordered);
+      let cursor = 0;
+      state.items = state.items.map((item) =>
+        sceneQueueItems.has(item) ? ordered[cursor++] : item,
+      );
+      try {
+        await Promise.all(
+          sendQueue.map((item, index) => {
+            item.saved.order = index;
+            return queueStore.write(item.saved);
+          }),
+        );
+        entry.message.reorderFailed = false;
+        publish();
+        scheduleDrain();
+      } catch {
+        entry.message.reorderFailed = true;
+        publish();
+      }
+    };
+    entry.message.cancelQueued = async () => {
+      if (queued.claimed && (!saved.attachment || saved.phase === 'sending')) return;
+      queued.cancelled = true;
+      queued.controller.abort();
+      queued.claimed = true;
+      // An uncertain send can only be removed locally; it may already be accepted.
+      if (saved.attachment?.messageId && saved.phase !== 'sending') {
+        try {
+          await new AttachmentMessages(attachmentRequest(saved.scene.sceneId)).update(
+            saved.attachment.messageId,
+            { delivery_status: 'cancelled' },
+          );
+        } catch {
+          entry.message.queueNotice = t('canceledLocallyServerSyncPending');
+        }
+      }
+      try {
+        await queueStore.write(saved.id);
+      } catch {
+        queued.claimed = false;
+        entry.message.queueNotice = t('unableToSaveCancellationTryAgain');
+        entry.message.queueNoticeTone = 'error';
+        publish();
+        return;
+      }
+      const index = sendQueue.indexOf(queued);
+      if (index < 0) return;
+      detachQueued(queued);
+      state.items = state.items.filter((item) => item !== entry.message);
+      publish();
+    };
+    entry.message.interruptQueued = () => {
+      submission = submission.then(async () => {
+        if (
+          disposed ||
+          queued.editing ||
+          queued.claimed ||
+          !sendQueue.includes(queued) ||
+          !queued.persisted ||
+          saved.phase !== 'queued' ||
+          saved.attachment
+        )
+          return;
+        if ([...sessions.values()].some((other) => other !== target && busy(other))) return;
+        queued.claimed = true;
+        try {
+          saved.createdAt = Date.now();
+          await queueStore.write({ ...saved, phase: 'sending' });
+          if (disposed || [...sessions.values()].some((other) => other !== target && busy(other))) {
+            await queueStore.write(saved);
+            return;
+          }
+          saved.phase = 'sending';
+          detachQueued(queued, true);
+          // The server's existing splice/yield path interrupts this scene with
+          // the new input; do not stop a different scene's stream.
+          void Promise.resolve(
+            target.runtime.send(entry.text, entry.files, {
+              ...entry.sendOptions,
+              queuedMessage: entry.message,
+            }),
+          )
+            .then(() => {
+              if (!disposed) return queueStore.write(saved.id);
+            })
+            .catch(() => {
+              /* Keep the durable uncertain record for reconciliation. */
+            });
+        } catch {
+          entry.message.queueNotice = t('unableToSaveDeliveryStatusTry');
+          entry.message.queueNoticeTone = 'error';
+        } finally {
+          queued.claimed = false;
+          publish();
+        }
+      });
+      return submission;
+    };
+    return queued;
+  }
+  function detachQueued(queued: QueuedSend, sent = false) {
+    const index = sendQueue.indexOf(queued);
+    if (index < 0) return false;
+    sendQueue.splice(index, 1);
+    queued.session.local.queued = Math.max(0, queued.session.local.queued - 1);
+    if (sent) {
+      if (!queued.saved.attachment) {
+        state.items = [
+          ...state.items.filter((item) => item !== queued.entry.message),
+          queued.entry.message,
+        ];
+        queued.entry.message.createdAt = queued.saved.createdAt;
+      }
+      queued.entry.message.queued = false;
+      queued.entry.message.cancelQueued = undefined;
+      queued.entry.message.interruptQueued = undefined;
+      queued.entry.message.setQueuedEditing = undefined;
+      queued.entry.message.queueNotice = undefined;
+    }
+    return true;
+  }
+  function restoredSendWasAccepted(queued: QueuedSend) {
+    const messageId = queued.saved.attachment?.messageId;
+    if (messageId)
+      return state.items.some(
+        (item) =>
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          item.historySeq &&
+          attachmentIds(item).includes(messageId),
+      );
+    if (queued.saved.phase !== 'sending') return false;
+    const expected = stripSceneTransition(queued.saved.text || '')
+      .replace(/\r\n/g, '\n')
+      .trim();
+    if (!expected) return false;
+    return state.items.some((item) => {
+      if (
+        item.kind !== 'message' ||
+        item.role !== 'user' ||
+        !item.historySeq ||
+        item === queued.entry.message
+      )
+        return false;
+      const actual = stripSceneTransition(item.text || '')
+        .replace(/\r\n/g, '\n')
+        .trim();
+      if (
+        actual !== expected ||
+        !inCurrentScene(item, queued.saved.scene) ||
+        !inCurrentScene(queued.saved.scene, item)
+      )
+        return false;
+      const sentAt = Number(queued.saved.createdAt),
+        acceptedAt = Number(item.createdAt);
+      return (
+        Number.isFinite(sentAt) &&
+        Number.isFinite(acceptedAt) &&
+        Math.abs(sentAt - acceptedAt) <= 2 * 60 * 1000
+      );
+    });
+  }
+  // Presentation also includes completed delegated tasks awaiting a summary.
+  // Only runtime ownership can block sending; those ledger rows hold no stream.
+  const busy = (session: SceneSession) => session.runtime.isBusy();
+  async function queuedSave(next: QueuedSend) {
+    if (next.cancelled) throw new DOMException(t('attachmentSendCanceled'), 'AbortError');
+    await queueStore.write(next.saved);
+  }
+  function scheduleDrain() {
+    if (disposed || !queueReady || drainTimer || drainScheduled || dispatching || !sendQueue.length)
+      return;
+    drainScheduled = true;
+    queueMicrotask(async () => {
+      drainScheduled = false;
+      if (disposed || dispatching || [...sessions.values()].some(busy)) {
+        retryDrain();
+        return;
+      }
+      const next = sendQueue.find((next) => next.saved.phase !== 'failed');
+      if (
+        !next ||
+        next.editing ||
+        next.claimed ||
+        next.cancelled ||
+        next.session.local.stopping ||
+        ['sending', 'failed'].includes(next.saved.phase) ||
+        !next.persisted
+      )
+        return;
+      next.claimed = true;
+      dispatching = true;
+      next.entry.message.queueNotice = undefined;
+      publish();
+      try {
+        // Refresh can erase local activity flags; check the actual breath first.
+        const observation = await requestActive();
+        const active = observation?.active;
+        if (
+          !observation ||
+          (active && !active.finished && (!active.origin || active.origin === 'human')) ||
+          disposed ||
+          next.cancelled ||
+          [...sessions.values()].some(busy)
+        ) {
+          retryDrain();
+          return;
+        }
+        const transfer = next.saved.attachment;
+        if (transfer) {
+          next.saved.phase = 'preparing';
+          publish();
+          await queuedSave(next);
+          const request = attachmentRequest(next.saved.scene.sceneId, next.controller.signal);
+          const views = new AttachmentMessages(request);
+          const save = () => queuedSave(next);
+          const show = (view: AttachmentMessage) => {
+            if (disposed) return;
+            state.items = state.items.filter(
+              (item) => item === next.entry.message || item.id !== 'attachment-' + view.message_id,
+            );
+            messageViews.cache.set(view.message_id, view);
+            next.entry.message.attachmentViews = [view];
+            next.entry.message.attachmentEndpoint = attachmentEndpoint;
+            next.entry.message.queueNotice = undefined;
+            publish();
+          };
+          const context = await prepareAttachments({
+            key: next.saved.id,
+            text: next.saved.text,
+            files: next.saved.files,
+            sceneId: next.saved.scene.sceneId!,
+            sceneLabel: next.saved.scene.sceneLabel,
+            transfer,
+            request,
+            signal: next.controller.signal,
+            save,
+            show,
+            progress: (file, value) => {
+              next.entry.message.attachmentUploads![next.saved.files.indexOf(file)].progress =
+                value;
+              publish();
+            },
+          });
+          if (disposed || next.cancelled) return;
+          // Another scene can start while parsing. Retain the prepared identifiers and wait.
+          if ([...sessions.values()].some(busy)) {
+            next.saved.phase = 'queued';
+            await save();
+            retryDrain();
+            return;
+          }
+          // Place the user bubble before send creates the wait/run row. Moving
+          // it on acknowledgement would leave that row under the last reply.
+          state.items = [
+            ...state.items.filter((item) => item !== next.entry.message),
+            next.entry.message,
+          ];
+          await next.session.runtime.send(
+            next.entry.text || t('attachmentCount', { length: next.entry.files.length }),
+            [],
+            {
+              ...next.entry.sendOptions,
+              queuedMessage: next.entry.message,
+              requestMessage: context,
+              attachmentDelivery: async (status: 'sending' | 'accepted' | 'failed' | 'unknown') => {
+                if (status === 'sending') {
+                  next.controller.signal.throwIfAborted();
+                  next.saved.phase = 'sending';
+                  transfer.delivery = 'sending';
+                  await save();
+                  show(await views.update(transfer.messageId!, { delivery_status: 'sending' }));
+                  next.entry.message.queued = false;
+                } else {
+                  transfer.delivery = status;
+                  if (status === 'accepted' || status === 'unknown') detachQueued(next, true);
+                  else {
+                    next.saved.phase = 'failed';
+                    next.entry.message.queued = true;
+                  }
+                  try {
+                    await save();
+                  } catch {
+                    next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
+                  }
+                  // The Heart response owns the reply stream. A slow attachment
+                  // status write must not block reading SSE or starting catch-up.
+                  const sync = views
+                    .update(transfer.messageId!, { delivery_status: status })
+                    .then(show, () => {
+                      if (disposed) return;
+                      next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
+                      publish();
+                    });
+                  if (status !== 'accepted') await sync;
+                }
+              },
+            },
+          );
+          if (!disposed && transfer.delivery === 'failed') throw new Error(t('attachmentDeclined'));
+          if (!disposed && transfer.delivery === 'accepted') await queueStore.write(next.saved.id);
+          else if (!disposed) {
+            detachQueued(next, true);
+            next.entry.message.queueNotice = t('deliveryUnconfirmed');
+          }
+          return;
+        }
+        next.saved.createdAt = Date.now();
+        await queueStore.write({ ...next.saved, phase: 'sending' });
+        next.saved.phase = 'sending';
+        if (disposed || [...sessions.values()].some(busy)) {
+          // Storage yields to other submissions. Recheck ownership before send
+          // and restore the retryable row if another turn or disposal won.
+          next.saved.phase = 'queued';
+          try {
+            await queueStore.write(next.saved);
+          } catch {
+            /* The next load keeps the conservative sending row. */
+          }
+          retryDrain();
+          return;
+        }
+        detachQueued(next, true);
+        await next.session.runtime.send(next.entry.text, next.entry.files, {
+          ...next.entry.sendOptions,
+          queuedMessage: next.entry.message,
+        });
+        // If refresh interrupts the request, retain the uncertain record instead
+        // of risking a duplicate send on the next page load.
+        if (!disposed) await queueStore.write(next.saved.id);
+      } catch (error) {
+        if (next.saved.attachment && !disposed && !next.cancelled) {
+          next.saved.phase =
+            next.saved.attachment.delivery === 'sending' ||
+            next.saved.attachment.delivery === 'unknown'
+              ? 'sending'
+              : 'failed';
+          next.saved.error = error instanceof Error ? error.message : undefined;
+          next.saved.errorLocale = locale;
+          try {
+            await queueStore.write(next.saved);
+          } catch {
+            /* Keep existing conservative checkpoint. */
+          }
+          next.entry.message.queueNotice = next.saved.error || t('attachmentProcessingFailed');
+
+          if (next.saved.phase === 'failed') offerAttachmentRetry(next);
+        } else if (sendQueue.includes(next)) {
+          next.entry.message.queueNotice = t('waitingForConnectionOrLocalStorage');
+          next.entry.message.queueNoticeTone = 'neutral';
+          retryDrain();
+        }
+      } finally {
+        next.claimed = false;
+        dispatching = false;
+        if (disposed) closeQueueStore();
+        publish();
+      }
+    });
+  }
+
+  async function restore(sessionFor: (scene: MessageScene) => SceneSession) {
+    const saved = await queueStore.read();
+    if (disposed) return;
+    for (const row of saved) {
+      const target = sessionFor(row.scene);
+      const entry = target.runtime.stageQueuedSend(row.text, row.files, row.sendOptions);
+
+      if (!entry) continue;
+      entry.message.createdAt = row.createdAt;
+      if (row.attachment?.messageId) {
+        try {
+          entry.message.attachmentViews = [await messageViews.get(row.attachment.messageId, true)];
+        } catch {
+          /* Retain row for retry. */
+        }
+      }
+
+      if (disposed) return;
+      if (row.phase === 'preparing') row.phase = 'queued';
+      const queued = attachQueued(target, entry, row);
+      if (row.phase === 'failed') {
+        // Give current-language recovery guidance while preserving the original diagnostic.
+        entry.message.queueNotice =
+          row.error && row.errorLocale && row.errorLocale !== locale
+            ? t('queueAttachmentDiagnostic', { detail: row.error })
+            : row.error || t('queueAttachmentFailed');
+
+        offerAttachmentRetry(queued);
+      }
+    }
+  }
+
+  async function reconcile(source: 'startup' | 'attachments') {
+    for (const queued of [...sendQueue]) {
+      if (source === 'attachments' && (!queued.saved.attachment || queued.claimed)) continue;
+      if (!restoredSendWasAccepted(queued)) continue;
+      detachQueued(queued);
+      state.items = state.items.filter(
+        (item) => item !== queued.entry.message || (item.kind === 'message' && !!item.historySeq),
+      );
+      try {
+        await queueStore.write(queued.saved.id);
+      } catch {
+        /* Reconciliation will retry after the next load. */
+      }
+    }
+
+    if (source === 'startup') queueReady = true;
+  }
+
+  function send(
+    target: SceneSession,
+    ...[text, override, options]: Parameters<ChatRuntime['send']>
+  ) {
+    const sendOptions: ChatSendOptions = {
+      intelligentUI: state.intelligentUIEnabled && state.intelligentUIForMessage,
+      uiSnapshot: state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'] ?? '',
+      ...options,
+    };
+    let onAdmission = sendOptions.onAdmission;
+    const reportAdmission = (accepted: boolean) => {
+      const notify = onAdmission;
+      onAdmission = undefined;
+      notify?.(accepted);
+    };
+    if (onAdmission) sendOptions.onAdmission = reportAdmission;
+    const dispatch = () => {
+      const sending = target.runtime.send(text, override, sendOptions);
+      if (sendOptions.onAdmission) {
+        const finishUnaccepted = () => reportAdmission(false);
+        void Promise.resolve(sending).then(finishUnaccepted, finishUnaccepted);
+      }
+    };
+    // Detach structured UI values now, before any queued asynchronous work.
+    if (sendOptions.uiAction) sendOptions.uiAction = structuredClone(sendOptions.uiAction);
+    const sendSnapshot = Array.isArray(override) ? null : target.runtime.captureSendSnapshot();
+    // Serialize only capture/dispatch decisions, never wait for a breath here.
+    submission = submission.then(async () => {
+      const prepared = await target.runtime.prepareSend(override, sendSnapshot);
+      if (!prepared || disposed) {
+        reportAdmission(false);
+        return;
+      }
+      const othersBusy = [...sessions.values()].some((other) => other !== target && busy(other));
+      const files = Array.isArray(override) ? override : sendSnapshot?.files || [];
+      const hasAttachments = desktopAttachments && files.length > 0;
+      if (hasAttachments && !target.local.currentScene.sceneId) {
+        dispatch();
+        return;
+      }
+      if (
+        sendOptions.workDispatch ||
+        hasAttachments ||
+        othersBusy ||
+        (sendOptions.mode !== 'interrupt' &&
+          (sendQueue.some((next) => next.saved.phase !== 'failed') || busy(target)))
+      ) {
+        const entry = target.runtime.stageQueuedSend(text, override, sendOptions);
+        if (!entry) {
+          reportAdmission(false);
+          return;
+        }
+        const tail = sendQueue.at(-1)?.saved;
+        const saved: SavedSceneSend = {
+          id: crypto.randomUUID(),
+          endpoint: queueStore.endpoint,
+          scene: { ...target.local.currentScene },
+          text: entry.text,
+          files: entry.files,
+          createdAt: entry.message.createdAt || Date.now(),
+          order: (tail?.order ?? tail?.createdAt ?? -1) + 1,
+          phase: 'queued',
+          sendOptions: entry.sendOptions,
+          ...(hasAttachments ? { attachment: { delivery: 'pending' } } : {}),
+        };
+        const queued = attachQueued(target, entry, saved, false);
+        const persist = async () => {
+          if (queued.claimed || queued.cancelled) return;
+          queued.claimed = true;
+          publish();
+          try {
+            await queueStore.write(saved);
+            queued.persisted = true;
+            entry.message.queueNotice = undefined;
+            entry.message.retry = undefined;
+          } catch {
+            entry.message.queueNotice = t('queuedMessageNotSavedRetryBefore');
+            entry.message.queueNoticeTone = 'error';
+            entry.message.retryLabel = t('retrySavingQueuedMessage');
+            entry.message.retry = persist;
+          } finally {
+            queued.claimed = false;
+            publish();
+          }
+        };
+        await persist();
+        if (onAdmission && sendOptions.preserveComposer && !queued.persisted) {
+          detachQueued(queued);
+          state.items = state.items.filter((item) => item !== entry.message);
+        }
+        reportAdmission(queued.persisted);
+        publish();
+      } else {
+        dispatch();
+      }
+    });
+    return submission;
+  }
+  function preparingMessage(target: SceneSession) {
+    return sendQueue.find(
+      (next) => next.session === target && next.saved.phase === 'preparing' && !next.cancelled,
+    )?.entry.message;
+  }
+
+  return {
+    restore,
+    reconcile,
+    send,
+    preparingMessage,
+    scheduleDrain,
+    get ready() {
+      return queueReady;
+    },
+    status(session: SceneSession) {
+      const queued = sendQueue.some(
+        (next) => next.session === session && next.saved.phase !== 'failed',
+      );
+      const failed = sendQueue.some(
+        (next) => next.session === session && next.saved.phase === 'failed',
+      );
+
+      return { queued, failed };
+    },
+    updateQueueState(selected: SceneSession) {
+      for (const queued of sendQueue) {
+        const { saved, entry, claimed, persisted } = queued;
+        entry.message.queuePhase = saved.phase;
+        entry.message.queueBusy = claimed;
+        entry.message.canInterruptQueued =
+          persisted && !claimed && saved.phase === 'queued' && !saved.attachment;
+      }
+
+      state.attachmentPending = !!preparingMessage(selected);
+      state.sendWillQueue =
+        sendQueue.some((next) => next.saved.phase !== 'failed') ||
+        [...sessions.values()].some(busy);
+      state.canInterruptQueue = ![...sessions.values()].some(
+        (session) => session !== selected && busy(session),
+      );
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(drainTimer);
+      for (const queued of [...sendQueue]) detachQueued(queued);
+      state.queued = 0;
+      if (!dispatching) closeQueueStore();
+    },
+  };
+}

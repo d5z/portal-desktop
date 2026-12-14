@@ -191,6 +191,9 @@ it('enables the manually selected model at startup without loading the default',
   expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({
     enabled: true, model_source: 'custom', model: { model: 'old-model', api_key: 'old-key' },
   });
+  const saved = await controller.subagentConfig();
+  expect(saved.profiles).toMatchObject([{ model: 'old-model', isDefault: true, selfHosted: false }]);
+  expect(JSON.stringify(saved)).not.toContain('old-key');
   expect(probe).not.toHaveBeenCalled();
 });
 
@@ -261,4 +264,46 @@ it('does not initialize an imported custom config merely because the service use
   await controller.start();
   expect(await readFile(imported, 'utf8')).toBe(contents);
   expect(probe).not.toHaveBeenCalled();
+});
+
+it('edits only the active catalog without restarting the runtime or applying unrelated inputs', async () => {
+  const { controller, store, file, start, stop, changed } = await fixture(original);
+  const previous = { ...store.settings };
+  const profile = { action: 'add', endpoint: store.connection!.endpoint } as const;
+  const input = { ...previous, workspace: '/ignored', subagentSetup: custom, subagentProfile: profile };
+  await expect(controller.save({ ...input, subagentProfile: { ...profile, endpoint: 'https://example.org/bob' } })).rejects.toThrow();
+  expect(await readFile(file, 'utf8')).toBe(original);
+  expect(probe).not.toHaveBeenCalled();
+  await controller.save(input);
+  const profiles = (await controller.subagentConfig()).profiles!;
+  expect(profiles).toMatchObject([{ model: 'old-model', isDefault: true }, { model: custom.model, isDefault: false }]);
+  await controller.save({ ...previous, subagentProfile: { ...profile, action: 'remove', id: profiles[1].id } });
+  expect((await controller.subagentConfig()).profiles).toEqual([profiles[0]]);
+  expect(store.settings).toEqual(previous);
+  expect(probe).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it('keeps the generated Home profile when adding a model after automatic binding', async () => {
+  const { controller, store, file, start, stop } = await fixture();
+  const home = { ...store.connection!, homeAccountId: 'home-account', authMode: 'loom_token' as const };
+  await store.save(store.settings, true, home);
+  await controller.startHomeConnection(home);
+  const primary = (await controller.subagentConfig()).profiles![0];
+  await controller.save({
+    ...store.settings,
+    subagentSetup: custom,
+    subagentProfile: { action: 'add', endpoint: home.endpoint },
+  });
+  expect((await controller.subagentConfig()).profiles).toMatchObject([
+    primary,
+    { model: custom.model, isDefault: false },
+  ]);
+  expect(store.settings.portalConfigPath).toBe(file);
+  await store.load();
+  expect(store.settings.portalConfigPath).toBe(file);
+  expect(start).toHaveBeenCalledOnce();
+  expect(stop).not.toHaveBeenCalled();
 });

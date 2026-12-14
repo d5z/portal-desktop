@@ -38,8 +38,8 @@ it.each([false, true])('removes a restored uncertain send locally and resumes th
   } finally {runtime.dispose();read.mockRestore();write.mockRestore();get.mockRestore();update.mockRestore();vi.useRealTimers();}
 });
 
-it('explains a restored failed send and clears its status when the row is removed', async () => {
-  const row:any={id:'failed',endpoint:'fixture',scene:{sceneId:'a'},text:'附件任务',files:[],createdAt:1,phase:'failed',error:'附件解析失败：report.pdf'};
+it.each([undefined, 'en'])('explains a restored failed send from %s and clears its status on removal', async errorLocale => {
+  const row:any={id:'failed',endpoint:'fixture',scene:{sceneId:'a'},text:'附件任务',files:[],createdAt:1,phase:'failed',errorLocale,error:errorLocale ? 'Cannot parse report.pdf' : '附件解析失败：report.pdf'};
   const read=vi.spyOn(SceneQueueStore.prototype,'read').mockResolvedValue([row]);
   const write=vi.spyOn(SceneQueueStore.prototype,'write').mockResolvedValue();
   const activity=vi.fn();
@@ -51,7 +51,7 @@ it('explains a restored failed send and clears its status when the row is remove
   try {
     await runtime.start();
     expect(activity.mock.lastCall?.[0].a).toBe('send-failed');
-    expect(state.items[0].queueNotice).toBe('附件解析失败：report.pdf');
+    expect(state.items[0].queueNotice).toBe(errorLocale ? '请重试附件处理或删除这条排队消息。原始错误：Cannot parse report.pdf' : '附件解析失败：report.pdf');
     await state.items[0].cancelQueued();
     expect(activity.mock.lastCall?.[0].a).toBe('done');
     expect(write).toHaveBeenCalledWith('failed');
@@ -94,6 +94,11 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     expect(state.items.map((item:any) => item.text)).toEqual(['edited first', 'cancel', 'priority']);
     await cancel.cancelQueued();
     expect(state.queued).toBe(2);
+    await runtime.send('last', []);
+    // IndexedDB reads in UUID order. A reused position could put "last" ahead of "priority" on restart.
+    const positions = new Map([...rows.values()].map(row => [row.text, row.order]));
+    expect(positions.get('last')).toBeGreaterThan(positions.get('priority'));
+    await state.items.at(-1).cancelQueued();
     await priority.interruptQueued();
     expect(sent).toHaveBeenCalledWith('priority',[],expect.objectContaining({queuedMessage:priority,intelligentUI:true}));
     expect(priority.queued).toBe(false);

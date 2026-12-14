@@ -5,10 +5,15 @@ export class MutationQueue {
   revision: Promise<void> = Promise.resolve();
   pending = 0;
 
-  readonly run: Exclusive = operation => {
+  readonly run: Exclusive = (operation) => {
     this.pending++;
-    const next = this.revision.then(operation).finally(() => { this.pending--; });
-    this.revision = next.then(() => { }, () => { });
+    const next = this.revision.then(operation).finally(() => {
+      this.pending--;
+    });
+    this.revision = next.then(
+      () => {},
+      () => {},
+    );
     return next;
   };
 }

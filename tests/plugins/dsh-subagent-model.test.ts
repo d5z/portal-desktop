@@ -92,3 +92,20 @@ it('explains both unavailable sources when Being lookup fails and subagent is ab
   expect(result.compatibility.message).toContain('尚未配置 subagent');
   expect(result.services).toBeUndefined();
 });
+
+it('never uses a provider environment key with a keyless custom endpoint', async () => {
+  const dir = await fixture({ provider: 'portal-custom', model: 'local', api: 'openai-completions', base_url: 'http://localhost:11434/v1' });
+  const result = await resolveSubagentModel(dir, {} as Settings, { OPENAI_API_KEY: 'other-provider' });
+  expect(result.services?.apiKey).toBe('');
+});
+
+it('does not use a model saved for a different Being', async () => {
+  const dir = await fixture();
+  await writeFile(path.join(dir, 'desktop-portal.toml'), stringify({ subagent: {
+    inherited_from: 'https://example.org/alice',
+    model: { provider: 'openai', model: 'private', api_key: 'alice-only' },
+  } }));
+  const result = await resolveSubagentModel(dir, { endpoint: 'https://example.org/bob' } as Settings);
+  expect(result.compatibility.supported).toBe(false);
+  expect(result.services).toBeUndefined();
+});

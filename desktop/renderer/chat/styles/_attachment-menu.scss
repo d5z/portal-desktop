@@ -186,7 +186,7 @@
 }
 
 :root[data-chat-host='desktop']
-  :is(.composer-add-menu, [aria-label='消息操作'][role='menu'])[data-gliding]
+  :is(.composer-add-menu, [data-message-menu][role='menu'])[data-gliding]
   > button:hover:not(:disabled, :active) {
   background-color: transparent;
 }

@@ -14,9 +14,12 @@ export const MessageCaptionSlot = createContext<{
 
 export function MessageCaptionAnchor() {
   const slot = useContext(MessageCaptionSlot);
-  const ref = useCallback((node: HTMLDivElement | null) => {
-    if (node) return slot?.register(node);
-  }, [slot]);
+  const ref = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node) return slot?.register(node);
+    },
+    [slot],
+  );
   return slot && <div className="message-caption-actions" ref={ref} />;
 }
 

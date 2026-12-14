@@ -1,7 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import {historyWindowStart,historyRevealStart,HISTORY_WINDOW_PAGE} from '../../desktop/renderer/chat/hooks/use-history-window';
 import {historyTargetBubble,inferredPushMessages,placeReplyActivity,replyBubbles} from '../../desktop/renderer/chat/models/reply-bubbles';
-import type {Message,Run} from '../../desktop/renderer/chat/models/chat';
+import type { Message } from '../../desktop/renderer/chat/models/chat';
+import type { Run } from '../../desktop/renderer/shared/models/chat-activity';
 const rows=(n:number)=>Array.from({length:n},(_,i)=>({kind:'separator' as const,id:String(i),text:''}));
 describe('progressive chat history window',()=>{
  it('keeps an empty failed fragment separate so retry targets its own history seq',()=>{

@@ -7,8 +7,8 @@ const bundle=await build({plugins:[browserAssets()],stdin:{resolveDir:process.cw
 import {createRoot} from 'react-dom/client';
 import {useEffect,useState} from 'react';
 import {Store} from './desktop/renderer/shared/models/store';
-import {SubagentModelSettings} from './desktop/renderer/subagent/components/model-settings';
-import {SceneScheduling} from './desktop/renderer/chat/components/scheduling';
+import {SubagentModelSettings} from './desktop/renderer/app/components/model-settings';
+import {SceneScheduling} from './desktop/renderer/shared/components/chat-activity';
 import './desktop/renderer/app/styles.scss';
 import './desktop/renderer/chat/styles.scss';
 const app=Object.assign(new Store(),{snapshot:{settings:{hasToken:true}},api:{beingModelConfig:async patch=>patch?{ok:true,config:{provider:'self-hosted',model:'fixture-model',thinking:patch.thinking||'medium'}}:{provider:'self-hosted',model:'fixture-model',thinking:'medium',presets:[]},beingModelCatalog:async({kind})=>({status:200,data:kind==='routes'?{routes:[{id:'self-hosted',name:'自部署模型',keyless_in_loom:true}]}:{models:[{id:'fixture-model',name:'fixture-model',tool_call:true}]}})},closeSubagentSettings(){}});

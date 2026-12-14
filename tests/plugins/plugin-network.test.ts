@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parsePluginManifest } from '../../desktop/shared/plugins';
+import { parsePluginManifest } from '../../desktop/shared/plugins/manifest';
 import { PluginRegistry, readPlugin } from '../../desktop/main/plugins/registry';
 import { createPluginServices, type PluginCallContext } from '../../desktop/main/plugins/services';
 

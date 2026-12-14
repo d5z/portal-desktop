@@ -10,12 +10,25 @@ export function UIExamplesPage() {
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.source !== parent || event.data?.revision !== revision) return;
-      if (event.data.type === 'beings:ui-examples-theme' && ['light', 'dark'].includes(event.data.theme))
+      if (
+        event.data.type === 'beings:ui-examples-theme' &&
+        ['light', 'dark'].includes(event.data.theme)
+      )
         document.documentElement.dataset.theme = event.data.theme;
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
   }, [revision]);
-  return <div className={styles.page}><IntelligentUIExamples embedded example={example} overlay={false} onSelect={setExample}
-    onClose={() => send('beings:ui-examples-close')} onContinue={text => send('beings:ui-examples-continue', text)} /></div>;
+  return (
+    <div className={styles.page}>
+      <IntelligentUIExamples
+        embedded
+        example={example}
+        overlay={false}
+        onSelect={setExample}
+        onClose={() => send('beings:ui-examples-close')}
+        onContinue={(text) => send('beings:ui-examples-continue', text)}
+      />
+    </div>
+  );
 }

@@ -1,0 +1,149 @@
+.shortcut-settings {
+  display: grid;
+  gap: 12px;
+}
+
+#client-settings-dialog .shortcut-settings > .settings-group,
+#client-settings-dialog .shortcut-settings .settings-section-card,
+.shortcut-settings > p {
+  margin: 0;
+}
+
+#client-settings-dialog .shortcut-settings > .settings-group > h3 {
+  margin-bottom: 6px;
+}
+
+.shortcut-settings-toolbar,
+.shortcut-settings-row,
+.shortcut-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shortcut-settings-toolbar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.shortcut-settings-feedback {
+  display: grid;
+  flex-basis: 100%;
+  min-height: 18px;
+  line-height: 18px;
+}
+
+.shortcut-settings-feedback > span {
+  grid-area: 1 / 1;
+}
+
+.shortcut-settings-toolbar > label {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 9px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--secondary);
+  background: var(--hover);
+}
+
+.shortcut-settings-toolbar > label svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+#client-settings-dialog .shortcut-settings-toolbar input {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+}
+
+#client-settings-dialog .shortcut-settings-toolbar input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.shortcut-settings-toolbar > label:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+@media (forced-colors: active) {
+  .shortcut-settings-toolbar > label:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.shortcut-settings-row {
+  flex-wrap: wrap;
+  min-height: 60px;
+  padding: 12px 14px;
+}
+
+.shortcut-settings-row > :first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shortcut-settings-row + .shortcut-settings-row {
+  border-top: 1px solid var(--line);
+}
+
+.shortcut-settings-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.shortcut-settings button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--ui-motion-fast) ease,
+    color var(--ui-motion-fast) ease;
+}
+
+.shortcut-settings button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.shortcut-settings button:active:not(:disabled) {
+  background: var(--pressed);
+}
+
+.shortcut-settings button:disabled,
+.shortcut-settings-detail,
+.shortcut-settings-notice {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
+.shortcut-settings-detail {
+  margin-top: 3px;
+}
+
+.shortcut-settings .shortcut-record {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+}
+
+.shortcut-settings .shortcut-record[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--theme-pressed-overlay, var(--selected));
+}
+
+.shortcut-settings kbd {
+  padding: 2px 5px;
+  border-radius: var(--radius-compact);
+  background: var(--selected);
+  white-space: nowrap;
+}

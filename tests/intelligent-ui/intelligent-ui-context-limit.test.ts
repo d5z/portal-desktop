@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatState } from '../../desktop/renderer/chat/models/chat';
-import { createChatRuntime } from '../../desktop/renderer/chat/services/runtime';
+import { createChatRuntime } from '../support/scene-runtime';
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('location', new URL('https://fixture.test/loom.html?scene_id=desktop-test'));

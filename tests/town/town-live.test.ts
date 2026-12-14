@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { TownLive } from '../../desktop/main/town/live';
-import type { TownRequestEvent } from '../../desktop/shared/town-client';
+import { TownLive } from '../../desktop/shared/town/live';
+import type { TownRequestEvent } from '../../desktop/shared/town/client';
 
 it('clears the previous display on re-pairing and publishes the new name only after identity confirmation', async () => {
   let expected = 't_First', display = '柳树';

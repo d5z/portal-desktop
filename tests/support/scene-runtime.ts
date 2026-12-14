@@ -1,6 +1,10 @@
 import { createSceneRuntime as createCoordinator } from '../../desktop/renderer/chat/runtime/scenes';
 import type { ChatState, RuntimeOptions } from '../../desktop/renderer/chat/models/chat';
-import type { createStreamRuntime, StreamRuntime } from '../../desktop/renderer/chat/runtime/stream';
+import { createStreamRuntime, type StreamRuntime } from '../../desktop/renderer/chat/runtime/stream';
+
+export function createChatRuntime(state: ChatState, options: RuntimeOptions = {}) {
+  return createCoordinator(state, options, createStreamRuntime);
+}
 
 // Tests inject only the transport calls exercised by the scenario. Keep the
 // production coordinator on the full stream contract.

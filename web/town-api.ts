@@ -1,21 +1,21 @@
-import { TownClient, TOWN_ORIGIN, townRoute } from "../desktop/shared/town-client";
-import { TownLive } from "../desktop/shared/town-live";
-import type { TownAPI } from "../desktop/renderer/town/models/town";
-import type { TownLiveState } from "../desktop/shared/types";
-import { readConnection, deploymentConnection } from "./connection";
-import { WebTownPairing } from "./auto-pair";
-import { readCredential, writeCredential } from "./credential-storage";
+import { t } from './locales';
+import { TownClient, TOWN_ORIGIN, townRoute } from '../desktop/shared/town/client';
+import { TownLive } from '../desktop/shared/town/live';
+import type { TownServices, TownLiveState } from '../desktop/shared/town/types';
+import { readConnection, deploymentConnection } from './connection';
+import { WebTownPairing } from './auto-pair';
+import { readCredential, writeCredential } from './credential-storage';
 import {
   loadTownConnection,
   townRequestURL,
   townCredentialKey,
   pairingPrompt,
-} from "./town-connection";
+} from './town-connection';
 
-const KEY = "town-web:town";
+const KEY = 'town-web:town';
 type Credential = { token: string; beingId: string; display: string };
-const empty = (): Credential => ({ token: "", beingId: "", display: "" });
-export function createTownAPI(): { api: TownAPI; dispose(): void } {
+const empty = (): Credential => ({ token: '', beingId: '', display: '' });
+export function createTownAPI(): { api: TownServices; dispose(): void } {
   let credential = empty();
   let storageKey = KEY;
   let disposed = false;
@@ -23,13 +23,13 @@ export function createTownAPI(): { api: TownAPI; dispose(): void } {
   const listeners = new Set<(state: TownLiveState) => void>();
   const transport: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.origin !== TOWN_ORIGIN) throw new Error("无效的 Town 地址");
+    if (url.origin !== TOWN_ORIGIN) throw new Error(t('invalidTownAddress'));
     const target = await connection;
     init?.signal?.throwIfAborted();
-    if (disposed) throw new Error("Town 连接已关闭。");
+    if (disposed) throw new Error(t('townConnectionClosed'));
     return fetch(townRequestURL(target, url.pathname + url.search), {
       ...init,
-      credentials: "omit",
+      credentials: 'omit',
     });
   };
   const client = new TownClient(
@@ -57,18 +57,17 @@ export function createTownAPI(): { api: TownAPI; dispose(): void } {
     resolve: deploymentConnection,
     generation: () => live.state.generation,
     pair: (input, signal) => client.pair(input, signal),
-    save: (result) => save({ ...result, display: result.display || "" }),
+    save: (result) => save({ ...result, display: result.display || '' }),
   });
   const unavailable = async (): Promise<never> => {
-    throw new Error("本机 Kit 管理请使用桌面客户端。");
+    throw new Error(t('useTheDesktopAppToManage'));
   };
   const open = async (value = TOWN_ORIGIN) => {
     const url = new URL(value);
-    if (!["https:", "http:"].includes(url.protocol))
-      throw new Error("不支持的链接");
-    window.open(url.href, "_blank", "noopener,noreferrer");
+    if (!['https:', 'http:'].includes(url.protocol)) throw new Error(t('unsupportedLink'));
+    window.open(url.href, '_blank', 'noopener,noreferrer');
   };
-  const api: TownAPI = {
+  const api: TownServices = {
     town: async (query) => {
       await ready;
       const generation = live.state.generation;
@@ -76,11 +75,17 @@ export function createTownAPI(): { api: TownAPI; dispose(): void } {
       if (generation !== live.state.generation)
         return {
           ok: false,
-          code: "auth",
-          message: "Town 身份已变更，请刷新。",
+          code: 'auth',
+          message: t('identityChanged'),
         };
       if (result.ok) live.remember(query, result.data);
-      else if (result.code === "auth" && credential.token && query.kind !== "my-scrolls" && townRoute(query).private) live.rejectAuth();
+      else if (
+        result.code === 'auth' &&
+        credential.token &&
+        query.kind !== 'my-scrolls' &&
+        townRoute(query).private
+      )
+        live.rejectAuth();
       return result;
     },
     sendTown: async (input) => {
@@ -114,13 +119,13 @@ export function createTownAPI(): { api: TownAPI; dispose(): void } {
       const generation = live.state.generation;
       const result = await client.pair(input);
       if (disposed || generation !== live.state.generation)
-        throw new Error("Town 身份已改变，请重新配对。");
-      save({ ...result, display: result.display || "" });
+        throw new Error(t('yourTownIdentityChangedPairAgain'));
+      save({ ...result, display: result.display || '' });
     },
     saveTownToken: async (token) => {
       await ready;
       if (token && !/^[a-zA-Z0-9._~-]{16,2048}$/.test(token))
-        throw new Error("请输入有效的 Town 专用凭据。");
+        throw new Error(t('enterAValidTownCredential'));
       pairing.cancel();
       save({ ...empty(), token });
     },
@@ -131,9 +136,8 @@ export function createTownAPI(): { api: TownAPI; dispose(): void } {
     cancelTownPair: async (id) => pairing.cancel(id),
     copyText: (text) => navigator.clipboard.writeText(text),
     openBrowser: open,
-    openTownLink: async (route) =>
-      open(new URL(route, (await connection).townOrigin).href),
-    localKits: async () => ({ directory: "", enabled: false, kits: [] }),
+    openTownLink: async (route) => open(new URL(route, (await connection).townOrigin).href),
+    localKits: async () => ({ directory: '', enabled: false, kits: [] }),
     deleteKit: unavailable,
     importKit: unavailable,
     prepareKit: unavailable,
@@ -146,17 +150,14 @@ export function createTownAPI(): { api: TownAPI; dispose(): void } {
     storageKey = townCredentialKey(target);
     try {
       // Only migrate legacy credentials for the original same-origin gateway.
-      const legacy =
-        target.townOrigin === TOWN_ORIGIN && target.apiBase === location.origin;
+      const legacy = target.townOrigin === TOWN_ORIGIN && target.apiBase === location.origin;
       const saved = readCredential(storageKey) as Credential | null;
-      const previous = legacy
-        ? (readCredential(KEY) as Credential | null)
-        : null;
+      const previous = legacy ? (readCredential(KEY) as Credential | null) : null;
       const restored = saved || previous;
       if (
         restored &&
-        ["token", "beingId", "display"].every(
-          (key) => typeof restored[key as keyof Credential] === "string",
+        ['token', 'beingId', 'display'].every(
+          (key) => typeof restored[key as keyof Credential] === 'string',
         )
       ) {
         credential = restored;

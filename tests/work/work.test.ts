@@ -9,10 +9,11 @@ import { codexDirectoryProjectId, directoryProject } from '../../desktop/main/ag
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { WorkItems } from '../../desktop/main/work/items';
 import { publicSceneTasks } from '../../desktop/main/subagent/tasks';
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { workTaskList, workThreads } from '../../desktop/shared/work/view';
 import type { PermissionMode } from '../../desktop/shared/security';
-import type { SceneTask } from '../../desktop/shared/subagent';
+import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import { workCompletion, type WorkStage } from '../../desktop/shared/work/domain';
 
 const rootTask: SceneTask = { id: 'sub_root', sceneId: 'scene-main', createdAt: 1, status: 'done', brief: 'Original work', session: 'default' };
@@ -52,6 +53,9 @@ it('runs independent tasks in separate persistent directories and starts standal
     const project = await (await post(work, 'subagent/projects', { name: 'No folder' })).json();
     const independent = await (await post(work, 'work/items', { title: 'Independent' })).json();
     const grouped = await (await post(work, 'work/items', { title: 'Grouped', projectId: project.id })).json();
+    const wrongRoute = await post(work, 'work/items/' + independent.id + '/results?view=summary', { scene_id: scene });
+    expect(wrongRoute.status).toBe(405);
+    expect(posts).toHaveLength(0);
     await expect(stat(path.join(directory, 'work-projects', 'execution'))).rejects.toMatchObject({ code: 'ENOENT' });
 
     const dispatch = await post(work, 'work/items/' + independent.id + '/dispatch', { scene_id: scene, before: '' });
@@ -59,8 +63,10 @@ it('runs independent tasks in separate persistent directories and starts standal
     const { id: dispatchId } = await dispatch.json();
     const start = (network: WorkNetwork, itemId: string, request: object) => post(network, 'work/items/' + itemId + '/runs',
       { executor: 'internal', scene_id: scene, ...request });
+    const incoming = vi.spyOn(work, 'handle');
     const results = await Promise.all([start(work, independent.id, { dispatch_id: dispatchId }), start(work, grouped.id, { request_id: 'initial' })]);
     for (const result of results) expect(result.status, await result.text()).toBe(201);
+    expect(incoming).toHaveBeenCalledTimes(2);
     expect(new Set(posts.map(row => row.workdir)).size).toBe(2);
     for (const row of posts) expect(await readFile(path.join(row.workdir, 'result.txt'), 'utf8')).toBe(row.brief);
 
@@ -135,6 +141,34 @@ it('reports directory failures before dispatch and safely retries the same reque
     expect((await post(resource, run)).status).toBe(200);
     expect(upstream).toHaveBeenCalledTimes(1);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['zh', 'en'] as const)('keeps Work fallback eligibility independent of %s guidance', async language => {
+  const previous = locale;
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-fallback-language-'));
+  const endpoint = 'one';
+  try {
+    initializeLocale(language);
+    const work = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+    const failures = [
+      'Configured model private-model was not found',
+      'HTTP 429 private-model',
+      'HTTP 401 private-model',
+      'HTTP 503 {"error":{"message":"quota exceeded"}}',
+    ];
+    const tasks = publicSceneTasks({ tasks: failures.map((error, index) => ({
+      task_id: 'sub_' + index, scene_id: 'main', status: 'failed', created_ms: 1, ended_ms: Date.now() + 1000, error,
+    })) }, new Set(['main']));
+    work.readTasks = async () => ({ endpoint, tasks });
+    await work.collectResults();
+    const ledger = await new WorkItems(path.join(directory, 'work-projects', 'items')).read(endpoint);
+    expect(ledger.results.map(result => result.executorFailure)).toEqual([true, true, undefined, true]);
+    expect(ledger.results[0].summary).toContain(language === 'zh' ? '找不到配置的模型' : 'Configured model not found');
+    expect(JSON.stringify(ledger)).not.toContain('private-model');
+  } finally {
+    initializeLocale(previous);
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 it('refreshes a saved failure reason without duplicating the receipt or reopening a dismissed blocker', async () => {
@@ -1145,6 +1179,35 @@ it('shows cached histories immediately, deduplicates opening requests, and fetch
   expect(work.details).toHaveLength(2);
 });
 
+it('preserves completed turns during streaming and isolates the same session ID across Beings', async () => {
+  const work = new WorkModel();
+  const session: SceneTask = { ...rootTask, id: 'agent_codex_shared', executor: 'codex', nativeId: 'shared' };
+  let reply = 'Streaming';
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ taskId: session.id, steps: [], turns: [
+    { task: { ...session, id: session.id + ':first' }, steps: [{ kind: 'message', at: 1, output: 'First turn' }] },
+    { task: { ...session, id: session.id + ':second' }, steps: [{ kind: 'message', at: 2, output: reply }] },
+  ] }));
+  vi.stubGlobal('fetch', fetcher);
+  const open = async (endpoint: string) => {
+    work.configure(endpoint);
+    work.snapshot = { endpoint, tasks: [session] };
+    work.select(session.id);
+    expect(work.conversation[0]?.steps).toEqual([]);
+    await work.loadDetails();
+  };
+  await open('one');
+  const [first, second] = work.conversation;
+  reply = 'Finished';
+  await work.loadDetails(true);
+  expect(work.conversation[0]).toBe(first);
+  expect(work.conversation[1]).not.toBe(second);
+  expect(work.conversation[1].steps[0].output).toBe('Finished');
+  reply = 'Another Being';
+  await open('two');
+  expect(work.conversation[1].steps[0].output).toBe('Another Being');
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
 it('rereads history on manual refresh while an older read is pending', async () => {
   const work = new WorkModel(); work.configure('one');
   work.snapshot = { endpoint: 'one', tasks: [rootTask] };
@@ -1308,6 +1371,41 @@ it('retains a failed follow-up draft and ignores old connection responses', asyn
   expect(work.drafts).toEqual({});
 });
 
+it('counts UTF-8 bytes for direct sessions, file references, follow-ups and assembled item instructions', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-prompt-limits-')));
+  try {
+    const endpoint = 'one';
+    const scene_id = 'scene-main';
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 9000, token: 'fixture' }));
+    const upstream = vi.fn<typeof fetch>(async () => Response.json({ task_id: 'sub_next' }, { status: 201 }));
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), upstream);
+    network.sceneIds = () => [scene_id];
+    network.readTasks = async () => ({ endpoint, tasks: [rootTask], subagentReady: true });
+    const post = (path: string, body: object) => network.handle(new Request('beings://desktop/api/' + path, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }));
+    const brief = '📎'.repeat(16_384);
+    const message = '文'.repeat(5_332) + '📎';
+    const start = 'subagent/tasks';
+    const task = start + '/' + rootTask.id;
+    expect((await post(start, { scene_id, brief })).status).toBe(201);
+    const oversized = await post(start, { scene_id, brief: brief + '!' });
+    expect(oversized.status).toBe(400);
+    expect((await oversized.json()).error).toContain('65536');
+    expect((await post(start, { scene_id, brief: message + '!', file_receipts: ['file'] })).status).toBe(400);
+    expect((await post(task + '/steer', { message: brief })).status).toBe(201);
+    expect((await post(task + '/steer', { message: brief + '!' })).status).toBe(400);
+    expect((await post(task + '/messages', { message })).status).toBe(201);
+    expect((await post(task + '/messages', { message: message + '!' })).status).toBe(400);
+    const item = await (await post('work/items', { title: 'Report', executor: 'internal' })).json();
+    const dispatch = await post('work/items/' + item.id + '/runs', { scene_id, instruction: message });
+    expect(dispatch.status).toBe(400);
+    expect((await dispatch.json()).error).toContain('16000');
+    expect(upstream).toHaveBeenCalledTimes(3);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it('controls existing Pi runs without discovering native executors', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-pi-controls-')));
   try {
@@ -1332,6 +1430,10 @@ it('controls existing Pi runs without discovering native executors', async () =>
     expect((await post('cancel', {}, 'sub_foreign')).status).toBe(404);
     network.readTasks = async () => ({ endpoint: 'two', tasks: [task] });
     expect((await post('cancel')).status).toBe(409);
+    const source = await network.handle(new Request(`beings://desktop/api/subagent/tasks/${task.id}?view=source`, {
+      headers: { 'X-Being-Endpoint': endpoint },
+    }));
+    expect(source.status).toBe(409);
     expect(upstream.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(
       ['steer', 'cancel', 'retry', 'messages'].map(action => '/api/subagent/tasks/sub_root/' + action));
     expect(discovery).not.toHaveBeenCalled();

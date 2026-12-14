@@ -1,0 +1,58 @@
+#dsh-install-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+#dsh-install-dialog .dialog-heading {
+  padding: 24px 24px 16px;
+}
+
+#dsh-install-dialog .dialog-heading h2 {
+  font-size: var(--font-heading);
+}
+
+#dsh-install-dialog .dialog-body {
+  padding: 0 24px 24px;
+}
+
+#dsh-install-dialog .dialog-body > .field-help:first-child {
+  margin: 0 0 20px;
+}
+
+#dsh-install-dialog .dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 24px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+#dsh-install-dialog .field-help {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
+}
+
+.dsh-install-alternatives {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0 20px;
+  font-size: var(--font-xs);
+}
+
+.dsh-install-alternatives a {
+  color: var(--secondary);
+  text-underline-offset: 3px;
+}
+
+.dsh-operation-status {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
+}

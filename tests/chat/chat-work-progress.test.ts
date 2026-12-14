@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { SceneTask } from '../../desktop/shared/subagent';
+import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import type { WorkTaskOverview } from '../../desktop/shared/work/split';
 import { workProgressRows } from '../../desktop/renderer/chat/models/work-progress';
 

@@ -8,25 +8,25 @@ window.addEventListener('message',function initialize(e){
  const worker=new Worker(url);URL.revokeObjectURL(url);
 let booting=true, pending=true, started=performance.now(), stopped=false, burst=0, burstAt=performance.now();
 const events=[];
-function stop(message) { if(stopped)return;stopped=true;events.length=0;worker.terminate();parent.postMessage({type:'error',message},'*'); }
+function stop(reason) { if(stopped)return;stopped=true;events.length=0;worker.terminate();parent.postMessage({type:'error',reason},'*'); }
 function dispatch(message) { pending=true;started=performance.now();worker.postMessage(message); }
 worker.onmessage=e=>{
  if(stopped)return;
- const now=performance.now(); if(now-burstAt>1000){burst=0;burstAt=now;} if(++burst>150)return stop('应用更新过于频繁，已停止');
+ const now=performance.now(); if(now-burstAt>1000){burst=0;burstAt=now;} if(++burst>150)return stop('burst');
  if(e.data?.type==='ack'){booting=false;pending=false;if(events.length)dispatch(events.shift());return;}
  parent.postMessage(e.data,'*');
 };
-worker.onerror=()=>stop('应用运行失败');
+worker.onerror=()=>stop('failure');
 window.onmessage=e=>{
  if(e.source!==parent||stopped)return;
- if(e.data?.type==='stop')return stop('应用已停止');
+ if(e.data?.type==='stop')return stop('stopped');
  if(e.data?.type==='event'){
   if(!pending)return dispatch(e.data);
-  if(events.length>=256)return stop('待处理操作过多，已停止，请重新启动');
+  if(events.length>=256)return stop('queue');
   events.push(e.data);
  }else if(e.data?.type==='tick'&&!pending)dispatch(e.data);
 };
-setInterval(()=>{if(pending&&performance.now()-started>(booting?8000:750))stop('应用计算超时，已停止');},100);
- } catch(error) { parent.postMessage({type:'error',message:'无法启动本地计算：'+String(error.message||error).slice(0,150)},'*'); }
+setInterval(()=>{if(pending&&performance.now()-started>(booting?8000:750))stop('timeout');},100);
+ } catch(error) { parent.postMessage({type:'error',reason:'startup',message:String(error.message||error).slice(0,150)},'*'); }
 });
 </script>

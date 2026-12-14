@@ -1,50 +1,101 @@
-export interface Connection { endpoint: string; being: string; token: string; relaySecret: string; link: string; authMode?: "loom_token" | "relay_header"; homeAccountId?: string }
+import { t } from '../locales/chat';
+export interface Connection {
+  endpoint: string;
+  being: string;
+  token: string;
+  relaySecret: string;
+  link: string;
+  authMode?: 'loom_token' | 'relay_header';
+  homeAccountId?: string;
+}
 
 export function parseConnection(input: string): Connection {
   let url: URL;
-  try { url = new URL(input.trim()); } catch { throw new Error('请输入完整的 Being 链接。'); }
+  try {
+    url = new URL(input.trim());
+  } catch {
+    throw new Error(t('enterTheCompleteBeingLink'));
+  }
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
-    throw new Error('Being 链接必须使用 HTTPS（本机调试可用 HTTP）。');
+    throw new Error(t('httpsRequired'));
   }
   if (url.username || url.password || !/^\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname)) {
-    throw new Error('链接格式应为 https://host/being/?token=…');
+    throw new Error(t('useTheFormatHttpsHostBeing'));
   }
   const token = url.searchParams.get('token') || '';
   // Portal parses token verbatim rather than URL-decoding it. Restrict to URL-safe tokens.
-  if (!/^[a-zA-Z0-9._~-]{1,2048}$/.test(token)) throw new Error('链接缺少有效的 token。');
+  if (!/^[a-zA-Z0-9._~-]{1,2048}$/.test(token)) throw new Error(t('theLinkNeedsAValidToken'));
   const being = url.pathname.replaceAll('/', '');
   const endpoint = `${url.origin}/${being}`;
-  const relaySecret = url.searchParams.get('relay_secret') || url.searchParams.get('secret') || token;
-  if (/[\r\n]/.test(relaySecret)) throw new Error('无效的 relay secret。');
+  const relaySecret =
+    url.searchParams.get('relay_secret') || url.searchParams.get('secret') || token;
+  if (/[\r\n]/.test(relaySecret)) throw new Error(t('invalidRelaySecret'));
   return { endpoint, being, token, relaySecret, link: `${endpoint}/?token=${token}` };
 }
 
-export function homeConnection(value: Record<string, unknown>, accountId: string): Connection | undefined {
+export function homeConnection(
+  value: Record<string, unknown>,
+  accountId: string,
+): Connection | undefined {
   const { endpoint, heart_being_id: being, auth_mode: authMode, credential } = value;
-  if (typeof endpoint !== 'string' || !URL.canParse(endpoint) ||
-      typeof being !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(being) ||
-      typeof credential !== 'string' || !/^[!-~]{1,2048}$/.test(credential) ||
-      (authMode !== 'loom_token' && authMode !== 'relay_header')) return;
+  if (
+    typeof endpoint !== 'string' ||
+    !URL.canParse(endpoint) ||
+    typeof being !== 'string' ||
+    !/^[a-zA-Z0-9_-]+$/.test(being) ||
+    typeof credential !== 'string' ||
+    !/^[!-~]{1,2048}$/.test(credential) ||
+    (authMode !== 'loom_token' && authMode !== 'relay_header')
+  )
+    return;
   const url = new URL(endpoint);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-      (url.pathname !== '/' + being && url.pathname !== '/' + being + '/')) return;
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== '/' + being && url.pathname !== '/' + being + '/')
+  )
+    return;
   const base = url.origin + '/' + being;
-  return { endpoint: base, being, authMode, homeAccountId: accountId,
-    token: authMode === 'loom_token' ? credential : '', relaySecret: authMode === 'relay_header' ? credential : '',
-    link: authMode === 'loom_token' ? base + '/?token=' + encodeURIComponent(credential) : base };
+  return {
+    endpoint: base,
+    being,
+    authMode,
+    homeAccountId: accountId,
+    token: authMode === 'loom_token' ? credential : '',
+    relaySecret: authMode === 'relay_header' ? credential : '',
+    link: authMode === 'loom_token' ? base + '/?token=' + encodeURIComponent(credential) : base,
+  };
 }
 
 export function redact(text: string, secrets: string[] = []): string {
   let safe = text.replace(/\u001b\[[0-9;]*m/g, '');
-  for (const secret of secrets.filter(Boolean).flatMap(value => [value, encodeURIComponent(value)]).sort((a, b) => b.length - a.length)) safe = safe.split(secret).join('[redacted]');
+  for (const secret of secrets
+    .filter(Boolean)
+    .flatMap((value) => [value, encodeURIComponent(value)])
+    .sort((a, b) => b.length - a.length))
+    safe = safe.split(secret).join('[redacted]');
   return safe.replace(/((?:token|secret|api_key)=)[^\s&"']+/gi, '$1[redacted]');
 }
 
 /** Scrub credential fields in external log text before it is embedded in JSON or archived. */
 export function redactLog(text: string, secrets: string[]): string {
   return redact(text, secrets)
-    .replace(/((?:authorization|x-relay-secret)\s*[":=]+\s*["']?)(?:bearer\s+)?[^\s,"'}]+/gi, '$1[redacted]')
-    .replace(/(["']?(?:token|secret|password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,"'}]+)/gi,
-      (_match, prefix: string, value: string) => prefix + (value.startsWith('"') ? '"[redacted]"' : value.startsWith("'") ? "'[redacted]'" : '[redacted]'));
+    .replace(
+      /((?:authorization|x-relay-secret)\s*[":=]+\s*["']?)(?:bearer\s+)?[^\s,"'}]+/gi,
+      '$1[redacted]',
+    )
+    .replace(
+      /(["']?(?:token|secret|password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,"'}]+)/gi,
+      (_match, prefix: string, value: string) =>
+        prefix +
+        (value.startsWith('"')
+          ? '"[redacted]"'
+          : value.startsWith("'")
+            ? "'[redacted]'"
+            : '[redacted]'),
+    );
 }
