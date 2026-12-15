@@ -80,10 +80,14 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
     expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('being-app', process.execPath, [process.argv[1]]);
     window.show.mockClear();
     app.emit('open-url', { preventDefault() {} }, 'being-app://connector/complete?token=fixture');
+    app.emit('open-url', { preventDefault() {} }, 'being-app://login/complete#fixture');
+    app.emit('second-instance', {}, ['portal-desktop.exe', 'being-app://login/complete?code=fixture']);
     expect(window.show).not.toHaveBeenCalled();
     app.emit('open-url', { preventDefault() {} }, 'being-app://connector/complete');
     app.emit('second-instance', {}, ['portal-desktop.exe', 'being-app://connector/complete']);
-    expect(window.show).toHaveBeenCalledTimes(2);
+    app.emit('open-url', { preventDefault() {} }, 'being-app://login/complete');
+    app.emit('second-instance', {}, ['portal-desktop.exe', 'being-app://login/complete']);
+    expect(window.show).toHaveBeenCalledTimes(4);
     expect(createMainWindow).toHaveBeenCalledOnce();
     window.webContents.mainFrame = { url: 'beings://desktop/' };
     const request = { sender: window.webContents, senderFrame: window.webContents.mainFrame };

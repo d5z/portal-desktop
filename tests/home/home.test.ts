@@ -20,6 +20,18 @@ function identity(nonce: string, extra = {}) {
 }
 const jsonResponse = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const registeredScope = 'openid profile email offline_access being:read being:write account:write files:read files:write computer:read computer:write computer:exec computer:connect';
+function browserCallback(auth: URL, fields: Record<string, string>) {
+  const query = new URLSearchParams({ state: auth.searchParams.get('state')!, ...fields });
+  return fetch(HOME_CALLBACK + '?' + query, { redirect: 'manual' });
+}
+async function expectResult(browser: Promise<Response>, result: string) {
+  const response = await browser;
+  expect(response.status).toBe(303);
+  expect(response.headers.get('location')).toBe(HOME_ORIGIN + '/loginDeepPage#' + result);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+  expect(await response.text()).toBe('');
+}
 async function loggedIn(scope = registeredScope) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'home-unit-')); directories.push(dir);
   let auth = new URL(HOME_ORIGIN), counter = 0;
@@ -37,16 +49,40 @@ async function loggedIn(scope = registeredScope) {
     if (pathname.endsWith('/revoke')) return new Response(null, { status: 200 });
     return jsonResponse({ ok: true });
   });
+  let browser!: Promise<Response>;
   const client = new HomeClient(dir, storage, async value => {
     auth = new URL(value);
     // Exercise the real loopback HTTP listener and the CSRF check.
     const rejected = await fetch(HOME_CALLBACK + '?state=wrong&code=ignored'); expect(rejected.status).toBe(400);
-    await fetch(HOME_CALLBACK + '?' + new URLSearchParams({ state: auth.searchParams.get('state')!, code: 'code-fixture' }));
+    // Browser launch returns before the loopback response, just like shell.openExternal.
+    browser = browserCallback(auth, { code: 'code-fixture' });
   }, fetcher);
   await client.login(() => {});
+  await expectResult(browser, 'complete');
   return { client, fetcher, dir, auth };
 }
 describe('Home OAuth and credential boundary', () => {
+  it.each([
+    ['access_denied', 'cancelled'],
+    ['server_error', 'failed'],
+    ['invalid_token_response', 'failed'],
+  ])('redirects %s without sending credentials to the result page', async (reason, result) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'home-result-')); directories.push(dir);
+    let browser!: Promise<Response>;
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      if (new URL(String(input)).pathname.endsWith('/being-desktop'))
+        return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', audience: 'urn:being:home', scope: registeredScope });
+      return jsonResponse({ error: 'invalid_grant' }, 400);
+    });
+    const client = new HomeClient(dir, storage, async url => {
+      browser = browserCallback(new URL(url), reason === 'invalid_token_response'
+        ? { code: 'rejected-code' } : { error: reason, error_description: 'private' });
+    }, fetcher);
+    await expect(client.login(() => {})).rejects.toThrow();
+    await expectResult(browser, result);
+    expect(client.authenticated).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(reason === 'invalid_token_response' ? 2 : 1);
+  });
   it.each(['/being-desktop', '/token', '/openid-configuration', '/keys'])('cancels login during %s and immediately permits a fresh login', async stage => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'home-cancel-')); directories.push(dir);
     let blocked = true, stalledSignal: AbortSignal | undefined, auth = new URL(HOME_ORIGIN);
@@ -61,9 +97,10 @@ describe('Home OAuth and credential boundary', () => {
       if (pathname.endsWith('/openid-configuration')) return jsonResponse({ issuer: HOME_ORIGIN + '/oidc/', jwks_uri: HOME_ORIGIN + '/oidc/keys' });
       return jsonResponse({ keys: [jwk] });
     });
+    let browser: Promise<Response> | undefined;
     const client = new HomeClient(dir, storage, async url => {
       auth = new URL(url);
-      await fetch(HOME_CALLBACK + '?' + new URLSearchParams({ state: auth.searchParams.get('state')!, code: 'fixture' }));
+      browser = browserCallback(auth, { code: 'fixture' });
     }, fetcher);
     const pending = client.login(() => {});
     const cancelled = expect(pending).rejects.toThrow('登录已取消');
@@ -71,11 +108,13 @@ describe('Home OAuth and credential boundary', () => {
     client.cancelLogin();
     expect(stalledSignal!.aborted).toBe(true);
     await cancelled;
+    if (stage !== '/being-desktop') await expectResult(browser!, 'cancelled');
     expect(client.authenticating).toBe(false);
     expect(client.authenticated).toBe(false);
     await expect(readFile(path.join(dir, 'home-session.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     blocked = false;
     await client.login(() => {});
+    await expectResult(browser!, 'complete');
     expect(client.authenticated).toBe(true);
   });
   it('requests every registered permission, including file access and newly advertised scopes', async () => {
