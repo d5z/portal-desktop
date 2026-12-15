@@ -290,7 +290,7 @@ it('keeps the generated Home profile when adding a model after automatic binding
   const { controller, store, file, start, stop } = await fixture();
   const home = { ...store.connection!, homeAccountId: 'home-account', authMode: 'loom_token' as const };
   await store.save(store.settings, true, home);
-  await controller.startHomeConnection(home);
+  await controller.startHomeConnection(home, 'automatic');
   const primary = (await controller.subagentConfig()).profiles![0];
   await controller.save({
     ...store.settings,
