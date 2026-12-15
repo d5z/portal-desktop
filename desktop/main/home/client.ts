@@ -62,7 +62,7 @@ export class HomeClient {
   private refreshFlight?: { generation: number; request: AbortController; promise: Promise<void> };
   onBeingConnection?: (binding: unknown, session: number) => void;
   private writes: Promise<unknown> = Promise.resolve();
-  private cancelAuth?: () => void;
+  private pendingLogin?: { cancel(): void; dismissed: boolean; opened: boolean };
   private requests = new Set<AbortController>();
   private requestGeneration = 0;
   cancelRequests() {
@@ -94,7 +94,10 @@ export class HomeClient {
     return this.saved?.pending;
   }
   get authenticating() {
-    return !!this.cancelAuth;
+    return !!this.pendingLogin && !this.pendingLogin.dismissed;
+  }
+  get loginDismissed() {
+    return this.pendingLogin?.dismissed === true;
   }
   private get file() {
     return path.join(this.directory, HOME_DEV ? 'home-session-dev.json' : 'home-session.json');
@@ -331,10 +334,16 @@ export class HomeClient {
     }
   }
   cancelLogin() {
-    this.cancelAuth?.();
+    this.pendingLogin?.cancel();
+  }
+  dismissLogin() {
+    const pending = this.pendingLogin;
+    if (!pending) return;
+    pending.dismissed = true;
+    if (!pending.opened) pending.cancel();
   }
   async login(changed: () => void) {
-    if (this.cancelAuth) return;
+    if (this.pendingLogin) return;
     if (!this.storage.isEncryptionAvailable()) throw new Error(t('unlockKeyStore'));
     this.refreshFlight?.request.abort();
     this.cancelRequests();
@@ -350,7 +359,7 @@ export class HomeClient {
     });
     void callback.catch(() => {});
     let browserResponse: ServerResponse | undefined;
-    let outcome: 'complete' | 'cancelled' | 'failed' = 'failed';
+    let outcome: 'complete' | 'failed' = 'failed';
     const server = createServer((req, res) => {
       const url = new URL(req.url || '/', HOME_CALLBACK);
       res.setHeader('Cache-Control', 'no-store');
@@ -369,12 +378,9 @@ export class HomeClient {
       // Keep only the first matching callback open until the session is committed.
       browserResponse = res;
       const code = url.searchParams.get('code');
-      const errors = url.searchParams.getAll('error');
-      if (code && url.searchParams.getAll('code').length === 1 && !errors.length) {
+      if (code && url.searchParams.getAll('code').length === 1 && !url.searchParams.has('error')) {
         finish(code);
       } else {
-        if (!url.searchParams.has('code') && errors.length === 1 && errors[0] === 'access_denied')
-          outcome = 'cancelled';
         fail(new Error(t('signInDenied')));
       }
     });
@@ -384,7 +390,8 @@ export class HomeClient {
       request.abort();
       fail(new Error(t('signInCanceled')));
     };
-    this.cancelAuth = cancel;
+    const pending = { cancel, dismissed: false, opened: false };
+    this.pendingLogin = pending;
     changed();
     try {
       await new Promise<void>((resolve, reject) => {
@@ -423,6 +430,7 @@ export class HomeClient {
         ...(this.desktopLoginRequired ? { prompt: 'login' } : {}),
       }).toString();
       if (generation !== this.generation) throw new Error(t('signInCanceled'));
+      pending.opened = true;
       await this.openExternal(url.href);
       const code = await callback;
       const result = await this.tokenRequest(
@@ -469,11 +477,12 @@ export class HomeClient {
       server.close();
       const response = browserResponse;
       if (response && !response.destroyed) {
-        const result = request.signal.aborted ? 'cancelled' : outcome;
-        response.writeHead(303, {
-          Location: `${HOME_LOGIN_RESULT}#${result}`,
-          Connection: 'close',
-        });
+        if (request.signal.aborted) response.writeHead(204, { Connection: 'close' });
+        else
+          response.writeHead(303, {
+            Location: `${HOME_LOGIN_RESULT}#${outcome}`,
+            Connection: 'close',
+          });
         // Do not tear down the loopback socket before the browser receives the redirect.
         await new Promise<void>((resolve) => {
           response.once('close', resolve);
@@ -481,7 +490,7 @@ export class HomeClient {
         });
       }
       server.closeAllConnections();
-      if (this.cancelAuth === cancel) this.cancelAuth = undefined;
+      if (this.pendingLogin === pending) this.pendingLogin = undefined;
       changed();
     }
   }

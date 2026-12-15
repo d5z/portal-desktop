@@ -53,6 +53,7 @@ export class HomeService {
   private generation = 0;
   private refreshFlight?: Promise<HomeState>;
   private actionFlight?: Promise<HomeState>;
+  private loginWait?: (state: HomeState) => void;
   private me?: HomeMe;
   private authorizedConnection?: { session: number; link: string };
   private readyChat?: { session: number; beingId: string };
@@ -309,8 +310,12 @@ export class HomeService {
       return Promise.resolve(this.state);
     }
     if (action === 'cancel-login') {
-      this.client.cancelLogin();
-      return Promise.resolve(this.update());
+      // Release the UI, but keep the current browser's PKCE callback alive.
+      this.client.dismissLogin();
+      const state = this.update();
+      this.loginWait?.(state);
+      this.loginWait = undefined;
+      return Promise.resolve(state);
     }
     if (action === 'logout') {
       this.closeWebTools?.();
@@ -332,19 +337,41 @@ export class HomeService {
         .then(() => this.update())
         .catch((error) => this.update({ error: error.message }));
     }
-    if (this.actionFlight) return Promise.resolve(this.state);
+    if (this.actionFlight) {
+      if (action === 'login' && this.client.loginDismissed) {
+        // A new sign-in replaces the dismissed attempt only after it releases the port.
+        const generation = this.generation;
+        this.client.cancelLogin();
+        return this.actionFlight.then(() =>
+          generation === this.generation && !this.client.authenticated
+            ? this.action('login')
+            : this.state,
+        );
+      }
+      return Promise.resolve(this.state);
+    }
     const generation = this.generation,
       viewIntent = this.viewIntent;
     const flight = this.perform(action, generation, viewIntent).catch((error) => {
-      if (generation !== this.generation) return this.state;
+      if (generation !== this.generation || (action === 'login' && !this.loginWait))
+        return this.state;
       return this.update({
         error: error instanceof Error ? error.message : t('cloudActionFailed'),
       });
     });
     this.actionFlight = flight;
     void flight.finally(() => {
-      if (this.actionFlight === flight) this.actionFlight = undefined;
+      if (this.actionFlight === flight) {
+        this.actionFlight = undefined;
+        this.loginWait = undefined;
+      }
     });
+    if (action === 'login') {
+      const dismissed = new Promise<HomeState>((resolve) => {
+        this.loginWait = resolve;
+      });
+      return Promise.race([flight, dismissed]);
+    }
     return flight;
   }
   async authorizeRelink(connection: Connection) {

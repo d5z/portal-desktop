@@ -691,7 +691,7 @@ export const messages = {
     en: 'No connection details for your Being yet.',
     zh: '暂未获取到你的 Being 连接信息。',
   },
-  cancelSignIn: { en: 'Cancel sign-in', zh: '取消登录' },
+  cancelSignIn: { en: 'Stop waiting', zh: '取消等待' },
   connectMyBeing: { en: 'Connect my Being', zh: '连接我的 Being' },
   setUpBeing: { en: 'Set up Being', zh: '初始化 Being' },
   linkBeing: { en: 'Link Being', zh: '前往绑定 Being' },

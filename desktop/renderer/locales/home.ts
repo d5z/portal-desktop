@@ -21,7 +21,7 @@ export const messages = {
     en: 'Authorize in your default browser, then return here.',
     zh: '在系统浏览器中完成授权，然后回到这里。',
   },
-  cancelSignIn: { en: 'Cancel sign-in', zh: '取消登录' },
+  cancelSignIn: { en: 'Stop waiting', zh: '取消等待' },
   connectCloudComputer: { en: 'Connect cloud computer', zh: '连接云电脑' },
   signInToUseYourCloud: {
     en: 'Sign in to use your cloud browser.',
