@@ -175,10 +175,10 @@ try {
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
   await page.evaluate(() => { connectorFixture.holdLogin = true; });
   await button('登录 Home').click();
-  await button('取消等待').waitFor();
+  await button('取消登录').waitFor();
   await settings.getByRole('tab', { name: '通用', exact: true }).click();
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
-  await button('取消等待').click();
+  await button('取消登录').click();
   await button('登录 Home').waitFor();
   assert.equal(await settings.getByRole('alert').filter({ hasText: '登录已取消' }).count(), 0);
   await page.evaluate(() => { connectorFixture.holdLogin = false; });

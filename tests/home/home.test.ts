@@ -121,7 +121,7 @@ describe('Home OAuth and credential boundary', () => {
     await expectResult(browser!, 'complete');
     expect(client.authenticated).toBe(true);
   });
-  it.each([false, true])('keeps browser login valid after dismissing the desktop wait (new attempt: %s)', async retry => {
+  it.each([false, true])('ignores a cancelled browser callback (new attempt: %s)', async retry => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'home-dismiss-')); directories.push(dir);
     const pages: URL[] = [];
     const fetcher = vi.fn<typeof fetch>(async input => {
@@ -140,11 +140,15 @@ describe('Home OAuth and credential boundary', () => {
       await service.action('cancel-login');
       expect(await first).toMatchObject({ authenticating: false, authenticated: false });
       const second = retry ? service.action('login') : undefined;
-      if (retry) {
-        await vi.waitFor(() => expect(pages).toHaveLength(2));
-        expect((await browserCallback(pages[0], { code: 'stale' })).status).toBe(400);
-      }
-      await expectResult(browserCallback(pages.at(-1)!, { code: 'valid' }), 'complete');
+      if (retry) await vi.waitFor(() => expect(pages).toHaveLength(2));
+      const stale = await browserCallback(pages[0], { code: 'stale' });
+      expect(stale.status).toBe(204);
+      expect(stale.headers.has('location')).toBe(false);
+      expect(client.authenticated).toBe(false);
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/token'))).toBe(false);
+      await expect(readFile(path.join(dir, 'home-session.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      if (!retry) return;
+      await expectResult(browserCallback(pages[1], { code: 'valid' }), 'complete');
       await second;
       await vi.waitFor(() => expect(service.state).toMatchObject({ authenticated: true, username: 'fixture' }));
       expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);

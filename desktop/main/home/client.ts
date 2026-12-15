@@ -62,7 +62,8 @@ export class HomeClient {
   private refreshFlight?: { generation: number; request: AbortController; promise: Promise<void> };
   onBeingConnection?: (binding: unknown, session: number) => void;
   private writes: Promise<unknown> = Promise.resolve();
-  private pendingLogin?: { cancel(): void; dismissed: boolean; opened: boolean };
+  private cancelAuth?: (reason?: 'user') => void;
+  private cancelledCallback?: { state: string; close(): void };
   private requests = new Set<AbortController>();
   private requestGeneration = 0;
   cancelRequests() {
@@ -94,10 +95,7 @@ export class HomeClient {
     return this.saved?.pending;
   }
   get authenticating() {
-    return !!this.pendingLogin && !this.pendingLogin.dismissed;
-  }
-  get loginDismissed() {
-    return this.pendingLogin?.dismissed === true;
+    return !!this.cancelAuth;
   }
   private get file() {
     return path.join(this.directory, HOME_DEV ? 'home-session-dev.json' : 'home-session.json');
@@ -130,8 +128,7 @@ export class HomeClient {
         throw new Error(t('credentialsUnreadable'));
     }
   }
-  private persist() {
-    const value = this.saved;
+  private persist(value = this.saved) {
     const write = async () => {
       if (!value) {
         await rm(this.file, { force: true });
@@ -333,17 +330,14 @@ export class HomeClient {
       this.requests.delete(request);
     }
   }
-  cancelLogin() {
-    this.pendingLogin?.cancel();
-  }
-  dismissLogin() {
-    const pending = this.pendingLogin;
-    if (!pending) return;
-    pending.dismissed = true;
-    if (!pending.opened) pending.cancel();
+  cancelLogin(reason?: 'user') {
+    this.cancelledCallback?.close();
+    this.cancelAuth?.(reason);
   }
   async login(changed: () => void) {
-    if (this.pendingLogin) return;
+    if (this.cancelAuth) return;
+    const previousState = this.cancelledCallback?.state;
+    this.cancelledCallback?.close();
     if (!this.storage.isEncryptionAvailable()) throw new Error(t('unlockKeyStore'));
     this.refreshFlight?.request.abort();
     this.cancelRequests();
@@ -358,6 +352,7 @@ export class HomeClient {
       fail = reject;
     });
     void callback.catch(() => {});
+    let browserOpened = false;
     let browserResponse: ServerResponse | undefined;
     let outcome: 'complete' | 'failed' = 'failed';
     const server = createServer((req, res) => {
@@ -369,10 +364,16 @@ export class HomeClient {
         req.method !== 'GET' ||
         req.headers.host !== '127.0.0.1:47831' ||
         url.pathname !== '/oauth/callback' ||
-        url.searchParams.getAll('state').length !== 1 ||
-        url.searchParams.get('state') !== state
+        url.searchParams.getAll('state').length !== 1
       ) {
         res.writeHead(400).end();
+        return;
+      }
+      const returnedState = url.searchParams.get('state');
+      if (returnedState !== state || request.signal.aborted) {
+        // A late browser submission must never authorize a cancelled or newer login.
+        const cancelled = returnedState === previousState || returnedState === state;
+        res.writeHead(cancelled ? 204 : 400, { Connection: 'close' }).end();
         return;
       }
       // Keep only the first matching callback open until the session is committed.
@@ -384,14 +385,32 @@ export class HomeClient {
         fail(new Error(t('signInDenied')));
       }
     });
-    const timer = setTimeout(() => fail(new Error(t('signInTimeout'))), 5 * 60_000);
-    const cancel = () => {
+    const timer = setTimeout(() => {
+      if (request.signal.aborted) this.cancelledCallback?.close();
+      else fail(new Error(t('signInTimeout')));
+    }, 5 * 60_000);
+    const cancel = (reason?: 'user') => {
+      if (request.signal.aborted) return;
+      // Only keep an inert HTTP listener until the original deadline. Closing it
+      // immediately would send the open browser tab to a refused connection.
+      if (reason === 'user' && browserOpened && !browserResponse) {
+        this.cancelledCallback = {
+          state,
+          close: () => {
+            clearTimeout(timer);
+            server.close();
+            server.closeAllConnections();
+            this.cancelledCallback = undefined;
+          },
+        };
+        server.unref();
+        timer.unref();
+      }
       this.generation++;
       request.abort();
       fail(new Error(t('signInCanceled')));
     };
-    const pending = { cancel, dismissed: false, opened: false };
-    this.pendingLogin = pending;
+    this.cancelAuth = cancel;
     changed();
     try {
       await new Promise<void>((resolve, reject) => {
@@ -430,9 +449,10 @@ export class HomeClient {
         ...(this.desktopLoginRequired ? { prompt: 'login' } : {}),
       }).toString();
       if (generation !== this.generation) throw new Error(t('signInCanceled'));
-      pending.opened = true;
+      browserOpened = true;
       await this.openExternal(url.href);
       const code = await callback;
+      request.signal.throwIfAborted();
       const result = await this.tokenRequest(
         {
           grant_type: 'authorization_code',
@@ -453,28 +473,34 @@ export class HomeClient {
       });
       const subject = verifyIdentityToken(result.id_token || '', keys, nonce);
       if (generation !== this.generation) throw new Error(t('signInCanceled'));
-      this.saved = { version: 1, tokens: this.tokens(result, subject) };
+      const session: Saved = { version: 1, tokens: this.tokens(result, subject) };
+      await this.persist(session);
       try {
-        await this.persist();
+        request.signal.throwIfAborted();
         await writeFile(
           this.file + '.desktop-login',
           this.desktopRelinkRequired ? 'relink' : 'required',
           { mode: 0o600 },
         );
-        this.desktopLoginRequired = true;
+        request.signal.throwIfAborted();
       } catch (error) {
-        if (generation === this.generation) this.saved = undefined;
+        await this.persist();
         throw error;
       }
-      if (generation !== this.generation) throw new Error(t('signInCanceled'));
+      this.saved = session;
+      this.desktopLoginRequired = true;
+      this.cancelAuth = undefined;
       outcome = 'complete';
       this.onBeingConnection?.(result.being_connection, generation);
     } catch (error) {
       if (request.signal.aborted) throw new Error(t('signInCanceled'));
       throw error;
     } finally {
-      clearTimeout(timer);
-      server.close();
+      const keepListener = this.cancelledCallback?.state === state;
+      if (!keepListener) {
+        clearTimeout(timer);
+        server.close();
+      }
       const response = browserResponse;
       if (response && !response.destroyed) {
         if (request.signal.aborted) response.writeHead(204, { Connection: 'close' });
@@ -489,8 +515,8 @@ export class HomeClient {
           response.end();
         });
       }
-      server.closeAllConnections();
-      if (this.pendingLogin === pending) this.pendingLogin = undefined;
+      if (!keepListener) server.closeAllConnections();
+      if (this.cancelAuth === cancel) this.cancelAuth = undefined;
       changed();
     }
   }
