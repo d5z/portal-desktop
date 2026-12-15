@@ -25,11 +25,12 @@
   }
 }
 
-.status {
+.identity > .status {
   display: grid;
   inline-size: 32px;
   block-size: 32px;
   place-items: center;
+  padding: 0;
   border-radius: var(--work-control-radius);
   background: color-mix(in srgb, currentcolor 8%, var(--bg));
   color: var(--work-link);

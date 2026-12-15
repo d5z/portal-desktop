@@ -602,6 +602,29 @@ workTest: try {
       assert.equal(surface.borderRadius, '0px');
     }
     await captureFrame('things-transparent-sidebar-light');
+    const handle = sidebar.getByRole('separator', { name: '调整事项侧栏宽度' });
+    const sidebarBounds = await sidebar.boundingBox();
+    const gutter = await handle.boundingBox();
+    const row = await sidebar.getByRole('button', { name: '全部任务', exact: true }).boundingBox();
+    const x = sidebarBounds.x + sidebarBounds.width;
+    const y = gutter.y + gutter.height / 2;
+    assert.ok(gutter.x >= row.x + row.width, 'the handle clears the sidebar controls');
+    assert.equal(gutter.x + gutter.width, x + parseFloat(standalone.tasks.borderLeftWidth));
+    await page.mouse.move(x, y);
+    assert.equal(await handle.evaluate(el => getComputedStyle(el, '::before').content), 'none',
+      'the task border is the only visible divider');
+    const hovered = await surfaces();
+    assert.notEqual(hovered.tasks.borderLeftColor, standalone.tasks.borderLeftColor);
+    await page.mouse.down();
+    await page.mouse.move(x + 24, y);
+    assert.notEqual((await surfaces()).tasks.borderLeftColor, hovered.tasks.borderLeftColor);
+    await page.mouse.up();
+    assert.equal((await sidebar.boundingBox()).width, sidebarBounds.width + 24);
+    await handle.press('ArrowLeft');
+    assert.equal((await sidebar.boundingBox()).width, sidebarBounds.width);
+    await page.mouse.move(34, 820);
+    await sidebarToggle.focus();
+    assert.deepEqual((await surfaces()).tasks, standalone.tasks);
     await page.getByRole('button', { name: '收起事项侧栏', exact: true }).click();
     await sidebar.waitFor({ state: 'hidden' });
     await split.click();
@@ -625,6 +648,7 @@ workTest: try {
     await page.locator('[data-things-surface] > [data-compact="true"]').waitFor();
     await sidebarToggle.click();
     await sidebar.waitFor();
+    assert.equal(await handle.count(), 0, 'a compact drawer has no resize handle');
     assert.notEqual((await surfaces()).navigation.backgroundColor, 'rgba(0, 0, 0, 0)', 'the compact overlay covers the underlying task text');
     await page.keyboard.press('Escape');
     await sidebar.waitFor({ state: 'hidden' });
@@ -885,6 +909,11 @@ workTest: try {
     await stateOptions.getByRole('option', { name: '未完成', exact: true }).click();
     await goalRing.locator('svg > path').waitFor({ state: 'detached' });
     await goalRow.getByRole('button', { name: goal.title, exact: true }).click();
+    const goalStatus = page.getByRole('button', { name: `修改「${goal.title}」状态`, exact: true });
+    const statusButton = await goalStatus.boundingBox();
+    const statusIcon = await goalStatus.locator('svg').boundingBox();
+    assert.equal(statusIcon.x + statusIcon.width / 2, statusButton.x + statusButton.width / 2);
+    assert.equal(statusIcon.y + statusIcon.height / 2, statusButton.y + statusButton.height / 2);
     const detail = page.getByRole('group', { name: '任务进度', exact: true });
     assert.deepEqual(await progressValues(detail.getByRole('progressbar')), [1, 2]);
     assert.equal((await callWork('goal ' + goal.id)).tasks.length, 6);
