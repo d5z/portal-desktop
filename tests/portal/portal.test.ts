@@ -114,6 +114,8 @@ describe('Portal supervision', () => {
       expect(process.env.NODE_OPTIONS).toBe(overrides.NODE_OPTIONS);
     } finally {
       vi.unstubAllEnvs();
+      // The fake PID must never reach Windows taskkill.
+      f.children[0]?.emit('exit', 0);
       await f.portal.stop();
     }
   });
