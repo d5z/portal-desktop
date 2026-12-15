@@ -114,6 +114,7 @@ describe('Portal supervision', () => {
       expect(process.env.NODE_OPTIONS).toBe(overrides.NODE_OPTIONS);
     } finally {
       vi.unstubAllEnvs();
+      f.children[0]?.emit('exit', 0);
       await f.portal.stop();
     }
   });
