@@ -14,7 +14,7 @@ import type { Connection } from '../chat/connection';
 import { probeSubagentModel } from './probe';
 import { runSubagentInstaller } from './installer';
 import { parse, stringify } from 'smol-toml';
-import { privateSubagent, record, type Model } from './config';
+import { privateSubagent, record, type Model, type PrivateSubagent } from './config';
 import type { DefaultThinking } from '../../shared/subagent/model';
 import {
   activateProfiles,
@@ -29,64 +29,77 @@ function defaultConfigPath(directory: string, settings: Settings) {
   return settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
 }
 
+async function readStoredSubagent(file: string): Promise<PrivateSubagent> {
+  try {
+    return privateSubagent(parse(await readFile(file, 'utf8')));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new Error(t('configReadFailed'));
+  }
+}
+
+function changesDefault(profile: SubagentProfileChange | undefined, defaultId?: string) {
+  return (
+    !profile ||
+    !defaultId ||
+    profile.action === 'default' ||
+    (profile.action === 'edit' && profile.id === defaultId)
+  );
+}
+
+/** Portal reloads model profiles per task, but reads the capability switch only at startup. */
+export async function canUpdateProfileLive(settings: Settings, profile: SubagentProfileChange) {
+  if (!settings.portalConfigPath) return false;
+  const previous = await readStoredSubagent(settings.portalConfigPath);
+  if (
+    !previous.model?.model ||
+    (previous.inherited_from && previous.inherited_from !== settings.endpoint)
+  )
+    return false;
+  return !(previous.desktop_retry_sync && changesDefault(profile, previous.default_profile));
+}
+
 /** Read only the public fields; never return a stored key to a renderer. */
 export async function readSubagentConfig(
   directory: string,
   settings: Settings,
 ): Promise<SubagentConfig> {
-  const config = defaultConfigPath(directory, settings);
-  try {
-    const document = parse(await readFile(config, 'utf8'));
-    const subagent = privateSubagent(document);
-    const sameOwner =
-      subagent.inherited_from === undefined || subagent.inherited_from === settings.endpoint;
-    const model = sameOwner ? subagent.model || {} : {};
-    const string = (key: keyof typeof model) => model[key] || '';
-    return {
-      enabled: subagent?.enabled !== false,
-      ...(settings.endpoint || subagent.profiles?.length
-        ? {
-            profiles: publicProfiles(
-              sameOwner ? (subagent.profiles ?? []) : [],
-              subagent.default_profile,
-            ),
-          }
-        : {}),
-      ...(subagent.max_concurrent !== undefined && {
-        max_concurrent: Math.max(1, subagent.max_concurrent),
-      }),
-      inherit_model:
-        !sameOwner || (subagent?.model_source !== 'custom' && subagent?.inherit_model !== false),
-      provider: string('provider'),
-      model: string('model'),
-      thinking: string('thinking') || 'medium',
-      ...(sameOwner && subagent.default_thinking
-        ? { default_thinking: subagent.default_thinking }
-        : {}),
-      api_key_configured: Boolean(string('api_key')),
-      ...(sameOwner && subagent?.validated_at ? { validated_at: subagent.validated_at } : {}),
-      ...(string('base_url') ? { base_url: string('base_url'), api: string('api') } : {}),
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return {
-        enabled: true,
-        ...(settings.endpoint && { profiles: [] }),
-        inherit_model: true,
-        provider: '',
-        model: '',
-        thinking: 'medium',
-        api_key_configured: false,
-      };
-    throw new Error(t('configReadFailed'));
-  }
+  const subagent = await readStoredSubagent(defaultConfigPath(directory, settings));
+  const sameOwner =
+    subagent.inherited_from === undefined || subagent.inherited_from === settings.endpoint;
+  const model = sameOwner ? subagent.model || {} : {};
+  const string = (key: keyof typeof model) => model[key] || '';
+  return {
+    enabled: subagent?.enabled !== false,
+    ...(settings.endpoint || subagent.profiles?.length
+      ? {
+          profiles: publicProfiles(
+            sameOwner ? (subagent.profiles ?? []) : [],
+            subagent.default_profile,
+          ),
+        }
+      : {}),
+    ...(subagent.max_concurrent !== undefined && {
+      max_concurrent: Math.max(1, subagent.max_concurrent),
+    }),
+    inherit_model:
+      !sameOwner || (subagent?.model_source !== 'custom' && subagent?.inherit_model !== false),
+    provider: string('provider'),
+    model: string('model'),
+    thinking: string('thinking') || 'medium',
+    ...(sameOwner && subagent.default_thinking
+      ? { default_thinking: subagent.default_thinking }
+      : {}),
+    api_key_configured: Boolean(string('api_key')),
+    ...(sameOwner && subagent?.validated_at ? { validated_at: subagent.validated_at } : {}),
+    ...(string('base_url') ? { base_url: string('base_url'), api: string('api') } : {}),
+  };
 }
 
 type SubagentPreferences = {
   profile?: SubagentProfileChange;
   selfHostedModel?: string;
   defaultThinking?: DefaultThinking;
-  freshConfig?: boolean;
   maxConcurrent?: number;
 };
 
@@ -110,18 +123,17 @@ async function writeSubagentPreferences(
   connection?: Connection,
   request: typeof fetch = fetch,
   {
-    onlyIfChanged,
+    sync,
     profile,
     selfHostedModel,
     defaultThinking,
-    freshConfig,
     maxConcurrent,
-  }: SubagentPreferences & { onlyIfChanged?: boolean } = {},
+  }: SubagentPreferences & { sync?: 'startup' | 'enable' } = {},
 ) {
   const config = defaultConfigPath(directory, settings);
   let contents: string;
   try {
-    contents = freshConfig ? portalConfig(settings) : await readFile(config, 'utf8');
+    contents = await readFile(config, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     contents = portalConfig(settings);
@@ -134,8 +146,12 @@ async function writeSubagentPreferences(
     throw new Error(t('configReadFailed'));
   }
   const previous = privateSubagent(document);
+  const explicitlyDisabled =
+    connection?.homeAccountId && previous.enabled === false && !previous.desktop_retry_sync;
+  if (sync === 'startup' && explicitlyDisabled) return { configPath: config, changed: false };
   const needsRuntimeHint =
-    config === path.join(directory, 'desktop-portal.toml') && !('append_system_prompt' in previous);
+    (connection?.homeAccountId || config === path.join(directory, 'desktop-portal.toml')) &&
+    !('append_system_prompt' in previous);
   const { profiles, defaultId } = activateProfiles(
     document,
     previous,
@@ -143,7 +159,7 @@ async function writeSubagentPreferences(
     connection,
   );
   const active = profiles.find((p) => p.id === defaultId);
-  const retained = onlyIfChanged ? active : undefined;
+  const retained = sync ? active : undefined;
   let candidate: Model | undefined;
   if (profile?.action !== 'remove') {
     if (custom) {
@@ -183,7 +199,7 @@ async function writeSubagentPreferences(
     previous.inherited_from === settings.endpoint &&
     isDeepStrictEqual({ ...previous.model }, selected);
   if (
-    onlyIfChanged &&
+    sync &&
     !needsRuntimeHint &&
     verified &&
     isDeepStrictEqual(
@@ -196,21 +212,23 @@ async function writeSubagentPreferences(
     )
   )
     return { configPath: config, changed: false };
-  const shouldVerify = !onlyIfChanged || (!verified && retained?.self_hosted !== false);
+  const shouldVerify = !sync || (!verified && retained?.self_hosted !== false);
   if (candidate && shouldVerify) await probeSubagentModel(candidate, request);
-  const defaultUpdated =
-    !profile ||
-    profile.action === 'default' ||
-    !active ||
-    (profile.action === 'edit' && profile.id === active.id);
-  const { self_hosted_gateway: _, ...previousSettings } = previous;
+  const defaultUpdated = changesDefault(profile, active?.id);
+  const { self_hosted_gateway: _, desktop_retry_sync, ...previousSettings } = previous;
+  const enabled =
+    previous.enabled !== false ||
+    sync === 'enable' ||
+    (!explicitlyDisabled &&
+      (!profile || !active || (desktop_retry_sync === true && defaultUpdated)));
   document.subagent = {
     ...previousSettings,
     ...(needsRuntimeHint && { append_system_prompt: taskRuntimeHint }),
     ...(primary.self_hosted ? { default_thinking: primary.thinking } : {}),
     ...(maxConcurrent !== undefined && { max_concurrent: maxConcurrent }),
     ...(defaultUpdated && shouldVerify ? { validated_at: Date.now() } : {}),
-    enabled: profile && active ? previous.enabled !== false : true,
+    enabled,
+    ...(!enabled && desktop_retry_sync && { desktop_retry_sync }),
     auto_install: true,
     inherit_model: true,
     model_source: primary.self_hosted ? 'loom' : 'custom',
@@ -281,10 +299,11 @@ export async function syncSubagentModel(
   settings: Settings,
   connection: Connection,
   request: typeof fetch = fetch,
+  sync: 'startup' | 'enable' = 'startup',
 ): Promise<boolean> {
   return (
     await writeSubagentPreferences(directory, settings, undefined, connection, request, {
-      onlyIfChanged: true,
+      sync,
     })
   ).changed;
 }
@@ -318,7 +337,7 @@ export async function setupSubagent(
 export async function setSubagentEnabled(
   directory: string,
   settings: Settings,
-  enabled: boolean,
+  enabled: boolean | 'sync-failed',
 ): Promise<string> {
   const config = defaultConfigPath(directory, settings);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -330,8 +349,12 @@ export async function setSubagentEnabled(
     contents = portalConfig(settings);
   }
   const document = parse(contents);
-  const previous = document.subagent;
-  document.subagent = { ...record(previous), enabled };
+  const { desktop_retry_sync: _, ...previous } = record(document.subagent);
+  document.subagent = {
+    ...previous,
+    enabled: enabled === true,
+    ...(enabled === 'sync-failed' && { desktop_retry_sync: true }),
+  };
   await writeFileAtomically(config, stringify(document));
   return config;
 }

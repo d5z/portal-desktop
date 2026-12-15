@@ -271,6 +271,10 @@ export const messages = {
     zh: 'subagent 当前模型为 {modelId}，其协议 {protocol} 尚未适配插件生成。当前支持 OpenAI Chat Completions 兼容协议。',
   },
   subagentEndpoint: { en: 'Invalid subagent model endpoint.', zh: 'subagent 模型接口地址无效。' },
+  subagentGatewayUnauthorized: {
+    en: 'The current connection does not authorize this Loom gateway. Plugins cannot use the saved configuration.',
+    zh: '当前连接未授权此 Loom 网关，插件无法使用已保存的配置。',
+  },
   subagentCredentials: {
     en: 'Invalid subagent model credential format.',
     zh: 'subagent 模型凭证格式无效。',

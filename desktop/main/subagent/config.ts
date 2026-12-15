@@ -40,6 +40,7 @@ export type PrivateSubagent = {
   max_concurrent?: number;
   default_thinking?: DefaultThinking;
   enabled?: boolean;
+  desktop_retry_sync?: boolean;
   inherit_model?: boolean;
   model_source?: string;
   inherited_from?: string;
@@ -63,7 +64,7 @@ export function privateSubagent(document: TomlTable): PrivateSubagent {
   if (
     (document.subagent !== undefined && sub !== document.subagent) ||
     (sub.model !== undefined && model !== sub.model) ||
-    ['enabled', 'inherit_model'].some(
+    ['enabled', 'desktop_retry_sync', 'inherit_model'].some(
       (key) => sub[key] !== undefined && typeof sub[key] !== 'boolean',
     ) ||
     ['model_source', 'inherited_from', 'default_profile'].some(

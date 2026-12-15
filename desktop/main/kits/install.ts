@@ -21,6 +21,7 @@ import { createGunzip } from 'node:zlib';
 import { homeKitBundlePath, type HomeKitPreparation } from '../../shared/home/api';
 import { TOWN_ORIGIN, TownClient } from '../../shared/town/client';
 import { readKit, kitLocation } from './catalog';
+import type { KitRuntime } from './runtime';
 import { redact } from '../chat/connection';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { groveEntryKind } from '../../shared/plugins/manifest';
@@ -269,11 +270,12 @@ interface Prepared {
   settings: Settings;
   created: number;
 }
+
 export class KitInstaller {
   private pending = new Map<string, Prepared>();
   constructor(
     private fetcher: typeof fetch = fetch,
-    private runtime?: { node: string; pnpm: string; python: string },
+    private runtime?: KitRuntime,
   ) {}
   async prepare(
     id: string,
@@ -513,16 +515,14 @@ export class KitInstaller {
           ...original.slice(1),
         ];
     }
-    const resolve = (root: string) => original.map((v) => v.replaceAll('{{KIT_DIR}}', root));
-    const check = resolve(item.directory);
-    if (check.some((v) => /\{\{.*?\}\}/.test(v))) throw new Error(t('nonportableCommand'));
-    if (!path.isAbsolute(check[0]) && (await exists(path.join(item.directory, check[0]))))
-      check[0] = path.join(item.directory, check[0]);
-    const command = resolve(target);
+    const command = original.map((v) => v.replaceAll('{{KIT_DIR}}', target));
+    if (command.some((v) => /\{\{.*?\}\}/.test(v))) throw new Error(t('nonportableCommand'));
+    // Without a stable path, leave interpreter lookup to Portal's current runtime.
     if (!path.isAbsolute(command[0]) && (await exists(path.join(item.directory, command[0]))))
       command[0] = path.join(target, command[0]);
-    else if (runtime && command[0] === 'node') command[0] = runtime.node;
-    else if (runtime && ['python', 'python3'].includes(command[0])) command[0] = runtime.python;
+    else if (runtime?.stable && command[0] === 'node') command[0] = runtime.node;
+    else if (runtime?.stable && ['python', 'python3'].includes(command[0]))
+      command[0] = runtime.python;
     const finalManifest = { ...item.manifest };
     finalManifest.command = command;
     // Portal owns Kit configuration and process lifecycle. Keep credentials in

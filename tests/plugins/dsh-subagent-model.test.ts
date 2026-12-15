@@ -7,6 +7,8 @@ import { stringify } from 'smol-toml';
 import { resolveSubagentModel } from '../../desktop/main/plugins/dsh/subagent-model';
 import { inspectBeingModel, resolvePluginModel } from '../../desktop/main/plugins/dsh/being-model';
 import { installModelServices } from '../../desktop/main/plugins/dsh/model-services';
+import { parseConnection, type Connection } from '../../desktop/main/chat/connection';
+import { defaultSubagentModel } from '../../desktop/shared/subagent/model';
 import type { Settings } from '../../desktop/shared/types';
 import type { TownDshHostServices } from '../../plugins/sdk/dsh';
 const directories: string[] = [];
@@ -107,5 +109,42 @@ it('does not use a model saved for a different Being', async () => {
   } }));
   const result = await resolveSubagentModel(dir, { endpoint: 'https://example.org/bob' } as Settings);
   expect(result.compatibility.supported).toBe(false);
+  expect(result.services).toBeUndefined();
+});
+
+it('requires the active Loom authorization for a saved gateway but preserves independent custom models', async () => {
+  const dir = await fixture();
+  const file = path.join(dir, 'desktop-portal.toml');
+  const alice = { ...parseConnection('https://example.org/alice/?token=original'), homeAccountId: 'account', authMode: 'loom_token' as const };
+  const settings = { endpoint: alice.endpoint, being: alice.being } as Settings;
+  const saveGateway = (token: string) => writeFile(file, stringify({ subagent: {
+    model_source: 'loom', inherited_from: alice.endpoint,
+    model: { ...defaultSubagentModel(alice.being), api_key: token },
+  } }));
+  await saveGateway(alice.token);
+  let connection: Connection = alice;
+  const resolve = () => resolvePluginModel(dir, settings, true, async () => Response.json({ model: 'being' }), () => connection);
+  expect((await resolve()).services?.apiKey).toBe(alice.token);
+  connection = { ...alice, authMode: 'relay_header', token: '', relaySecret: 'relay' };
+  const relay = await resolve();
+  expect(relay.services).toBeUndefined();
+  expect(relay.compatibility.message).toContain('当前连接未授权此 Loom 网关');
+  connection = { ...alice, token: 'rotated' };
+  expect((await resolve()).services).toBeUndefined();
+  await saveGateway(connection.token);
+  expect((await resolve()).services?.apiKey).toBe('rotated');
+  connection = { ...alice, authMode: 'relay_header', token: '', relaySecret: 'relay' };
+  await writeFile(file, stringify({ subagent: { model_source: 'custom', inherited_from: alice.endpoint,
+    model: { provider: 'openai', model: 'own', api_key: 'independent' } } }));
+  expect((await resolve()).services?.apiKey).toBe('independent');
+});
+
+it('discards a model lookup when authorization changes at the same endpoint', async () => {
+  const dir = await fixture({ provider: 'openai', model: 'private', api_key: 'previous' });
+  let connection = parseConnection('https://example.org/alice/?token=original');
+  const result = await resolvePluginModel(dir, {endpoint:connection.endpoint} as Settings, true, async () => {
+    connection = { ...connection, token: 'rotated' };
+    return Response.json({model:'being'});
+  }, () => connection);
   expect(result.services).toBeUndefined();
 });

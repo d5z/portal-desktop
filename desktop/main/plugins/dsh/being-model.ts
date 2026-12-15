@@ -1,6 +1,7 @@
 import { t } from '../../locales/plugins';
 import { llmPaths } from '../../../shared/llm';
 import type { Settings } from '../../../shared/types';
+import type { Connection } from '../../chat/connection';
 import { resolveSubagentModel } from './subagent-model';
 import type { DshModelCompatibility } from '../../../shared/plugins/dsh';
 
@@ -37,9 +38,13 @@ export async function resolvePluginModel(
   settings: Settings,
   connected: boolean,
   request: (request: Request) => Promise<Response>,
+  currentConnection?: () => Connection | null,
 ) {
+  const connection = currentConnection?.();
   const being = await inspectBeingModel(connected, request);
-  const fallback = await resolveSubagentModel(directory, settings);
+  const fallback = await resolveSubagentModel(directory, settings, process.env, connection);
+  if (currentConnection?.() !== connection)
+    return { compatibility: { supported: false, message: t('beingDisconnected') } };
   return {
     ...fallback,
     compatibility: {

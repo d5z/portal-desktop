@@ -4,11 +4,14 @@ import { existsSync } from 'node:fs';
 import type { HomeKitPreparation } from '../../desktop/shared/home/api';
 import { localKits } from '../../desktop/main/kits/catalog';
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { c as archive } from 'tar';
 import { KitInstaller, archivePath, dotenv, downloadKit, unpackKit } from '../../desktop/main/kits/install';
+import { kitRuntime, migrateKitCommands } from '../../desktop/main/kits/runtime';
+import { SettingsStore } from '../../desktop/main/app/settings';
+import * as fileOperations from '../../desktop/main/platform/file-operations';
 import type { Settings } from '../../desktop/shared/types';
 const dirs: string[] = [];
 const python = path.resolve('resources/portal-runtime/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
@@ -61,9 +64,166 @@ it.each([false, true])('installs a Node Kit through pnpm after approval (legacy 
     await f.installer.install({ticket: plan.ticket, environment: {}}, f.settings);
   } finally { vi.unstubAllEnvs(); }
   const installed = JSON.parse(await readFile(path.join(f.kits, plan.name, 'manifest.json'), 'utf8'));
-  expect(installed.command[0]).toBe(process.execPath);
+  expect(installed.command[0]).toBe('node');
   expect(await readFile(path.join(f.kits, plan.name, 'installed.txt'), 'utf8')).toMatch(/^pnpm\//);
 }, 15000);
+
+it.each(['node', 'python', 'python3'])('keeps %s portable when the app moves', async interpreter => {
+  const f = await fixture({command: [interpreter, '--version']});
+  const plan = await f.installer.prepare('fixture-id', f.settings);
+  await f.installer.install({ticket: plan.ticket, environment: {}}, f.settings);
+  const installed = JSON.parse(await readFile(path.join(f.kits, plan.name, 'manifest.json'), 'utf8'));
+  expect(installed.command).toEqual([interpreter, '--version']);
+});
+
+it.each([true, false])('migrates only receipted bundled Kit commands (previous app present: %s)', async present => {
+  const f = await fixture();
+  const previous = path.join(f.dir, 'old app', 'heart-portal');
+  const runtime = await kitRuntime(f.dir, path.join(f.dir, 'current app', 'portal-runtime'), 'unused');
+  const oldRuntime = await kitRuntime(undefined, path.join(path.dirname(previous), 'portal-runtime'), 'unused');
+  if (present) {
+    for (const file of [oldRuntime.node, oldRuntime.python]) {
+      await mkdir(path.dirname(file), {recursive:true});
+      await writeFile(file, 'old executable');
+    }
+  }
+  const cases = [
+    ['managed', oldRuntime.node, runtime.stable ? runtime.node : 'node'],
+    ['python', oldRuntime.python, runtime.stable ? runtime.python : 'python3'],
+    ['imported', oldRuntime.node, oldRuntime.node],
+    ['author', process.execPath, process.execPath],
+    ['local', path.join(f.kits, 'local', 'node'), path.join(f.kits, 'local', 'node')],
+  ];
+  for (const [name, command] of cases) {
+    const dir = path.join(f.kits, name);
+    await mkdir(dir, {recursive: true});
+    await writeFile(path.join(dir, 'manifest.json'), JSON.stringify({name, version: '1', command: [command, 'arg'], tools: [], extra: true}));
+    if (name !== 'imported') await writeFile(path.join(dir, '.beings-install.json'), JSON.stringify({sha256:'a'.repeat(64)}));
+  }
+  await migrateKitCommands(f.settings, previous, runtime);
+  for (const [name, , command] of cases) {
+    const manifest = JSON.parse(await readFile(path.join(f.kits, name, 'manifest.json'), 'utf8'));
+    expect(manifest).toMatchObject({command: [command, 'arg'], extra: true});
+  }
+});
+
+it('upgrades writable Kits and retries a failed migration after configuration was saved', async () => {
+  const f = await fixture();
+  const previous = path.join(f.dir, 'old', 'heart-portal');
+  const oldRuntime = await kitRuntime(undefined, path.join(f.dir, 'old', 'portal-runtime'), 'unused');
+  const runtime = await kitRuntime(f.dir, path.join(f.dir, 'new', 'resources', 'portal-runtime'), 'unused');
+  const safeStorage = {
+    isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'fixture',
+    encryptString: (text: string) => Buffer.from(text), decryptString: (data: Buffer) => data.toString(),
+  };
+  const original = new SettingsStore(f.dir, safeStorage, previous);
+  await original.save({ ...f.settings, connectionLink: 'https://example.org/demo/?token=fixture' });
+  for (const name of ['blocked', 'writable']) {
+    const dir = path.join(f.kits, name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'manifest.json'), JSON.stringify({ name, version: '1', command: [oldRuntime.node], tools: [] }));
+    await writeFile(path.join(dir, '.beings-install.json'), JSON.stringify({ sha256: 'a'.repeat(64) }));
+  }
+  const commands = async () => (await localKits(f.settings)).kits.map(kit => kit.command[0]);
+  const current = runtime.stable ? runtime.node : 'node';
+  const app = { getPath: () => f.dir, getAppPath: () => path.join(f.dir, 'new') };
+  vi.doMock('electron', () => ({ app, safeStorage }));
+  const errorLog = { report: vi.fn() };
+  const write = fileOperations.writeFileAtomically;
+  const failure = new Error('Kit directory is read-only');
+  const lock = vi.spyOn(fileOperations, 'writeFileAtomically').mockImplementation(async (file, ...args) => {
+    if (file === path.join(f.kits, 'blocked', 'manifest.json')) throw failure;
+    return write(file, ...args);
+  });
+  try {
+    const { loadDesktopConfiguration } = await import('../../desktop/main/app/configuration');
+    const boot = () => loadDesktopConfiguration(errorLog, runtime);
+    const first = await boot();
+    expect(first.store.settings.portalBinary).toBe(first.binary);
+    expect(errorLog.report).toHaveBeenCalledWith('kit-runtime-migration', failure);
+    expect(await commands()).toEqual([oldRuntime.node, current]);
+    lock.mockRestore();
+    const second = await boot();
+    expect(await commands()).toEqual([current, current]);
+    const reloaded = new SettingsStore(f.dir, safeStorage, second.binary);
+    await reloaded.load();
+    expect(reloaded.previousPortalBinary).toBeUndefined();
+  } finally {
+    lock.mockRestore();
+    vi.doUnmock('electron');
+  }
+});
+
+it.skipIf(process.platform === 'win32' || !existsSync(python)).each(['present', 'removed', 'interrupted'])(
+  'keeps installed packages when migrating a legacy venv (%s)', async scenario => {
+    const f = await fixture();
+    const previous = path.join(f.dir, 'old app', 'heart-portal');
+    const oldRoot = path.join(path.dirname(previous), 'portal-runtime');
+    await mkdir(oldRoot, {recursive:true});
+    await symlink(path.resolve('resources/portal-runtime/python'), path.join(oldRoot, 'python'));
+    const runtime = await kitRuntime(f.dir, path.resolve('resources/portal-runtime'), 'unused');
+    const dir = path.join(f.kits, 'legacy');
+    const venv = path.join(dir, '.venv');
+    const command = path.join(venv, 'bin/python');
+    await mkdir(dir, {recursive:true});
+    execFileSync(path.join(oldRoot, 'python/bin/python3'), ['-I', '-B', '-m', 'venv', '--without-pip', venv]);
+    const site = execFileSync(command, ['-I', '-c', 'import site; print(site.getsitepackages()[0])'], {encoding:'utf8'}).trim();
+    await writeFile(path.join(site, 'retained.py'), 'value = 42');
+    const manifest = {name:'legacy', version:'1', command:[command], tools:[]};
+    await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+    await writeFile(path.join(dir, '.beings-install.json'), JSON.stringify({sha256:'a'.repeat(64)}));
+    const config = path.join(venv, 'pyvenv.cfg');
+    const original = await readFile(config, 'utf8');
+    expect(original).toContain('home = ' + path.join(oldRoot, 'python/bin'));
+    if (scenario === 'interrupted') {
+      // The interpreter link was replaced but pyvenv.cfg was not committed.
+      const link = path.join(venv, 'bin/python3');
+      await rm(link);
+      await symlink(runtime.python, link);
+    }
+    if (scenario !== 'present') await rm(oldRoot, {recursive:true});
+    await migrateKitCommands(f.settings, previous, runtime);
+    if (scenario === 'present') await rm(oldRoot, {recursive:true});
+    expect(await readFile(config, 'utf8')).toContain('home = ' + path.dirname(runtime.python));
+    expect(execFileSync(command, ['-I', '-c', 'import retained; print(retained.value)'], {encoding:'utf8'}).trim()).toBe('42');
+  },
+);
+
+it('leaves a user-managed virtual environment in a receipted Kit alone', async () => {
+  const f = await fixture();
+  const previous = path.join(f.dir, 'old app', 'heart-portal');
+  const runtime = await kitRuntime(f.dir, path.join(f.dir, 'new app', 'portal-runtime'), 'unused');
+  const dir = path.join(f.kits, 'custom');
+  const venv = path.join(dir, '.venv');
+  const command = path.join(venv, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  await mkdir(path.dirname(command), {recursive:true});
+  await writeFile(path.join(dir, 'manifest.json'), JSON.stringify({name:'custom', version:'1', command:[command], tools:[]}));
+  await writeFile(path.join(dir, '.beings-install.json'), JSON.stringify({sha256:'a'.repeat(64)}));
+  const config = path.join(venv, 'pyvenv.cfg');
+  const original = 'home = ' + path.join(f.dir, 'own-python') + '\n';
+  await writeFile(config, original);
+  await migrateKitCommands(f.settings, previous, runtime);
+  expect(await readFile(config, 'utf8')).toBe(original);
+});
+
+it.skipIf(process.platform === 'win32')('keeps the bundled Node ahead of system tools when the application moves', async () => {
+  const f = await fixture({command: ['node', '-p', 'process.versions.node']});
+  const original = path.join(f.dir, 'old app', 'portal-runtime');
+  const moved = path.join(f.dir, 'new app', 'portal-runtime');
+  await mkdir(path.join(original, 'node/bin'), {recursive: true});
+  await symlink(process.execPath, path.join(original, 'node/bin/node'));
+  const manifest = JSON.parse(await readFile(path.join(f.source, 'manifest.json'), 'utf8'));
+  const installer = new KitInstaller(async url => String(url).endsWith('/download') ? new Response(f.data)
+    : Response.json({ name: manifest.name, version: manifest.version, manifest }), await kitRuntime(f.dir, original, 'unused'));
+  const plan = await installer.prepare('fixture-id', f.settings);
+  await installer.install({ticket: plan.ticket, environment: {}}, f.settings);
+  const { command } = JSON.parse(await readFile(path.join(f.kits, plan.name, 'manifest.json'), 'utf8'));
+  const run = () => execFileSync(command[0], command.slice(1), { encoding: 'utf8', env: { PATH: f.dir } }).trim();
+  expect(run()).toBe(process.versions.node);
+  await rename(path.dirname(original), path.dirname(moved));
+  await kitRuntime(f.dir, moved, 'unused');
+  expect(run()).toBe(process.versions.node);
+});
 
 it.skipIf(!existsSync(python))('creates a working Kit venv from the bundled Python without a host interpreter', async () => {
   const f = await fixture({command: ['python3', '{{KIT_DIR}}/server.py']}, {

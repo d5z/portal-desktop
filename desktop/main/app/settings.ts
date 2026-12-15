@@ -1,11 +1,17 @@
 import { t } from '../locales/app';
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
-import { renameFile as rename, removeFile as rm } from '../platform/file-operations';
+import {
+  renameFile as rename,
+  removeFile as rm,
+  writeFileAtomically,
+} from '../platform/file-operations';
 import path from 'node:path';
 import os from 'node:os';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { parse } from 'smol-toml';
 import { homeConnection, parseConnection, type Connection } from '../chat/connection';
+import { portalConfig } from '../portal/config';
+import { privateSubagent } from '../subagent/config';
 import type { Settings, SaveSettings } from '../../shared/types';
 import { permissionMode } from '../../shared/security';
 
@@ -17,8 +23,26 @@ export interface SecretStorage {
 interface Stored {
   version: 1;
   settings: Omit<Settings, 'hasToken'>;
+  pendingKitBinary?: string;
   credential: string;
 }
+
+async function readHomeConfig(file: string, endpoint: string) {
+  const bytes = await readFile(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!bytes) return;
+  try {
+    const document = parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+    const { inherited_from } = privateSubagent(document);
+    if (document.subagent && (inherited_from === undefined || inherited_from === endpoint))
+      return { valid: true, bytes };
+  } catch {
+    // TOML diagnostics can contain model keys. Preserve the original bytes privately.
+  }
+  return { valid: false, bytes };
+}
+
 export class SettingsStore {
   private storedConnection: Connection | null = null;
   connectionAllowed = true;
@@ -42,6 +66,7 @@ export class SettingsStore {
     };
   }
   settings: Settings;
+  previousPortalBinary?: string;
   constructor(
     private directory: string,
     private storage: SecretStorage,
@@ -64,6 +89,29 @@ export class SettingsStore {
       permissionMode: 'supervised',
     };
   }
+  private isHomeConfig(file: string) {
+    return /^home-portal-[\da-f]{64}\.toml$/i.test(path.relative(this.directory, file));
+  }
+  async prepareHomeConfig(connection: Connection, settings: Settings, savedPath?: string) {
+    const owner = createHash('sha256')
+      .update(JSON.stringify([connection.homeAccountId, connection.endpoint]))
+      .digest('hex');
+    const config = path.join(this.directory, `home-portal-${owner}.toml`);
+    const existing = await readHomeConfig(config, connection.endpoint);
+    if (existing) {
+      if (existing.valid) return config;
+      await writeFileAtomically(`${config}.${randomUUID()}.bak`, existing.bytes);
+    } else if (
+      savedPath === path.join(this.directory, 'desktop-portal.toml') &&
+      (await readHomeConfig(savedPath, connection.endpoint))?.valid
+    ) {
+      // Only a saved binding establishes ownership of a legacy Home file.
+      await rename(savedPath, config);
+      return config;
+    }
+    await writeFileAtomically(config, portalConfig(settings));
+    return config;
+  }
   async load() {
     let raw: string;
     try {
@@ -80,31 +128,48 @@ export class SettingsStore {
       : parseConnection(secrets.link);
     if (!connection) throw new Error(t('couldntReadTheSavedBeingConnection'));
     if (!connection.homeAccountId) connection.relaySecret = secrets.relaySecret || connection.token;
-    this.connection = connection;
-    this.directLoom = secrets.directLoom === true;
-    this.settings = {
+    const settings: Settings = {
       ...this.settings,
       ...saved.settings,
+      portalConfigPath: saved.settings.portalConfigPath,
       portalBinary: this.binary,
       endpoint: connection.endpoint,
       being: connection.being,
       hasToken: true,
     };
-    this.settings.permissionMode = permissionMode(saved.settings.permissionMode);
+    settings.permissionMode = permissionMode(saved.settings.permissionMode);
     // A path persisted by an older client is only a hint. If it was removed or
     // is no longer valid TOML, fall back to the configuration generated from
     // the current client settings instead of failing Portal startup.
-    if (this.settings.portalConfigPath) {
+    if (connection.homeAccountId)
+      settings.portalConfigPath = await this.prepareHomeConfig(
+        connection,
+        settings,
+        settings.portalConfigPath,
+      );
+    else if (settings.portalConfigPath && this.isHomeConfig(settings.portalConfigPath))
+      settings.portalConfigPath = undefined;
+    else if (settings.portalConfigPath) {
       try {
-        const source = await readFile(this.settings.portalConfigPath, 'utf8');
+        const source = await readFile(settings.portalConfigPath, 'utf8');
         parse(source.replace(/^\uFEFF/, ''));
       } catch {
-        this.settings.portalConfigPath = undefined;
+        settings.portalConfigPath = undefined;
       }
     }
+    this.connection = connection;
+    this.directLoom = secrets.directLoom === true;
+    this.settings = settings;
+    // Startup saves the current binary even when a Kit could not be migrated.
+    const previous = saved.pendingKitBinary ?? saved.settings.portalBinary;
+    this.previousPortalBinary =
+      typeof previous === 'string' && path.isAbsolute(previous) && previous !== this.binary
+        ? previous
+        : undefined;
   }
   async forgetConnection() {
     this.connection = null;
+    this.previousPortalBinary = undefined;
     this.directLoom = false;
     this.settings = {
       ...this.settings,
@@ -118,6 +183,7 @@ export class SettingsStore {
   async reusePortalConfig(candidates: string[]) {
     if (this.settings.portalConfigPath) return;
     for (const file of candidates) {
+      if (this.isHomeConfig(file)) continue;
       let raw: string;
       try {
         raw = await readFile(file, 'utf8');
@@ -175,8 +241,11 @@ export class SettingsStore {
     if (input.backgroundEnabled !== undefined && typeof input.backgroundEnabled !== 'boolean')
       throw new Error(t('invalidBackgroundSettings'));
     if (
+      !connection.homeAccountId &&
       input.portalConfigPath &&
-      (!path.isAbsolute(input.portalConfigPath) || !(await stat(input.portalConfigPath)).isFile())
+      (!path.isAbsolute(input.portalConfigPath) ||
+        this.isHomeConfig(input.portalConfigPath) ||
+        !(await stat(input.portalConfigPath)).isFile())
     )
       throw new Error(t('missingPortalConfig'));
     if (
@@ -202,6 +271,8 @@ export class SettingsStore {
       portalConfigPath: input.portalConfigPath || undefined,
       portalEnvironmentPath: input.portalEnvironmentPath || undefined,
     };
+    if (connection.homeAccountId)
+      next.portalConfigPath = await this.prepareHomeConfig(connection, next);
     const { hasToken: _, ...publicSettings } = next;
     const credential = this.storage
       .encryptString(
@@ -233,7 +304,13 @@ export class SettingsStore {
           : undefined;
       await writeFile(
         temporary,
-        JSON.stringify({ version: 1, settings: publicSettings, credential, fullAccessProof }),
+        JSON.stringify({
+          version: 1,
+          settings: publicSettings,
+          pendingKitBinary: this.previousPortalBinary,
+          credential,
+          fullAccessProof,
+        }),
         { mode: 0o600 },
       );
       await rename(temporary, path.join(this.directory, 'connection.json'));

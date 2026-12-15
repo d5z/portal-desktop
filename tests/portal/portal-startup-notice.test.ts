@@ -69,9 +69,8 @@ async function homeFixture() {
   const client = await createClient();
   const { directory, store } = client;
   const home = { ...store.connection!, homeAccountId: 'account', authMode: 'loom_token' as const };
-  store.connection = home;
-  store.settings.portalConfigPath = path.join(directory, 'desktop-portal.toml');
-  await writeFile(store.settings.portalConfigPath, '[subagent]\nenabled=false\n');
+  await store.save({ ...store.settings, workspace: directory }, true, home);
+  await writeFile(store.settings.portalConfigPath!, '[subagent]\nenabled=false\nmodel_source="custom"\n[subagent.model]\nprovider="openai"\nmodel="saved"\n');
   vi.spyOn(ExternalPortalObserver.prototype, 'conflicts').mockResolvedValue([]);
   vi.spyOn(OrphanPortalRecovery.prototype, 'conflicts').mockResolvedValue([]);
   return { ...client, home };
@@ -122,7 +121,6 @@ it('pauses automatic Home launches after an early exit but lets Start retry and 
 
 it.each([true, false])('clears a blocked Home launch only when the previous engine recovers (recovered=%s)', async recovered => {
   const { directory, controller, store, portal } = await homeFixture();
-  await store.save({ ...store.settings, workspace: directory });
   vi.spyOn(ready, 'verifyBeingConnection').mockResolvedValue(undefined);
   vi.spyOn(portal, 'managing', 'get').mockReturnValueOnce(true).mockReturnValue(false);
   const start = vi.spyOn(portal, 'start').mockResolvedValue(portal.state);

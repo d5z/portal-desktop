@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
 import { SettingsStore } from '../../desktop/main/app/settings';
 import { parseConnection } from '../../desktop/main/chat/connection';
+import { kitLocation } from '../../desktop/main/kits/catalog';
 import type { ChatProxy } from '../../desktop/main/chat/proxy';
 import { BackgroundPortal } from '../../desktop/main/portal/background';
 import { type Command } from '../../desktop/main/portal/command';
@@ -287,10 +288,12 @@ it('edits only the active catalog without restarting the runtime or applying unr
 });
 
 it('keeps the generated Home profile when adding a model after automatic binding', async () => {
-  const { controller, store, file, start, stop } = await fixture();
+  const { controller, store, start, stop } = await fixture();
   const home = { ...store.connection!, homeAccountId: 'home-account', authMode: 'loom_token' as const };
   await store.save(store.settings, true, home);
   await controller.startHomeConnection(home, 'automatic');
+  const file = start.mock.calls[0][0].portalConfigPath;
+  expect(file).toBeTruthy();
   const primary = (await controller.subagentConfig()).profiles![0];
   await controller.save({
     ...store.settings,
@@ -306,4 +309,223 @@ it('keeps the generated Home profile when adding a model after automatic binding
   expect(store.settings.portalConfigPath).toBe(file);
   expect(start).toHaveBeenCalledOnce();
   expect(stop).not.toHaveBeenCalled();
+});
+
+async function homeFixture() {
+  const client = await fixture();
+  const { controller, store } = client;
+  const home = { ...store.connection!, homeAccountId: 'home-account', authMode: 'loom_token' as const };
+  const bind = async (connection = home) => {
+    await store.forgetConnection();
+    await store.save(store.settings, true, connection);
+    await controller.startHomeConnection(connection, 'automatic');
+  };
+  const add = () => controller.save({
+    ...store.settings, workspace: '/ignored', subagentSetup: custom,
+    subagentProfile: { action: 'add', endpoint: home.endpoint },
+  });
+  return { ...client, home, bind, add };
+}
+
+it.each(['logout', 'being', 'account'])('restores only the same Home account and Being after %s', async mode => {
+  const { controller, store, bind, home, add } = await homeFixture();
+  await bind();
+  await add();
+  const before = (await controller.subagentConfig()).profiles!;
+  const saved = store.settings.portalConfigPath;
+  if (mode !== 'logout') {
+    const other = mode === 'being'
+      ? { ...parseConnection('https://example.org/bob/?token=bob-token'), homeAccountId: home.homeAccountId, authMode: home.authMode }
+      : { ...home, homeAccountId: 'someone-else', token: 'other-token' };
+    await bind(other);
+    expect(store.settings.portalConfigPath).not.toBe(saved);
+    await expect(controller.save({
+      ...store.settings, portalConfigPath: saved, subagentSetup: custom,
+      subagentProfile: { action: 'add', endpoint: home.endpoint },
+    })).rejects.toThrow();
+    expect((await controller.subagentConfig()).profiles).toHaveLength(1);
+    const contents = await readFile(store.settings.portalConfigPath!, 'utf8');
+    expect(contents).not.toContain(custom.api_key);
+    expect(contents).not.toContain(home.token);
+  }
+  await bind({ ...home, token: 'refreshed-token' });
+  expect(store.settings.portalConfigPath).toBe(saved);
+  expect((await controller.subagentConfig()).profiles).toEqual(before);
+  const contents = await readFile(saved!, 'utf8');
+  expect(contents).toContain(custom.api_key);
+  expect(contents).toContain('refreshed-token');
+  expect(contents).not.toContain(home.token);
+});
+
+it('migrates a legacy generated Home TOML only when its owner is saved', async () => {
+  const { controller, store, file, bind, home } = await homeFixture();
+  await writeFile(file, original);
+  await store.save(store.settings, true, home);
+  await rm(store.settings.portalConfigPath!, { force: true });
+  const connection = path.join(path.dirname(file), 'connection.json');
+  const legacy = JSON.parse(await readFile(connection, 'utf8'));
+  legacy.settings.portalConfigPath = file;
+  await writeFile(connection, JSON.stringify(legacy));
+  await store.load();
+  await controller.startHomeConnection(home, 'automatic');
+  expect(await controller.subagentConfig()).toMatchObject({ model: 'old-model' });
+  await bind({ ...home, homeAccountId: 'someone-else' });
+  expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain('old-key');
+  await bind();
+  expect(await controller.subagentConfig()).toMatchObject({ model: 'old-model' });
+});
+
+it('publishes a readable private configuration before Home can launch Portal, including relay-only bindings', async () => {
+  const { home, store, file, controller } = await homeFixture();
+  await writeFile(file, original);
+  await store.forgetConnection();
+  await store.save(store.settings, true, { ...home, authMode: 'relay_header', token: '', relaySecret: 'secret' });
+  await expect(kitLocation(store.settings)).resolves.toMatchObject({ enabled: true });
+  expect((await controller.subagentConfig()).profiles).toEqual([]);
+  expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain('secret');
+  await store.load();
+  await expect(kitLocation(store.settings)).resolves.toMatchObject({ enabled: true });
+  expect(await readFile(file, 'utf8')).toBe(original);
+  expect(probe).not.toHaveBeenCalled();
+});
+
+it('rejects a stale Home configuration when reconnecting directly', async () => {
+  const { bind, store, add } = await homeFixture();
+  await bind();
+  await add();
+  const stale = { ...store.settings };
+  await store.forgetConnection();
+  await expect(store.save({ ...stale, connectionLink: 'https://example.org/alice/?token=direct' })).rejects.toThrow();
+  expect(store.savedConnection).toBeNull();
+});
+
+it('preserves an explicit Home disable across rotation and verifies the new token when enabled', async () => {
+  const { controller, bind, store, home } = await homeFixture();
+  await bind();
+  await controller.save({ ...store.settings, subagentEnabled: false });
+  await bind({ ...home, token: 'rotated' });
+  expect((await controller.subagentConfig()).enabled).toBe(false);
+  expect(probe).toHaveBeenCalledOnce();
+  await controller.save({ ...store.settings, subagentEnabled: true });
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(probe.mock.lastCall![0]).toMatchObject({ api_key: 'rotated' });
+  const contents = await readFile(store.settings.portalConfigPath!, 'utf8');
+  expect(contents).toContain('rotated');
+  expect(contents).not.toContain(home.token);
+});
+
+it('cancels automatic recovery when the user disables a failed Home configuration', async () => {
+  const { controller, store, bind, add } = await homeFixture();
+  probe.mockRejectedValueOnce(new Error('HTTP 503'));
+  await bind();
+  await controller.save({ ...store.settings, subagentEnabled: false });
+  await controller.start(true);
+  expect(probe).toHaveBeenCalledOnce();
+  await add();
+  await controller.start(true);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: false, model: custom.model });
+});
+
+it('retries an automatic Home model failure after a restart but honors an explicit disable', async () => {
+  const { controller, store, bind } = await homeFixture();
+  probe.mockRejectedValueOnce(new Error('HTTP 503'));
+  await bind();
+  expect((await controller.subagentConfig()).enabled).toBe(false);
+  await store.load();
+  await controller.start(true);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: 'glm5.3flash' });
+  await controller.save({ ...store.settings, subagentEnabled: false });
+  await store.load();
+  await controller.start(true);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect((await controller.subagentConfig()).enabled).toBe(false);
+});
+
+it('restarts Home with the first verified profile after a failed automatic probe', async () => {
+  const { controller, store, bind, add, start, stop } = await homeFixture();
+  probe.mockRejectedValueOnce(new Error('HTTP 503'));
+  await bind();
+  const previous = { ...store.settings };
+  expect((await controller.subagentConfig()).enabled).toBe(false);
+  await add();
+  expect(store.settings).toEqual(previous);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: custom.model });
+});
+
+it('restores the retryable Home config when the first verified profile cannot start', async () => {
+  const { controller, store, bind, add, ready } = await homeFixture();
+  probe.mockRejectedValueOnce(new Error('HTTP 503'));
+  await bind();
+  const file = store.settings.portalConfigPath!;
+  const before = await readFile(file, 'utf8');
+  ready.mockRejectedValueOnce(new Error('candidate failed'));
+  await expect(add()).rejects.toThrow('candidate failed');
+  expect(await readFile(file, 'utf8')).toBe(before);
+  await controller.start(true);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: 'glm5.3flash' });
+});
+
+it.each([
+  ['syntax', '[subagent\n'],
+  ['structure', '[subagent]\nenabled="yes"\n'],
+  ['owner', '[subagent]\ninherited_from="https://example.org/bob"\n'],
+])('backs up an invalid Home file and starts from a valid configuration (%s)', async (_, invalid) => {
+  const { controller, store, bind } = await homeFixture();
+  await bind();
+  const file = store.settings.portalConfigPath!;
+  await writeFile(file, invalid);
+  await store.load();
+  await expect(controller.subagentConfig()).resolves.toMatchObject({ model: '' });
+  await controller.start(true);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: 'glm5.3flash' });
+  const backups = (await readdir(path.dirname(file))).filter(name => name.startsWith(path.basename(file) + '.'));
+  expect(backups).toHaveLength(1);
+  expect(await readFile(path.join(path.dirname(file), backups[0]), 'utf8')).toBe(invalid);
+});
+
+it('recovers a damaged Home config on manual Portal restart without reloading the client', async () => {
+  const { controller, store, bind } = await homeFixture();
+  await bind();
+  await writeFile(store.settings.portalConfigPath!, '[subagent\n');
+  await controller.start(true);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: 'glm5.3flash' });
+});
+
+it.each(['default', 'edit'] as const)('recovers a temporarily disabled Home runtime when a verified profile becomes active (%s)', async action => {
+  const { controller, bind, store, home, add, start, ready } = await homeFixture();
+  await bind();
+  probe.mockRejectedValueOnce(new Error('HTTP 503'));
+  await bind({ ...home, token: 'rotated' });
+  await add();
+  const failed = await controller.subagentConfig();
+  expect(failed.enabled).toBe(false);
+  expect(start).toHaveBeenCalledTimes(2);
+  const id = failed.profiles!.find(p => p.isDefault === (action === 'edit'))!.id;
+  const setup = action === 'edit' ? { ...custom, model: 'edited' } : custom;
+  const apply = () => controller.save({ ...store.settings, subagentSetup: setup,
+    subagentProfile: { action, id, endpoint: home.endpoint } });
+  const file = store.settings.portalConfigPath!;
+  const before = await readFile(file, 'utf8');
+  ready.mockRejectedValueOnce(new Error('candidate failed'));
+  await expect(apply()).rejects.toThrow('candidate failed');
+  expect(await readFile(file, 'utf8')).toBe(before);
+  await apply();
+  expect(start).toHaveBeenCalledTimes(4);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: setup.model });
+  expect(await readFile(file, 'utf8')).not.toContain('desktop_retry_sync');
+});
+
+it('keeps a manually disabled Home runtime disabled when changing the default model', async () => {
+  const { controller, bind, store, home, add, start } = await homeFixture();
+  await bind();
+  await add();
+  await controller.save({ ...store.settings, subagentEnabled: false });
+  const id = (await controller.subagentConfig()).profiles!.find(p => !p.isDefault)!.id;
+  await controller.save({ ...store.settings, subagentSetup: custom,
+    subagentProfile: { action: 'default', id, endpoint: home.endpoint } });
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: false, model: custom.model });
+  expect(start).toHaveBeenCalledTimes(2);
 });

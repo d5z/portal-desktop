@@ -71,10 +71,6 @@ export function installHomeBeingConnection(
         active.relaySecret === candidate.relaySecret;
       if (!same) {
         const previous = store.savedConnection;
-        const portalConfigPath =
-          previous?.homeAccountId === account && previous?.endpoint === candidate.endpoint
-            ? store.settings.portalConfigPath
-            : undefined;
         if (
           previous &&
           (previous.homeAccountId !== account ||
@@ -86,7 +82,7 @@ export function installHomeBeingConnection(
         await verifyBeingConnection(candidate, options.fetch);
         if (!current()) return;
         store.directLoom = false;
-        await store.save({ ...store.settings, portalConfigPath }, true, candidate);
+        await store.save(store.settings, true, candidate);
         if (!current()) return;
         active = candidate;
         home.contextChanged();
