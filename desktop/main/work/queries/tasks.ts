@@ -19,7 +19,6 @@ import {
 } from '../../../shared/work/split';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
-import { subagentModels } from '../model-selection';
 import { workReadPage, workReadTask } from '../reads';
 import type { WorkState } from '../runtime';
 
@@ -289,8 +288,8 @@ export async function sceneProgress(
       },
     };
   });
-  const models = ctx.host.subagentModels ? await subagentModels(ctx, endpoint) : [];
-  return { records, targets, ...(models.length && { subagentModels: models }) };
+  if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+  return { records, targets };
 }
 
 export function openBlockers(data: WorkData) {

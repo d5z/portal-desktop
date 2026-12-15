@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { readWorkPlan, WorkPlan } from '../../desktop/renderer/shared/components/work-plan';
+import { PlanRowEditor } from '../../desktop/renderer/shared/components/work-plan/row-editor';
 
 const legacyPlan = {
   kind: 'task',
@@ -40,6 +41,72 @@ it('rejects a plan that depends on a later step before rendering the graph', () 
   const steps = [{ ...legacyPlan.steps[0], after: [2] }, legacyPlan.steps[1]];
   expect(readWorkPlan(JSON.stringify({ ...legacyPlan, steps }))).toBeUndefined();
 });
+
+const saved = { provider: 'saved-profile', model: 'report-model' };
+const gateway = {
+  id: 'self-hosted',
+  name: 'Gateway',
+  models: [{ id: saved.model, name: saved.model, savedProvider: saved.provider }],
+};
+const cases = [
+  { label: 'pending', groups: undefined, blocked: true },
+  { label: 'removed', groups: [], blocked: true },
+  {
+    label: 'same name, different provider',
+    groups: [{ ...gateway, models: [{ id: saved.model, name: saved.model }] }],
+    blocked: true,
+  },
+  { label: 'saved gateway alias', groups: [gateway], blocked: false },
+  { label: 'default', groups: undefined, blocked: false, useDefault: true },
+  { label: 'external executor', groups: [], blocked: false, executor: 'codex' },
+];
+
+it.each(cases)(
+  'checks $label before saving a step and submitting its plan',
+  ({ groups, blocked, useDefault, executor }) => {
+    const plan = readWorkPlan(JSON.stringify(legacyPlan))!;
+    const step = {
+      ...plan.steps[0],
+      executor: executor ?? 'internal',
+      modelSelection: useDefault ? undefined : saved,
+    };
+    const form = renderToStaticMarkup(
+      createElement(PlanRowEditor, {
+        editor: { kind: 'step', index: 0, value: step },
+        steps: [{ ...step, included: true }],
+        criteria: [],
+        names: { internal: 'Subagent', codex: 'Codex' },
+        manual: false,
+        subagentModels: groups,
+        setSteps: () => {},
+        setEditor: () => {},
+        setCriteria: () => {},
+      }),
+    );
+    const footerButtons = (html: string) =>
+      html.slice(html.lastIndexOf('<footer')).match(/<button[^>]*>/g) ?? [];
+    const save = footerButtons(form).at(-1);
+    expect(save?.includes('disabled=""')).toBe(blocked);
+    for (const manual of [false, true]) {
+      const card = renderToStaticMarkup(
+        createElement(WorkPlan, {
+          plan: { ...plan, steps: [step] },
+          subagentModels: groups,
+          manual,
+          prepare: () => {},
+          send: manual ? undefined : async () => {},
+        }),
+      );
+      const buttons = footerButtons(card);
+      expect(buttons).toHaveLength(manual ? 1 : 3);
+      for (const button of buttons) expect(button.includes('disabled=""')).toBe(blocked);
+      if (blocked) {
+        for (const html of [form, card])
+          expect(html).toMatch(/role="(?:alert|status)"[^>]*>[^<]*report-model/);
+      }
+    }
+  },
+);
 
 it('only forwards explicitly selected model ids for included built-in tasks', () => {
   const hidden = { provider: 'injected', model: 'untrusted' };

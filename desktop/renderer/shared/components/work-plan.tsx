@@ -8,7 +8,7 @@ import { agvExecutor } from '../../../shared/work/executor';
 import { workPlanMessage, type Plan, type Step, type Criterion } from '../lib/work-plan-message';
 import styles from './work-plan.module.scss';
 
-import { PlanRowEditor, type RowEditor } from './work-plan/row-editor';
+import { planModelIssue, PlanRowEditor, type RowEditor } from './work-plan/row-editor';
 import { PlanQuestions } from './work-plan/questions';
 import { PlanSteps, dependencyLabel } from './work-plan/steps';
 
@@ -185,11 +185,13 @@ export function WorkPlan({
   const included = steps.filter((s) => s.included);
   const independent = included.filter((step) => !step.after.length).length;
   const missing = included.find((s) => s.after.some((n) => !steps[n - 1].included));
+  const modelIssue = included.map((step) => planModelIssue(step, subagentModels)).find(Boolean);
   const missingNumbers = missing?.after.filter((n) => !steps[n - 1].included).join(listSeparator);
   const valid =
     !!title.trim() &&
     (!steps.length || included.length > 0 || plan.kind === 'goal') &&
     !missing &&
+    !modelIssue &&
     included.every((s) => s.title.trim() && s.instruction.trim());
   const incompleteGoal =
     !manual && plan.kind === 'goal' && (!summary.trim() || !criteria.some((c) => c.title.trim()));
@@ -660,6 +662,11 @@ export function WorkPlan({
           />
         </details>
       </PlanFields>
+      {writable && !editor && modelIssue && (
+        <p className={styles.modelIssue} role="status">
+          {modelIssue}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {receipt === 'draft' && <small role="status">{t('addedToConversationDraft')}</small>}
       <footer>

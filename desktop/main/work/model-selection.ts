@@ -1,6 +1,6 @@
 import type { SubagentConfig } from '../../shared/subagent/tasks';
 import type { WorkModelGroup } from '../../shared/work/types';
-import type { WorkModelSelection } from '../../shared/work/domain';
+import { workModelGroup, type WorkModelSelection } from '../../shared/work/domain';
 import type { WorkAgentDescriptor } from '../../shared/work/executor';
 import { AgentError } from '../agent-bridge/protocol';
 import { t } from '../locales/work';
@@ -47,16 +47,7 @@ export async function workModelSelection(
   const { provider, model } = input as Partial<WorkModelSelection>;
   if (executor === 'internal') {
     const groups = await subagentModels(ctx, endpoint);
-    if (
-      !provider ||
-      !model ||
-      !groups.some((group) =>
-        group.models.some(
-          (entry) =>
-            entry.id === model && (group.id === provider || entry.savedProvider === provider),
-        ),
-      )
-    )
+    if (!provider || !model || !workModelGroup(groups, { provider, model }))
       throw new AgentError(t('subagentModelUnavailable'), 400);
     return { provider, model };
   }

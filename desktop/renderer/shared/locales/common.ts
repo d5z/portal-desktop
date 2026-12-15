@@ -251,6 +251,14 @@ export const messages = {
   planModel: { en: 'Subagent model', zh: 'Subagent 模型' },
   planDefaultModel: { en: 'Default model', zh: '默认模型' },
   unavailablePlanModel: { en: '{model} (unavailable)', zh: '{model}（不可用）' },
+  unverifiedPlanModel: {
+    en: 'The model “{model}” for “{title}” is unconfirmed. Wait for the catalog or use the default model.',
+    zh: '「{title}」的模型「{model}」尚未确认。请等待模型列表刷新或改用默认模型。',
+  },
+  reselectPlanModel: {
+    en: 'The model “{model}” for “{title}” is unavailable. Choose another model or use the default.',
+    zh: '「{title}」的模型「{model}」不可用。请重新选择或改用默认模型。',
+  },
   builtInSubagentLabel: { en: 'Built-in subagent', zh: '内置 Subagent' },
   waitingForTask: { en: 'Waiting for task {numbers}', zh: '等待任务 {numbers}' },
   noDependencies: { en: 'No dependencies', zh: '未指定依赖' },

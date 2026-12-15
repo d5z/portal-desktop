@@ -7,6 +7,7 @@ import { WorkItems } from '../../desktop/main/work/items';
 import { subagentModelGroups } from '../../desktop/main/work/model-selection';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
+import { sceneProgressReader } from '../../desktop/renderer/work/runtime/scene-progress';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import { workSessionTransport } from '../../desktop/shared/work/transport';
 
@@ -87,6 +88,122 @@ it('lists only the active Being’s models without a native bridge and discards 
   runtime.endpoint = 'other-being';
   expect((await pending).status).toBe(409);
 });
+
+it('reads local scene progress independently of the model catalog and rejects a late Being switch', async () => {
+  const { network, runtime, transport, command } = await fixture();
+  const task = await command('task create', { title: 'Local progress' });
+  const progress = () =>
+    transport('beings://desktop/api/work/progress', {
+      headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': 'scene' },
+    });
+  const catalog = vi.fn(async () => {
+    throw new Error('unavailable configuration');
+  });
+  network.subagentModels = catalog;
+  const response = await progress();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ targets: [{ id: task.id }] });
+  expect(catalog).not.toHaveBeenCalled();
+  const pending = progress();
+  runtime.endpoint = 'other-being';
+  expect((await pending).status).toBe(409);
+});
+
+function delayCatalog(network: WorkNetwork) {
+  let release!: () => void;
+  const pending = new Promise<typeof groups>((resolve) => {
+    release = () => resolve(groups);
+  });
+  network.subagentModels = () => pending;
+  return release;
+}
+
+it('publishes chat tasks before a delayed catalog, then updates the plan picker independently', async () => {
+  const { network, transport, command } = await fixture();
+  vi.stubGlobal('fetch', transport);
+  const work = new WorkModel();
+  work.configure(endpoint);
+  const task = await command('task create', { title: 'Report' });
+  const publish = vi.fn();
+  const reader = sceneProgressReader(work, 'scene', publish);
+  const release = delayCatalog(network);
+  await reader.refresh();
+  expect(publish).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ targets: [expect.objectContaining({ id: task.id })] }),
+  );
+  expect(publish.mock.calls[0][0]).not.toHaveProperty('subagentModels');
+  release();
+  await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+  expect(publish.mock.calls[1][0]).toEqual({ ...publish.mock.calls[0][0], subagentModels: groups });
+
+  network.subagentModels = async () => {
+    throw new Error('unavailable');
+  };
+  await reader.refresh();
+  await vi.waitFor(() => expect(publish).toHaveBeenLastCalledWith(publish.mock.calls[0][0]));
+  expect(publish).not.toHaveBeenCalledWith(null);
+  reader.dispose();
+});
+
+it('invalidates the previous model catalog without hiding local tasks during a refresh', async () => {
+  const { network, transport, command } = await fixture();
+  vi.stubGlobal('fetch', transport);
+  const work = new WorkModel();
+  work.configure(endpoint);
+  const first = await command('task create', { title: 'First' });
+  const publish = vi.fn();
+  const reader = sceneProgressReader(work, 'scene', publish);
+  await reader.refresh();
+  await vi.waitFor(() => expect(publish.mock.lastCall?.[0].subagentModels).toEqual(groups));
+  const second = await command('task create', { title: 'Second' });
+  let release!: () => void;
+  network.subagentModels = () =>
+    new Promise((resolve) => {
+      release = () => resolve([]);
+    });
+  const refreshing = reader.refresh();
+  expect(publish.mock.lastCall?.[0]).not.toHaveProperty('subagentModels');
+  await refreshing;
+  const local = publish.mock.lastCall?.[0];
+  expect(local.targets).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: first.id }),
+      expect.objectContaining({ id: second.id }),
+    ]),
+  );
+  expect(local).not.toHaveProperty('subagentModels');
+  release();
+  await vi.waitFor(() =>
+    expect(publish.mock.lastCall?.[0]).toEqual({ ...local, subagentModels: [] }),
+  );
+  reader.dispose();
+});
+
+it.each(['account', 'scene', 'tasks'])(
+  'ignores late plan models after a change of %s',
+  async (change) => {
+    const { network, transport } = await fixture();
+    vi.stubGlobal('fetch', transport);
+    const work = new WorkModel();
+    work.configure(endpoint);
+    const publish = vi.fn();
+    const reader = sceneProgressReader(work, 'scene', publish);
+    const release = delayCatalog(network);
+    await reader.refresh();
+    expect(publish).toHaveBeenCalledTimes(1);
+    if (change === 'scene') reader.dispose();
+    else if (change === 'account') work.configure('other-being');
+    else {
+      network.subagentModels = async () => [];
+      await reader.refresh();
+    }
+    publish.mockClear();
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(publish).not.toHaveBeenCalled();
+    reader.dispose();
+  },
+);
 
 it('lists gateway IDs once and keeps saved and unsaved task selections valid after a default switch', async () => {
   const { network, request, command } = await fixture();

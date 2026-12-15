@@ -40,7 +40,9 @@ export function useExecutorModels(
     const stop =
       executor === 'internal'
         ? window.beings?.onWorkChanged?.((changed) => {
-            if (endpoint === changed) refresh();
+            if (endpoint !== changed) return;
+            setCatalog(undefined);
+            refresh();
           })
         : undefined;
     return () => {

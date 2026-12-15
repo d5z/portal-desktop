@@ -100,6 +100,7 @@
       overflow: visible;
     }
   }
+  > .modelIssue,
   > [role='alert'] {
     padding: var(--space-sm) var(--plan-inset);
     color: var(--error);
@@ -144,6 +145,10 @@
     place-items: center;
     min-height: var(--work-control-height, 32px);
   }
+}
+.modelIssue {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
 }
 .prerequisites {
   display: grid;
@@ -294,11 +299,11 @@
 }
 .questionBody {
   padding-top: 4px;
+  overflow-wrap: anywhere;
   h4 {
     margin: 0;
     font-size: var(--font-md);
     line-height: var(--lh-ui);
-    overflow-wrap: anywhere;
   }
   p {
     margin-top: 4px;

@@ -1,5 +1,6 @@
 import { t } from '../locales/work';
 import { listSeparator, locale } from '../i18n';
+import type { WorkModelGroup } from './types';
 
 export const workStages = {
   backlog: t('backlog'),
@@ -62,6 +63,18 @@ export const workPriorities = {
 } as const;
 
 export type WorkModelSelection = { model: string; provider?: string };
+
+/** A gateway model can be saved under its profile ID or the live gateway ID. */
+export function workModelGroup(groups: readonly WorkModelGroup[], selection: WorkModelSelection) {
+  return groups.find((group) =>
+    group.models.some(
+      (entry) =>
+        entry.id === selection.model &&
+        (group.id === (selection.provider ?? '') ||
+          (selection.provider && entry.savedProvider === selection.provider)),
+    ),
+  );
+}
 
 export function workTitleFromMessage(message: string) {
   return message.split(/\r?\n/, 1)[0].slice(0, 80).trimEnd();
