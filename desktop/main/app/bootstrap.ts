@@ -158,9 +158,12 @@ export function createDesktopApplication(options: DesktopOptions) {
     if (process.platform === 'win32') fileDiagnostics.directory = nativeResource();
     // OAuth success pages wake the installed client without carrying credentials.
     try {
-      if (app.isPackaged) app.setAsDefaultProtocolClient('being-app');
-      else if (process.argv[1])
-        app.setAsDefaultProtocolClient('being-app', process.execPath, [process.argv[1]]);
+      // Forge renames Electron on Windows. Its default app still needs the project
+      // entry before the URL, even when the shell launches it from System32.
+      const registered = isPackagedClient()
+        ? app.setAsDefaultProtocolClient('being-app')
+        : app.setAsDefaultProtocolClient('being-app', process.execPath, [app.getAppPath()]);
+      if (!registered) errorLog.report('connector-protocol', 'Failed to register being-app');
     } catch (error) {
       errorLog.report('connector-protocol', error);
     }
