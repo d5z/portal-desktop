@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
+import { WorkButton } from './controls';
 import { WorkChoiceList, WorkPopover, type WorkChoice } from './picker';
 import styles from './properties.module.scss';
 import { WorkLabelChips } from '../tasks/task-labels';
@@ -349,12 +350,12 @@ export function PropertyButtons({
 }) {
   return (
     <div className={styles.actions}>
-      <button type="button" disabled={actions.busy} onClick={actions.cancel}>
+      <WorkButton compact disabled={actions.busy} onClick={actions.cancel}>
         {commonText('cancel')}
-      </button>
-      <button type="submit" disabled={!changed || actions.busy}>
+      </WorkButton>
+      <WorkButton compact type="submit" variant="primary" disabled={!changed || actions.busy}>
         {actions.busy ? commonText('saving') : commonText('save')}
-      </button>
+      </WorkButton>
     </div>
   );
 }

@@ -236,6 +236,7 @@
 }
 .projectTools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin-inline-start: auto;
@@ -282,6 +283,10 @@
 .workHeader > .taskProgress {
   display: flex;
   align-items: center;
+
+  [data-work-progress] {
+    white-space: normal;
+  }
 }
 
 .workSubheading > small,
@@ -453,6 +458,30 @@
 
   .projectTasks {
     padding-inline-start: var(--space-sm);
+  }
+}
+
+@container (max-width: 260px) {
+  .workHeader {
+    padding-inline: var(--space-sm);
+  }
+
+  .projectTools {
+    gap: 2px;
+
+    > [data-work-button]:not([data-icon-only]) {
+      padding-inline: var(--space-sm);
+    }
+  }
+
+  .projectRow .projectName {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    row-gap: 0;
+
+    > small {
+      grid-column: 2;
+    }
   }
 }
 

@@ -396,6 +396,10 @@ export async function runWorkTaskViews({ page, reopen }) {
   assert(thirdLane.x + thirdLane.width <= boardBounds.x + boardBounds.width + 1);
   assert.equal(await board.getByRole('button', { name: /新建任务$/ }).count(), 0);
   const handle = row(board, first.id).locator('[data-task-drag-handle]');
+  assert(await handle.evaluate(grip => {
+    const title = grip.closest('li').querySelector('[data-work-item]');
+    return grip.getBoundingClientRect().right <= title.getBoundingClientRect().left;
+  }), 'The card drag handle has its own space before the title');
   const destination = board.locator('[data-board-lane="in_progress"] > header');
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   try {

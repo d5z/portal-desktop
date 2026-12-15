@@ -338,7 +338,9 @@ export function WorkTaskDetail({
       .filter((row) => row.stage !== 'done')
       .map((row) => (
         <WorkButton key={row.id} icon="open" variant="secondary" onClick={() => openItem(row)}>
-          {t('viewPrerequisiteTitle', { title: row.title })}
+          <span className={detailStyles.prerequisite} title={row.title}>
+            {t('viewPrerequisiteTitle', { title: row.title })}
+          </span>
         </WorkButton>
       ))
   ) : (

@@ -29,16 +29,33 @@
   overflow: auto;
   scrollbar-gutter: stable;
   padding-inline: 8px;
+  scroll-padding-block-start: 32px;
 
-  > :is(.itemReceipt, section:not([data-work-board])) {
-    padding-inline: 16px;
+  &[data-selecting] {
+    scroll-padding-block-start: min(112px, 40%);
+  }
+
+  > .itemReceipt {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--space-xs);
+    align-items: center;
+    padding: var(--space-xs) var(--space-sm);
+    border-block-end: 1px solid var(--work-divider);
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   > section:not([data-work-board]) {
+    padding-inline: 16px;
     margin-block: 20px;
   }
 
-  container-type: inline-size;
+  container: work-tasks / size;
 
   &[data-project-page] {
     padding-inline: var(--work-task-gutter);
@@ -66,7 +83,7 @@
 
 .projectInspector {
   box-sizing: border-box;
-  width: 292px;
+  width: min(292px, 100%);
   min-width: 0;
   flex: none;
   overflow: auto;

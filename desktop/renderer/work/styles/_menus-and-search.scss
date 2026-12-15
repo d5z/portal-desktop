@@ -217,8 +217,8 @@
 
   &:has(> input:focus) {
     border-color: var(--work-focus);
-    outline: 2px solid var(--work-focus);
-    outline-offset: 1px;
+    box-shadow: 0 0 0 3px var(--field-highlight);
+    outline: 2px solid transparent;
   }
 }
 .work .searchField > .searchClear {

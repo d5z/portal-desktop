@@ -67,6 +67,7 @@
   &[data-side='right'],
   &[data-side='stacked'] {
     left: var(--work-popover-side-start);
+    translate: 0 min(0px, var(--work-popover-room-below) - 100%);
 
     --work-popover-origin-x: 0%;
   }
@@ -87,7 +88,7 @@
     visibility: visible;
   }
 
-  &:popover-open:has(> form > .choices) {
+  &:popover-open:has(> .choices, > form > .choices) {
     display: flex;
     flex-direction: column;
   }
@@ -99,11 +100,6 @@
 
     > :not(.choices) {
       flex: none;
-    }
-    > .choices {
-      display: flex;
-      min-height: 0;
-      flex-direction: column;
     }
   }
 }
@@ -140,24 +136,30 @@
 .choices {
   display: grid;
   min-width: 0;
-  gap: 8px;
+  min-height: var(--work-control-height);
+  gap: var(--space-sm);
+
+  &:has(input) {
+    min-height: calc(2 * var(--work-control-height) + var(--space-sm));
+  }
 }
 
 .list {
   --work-choice-icon-track: 0px;
   --work-choice-tail-track: 16px;
+  --choice-height: 32px;
 
-  display: grid;
   min-width: 0;
   min-height: 0;
-  max-height: var(--work-choice-max-height, min(248px, 43dvh));
-  align-content: start;
-  row-gap: 0;
+  max-height: var(--work-choice-max-height, round(down, min(256px, 43dvh), var(--choice-height)));
   overflow: auto;
-  padding: 0;
   outline: none;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+
+  &:has(.optionText > small) {
+    --choice-height: var(--work-choice-detail-height, 48px);
+  }
 
   &[data-icons] {
     --work-choice-icon-track: 16px;
@@ -170,7 +172,7 @@
 .option {
   display: grid;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--choice-height);
   box-sizing: border-box;
   grid-template-columns: minmax(0, 1fr) minmax(var(--work-choice-tail-track), auto);
   align-items: center;
@@ -182,11 +184,8 @@
   line-height: 20px;
   cursor: pointer;
 
-  &:has(.optionText > small) {
-    padding-block: var(--work-choice-detail-padding, 4px);
-  }
-
-  &:not([aria-disabled='true']):hover {
+  .choices:not(:has(input:focus)) &:not([aria-disabled='true']):hover,
+  .choices:has(input:focus) &[data-active] {
     background: var(--hover);
   }
 
@@ -268,7 +267,7 @@
   display: var(--work-choice-text-display, grid);
   min-width: 0;
   align-items: center;
-  gap: 4px;
+  gap: 2px 4px;
 
   > strong,
   > small {
@@ -287,6 +286,11 @@
     color: var(--secondary);
     font-size: var(--font-xs);
     line-height: 18px;
+
+    // Keep the end of long paths visible. The bdi preserves the path's reading order.
+    &[dir='rtl'] {
+      text-align: left;
+    }
   }
 }
 

@@ -155,6 +155,11 @@
   font-size: var(--font-sm);
 }
 
+.prerequisite {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .documentProperties {
   > button {
     min-block-size: 28px;
@@ -707,6 +712,13 @@
     margin-block: -8px 0;
     padding-block: 8px;
     background: var(--bg);
+
+    .documentTitle > button > span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
   }
 }
 

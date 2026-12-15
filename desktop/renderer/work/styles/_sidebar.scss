@@ -295,7 +295,7 @@
     pointer-events: none;
   }
 }
-@container work-sidebar (height < 360px) {
+@container work-sidebar (height < 520px) {
   .sidebarContent {
     overflow: auto;
     overscroll-behavior: contain;
@@ -504,11 +504,21 @@
 
 @container (max-width: 400px) {
   .contentToolbar[data-project-page] {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 0;
     padding-inline: var(--space-sm);
+
+    .contentTools {
+      margin-inline-start: auto;
+      min-height: 32px;
+    }
   }
 
   .work .contentTabs {
     --segments-gap: 0px;
     --segment-padding: 0 6px;
+
+    min-height: 37px;
   }
 }

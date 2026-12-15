@@ -1,5 +1,4 @@
 import { t } from '../../locales/work';
-import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import {
@@ -25,7 +24,7 @@ import { WorkPriorityMark, WorkStageMark } from './stage-mark';
 import { WorkParentMove } from './subtasks';
 import { WorkTaskRow, type WorkTaskMenu, type WorkTaskMenuAction } from './task-row';
 import { WorkTaskLabelPicker } from './task-labels';
-import { WorkIconButton } from '../components/controls';
+import { WorkButton, WorkIconButton } from '../components/controls';
 import styles from './task-board.module.scss';
 
 type Edge = 'before' | 'after';
@@ -299,24 +298,27 @@ export function WorkTaskGroups({
     <>
       {selecting && (
         <div className={styles.batch} role="group" aria-label={t('selectMultipleTasks')}>
-          <WorkIconButton
-            icon="close"
-            compact
-            label={t('exitMultiSelect')}
-            onClick={exitSelection}
-          />
-          <span role="status">{t('selectedTasks', { length: selectedTaskIds.length })}</span>
-          <button
-            type="button"
-            disabled={disabled || !matching.size}
-            onClick={() => {
-              setChecked(selectedTaskIds.length ? new Set() : new Set([...matching].slice(0, 200)));
-            }}
-          >
-            {selectedTaskIds.length ? t('clearSelection') : t('selectCurrentResults')}
-          </button>
-          <label>
-            {commonText('status')}{' '}
+          <div className={styles.selectionTools}>
+            <WorkIconButton
+              icon="close"
+              compact
+              label={t('exitMultiSelect')}
+              onClick={exitSelection}
+            />
+            <span role="status">{t('selectedTasks', { length: selectedTaskIds.length })}</span>
+            <WorkButton
+              compact
+              disabled={disabled || !matching.size}
+              onClick={() => {
+                setChecked(
+                  selectedTaskIds.length ? new Set() : new Set([...matching].slice(0, 200)),
+                );
+              }}
+            >
+              {selectedTaskIds.length ? t('clearSelection') : t('selectCurrentResults')}
+            </WorkButton>
+          </div>
+          <div className={styles.stageTools}>
             <select
               aria-label={t('batchStatus')}
               value={batchStage}
@@ -328,14 +330,15 @@ export function WorkTaskGroups({
                 </option>
               ))}
             </select>
-          </label>
-          <button
-            type="button"
-            disabled={disabled || !selectedTaskIds.length}
-            onClick={() => applyBatch({ stage: batchStage })}
-          >
-            {t('applyStatus')}
-          </button>
+            <WorkButton
+              compact
+              variant="secondary"
+              disabled={disabled || !selectedTaskIds.length}
+              onClick={() => applyBatch({ stage: batchStage })}
+            >
+              {t('applyStatus')}
+            </WorkButton>
+          </div>
           <WorkTaskLabelPicker
             label={t('addLabel')}
             items={items}
@@ -385,6 +388,7 @@ export function WorkTaskGroups({
         className={board ? styles.canvas : styles.list}
         data-work-board={board ? '' : undefined}
         data-task-collection={collection || undefined}
+        data-col-priority={showTaskField(rowDisplay, 'priority', false) || undefined}
         data-work-scroll={board ? 'board' : undefined}
         aria-busy={saving || undefined}
         role="region"
@@ -541,7 +545,6 @@ export function WorkTaskGroups({
                       active={work.itemId === item.id}
                       showChildren={showChildren}
                       nested={group.depths?.get(item.id)}
-                      selectionSlot={!!exitSelection}
                       selecting={selecting}
                       checked={checked.has(item.id)}
                       onCheck={
@@ -681,6 +684,7 @@ export function WorkTaskGroups({
       </div>
       <WorkPopover
         id={baseId + '-move'}
+        width={selection && grouping === 'project' ? 300 : undefined}
         label={parentMove ? t('confirmSubtaskRelationship') : selection?.label || t('moveTask')}
         onOpenChange={(open) => {
           if (!open) {

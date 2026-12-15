@@ -722,6 +722,16 @@
   .sessionState {
     gap: 8px;
   }
+
+  @container work-session (max-height: 320px) {
+    min-block-size: 32px;
+    gap: 4px;
+    padding-block: 2px;
+
+    .sessionState {
+      gap: 4px;
+    }
+  }
 }
 .sessionControls {
   display: flex;

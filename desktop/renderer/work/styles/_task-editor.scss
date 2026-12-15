@@ -4,19 +4,6 @@
   font-size: var(--font-xs);
   overflow-wrap: anywhere;
 }
-.itemReceipt {
-  display: flex;
-  align-items: center;
-  align-self: flex-start;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-
-  span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-}
 .itemDialog {
   width: min(clamp(520px, 46vw, 620px), calc(100dvw - 32px));
   border-radius: var(--radius-dialog);
@@ -136,6 +123,7 @@
       margin: 0;
       font-size: var(--font-ui);
       line-height: 22px;
+      overflow-wrap: anywhere;
     }
   }
 
@@ -478,7 +466,7 @@
 }
 
 .itemDetail[data-peek] .itemDetailScroll {
-  scroll-padding-block-start: 56px;
+  scroll-padding-block-start: 80px;
 }
 .itemDetail[data-peek] {
   box-sizing: border-box;

@@ -111,16 +111,13 @@
 }
 
 .filterMenu {
-  --work-choice-max-height: 264px;
+  --work-choice-max-height: 256px;
+  --work-choice-detail-height: 32px;
   --work-choice-text-display: flex;
   --work-choice-detail-width: 45%;
   --work-popover-height: 440px;
 
-  &:popover-open {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
+  gap: 4px;
 }
 
 .filterFooter {

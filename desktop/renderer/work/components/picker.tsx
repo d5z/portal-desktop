@@ -63,20 +63,15 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
     const { side, parent, left, right } = workSubmenuPosition(parentMenu, width);
     const start =
       side === 'left' ? parent.left - width - 8 : side === 'right' ? parent.right + 8 : parent.left;
-    const anchorTop =
-      side === 'stacked'
-        ? parent.top
-        : Math.max(
-            top,
-            Math.min(rect.top, bottom - Math.min(panel.offsetHeight || 160, bottom - top)),
-          );
+    const anchorTop = Math.max(top, side === 'stacked' ? parent.top : rect.top);
     panel.dataset.side = side;
     panel.style.setProperty('--work-popover-start', left + 'px');
     panel.style.setProperty('--work-popover-end', right + 'px');
     panel.style.setProperty('--work-popover-parent-width', parent.width + 'px');
     panel.style.setProperty('--work-popover-side-start', start + 'px');
     panel.style.setProperty('--work-popover-edge', anchorTop + 'px');
-    panel.style.setProperty('--work-popover-available', bottom - anchorTop + 'px');
+    panel.style.setProperty('--work-popover-room-below', bottom - anchorTop + 'px');
+    panel.style.setProperty('--work-popover-available', bottom - top + 'px');
     return;
   }
   const upperEdge = Math.min(rect.top - 6, bottom);
@@ -493,7 +488,14 @@ export function WorkChoiceList<Value extends string>({
               </span>
               <span className={styles.optionText}>
                 <strong title={option.label}>{option.label}</strong>
-                {option.detail && <small title={option.detail}>{option.detail}</small>}
+                {option.detail && (
+                  <small
+                    title={option.detail}
+                    dir={/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(option.detail) ? 'rtl' : undefined}
+                  >
+                    <bdi>{option.detail}</bdi>
+                  </small>
+                )}
               </span>
               <span className={styles.optionEnd}>
                 {checked && !hoverSubmenu && (

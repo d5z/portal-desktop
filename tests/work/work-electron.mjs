@@ -814,6 +814,12 @@ workTest: try {
     assert.deepEqual(errors, []);
     break workTest;
   }
+  if (process.argv.includes('--work-layout')) {
+    const { runWorkLayout } = await import('../support/work-layout.mjs');
+    await runWorkLayout({ page, root, output });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
   if (process.argv.includes('--work-task-views')) {
     const { runWorkTaskViews } = await import('../support/work-task-views.mjs');
     await runWorkTaskViews({ page, reopen: async () => {
@@ -2029,14 +2035,16 @@ workTest: try {
     app.workspace.scenes.configure('Willow','fixture-being');
     app.chatSource='beings://chat/?revision=goal-fixture';
     app.chatLoading=false;
+    // The host replaces app.post when chatSource changes. These draft fixtures
+    // intercept the workspace sender so the new frame cannot replace the stub.
     window.goalDrafts=[];
-    const post=app.post;
-    app.post=message=>{
+    const post=app.workspace.post;
+    app.workspace.post=message=>{
       if(message.type!=='beings:scene-draft') return post(message);
       window.goalDrafts.push(message);
       queueMicrotask(()=>app.workspace.receive({type:'beings:scene-draft-result',id:message.id,ok:true}));
     };
-    window.restoreGoalBridge=()=>{app.post=post;app.chatSource='';app.changed()};
+    window.restoreGoalBridge=()=>{app.workspace.post=post;app.chatSource='';app.changed()};
     app.changed();
   });
   await moreAction('让 Being 创建目标');
@@ -2329,8 +2337,8 @@ workTest: try {
     app.chatSource='beings://chat/?revision=draft-fixture';
     app.chatLoading=false;
     window.entryDrafts=[];
-    const post=app.post;
-    app.post=message=>{
+    const post=app.workspace.post;
+    app.workspace.post=message=>{
       if(message.type!=='beings:scene-draft') return post(message);
       window.entryDrafts.push(message);
       queueMicrotask(()=>app.workspace.receive({type:'beings:scene-draft-result',id:message.id,ok:true}));
@@ -2692,6 +2700,7 @@ workTest: try {
     const pane=button.closest('[class*="sessionChat"]').getBoundingClientRect();
     return bounds.top>=pane.top && bounds.bottom<=pane.bottom;
   }));
+  await page.screenshot({path:path.join(output,'session-attachment-short.png'),animations:'disabled'});
   const codexImageTurn=page.waitForResponse('beings://codex/turn/start');
   await compactSend.click();
   const sentInCodex=await codexImageTurn;
@@ -3056,7 +3065,7 @@ workTest: try {
     app.workspace.scenes.configure('Willow','fixture-being');
     app.chatSource='beings://chat/?revision=result-fixture';
     app.chatLoading=false;
-    app.post=message=>{
+    app.workspace.post=message=>{
       if(message.type==='beings:scene-draft') {
         window.resultRequest=message;
         queueMicrotask(()=>app.workspace.receive({type:'beings:scene-draft-result',id:message.id,ok:true}));
@@ -3091,7 +3100,7 @@ workTest: try {
     window.workDrafts=[];
     const draft=app.draftWorkMessage.bind(app);
     app.draftWorkMessage=(text,origin)=>{window.workDraftOrigin=origin;return draft(text,origin);};
-    app.post=message=>{
+    app.workspace.post=message=>{
       if(message.type==='beings:scene-draft') {
         window.workDrafts.push(message);
         queueMicrotask(()=>app.workspace.receive({type:'beings:scene-draft-result',id:message.id,ok:true}));
@@ -3342,13 +3351,13 @@ workTest: try {
     app.workspace.scenes.configure('Willow','fixture-being');
     app.chatSource='beings://chat/?revision=goal-project';
     app.chatLoading=false;
-    const post=app.post;
-    app.post=message=>{
+    const post=app.workspace.post;
+    app.workspace.post=message=>{
       if (message.type!=='beings:scene-draft') return post(message);
       window.goalProjectDraft=message;
       queueMicrotask(()=>app.workspace.receive({type:'beings:scene-draft-result',id:message.id,ok:true}));
     };
-    window.restoreProjectBridge=()=>{app.post=post;app.chatSource='';app.changed()};
+    window.restoreProjectBridge=()=>{app.workspace.post=post;app.chatSource='';app.changed()};
     app.changed();
   });
   await goalCreate.click();
@@ -3765,8 +3774,8 @@ workTest: try {
     app.chatSource='beings://chat/?revision=website-work-fixture';
     app.chatLoading=false;
     window.statusShareRequests=[];
-    const post=app.post;
-    app.post=message=>{
+    const post=app.workspace.post;
+    app.workspace.post=message=>{
       if(message.type!=='beings:scene-draft') return post(message);
       window.statusShareRequests.push(message);
       queueMicrotask(()=>app.workspace.receive({type:'beings:scene-draft-result',id:message.id,ok:true}));

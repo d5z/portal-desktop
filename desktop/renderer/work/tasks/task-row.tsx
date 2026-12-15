@@ -74,7 +74,11 @@ export function WorkTaskAssignment({
     }
   };
   return (
-    <div className={styles.assignment} data-compact={compact}>
+    <div
+      className={styles.assignment}
+      data-compact={compact}
+      data-unassigned={!executor || undefined}
+    >
       <WorkFieldPicker
         label={t('assignExecutor')}
         compact={compact}
@@ -164,7 +168,6 @@ export function WorkTaskRow({
   dropEdge,
   dragging,
   dropHandlers,
-  selectionSlot,
   selecting,
   checked,
   onCheck,
@@ -179,7 +182,6 @@ export function WorkTaskRow({
   run?: SceneTask;
   stageGrouped?: boolean;
   display?: TaskDisplay;
-  selectionSlot?: boolean;
   selecting?: boolean;
   checked?: boolean;
   onCheck?: () => void;
@@ -339,7 +341,6 @@ export function WorkTaskRow({
       {!list && stageAction}
     </>
   );
-  const priorityColumn = !!display && showTaskField(display, 'priority', false);
   const properties = (
     <WorkTaskProperties
       compact
@@ -442,12 +443,8 @@ export function WorkTaskRow({
       data-card={card || undefined}
       data-collection={!!columns || undefined}
       data-task-collection={collection || undefined}
-      data-stage-grouped={stageGroupedCard || undefined}
       data-subtask={subtask || undefined}
       data-active={active || undefined}
-      data-col-priority={priorityColumn || undefined}
-      data-selection-slot={selectionSlot || undefined}
-      data-selecting={selecting || undefined}
       data-task-depth={nested || undefined}
       data-reorder={dropEdge}
       data-dragging={dragging || undefined}
@@ -471,13 +468,12 @@ export function WorkTaskRow({
             {title}
             {stageAction}
             {assign}
-            {more}
           </div>
         ) : (
           title
         )}
         {card ? <div className={styles.cardDetails}>{properties}</div> : properties}
-        {!list && more}
+        {more}
       </div>
       {parentDrop}
       {children}

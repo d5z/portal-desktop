@@ -45,8 +45,10 @@
   select {
     min-width: 0;
     max-width: calc(100% - 64px);
+    gap: 6px;
+    overflow-wrap: anywhere;
     min-height: 28px;
-    padding: 2px 8px;
+    padding: 2px 4px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text);
@@ -85,12 +87,11 @@
 .composer :global(.tiptap) p {
   margin: 0;
 }
-.composer :global(.tiptap) p[data-placeholder]:first-child::before {
-  float: left;
-  height: 0;
-  color: var(--secondary);
-  content: attr(data-placeholder);
-  pointer-events: none;
+.composer :global(#work-message)[data-empty='true']::before {
+  inset-inline: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composerActions {
   display: flex;
@@ -134,6 +135,7 @@
   display: inline-grid;
   min-width: 0;
   align-items: center;
+  margin: 0;
 
   > span {
     position: absolute;

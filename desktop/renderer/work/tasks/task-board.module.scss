@@ -1,5 +1,6 @@
 .list {
   --task-list-row-height: 40px;
+  --task-list-handle: 28px;
 
   display: grid;
   inline-size: 100%;
@@ -14,6 +15,18 @@
 
   > .group {
     min-inline-size: 0;
+  }
+
+  &[data-col-priority] {
+    --task-list-priority: 24px;
+  }
+
+  @container (max-width: 350px) {
+    --task-list-handle: 24px;
+
+    &[data-col-priority] {
+      --task-list-priority: 18px;
+    }
   }
 
   .groupHeading {
@@ -79,7 +92,9 @@
   &[data-task-collection] .heading {
     h3 {
       display: grid;
-      grid-template-columns: 28px 26px minmax(0, max-content) auto;
+      grid-template-columns:
+        calc(var(--task-list-handle) + var(--task-list-priority, 0px)) 26px minmax(0, max-content)
+        auto;
       justify-content: start;
       gap: 0;
 
@@ -270,13 +285,10 @@
 }
 
 .grip {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 5px;
-  inset-inline-start: -10px;
+  grid-area: 1 / 1;
   display: grid;
-  inline-size: 15px;
-  block-size: 25px;
+  inline-size: 16px;
+  block-size: 28px;
   color: var(--secondary);
   cursor: grab;
   opacity: 0;
@@ -284,8 +296,7 @@
 }
 
 .list[data-task-collection] .grip {
-  inset-block-start: calc((var(--task-list-row-height) - 25px) / 2);
-  inset-inline-start: 8px;
+  margin-inline-start: 4px;
 }
 
 li:is(:hover, :focus-within) .grip {
@@ -360,22 +371,81 @@ li:is(:hover, :focus-within) .grip {
   background: var(--work-canvas);
   color: var(--error);
   font-size: var(--font-ui);
+  overflow-wrap: anywhere;
 }
 
 .batch {
+  position: sticky;
+  z-index: 3;
+  inset-block-start: 0;
   display: flex;
   flex: none;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 12px 4px;
+  gap: var(--space-xs) var(--space-sm);
+  padding-block: var(--space-sm);
+  border-block-end: 1px solid var(--work-divider);
+  background: var(--bg);
   color: var(--secondary);
-  font-size: var(--font-xs);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+
+  ~ .list .groupHeading {
+    position: static;
+  }
+
+  ~ .failure {
+    position: static;
+  }
+}
+
+.selectionTools,
+.stageTools {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.selectionTools > span {
+  white-space: nowrap;
+}
+
+@container work-tasks (height < 240px) {
+  .batch {
+    position: static;
+  }
+}
+
+.stageTools select {
+  min-block-size: var(--work-compact-control-height);
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-compact);
+  font-size: var(--font-sm);
+}
+
+@container (width < 460px) {
+  .selectionTools {
+    flex-basis: 100%;
+  }
+}
+
+@container (width < 310px) {
+  .batch button[data-work-button][data-compact]:not([data-icon-only]) {
+    padding-inline: var(--space-xs);
+    font-size: var(--font-xs);
+  }
+
+  .batch > button[aria-haspopup] > span:last-child {
+    display: none;
+  }
 }
 
 .batchErrors {
-  margin: 0 12px 8px;
+  margin: 8px 12px;
   padding-inline-start: 1rem;
   color: var(--error);
   font-size: var(--font-xs);
+  overflow-wrap: anywhere;
 }

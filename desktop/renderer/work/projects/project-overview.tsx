@@ -348,10 +348,11 @@ export function WorkProjectOverview({
           open
           busy={busy}
           onClose={() => setOrganize(undefined)}
+          className={`${base.itemDialog} ${base.standardDialog}`}
           aria-labelledby="work-project-organize-title"
         >
           <form
-            className="dialog-form"
+            className={`dialog-form ${base.itemEditor}`}
             onSubmit={async (event) => {
               event.preventDefault();
               if (pending.current) return;
@@ -376,7 +377,7 @@ export function WorkProjectOverview({
             <header className="dialog-heading">
               <h2 id="work-project-organize-title">{organizeTitle}</h2>
             </header>
-            <div className="dialog-body">
+            <div className={`dialog-body ${base.itemEditorBody}`}>
               <p>
                 {organize === 'goal'
                   ? t('goalLinkHint')
@@ -392,29 +393,39 @@ export function WorkProjectOverview({
                 disabled={busy}
               />
               {organize === 'goal' && selection && (
-                <button type="button" disabled={busy} onClick={() => setSelection('')}>
+                <WorkButton disabled={busy} onClick={() => setSelection('')}>
                   {t('clearGoal')}
-                </button>
+                </WorkButton>
               )}
-              {error && <p role="alert">{error}</p>}
+              {error && (
+                <p className={base.itemError} role="alert">
+                  {error}
+                </p>
+              )}
             </div>
             <footer className="dialog-footer">
-              <button type="button" disabled={busy} onClick={() => setOrganize(undefined)}>
-                {commonText('cancel')}
-              </button>
-              <button
-                type="submit"
-                className="primary"
-                disabled={
-                  busy || (organize === 'goal' ? selection === (project.goalId || '') : !selection)
-                }
-              >
-                {organize === 'goal'
-                  ? selection
-                    ? t('saveAssignment')
-                    : t('removeAssignment')
-                  : t('confirmMove')}
-              </button>
+              <div className={base.itemActions}>
+                <WorkButton
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => setOrganize(undefined)}
+                >
+                  {commonText('cancel')}
+                </WorkButton>
+                <WorkButton
+                  type="submit"
+                  variant="primary"
+                  icon={organize === 'goal' ? 'edit' : 'move'}
+                  pending={busy}
+                  disabled={organize === 'goal' ? selection === (project.goalId || '') : !selection}
+                >
+                  {organize === 'goal'
+                    ? selection
+                      ? t('saveAssignment')
+                      : t('removeAssignment')
+                    : t('confirmMove')}
+                </WorkButton>
+              </div>
             </footer>
           </form>
         </Dialog>

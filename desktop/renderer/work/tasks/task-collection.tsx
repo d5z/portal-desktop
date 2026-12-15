@@ -95,6 +95,7 @@ export function WorkTaskCollection({
       <div
         className={styles.taskCollection}
         data-work-scroll="page"
+        data-selecting={selecting || undefined}
         data-work-under-peek={peek || undefined}
         data-project-page={
           (!!currentProject && !work.views.draft && !work.views.active) || undefined
@@ -104,16 +105,16 @@ export function WorkTaskCollection({
         <WorkTaskToolbar work={work} options={filterOptions} host={toolbarHost} />
         {created && (
           <div className={styles.itemReceipt} role="status">
-            <span>{t('createdTitle', { title: created.title })}</span>
-            <button
-              type="button"
+            <span title={created.title}>{t('createdTitle', { title: created.title })}</span>
+            <WorkButton
+              compact
               onClick={() => {
                 openItem(created);
                 dismissCreated();
               }}
             >
               {t('viewTask')}
-            </button>
+            </WorkButton>
             <WorkIconButton
               icon="close"
               compact

@@ -7,6 +7,7 @@ import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workPriorities, type WorkItem } from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
 import { canSetTaskParent, showTaskField, type TaskDisplay } from '../models/task-view';
+import { WorkButton } from './controls';
 import { WorkChoiceList, type WorkChoice } from './picker';
 import {
   PropertyButtons,
@@ -360,9 +361,9 @@ function TaskGoalChoices({
         }
       />
       <div className={styles.actions}>
-        <button type="button" disabled={actions.busy} onClick={actions.cancel}>
+        <WorkButton compact disabled={actions.busy} onClick={actions.cancel}>
           {commonText('done')}
-        </button>
+        </WorkButton>
       </div>
     </>
   );
