@@ -11,6 +11,7 @@ on:
       - 'tests/portal/portal-orphan-windows.test.ts'
       - 'tests/windows/windows-sandbox-cancellation-native.mjs'
       - 'tests/portal/portal-permissions-native.mjs'
+      - 'scripts/prepare-portal-runtime.mjs'
       - 'scripts/portal-runtime/pnpm.cmd'
       - 'scripts/portal-runtime/pnpm-paths.cjs'
       - 'heart-portal'
