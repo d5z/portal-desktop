@@ -22,15 +22,6 @@ export const messages = {
     en: 'Unlock the system key store before connecting to Being Home.',
     zh: '请先解锁系统密钥库，再连接 Being Home。',
   },
-  invalidCallback: { en: 'Invalid sign-in callback.', zh: '无效的登录回调。' },
-  authorized: {
-    en: 'Authorization received. Return to the client.',
-    zh: '授权已收到，请返回客户端。',
-  },
-  signInIncomplete: {
-    en: 'Sign-in incomplete. Return to the client and try again.',
-    zh: '登录未完成，请返回客户端重试。',
-  },
   signInDenied: { en: 'Sign-in canceled or access denied.', zh: '登录已取消或未获授权。' },
   signInTimeout: { en: 'Sign-in timed out. Reconnect to Home.', zh: '登录等待超时，请重新连接。' },
   signInCanceled: { en: 'Sign-in canceled.', zh: '登录已取消。' },

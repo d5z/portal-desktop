@@ -1,6 +1,6 @@
 import { t } from '../locales/home';
 import { randomBytes, createHash } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { SecretStorage } from '../app/settings';
@@ -13,6 +13,7 @@ import {
 import {
   HOME_CALLBACK,
   HOME_CLIENT,
+  HOME_LOGIN_RESULT,
   HOME_REQUIRED_SCOPE,
   HomeError,
   homeURL,
@@ -348,26 +349,34 @@ export class HomeClient {
       fail = reject;
     });
     void callback.catch(() => {});
+    let browserResponse: ServerResponse | undefined;
+    let outcome: 'complete' | 'cancelled' | 'failed' = 'failed';
     const server = createServer((req, res) => {
       const url = new URL(req.url || '/', HOME_CALLBACK);
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
       if (
+        browserResponse ||
         req.method !== 'GET' ||
         req.headers.host !== '127.0.0.1:47831' ||
         url.pathname !== '/oauth/callback' ||
         url.searchParams.getAll('state').length !== 1 ||
         url.searchParams.get('state') !== state
       ) {
-        res.writeHead(400);
-        res.end(t('invalidCallback'));
+        res.writeHead(400).end();
         return;
       }
+      // Keep only the first matching callback open until the session is committed.
+      browserResponse = res;
       const code = url.searchParams.get('code');
-      res.end(code ? t('authorized') : t('signInIncomplete'));
-      if (code && url.searchParams.getAll('code').length === 1 && !url.searchParams.has('error'))
+      const errors = url.searchParams.getAll('error');
+      if (code && url.searchParams.getAll('code').length === 1 && !errors.length) {
         finish(code);
-      else fail(new Error(t('signInDenied')));
+      } else {
+        if (!url.searchParams.has('code') && errors.length === 1 && errors[0] === 'access_denied')
+          outcome = 'cancelled';
+        fail(new Error(t('signInDenied')));
+      }
     });
     const timer = setTimeout(() => fail(new Error(t('signInTimeout'))), 5 * 60_000);
     const cancel = () => {
@@ -449,14 +458,28 @@ export class HomeClient {
         if (generation === this.generation) this.saved = undefined;
         throw error;
       }
-      if (generation === this.generation)
-        this.onBeingConnection?.(result.being_connection, generation);
+      if (generation !== this.generation) throw new Error(t('signInCanceled'));
+      outcome = 'complete';
+      this.onBeingConnection?.(result.being_connection, generation);
     } catch (error) {
       if (request.signal.aborted) throw new Error(t('signInCanceled'));
       throw error;
     } finally {
       clearTimeout(timer);
       server.close();
+      const response = browserResponse;
+      if (response && !response.destroyed) {
+        const result = request.signal.aborted ? 'cancelled' : outcome;
+        response.writeHead(303, {
+          Location: `${HOME_LOGIN_RESULT}#${result}`,
+          Connection: 'close',
+        });
+        // Do not tear down the loopback socket before the browser receives the redirect.
+        await new Promise<void>((resolve) => {
+          response.once('close', resolve);
+          response.end();
+        });
+      }
       server.closeAllConnections();
       if (this.cancelAuth === cancel) this.cancelAuth = undefined;
       changed();
