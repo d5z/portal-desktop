@@ -10,7 +10,7 @@
 | 为事项增加视图、接收问题和审核交付 | [事项 API](#读取事项) · [可运行的示例](plugins/work-example) | 按功能声明读取、写入和执行权限 |
 | 使用 Cordis 插件 | [DSH 兼容层](plugins/DSH-COMPATIBILITY.md) | 按宿主支持的服务与生命周期开发 |
 
-当前客户端支持 Plugin API v1 和 Grove SDK 1.10.0。完整类型见 [index.d.ts](plugins/sdk/index.d.ts) 和 [work.d.ts](plugins/sdk/work.d.ts)。首次开发可以直接从[创建一个插件](#快速开始)开始。
+当前客户端支持 Plugin API v1 和 Grove SDK 1.11.0。完整类型见 [index.d.ts](plugins/sdk/index.d.ts) 和 [work.d.ts](plugins/sdk/work.d.ts)。首次开发可以直接从[创建一个插件](#快速开始)开始。
 
 ## Heart API
 
@@ -542,6 +542,8 @@ await showTasks();
 | `work.runs.status(id, requestId?)` | `GET /api/work/items/{id}/dispatch` | 用原 `requestId` 查询超时或未确认的派发 |
 | `work.automation.setWakeup(id, wakeup)` | `POST /api/work/items/{id}/automation` | 提交 `{ kind: 'task_done', itemId, executor, instruction }`，等前置任务验收后由宿主派发。传 `null` 清除规则。任务详情的 `dependsOn` 是独立的前置任务 ID 列表，清除自动启动规则会保留该列表。已有独立依赖时请在客户端编辑，插件的单任务规则不能覆盖它 |
 | `work.deliveries.accept(id, { resultId, expectedVersion })` | `POST /api/work/items/{id}/acceptance` | 提交用户实际核对的交付回执和任务要求版本 |
+
+依赖前置任务信息的插件请将 `minSdkVersion` 设为 `1.11.0`。通过 `work.items.get(id)` 读取 `dependsOn` 列表。若任务设置了全部前置任务验收后自动启动，`dependencyWakeupStatus` 会返回规则状态。原有 `wakeup.kind` 仍只含 `task_done`、`children_done` 和 `at`，旧插件无需新增分支。
 
 表中路径使用 `beings://desktop`，插件查询和写入回执使用 `view=overview`。派发正文使用 `request_id`，宿主补充当前对话的 `scene_id`。验收时保留用户打开交付时读到的 `planVersion`。若请求返回 409，重新展示最新交付与要求，供用户再次核对。示例插件通过 `work.onChange()` 更新界面，已保存的规则和已提交的运行由宿主跟进。
 

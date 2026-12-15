@@ -1,5 +1,6 @@
 // Real shell/preload/protocol + sandboxed plugin. Isolated profile, no real Being calls.
 import { build } from 'esbuild';
+import sdkPackage from '../../plugins/sdk/package.json' with { type: 'json' };
 import { createServer, build as buildRenderer } from 'vite';
 import electron from 'electron';
 import { desktopFixtureBanner, openNavigation, waitForChatReady } from '../support/desktop.mjs';
@@ -342,7 +343,7 @@ async function run() {
     let denied = false; try { await grove.town.query({ kind: 'inbox' }); } catch { denied = true; }
     return { context, history, town, denied, sdkVersion: grove.sdkVersion };
   });
-  assert.equal(sdkResult.sdkVersion, '1.10.0'); assert.equal(sdkResult.context.sceneId, scene);
+  assert.equal(sdkResult.sdkVersion, sdkPackage.version); assert.equal(sdkResult.context.sceneId, scene);
   assert.equal(sdkResult.history.messages.length, 1); assert.equal(sdkResult.history.messages[0].content, '本场景历史');
   assert(!JSON.stringify(sdkResult).includes('fixture-only')); assert(sdkResult.denied);
   assert.equal(sdkResult.town.data.seeds[0].id, 'seed-sdk');

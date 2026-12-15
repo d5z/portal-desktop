@@ -132,13 +132,15 @@ export async function readItem(
             planVersion: delivery.planVersion,
           },
         }),
-        ...(wakeup && {
-          wakeup: {
-            kind: wakeup.kind,
-            status: wakeup.status,
-            ...(wakeup.kind === 'task_done' && { itemId: wakeup.itemId }),
-          },
-        }),
+        dependencyWakeupStatus: wakeup?.kind === 'dependencies' ? wakeup.status : undefined,
+        ...(wakeup &&
+          wakeup.kind !== 'dependencies' && {
+            wakeup: {
+              kind: wakeup.kind,
+              status: wakeup.status,
+              ...(wakeup.kind === 'task_done' && { itemId: wakeup.itemId }),
+            },
+          }),
       } satisfies PluginWorkTaskDetail,
       { headers },
     );

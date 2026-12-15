@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import sdkPackage from '../../plugins/sdk/package.json' with { type: 'json' };
 import { build as rendererBuild } from '../../scripts/renderer-build.mjs';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -107,7 +108,7 @@ try {
   assert.deepEqual(result.forwarded, {method:'POST',body:'{"fresh":true}',auth:'Bearer plugin-fixture',value:'live API response'});
   assert.equal(result.redirected, true);
   assert.equal(result.url, base + '/api');
-  assert.equal(result.sdk, '1.10.0'); assert.equal(result.node, 'undefined'); assert.equal(result.preload, 'undefined');
+  assert.equal(result.sdk, sdkPackage.version); assert.equal(result.node, 'undefined'); assert.equal(result.preload, 'undefined');
   assert.deepEqual(await app.evaluate(() => globalThis.opened), ['https://example.com/article', 'https://example.com/sdk']);
   if (process.env.PLUGIN_NETWORK_PUBLIC_TEST === '1') {
     const publicResult = await plugin.evaluate(async () => {

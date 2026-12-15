@@ -947,6 +947,13 @@ it('keeps shared prerequisites independent of hierarchy, manual launch and autom
     const y = await command('create', { title: '演示', executor: 'internal' });
     const wakeup = { kind: 'dependencies', executor: 'internal', instruction: '汇总' };
     await command('automate', { item_id: x.id, dependsOn: [a.id, b.id, a.id], wakeup });
+    const detail = await network.handle(new Request(`beings://desktop/api/work/items/${x.id}?view=overview`, {
+      headers: { 'X-Being-Endpoint': 'fixture' },
+    }));
+    const overview = await detail.json();
+    expect(overview).toMatchObject({ dependsOn: [a.id, b.id], dependencyWakeupStatus: 'armed' });
+    expect(overview).not.toHaveProperty('wakeup');
+    expect((await network.snapshot()).items!.find(item => item.id === x.id)?.wakeup?.kind).toBe('dependencies');
     await command('automate', { item_id: y.id, dependsOn: [a.id, c.id], wakeup });
     await command('automate', { item_id: y.id, wakeup: null });
     await expect(command('automate', { item_id: a.id, dependsOn: [x.id] })).rejects.toThrow('循环');

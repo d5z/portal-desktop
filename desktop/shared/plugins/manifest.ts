@@ -85,6 +85,7 @@ const sdkVersions = [
   '1.8.0',
   '1.9.0',
   '1.10.0',
+  '1.11.0',
 ] as const;
 export interface PluginManifest {
   schemaVersion: 1;
