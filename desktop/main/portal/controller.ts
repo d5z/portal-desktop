@@ -416,7 +416,7 @@ export async function createPortalController(options: {
       );
       if (modelBackup && (modelWritten || input.subagentEnabled !== undefined)) {
         if (restartAttempted) {
-          await portal.stop();
+          if (portal.managing) await portal.stop();
           if (background.state.enabled) await background.disable();
         }
         if (modelBackup.contents === null) await rm(modelBackup.path, { force: true });
@@ -435,9 +435,12 @@ export async function createPortalController(options: {
         previousPortalRunning &&
         previousConnection?.homeAccountId
       ) {
-        await launchHomePortal(previousConnection, modelBackup.contents !== null).catch(
-          (restoreError) => errorLog.report('subagent-model-rollback', restoreError),
-        );
+        try {
+          await launchHomePortal(previousConnection, modelBackup.contents !== null);
+          if (await takeover.clearRuntimeFailure(previousConnection)) startupNotice = undefined;
+        } catch (restoreError) {
+          errorLog.report('subagent-model-rollback', restoreError);
+        }
       }
       if (resumeService && background.installedService === resumeService) {
         await background.load(resumeService);
@@ -484,12 +487,35 @@ export async function createPortalController(options: {
   ) => {
     if (restart) await portal.stop();
     const wasPaused = !!takeover.holdMessage;
-    const started = await takeover.run(connection, intent, () =>
-      launchHomePortal(connection, preparedModel),
-    );
-    if (started && wasPaused) startupNotice = undefined;
-    await publishCurrentPortal();
-    if (!started) throw new Error(t('startupPaused'));
+    // Keep the foreground failure and its native cause. A disabled background
+    // service can still have logs from a different launch or Being.
+    const publishFailure = (error: unknown) => {
+      if (portal.managing || !takeover.holdMessage) return;
+      startupNotice = errorLog.report('portal-takeover', error, t('startupIncomplete'));
+      portal.state = {
+        phase: 'error',
+        managed: false,
+        beingEndpoint: connection.endpoint,
+        portalName: store.settings.portalName,
+        message: startupNotice,
+        logs: portal.state.beingEndpoint === connection.endpoint ? portal.state.logs : [],
+      };
+      portal.emit('state', portal.state);
+    };
+    let started: boolean;
+    try {
+      started = await takeover.run(connection, intent, () =>
+        launchHomePortal(connection, preparedModel),
+      );
+    } catch (error) {
+      publishFailure(error);
+      throw error;
+    }
+    if (!started) {
+      publishFailure(takeover.holdMessage);
+      throw new Error(t('startupPaused'));
+    }
+    if (wasPaused) startupNotice = undefined;
   };
   const requestPortalStart = async (restart = false) => {
     if (store.connection?.homeAccountId) {
@@ -850,6 +876,7 @@ export async function createPortalController(options: {
       },
       error: (error) => {
         errorLog.report('background-poll', error);
+        if (takeover.holdMessage) return;
         portal.state = { phase: 'error', message: t('pollFailed'), logs: [] };
         portal.emit('state', portal.state);
       },

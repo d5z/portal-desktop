@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { build } from 'esbuild';
@@ -10,6 +11,7 @@ import { parseConnection } from '../../desktop/main/chat/connection';
 import { command, windowsPowerShellScript, type Command } from '../../desktop/main/portal/command';
 import { foregroundRecordFile, saveForegroundRecord, type ForegroundRecord } from '../../desktop/main/portal/foreground-record';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
+import { renameFile } from '../../desktop/main/platform/file-operations';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -49,6 +51,36 @@ it('does not fall back to killing unverified Windows processes when inspection f
     await expect(new OrphanPortalRecovery('C:\\profile', '', async () => JSON.stringify(invalid), 'win32').conflicts(connection)).rejects.toThrow('身份记录无效');
   }
 });
+
+it.skipIf(process.platform !== 'win32')('avoids replacing an open readiness marker when restarting Windows Portal', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'portal-ready-')); roots.push(root);
+  const ready = path.join(root, '.portal-ready.json');
+  const temporary = path.join(root, 'ready.tmp');
+  await writeFile(ready, JSON.stringify({ pid: 1, nonce: 'previous' }));
+  await writeFile(temporary, '{}');
+  // Reproduce the old handoff: Node polls the previous file while Portal
+  // attempts to publish the next one with MoveFileExW(REPLACE_EXISTING).
+  const reader = await open(ready, 'r');
+  try {
+    await expect(renameFile(temporary, ready)).rejects.toMatchObject({
+      failure: { win32Api: 'MoveFileExW', win32Code: 5, dest: ready },
+    });
+  } finally { await reader.close(); }
+
+  const portal = new PortalSupervisor(root, ((...args: Parameters<typeof spawn>) => {
+    expect(existsSync(ready)).toBe(false);
+    return spawn(...args);
+  }) as typeof spawn);
+  const settings = { endpoint: '', being: '', hasToken: true, portalName: 'windows-ready',
+    portalBinary: path.resolve('resources/heart-portal.exe'), workspace: root, autoStart: false,
+    backgroundEnabled: false, allowExec: false, kitsEnabled: false };
+  try {
+    await portal.start(settings, connection);
+    await portal.waitReady();
+    const record = JSON.parse(await readFile(path.join(root, foregroundRecordFile), 'utf8'));
+    expect(JSON.parse(await readFile(ready, 'utf8'))).toMatchObject({ pid: portal.state.pid, nonce: record.nonce });
+  } finally { await portal.stop(); }
+}, 120_000);
 
 it.skipIf(process.platform !== 'win32').each([false, true])('handles a crashed Windows foreground owner (detached orphan fixture: %s)', async detached => {
   const root = await mkdtemp(path.join(os.tmpdir(), "portal-orphan 中文 ' ")); roots.push(root);

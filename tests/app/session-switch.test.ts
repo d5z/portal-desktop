@@ -96,6 +96,33 @@ function connectionDraft(overrides: Partial<DesktopAPI>) {
   return app;
 }
 
+it.each(['saving settings', 'switching Being'])(
+  'clears a prior Portal startup error after %s',
+  async (action) => {
+    const recovered = snapshot('first');
+    recovered.portal = {
+      phase: 'connected',
+      beingEndpoint: recovered.settings.endpoint,
+      message: '',
+      logs: [],
+    };
+    const app = linkedApp({
+      startPortal: vi.fn().mockRejectedValue(new Error('Portal startup failed')),
+      save: async () => recovered,
+    });
+    await app.changePortal('start');
+    expect(app.portalError).toBeTruthy();
+    if (action === 'saving settings') {
+      app.openConnectionSettings('portal');
+      await app.saveSettings();
+      expect(app.snapshot?.portal.phase).toBe('connected');
+    } else {
+      app.applySnapshot(snapshot('second'));
+    }
+    expect(app.portalError).toBe('');
+  },
+);
+
 it('does not save the old workspace after switching Home accounts during Portal name discovery', async () => {
   const defaults = pendingResult<{ portalName: string }>();
   const save = vi.fn<DesktopAPI['save']>(async () => snapshot('first'));

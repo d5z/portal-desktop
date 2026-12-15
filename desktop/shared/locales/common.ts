@@ -102,6 +102,10 @@ export const messages = {
     en: 'Portal setup is incomplete. The directory may be in use. Click Start to try again later.',
     zh: 'Portal 运行时部署未完成，目录可能被占用，请稍后点击启动重试。',
   },
+  readyFileUnavailable: {
+    en: 'Portal could not update .portal-ready.json. Check permissions and file locks, then try again.',
+    zh: 'Portal 无法更新 .portal-ready.json，请检查文件权限和占用情况后重新启动 Portal。',
+  },
   unidentifiedGuardian: {
     en: 'Unknown Portal supervisor. Retries stopped. Check the conflicting instance and start Portal manually.',
     zh: '检测到实例冲突，但无法确认旧守护程序。已停止自动重试，请检查旧 Portal 后手动启动。',

@@ -1,7 +1,7 @@
 import { t } from '../locales/portal';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, writeFile, access } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, rmSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readPortalSample, readPortalReady, portalSampleState } from './status';
@@ -10,6 +10,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { redact, type Connection } from '../chat/connection';
 import type { PortalState } from '../../shared/host/portal';
 import type { Settings } from '../../shared/types';
+import { PortalRuntimeError } from '../../shared/errors';
 import { signalWindowsSandboxCancel } from './windows';
 import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 import { saveForegroundRecord } from './foreground-record';
@@ -20,6 +21,7 @@ import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 
 export class PortalSupervisor extends EventEmitter {
   private child: ChildProcess | null = null;
+  private checking: ChildProcess | null = null;
   private wanted = false;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private crashes = 0;
@@ -101,7 +103,7 @@ export class PortalSupervisor extends EventEmitter {
     this.crashes = 0;
     const failure = this.launch();
     if (failure) {
-      await this.stop();
+      if (this.child) await this.stop();
       throw failure;
     }
     return this.state;
@@ -111,10 +113,14 @@ export class PortalSupervisor extends EventEmitter {
       nonce = this.launchNonce;
     const deadline = Date.now() + timeoutMs;
     let readySince = 0;
+    this.checking = child;
     try {
+      if (!child?.pid) throw new Error(t('exitedOnStartup'));
+      const readyPath = path.join(this.directory, '.portal-ready.json');
       while (Date.now() < deadline) {
+        const ready = await readPortalReady(readyPath, child.pid, nonce);
+        // The child can exit during the read, including the last stable sample.
         if (
-          !child?.pid ||
           this.child !== child ||
           !this.wanted ||
           child.exitCode !== null ||
@@ -122,9 +128,7 @@ export class PortalSupervisor extends EventEmitter {
         ) {
           throw new Error(t('exitedOnStartup'));
         }
-        if (
-          await readPortalReady(path.join(this.directory, '.portal-ready.json'), child.pid, nonce)
-        ) {
+        if (ready) {
           if (!readySince) readySince = Date.now();
           if (Date.now() - readySince >= 2000) return;
         } else readySince = 0;
@@ -132,8 +136,10 @@ export class PortalSupervisor extends EventEmitter {
       }
       throw new Error(t('bundledCheckFailed'));
     } catch (error) {
-      await this.stop();
+      if (this.launchNonce === nonce) await this.stop();
       throw error;
+    } finally {
+      if (this.checking === child) this.checking = null;
     }
   }
   private launch() {
@@ -142,6 +148,7 @@ export class PortalSupervisor extends EventEmitter {
     this.publish({
       phase: 'starting',
       message: t('startingLocal'),
+      logs: [],
       pid: undefined,
       managed: true,
       runtimePath: undefined,
@@ -149,10 +156,27 @@ export class PortalSupervisor extends EventEmitter {
       portalName: settings.portalName,
       beingEndpoint: connection.endpoint,
     });
+    const root = this.directory;
+    const readyPath = path.join(root, '.portal-ready.json');
+    if (process.platform === 'win32') {
+      // MoveFileExW cannot replace an open destination. Remove the old marker
+      // before spawning so readers polling the new PID cannot open it.
+      try {
+        rmSync(readyPath, { force: true });
+      } catch (cause) {
+        this.wanted = false;
+        const failure = new PortalRuntimeError('ready-file-unavailable', {
+          path: readyPath,
+          cause,
+        });
+        this.line(String(cause));
+        this.publish({ phase: 'error', message: failure.message });
+        return failure;
+      }
+    }
     const startedAt = Date.now();
     const nonce = randomUUID();
     this.launchNonce = nonce;
-    const root = this.directory;
     const statusPath = path.join(root, '.portal-connection-status.json');
     const inherited = [
       process.env,
@@ -179,7 +203,7 @@ export class PortalSupervisor extends EventEmitter {
         HEART_PORTAL_CLIENT_MANAGED: '1',
         HEART_PORTAL_STATUS_FILE: statusPath,
         HEART_PORTAL_STATUS_NONCE: nonce,
-        HEART_PORTAL_READY_FILE: path.join(root, '.portal-ready.json'),
+        HEART_PORTAL_READY_FILE: readyPath,
         HEART_PORTAL_READY_NONCE: nonce,
         RUST_LOG: 'info',
         NO_COLOR: '1',
@@ -224,9 +248,7 @@ export class PortalSupervisor extends EventEmitter {
           boot = sample.boot_id;
           lastSequence = sample.sequence;
         }
-        const ready =
-          !sample &&
-          (await readPortalReady(path.join(root, '.portal-ready.json'), child.pid, nonce));
+        const ready = !sample && (await readPortalReady(readyPath, child.pid, nonce));
         if (finished || this.child !== child || !this.wanted) return;
         // Reassert launch identity on every verified sample. Main-process
         // observers may temporarily replace the public state while takeover or
@@ -255,6 +277,9 @@ export class PortalSupervisor extends EventEmitter {
       child.stdout?.destroy();
       child.stderr?.destroy();
       if (error) this.line(error.message);
+      // The startup transaction must observe this child's exit and roll back.
+      // Only a running Portal can schedule an independent restart.
+      if (this.checking === child) this.wanted = false;
       if (code === 73 || conflict) {
         this.wanted = false;
         this.publish({ phase: 'external', conflict: true, message: t('duplicateSwitch') });
@@ -305,8 +330,7 @@ export class PortalSupervisor extends EventEmitter {
         return error instanceof Error ? error : new Error(String(error));
       }
     }
-    // State listeners open the readiness file as soon as they see a PID. Let the
-    // Windows child publish its marker while the synchronous record write runs.
+    // Observers of the PID must already be able to identify its owner.
     this.publish({ pid: child.pid });
   }
   async stop(): Promise<PortalState> {

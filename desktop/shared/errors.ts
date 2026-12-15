@@ -5,6 +5,7 @@ export const portalFailureMessages = {
   'restore-record-missing': t('restoreRecordMissing'),
   'resume-failed': t('resumeFailed'),
   'runtime-directory-busy': t('runtimeBusy'),
+  'ready-file-unavailable': t('readyFileUnavailable'),
   'unidentified-guardian': t('unidentifiedGuardian'),
   'unsupported-status': t('oldPortal'),
 } as const;

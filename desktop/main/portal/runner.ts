@@ -140,6 +140,9 @@ while ($true) {
     [IO.File]::WriteAllText((Join-Path $root '.portal-status-nonce'), $env:HEART_PORTAL_STATUS_NONCE)
     $env:HEART_PORTAL_READY_FILE = Join-Path $root '.portal-ready.json'
     $env:HEART_PORTAL_READY_NONCE = $env:HEART_PORTAL_STATUS_NONCE
+    $stage = 'clear-previous-readiness'
+    [IO.File]::Delete($env:HEART_PORTAL_READY_FILE)
+    $stage = 'prepare-engine'
     $si = New-Object System.Diagnostics.ProcessStartInfo
     $si.FileName = Join-Path $root 'heart-portal.exe'
     $si.Arguments = ${ps(portalArguments(config, settings).map(windowsArgument).join(' '))}
