@@ -50,25 +50,48 @@ try{
   const page=await browser.newPage();page.setDefaultTimeout(15000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const url=`http://127.0.0.1:${server.address().port}/chat.html?scene_id=surface-test&scene_strict=1`;
+  const assertFormLayout = async (container = page) => {
+    const { width, rowWidth, overflow, lines } = await container.locator('.intelligent-ui').evaluate(card => {
+      const range = document.createRange();
+      range.selectNodeContents(card.querySelector('.iui-continue button').lastChild);
+      return {
+        width: card.getBoundingClientRect().width,
+        rowWidth: card.closest('.message-bubble-row').getBoundingClientRect().width,
+        overflow: card.scrollWidth - card.clientWidth,
+        lines: range.getClientRects().length,
+      };
+    });
+    assert.ok(width >= rowWidth / 2, `Form collapsed to ${width}px in a ${rowWidth}px message row`);
+    assert.equal(overflow, 0, 'Form must fit the message bubble');
+    assert.equal(lines, 1, 'Continue label should fit on one line');
+  };
   await page.goto(url);
   await page.getByRole('slider',{name:'温度'}).fill('28');
-  assert.equal(await page.getByRole('button',{name:'用当前选择继续',exact:true}).count(),1);
+  await assertFormLayout();
+  assert.equal(await page.getByRole('button',{name:'带入草稿',exact:true}).count(),1);
   await page.getByRole('textbox',{name:'消息输入框'}).fill('按当前选择调整');
-  await page.getByRole('button',{name:'用当前选择继续',exact:true}).click();
+  await page.getByRole('button',{name:'带入草稿',exact:true}).click();
   assert.equal(sends.length,0,'Edit must not send automatically');
   assert.equal(await page.locator('.iui-action-status, .iui-continue p').count(),0);
-  const bringSelection = page.getByRole('button',{name:'用当前选择继续',exact:true});
+  const bringSelection = page.getByRole('button',{name:'带入草稿',exact:true});
   await bringSelection.hover();
+  assert.equal(await page.getByRole('button',{name:'修改',exact:true}).count(),0, 'One draft action per card');
   const colors = await bringSelection.evaluate(el => ({fg:getComputedStyle(el).color,bg:getComputedStyle(el).backgroundColor}));
   assert.notEqual(colors.fg, colors.bg);
-  assert.equal(colors.bg, await bringSelection.evaluate(el => {const probe=document.createElement('span');probe.style.color='var(--text)';el.append(probe);const color=getComputedStyle(probe).color;probe.remove();return color;}));
+  assert.ok(await bringSelection.evaluate(el=>el.offsetWidth<el.closest('.iui-body').clientWidth*0.8),'The draft action stays compact');
   assert.equal(await page.getByRole('textbox',{name:'消息输入框'}).evaluate(el=>el.value??el.editor.getMarkdown()),'按当前选择调整');
   await page.waitForFunction(()=>document.activeElement?.matches('#input, #input [contenteditable], [role=textbox][contenteditable]'));
   await page.locator('.iui-context-target').getByText('修改「一周衣橱」').waitFor();
+  const summary = page.locator('.iui-context-target [data-ui-selection]');
+  await summary.filter({hasText:'温度 28'}).waitFor();
+  await page.getByRole('slider',{name:'温度'}).fill('27');
+  await summary.filter({hasText:'温度 27'}).waitFor();
+  await page.getByRole('slider',{name:'温度'}).fill('28');
   assert.equal(await page.getByRole('button',{name:'添加附件和工具',exact:true}).getAttribute('data-active'),'true');
   await page.getByRole('button',{name:'取消本条界面修改',exact:true}).click();
+  assert.equal(await summary.count(), 0);
   assert.equal(await page.getByRole('button',{name:'添加附件和工具',exact:true}).getAttribute('data-active'),'false');
-  await page.getByRole('button',{name:'用当前选择继续',exact:true}).click();
+  await page.getByRole('button',{name:'带入草稿',exact:true}).click();
   await page.locator('#send-btn').click();
   await page.getByText('按当前选择调整后的建议',{exact:true}).waitFor();
   assert.equal(await page.locator('.intelligent-ui').count(),1,'Update must reuse the original UI');
@@ -87,7 +110,7 @@ try{
   await page.getByLabel('界面版本').selectOption('1');
   await page.getByText('初始建议',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'修改',exact:true}).count(),0,'Historical preview cannot become edit target');
-  assert.equal(await page.getByRole('button',{name:'用当前选择继续',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'带入草稿',exact:true}).count(),0);
   await page.getByRole('slider',{name:'温度'}).fill('19');
   await page.getByLabel('界面版本').selectOption('latest');
   await page.waitForFunction(()=>document.querySelector('input[type=range]')?.value==='28');
@@ -100,11 +123,12 @@ try{
   assert.equal(await page.getByRole('button',{name:'修改',exact:true}).count(),0,'Historical preview cannot become edit target');
   await page.getByLabel('界面版本').selectOption('latest');
   await page.setViewportSize({width:375,height:800});
+  await assertFormLayout();
   await mkdir('test-results',{recursive:true});
   await page.screenshot({path:'test-results/intelligent-ui-surfaces.png',fullPage:true});
   // An isolated app and outer inputs submit together through an explicitly opted-in chat message.
   const appCode = `let choice=1,ticks=0;function render(){ui.render({version:1,title:'模拟',state:{choice,ticks},body:[{id:'tick',type:'metric',label:'后台帧',value:ticks},{id:'choice',type:'number',label:'模拟人数',bind:'choice',min:1,max:10}]});}ui.onEvent(e=>{choice=Number(e.value);ui.save({choice});render();});ui.onTick(()=>{ticks++;render();});render();`;
-  history.push({seq:history.length+1,role:'being',scene_id:'surface-test',content:ui([
+  history.push({seq:history.length+1,role:'being',scene_id:'surface-test',proactive:true,content:ui([
     {op:'begin',version:2,surfaceId:'app-demo',title:'带模拟的计划'},
     {op:'state',key:'budget',initial:10},
     {op:'node',node:{id:'budget',type:'number',label:'预算',bind:'budget',min:0,max:100}},
@@ -115,7 +139,8 @@ try{
   await appSurface.getByRole('spinbutton',{name:'预算',exact:true}).fill('12');
   await appSurface.getByRole('spinbutton',{name:'模拟人数',exact:true}).fill('4');
   await page.waitForFunction(()=>document.querySelector('.iui-app input[type=number]')?.value==='4');
-  assert.equal(await appSurface.getByRole('button',{name:'用当前选择继续',exact:true}).count(),1);
+  assert.equal(await appSurface.getByRole('button',{name:'带入草稿',exact:true}).count(),1);
+  await assertFormLayout(page.locator('.message-push-bubble'));
   await page.getByRole('textbox',{name:'消息输入框'}).fill('调整模拟计划');
   await page.getByRole('button',{name:'添加附件和工具'}).click();
   await page.getByRole('menuitem',{name:/智能 UI/}).click();
@@ -130,9 +155,14 @@ try{
   const ticks = Number(await appSurface.locator('.iui-metric output').textContent());
   await page.waitForFunction(ticks=>Number(document.querySelector('.iui-app .iui-metric output')?.textContent)>ticks,ticks);
   await page.getByRole('textbox',{name:'消息输入框'}).fill('调整衣橱而不是模拟');
-  await page.locator('.iui-surface').filter({has:page.getByRole('slider',{name:'温度'})}).getByRole('button',{name:'修改',exact:true}).click();
+  await page.locator('.iui-surface').filter({has:page.getByRole('slider',{name:'温度'})}).getByRole('button',{name:'带入草稿',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'添加附件和工具',exact:true}).getAttribute('data-active'),'true','Edit must arm next message for existing artifact');
   await page.waitForFunction(()=>document.activeElement?.matches('#input, #input [contenteditable], [role=textbox][contenteditable]'));
+  await appSurface.getByRole('button',{name:'展开界面'}).click();
+  await page.keyboard.press('Escape');
+  await appSurface.getByRole('button',{name:'界面更多选项'}).click();
+  await appSurface.getByRole('button',{name:'源码'}).click();
+  assert.equal(await summary.textContent(), '温度 29', 'Previewing another interface cannot redirect a draft');
   await page.locator('#send-btn').click();
   await page.waitForFunction(()=>document.querySelector('select[aria-label="界面版本"] option')?.textContent.includes('第 3 版'));
   const selected=JSON.parse(sends.at(-1).message.match(/\[客户端当前界面选择\]\n(.*?)\n\[\/客户端当前界面选择\]/s)[1]);
@@ -150,12 +180,13 @@ try{
   await page.reload();
   const continueSurface=page.locator('.iui-surface').filter({has:page.getByRole('heading',{name:'继续操作计划',exact:true})});
   const composer=page.getByRole('textbox',{name:'消息输入框'});
+  assert.equal(await continueSurface.getByRole('button',{name:'带入草稿'}).count(), 0, 'A specific action replaces the generic one');
   await continueSurface.getByRole('spinbutton',{name:'继续预算',exact:true}).fill('23');
   await continueSurface.getByRole('spinbutton',{name:'继续模拟人数',exact:true}).fill('6');
   await page.waitForFunction(()=>[...document.querySelectorAll('.iui-app input[type=number]')].some(el=>el.value==='6'));
   for (const [index, [button, description]] of [['继续外层计划','细化外层'],['继续模拟计划','细化模拟']].entries()) {
     // Deliberately select another artifact first to catch stale context reuse.
-    await page.locator('.iui-surface').filter({has:page.getByRole('slider',{name:'温度'})}).getByRole('button',{name:'修改',exact:true}).click();
+    await page.locator('.iui-surface').filter({has:page.getByRole('slider',{name:'温度'})}).getByRole('button',{name:'带入草稿',exact:true}).click();
     await page.getByRole('button',{name:'取消本条界面修改',exact:true}).click();
     await composer.fill('保留已有要求');
     const before=sends.length;

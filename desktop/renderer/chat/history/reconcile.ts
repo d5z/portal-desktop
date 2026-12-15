@@ -65,6 +65,7 @@ interface HistoryOwner {
 export interface HistoryOptions {
   selectedScene(): MessageScene;
   historyOwner(): HistoryOwner | null;
+  liveReplyIds(): ReadonlySet<string>;
   onUserTextChanged(message: Message): void;
   nextId(): number;
   onStopMarker(marker: Extract<ChatItem, { kind: 'separator' }>): void;

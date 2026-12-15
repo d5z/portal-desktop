@@ -283,14 +283,6 @@
   justify-self: start;
 }
 
-.iui-design-surface-soft input[type='range']::-webkit-slider-runnable-track {
-  background: color-mix(in srgb, currentcolor 7%, transparent);
-}
-
-.iui-design-surface-soft input[type='range']::-moz-range-track {
-  background: color-mix(in srgb, currentcolor 7%, transparent);
-}
-
 /* Content-first modules share the same typography and alignment. */
 .intelligent-ui .iui-hero {
   display: grid;
@@ -823,12 +815,28 @@
   color: var(--text);
   background: var(--bg);
   font-size: var(--font-xs);
+
+  @media (max-width: 420px) {
+    gap: 6px;
+    margin-inline: 0;
+    padding: 2px 4px 2px 8px;
+  }
 }
 
 .iui-context-target > span {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+
+  > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > [data-ui-selection] {
+    color: var(--text-dim);
+  }
 }
 
 .iui-context-target > button {
@@ -841,6 +849,11 @@
   color: var(--text-dim);
   cursor: pointer;
   font-size: var(--font-lg);
+
+  @media (pointer: coarse) {
+    width: var(--touch-target, 44px);
+    height: var(--touch-target, 44px);
+  }
 }
 
 :root[data-chat-host='desktop'] {

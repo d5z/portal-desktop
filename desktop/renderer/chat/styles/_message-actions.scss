@@ -46,10 +46,6 @@
     }
   }
 
-  .message.being .message-bubble-body:has(> .intelligent-answer .intelligent-ui) {
-    flex-basis: 100%;
-  }
-
   .message .message-hover-actions {
     position: relative;
     z-index: var(--chat-layer-inline-action);

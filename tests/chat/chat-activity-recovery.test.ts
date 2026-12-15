@@ -556,6 +556,69 @@ it('skips an already rendered reply when its live stream is discovered again for
   } finally {f.runtime.dispose();}
 });
 
+it.each(['message_stop', 'EOF', 'EOF during the next POST'])('retires an unnumbered reply after %s when history changes', async boundary => {
+  const f = await fixture();
+  let finishPost: ((response: Response) => void) | undefined;
+  try {
+    f.fetcher.mockResolvedValueOnce(Response.json({history_epoch:'old',messages:[]}));
+    await f.runtime.refreshHistory();
+    await f.runtime.send('request a form');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id:'room',delta:{text:'previous form'}});
+    if (boundary === 'message_stop') f.emit('message_stop', {scene_id:'room'});
+    else { f.setActive(null); f.closeStream(); }
+    await vi.advanceTimersByTimeAsync(20);
+    const replies = () => f.state.items.filter(item=>item.kind==='message' && item.role==='being');
+    expect(replies()).toMatchObject([{text:'previous form',streaming:false}]);
+    if (boundary === 'EOF during the next POST') {
+      f.fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { finishPost = resolve; }));
+      await f.runtime.send('new request');
+      await vi.advanceTimersByTimeAsync(20);
+      expect(finishPost).toBeDefined();
+      expect(f.state.streaming).toBe(true);
+    }
+    f.fetcher.mockResolvedValueOnce(Response.json({history_epoch:'new',messages:[
+      {seq:1,role:'being',scene_id:'room',content:'replacement form'},
+    ]}));
+    await f.runtime.refreshHistory();
+    expect(f.state.historyEpoch).toBe('new');
+    expect(replies()).toMatchObject([{text:'replacement form'}]);
+  } finally {
+    finishPost?.(new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(20);
+    f.runtime.dispose();
+  }
+});
+
+it('keeps current reply fragments, background streams and queued text through a history reset', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('question');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id:'room',delta:{text:'progress'}});
+    f.emit('reasoning', {scene_id:'room',text:'still working'});
+    f.emit('content_block_delta', {scene_id:'other',delta:{text:'background'}});
+    await vi.advanceTimersByTimeAsync(20);
+    await f.runtime.send('later', []);
+    const messages = () => f.state.items.filter(item=>item.kind==='message');
+    const pending = messages();
+    expect(pending).toMatchObject([
+      {role:'user',text:'question'}, {text:'progress',streaming:false},
+      {text:'background',streaming:true}, {role:'user',text:'later',queued:true},
+    ]);
+    f.fetcher.mockResolvedValueOnce(Response.json({history_epoch:'replacement',messages:[]}));
+    await f.runtime.refreshHistory();
+    expect(f.state.historyEpoch).toBe('replacement');
+    for (const message of pending) expect(messages()).toContain(message);
+    f.emit('content_block_delta', {scene_id:'other',delta:{text:' reply'}});
+    f.emit('message_stop', {scene_id:'other'});
+    f.emit('content_block_delta', {scene_id:'room',delta:{text:'final'}});
+    await vi.advanceTimersByTimeAsync(20);
+    expect(messages().map(message=>message.text)).toContain('background reply');
+    expect(messages().map(message=>message.text)).toContain('final');
+  } finally { f.runtime.dispose(); }
+});
+
 it('binds reused sequence numbers to the current history and ignores a late retired receipt', async () => {
   const f = await fixture();
   try {

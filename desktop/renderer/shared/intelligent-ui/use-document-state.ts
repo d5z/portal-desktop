@@ -164,8 +164,8 @@ export function useDocumentState({
     });
   const fallbackContinue =
     !embedded &&
-    !!(onEdit || onContinue) &&
-    (Object.keys(values).length > 0 || appIds.length > 0) &&
+    !submitDisabled &&
+    !!(onEdit || (onContinue && (Object.keys(values).length > 0 || appIds.length > 0))) &&
     !hasVisibleContinue(doc.body);
   const continueWithSelections = () => {
     if (submitDisabled || (!onEdit && !onContinue)) return;

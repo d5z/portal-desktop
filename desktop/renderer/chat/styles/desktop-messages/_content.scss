@@ -88,6 +88,14 @@
 
   @include chat-message.table-controls;
 
+  .message.user .content .markdown-table-actions {
+    --chat-secondary: var(--chat-sent-foreground);
+  }
+
+  .message.user .content .markdown-table-preview .table-wrap {
+    color: var(--chat-sent-foreground);
+  }
+
   .message.being .content {
     --syntax-text: var(--chat-ink);
     --syntax-keyword: #843d86;
@@ -118,7 +126,24 @@
     --syntax-value: color-mix(in srgb, var(--theme-accent) 65%, var(--chat-ink));
   }
 
+  // A custom accent can be light or dark independently of the page theme.
+  &[data-custom-theme] .message.user .content {
+    --syntax-keyword: color-mix(in srgb, var(--syntax-text) 75%, var(--theme-skill, var(--purple)));
+    --syntax-string: color-mix(
+      in srgb,
+      var(--syntax-text) 75%,
+      var(--theme-diff-added, var(--green))
+    );
+    --syntax-attribute: color-mix(in srgb, var(--syntax-text) 75%, var(--yellow));
+    --syntax-value: color-mix(in srgb, var(--syntax-text) 75%, var(--accent));
+    --syntax-muted: color-mix(in srgb, var(--syntax-text) 75%, var(--chat-secondary));
+  }
+
   .message.user .content .code-block {
+    .markdown-preview {
+      background: transparent;
+    }
+
     .code-lang {
       color: var(--chat-sent-foreground);
     }

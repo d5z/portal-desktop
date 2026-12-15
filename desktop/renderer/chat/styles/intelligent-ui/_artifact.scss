@@ -7,7 +7,15 @@
   white-space: normal;
 }
 
-#messages .message.being .message-bubble-body:has([data-work-plan], [data-work-proposal]) {
+/* Inline-size containment prevents the form from sizing its bubble through the reply wrappers. */
+#messages .message.being .message-bubble-row:has(.intelligent-ui) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+#messages
+  .message.being
+  .message-bubble-body:has(.intelligent-ui, [data-work-plan], [data-work-proposal]) {
   flex: 1 1 100%;
   max-width: min(100%, 820px);
 
@@ -29,11 +37,13 @@
   }
 }
 
-.message.being .message-bubble-body:has(> .intelligent-answer .intelligent-ui) {
-  flex: 1;
-}
-
 .intelligent-ui {
+  --iui-tool-size: 32px;
+
+  @media (pointer: coarse) {
+    --iui-tool-size: var(--touch-target, 44px);
+  }
+
   position: relative;
   width: 100%;
   box-sizing: border-box;
@@ -108,6 +118,7 @@
 }
 
 .iui-status-dot {
+  flex: none;
   width: 5px;
   height: 5px;
   border-radius: var(--radius-circle);
@@ -117,19 +128,57 @@
 .iui-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  margin-inline-start: auto;
 }
 
-.iui-toolbar-actions > button {
+.intelligent-ui .iui-toolbar-actions > button {
+  display: grid;
+  place-items: center;
+  width: var(--iui-tool-size);
+  min-height: var(--iui-tool-size);
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--text-muted);
 }
 
-.iui-toolbar-actions > .iui-menu-trigger {
-  display: grid;
-  place-items: center;
-  min-width: 28px;
+/* Keep the controls beside the heading without reserving a second toolbar row. */
+.intelligent-ui .iui-toolbar[data-inline] {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  z-index: 1;
+  padding: 0;
+  gap: 4px;
+  min-height: auto;
+  flex-wrap: nowrap;
+}
+
+.iui-toolbar[data-inline] + .iui-preview > .iui-body {
+  > h3:not(.iui-heading),
+  > .iui-hero:first-of-type > h3 {
+    margin-inline-end: calc(2 * var(--iui-tool-size) + 8px);
+    font-size: clamp(17px, 14px + 1.25cqi, 24px);
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+}
+
+.intelligent-ui .iui-continue {
+  display: flex;
+  justify-content: flex-end;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--iui-tool-size);
+    padding-inline: 12px;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    font-size: var(--font-sm);
+    color: var(--text);
+  }
 }
 
 .iui-menu-surface[popover] {

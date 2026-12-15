@@ -445,6 +445,19 @@ export function createSceneRuntime(
         );
       },
       historyOwner: () => (owner && owner !== session ? owner.runtime : null),
+      liveReplyIds() {
+        const replies = new Set<string>();
+        for (const { runtime } of sessions.values()) {
+          const id = runtime.liveReplyId();
+          if (id) replies.add(id);
+        }
+        return replies;
+      },
+      onHistoryEpochChanged() {
+        // Inactive scenes keep their own drafts and one-message edit choices.
+        for (const { local } of sessions.values()) local.composer.intelligentUI = false;
+        options.onHistoryEpochChanged?.();
+      },
       selectedScene: () => state.currentScene,
       restoredHistory,
       completedReplyCursors,

@@ -14,6 +14,7 @@ const bodies = [
   '代码应完整换行，复制时保留原文。\n\n```javascript\nconst result = "'+long+'";\n```',
   '| 场景 | 内容 | 状态 |\n| --- | --- | --- |\n| 日常对话 | '+long+' | 已完成 |',
   '> 多层列表\n> - '+long+'\n>   - '+long,
+  '```markdown\n## 预览标题\n\n正文与[链接](https://example.com)\n```',
   '![布局检查](data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="160"><rect width="1600" height="160" fill="#cce5ff"/></svg>').toString('base64')+')',
 ];
 const history = bodies.flatMap((content,i)=>['being','user'].map((role,j)=>({seq:i*2+j+1,role,content,scene_id:'layout',at:'2026-10-10T08:00:00Z'})));
@@ -59,6 +60,22 @@ try{
   await page.goto(origin);
   const frame=page.frameLocator('iframe');
   await frame.locator('.message').nth(history.length - 1).waitFor();
+  await page.setViewportSize({width:375,height:800});
+  const sentTable = frame.locator('.message.user .markdown-table');
+  await sentTable.locator('button[aria-haspopup="dialog"]').press('Enter');
+  const tablePreview = sentTable.locator('.markdown-table-preview');
+  await tablePreview.waitFor();
+  const preview = frame.locator('.message.user .markdown-preview');
+  const foreground = await sentTable.evaluate(el => getComputedStyle(el).color);
+  assert.equal(await preview.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)',
+    'The Markdown preview must show the sent code block background behind its text');
+  for (const selector of ['.markdown-table-actions button', '.markdown-table-preview td']) {
+    assert.equal(await sentTable.locator(selector).first().evaluate(el => getComputedStyle(el).color),
+      foreground, `Sent table foreground must remain readable on ${selector}`);
+  }
+  await page.keyboard.press('Escape');
+  await tablePreview.waitFor({state:'detached'});
+  await page.setViewportSize({width:1440,height:900});
   await mkdir('test-results',{recursive:true});
   const composerBefore=await frame.locator('#input-area').boundingBox();
   assert.equal(composerBefore.width, 760, 'Desktop Prompt has the Figma maximum width');
@@ -191,6 +208,28 @@ try{
   await keyboardCopy.focus();
   assert.equal(await keyboardCopy.evaluate(el => getComputedStyle(el).opacity), '1', 'Keyboard focus reveals Copy without hovering');
   assert.equal(await keyboardCopy.evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+  // A light accent in a dark theme gives sent messages a light code surface.
+  await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({
+    type: 'beings:appearance', theme: 'dark',
+    palette: { ink:'#ECEFEC', surface:'#1C1E1C', accent:'#91B39D', fonts:{ui:null,code:null} },
+  }, location.origin));
+  const sentCode = frame.locator('html[data-custom-theme] .message.user .code-block:has(.lang-javascript)');
+  const contrast = await sentCode.evaluate(block => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    const luminance = color => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, v => v / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const background = luminance(getComputedStyle(block).backgroundColor);
+    return ['.hljs-keyword', '.hljs-string'].map(selector => {
+      const ink = luminance(getComputedStyle(block.querySelector(selector)).color);
+      return (Math.max(ink, background) + 0.05) / (Math.min(ink, background) + 0.05);
+    });
+  });
+  assert.ok(Math.min(...contrast) >= 4.5, `Sent syntax must be readable on a light accent: ${contrast}`);
   const touchPage = await browser.newPage({hasTouch:true,viewport:{width:380,height:800},reducedMotion:'reduce'});
   await touchPage.goto(origin);
   const touchCopy = touchPage.frameLocator('iframe').getByRole('button', {name:'复制正文',exact:true}).first();

@@ -84,7 +84,15 @@ export function createHistorySync(
     historyCacheSeeded = false;
     historyCachePending.length = 0;
     recentHistory.clear();
-    state.items = state.items.filter((item) => item.kind === 'run' || !item.historySeq);
+    // A completed stream may never receive a history sequence. Only keep
+    // unnumbered Being messages that still belong to a live reply.
+    const liveReplies = options.liveReplyIds();
+    state.items = state.items.filter((item) => {
+      if (item.kind === 'run') return true;
+      if (item.historySeq) return false;
+      if (item.kind !== 'message' || item.role !== 'being') return true;
+      return item.replyId && liveReplies.has(item.replyId);
+    });
     reconciler.resetEpoch();
     options.onHistoryEpochChanged?.();
     try {
@@ -363,14 +371,14 @@ export function createHistorySync(
       }
       let msgs = await fetchHistory(incremental, recent);
       if (msgs && probe && !historyEpoch && incremental) {
-        // Legacy servers have no epoch. Retain the full-page overlap while
-        // still filling gaps from their existing cached cursor.
+        // The probe can repair holes behind the cursor even if the next
+        // request fails. Only the incremental read may advance the cursor.
         const older = msgs.filter((row) => row.seq <= lastHistorySeq);
-        const gap = await fetchHistory(true);
-        msgs =
-          startingCache === historyCache
-            ? normalizeHistoryRows([...older, ...(gap ?? msgs)], true)
-            : gap;
+        if (older.length && startingCache === historyCache && !lifetime.aborted) {
+          insertCachedHistory(older);
+          cacheHistory(older, lastHistorySeq);
+        }
+        msgs = await fetchHistory(true);
       }
       if (!msgs) {
         if (!lifetime.aborted && !state.historyLoadFailed) {

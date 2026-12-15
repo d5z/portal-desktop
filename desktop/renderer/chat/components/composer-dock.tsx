@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import {
@@ -25,6 +25,7 @@ import {
 import type { WorkSceneProgress } from '../../../shared/work/split';
 import type { useChatLayout } from '../hooks/use-chat-layout';
 import { parseComposerCommands } from '../models/composer-commands';
+import { composerUITarget } from '../models/composer-ui-target';
 import { ChatComposer } from './composer';
 import { ComposerAddMenu } from './composer-add-menu';
 import { ComposerQueue, QueueEditActions, useComposerQueue } from './composer-queue';
@@ -72,6 +73,9 @@ export function ComposerDock({
   );
   const queue = useComposerQueue(state.items, state.currentScene.sceneId);
   const editingQueued = queue.edit;
+  const snapshot = editingQueued ? undefined : state.intelligentUITargetSnapshot;
+  const target = useMemo(() => composerUITarget(snapshot), [snapshot]);
+  const targetTitle = target && t('editInterface', { intelligentUITargetTitle: target.title });
   const preview = useAttachmentPreview(state.files, floatingDocument);
   const fileInput = useRef<HTMLInputElement>(null);
   const popupComposer = useRef<ComposerHandle>(null);
@@ -221,21 +225,25 @@ export function ComposerDock({
               messages.current.scrollBy({ top: event.deltaY, behavior: 'auto' });
             }}
           >
-            {!editingQueued && state.intelligentUIForMessage && state.intelligentUITargetTitle && (
+            {target && (
               <div className="iui-context-target" role="status">
                 <Icon name="chat-spark" width="16" height="16" />
-                <span
-                  title={t('editInterface', {
-                    intelligentUITargetTitle: state.intelligentUITargetTitle,
-                  })}
-                >
-                  {t('editInterface', { intelligentUITargetTitle: state.intelligentUITargetTitle })}
+                <span>
+                  <span title={targetTitle}>{targetTitle}</span>
+                  {target.selection && (
+                    <span data-ui-selection="" title={target.selection}>
+                      {target.selection}
+                    </span>
+                  )}
                 </span>
                 <button
                   type="button"
                   aria-label={t('cancelInterfaceEditsForThisMessage')}
                   data-warm-tooltip={t('cancelInterfaceEditsForThisMessage')}
-                  onClick={() => state.setIntelligentUIForMessage(false)}
+                  onClick={() => {
+                    state.setIntelligentUIForMessage(false);
+                    editor.current?.focus();
+                  }}
                 >
                   <Icon name="chat-close" width="14" height="14" />
                 </button>

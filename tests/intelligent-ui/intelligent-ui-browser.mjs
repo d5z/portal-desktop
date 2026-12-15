@@ -79,7 +79,7 @@ try {
   await page.locator('.iui-part-description').getByRole('heading', { name: '车架' }).waitFor();
   await page.getByRole('button', { name: '继续了解这个部件' }).click();
   assert.match(await page.evaluate(() => window.followups[0]), /五个系统，协同前进: frame/);
-  assert.equal(await page.getByRole('button', { name: '用当前选择继续' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '带入草稿' }).count(), 0);
   await page.evaluate(() => {
     window.fallbackDoc = { version: 1, title: '选择方案', state: { plan: 'A', ready: false }, body: [
       { id: 'plan', type: 'select', label: '方案', bind: 'plan', options: ['A', 'B'] },
@@ -88,17 +88,18 @@ try {
     ] };
     window.update(JSON.stringify(window.fallbackDoc), false, 'fallback');
   });
-  await page.getByRole('button', { name: '用当前选择继续' }).waitFor();
+  await page.getByRole('button', { name: '带入草稿' }).waitFor();
   await page.getByLabel('方案', { exact: true }).selectOption('B');
-  await page.getByRole('button', { name: '用当前选择继续' }).click();
+  await page.getByRole('button', { name: '带入草稿' }).click();
   assert.match(await page.evaluate(() => window.followups.at(-1)), /方案: B/);
   assert.equal(await page.locator('.iui-action-status').count(), 0);
   assert.equal(await page.locator('.iui-continue p').count(), 0);
   await page.getByLabel('显示专用按钮', { exact: true }).check();
-  assert.equal(await page.getByRole('button', { name: '用当前选择继续' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '带入草稿' }).count(), 0);
   await page.getByLabel('显示专用按钮', { exact: true }).uncheck();
   await page.evaluate(() => window.update(JSON.stringify(window.fallbackDoc), true, 'fallback'));
-  await page.waitForFunction(() => document.querySelector('.iui-continue button')?.disabled);
+  await page.locator('.iui-status-dot').waitFor();
+  assert.equal(await page.locator('.iui-continue button').count(),0, 'Streaming does not offer an inactive action');
   await page.evaluate(() => window.update(window.toUIStream(window.templates.bicycle), false, 'bicycle'));
   await page.locator('.iui-segments').getByRole('button', { name: '车架', exact: true }).click();
   await page.setViewportSize({ width: 375, height: 800 });
@@ -120,14 +121,21 @@ try {
   await page.getByRole('button',{name:'丰盛',exact:true}).click();
   assert.equal(await page.locator('.iui-task-value').first().textContent(),'1250 克');
   assert.equal(await page.getByRole('checkbox',{name:'鸡肉',exact:true}).isChecked(),true);
+  const side = page.getByRole('checkbox', {name:'热配菜',exact:true});
+  await side.check();
+  await page.getByRole('button',{name:'换一道配菜',exact:true}).click();
+  await page.locator('.iui-task-value').filter({hasText:'杏鲍菇 · 750 克'}).waitFor();
+  assert.equal(await side.isChecked(),false);
+  assert.equal(await page.getByRole('checkbox',{name:'鸡肉',exact:true}).isChecked(),true);
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('Browser clipboard unavailable');}}}));
   const beforeCopy = await page.locator('.intelligent-ui').boundingBox();
   await page.getByRole('button',{name:'复制清单',exact:true}).click();
   assert.match(await page.evaluate(()=>window.copied), /\[✓\] 鸡肉 · 1250 克/);
   assert.match(await page.evaluate(()=>window.copied), /配菜与水果/);
+  assert.match(await page.evaluate(()=>window.copied), /杏鲍菇 · 750 克/);
   assert.equal((await page.locator('.intelligent-ui').boundingBox()).height,beforeCopy.height);
   await page.locator('.iui-toast').waitFor({state:'visible'});
-  assert.equal(await page.getByRole('button',{name:'用当前选择继续',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'带入草稿',exact:true}).count(),0);
   await page.getByRole('button',{name:'展开界面',exact:true}).click();
   for (const failed of [true,false]) {
     await page.evaluate(failed=>{window.failCopy=failed;},failed);

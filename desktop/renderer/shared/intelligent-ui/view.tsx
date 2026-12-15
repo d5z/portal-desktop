@@ -46,6 +46,8 @@ export const IntelligentUI = memo(function IntelligentUI({
   if (!initial.current)
     initial.current = { source, result: parser.current.update(source, streaming) };
   const doc = accepted || initial.current.result.doc;
+  const first = doc?.body[0];
+  const wrappedHero = first?.type === 'hero' && (first.appearance || first.when !== undefined);
   const notice = error || (!accepted ? initial.current.result.error : '');
   const repair = actions.onRepair || actions.onContinue;
   useLayoutEffect(() => {
@@ -72,8 +74,6 @@ export const IntelligentUI = memo(function IntelligentUI({
     <dialog
       ref={dialog}
       closedby="any"
-      onPointerDownCapture={actions.onActivate}
-      onFocusCapture={actions.onActivate}
       role={expanded ? 'dialog' : 'region'}
       className={`intelligent-ui${expanded ? ' iui-expanded' : ''}`}
       aria-label={expanded ? doc?.title || t('interactiveInterface') : 'Intelligent UI'}
@@ -92,35 +92,24 @@ export const IntelligentUI = memo(function IntelligentUI({
         }
       }}
     >
-      <header className="iui-toolbar">
-        <span className="iui-status" role="status">
-          {streaming && (
-            <>
-              <span className="iui-status-dot" />
-              {t('generating')}
-            </>
-          )}
-        </span>
+      <header
+        className="iui-toolbar"
+        data-inline={(!!doc && !wrappedHero && !expanded && !showSource) || undefined}
+      >
+        {streaming && (
+          <span className="iui-status" role="status" aria-label={t('generating')}>
+            <span className="iui-status-dot" />
+            {!doc && t('receivingInterfaceDescription')}
+          </span>
+        )}
         <div className="iui-toolbar-actions">
-          {!showSource && actions.onEdit && (
-            <button
-              type="button"
-              disabled={streaming || actions.submitDisabled}
-              title={t('selectionHint')}
-              onClick={() => {
-                setExpanded(false);
-                actions.onEdit?.();
-              }}
-            >
-              {t('edit')}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-label={expanded ? t('collapseInterface') : t('expandInterface')}
+            title={expanded ? t('collapseInterface') : t('expandInterface')}
           >
-            {expanded ? commonText('collapse') : t('expand')}
+            <Icon name={expanded ? 'chat-close' : 'lucide-maximize-2'} width="16" height="16" />
           </button>
           <button
             ref={more}
@@ -171,12 +160,12 @@ export const IntelligentUI = memo(function IntelligentUI({
           </div>
         </div>
       </header>
-      <div className="iui-preview" hidden={showSource}>
-        {!doc && streaming && (
-          <p className="iui-notice" role="status">
-            {t('receivingInterfaceDescription')}
-          </p>
-        )}
+      <div
+        className="iui-preview"
+        hidden={showSource}
+        onPointerDownCapture={actions.onActivate}
+        onFocusCapture={actions.onActivate}
+      >
         {doc && (
           <UIRuntime
             doc={doc}

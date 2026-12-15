@@ -164,15 +164,13 @@ export function ChatView({
   const historyStorageScope =
     state.params.get('chat_cache_scope') || historyEndpoint || location.origin;
   const surfaceTimeline = useRef(new SurfaceTimeline());
-  const surfaceScope = (sceneId?: string) =>
-    JSON.stringify([historyStorageScope, state.soul.being_id || state.name, sceneId || 'global']);
   const surfaceBlocks = surfaceTimeline.current.build(
     visibleItems
       .filter((item): item is Message => item.kind === 'message' && item.role === 'being')
       .map((item) => ({
         id: item.id,
         identity: String(item.historySeq ?? item.id),
-        scope: surfaceScope(item.sceneId),
+        scope: state.intelligentUIStorageKey(historyStorageScope, item.sceneId),
         text: splitSchedulingHint(item.text).text,
         streaming: item.streaming,
       })),
@@ -470,8 +468,7 @@ export function ChatView({
                         onSelect={setUIExample}
                         onClose={closeExamples}
                         onContinue={(text) => {
-                          state.draft = text;
-                          state.changed();
+                          state.appendDraft(text);
                           closeExamples();
                         }}
                       />

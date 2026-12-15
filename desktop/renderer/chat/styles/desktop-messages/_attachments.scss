@@ -104,6 +104,7 @@
       --chat-wave-unplayed: var(--chat-secondary);
 
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       padding: 0;
       color: var(--chat-secondary);
@@ -120,6 +121,26 @@
       > span,
       .audio-menu-trigger {
         color: var(--chat-attachment-secondary);
+      }
+
+      .audio-waveform {
+        flex-basis: var(--touch-target);
+      }
+
+      > span {
+        margin-inline-start: auto;
+      }
+
+      @media (pointer: coarse) {
+        > button {
+          flex-basis: var(--touch-target);
+          width: var(--touch-target);
+          height: var(--touch-target);
+        }
+
+        .audio-waveform {
+          height: var(--touch-target);
+        }
       }
     }
 

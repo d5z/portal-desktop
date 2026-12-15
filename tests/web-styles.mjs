@@ -11,6 +11,7 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   const errors = [];
+  let streamRequests = 0;
   const reply = Promise.withResolvers();
   let historyOffline = false;
   const history = [
@@ -20,7 +21,10 @@ try {
     { seq: 4, role: 'user', content: '后续问题', scene_id: 'web-pending' },
     { seq: 5, role: 'being', from: 'partial', content: '部分回复', scene_id: 'web-pending' },
     { seq: 6, role: 'being', from: 'final', proactive: true, content: '主动推送', scene_id: 'web-pending' },
-    ...Array.from({length:100}, (_, index) => ({ seq: index + 7, role: 'user', content: '另一条对话', scene_id: 'other' })),
+    ...Array.from({length:99}, (_, index) => ({ seq: index + 7, role: 'user', content: '另一条对话', scene_id: 'other' })),
+    { seq: 106, role: 'being', scene_id: 'web-main', content: '```intelligent-ui\n' + JSON.stringify({
+      version: 1, title: '食谱', state: {}, body: [{ id: 'intro', type: 'hero', label: '今天的减脂食谱' }],
+    }) + '\n```' },
     { seq: 107, role: 'user', content: '网页样式检查', scene_id: 'web-main', at: '2026-10-01T08:00:00Z' },
     { seq: 108, role: 'being', content: '主题、布局与 **输入框** 都应正常。\n\n'.repeat(30) + '最后一段仍可见。', scene_id: 'web-main', at: '2026-10-01T08:00:01Z' },
     { seq: 109, role: 'user', content: '升级前的网页对话', scene_id: 'web-old', at: '2026-10-01T08:05:00Z' },
@@ -33,6 +37,7 @@ try {
     if (!url.pathname.startsWith('/fixture/')) return route.continue();
     if (url.pathname.endsWith('/stream/active')) return route.fulfill({ status: 204 });
     if (url.pathname.endsWith('/chat/stream')) {
+      streamRequests++;
       await reply.promise;
       return route.fulfill({ contentType:'text/event-stream',
         body: 'event: content_block_delta\ndata: {"scene_id":"web-old","delta":{"text":"收到续聊"}}\n\nevent: message_stop\ndata: {"scene_id":"web-old"}\n\n' });
@@ -74,6 +79,20 @@ try {
   assert.equal(await picker.locator('option[value="web-pending"]').textContent(),'web-pending');
   assert.equal(await picker.inputValue(),'web-main');
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
+  // The wide preview stays open while the user adds a requirement to the draft.
+  const draft = frame.getByRole('textbox', { name: '消息输入框' });
+  await draft.fill('/ui');
+  await frame.getByRole('option', { name: '查看交互示例', exact: true }).click();
+  const examples = frame.locator('[data-slot="ui-examples-panel"]');
+  await examples.locator('.iui-segments').getByRole('button', { name: '车架', exact: true }).click();
+  await draft.fill('/ui 保留我的要求');
+  await examples.getByRole('button', { name: '继续了解这个部件', exact: true }).click();
+  await examples.waitFor({ state: 'detached' });
+  const returned = await draft.evaluate(el => el.editor.getMarkdown());
+  assert.match(returned, /^\/ui\s+保留我的要求\s+请进一步解释我选中的自行车部件/);
+  assert.match(returned, /frame|车架/);
+  assert.equal(streamRequests, 0, 'Continuing from the example only edits the draft');
+  await draft.fill('');
   await page.getByRole('button',{name:'搜索对话',exact:true}).click();
   await page.getByRole('textbox',{name:'搜索对话内容'}).fill('升级前');
   await page.getByRole('button',{name:'升级前的网页对话'}).click();
@@ -107,7 +126,7 @@ try {
       assert.ok(composer.width > 200 && composer.bottom < chatHeight, 'The composer fits inside the chat frame');
       const lastMessage = await frame.locator('#messages').evaluate(el => {
         el.scrollTop = el.scrollHeight;
-        return el.querySelector('.message.being .content').getBoundingClientRect().bottom;
+        return [...el.querySelectorAll('.message.being .content')].at(-1).getBoundingClientRect().bottom;
       });
       assert.ok(lastMessage <= composer.top, 'The final reply is visible above the composer at the bottom of the transcript');
       await page.screenshot({ path: `test-results/web-styles-${width}-${theme}.png` });
@@ -124,6 +143,10 @@ try {
   // A mobile keyboard changes the visual viewport while layout/dvh stay tall.
   await page.setViewportSize({ width: 375, height: 800 });
   const chat = await (await page.locator('iframe').elementHandle()).contentFrame();
+  const card = await chat.locator('#messages .intelligent-ui').evaluate(el => ({
+    width: el.clientWidth, row: el.closest('.message-bubble-row').clientWidth, overflow: el.scrollWidth - el.clientWidth,
+  }));
+  assert.ok(card.width >= card.row * 0.95 && card.overflow <= 1, JSON.stringify(card));
   const input = chat.getByRole('textbox', { name: '消息输入框' });
   const commands = chat.getByRole('listbox', { name: '斜杠功能' });
   await input.fill('/');

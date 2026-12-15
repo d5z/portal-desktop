@@ -217,6 +217,7 @@ export function createMessageSender(
     }
     if (res.ok && res.body) {
       console.warn('splice returned 200 with stale turn.streaming state. Reading the stream.');
+      transcript.resetReply();
       turn.streamId = turn.lastStreamId = null;
       turn.streaming = false;
       setStatus('thinking');
@@ -298,8 +299,9 @@ export function createMessageSender(
             sendingScene.sceneId,
           );
     turn.context = sceneTransitionNotice(requestMessage);
-    // Recovery identities belong to one request. A failed new POST (or reader
-    // before its first meta event) must not probe the previous completed turn.
+    // Retire the previous writer before the POST. A history reset during
+    // admission must not treat its final bubble as part of the new reply.
+    transcript.resetReply();
     turn.streamId = turn.lastStreamId = null;
     turn.lastServerError = undefined;
     turn.settled = false;
