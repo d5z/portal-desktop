@@ -1,7 +1,8 @@
 import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { writeWorkJson } from './persist';
 import {
   newWorkGoalFields,
   workPrerequisites,
@@ -328,10 +329,7 @@ export class WorkItems {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
       const value = await change(data);
-      await mkdir(this.directory, { recursive: true });
-      const file = this.file(endpoint);
-      await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 });
-      await rename(file + '.tmp', file);
+      await writeWorkJson(this.file(endpoint), data);
       this.loads.set(endpoint, Promise.resolve(data));
       this.onSaved?.(endpoint, previous, data);
       return value;

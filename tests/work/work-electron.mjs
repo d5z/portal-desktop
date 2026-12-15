@@ -1195,7 +1195,13 @@ workTest: try {
       const accepted = await page.evaluate(id => window.workApp.work.workRequest('items/' + id), item.id);
       assert.equal(accepted.acceptedDeliveryVersion, 1);
       assert.equal(accepted.runIds.length, 1);
-      await page.getByRole('navigation', { name: '上级位置' }).getByRole('button', { name: target.title, exact: true }).click();
+      const parents = page.getByRole('navigation', { name: '上级位置' });
+      await parents.waitFor();
+      const overflow = parents.getByRole('button', { name: '查看上级位置' });
+      const compact = await overflow.isVisible();
+      if (compact) await overflow.click();
+      const locations = compact ? page.getByRole('dialog', { name: '上级位置' }) : parents;
+      await locations.getByRole('button', { name: target.title, exact: true }).click();
     }
     const closeGoal = goalPanel.getByRole('button', { name: '确认结项' });
     await closeGoal.waitFor();

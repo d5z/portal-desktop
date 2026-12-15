@@ -66,24 +66,27 @@ try {
       const targetHidden = !panel.hidden;
       // Slow hosts can spend more than a whole transition laying out the long history.
       // Hold the real drawer animation at creation, before its first paint can be missed.
-      let motion;
+      let motions = [];
       const hold = () => {
-        motion = panel.getAnimations()[0];
-        motion?.pause();
+        // The chat viewport and the panel exchange width on the same clock.
+        motions = [panel, chat].flatMap(node => node.getAnimations().filter(animation =>
+          animation.effect.getKeyframes().some(frame => '--drawer-size' in frame)));
+        for (const motion of motions) motion.pause();
       };
       window.addEventListener('beings:drawer-motion', hold, { once: true });
       const start = performance.now();
       window.fixtureApp.toggleBeingInfo();
       do {
         await nextFrame();
-        if (motion) {
+        if (motions.length) {
           for (const fraction of [0, 0.125, 0.25]) {
-            motion.currentTime = motion.effect.getComputedTiming().duration * fraction;
+            for (const motion of motions)
+              motion.currentTime = motion.effect.getComputedTiming().duration * fraction;
             sample();
             await nextFrame();
           }
-          motion.play();
-          motion = undefined;
+          for (const motion of motions) motion.play();
+          motions = [];
         }
         sample();
         if (performance.now() - start > 15000) throw new Error('Drawer did not settle');

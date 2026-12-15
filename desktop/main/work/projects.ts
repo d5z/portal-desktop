@@ -1,17 +1,9 @@
 import { t } from '../locales/work';
 import { codexDirectoryProjectId, directoryProject } from '../agent-bridge/project-identity';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  access,
-  constants,
-  mkdir,
-  readFile,
-  realpath,
-  rename,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { access, constants, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { writeWorkJson } from './persist';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkProjectRules } from '../../shared/work/domain';
 import { AgentError } from '../agent-bridge/protocol';
@@ -325,10 +317,7 @@ export class WorkProjects {
   ) {
     return this.withProjects(endpoint, async (projects, data) => {
       const project = await change(projects, data);
-      await mkdir(this.directory, { recursive: true });
-      const file = this.file(endpoint);
-      await writeFile(`${file}.tmp`, JSON.stringify(projects), { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await writeWorkJson(this.file(endpoint), projects);
       this.onSaved?.(endpoint);
       return project;
     });
