@@ -37,7 +37,7 @@ export class DesktopLifecycle {
   private sessionEnding = false;
   private prepareInstallerShutdown: ((target: string) => void) | undefined;
   private pendingInstallerTarget: string | undefined;
-  private pendingConnectorReturn = false;
+  private pendingOAuthReturn = false;
 
   constructor(private options: LifecycleOptions) {}
 
@@ -47,7 +47,11 @@ export class DesktopLifecycle {
     });
     app.on('second-instance', (_event, argv) => {
       const args = argv ?? [];
-      if (args.some((value) => this.handleConnectorReturn(value))) return;
+      const callback = args.find((value) => /^being-app:/i.test(value));
+      if (callback) {
+        this.handleOAuthReturn(callback);
+        return;
+      }
       const target = installerTarget(args);
       if (target) {
         if (this.prepareInstallerShutdown) this.prepareInstallerShutdown(target);
@@ -62,12 +66,12 @@ export class DesktopLifecycle {
     });
     app.on('open-url', (event, url) => {
       event.preventDefault();
-      this.handleConnectorReturn(url);
+      this.handleOAuthReturn(url);
     });
     app
       .whenReady()
       .then(async () => {
-        for (const value of process.argv) this.handleConnectorReturn(value);
+        for (const value of process.argv) this.handleOAuthReturn(value);
         await ready();
       })
       .catch(async (error) => {
@@ -113,26 +117,11 @@ export class DesktopLifecycle {
     });
   }
 
-  /** The OAuth success page only sends this credential-free wake-up URL. */
-  handleConnectorReturn(value: string) {
-    try {
-      const url = new URL(value);
-      if (
-        url.protocol !== 'being-app:' ||
-        url.hostname !== 'connector' ||
-        url.pathname !== '/complete' ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash
-      )
-        return false;
-      if (!this.windowReady) this.pendingConnectorReturn = true;
-      else this.showWindow();
-      return true;
-    } catch {
-      return false;
-    }
+  /** OAuth result pages can only wake the window, never change the session. */
+  private handleOAuthReturn(value: string) {
+    if (value !== 'being-app://connector/complete' && value !== 'being-app://login/complete') return;
+    if (!this.windowReady) this.pendingOAuthReturn = true;
+    else this.showWindow();
   }
 
   setInstallerShutdown(shutdown: (target: string) => Promise<void>) {
@@ -193,8 +182,8 @@ export class DesktopLifecycle {
   openWhenReady() {
     this.windowReady = true;
     this.createWindow();
-    if (this.pendingConnectorReturn) {
-      this.pendingConnectorReturn = false;
+    if (this.pendingOAuthReturn) {
+      this.pendingOAuthReturn = false;
       this.showWindow();
     }
   }
