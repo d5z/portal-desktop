@@ -155,7 +155,7 @@ try {
     const homeState = () => ({ authenticated: f.authenticated, authenticating: f.authenticating, error: f.loginError });
     f.publishHome = () => f.listeners.forEach(listener => listener(homeState()));
     window.fixtureApp.api.home = { state: async () => homeState(), action: async action => {
-      if (action === 'cancel-login') { f.authenticating = false; f.loginError = '登录已取消。'; f.publishHome(); f.releaseLogin(homeState()); return homeState(); }
+      if (action === 'cancel-login') { f.authenticating = false; f.publishHome(); f.releaseLogin(homeState()); return homeState(); }
       f.loginError = undefined;
       if (f.holdLogin) { f.authenticating = true; f.publishHome(); return new Promise(resolve => { f.releaseLogin = resolve; }); }
       f.authenticated = true; f.authenticating = false; f.publishHome(); return homeState();
@@ -175,11 +175,12 @@ try {
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
   await page.evaluate(() => { connectorFixture.holdLogin = true; });
   await button('登录 Home').click();
-  await button('取消登录').waitFor();
+  await button('取消等待').waitFor();
   await settings.getByRole('tab', { name: '通用', exact: true }).click();
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
-  await button('取消登录').click();
-  await settings.getByRole('alert').filter({ hasText: '登录已取消' }).waitFor();
+  await button('取消等待').click();
+  await button('登录 Home').waitFor();
+  assert.equal(await settings.getByRole('alert').filter({ hasText: '登录已取消' }).count(), 0);
   await page.evaluate(() => { connectorFixture.holdLogin = false; });
   await button('登录 Home').click();
   await card('Failure').waitFor(); // Catalog and installation pagination.

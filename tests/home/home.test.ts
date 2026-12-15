@@ -63,7 +63,7 @@ async function loggedIn(scope = registeredScope) {
 }
 describe('Home OAuth and credential boundary', () => {
   it.each([
-    ['access_denied', 'cancelled'],
+    ['access_denied', 'failed'],
     ['server_error', 'failed'],
     ['invalid_token_response', 'failed'],
   ])('redirects %s without sending credentials to the result page', async (reason, result) => {
@@ -108,7 +108,11 @@ describe('Home OAuth and credential boundary', () => {
     client.cancelLogin();
     expect(stalledSignal!.aborted).toBe(true);
     await cancelled;
-    if (stage !== '/being-desktop') await expectResult(browser!, 'cancelled');
+    if (stage !== '/being-desktop') {
+      const response = await browser!;
+      expect(response.status).toBe(204);
+      expect(response.headers.has('location')).toBe(false);
+    }
     expect(client.authenticating).toBe(false);
     expect(client.authenticated).toBe(false);
     await expect(readFile(path.join(dir, 'home-session.json'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -116,6 +120,37 @@ describe('Home OAuth and credential boundary', () => {
     await client.login(() => {});
     await expectResult(browser!, 'complete');
     expect(client.authenticated).toBe(true);
+  });
+  it.each([false, true])('keeps browser login valid after dismissing the desktop wait (new attempt: %s)', async retry => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'home-dismiss-')); directories.push(dir);
+    const pages: URL[] = [];
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', audience: 'urn:being:home', scope: registeredScope });
+      if (pathname.endsWith('/token')) return jsonResponse({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600, token_type: 'Bearer', id_token: identity(pages.at(-1)!.searchParams.get('nonce')!) });
+      if (pathname.endsWith('/openid-configuration')) return jsonResponse({ issuer: HOME_ORIGIN + '/oidc/', jwks_uri: HOME_ORIGIN + '/oidc/keys' });
+      if (pathname.endsWith('/keys')) return jsonResponse({ keys: [jwk] });
+      return jsonResponse({ username: 'fixture', being: null, computer_enabled: false });
+    });
+    const client = new HomeClient(dir, storage, async url => { pages.push(new URL(url)); }, fetcher);
+    const service = new HomeService(client, { open() {}, close() {} }, () => null, () => {});
+    try {
+      const first = service.action('login');
+      await vi.waitFor(() => expect(pages).toHaveLength(1));
+      await service.action('cancel-login');
+      expect(await first).toMatchObject({ authenticating: false, authenticated: false });
+      const second = retry ? service.action('login') : undefined;
+      if (retry) {
+        await vi.waitFor(() => expect(pages).toHaveLength(2));
+        expect((await browserCallback(pages[0], { code: 'stale' })).status).toBe(400);
+      }
+      await expectResult(browserCallback(pages.at(-1)!, { code: 'valid' }), 'complete');
+      await second;
+      await vi.waitFor(() => expect(service.state).toMatchObject({ authenticated: true, username: 'fixture' }));
+      expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+    } finally {
+      service.dispose();
+    }
   });
   it('requests every registered permission, including file access and newly advertised scopes', async () => {
     const scope = registeredScope + ' fixture:additional';
