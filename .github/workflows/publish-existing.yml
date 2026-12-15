@@ -129,7 +129,7 @@ jobs:
             done
             gh release upload "$RELEASE_TAG" "${remaining[@]}" --clobber
             gh api "repos/$GH_REPO/releases/$id/assets" --paginate --jq '.[] | [.name, .digest] | @tsv' | sort > uploaded
-            (cd release && sha256sum * | awk '{print $2 "\tsha256:" $1}' | sort) > expected
+            (cd release && sha256sum -- * | awk '{print $2 "\tsha256:" $1}' | sort) > expected
             diff -u expected uploaded
           else
             if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
