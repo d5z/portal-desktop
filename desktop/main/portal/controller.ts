@@ -364,7 +364,7 @@ export async function createPortalController(options: {
         }
         if (homeCanStart) {
           restartAttempted = true;
-          await startHomeConnection(connection, true, changesModel);
+          await startHomeConnection(connection, 'manual', true, changesModel);
         }
         await store.save(store.settings, true, connection);
         return;
@@ -478,20 +478,23 @@ export async function createPortalController(options: {
   };
   const startHomeConnection = async (
     connection: Connection,
+    intent: 'manual' | 'automatic',
     restart = false,
     preparedModel = false,
   ) => {
     if (restart) await portal.stop();
-    const started = await takeover.run(connection, restart ? 'manual' : 'automatic', () =>
+    const wasPaused = !!takeover.holdMessage;
+    const started = await takeover.run(connection, intent, () =>
       launchHomePortal(connection, preparedModel),
     );
+    if (started && wasPaused) startupNotice = undefined;
     await publishCurrentPortal();
     if (!started) throw new Error(t('startupPaused'));
   };
   const requestPortalStart = async (restart = false) => {
     if (store.connection?.homeAccountId) {
       await verifyBeingConnection(store.connection, net.fetch.bind(net) as typeof fetch);
-      await startHomeConnection(store.connection, restart);
+      await startHomeConnection(store.connection, 'manual', restart);
       return portal.state;
     }
     if (startupDeferred || recoveryBlocked || installIntent) {

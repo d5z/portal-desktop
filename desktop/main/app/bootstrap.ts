@@ -565,7 +565,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         await townCredentials.clear();
       },
       startPortal: async (connection) => {
-        await portalController.startHomeConnection(connection);
+        await portalController.startHomeConnection(connection, 'automatic');
         refreshPluginModel();
       },
       stopPortal: async () => {
