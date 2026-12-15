@@ -49,7 +49,7 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
   vi.mocked(createMainWindow).mockImplementation(options => {
     protocolReadyAtCreation.push(vi.mocked(protocol.handle).mock.calls.length > 0);
     const window = Object.assign(new EventEmitter(), {
-      isDestroyed: () => false, isMinimized: () => false, isResizable: () => true, isFullScreen: () => false, isFullScreenable: () => true, setFullScreenable: vi.fn(),
+      isDestroyed: () => false, isMinimized: vi.fn(() => false), isResizable: () => true, isFullScreen: () => false, isFullScreenable: () => true, setFullScreenable: vi.fn(),
       show: vi.fn(), focus: vi.fn(), restore: vi.fn(), setProgressBar: vi.fn(),
       webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() }),
     });
@@ -65,7 +65,7 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
     app.emit('second-instance', {}, ['portal-desktop.exe']);
     app.emit('activate');
     const callback = { preventDefault: vi.fn() };
-    app.emit('open-url', callback, 'being-app://connector/complete');
+    app.emit('open-url', callback, 'being-app://login/complete');
     expect(callback.preventDefault).toHaveBeenCalledOnce();
     const earlyWindows = protocolReadyAtCreation.length;
     releaseSettings();
@@ -77,7 +77,7 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
     expect(createMainWindow).toHaveBeenCalledOnce();
     expect(reuse).toHaveBeenCalledWith([]);
     const window = vi.mocked(createMainWindow).mock.results[0].value.window;
-    expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('being-app', process.execPath, [process.argv[1]]);
+    expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('being-app', process.execPath, [app.getAppPath()]);
     window.show.mockClear();
     app.emit('open-url', { preventDefault() {} }, 'being-app://connector/complete?token=fixture');
     app.emit('open-url', { preventDefault() {} }, 'being-app://login/complete#fixture');
@@ -86,7 +86,12 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
     app.emit('open-url', { preventDefault() {} }, 'being-app://connector/complete');
     app.emit('second-instance', {}, ['portal-desktop.exe', 'being-app://connector/complete']);
     app.emit('open-url', { preventDefault() {} }, 'being-app://login/complete');
+    window.focus.mockClear();
+    window.restore.mockClear();
+    window.isMinimized.mockReturnValueOnce(true);
     app.emit('second-instance', {}, ['portal-desktop.exe', 'being-app://login/complete']);
+    expect(window.restore).toHaveBeenCalledOnce();
+    expect(window.focus).toHaveBeenCalledOnce();
     expect(window.show).toHaveBeenCalledTimes(4);
     expect(createMainWindow).toHaveBeenCalledOnce();
     window.webContents.mainFrame = { url: 'beings://desktop/' };
