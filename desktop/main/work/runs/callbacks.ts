@@ -116,7 +116,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       if (!worker) return [];
       const review = results.find((result) => result.taskId === flow.reviewTaskId);
       const reviewError = flow.reviewError;
-      if (worker.status === 'done' && !review && !reviewError) return [];
+      if (worker.status === 'done' && !worker.needsInput && !review && !reviewError) return [];
       const title = item.title.slice(0, 200);
       const summary = [
         t('taskLink', { id: item.id }),

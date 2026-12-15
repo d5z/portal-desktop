@@ -186,7 +186,12 @@ export async function sceneProgress(
   const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
   const reviews = new Map(
     data.items
-      .filter((item) => item.stage === 'review' || item.stage === 'done')
+      .filter(
+        (item) =>
+          item.stage === 'review' ||
+          item.stage === 'done' ||
+          (item.stage === 'blocked' && item.executions?.at(-1)?.needsInput),
+      )
       .map((item) => [item.id, workReviewExecution(item)]),
   );
   const latest = new Map<string, WorkResult>();

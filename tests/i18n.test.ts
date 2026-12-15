@@ -69,7 +69,8 @@ for (const [file, messages] of Object.entries(catalogs)) {
   });
 }
 
-test('each translation key is referenced by client code', () => {
+// This check builds a TypeScript program for the whole client, including on hosted Intel Macs.
+test('each translation key is referenced by client code', { timeout: 30_000 }, () => {
   const unused = new Map(
     Object.entries(catalogs).map(([file, messages]) => [
       path.resolve(import.meta.dirname, file),

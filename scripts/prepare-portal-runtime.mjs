@@ -72,7 +72,14 @@ export async function preparePortalRuntime(destination = path.resolve('resources
     process.platform === 'win32'
       ? await readFile(new URL('./portal-runtime/build-windows-node.mjs', import.meta.url), 'utf8')
       : '';
-  const pnpm = { version: pkg.dependencies.pnpm, path: 'pnpm/bin/pnpm.mjs' };
+  const pnpm = {
+    version: pkg.dependencies.pnpm,
+    path: 'pnpm/bin/pnpm.mjs',
+    preload: process.platform === 'win32' ? 'node/bin/pnpm-paths.cjs' : undefined,
+  };
+  const preload = pnpm.preload
+    ? await readFile(new URL('./portal-runtime/pnpm-paths.cjs', import.meta.url))
+    : '';
   const launcher = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
   const launcherBytes = await readFile(new URL('./portal-runtime/' + launcher, import.meta.url));
   const wheelInstaller = fileURLToPath(
@@ -95,6 +102,7 @@ export async function preparePortalRuntime(destination = path.resolve('resources
       }),
     )
     .update(launcherBytes)
+    .update(preload)
     .update(await readFile(wheelInstaller))
     .digest('hex');
   const piRecipe = new URL('./portal-runtime/pi/', import.meta.url);
@@ -121,6 +129,7 @@ export async function preparePortalRuntime(destination = path.resolve('resources
     await access(path.join(destination, manifest.node.path));
     await access(path.join(destination, pi.path));
     await access(path.join(destination, pnpm.path));
+    if (pnpm.preload) await access(path.join(destination, pnpm.preload));
     await access(path.join(destination, 'node/bin', launcher));
     return;
   }
@@ -188,6 +197,7 @@ export async function preparePortalRuntime(destination = path.resolve('resources
       }
       const shim = path.join(payload, 'node/bin', launcher);
       await writeFile(shim, launcherBytes);
+      if (pnpm.preload) await writeFile(path.join(payload, pnpm.preload), preload);
       if (process.platform !== 'win32') await chmod(shim, 0o755);
       // Preserve relative Python aliases instead of storing the interpreter three times.
       await cp(path.join(stage, 'python'), path.join(payload, 'python'), {

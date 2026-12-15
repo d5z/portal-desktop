@@ -199,6 +199,7 @@ export interface WorkExecutionVersion {
   status: WorkResult['status'];
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
+  needsInput?: true;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
   reviews?: WorkCriterionReview[];
@@ -345,7 +346,11 @@ export interface WorkAttentionEntry {
   reviewing?: boolean;
 }
 
-/** Review reports have an execution record but do not create a delivery version. */
+export function workRunRoot(item: Pick<WorkItem, 'runRoots'>, taskId?: string) {
+  return taskId && (item.runRoots?.[taskId] || taskId);
+}
+
+/** Review reports and requests for input are executions without a delivery version. */
 export function workLatestDelivery(item: Pick<WorkItem, 'executions'> | undefined) {
   return item?.executions?.findLast((run) => run.deliveryVersion);
 }
@@ -363,7 +368,7 @@ export function workReviewExecution(item: WorkItem | undefined) {
   const accepted = workAcceptedDelivery(item);
   if (accepted) return accepted;
   const latest = item?.executions?.at(-1);
-  // A successful reviewer produces a report. The user accepts the worker's delivery.
+  // A report or a request for input leaves the previous delivery intact.
   if (latest?.status === 'done' && !latest.deliveryVersion)
     return workLatestDelivery(item) ?? latest;
   return latest;
@@ -716,6 +721,7 @@ export interface WorkBlocker {
   taskId?: string;
   launchId?: string;
   checkOnly?: boolean;
+  needsInput?: true;
   rule?: 'handoff' | 'wakeup';
   instruction?: string;
 }
@@ -742,6 +748,7 @@ export interface WorkResult {
   workItemId?: string;
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
+  needsInput?: true;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
 }

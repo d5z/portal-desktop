@@ -3,6 +3,12 @@ NOTICE text eol=lf
 desktop/main/portal/mac-launch.LICENSE text eol=lf
 # Prettier checks these files with LF on every platform, including Windows.
 *.scss text eol=lf
+desktop/**/*.ts text eol=lf
+desktop/**/*.tsx text eol=lf
+web/**/*.ts text eol=lf
+web/**/*.tsx text eol=lf
+web/**/*.mts text eol=lf
+web/**/*.mjs text eol=lf
 # Patches match LF sources extracted from upstream tarballs on Windows too.
 *.patch text eol=lf
 resources/node-bin/node text eol=lf

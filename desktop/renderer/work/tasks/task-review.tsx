@@ -179,6 +179,7 @@ export function WorkTaskReview({
           key={run.resultId}
           item={item}
           run={run}
+          summary={latestSummary}
           work={work}
           editable={pending}
           discuss={pending && !automaticReview && discuss}
