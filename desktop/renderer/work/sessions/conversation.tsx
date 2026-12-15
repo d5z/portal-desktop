@@ -153,6 +153,7 @@ export function WorkConversation({
   ]);
   const draft = work.creating ? work.newDraft : selected ? work.drafts[selected.id] || '' : '';
   const draftAttachments = work.runs.draftAttachments;
+  const missingReworkFeedback = work.runs.missingReworkFeedback;
   const addAttachments = (files: FileList) => {
     if (!files.length || work.sending) return;
     try {
@@ -177,6 +178,7 @@ export function WorkConversation({
   const canSubmit =
     !work.sending &&
     !archiving &&
+    !missingReworkFeedback &&
     (!!draft.trim() || draftAttachments.length > 0) &&
     (!draftAttachments.length || !!work.attachmentMode) &&
     !waitingForTurn &&
@@ -598,6 +600,11 @@ export function WorkConversation({
         {work.creating && work.sending && (
           <p role="status" className={styles.hint}>
             {t('sending')}
+          </p>
+        )}
+        {missingReworkFeedback && (
+          <p role="status" className={styles.hint}>
+            {t('addReworkFeedback')}
           </p>
         )}
         {archiving && (

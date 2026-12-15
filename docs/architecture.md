@@ -110,6 +110,10 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。任务小窗只从交付清单打开归档文件，避免从执行说明打开已被返工覆盖的源文件。
 
+“要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
+
+[执行回执](../desktop/main/work/execution.ts)中的 `done` 表示本轮执行结束。按返工草稿执行时，文件交付要提供本轮新增或内容有变化的文件链接。纯文本或工作区外的成果要附上内容或修改说明，并在末行写 `WORK_DELIVERED`。需要用户补充时末行写 `WORK_NEEDS_INPUT`。客户端也兼容旧回执中明确要求补充信息或声明未修改文件的中英文表述。等待补充的轮次只记执行历史，保留上一版交付和分项结论，暂停复核。用户在阻塞提示中提交答复后继续原会话。
+
 [事项页面](../desktop/renderer/work/page.tsx)组合侧栏、任务和预览。[保存视图](../desktop/renderer/work/models/saved-views.ts)按 Being 隔离筛选条件和编辑草稿。[任务面板](../desktop/renderer/work/tasks/task-panel.tsx)负责列表、[编辑器](../desktop/renderer/work/tasks/task-editor.tsx)与[详情](../desktop/renderer/work/tasks/task-detail.tsx)之间的切换。详情组合[执行组](../desktop/renderer/work/tasks/task-execution.tsx)、[运行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)、[复核](../desktop/renderer/work/tasks/task-review.tsx)和[交付验收](../desktop/renderer/work/tasks/task-delivery.tsx)。[检查点](../desktop/renderer/work/tasks/task-checkpoints.tsx)按任务匹配最近的执行轮次。
 
 1. [自动执行面板](../desktop/renderer/work/projects/automation.tsx)从[事项模型](../desktop/renderer/work/models/work.ts)读取尚未提交的字段，其余值来自当前任务。单独保存前置关系时，保留未提交的指令和触发条件。
@@ -189,6 +193,10 @@ On Unix, [Kit commands](../desktop/main/kits/runtime.ts) use a profile link to t
 Continue discussion in the [task preview](../desktop/renderer/chat/components/work-task-preview.tsx) adds the task reference and note to the current draft, keeps attachments and waits for the user to send it. Before dispatch, omit `blocking` from `task.ask` and wait for the answer before calling `run.start`. When an existing run must wait for a decision, set `blocking: true` in the conversation that started it and continue the same session after the user answers. The client checks the conversation for an answered blocker and removes `scene_id` before forwarding `run.send` to Pi.
 
 [Delivery archival](../desktop/main/work/deliveries.ts) recognizes workspace-relative paths listed one per line. The task preview opens archived files from the delivery list. Paths in the run summary can point to originals overwritten by a later revision.
+
+Request changes opens a [draft](../desktop/renderer/work/models/rework-context.ts) in the worker session that produced the delivery. The user must enter feedback unless the draft already includes failed checks and their evidence. It lists original source paths when available. For unarchived work it looks for local paths in the receipt, then in earlier loaded deliveries from that session. These hints leave the working directory and access permissions unchanged.
+
+A [run receipt](../desktop/main/work/execution.ts) with status `done` records a finished turn. When using a revision draft, link the new or changed files in the final reply. For text or changes outside the workspace, include the revised content or a description of the changes and end with `WORK_DELIVERED`. End requests for clarification with `WORK_NEEDS_INPUT`. Work also recognizes common English and Chinese requests for details and statements of no edits in older replies. A clarification stays in run history, preserves the previous delivery and its checks, and pauses review. Answering the blocker continues the same session.
 
 [Saved task views](../desktop/renderer/work/models/saved-views.ts) isolate filters and drafts by Being. The [task panel](../desktop/renderer/work/tasks/task-panel.tsx) switches between the list, [editor](../desktop/renderer/work/tasks/task-editor.tsx) and [detail view](../desktop/renderer/work/tasks/task-detail.tsx). Details combine [execution groups](../desktop/renderer/work/tasks/task-execution.tsx), [run settings](../desktop/renderer/work/tasks/task-run-settings.tsx), [review](../desktop/renderer/work/tasks/task-review.tsx) and [deliveries](../desktop/renderer/work/tasks/task-delivery.tsx). [Checkpoints](../desktop/renderer/work/tasks/task-checkpoints.tsx) match each task to its latest execution.
 

@@ -86,7 +86,9 @@ function Decision({
   close: () => void;
   submission?: { retry?: () => Promise<void> };
 }) {
-  const [choice, choose] = useState<'retry' | 'abandon'>();
+  const [choice, choose] = useState<'retry' | 'abandon' | undefined>(
+    request.needsInput ? 'retry' : undefined,
+  );
   const [note, setNote] = useState('');
   const [addingNote, setAddingNote] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -185,7 +187,7 @@ function Decision({
               <span className={styles.decisionMark}>
                 <RadioGroup.Indicator />
               </span>
-              {t('retryThisTask')}
+              {request.needsInput ? t('provideDetailsAndContinue') : t('retryThisTask')}
             </RadioGroup.Item>
             <RadioGroup.Item value="abandon">
               <span className={styles.decisionMark}>
@@ -195,9 +197,9 @@ function Decision({
             </RadioGroup.Item>
           </RadioGroup.Root>
         )}
-        {addingNote && (
+        {(request.needsInput || addingNote) && (
           <label className={styles.blockNote}>
-            {commonText('additionalNotes')}
+            {request.needsInput ? t('replyToExecutor') : commonText('additionalNotes')}
             <textarea
               autoFocus
               placeholder={t('notesForTheExecutorOrBeing')}
@@ -223,7 +225,7 @@ function Decision({
             {t('decideLater')}
           </button>
         )}
-        {!request.checkOnly && !submission && !addingNote && (
+        {!request.needsInput && !request.checkOnly && !submission && !addingNote && (
           <button disabled={busy} onClick={() => setAddingNote(true)}>
             {t('addNote')}
           </button>
@@ -243,7 +245,7 @@ function Decision({
         ) : (
           <button
             className="primary"
-            disabled={!choice || busy}
+            disabled={!choice || busy || (choice === 'retry' && request.needsInput && !note.trim())}
             onClick={() => choice && void answer(choice)}
           >
             {t('ok')}

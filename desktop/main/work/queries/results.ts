@@ -38,6 +38,7 @@ export function resultWithPortalCallback(
     result.id === results.find((row) => row.taskId === result.taskId)?.id;
   const beingReview =
     owner &&
+    !result.needsInput &&
     handoff?.executor === 'being' &&
     result.status !== 'cancelled' &&
     (handoff.callback?.resultId === result.id ||
@@ -53,6 +54,7 @@ export function resultWithPortalCallback(
     !receipt &&
     result.taskId === workflow.workerTaskId &&
     result.status === 'done' &&
+    !result.needsInput &&
     !workflow.reviewError &&
     !results.some((row) => row.taskId === workflow.reviewTaskId);
   const error = receipt?.error ?? result.delivery?.error;

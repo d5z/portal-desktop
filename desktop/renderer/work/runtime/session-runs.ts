@@ -8,6 +8,7 @@ import {
 } from '../../../shared/work/domain';
 import { WorkSessionStartError, workSessionTransport } from '../../../shared/work/transport';
 import { checkWorkFiles } from '../../../shared/work/attachments';
+import { missingReworkFeedback } from '../models/rework-context';
 import type { SessionRunTarget, WorkModel } from '../models/work';
 
 export class SessionRuns {
@@ -71,6 +72,11 @@ export class SessionRuns {
   }
   get draftAttachments(): readonly File[] {
     return this.attachmentDrafts[this.attachmentKey] || [];
+  }
+  get missingReworkFeedback() {
+    const selected = this.work.selected;
+    if (this.work.creating || !selected) return false;
+    return missingReworkFeedback(this.work.drafts[selected.id] || '');
   }
   addDraftAttachments(files: File[]) {
     if (!this.work.attachmentMode) throw new Error(t('executorAttachmentsUnsupported'));
@@ -219,7 +225,10 @@ export class SessionRuns {
     const steering = !cancel && task.status === 'running';
     if (
       !cancel &&
-      ((!draft && !files.length) || task.status === 'queued' || task.status === 'unknown')
+      (this.missingReworkFeedback ||
+        (!draft && !files.length) ||
+        task.status === 'queued' ||
+        task.status === 'unknown')
     )
       return;
     if (!cancel && files.length && !this.work.attachmentMode)

@@ -554,6 +554,9 @@ export const messages = {
   },
   howWouldYouLikeToProceed: { en: 'How would you like to proceed?', zh: '接下来怎么处理？' },
   retryThisTask: { en: 'Retry this task', zh: '重试这项任务' },
+  provideDetailsAndContinue: { en: 'Provide details and continue', zh: '补充信息并继续' },
+  replyToExecutor: { en: 'Reply to the executor', zh: '答复执行器' },
+  requestedDetails: { en: 'Requested details', zh: '请求补充信息' },
   discardThisSubmission: { en: 'Discard this submission', zh: '放弃本次提交' },
   abandonThisTask: { en: 'Abandon this task', zh: '放弃这项任务' },
   notesForTheExecutorOrBeing: {
@@ -1123,12 +1126,16 @@ export const messages = {
     zh: '查看 {title} v{deliveryVersion}',
   },
   adopted: { en: 'Adopted', zh: '已采纳' },
+  reworkLocations: {
+    en: 'Check these locations from earlier deliveries in this session and stay within existing permissions.\n\n{locations}',
+    zh: '请核对原会话中交付过的位置，只在已授权范围内操作。\n\n{locations}',
+  },
   draftFeedbackHint: {
     en: 'Draft feedback in the original session',
     zh: '在原执行会话中起草修改意见',
   },
   reworkRequest: {
-    en: 'Please revise the delivery{version} for “{title}”. ',
+    en: 'Please revise the delivery{version} for “{title}”.',
     zh: '请修改「{title}」的交付{version}。',
   },
   reworkFeedback: {
@@ -1136,6 +1143,10 @@ export const messages = {
     zh: '以下是按要求 v{planVersion} 核对后退回的项目。\n\n{feedback}',
   },
   changesNeeded: { en: 'Changes needed:', zh: '需要调整的内容：' },
+  addReworkFeedback: {
+    en: 'Describe the changes you want before sending.',
+    zh: '请填写具体的修改意见后再发送。',
+  },
   draftFeedback: { en: 'Draft feedback ({length})', zh: '起草返工意见（{length} 项）' },
   requestChanges: { en: 'Request changes', zh: '要求修改' },
   passedCount: { en: '{value} / {length} passed', zh: '{value} / {length} 已通过' },

@@ -215,15 +215,19 @@ export function WorkTaskPreview({
               </p>
             )}
             {outdated && <p className={styles.previewHint}>{t('deliveryChanged')}</p>}
-            {!review && !inspect && openDelivery && result?.status === 'done' && (
-              <button
-                className={styles.previewButton}
-                type="button"
-                onClick={() => openDelivery(result.id)}
-              >
-                {t('openDeliveryAndReview')}
-              </button>
-            )}
+            {!review &&
+              !inspect &&
+              task.stage !== 'blocked' &&
+              openDelivery &&
+              result?.status === 'done' && (
+                <button
+                  className={styles.previewButton}
+                  type="button"
+                  onClick={() => openDelivery(result.id)}
+                >
+                  {t('openDeliveryAndReview')}
+                </button>
+              )}
           </section>
         )}
         {task.description && (

@@ -97,6 +97,10 @@ const readSheet=[
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':total,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(?)',(total,)); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
+const reworkQuestions={
+ reworkDetails:'报告标题和日期都要改吗？',
+ reworkPath:"Please provide the missing path. I haven't changed any files.",
+};
 const loopEdit=old_text=>['portal_file_edit',{path:'loop.txt',old_text,new_text:'verified'}];
 const steps={
  repeatedEdit:Array(4).fill(loopEdit('private-needle')),
@@ -108,6 +112,7 @@ const steps={
  workDirectoryB:[['portal_file_write',{path:'report.txt',content:'Independent work B'}]],
  workDirectoryProject:[['portal_file_write',{path:'report.txt',content:'Work in a project without a folder'}]],
  workDirectoryRework:[['portal_file_write',{path:'revised.txt',content:'Revised in the original directory'}]],
+ workDirectoryUpdate:[['portal_file_edit',{path:'report.txt',old_text:'Independent work B',new_text:'Revised work B'}]],
  fileTools:[
   ['portal_file_write',{path:'sample.txt',content:sampleText}],
   ['portal_file_list',{}],
@@ -219,6 +224,11 @@ const server=createServer(async(req,res)=>{
   const currentMessages=d.messages.slice(promptIndex+1);
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
   if(name==='workDirectoryA' && workDirectoryGate) await workDirectoryGate;
+  if(name==='workDirectoryUpdate'){
+   const history=d.messages.slice(0,promptIndex).filter(message=>message.role==='assistant');
+   for(const previous of ['[交付文件](report.txt)',...Object.values(reworkQuestions)])
+    assert.ok(history.some(message=>JSON.stringify(message.content).includes(previous)),previous);
+  }
   requests.push({case:name,mode:permissionMode,model:d.model,tools:d.tools?.map(t=>t.function.name),authorized:req.headers.authorization==='Bearer fixture-model-key'});
   if(name==='readImage' && currentMessages.some(message=>message.role==='tool')){
    assert.match(text,/original 2200x22, displayed at 2000x20/);
@@ -540,6 +550,7 @@ const server=createServer(async(req,res)=>{
    }
    chunk({},'stop');
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
+  else if(reworkQuestions[name]){chunk({role:'assistant',content:reworkQuestions[name]});chunk({},'stop');}
   else {chunk({role:'assistant',content:name.startsWith('workDirectory')?'[交付文件]('+(name==='workDirectoryRework'?'revised.txt':'report.txt')+')':name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
   res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
   res.end('data: [DONE]\n\n');return;
@@ -592,14 +603,16 @@ async function readFinal(taskId,limit,callbackStatus){
 async function runDefaultWorkDirectoryCases() {
  workNetwork=openWorkNetwork();
  const scene_id='subagent-test-scene';
- const post=async(resource,body)=>{
+ const post=async(resource,body,expectedError)=>{
   const response=await workNetwork.handle(new Request('beings://desktop/api/'+resource,{
    method:'POST',headers:{'X-Being-Endpoint':'fixture','Content-Type':'application/json'},body:JSON.stringify(body),
   }));
   const text=await response.text();
+  if(expectedError){assert.equal(response.status,expectedError,text);return;}
   assert(response.ok,text);
   return JSON.parse(text);
  };
+ const blockers=async()=> (await workNetwork.handle(new Request('beings://desktop/api/work/blockers',{headers:{'X-Being-Endpoint':'fixture'}}))).json();
  const settings={endpoint:'fixture',portalConfigPath:configFile};
  const custom={provider:'portal-custom',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off'};
  for (const model of ['model-a','model-b']) {
@@ -685,11 +698,65 @@ async function runDefaultWorkDirectoryCases() {
  console.log('PASS persisted Desktop profiles, concurrent Work assignments, follow-up switch and default (real Portal + Pi)');
  console.log('PASS work-default-directory (real Portal + Pi; local model fixture)');
 
+ // Two completed follow-up turns asked for input. Only the third revises the original file.
+ const original=snapshot.results.entries.find(row=>row.taskId===second.id);
+ const reworkItem=async()=> (await workNetwork.snapshot()).items.find(row=>row.id===itemB.id);
+ const reworkTurns=[second.id];
+ const collectFollowUp=async()=>{
+  const id=(await reworkItem()).activeRun.taskId;
+  const turn=(await workNetwork.readTasks()).tasks.find(row=>row.id===id);
+  assert.equal(turn.parentTaskId,reworkTurns.at(-1));
+  assert.equal(turn.session,second.session);
+  assert.equal(turn.workdir,second.workdir);
+  assert.equal((await finish({task_id:id})).status,'done');
+  reworkTurns.push(id);
+  await workNetwork.collectResults();
+ };
+ const reworkRequest='CASE:reworkDetails 请调整报告。文本交付标注 WORK_DELIVERED，缺少信息标注 WORK_NEEDS_INPUT。';
+ await workNetwork.context('send '+JSON.stringify({task_id:second.id,scene_id,message:reworkRequest}));
+ for(const [question,note] of [
+  [reworkQuestions.reworkDetails,'CASE:reworkPath 将报告改成 Revised work B'],
+  [reworkQuestions.reworkPath,'CASE:workDirectoryUpdate 修改 report.txt'],
+ ]){
+  await collectFollowUp();
+  const [issue]=await blockers();
+  assert.equal(issue.needsInput,true);
+  assert.equal(issue.itemId,itemB.id);
+  assert.equal(issue.taskId,reworkTurns.at(-1));
+  assert.ok(issue.reason.includes(question),issue.reason);
+  workNetwork=openWorkNetwork();
+  await workNetwork.collectResults();
+  const blocked=await reworkItem();
+  assert.equal(blocked.stage,'blocked');
+  assert.equal(blocked.executions.at(-1).status,'done');
+  assert.equal(blocked.executions.at(-1).needsInput,true);
+  assert.deepEqual(blocked.executions.map(run=>run.taskId),reworkTurns);
+  assert.deepEqual(blocked.executions.filter(run=>run.deliveryVersion).map(run=>run.resultId),[original.id]);
+  assert.equal(await readFile(original.files[0].source,'utf8'),'Independent work B');
+  await post('work/items/'+itemB.id+'/acceptance',{resultId:original.id,expectedVersion:original.planVersion},409);
+  await post('work/blockers',{id:issue.id,action:'retry',note:'   '},400);
+  assert.deepEqual(await blockers(),[issue]);
+  await post('work/blockers',{id:issue.id,action:'retry',note});
+ }
+ await collectFollowUp();
+ workNetwork=openWorkNetwork();
+ await workNetwork.collectResults();
+ const revised=await reworkItem();
+ assert.deepEqual(await blockers(),[]);
+ assert.equal(revised.stage,'review');
+ assert.deepEqual(revised.runIds,[second.id]);
+ assert.deepEqual((await workNetwork.readTasks()).tasks.filter(task=>task.session===second.session).map(task=>task.id),reworkTurns);
+ assert.deepEqual(revised.executions.map(run=>run.deliveryVersion),[1,undefined,undefined,2]);
+ const update=revised.executions.at(-1).files[0];
+ assert.equal(update.source,original.files[0].source);
+ assert.equal(await readFile(original.files[0].path,'utf8'),'Independent work B');
+ assert.equal(await readFile(update.path,'utf8'),'Revised work B');
+ console.log('PASS two clarification turns preserve v1 across Work restarts, then resume the same Pi session for v2');
+
  workDirectoryGate=new Promise(resolve=>{releaseWorkDirectory=resolve;});
  const occupied=await Promise.all(Array.from({length:6},()=>post('subagent/tasks',{brief:'CASE:workDirectoryA',scene_id})));
  const extra=await post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary});
  const submit=()=>workNetwork.context('run '+JSON.stringify({scene_id,item_id:extra.id,executor:'internal',request_id:'waiting'}),undefined,scene_id).then(JSON.parse);
- const blockers=async()=> (await workNetwork.handle(new Request('beings://desktop/api/work/blockers',{headers:{'X-Being-Endpoint':'fixture'}}))).json();
  try {
   const queued=await submit();
   assert.equal(queued.status,'queued');

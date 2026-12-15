@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { t as workText } from '../../../shared/locales/work';
 import { AgentError } from '../../agent-bridge/protocol';
 import { setWorkStage } from '../execution';
 import { openBlockers } from '../queries/tasks';
@@ -30,6 +31,7 @@ export async function answerBlocker(
       throw new AgentError(t('checkExecutorStatusFirst'), 409);
     const item = data.items.find((item) => item.id === row.itemId);
     if (action === 'retry' && !row.rule) {
+      if (row.needsInput && !note.trim()) throw new AgentError(t('enterAFollowUpMessage'), 400);
       let response: Response;
       if (row.launchId && item) {
         response = await startItem(
@@ -59,14 +61,16 @@ export async function answerBlocker(
         }
         const rework =
           data.results.filter((result) => result.taskId === row.taskId).at(-1)?.status === 'done';
-        // i18n-ignore: Retry instruction sent to the original executor.
-        const message = [
-          rework ? '请根据审核意见返工：\n' + row.reason : note.trim() && '请重试上一轮任务。',
-          // i18n-ignore: Part of the same executor instruction.
-          note.trim() && '补充说明：' + note.trim(),
-        ]
-          .filter(Boolean)
-          .join('\n\n');
+        const message = row.needsInput
+          ? note.trim() + '\n\n' + workText('reworkReceipt')
+          : [
+              // i18n-ignore: Retry instruction sent to the original executor.
+              rework ? '请根据审核意见返工：\n' + row.reason : note.trim() && '请重试上一轮任务。',
+              // i18n-ignore: Part of the same executor instruction.
+              note.trim() && '补充说明：' + note.trim(),
+            ]
+              .filter(Boolean)
+              .join('\n\n');
         response = await ctx.host.handle(
           new Request(
             `beings://desktop/api/subagent/tasks/${row.taskId}/${message ? 'messages' : 'retry'}`,
