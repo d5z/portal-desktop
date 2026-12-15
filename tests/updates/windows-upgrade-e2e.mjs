@@ -14,6 +14,7 @@ import { buildWindowsInstaller } from '../../scripts/build-windows-installer.mjs
 import { WebSocketServer } from 'ws';
 import { desktopExecutable, waitForChatReady } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { interceptRelease } from '../support/upgrade-release.mjs';
 import { isolateWindowsInstallation, powershell, psQuote } from '../support/windows-installation.mjs';
 import { assertSingleClientWindow } from '../support/windows-client-windows.mjs';
 import { processIdentity, replacementProcess } from '../support/windows-processes.mjs';
@@ -164,21 +165,11 @@ try {
   const oldTools = (await rpc('tools/list')).tools.map(tool => tool.name).sort();
   assert(oldTools.includes('portal_exec'));
   await writeFile(path.join(profile, 'retained.txt'), 'Keep user profile');
-  await app.evaluate(({ session, dialog }, input) => {
-    const fs = process.getBuiltinModule('fs');
-    session.defaultSession.protocol.handle('https', request => {
-      fs.appendFileSync(input.requests, request.url + '\n');
-      const base = `https://github.com/${input.repository}/releases/download/v${input.version}/`;
-      if (request.url === `https://api.github.com/repos/${input.repository}/releases/latest`) return Response.json({ tag_name: 'v' + input.version, assets: [{ name: input.asset }, { name: 'SHA256SUMS.txt' }] });
-      if (request.url === base + 'SHA256SUMS.txt') return new Response(input.sums);
-      if (request.url === base + input.asset) return new Response(fs.readFileSync(input.setup));
-      return new Response('Fixture only', { status: 404 });
-    });
-    dialog.showMessageBox = async (_window, options) => {
-      if (!['客户端更新', '安装包已就绪'].includes(options.title)) throw new Error('Unexpected dialog: ' + options.title);
-      return { response: 1, checkboxChecked: false };
-    };
-  }, { version: pkg.version, asset, sums, setup, requests: path.join(root, 'requests.log'), repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop' });
+  const requestLog = path.join(root, 'release-requests.log');
+  await app.evaluate(interceptRelease, {
+    version: pkg.version, asset, sums, file: setup, requests: requestLog,
+    repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
+  });
   const exited = new Promise(resolve => app.process().once('exit', resolve));
   await page.evaluate(async () => {
     await window.beings.checkUpdates();
@@ -232,9 +223,8 @@ try {
   assert.deepEqual((await clients()).map(p => p.ProcessId), [upgradedPid]);
   await assertSingleClientWindow(upgradedPid);
   assert.equal((await json(path.join(service.root, '.portal-connection-status.json'))).pid, state.pid);
-  const requests = (await readFile(path.join(root, 'requests.log'), 'utf8')).trim().split('\n');
-  assert.equal(requests.length, 3);
-  assert(requests[2].endsWith('/' + asset));
+  const requests = (await readFile(requestLog, 'utf8')).trim().split('\n');
+  assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
   console.log(`PASS: ${previous} → ${pkg.version}, Release/checksum/Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
   // A user can also open Setup while the client is still running. Exercise
   // NSIS's graceful prepare hook, not just the already-stopped update path.

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { interceptRelease } from '../support/upgrade-release.mjs';
 
 if (process.platform !== 'darwin') throw new Error('Run this native installation test on macOS.');
 const execute = promisify(execFile), require = createRequire(import.meta.url);
@@ -150,22 +151,11 @@ try {
   assert(oldTools.includes('portal_exec'));
   assert.equal(before.background.enabled, false);
   await writeFile(path.join(profile, 'user-file.txt'), 'Keep user data');
-  await app.evaluate(({ session, dialog }, input) => {
-    const fs = process.getBuiltinModule('fs');
-    session.defaultSession.protocol.handle('https', request => {
-      const base = `https://github.com/${input.repository}/releases/download/v${input.version}/`;
-      fs.appendFileSync(input.requests, request.url + '\n');
-      if (request.url === `https://api.github.com/repos/${input.repository}/releases/latest`) return Response.json({ tag_name: 'v' + input.version,
-        assets: [{ name: input.asset }, { name: input.asset.replace(/\.zip$/, '.dmg') }, { name: 'SHA256SUMS.txt' }] });
-      if (request.url === base + 'SHA256SUMS.txt') return new Response(input.sums);
-      if (request.url === base + input.asset) return new Response(fs.readFileSync(input.archive));
-      return new Response('Local fixture only', { status: 404 });
-    });
-    dialog.showMessageBox = async (_window, options) => {
-      if (!['客户端更新', '安装包已就绪'].includes(options.title)) throw new Error('Unexpected installer dialog: ' + options.title + ': ' + options.message);
-      return { response: 1, checkboxChecked: false };
-    };
-  }, { version: pkg.version, asset, sums, archive, requests: path.join(root, 'release-requests.log'), repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop' });
+  const requestLog = path.join(root, 'release-requests.log');
+  await app.evaluate(interceptRelease, {
+    version: pkg.version, asset, sums, file: archive, requests: requestLog,
+    repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
+  });
   const exited = new Promise(resolve => app.process().once('exit', resolve));
   await page.evaluate(async () => {
     await window.beings.checkUpdates();
@@ -205,9 +195,8 @@ try {
   assert.deepEqual((await clients()).map(p => p.pid), [upgradedPid]);
   assert.equal((await readJSON(path.join(profile, '.portal-connection-status.json'))).pid, status.pid);
   await execute('/usr/bin/codesign', ['--verify', '--deep', '--strict', current]);
-  const requests = (await readFile(path.join(root, 'release-requests.log'), 'utf8')).trim().split('\n');
-  assert.equal(requests.length, 3, 'One release check, one checksum download and one ZIP download; no retry loop.');
-  assert(requests[2].endsWith('/' + asset));
+  const requests = (await readFile(requestLog, 'utf8')).trim().split('\n');
+  assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
   console.log(`PASS: DMG installation → ${previousVersion} → ${pkg.version}; GitHub Release check/ZIP download/check/replace/relaunch; original config and files retained; exact bundled Portal ${status.pid} belongs to new client ${upgradedPid}; old guardian disabled; file/exec/tool list verified; no duplicate or restart loop.`);
   passed = true;
 } catch (error) {

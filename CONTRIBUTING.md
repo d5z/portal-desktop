@@ -117,6 +117,10 @@ The [release workflow](.github/workflows/release.yml) checks the tagged commit, 
 
 发布前确认 Heart Portal 的改动已在子模块仓库可用，并更新客户端锁定的提交。仅在本机修改子模块的文件，其他贡献者和 CI 都无法取得改动。重试构建时用首次通过预检的推送记录，流程会核对标签与原提交。若要保留单独重发产物的能力，请重跑原始推送记录，或从原标签触发重试。重发要求三个平台在同次运行中成功，运行所在提交必须与标签一致。请勿在 PR 中提交证书或令牌。
 
+The macOS and Windows upgrade tests intercept HTTPS locally. Their request log must contain exactly one release lookup, one checksum download and one installer download in that order. Other HTTPS traffic receives a local 404 and does not count as an update.
+
+macOS 和 Windows 升级测试在本地拦截 HTTPS。更新日志必须依次记录一次版本查询、一次校验文件下载和一次安装包下载。其他 HTTPS 请求由本地返回 404，不计入更新次数。
+
 [Release targets](scripts/release-targets.json) define the build matrix and artifact names. Change `runner` when updating the CI image. Keep `target` stable for downloads and `legacy` for retrying complete older builds. For tags that predate the target file, rerun the original push workflow to rebuild.
 
 [发布平台表](scripts/release-targets.json)同时用于构建、重发和产物校验。升级运行环境只改 `runner`。保留 `target` 和 `legacy`，避免下载地址失效。重发需要同一次运行的一整套产物。若旧标签缺少平台表，需要重新构建时请在原推送记录中重跑。
