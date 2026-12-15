@@ -62,7 +62,7 @@ try {
   await current.getByRole('button',{name:'更换',exact:true}).click();
   assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
   await page.getByLabel('思考强度',{exact:true}).selectOption('off');
-  await page.getByLabel('模型来源',{exact:true}).selectOption('custom');
+  await page.getByLabel('默认模型',{exact:true}).selectOption('custom');
   await page.getByLabel('模型名称',{exact:true}).fill('custom-model');
   await page.getByLabel('接口地址',{exact:true}).fill('https://fixture.example/v1');
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
@@ -71,7 +71,7 @@ try {
   assert.equal(await page.evaluate(()=>window.saves.at(-1).subagentInherit),false);
   await current.getByRole('heading',{name:'custom-model',exact:true}).waitFor();
   await current.getByRole('button',{name:'更换',exact:true}).click();
-  await page.getByLabel('模型来源',{exact:true}).selectOption('inherit');
+  await page.getByLabel('默认模型',{exact:true}).selectOption('hosted:glm5.3flash');
   assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
   await page.getByLabel('思考强度',{exact:true}).selectOption('off');
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();

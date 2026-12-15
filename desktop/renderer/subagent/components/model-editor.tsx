@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { defaultThinkingLevels, type DefaultThinking } from '../../../shared/subagent/model';
+import {
+  defaultSelfHostedModelId,
+  defaultThinkingLevels,
+  requiresThinking,
+  type DefaultThinking,
+} from '../../../shared/subagent/model';
 import type { SubagentProfile, SubagentSetup } from '../../../shared/subagent/tasks';
 import { workRunGroupLimit } from '../../../shared/work/executor';
 import { t } from '../../locales/portal';
@@ -14,13 +19,14 @@ import {
   type ModelEditorTarget,
   type ModelPatch,
 } from '../models/model-profiles';
+import { selfHostedCatalog } from '../models/catalog';
 import styles from './model-profiles.module.scss';
 
 export function ModelEditor({
   target,
   endpoint,
   profiles,
-  models,
+  being,
   active,
   busy,
   error,
@@ -30,7 +36,7 @@ export function ModelEditor({
   target: ModelEditorTarget;
   endpoint: string;
   profiles: SubagentProfile[];
-  models: string[];
+  being: string;
   active: boolean;
   busy: boolean;
   error: string;
@@ -45,32 +51,53 @@ export function ModelEditor({
   const [concurrency, setConcurrency] = useState(
     String(current?.max_concurrent ?? workRunGroupLimit),
   );
-  const { inherit, custom, defaultThinking, selfHostedModel } = draft;
+  const { inherit, custom } = draft;
+  const [catalog, setCatalog] = useState<string[] | null>();
+  useEffect(() => {
+    if (!active || !current || !endpoint || !being) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void selfHostedCatalog(being, endpoint, signal)
+      .catch(() => null)
+      .then((ids) => {
+        if (!signal.aborted) setCatalog(ids);
+      });
+    return () => controller.abort();
+  }, [active, current, endpoint, being]);
+  const loading = !!being && !!endpoint && catalog === undefined;
+  const models = catalog ?? (loading ? [] : [defaultSelfHostedModelId]);
+  const selfHostedModel =
+    draft.selfHostedModel ||
+    (models.includes(defaultSelfHostedModelId) ? defaultSelfHostedModelId : (models[0] ?? ''));
+
+  const alwaysThinks = inherit && requiresThinking(selfHostedModel);
+  const defaultThinking =
+    alwaysThinks && draft.defaultThinking === 'off' ? 'low' : draft.defaultThinking;
   const updateCustom = (patch: Partial<SubagentSetup>) =>
     setDraft((previous) => ({ ...previous, custom: { ...previous.custom, ...patch } }));
+  const customProfiles = profiles.filter((p) => !p.selfHosted);
   const endpoints = new Map(
-    profiles.filter((p) => !p.selfHosted && p.api_key_configured).map((p) => [endpointId(p), p]),
+    customProfiles.filter((p) => p.api_key_configured).map((p) => [endpointId(p), p]),
   );
   const selected = endpoints.get(endpointId(custom));
+  const selectedProfile = customProfiles.find(
+    (p) => p.model === custom.model && endpointId(p) === endpointId(custom),
+  );
   const displayName = name.trim() || (inherit ? selfHostedModel : custom.model.trim());
   const unchanged =
     editing &&
     displayName === editing.name &&
-    (inherit
-      ? editing.selfHosted &&
-        selfHostedModel === editing.model &&
-        defaultThinking === editing.thinking
-      : !editing.selfHosted &&
-        !custom.api_key &&
-        endpointId(custom) === endpointId(editing) &&
-        custom.model.trim() === editing.model &&
-        custom.thinking === editing.thinking);
+    !custom.api_key &&
+    endpointId(custom) === endpointId(editing) &&
+    custom.model.trim() === editing.model &&
+    custom.thinking === editing.thinking;
   useEffect(() => {
     if (active) source.current?.focus({ preventScroll: true });
   }, [active]);
 
   const submit = () => {
-    const patch = modelPatch(draft);
+    if (inherit && !selfHostedModel) return;
+    const patch = modelPatch({ ...draft, selfHostedModel, defaultThinking });
     if (target.action === 'current') patch.subagentConcurrency = Number(concurrency);
     else
       patch.subagentProfile = {
@@ -90,49 +117,61 @@ export function ModelEditor({
         submit();
       }}
     >
-      <SettingsField
-        htmlFor="subagent-source"
-        label={t('modelSource')}
-        descriptionId="subagent-source-help"
-        description={inherit ? t('selfHostedHint') : t('onlyTheSubagentModelChangesLeave')}
-      >
-        <select
-          ref={source}
-          id="subagent-source"
-          aria-describedby="subagent-source-help"
-          value={inherit ? 'inherit' : 'custom'}
-          onChange={(event) =>
-            setDraft({
-              ...draft,
-              inherit: event.target.value === 'inherit',
-              custom: { ...custom, api_key: '' },
-            })
-          }
-          disabled={busy}
+      {current && (
+        <SettingsField
+          htmlFor="subagent-source"
+          label={t('defaultSubagentModel')}
+          descriptionId="subagent-source-help"
+          description={catalog === null ? t('selfHostedUnavailable') : t('subagentModelHint')}
         >
-          <option value="inherit">{current ? t('selfHostedModelDefault') : t('selfHosted')}</option>
-          <option value="custom">{t('customSubagent')}</option>
-        </select>
-      </SettingsField>
-      {inherit ? (
-        <SettingsField htmlFor="subagent-self-hosted-model" label={t('selfHosted')}>
           <select
-            id="subagent-self-hosted-model"
-            value={selfHostedModel}
-            onChange={(event) => setDraft({ ...draft, selfHostedModel: event.target.value })}
+            ref={source}
+            id="subagent-source"
+            aria-describedby="subagent-source-help"
+            value={inherit ? 'hosted:' + selfHostedModel : (selectedProfile?.id ?? 'custom')}
+            onChange={(event) => {
+              const choice = event.target.value;
+              if (choice.startsWith('hosted:')) {
+                setDraft({
+                  ...draft,
+                  inherit: true,
+                  selfHostedModel: choice.slice('hosted:'.length),
+                  custom: customModel(),
+                });
+              } else {
+                const profile = customProfiles.find((p) => p.id === choice);
+                setDraft({ ...draft, inherit: false, custom: customModel(profile) });
+              }
+            }}
             disabled={busy}
           >
-            {!models.includes(selfHostedModel) && (
-              <option value={selfHostedModel}>{selfHostedModel}</option>
-            )}
-            {models.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))}
+            <optgroup label={t('selfHosted')}>
+              {!selfHostedModel && (
+                <option value="hosted:" disabled>
+                  {loading ? t('loadingModels') : t('selfHostedEmpty')}
+                </option>
+              )}
+              {selfHostedModel && !models.includes(selfHostedModel) && (
+                <option value={'hosted:' + selfHostedModel}>{selfHostedModel}</option>
+              )}
+              {models.map((model) => (
+                <option key={model} value={'hosted:' + model}>
+                  {model}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label={t('customModels')}>
+              {customProfiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name === p.model ? p.model : p.name + ' · ' + p.model}
+                </option>
+              ))}
+              <option value="custom">{t('newCustomModel')}</option>
+            </optgroup>
           </select>
         </SettingsField>
-      ) : (
+      )}
+      {!inherit && (
         <>
           {endpoints.size > 0 && (
             <SettingsField htmlFor="subagent-saved-endpoint" label={t('savedEndpoint')}>
@@ -160,6 +199,7 @@ export function ModelEditor({
           <div className={styles.pair}>
             <SettingsField htmlFor="subagent-custom-provider" label={t('provider')}>
               <select
+                ref={current ? undefined : source}
                 id="subagent-custom-provider"
                 value={custom.provider || 'portal-custom'}
                 onChange={(event) => updateCustom({ provider: event.target.value, api_key: '' })}
@@ -262,7 +302,7 @@ export function ModelEditor({
             disabled={busy}
           >
             {(inherit ? defaultThinkingLevels : Object.keys(thinkingLabels)).map((value) => (
-              <option key={value} value={value}>
+              <option key={value} value={value} disabled={alwaysThinks && value === 'off'}>
                 {thinkingLabels[value]}
               </option>
             ))}
@@ -301,7 +341,7 @@ export function ModelEditor({
         <button type="button" disabled={busy} onClick={onCancel}>
           {commonText('cancel')}
         </button>
-        <button type="submit" disabled={busy || unchanged}>
+        <button type="submit" disabled={busy || unchanged || (inherit && !selfHostedModel)}>
           {current
             ? busy
               ? t('verifyingAndApplying')

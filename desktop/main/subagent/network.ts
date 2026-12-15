@@ -2,7 +2,16 @@ import { t } from '../locales/subagent';
 import { randomUUID } from 'node:crypto';
 import type { SaveSettings, Snapshot } from '../../shared/types';
 import { SubagentProbeError } from './probe';
-import { defaultSubagentModel, subagentModelRequest } from '../../shared/subagent/model';
+import type { Connection } from '../chat/connection';
+import {
+  defaultSubagentModel,
+  readSelfHostedCatalog,
+  subagentGatewayOrigin,
+  subagentGatewayPath,
+  subagentModelRequest,
+} from '../../shared/subagent/model';
+
+const catalogPath = /^\/llm\/[\w-]{1,128}\/v1\/models$/;
 
 /** Renderer-visible configuration requests reuse the validated settings transaction. */
 export class SubagentModelNetwork {
@@ -13,7 +22,6 @@ export class SubagentModelNetwork {
       endpoint: string;
       url: string;
       body: string;
-      probeBody: string;
       snapshot?: Snapshot;
       running?: boolean;
       timer: ReturnType<typeof setTimeout>;
@@ -24,25 +32,69 @@ export class SubagentModelNetwork {
     private shellURL: () => string,
     private report: (error: unknown) => string,
     private fetchUpstream: typeof fetch = fetch,
+    private connection?: () => Connection | null,
   ) {}
+
+  private async catalog(
+    connection: Connection,
+    signal: AbortSignal,
+    headers: Record<string, string>,
+  ) {
+    const target = subagentGatewayOrigin + subagentGatewayPath(connection.being) + '/models';
+    try {
+      const response = await this.fetchUpstream(target, {
+        method: 'GET',
+        headers: { authorization: 'Bearer ' + connection.token },
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        signal,
+      });
+      const result = await relayResponse(response, headers, target, connection.token);
+      return this.connection?.() === connection
+        ? result
+        : new Response(null, { status: 409, headers });
+    } catch (error) {
+      return Response.json({ error: this.report(error) }, { status: 502, headers });
+    }
+  }
+
+  // Progress polling and parallel task admissions share a short-lived read per connection.
+  private workLists = new WeakMap<Connection, { expires: number; ids: Promise<string[] | null> }>();
+
+  async workModelIds() {
+    const connection = this.connection?.();
+    if (
+      !connection?.token ||
+      connection.authMode === 'relay_header' ||
+      !/^[\w-]{1,128}$/.test(connection.being)
+    )
+      return [];
+    let list = this.workLists.get(connection);
+    if (!list || list.expires <= Date.now()) {
+      const ids = this.catalog(connection, AbortSignal.timeout(5000), {})
+        .then(readSelfHostedCatalog)
+        .catch(() => null);
+      list = { expires: Date.now() + 30_000, ids };
+      this.workLists.set(connection, list);
+    }
+    const ids = await list.ids;
+    // A failed lookup must not hide gateway models when the task editor reopens.
+    if (!ids && this.workLists.get(connection) === list) this.workLists.delete(connection);
+    return this.connection?.() === connection ? (ids ?? []) : [];
+  }
 
   prepare(
     input: SaveSettings,
     { being, endpoint }: Pick<Snapshot['settings'], 'being' | 'endpoint'>,
-    namedMedium = false,
   ) {
-    const { url, body: probeBody } = subagentModelRequest(
+    const { url, body } = subagentModelRequest(
       input.subagentSetup ||
         defaultSubagentModel(being, input.subagentDefaultThinking, input.subagentSelfHostedModel),
     );
-    const probe = JSON.parse(probeBody);
-    const body =
-      namedMedium && probe.reasoning_effort === 50
-        ? JSON.stringify({ ...probe, reasoning_effort: 'medium' })
-        : probeBody;
     const key = randomUUID();
     const timer = setTimeout(() => this.pending.delete(key), 5 * 60_000);
-    this.pending.set(key, { input, endpoint, url, body, probeBody, timer });
+    this.pending.set(key, { input, endpoint, url, body, timer });
     return { key, url: `beings://desktop${new URL(url).pathname}`, body };
   }
 
@@ -56,8 +108,9 @@ export class SubagentModelNetwork {
   }
 
   matches(pathname: string) {
-    return /\/(?:chat\/completions|responses|messages|models\/[^/]+:generateContent)$/.test(
-      pathname,
+    return (
+      catalogPath.test(pathname) ||
+      /\/(?:chat\/completions|responses|messages|models\/[^/]+:generateContent)$/.test(pathname)
     );
   }
 
@@ -74,19 +127,36 @@ export class SubagentModelNetwork {
       'Cache-Control': 'no-store',
       Vary: 'Origin',
     };
+    const catalog = catalogPath.test(url.pathname);
+    const method = catalog ? 'GET' : 'POST';
     if (request.method === 'OPTIONS')
       return new Response(null, {
         status: 204,
         headers: {
           ...headers,
-          'Access-Control-Allow-Methods': 'POST',
-          'Access-Control-Allow-Headers': 'Content-Type, X-Subagent-Access',
+          'Access-Control-Allow-Methods': method,
+          'Access-Control-Allow-Headers': catalog
+            ? 'X-Portal-Being-Endpoint'
+            : 'Content-Type, X-Subagent-Access',
         },
       });
+    if (request.method !== method) return new Response(null, { status: 405, headers });
+    if (catalog) {
+      const connection = this.connection?.();
+      if (!connection?.token || connection.authMode === 'relay_header')
+        return new Response(null, { status: 403, headers });
+      if (
+        url.search ||
+        url.pathname !== subagentGatewayPath(connection.being) + '/models' ||
+        request.headers.get('X-Portal-Being-Endpoint') !== connection.endpoint
+      )
+        return new Response(null, { status: 409, headers });
+      this.workLists.delete(connection);
+      return this.catalog(connection, request.signal, headers);
+    }
     const key = request.headers.get('X-Subagent-Access') || '';
     const pending = this.pending.get(key);
     if (!pending) return new Response(null, { status: 403, headers });
-    if (request.method !== 'POST') return new Response(null, { status: 405, headers });
     if (!this.save)
       return Response.json({ error: t('configServicePending') }, { status: 503, headers });
     const body = await request.text();
@@ -102,7 +172,7 @@ export class SubagentModelNetwork {
       pending.snapshot = await this.save(
         pending.input,
         async (target, init) => {
-          if (String(target) !== pending.url || init?.body !== pending.probeBody)
+          if (String(target) !== pending.url || init?.body !== pending.body)
             throw new Error(t('configChanged'));
           const response = await this.fetchUpstream(target, {
             ...init,
@@ -128,25 +198,35 @@ export class SubagentModelNetwork {
         return Response.json({ error: this.report(error) }, { status: 502, headers });
       summary = encodeURIComponent(error.message);
     }
-    // Keep the actual response bytes, except when a provider echoes the private credential.
-    let payload: BodyInit | null = upstream.body;
-    if (credential && payload) {
-      const bytes = await upstream.arrayBuffer();
-      const text = new TextDecoder().decode(bytes);
-      payload = text.includes(credential) ? text.replaceAll(credential, '[redacted]') : bytes;
-    }
-    return new Response(payload, {
-      status: upstream.status,
-      statusText: upstream.statusText,
-      headers: {
-        ...headers,
-        'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
-        'X-Upstream-URL': pending.url,
-        ...(summary && { 'X-Subagent-Error': summary }),
-        'Access-Control-Expose-Headers': summary
-          ? 'X-Upstream-URL, X-Subagent-Error'
-          : 'X-Upstream-URL',
-      },
-    });
+    return relayResponse(upstream, headers, pending.url, credential, summary);
   }
+}
+
+async function relayResponse(
+  upstream: Response,
+  headers: Record<string, string>,
+  target: string,
+  credential?: string,
+  summary?: string,
+) {
+  // Keep the actual response bytes, except when a provider echoes the private credential.
+  let payload: BodyInit | null = upstream.body;
+  if (credential && payload) {
+    const bytes = await upstream.arrayBuffer();
+    const text = new TextDecoder().decode(bytes);
+    payload = text.includes(credential) ? text.replaceAll(credential, '[redacted]') : bytes;
+  }
+  return new Response(payload, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: {
+      ...headers,
+      'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
+      'X-Upstream-URL': target,
+      ...(summary && { 'X-Subagent-Error': summary }),
+      'Access-Control-Expose-Headers': summary
+        ? 'X-Upstream-URL, X-Subagent-Error'
+        : 'X-Upstream-URL',
+    },
+  });
 }

@@ -38,12 +38,12 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
   const picker = page.getByRole('region', { name: '工作对话' }).getByLabel('模型', { exact: true });
   const composer = page.locator('#work-message');
   assert.equal(await picker.inputValue(), '');
-  await picker.selectOption({ label: 'Primary A' });
+  await picker.selectOption({ label: 'Primary A · model-a' });
   await composer.fill('生成提交清单');
   const run = await submit('发送', '/api/subagent/tasks', primary);
   await page.getByText('切换模型仅对下一轮生效。').waitFor();
-  assert.equal(await picker.evaluate((el) => el.selectedOptions[0]?.text), 'Primary A');
-  await picker.selectOption({ label: 'Secondary B' });
+  assert.equal(await picker.evaluate((el) => el.selectedOptions[0]?.text), 'Primary A · model-a');
+  await picker.selectOption({ label: 'Secondary B · model-b' });
   await composer.fill('加入时间列');
   await submit('追加指令', '/api/subagent/tasks/' + run.task_id + '/steer', undefined);
   const finish = async (id, status) => {
@@ -54,7 +54,7 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
     await page.evaluate(() => window.workApp.work.refresh({ session: true }));
   };
   await finish(run.task_id, 'failed');
-  assert.equal(await picker.evaluate((el) => el.selectedOptions[0]?.text), 'Secondary B');
+  assert.equal(await picker.evaluate((el) => el.selectedOptions[0]?.text), 'Secondary B · model-b');
   const retried = await submit(
     '重试这次运行',
     '/api/subagent/tasks/' + run.task_id + '/retry',
@@ -65,7 +65,7 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
   await composer.fill('按日期排序');
   const reset = await submit('发送', '/api/subagent/tasks/' + retried.task_id + '/messages', null);
   await finish(reset.task_id, 'done');
-  await picker.selectOption({ label: 'Primary A' });
+  await picker.selectOption({ label: 'Primary A · model-a' });
   await composer.fill('导出结果');
   await submit('发送', '/api/subagent/tasks/' + reset.task_id + '/messages', primary);
 
@@ -81,7 +81,7 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
   for (const [id, label] of [
     ['codex', 'Codex Fixture'],
     ['deepseek', 'DeepSeek Fixture'],
-    ['internal', 'Secondary B'],
+    ['internal', 'Secondary B · model-b'],
   ]) {
     await executor.selectOption(id);
     assert.equal(await taskModel.inputValue(), '');
@@ -110,23 +110,38 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
   await page.getByRole('menuitem', { name: '高级执行设置', exact: true }).click();
   await button('配置执行器与环境').click();
   const edit = page.getByRole('dialog', { name: '配置执行器与环境', exact: true });
-  await edit.getByLabel('模型', { exact: true }).selectOption({ label: 'Primary A' });
+  const editModel = edit.getByLabel('模型', { exact: true });
+  await editModel.locator('optgroup').first().waitFor({ state: 'attached' });
+  assert.equal(await editModel.evaluate(el => el.selectedOptions[0]?.text), 'Secondary B · model-b');
+  assert.deepEqual(
+    await editModel.evaluate(el => Array.from(el.options, o => [o.parentElement.label || '', o.text])),
+    [
+      ['', '默认模型'],
+      ['自部署模型', 'glm5.3flash'],
+      ['自部署模型', 'glm5.4'],
+      ['自部署模型', 'family/new'],
+      ['自定义模型', 'Primary A · model-a'],
+      ['自定义模型', 'Secondary B · model-b'],
+    ],
+  );
+  const hosted = { provider: 'self-hosted', model: 'glm5.4' };
+  await editModel.selectOption({ label: hosted.model });
   const patch = page.waitForResponse(
     (response) =>
       response.url().endsWith('/items/' + task.id) && response.request().method() === 'PATCH',
   );
   await edit.getByRole('button', { name: '保存修改', exact: true }).click();
   const updated = await patch;
-  assert.deepEqual(updated.request().postDataJSON().modelSelection, primary);
-  assert.deepEqual((await updated.json()).modelSelection, primary);
+  assert.deepEqual(updated.request().postDataJSON().modelSelection, hosted);
+  assert.deepEqual((await updated.json()).modelSelection, hosted);
   await edit.waitFor({ state: 'hidden' });
-  assert.deepEqual((await callWork('cli task get ' + task.id)).modelSelection, primary);
+  assert.deepEqual((await callWork('cli task get ' + task.id)).modelSelection, hosted);
   const rerun = post('/api/work/items/' + task.id + '/runs');
   await button('直接重新执行').click();
   const second = await (await rerun).json();
   assert.notEqual(first.task_id, second.task_id);
   assert.deepEqual(tasks.find((row) => row.id === first.task_id).modelSelection, secondary);
-  assert.deepEqual(tasks.find((row) => row.id === second.task_id).modelSelection, primary);
+  assert.deepEqual(tasks.find((row) => row.id === second.task_id).modelSelection, hosted);
   console.log(
     'PASS 内置模型选择、追加指令、重试、重置、续聊、任务改模再派发，Codex 和 DeepSeek 模型切换。',
   );

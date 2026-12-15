@@ -9,7 +9,7 @@ const bundle = await build({
       import { createRoot } from 'react-dom/client';
       import { SubagentModelSettings } from './desktop/renderer/app/components/model-settings';
       import './desktop/renderer/app/styles.scss';
-      const snapshot = { settings: { endpoint: 'https://being.test/one', hasToken: true } };
+      const snapshot = { settings: { endpoint: 'https://being.test/one', being:'one', hasToken: true } };
       const profiles = [{
         id:'primary', name:'First', isDefault:true, selfHosted:false, provider:'portal-custom',
         model:'alpha', base_url:'https://sample.test/v1/', api:'openai-completions',
@@ -28,8 +28,9 @@ const bundle = await build({
           ]
         });
         if (url.pathname === '/api/llm/routes') return Response.json({routes:[{id:'self-hosted'}]});
-        if (url.searchParams.get('route') === 'self-hosted') {
-          return Response.json({models:[{id:'from-preset'}, {id:'from-route'}]});
+        if (url.href === 'beings://desktop/llm/one/v1/models') {
+          if (window.offline) return new Response(null, {status:503});
+          return Response.json({object:'list',data:[{id:'glm5.4'}, {id:'from-route'}]});
         }
         return new Response(null,{status:404});
       };
@@ -106,46 +107,28 @@ try {
 
   await row('First').waitFor();
   assert.equal(await button(row('First'), '删除').count(), 0);
-  await add.click();
-  const catalog = page.locator('#subagent-self-hosted-model');
-  await catalog.locator('option[value="from-route"]').waitFor({ state: 'attached' });
-  assert.deepEqual(await catalog.locator('option').allTextContents(), [
-    'glm5.3flash',
-    'from-preset',
-    'from-route',
+  await button(page, '更换').click();
+  await source.locator('option[value="hosted:from-route"]').waitFor({ state: 'attached' });
+  assert.deepEqual(await source.locator('optgroup[label="自部署模型"] option').allTextContents(), [
+    'glm5.4', 'from-route',
   ]);
-  await catalog.selectOption('from-route');
-  await page.locator('#subagent-profile-name').fill('Hosted');
-  assert.equal(await page.locator('#subagent-concurrency').count(), 0);
-  await submit.click();
-  await row('Hosted').waitFor();
-  const hosted = await latest();
-  assert.deepEqual(hosted.subagentProfile, { action: 'add', name: 'Hosted', endpoint });
-  assert.equal(hosted.subagentInherit, true);
-  assert.equal(hosted.subagentSelfHostedModel, 'from-route');
-  assert.equal(hosted.subagentSetup, undefined);
-  assert.equal(hosted.subagentConcurrency, undefined);
-  assert.doesNotMatch(JSON.stringify(hosted), /private\.test|never-copy/);
-  await page.locator('#subagent-add-model:focus').waitFor();
-
-  await button(row('Hosted'), '设为默认').click();
-  await button(row('First'), '设为默认').waitFor();
-  assert.deepEqual((await latest()).subagentProfile, {
-    action: 'default',
-    id: 'from-route',
-    name: 'Hosted',
-    endpoint,
-  });
-  assert.equal((await latest()).subagentSelfHostedModel, 'from-route');
-  await button(row('Hosted'), '编辑').click();
-  assert.equal(await submit.isDisabled(), true);
-  await source.selectOption('custom');
-  assert.equal(await url.inputValue(), '');
-  assert.equal(await key.inputValue(), '');
+  assert.equal(await source.inputValue(), 'primary');
+  await source.selectOption('hosted:glm5.4');
+  const off = page.locator('#subagent-custom-thinking option[value="off"]');
+  assert.equal(await off.isDisabled(), true);
+  await source.selectOption('hosted:from-route');
+  assert.equal(await off.isDisabled(), false);
+  assert.equal(await key.count(),0);
   await button(page, '取消').click();
-
+  assert.equal(await latest(),undefined);
+  await page.evaluate(() => { window.offline = true; });
+  await button(page, '更换').click();
+  await page.getByText(/无法读取自部署列表/).waitFor();
+  assert.equal(await source.inputValue(), 'primary');
+  await page.evaluate(() => { window.offline = false; });
+  await button(page, '取消').click();
   await add.click();
-  await source.selectOption('custom');
+  assert.equal(await source.count(),0);
   await page.locator('#subagent-saved-endpoint').selectOption({ index: 1 });
   assert.equal(await url.inputValue(), 'https://sample.test/v1/');
   assert.equal(await key.inputValue(), '');
@@ -185,7 +168,7 @@ try {
   assert.deepEqual(edit.subagentProfile, { action: 'edit', id: 'beta', name: 'gamma', endpoint });
   assert.equal(edit.subagentSetup.api_key, 'new-destination');
   await button(row('gamma'), '设为默认').click();
-  await button(row('Hosted'), '设为默认').waitFor();
+  await button(row('First'), '设为默认').waitFor();
   const changed = await latest();
   assert.deepEqual(changed.subagentProfile, {
     action: 'default',
@@ -202,20 +185,20 @@ try {
   assert.equal((await latest()).subagentSetup.thinking, 'high');
   assert.equal(await button(row('gamma'), '删除').count(), 0);
 
-  await button(row('Hosted'), '删除').click();
-  await button(row('Hosted'), '取消').click();
-  await button(row('Hosted'), '删除').click();
-  await button(row('Hosted'), '确认删除').click();
-  await row('Hosted').waitFor({ state: 'detached' });
+  await button(row('First'), '删除').click();
+  await button(row('First'), '取消').click();
+  await button(row('First'), '删除').click();
+  await button(row('First'), '确认删除').click();
+  await row('First').waitFor({ state: 'detached' });
   const removed = await latest();
-  assert.deepEqual(removed.subagentProfile, { action: 'remove', id: 'from-route', endpoint });
+  assert.deepEqual(removed.subagentProfile, { action: 'remove', id: 'primary', endpoint });
   assert.deepEqual(
     Object.keys(removed).filter((k) => k.startsWith('subagent')),
     ['subagentProfile'],
   );
   assert.ok((await page.evaluate(() => window.refreshes)).every((reload) => !reload));
   for (const [target, being] of await page.evaluate(() => window.requests)) {
-    assert.ok(target.startsWith('beings://chat/api/llm/'), target);
+    assert.ok(target.startsWith('beings://chat/api/llm/') || target === 'beings://desktop/llm/one/v1/models', target);
     assert.equal(being, endpoint);
   }
   assert.deepEqual(errors, []);

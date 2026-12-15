@@ -112,7 +112,13 @@ it('preserves custom configuration and restores its key after switching through 
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-custom-'));
   const custom = { ...input, provider: 'portal-custom', base_url: 'https://custom.example/v1', api: 'openai-completions' };
   const file = await saveSubagentPreferences(directory, settings, custom);
+  expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
   expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
+  const migrated = parse(await readFile(file, 'utf8')).subagent as any;
+  expect(migrated.profiles).toHaveLength(1);
+  expect(migrated.self_hosted_gateway).toMatchObject({
+    api_key: connection.token, base_url: 'https://101.132.86.87/llm/being-one/v1',
+  });
   expect(await readSubagentConfig(directory, settings)).toMatchObject({ inherit_model: false, model: input.model });
   await saveSubagentPreferences(directory, settings, undefined, connection);
   expect(await readSubagentConfig(directory, settings)).toMatchObject({ inherit_model: true, model: 'glm5.3flash' });
@@ -185,7 +191,7 @@ it('reenables a disabled default only after startup verification succeeds', asyn
 
 it('enables the saved custom model at startup without replacing or probing it', async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-custom-start-'));
-  const file = await saveSubagentPreferences(directory, settings, input);
+  const file = await saveSubagentPreferences(directory, settings, input, connection);
   await setSubagentEnabled(directory, { ...settings, portalConfigPath: file }, false);
   const before = parse(await readFile(file, 'utf8')) as any;
   probe.mockClear();
@@ -197,7 +203,7 @@ it('enables the saved custom model at startup without replacing or probing it', 
 
 it('adds the runtime hint once to legacy Desktop custom models without revalidating or replacing prompts', async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-runtime-hint-'));
-  const file = await saveSubagentPreferences(directory, settings, input);
+  const file = await saveSubagentPreferences(directory, settings, input, connection);
   const before = await readFile(file, 'utf8');
   const legacy = before.replace(/^append_system_prompt = .*\n/m, '').replace(/^validated_at = .*$/m, 'validated_at = 123');
   await writeFile(file, legacy);

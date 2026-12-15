@@ -1,7 +1,6 @@
 import { t } from '../../locales/portal';
-import { llmCatalogPath, llmPaths, type LlmConfig, type Preset } from '../../../shared/llm';
-import { defaultSelfHostedModelId } from '../../../shared/subagent/model';
-import { beingModelRequest, readLlmResponse } from '../../shared/services/being-model';
+import type { LlmConfig, Preset } from '../../../shared/llm';
+import { subagentGatewayPath, readSelfHostedCatalog } from '../../../shared/subagent/model';
 
 const endpoints: Record<string, [string, string]> = {
   anthropic: ['https://api.anthropic.com', 'anthropic-messages'],
@@ -60,30 +59,12 @@ export function subagentCatalog(config: LlmConfig): {
   };
 }
 
-export function selfHostedModelIds(presets: Preset[] | undefined, catalog: string[]) {
-  const models = new Set([defaultSelfHostedModelId]);
-  for (const preset of Array.isArray(presets) ? presets : []) {
-    if (
-      preset?.provider === 'self-hosted' &&
-      typeof preset.model === 'string' &&
-      preset.model.trim()
-    )
-      models.add(preset.model.trim());
-  }
-  for (const id of catalog) models.add(id);
-  return [...models];
-}
-
-export async function selfHostedCatalog(endpoint: string, signal: AbortSignal) {
-  const routes = await beingModelRequest(endpoint, llmPaths.routes, { signal });
-  if (!routes.ok) return [];
-  const { routes: items } = await readLlmResponse<{ routes: { id: string }[] }>(routes);
-  if (signal.aborted || !Array.isArray(items) || !items.some((item) => item.id === 'self-hosted'))
-    return [];
-  const response = await beingModelRequest(endpoint, llmCatalogPath('self-hosted'), { signal });
-  if (!response.ok) return [];
-  const { models } = await readLlmResponse<{ models: { id: string }[] }>(response);
-  return Array.isArray(models)
-    ? models.flatMap(({ id }) => (typeof id === 'string' && id ? [id] : []))
-    : [];
+export async function selfHostedCatalog(being: string, endpoint: string, signal: AbortSignal) {
+  const response = await fetch(`beings://desktop${subagentGatewayPath(being)}/models`, {
+    headers: new Headers({ 'X-Portal-Being-Endpoint': endpoint }),
+    credentials: 'omit',
+    cache: 'no-store',
+    signal,
+  });
+  return readSelfHostedCatalog(response);
 }

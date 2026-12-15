@@ -15,7 +15,7 @@ import { probeSubagentModel } from './probe';
 import { runSubagentInstaller } from './installer';
 import { parse, stringify } from 'smol-toml';
 import { privateSubagent, record, type Model } from './config';
-import { needsNamedMedium, type DefaultThinking } from '../../shared/subagent/model';
+import type { DefaultThinking } from '../../shared/subagent/model';
 import {
   activateProfiles,
   gatewayModel,
@@ -172,6 +172,11 @@ async function writeSubagentPreferences(
     : updateProfiles(profiles, defaultId, profile, candidate, !custom);
   const primary = catalog.profiles.find((p) => p.id === catalog.defaultId)!;
   const selected = modelFields(primary);
+  // A custom-only catalog still needs one private route for all live gateway IDs.
+  const gateway =
+    connection?.token && !catalog.profiles.some((p) => p.self_hosted)
+      ? gatewayModel(connection, previous.default_thinking)
+      : undefined;
   const verified =
     previous.enabled !== false &&
     previous.validated_at &&
@@ -181,6 +186,10 @@ async function writeSubagentPreferences(
     onlyIfChanged &&
     !needsRuntimeHint &&
     verified &&
+    isDeepStrictEqual(
+      previous.self_hosted_gateway && { ...previous.self_hosted_gateway },
+      gateway,
+    ) &&
     isDeepStrictEqual(
       previous.profiles?.map((p) => ({ ...p })),
       catalog.profiles.map((p) => ({ ...p })),
@@ -194,8 +203,9 @@ async function writeSubagentPreferences(
     profile.action === 'default' ||
     !active ||
     (profile.action === 'edit' && profile.id === active.id);
+  const { self_hosted_gateway: _, ...previousSettings } = previous;
   document.subagent = {
-    ...previous,
+    ...previousSettings,
     ...(needsRuntimeHint && { append_system_prompt: taskRuntimeHint }),
     ...(primary.self_hosted ? { default_thinking: primary.thinking } : {}),
     ...(maxConcurrent !== undefined && { max_concurrent: maxConcurrent }),
@@ -206,6 +216,7 @@ async function writeSubagentPreferences(
     model_source: primary.self_hosted ? 'loom' : 'custom',
     inherited_from: settings.endpoint,
     model: selected,
+    ...(gateway && { self_hosted_gateway: gateway }),
     default_profile: primary.id,
     profiles: catalog.profiles,
   };
@@ -272,26 +283,9 @@ export async function syncSubagentModel(
   request: typeof fetch = fetch,
 ): Promise<boolean> {
   return (
-    await writeSubagentPreferences(
-      directory,
-      settings,
-      undefined,
-      connection,
-      async (url, init) => {
-        const response = await request(url, init);
-        if (
-          response.status !== 400 ||
-          typeof init?.body !== 'string' ||
-          !needsNamedMedium(init.body, await response.clone().text())
-        )
-          return response;
-        return request(url, {
-          ...init,
-          body: JSON.stringify({ ...JSON.parse(init.body), reasoning_effort: 'medium' }),
-        });
-      },
-      { onlyIfChanged: true },
-    )
+    await writeSubagentPreferences(directory, settings, undefined, connection, request, {
+      onlyIfChanged: true,
+    })
   ).changed;
 }
 

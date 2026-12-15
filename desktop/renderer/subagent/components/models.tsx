@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PortalAPI } from '../../../shared/host/portal';
-import type { Preset } from '../../../shared/llm';
 import type { SubagentAPI, SubagentConfig, SubagentStatus } from '../../../shared/subagent/tasks';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
 import { t } from '../../locales/portal';
 import { t as commonText } from '../../shared/locales/common';
 import { errorText } from '../../shared/models/store';
-import { selfHostedCatalog, selfHostedModelIds } from '../models/catalog';
 import { thinkingLabels, type ModelEditorTarget, type ModelPatch } from '../models/model-profiles';
 import { ModelEditor } from './model-editor';
 import { ModelProfiles } from './model-profiles';
@@ -16,7 +14,7 @@ export function SubagentModels({
   active,
   endpoint,
   api,
-  presets,
+  being,
   busy,
   onApplying,
   onDetailChange,
@@ -25,7 +23,7 @@ export function SubagentModels({
   active: boolean;
   endpoint: string;
   api: SubagentAPI & Pick<PortalAPI, 'onPortal'>;
-  presets?: Preset[];
+  being: string;
   busy: boolean;
   onApplying: (busy: boolean) => void;
   onDetailChange?: (detail: SettingsDetail | null) => void;
@@ -33,7 +31,6 @@ export function SubagentModels({
 }) {
   const [editor, setEditor] = useState<ModelEditorTarget>();
   const returnFocus = useRef('');
-  const [models, setModels] = useState<string[]>();
   const saving = useRef(false);
   const [config, setConfig] = useState<SubagentConfig | null>(null);
   const [configError, setConfigError] = useState('');
@@ -90,20 +87,6 @@ export function SubagentModels({
       onApplying(false);
     };
   }, [api, refreshConfig, refreshStatus, onApplying]);
-
-  useEffect(() => {
-    if (!active || !endpoint || !editor || models) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void selfHostedCatalog(endpoint, signal)
-      .then((ids) => {
-        if (!signal.aborted) setModels(ids);
-      })
-      .catch(() => {
-        /* The local default and Being presets remain available offline. */
-      });
-    return () => controller.abort();
-  }, [active, endpoint, editor, models]);
 
   const openEditor = (target: ModelEditorTarget) => {
     returnFocus.current =
@@ -293,7 +276,7 @@ export function SubagentModels({
           )}
           {config?.profiles && endpoint && (
             <ModelProfiles
-              profiles={config.profiles}
+              profiles={config.profiles.filter((p) => !p.selfHosted)}
               endpoint={endpoint}
               busy={busy}
               onOpen={openEditor}
@@ -306,7 +289,7 @@ export function SubagentModels({
           target={editor}
           profiles={config?.profiles || []}
           endpoint={endpoint}
-          models={selfHostedModelIds(presets, models ?? [])}
+          being={being}
           active={active}
           busy={busy}
           error={error}

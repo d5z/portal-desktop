@@ -809,8 +809,10 @@ function validModelGroups(value: unknown) {
         typeof group.name === 'string' &&
         Array.isArray(group.models) &&
         group.models.every(
-          (model: { id: string; name: string }) =>
-            typeof model?.id === 'string' && typeof model.name === 'string',
+          (model: { id: string; name: string; savedProvider?: string }) =>
+            typeof model?.id === 'string' &&
+            typeof model.name === 'string' &&
+            (model.savedProvider === undefined || typeof model.savedProvider === 'string'),
         ),
     )
   );

@@ -27,9 +27,9 @@ export function ModelProfiles({
 }) {
   const [removing, setRemoving] = useState('');
   return (
-    <section className={styles.profiles} aria-label={t('verifiedModels')}>
+    <section className={styles.profiles} aria-label={t('customModels')}>
       <header>
-        <h3>{t('verifiedModels')}</h3>
+        <h3>{t('customModels')}</h3>
         <button
           type="button"
           id="subagent-add-model"
@@ -43,12 +43,8 @@ export function ModelProfiles({
       {!profiles.length && <p className="model-empty">{t('noVerifiedModels')}</p>}
       <ul className={styles.list}>
         {profiles.map((profile) => {
-          const { id, name, model, provider, selfHosted, isDefault, thinking } = profile;
-          const route = selfHosted
-            ? t('selfHosted')
-            : provider === 'portal-custom'
-              ? profile.base_url
-              : provider;
+          const { id, name, model, provider, isDefault, thinking } = profile;
+          const route = provider === 'portal-custom' ? profile.base_url : provider;
           return (
             <li key={id} aria-label={name}>
               <div className={styles.summary}>

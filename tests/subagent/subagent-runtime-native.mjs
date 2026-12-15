@@ -40,7 +40,7 @@ if (defaultWorkDirectoryOnly) {
   const scene='subagent-test-scene';
   const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,endpoint,pid:child.pid}));
   network.sceneIds=()=>[scene];
-  network.subagentModels=async()=>subagentModelGroups(await readSubagentConfig(root,{endpoint,portalConfigPath:configFile}));
+  network.subagentModels=async()=>subagentModelGroups(await readSubagentConfig(root,{endpoint,portalConfigPath:configFile}),['hosted-a','hosted-b']);
   network.readTasks=async()=>({endpoint,subagentReady:true,tasks:publicSceneTasks(
    JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8').catch(error=>{
     if(error.code==='ENOENT')return '{"tasks":[]}';throw error;
@@ -608,7 +608,19 @@ async function runDefaultWorkDirectoryCases() {
  }
  const groups=await workNetwork.subagentModels();
  assert.doesNotMatch(JSON.stringify(groups),/127\.0\.0\.1|fixture-model-key/);
- const [primary,secondary]=groups.map(group=>({provider:group.id,model:group.models[0].id}));
+ const [primary,secondary]=groups.filter(g=>g.id!=='self-hosted').map(group=>({provider:group.id,model:group.models[0].id}));
+ const gateway=parse(await readFile(configFile,'utf8'));
+ gateway.subagent.self_hosted_gateway={...custom,api_key:'fixture-model-key'};
+ await writeFile(configFile,stringify(gateway));
+ const hosted=groups.find(g=>g.id==='self-hosted');
+ const hostedRuns=await Promise.all(hosted.models.map(({id})=>post('subagent/tasks',{
+  brief:'CASE:workDirectoryB',scene_id,modelSelection:{provider:hosted.id,model:id},
+ })));
+ for (const run of hostedRuns) assert.equal((await finish(run)).status,'done');
+ assert.deepEqual([...new Set(requests.filter(r=>r.case==='workDirectoryB').map(r=>r.model))].sort(),['hosted-a','hosted-b']);
+ assert.equal(parse(await readFile(configFile,'utf8')).subagent.profiles.length,2);
+ console.log('PASS two unconfigured IDs on one shared route with a custom default');
+ const savedStart=requests.length;
  const project=await post('subagent/projects',{name:'无目录项目'});
  const [itemA,itemB,grouped]=await Promise.all([
   post('work/items',{title:'CASE:workDirectoryA',executor:'internal',modelSelection:primary}),
@@ -661,7 +673,7 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish(follow)).status,'done');
  assert.equal(await readFile(path.join(first.workdir,'revised.txt'),'utf8'),'Revised in the original directory');
  for (const [name,model] of [['workDirectoryA','model-a'],['workDirectoryB','model-b'],['workDirectoryRework','model-b'],['workDirectoryProject','model-a']]) {
-  const calls=requests.filter(row=>row.case===name);
+  const calls=requests.slice(savedStart).filter(row=>row.case===name);
   assert(calls.length && calls.every(row=>row.authorized && row.model===model),name);
  }
  const session=await post('subagent/tasks',{brief:'CASE:workDirectoryB',scene_id});
@@ -864,7 +876,7 @@ try{
  const config=parse(await readFile(configFile,'utf8'));config.subagent.model.model='inherited-two';await writeFile(configFile,stringify(config));
  await run('switched');assert.equal(requests.at(-1).model,'inherited-two');assert.equal(generation,1);
  const desktopSettings={endpoint:'https://fixture.invalid/being',workspace,portalConfigPath:configFile,portalName:'fixture',allowExec:true,kitsEnabled:false};
- await saveSubagentPreferences(root,desktopSettings,{provider:'portal-custom',model:'custom-fixture',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'});
+ await saveSubagentPreferences(root,desktopSettings,{provider:'portal-custom',model:'custom-fixture',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'},{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'});
  assert.equal(await syncSubagentModel(root,desktopSettings,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'}),false);
  await run('custom');assert.equal(requests.at(-1).model,'custom-fixture');assert.equal(JSON.parse(await readFile(path.join(workspace,'custom-result.json'),'utf8')).text,'自定义子任务');
  await saveSubagentPreferences(root,desktopSettings,undefined,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'},async()=>new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'));
@@ -878,18 +890,15 @@ try{
  }}}));
  const fixtureTransport = `
    import assert from 'node:assert/strict';
-   let firstPayload;
+   let sent = false;
    globalThis.fetch = async (url, init) => {
      assert.equal(String(url), 'https://101.132.86.87/llm/fixture/v1/chat/completions');
      const payload = JSON.parse(init.body);
-     if (!firstPayload) {
-       assert.equal(payload.messages[0].role,'system');
-       assert.ok(!payload.messages.some(message=>message.role==='developer'));
-       assert.equal(payload.reasoning_effort, 50);
-       firstPayload = payload;
-       return Response.json({error:{message:'reasoning_effort: Invalid option: expected one of "high"|"medium"|"low"'}},{status:400});
-     }
-     assert.deepEqual(payload, {...firstPayload, reasoning_effort:'medium'});
+     assert.equal(sent,false);
+     sent=true;
+     assert.equal(payload.messages[0].role,'system');
+     assert.ok(!payload.messages.some(message=>message.role==='developer'));
+     assert.equal(payload.reasoning_effort,'high');
      const event={choices:[{index:0,delta:{role:'assistant',content:'MEDIUM_OK'},finish_reason:'stop'}]};
      return new Response('data: '+JSON.stringify(event)+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
    };
@@ -911,12 +920,12 @@ try{
  worker.stdin.write(JSON.stringify({cwd:workspace,provider:'portal-custom',modelId:'glm5.3flash',thinkingLevel:'medium',
   extension:path.resolve('heart-portal/portal/src/subagent/tool_bridge.mjs'),prompt:'Reply MEDIUM_OK',systemPrompt:'Answer briefly.'})+'\n');
  assert.equal((await workerExit)[0],0,workerError || workerOutput);
- assert.match(workerOutput,/reasoning_effort_format/);
+ assert.doesNotMatch(workerOutput,/reasoning_effort_format/);
  const workerEvents=workerOutput.trim().split('\n').map(line=>JSON.parse(line));
  assert.ok(workerEvents.some(event=>event.type==='message_end' && event.message.role==='assistant' && event.message.content.some(part=>part.text==='MEDIUM_OK')));
  assert.ok(workerEvents.filter(event=>['message_start','message_end'].includes(event.type)).every(event=>event.message.role==='assistant'));
  assert.deepEqual(workerEvents.filter(event=>['turn_end','agent_end'].includes(event.type)),[{type:'turn_end'},{type:'agent_end'}]);
- console.log('PASS medium gateway schema retry with identical turn history');
+ console.log('PASS medium gateway effort uses high (75) without a retry');
  // Continue protocol tests against the local service; never send fixture credentials to the gateway.
  await saveSubagentPreferences(root,desktopSettings,{provider:'portal-custom',model:'inherited-two',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'});
  const autonomous=await spawnCase('autonomous',{}, {scene_id:null},null);

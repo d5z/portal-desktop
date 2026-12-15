@@ -291,8 +291,8 @@ try {
   let formerMode='custom';
   for(const mode of ['inherit','custom']) {
     await change();
-    assert.equal(await source.inputValue(),formerMode);
-    await source.selectOption(mode);
+    assert.equal(await source.inputValue(),formerMode==='inherit'?'hosted:fixture':formerMode);
+    await source.selectOption(mode==='inherit'?'hosted:glm5.3flash':mode);
     if(mode==='custom') {
       await settings.getByLabel('服务商',{exact:true}).selectOption('openai');
       await settings.getByLabel('模型名称',{exact:true}).fill('fixture');
@@ -306,10 +306,10 @@ try {
   }
   await page.evaluate(()=>{fixtureApp.api.save=async()=>{throw new Error('保存失败测试');};});
   await change();
-  await source.selectOption('inherit');
+  await source.selectOption('hosted:glm5.3flash');
   await settings.getByRole('button',{name:'验证并应用 subagent 配置',exact:true}).click();
   await settings.getByText('保存失败测试',{exact:true}).waitFor();
-  assert.equal(await source.inputValue(),'inherit','A failed save retains the model draft');
+  assert.equal(await source.inputValue(),'hosted:glm5.3flash','A failed save retains the model draft');
   assert.equal(await page.evaluate(()=>savedSubagentMode),false);
   await settings.getByRole('button',{name:'取消',exact:true}).click();
   await current.getByRole('heading',{name:'fixture',exact:true}).waitFor();

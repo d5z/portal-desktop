@@ -22,12 +22,32 @@ export function ModelSelect({
   defaultLabel: string;
   title?: string;
 }) {
-  const selected = value ? optionKey(value) : '';
-  const hasSelection = groups?.some(
-    (group) =>
-      group.id === (value?.provider || '') &&
-      group.models.some((model) => model.id === value?.model),
-  );
+  // Multiple saved endpoints can share a section while keeping distinct route IDs.
+  const sections = new Map<string, { key: string; name: string }[]>();
+  for (const group of groups ?? []) {
+    if (!group.models.length) continue;
+    const options = sections.get(group.name) ?? [];
+    for (const model of group.models) {
+      options.push({
+        key: optionKey({ provider: group.id, model: model.id }),
+        name: model.name || model.id,
+      });
+    }
+    sections.set(group.name, options);
+  }
+  const group =
+    value &&
+    groups?.find((group) =>
+      group.models.some(
+        (model) =>
+          model.id === value.model &&
+          (group.id === (value.provider || '') ||
+            (value.provider && model.savedProvider === value.provider)),
+      ),
+    );
+  const selected = value
+    ? optionKey({ provider: group?.id ?? value.provider, model: value.model })
+    : '';
   return (
     <select
       aria-label={label}
@@ -45,25 +65,20 @@ export function ModelSelect({
       }}
     >
       <option value="">{defaultLabel}</option>
-      {value && !hasSelection && (
+      {value && !group && (
         <option value={selected}>
           {groups ? t('unavailablePlanModel', { model: value.model }) : value.model}
         </option>
       )}
-      {groups
-        ?.filter((group) => group.models.length)
-        .map((group) => (
-          <optgroup key={group.id} label={group.name}>
-            {group.models.map((model) => {
-              const key = optionKey({ provider: group.id, model: model.id });
-              return (
-                <option key={key} value={key}>
-                  {model.name || model.id}
-                </option>
-              );
-            })}
-          </optgroup>
-        ))}
+      {[...sections].map(([name, options]) => (
+        <optgroup key={name} label={name}>
+          {options.map((option) => (
+            <option key={option.key} value={option.key}>
+              {option.name}
+            </option>
+          ))}
+        </optgroup>
+      ))}
     </select>
   );
 }

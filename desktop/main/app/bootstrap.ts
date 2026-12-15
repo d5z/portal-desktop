@@ -109,6 +109,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     shellURL,
     (error) => errorLog.report('subagent-model', error),
     (url, init) => net.fetch(url as string, init),
+    () => store.connection,
   );
   const mutations = new MutationQueue();
   const exclusive = mutations.run;
@@ -409,8 +410,13 @@ export function createDesktopApplication(options: DesktopOptions) {
       adapter.executionEnabled = () => agentBridge.executionEnabled(adapter.id);
     }
     workNetwork.bridge = agentBridge;
-    workNetwork.subagentModels = async () =>
-      subagentModelGroups(await portalController.subagentConfig());
+    workNetwork.subagentModels = async () => {
+      const [config, ids] = await Promise.all([
+        portalController.subagentConfig(),
+        subagentNetwork.workModelIds(),
+      ]);
+      return subagentModelGroups(config, ids);
+    };
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () =>
       chatSessions?.list(store.connection?.endpoint).map((scene) => scene.scene_id) || [];

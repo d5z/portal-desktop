@@ -7,7 +7,7 @@ import { validateProfileChange } from '../subagent/profiles';
 import { validateSubagentSetup } from '../subagent/setup';
 import type { SubagentModelNetwork } from '../subagent/network';
 
-import { defaultThinkingLevels } from '../../shared/subagent/model';
+import { defaultThinkingLevels, validSelfHostedModel } from '../../shared/subagent/model';
 
 export function registerPortalIpc(options: {
   handle: RegisterHandler;
@@ -48,14 +48,7 @@ export function registerPortalIpc(options: {
     )
       throw new Error(t('chooseModel'));
     const hosted = input.subagentSelfHostedModel;
-    if (
-      hosted !== undefined &&
-      (input.subagentInherit !== true ||
-        typeof hosted !== 'string' ||
-        !hosted ||
-        hosted.length > 256 ||
-        /[\s\x00-\x1f]/.test(hosted))
-    )
+    if (hosted !== undefined && (input.subagentInherit !== true || !validSelfHostedModel(hosted)))
       throw new Error(t('chooseModel'));
     if (input.subagentProfile !== undefined) {
       validateProfileChange(
@@ -105,18 +98,15 @@ export function registerPortalIpc(options: {
   });
   if (options.network) {
     options.network.save = save;
-    handle(
-      'beings:subagent-network-prepare',
-      async (input: SaveSettings, namedMedium?: boolean) => {
-        validate(input);
-        if (!input.subagentSetup && !input.subagentInherit) throw new Error(t('chooseModel'));
-        const { settings } = options.snapshot();
-        if (input.subagentInherit && !input.subagentDefaultThinking)
-          input.subagentDefaultThinking =
-            (await controller.subagentConfig()).default_thinking ?? 'medium';
-        return options.network!.prepare(input, settings, namedMedium === true);
-      },
-    );
+    handle('beings:subagent-network-prepare', async (input: SaveSettings) => {
+      validate(input);
+      if (!input.subagentSetup && !input.subagentInherit) throw new Error(t('chooseModel'));
+      const { settings } = options.snapshot();
+      if (input.subagentInherit && !input.subagentDefaultThinking)
+        input.subagentDefaultThinking =
+          (await controller.subagentConfig()).default_thinking ?? 'medium';
+      return options.network!.prepare(input, settings);
+    });
     handle('beings:subagent-network-result', (key: string) => options.network!.result(key));
   }
   handle('beings:portal-start', () => exclusive(() => controller.start()));

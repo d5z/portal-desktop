@@ -4,7 +4,7 @@ import type {
   SubagentProfile,
   SubagentSetup,
 } from '../../../shared/subagent/tasks';
-import { defaultSelfHostedModelId, defaultThinkingLevels } from '../../../shared/subagent/model';
+import { defaultThinkingLevels } from '../../../shared/subagent/model';
 import { t } from '../../locales/portal';
 import { t as commonText } from '../../shared/locales/common';
 
@@ -46,11 +46,11 @@ export function customModel(source?: SubagentProfile | SubagentConfig): Subagent
 }
 
 export function modelDraft(source?: SubagentProfile | SubagentConfig) {
-  const inherit = !source || ('selfHosted' in source ? source.selfHosted : source.inherit_model);
+  const inherit = !!source && ('selfHosted' in source ? source.selfHosted : source.inherit_model);
   const thinking = source && 'inherit_model' in source ? source.default_thinking : source?.thinking;
   return {
     inherit,
-    selfHostedModel: (inherit && source?.model) || defaultSelfHostedModelId,
+    selfHostedModel: (inherit && source?.model) || '',
     defaultThinking: defaultThinkingLevels.find((level) => level === thinking) ?? 'medium',
     custom: customModel(inherit ? undefined : source),
   };

@@ -639,6 +639,8 @@ export const messages = {
     en: 'Choose a valid model for this executor.',
     zh: '请选择此执行器的有效模型。',
   },
+  customModels: { en: 'Custom models', zh: '自定义模型' },
+  selfHostedModels: { en: 'Self-hosted models', zh: '自部署模型' },
   subagentModelUnavailable: {
     en: 'This Subagent model is unavailable for the current Being. Choose another model or the default.',
     zh: '当前 Being 无法使用所选的 Subagent 模型，请重新选择模型或使用默认模型。',

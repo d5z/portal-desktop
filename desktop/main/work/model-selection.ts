@@ -1,21 +1,30 @@
 import type { SubagentConfig } from '../../shared/subagent/tasks';
+import type { WorkModelGroup } from '../../shared/work/types';
 import type { WorkModelSelection } from '../../shared/work/domain';
 import type { WorkAgentDescriptor } from '../../shared/work/executor';
 import { AgentError } from '../agent-bridge/protocol';
 import { t } from '../locales/work';
 import type { WorkState } from './runtime';
 
-// A Work group identifies a saved route without disclosing its URL or credentials.
-export function subagentModelGroups({ profiles = [] }: SubagentConfig) {
-  return profiles.map(({ id, name, model }, index) => {
+// Live IDs share one stable route. Older tasks can still reference a saved profile ID.
+export function subagentModelGroups({ profiles = [] }: SubagentConfig, hosted: string[] = []) {
+  const saved = new Map(profiles.filter((p) => p.selfHosted).map((p) => [p.model, p]));
+  const custom = profiles.filter((p) => !p.selfHosted);
+  const groups: WorkModelGroup[] = custom.map(({ id, name, model }, index) => {
     const label = name === model ? model : name + ' · ' + model;
-    const duplicate = profiles.some((p) => p.id !== id && p.name === name && p.model === model);
+    const duplicate = custom.some((p) => p.id !== id && p.name === name && p.model === model);
     return {
       id,
-      name,
+      name: t('customModels'),
       models: [{ id: model, name: duplicate ? `${label} (${index + 1})` : label }],
     };
   });
+  const models = [...new Set([...hosted, ...saved.keys()])].map((id) => {
+    const profile = saved.get(id);
+    return { id, name: id, ...(profile && { savedProvider: profile.id }) };
+  });
+  if (models.length) groups.unshift({ id: 'self-hosted', name: t('selfHostedModels'), models });
+  return groups;
 }
 
 export async function subagentModels(ctx: WorkState, endpoint: string) {
@@ -41,8 +50,11 @@ export async function workModelSelection(
     if (
       !provider ||
       !model ||
-      !groups.some(
-        (group) => group.id === provider && group.models.some((entry) => entry.id === model),
+      !groups.some((group) =>
+        group.models.some(
+          (entry) =>
+            entry.id === model && (group.id === provider || entry.savedProvider === provider),
+        ),
       )
     )
       throw new AgentError(t('subagentModelUnavailable'), 400);

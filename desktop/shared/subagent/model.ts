@@ -5,6 +5,28 @@ export type DefaultThinking = (typeof defaultThinkingLevels)[number];
 
 export const defaultSelfHostedModelId = 'glm5.3flash';
 
+export const subagentGatewayOrigin = 'https://101.132.86.87';
+
+export function subagentGatewayPath(being: string) {
+  return `/llm/${being}/v1`;
+}
+
+export function validSelfHostedModel(id: unknown): id is string {
+  return typeof id === 'string' && !!id && id.length <= 256 && !/[\s\p{Cc}]/u.test(id);
+}
+
+export async function readSelfHostedCatalog(response: Response) {
+  if (!response.ok) return null;
+  const list = await response.json();
+  if (list?.object !== 'list' || !Array.isArray(list.data)) return null;
+  const ids = new Set<string>();
+  for (const entry of list.data) {
+    const id = entry?.id;
+    if (validSelfHostedModel(id)) ids.add(id);
+  }
+  return [...ids];
+}
+
 export function defaultSubagentModel(
   being: string,
   thinking: DefaultThinking = 'medium',
@@ -14,18 +36,25 @@ export function defaultSubagentModel(
     provider: 'portal-custom',
     model,
     api: 'openai-completions',
-    base_url: `https://101.132.86.87/llm/${being}/v1`,
+    base_url: subagentGatewayOrigin + subagentGatewayPath(being),
     thinking,
   };
 }
 
-// Some routes behind the same gateway accept only the named OpenAI effort.
-export function needsNamedMedium(body: string, error: string) {
-  return (
-    /reasoning_effort: Invalid option: expected one of[^}]*medium/i.test(error) &&
-    JSON.parse(body).reasoning_effort === 50
-  );
+export function requiresThinking(model: string) {
+  return model === 'glm5.4' || model === 'minimaxm4';
 }
+
+// The gateway's named levels correspond to 50, 75 and 100.
+const gatewayEffort: Record<string, string> = {
+  off: 'none',
+  minimal: 'low',
+  low: 'low',
+  medium: 'high',
+  high: 'max',
+  xhigh: 'max',
+  max: 'max',
+};
 
 const providers: Record<string, [string, string]> = {
   openai: ['https://api.openai.com/v1', 'openai-completions'],
@@ -57,12 +86,6 @@ export function subagentModelRequest(
           ? '/responses'
           : '/chat/completions';
   const prompt = 'Reply with exactly OK.';
-  const gatewayEffort: Record<string, number | string> = {
-    off: 'none',
-    minimal: 'low',
-    medium: 50,
-    xhigh: 'max',
-  };
   let body: unknown;
   switch (api) {
     case 'anthropic-messages':
@@ -81,20 +104,29 @@ export function subagentModelRequest(
     case 'openai-responses':
       body = { model: model.model, input: prompt, max_output_tokens: 2048, store: false };
       break;
-    default:
+    default: {
       // Ask for text only: some gateways return tool calls whenever tools are
       // advertised, even with tool_choice set to 'none'.
+      const gateway =
+        base.startsWith(subagentGatewayOrigin) &&
+        /^\/llm\/[\w-]{1,128}\/v1$/.test(base.slice(subagentGatewayOrigin.length));
       body = {
         model: model.model,
         messages: [{ role: 'user', content: prompt }],
-        ...(/^https:\/\/101\.132\.86\.87\/llm\/[\w-]+\/v1\/?$/.test(base) &&
-        model.model === defaultSelfHostedModelId &&
-        model.thinking
-          ? { reasoning_effort: gatewayEffort[model.thinking] ?? model.thinking, max_tokens: 2048 }
-          : { max_tokens: 64 }),
+        // Reasoning tokens count toward the limit even for a one-word reply.
+        max_tokens: gateway ? 2048 : 64,
+        ...(gateway && model.thinking
+          ? {
+              reasoning_effort:
+                model.thinking === 'off' && requiresThinking(model.model)
+                  ? 'low'
+                  : gatewayEffort[model.thinking],
+            }
+          : {}),
         stream: true,
         stream_options: { include_usage: true },
       };
+    }
   }
   return { api, url: base + route, body: JSON.stringify(body) };
 }

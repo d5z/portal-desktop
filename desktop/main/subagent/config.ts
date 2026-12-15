@@ -45,6 +45,7 @@ export type PrivateSubagent = {
   inherited_from?: string;
   validated_at?: number;
   model?: Partial<Model>;
+  self_hosted_gateway?: Model;
   profiles?: StoredProfile[];
   default_profile?: string;
 };

@@ -243,6 +243,8 @@ workTest: try {
   await build({stdin:{resolveDir:process.cwd(),loader:'ts',contents:`
     import {app,BrowserWindow,ipcMain,net,protocol} from 'electron';
     import {WorkNetwork} from './desktop/main/work/network';
+    import {subagentModelGroups} from './desktop/main/work/model-selection';
+    import {SubagentModelNetwork} from './desktop/main/subagent/network';
     import {AgentBridge} from './desktop/main/agent-bridge/registry';
     import {AgentError} from './desktop/main/agent-bridge/protocol';
     import {codexDetail} from './desktop/main/agent-bridge/codex';
@@ -400,10 +402,18 @@ workTest: try {
         return response.json();
       });
       network.sceneIds=()=>['scene-main'];
-      if (${workSubagentModels}) network.subagentModels=async()=>[
-        {id:'primary',name:'Primary',models:[{id:'model-a',name:'Primary A'}]},
-        {id:'secondary',name:'Secondary',models:[{id:'model-b',name:'Secondary B'}]},
-      ];
+      if (${workSubagentModels}) {
+        const connection = {being:'fixture',endpoint:workEndpoint,token:'fixture-token'};
+        const profiles = [
+          {id:'default',name:'glm5.3flash',model:'glm5.3flash',selfHosted:true,isDefault:true},
+          {id:'primary',name:'Primary A',model:'model-a',selfHosted:false},
+          {id:'secondary',name:'Secondary B',model:'model-b',selfHosted:false},
+        ];
+        const gateway = new SubagentModelNetwork(()=> 'beings://desktop/', String,
+          async () => Response.json({object:'list',data:[{id:'glm5.3flash'},{id:'glm5.4'},{id:'family/new'}]}),
+          () => connection);
+        network.subagentModels = async () => subagentModelGroups({profiles},await gateway.workModelIds());
+      }
       network.readDetails=(_endpoint,ids)=>Promise.all(ids.map(id=>net.fetch('http://127.0.0.1:${port}/fixture/details/'+id).then(r=>r.json())));
       let collecting = true;
       globalThis.setWorkCollection = enabled => { collecting = enabled; };

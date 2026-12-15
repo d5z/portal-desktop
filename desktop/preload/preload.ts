@@ -1,7 +1,6 @@
 import { t } from './locales';
 import { locale } from '../shared/i18n';
 import { invoke, subscribe } from './ipc';
-import { needsNamedMedium } from '../shared/subagent/model';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopAPI } from '../shared/types';
 import {
@@ -298,25 +297,14 @@ const api: DesktopAPI = {
   save: async (input) => {
     if (input.subagentInherit === undefined && !input.subagentSetup)
       return invoke('beings:save', input);
-    const submit = async (namedMedium = false) => {
-      const { key, url, body } = await invoke(
-        'beings:subagent-network-prepare',
-        input,
-        namedMedium,
-      );
-      const response = await fetch(url, {
-        method: 'POST',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', 'X-Subagent-Access': key },
-        body,
-      });
-      return { key, response, body };
-    };
-    let { key, response, body } = await submit();
-    if (response.status === 400 && needsNamedMedium(body, await response.clone().text())) {
-      ({ key, response } = await submit(true));
-    }
+    const { key, url, body } = await invoke('beings:subagent-network-prepare', input);
+    const response = await fetch(url, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-Subagent-Access': key },
+      body,
+    });
     // DevTools retains the original response; the form displays the safe summary.
     if (response.headers.has('X-Subagent-Error')) {
       await response.arrayBuffer();

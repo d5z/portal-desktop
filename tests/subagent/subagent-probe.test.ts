@@ -17,6 +17,32 @@ it('verifies real generation using Bearer auth and the complete gateway path', a
   expect(body).not.toHaveProperty('tools');
   expect(body).not.toHaveProperty('tool_choice');
 });
+it.each([
+  ['glm5.3flash', 'low', 'low'],
+  ['glm5.3flash', 'medium', 'high'],
+  ['glm5.3', 'high', 'max'],
+  ['glm5.3', 'off', 'none'],
+  ['glm5.4', 'medium', 'high'],
+  ['glm5.4', 'off', 'low'],
+  ['minimaxm4', 'off', 'low'],
+  ['kimik31pro', 'medium', 'high'],
+])('sends the gateway effort for %s at %s in one request', async (id, thinking, effort) => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(stream());
+  await probeSubagentModel({ ...model, model: id, thinking }, request);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({
+    model: id, reasoning_effort: effort, max_tokens: 2048,
+  });
+});
+
+it('keeps a custom path on the gateway host on the ordinary completions protocol', async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(stream());
+  await probeSubagentModel({ ...model, base_url: model.base_url + '/custom', thinking: 'medium' }, request);
+  const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+  expect(body).not.toHaveProperty('reasoning_effort');
+  expect(body.max_tokens).toBe(64);
+});
+
 it.each([401, 403, 429, 500, 502, 503, 504])('rejects HTTP %s without retries or leaking response credentials', async status => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('private-test-token', { status }));
   await expect(probeSubagentModel(model, request)).rejects.toThrow(`HTTP ${status}`);

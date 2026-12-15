@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { workCliCommand } from '../../desktop/main/work/commands';
 import { WorkItems } from '../../desktop/main/work/items';
+import { subagentModelGroups } from '../../desktop/main/work/model-selection';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
@@ -85,6 +86,49 @@ it('lists only the active Being’s models without a native bridge and discards 
   const pending = request('work/agents/internal/models');
   runtime.endpoint = 'other-being';
   expect((await pending).status).toBe(409);
+});
+
+it('lists gateway IDs once and keeps saved and unsaved task selections valid after a default switch', async () => {
+  const { network, request, command } = await fixture();
+  const config = {
+    provider: 'portal-custom',
+    model: primary.model,
+    thinking: 'medium',
+    inherit_model: true,
+    api_key_configured: true,
+  };
+  const saved = {
+    ...config,
+    id: primary.provider,
+    name: primary.model,
+    isDefault: true,
+    selfHosted: true,
+  };
+  const imported = { ...saved, id: 'custom', selfHosted: false, isDefault: false };
+  const live = [primary.model, 'family/new'];
+  network.subagentModels = async () =>
+    subagentModelGroups({ ...config, profiles: [saved, imported] }, live);
+  const { groups } = await command('run models', { executor: 'internal' });
+  expect(groups.map((g: { id: string }) => g.id)).toEqual(['self-hosted', 'custom']);
+  expect(groups[0].models).toEqual([
+    { id: primary.model, name: primary.model, savedProvider: primary.provider },
+    { id: 'family/new', name: 'family/new' },
+  ]);
+  const save = (provider: string, model: string) =>
+    request('work/items', {
+      title: 'Release',
+      executor: 'internal',
+      modelSelection: { provider, model },
+    });
+  expect((await save(primary.provider, primary.model)).ok).toBe(true);
+  expect((await save('custom', 'family/new')).status).toBe(400);
+  expect((await save('self-hosted', 'family/new')).ok).toBe(true);
+  expect((await save('self-hosted', 'absent')).status).toBe(400);
+  // A catalog outage must not change the route of an already saved gateway model.
+  live.length = 0;
+  expect((await save('self-hosted', primary.model)).ok).toBe(true);
+  expect((await save(primary.provider, primary.model)).ok).toBe(true);
+  expect((await save('self-hosted', 'family/new')).status).toBe(400);
 });
 
 it.each(['explicit', 'split'])(

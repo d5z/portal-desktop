@@ -35,4 +35,8 @@ export interface WorkSnapshot extends SceneTaskSnapshot {
   portalWorkflowCallbacks?: boolean;
 }
 
-export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };
+export type WorkModelGroup = {
+  id: string;
+  name: string;
+  models: { id: string; name: string; savedProvider?: string }[];
+};

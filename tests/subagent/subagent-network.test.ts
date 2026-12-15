@@ -26,7 +26,7 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual mode
   const { network, upstream, save, request, prepared } = fixture(shell);
   expect(prepared.url).toBe(endpoint);
   const body = JSON.parse(prepared.body);
-  expect(body).toMatchObject({ model: 'glm5.3flash', stream: true, reasoning_effort: 50 });
+  expect(body).toMatchObject({ model: 'glm5.3flash', stream: true, reasoning_effort: 'high' });
   expect(body).not.toHaveProperty('tools');
   expect(body).not.toHaveProperty('tool_choice');
   expect(prepared.body).not.toMatch(/workspace|allowExec|portalBinary|private-token/);
@@ -139,4 +139,58 @@ it.each([
   expect(await response.text()).toBe(body.replace(model.api_key, '[redacted]'));
   if (body.includes('OK')) expect(network.result(prepared.key)).toEqual(snapshot);
   else expect(() => network.result(prepared.key)).toThrow();
+});
+
+it('limits catalog reads to the active Loom connection and the gateway models path', async () => {
+  const { being, endpoint } = snapshot.settings;
+  const connection = { being, endpoint, token: 'private-token', relaySecret: 'relay', link: '' };
+  const upstream = vi.fn<typeof fetch>();
+  const active = vi.fn(() => connection);
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, active);
+  const path = 'beings://desktop/llm/alice/v1/models';
+  const request = (url = path, method = 'GET', owner = endpoint, origin = 'beings://desktop') =>
+    new Request(url, { method, headers: { Origin: origin, 'X-Portal-Being-Endpoint': owner } });
+  const preflight = await network.handle(request(path, 'OPTIONS'));
+  expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET');
+  expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('X-Portal-Being-Endpoint');
+  expect((await network.handle(request(path, 'POST'))).status).toBe(405);
+  expect((await network.handle(request(path, 'GET', endpoint, 'beings://chat'))).status).toBe(403);
+  expect((await network.handle(request(path, 'GET', 'https://another.test/alice'))).status).toBe(409);
+  expect((await network.handle(request(path.replace('alice', 'bob')))).status).toBe(409);
+  expect((await network.handle(request(path + '?url=other'))).status).toBe(409);
+  active.mockReturnValueOnce({ ...connection, token: '' });
+  expect((await network.handle(request())).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+
+  upstream.mockResolvedValueOnce(new Response('raw rejection private-token', {
+    status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  }));
+  const response = await network.handle(request());
+  expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/models', {
+    method: 'GET', headers: { authorization: 'Bearer private-token' },
+    credentials: 'omit', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal),
+  });
+  expect(response.status).toBe(429);
+  expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+  expect(await response.text()).toBe('raw rejection [redacted]');
+
+  upstream.mockImplementationOnce(async () => {
+    active.mockReturnValue({ ...connection, token: 'changed' });
+    return Response.json({ object: 'list', data: [{ id: 'stale' }] });
+  });
+  expect((await network.handle(request())).status).toBe(409);
+});
+
+it('retries a failed Work catalog read on reopen and shares successful reads for dispatch', async () => {
+  const { being, endpoint } = snapshot.settings;
+  const connection = { being, endpoint, token: 'private-token', relaySecret: 'relay', link: '' };
+  const upstream = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'saved' }, { id: 'live' }] }));
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
+  expect(await network.workModelIds()).toEqual([]);
+  const reads = await Promise.all([network.workModelIds(), network.workModelIds()]);
+  expect(reads).toEqual([['saved', 'live'], ['saved', 'live']]);
+  expect(await network.workModelIds()).toEqual(['saved', 'live']);
+  expect(upstream).toHaveBeenCalledTimes(2);
 });

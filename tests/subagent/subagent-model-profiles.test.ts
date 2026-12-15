@@ -1,32 +1,52 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  selfHostedCatalog,
-  selfHostedModelIds,
-} from '../../desktop/renderer/subagent/models/catalog';
+import { selfHostedCatalog } from '../../desktop/renderer/subagent/models/catalog';
 import { modelDraft, modelPatch } from '../../desktop/renderer/subagent/models/model-profiles';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([Response.json({ routes: [{ id: 'custom' }] }), new Response('', { status: 404 })])(
-  'does not probe a self-hosted route when the Being does not advertise it',
-  async (response) => {
-    const request = vi.fn().mockResolvedValue(response);
-    vi.stubGlobal('fetch', request);
-    const catalog = await selfHostedCatalog('https://being.test', new AbortController().signal);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls[0][0]).toBe('beings://chat/api/llm/routes');
-    expect(selfHostedModelIds(undefined, catalog)).toEqual(['glm5.3flash']);
-    const preset = {
-      id: 'a-preset',
-      label: 'Early access',
-      provider: 'self-hosted',
-      model: 'new-model',
-      base_url: 'https://private.test/v1',
-      has_key: true,
-    };
-    expect(selfHostedModelIds([preset, preset], catalog)).toEqual(['glm5.3flash', 'new-model']);
-  },
-);
+it('uses only the gateway list and preserves distinct model IDs in upstream order', async () => {
+  const request = vi.fn().mockResolvedValue(
+    Response.json({
+      object: 'list',
+      data: [
+        { id: 'family/Model-2', name: 'display' },
+        null,
+        { id: 42 },
+        { id: ' ' },
+        { id: 'invalid\u007f' },
+        { id: '模'.repeat(257) },
+        { id: 'glm5.3' },
+        { id: 'family/Model-2' },
+      ],
+    }),
+  );
+  vi.stubGlobal('fetch', request);
+  const signal = new AbortController().signal;
+  const endpoint = 'https://being.test/one';
+  expect(await selfHostedCatalog('one', endpoint, signal)).toEqual(['family/Model-2', 'glm5.3']);
+  expect(request).toHaveBeenCalledExactlyOnceWith('beings://desktop/llm/one/v1/models', {
+    credentials: 'omit',
+    cache: 'no-store',
+    signal,
+    headers: new Headers({ 'X-Portal-Being-Endpoint': endpoint }),
+  });
+});
+
+it('distinguishes an empty catalog from a rejected or malformed response', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ object: 'list', data: [] }))
+      .mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ models: [{ id: 'wrong' }] })),
+  );
+  const load = () =>
+    selfHostedCatalog('one', 'https://being.test/one', new AbortController().signal);
+  expect(await load()).toEqual([]);
+  expect(await load()).toBeNull();
+  expect(await load()).toBeNull();
+});
 
 it('keeps an existing gateway model usable offline without exposing its endpoint to a custom draft', () => {
   const draft = modelDraft({

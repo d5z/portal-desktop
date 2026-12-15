@@ -115,7 +115,6 @@ export interface DesktopRequests {
   'beings:save': Desktop['save'];
   'beings:subagent-network-prepare': (
     input: SaveSettings,
-    namedMedium?: boolean,
   ) => Promise<{ key: string; url: string; body: string }>;
   'beings:subagent-network-result': (key: string) => Promise<Snapshot>;
 

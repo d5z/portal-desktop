@@ -12,7 +12,6 @@ import { ChatState, type ChatRuntime } from '../../chat/models/chat';
 import { errorText } from '../../shared/models/store';
 import type { AppModel } from '../models/app';
 import { beingModelRequest, readLlmResponse } from '../../shared/services/being-model';
-import { useModel } from '../../shared/hooks/use-model';
 import { SubagentModels } from '../../subagent/components/models';
 
 export function SubagentModelSettings({
@@ -127,7 +126,6 @@ export function SubagentModelSettings({
   const close = () => {
     if (!busy) app.closeSubagentSettings();
   };
-  const { config } = useModel(being.state);
   const Panel = embedded ? 'div' : WorkspaceDrawer;
   return (
     <Panel
@@ -256,7 +254,7 @@ export function SubagentModelSettings({
             active={target === 'subagent'}
             endpoint={endpoint || ''}
             api={app.api}
-            presets={config.presets}
+            being={app.snapshot?.settings.being || ''}
             busy={busy}
             onApplying={setApplying}
             onDetailChange={onDetailChange}

@@ -19,7 +19,6 @@ const server = createServer(async (req, res) => {
   if (url.pathname.endsWith('/keys')) { res.writeHead(429, {'Content-Type':'text/plain'}); res.end('fixture raw key rejection'); return; }
   res.setHeader('Content-Type', 'application/json');
   if (url.pathname.endsWith('/config')) return res.end(JSON.stringify(req.method==='PATCH' ? {ok:true, config:{provider:'openai',model:'changed-being'}} : {provider:'openai',model:'being-only',thinking:'medium'}));
-  if (url.searchParams.get('route') === 'self-hosted') return res.end(JSON.stringify({models:[{id:'hosted-second'}]}));
   res.end(JSON.stringify(url.pathname.endsWith('/routes') ? {routes:[{id:'openai',name:'OpenAI',has_key:true},{id:'self-hosted',name:'Hosted'}]} : {models:[{id:'being-only',name:'Being only'}]}));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -36,7 +35,7 @@ try {
     import './desktop/renderer/app/styles.scss';
     import { AppModel } from './desktop/renderer/app/models/app';
     const app = new AppModel(window.beings);
-    app.snapshot = { settings: { hasToken: true, endpoint: ${JSON.stringify(endpoint)} } };
+    app.snapshot = { settings: { hasToken: true, being:'fixture', endpoint: ${JSON.stringify(endpoint)} } };
     app.applySnapshot = () => {};
     createRoot(document.getElementById('root')).render(<div className="workspace-body" style={{height:'100vh'}}><main className="workspace-stage">本机模型网络验证</main><SubagentModelSettings app={app}/></div>);
   `},bundle:true,platform:'browser',jsx:'automatic',outfile:path.join(assets,'ui.js')});
@@ -56,20 +55,24 @@ try {
       const connection=parseConnection(${JSON.stringify(endpoint+'/?token=fixture-token&relay_secret=fixture-secret')});
       const settings={endpoint:connection.endpoint,being:connection.being,workspace:root,portalName:'fixture',allowExec:false,kitsEnabled:false};
       const modelNetwork = new SubagentModelNetwork(()=> 'beings://desktop/', ()=> '配置验证失败', async (_target, init)=> {
+        if (init.method==='GET') {
+          if (_target!=='https://101.132.86.87/llm/fixture/v1/models' || init.headers.authorization!=='Bearer fixture-token' || init.body)
+            throw Error('invalid catalog request');
+          return Response.json({object:'list',data:[{id:'glm5.3flash'},{id:'hosted-second'}]});
+        }
         const body=JSON.parse(String(init?.body));
         if (body.model==='hosted-second' && init.headers.authorization!=='Bearer fixture-token') throw new Error('missing gateway authentication');
         if (body.model==='custom-second' && init.headers.authorization!=='Bearer fixture-subagent-key') throw new Error('missing saved endpoint authentication');
-        if (body.reasoning_effort===50) return Response.json({error:{message:'reasoning_effort: Invalid option: expected one of high|medium|low'}},{status:400});
         if (body.model==='stream-error') return new Response('data: {"error":{"message":"model queue is full"}}'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
         return body.model==='rejected' ? new Response('raw model unauthorized',{status:401,headers:{'Content-Type':'text/plain'}}) : new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+String.fromCharCode(10,10)+'data: [DONE]'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
-      });
+      },()=>connection);
       modelNetwork.save=async(input,request)=>{
         await saveSubagentPreferences(root,settings,input.subagentSetup,connection,request,{
           defaultThinking:input.subagentDefaultThinking, selfHostedModel:input.subagentSelfHostedModel, profile:input.subagentProfile,
         });
         return {settings};
       };
-      ipcMain.handle('beings:subagent-network-prepare',(_event,input,named)=>modelNetwork.prepare(input,settings,named));
+      ipcMain.handle('beings:subagent-network-prepare',(_event,input)=>modelNetwork.prepare(input,settings));
       ipcMain.handle('beings:subagent-network-result',(_event,key)=>modelNetwork.result(key));
       ipcMain.handle('beings:subagent-config',()=>readSubagentConfig(root,settings));
       ipcMain.handle('beings:subagent-status',async()=>{
@@ -101,13 +104,19 @@ try {
   await page.getByRole('tab',{name:'subagent',exact:true}).click();
   const current = page.getByRole('region',{name:'当前 subagent 模型'});
   const openEditor = (name='更换') => current.getByRole('button',{name,exact:true}).click();
+  const list=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/models' && r.request().method()==='GET');
   await openEditor('配置');
+  const catalog=await list;
+  assert.equal(catalog.status(),200);
+  assert.equal(catalog.request().postData(),null);
+  assert.doesNotMatch(JSON.stringify(catalog.request().headers()), /fixture-token|fixture-secret/);
+  assert.deepEqual(await catalog.json(),{object:'list',data:[{id:'glm5.3flash'},{id:'hosted-second'}]});
   assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
   const checkedDefault=page.waitForRequest(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.method()==='POST');
   const verifiedDefault=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.status()===200);
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
-  assert.equal((await verifiedDefault).request().postDataJSON().reasoning_effort,'medium');
-  assert.equal((await checkedDefault).postDataJSON().reasoning_effort,50);
+  assert.equal((await verifiedDefault).request().postDataJSON().reasoning_effort,'high');
+  assert.equal((await checkedDefault).postDataJSON().reasoning_effort,'high');
   await page.getByText('模型验证成功，已应用并重启 Portal。',{exact:true}).waitFor();
   const configFile=path.join(root,'desktop-portal.toml');
   const defaultConfig=await readFile(configFile,'utf8');
@@ -119,7 +128,7 @@ try {
   await page.getByRole('tab',{name:'subagent',exact:true}).click();
   await current.getByRole('heading',{name:'glm5.3flash',exact:true}).waitFor();
   await openEditor();
-  await page.getByLabel('模型来源',{exact:true}).selectOption('custom');
+  await page.getByLabel('默认模型',{exact:true}).selectOption('custom');
   await page.getByLabel('接口地址',{exact:true}).fill('https://custom.example/v1');
   await page.getByLabel('模型名称',{exact:true}).fill('custom-model');
   await page.getByLabel('API 密钥',{exact:true}).fill('fixture-subagent-key');
@@ -169,29 +178,42 @@ try {
     assert.equal(response.status(),200);
     const payload=response.request().postDataJSON();
     assert.equal(payload.model,model);
+    assert.equal(payload.max_tokens, model==='hosted-second' ? 2048 : 64);
     assert.doesNotMatch(JSON.stringify(payload), /profile|api_key|fixture-token|workspace|fixture-subagent-key|base_url/);
     assert.match(await response.text(),/\[DONE\]/);
     await row(model).waitFor();
   };
   await add.click();
-  await page.locator('#subagent-self-hosted-model').selectOption('hosted-second');
-  await checkedModel('hosted-second','/llm/fixture/v1/chat/completions');
-  await add.click();
-  await page.locator('#subagent-source').selectOption('custom');
+  assert.equal(await page.locator('#subagent-source').count(),0);
   await page.locator('#subagent-saved-endpoint').selectOption({index:1});
   await page.locator('#subagent-custom-model').fill('custom-second');
   assert.equal(await page.locator('#subagent-custom-key').inputValue(),'');
   await checkedModel('custom-second','/v1/chat/completions');
   const saved=await page.evaluate(()=>window.beings.subagentConfig());
   assert.doesNotMatch(JSON.stringify(saved),/fixture-token|fixture-subagent-key/);
-  assert.deepEqual(saved.profiles.map(p=>p.model),['glm5.3flash','custom-model','hosted-second','custom-second']);
+  assert.deepEqual(saved.profiles.map(p=>p.model),['glm5.3flash','custom-model','custom-second']);
   assert.equal(saved.model,'custom-model');
-  await row('hosted-second').getByRole('button',{name:'设为默认'}).click();
+  await openEditor();
+  const picker=page.getByLabel('默认模型',{exact:true});
+  const hosted=picker.locator('optgroup[label="自部署模型"] option');
+  await picker.selectOption('hosted:hosted-second');
+  assert.deepEqual(await hosted.allTextContents(),['glm5.3flash','hosted-second']);
+  const verified=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.request().method()==='POST');
+  await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
+  assert.equal((await verified).status(),200);
+  assert.equal((await verified).request().postDataJSON().model,'hosted-second');
+  assert.equal((await verified).request().postDataJSON().max_tokens,2048);
   await current.getByRole('heading',{name:'hosted-second',exact:true}).waitFor();
   await page.reload();
   await page.getByRole('tab',{name:'subagent',exact:true}).click();
   await current.getByRole('heading',{name:'hosted-second',exact:true}).waitFor();
   await row('custom-second').waitFor();
+  await openEditor();
+  await picker.selectOption({label:'custom-second'});
+  assert.equal(await page.locator('#subagent-custom-key').inputValue(),'');
+  await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
+  await current.getByRole('heading',{name:'custom-second',exact:true}).waitFor();
+  assert.equal((await page.evaluate(()=>window.beings.subagentConfig())).profiles.length,4);
   console.log('PASS: self-hosted list and custom model at a saved endpoint, private credentials, default switch and reload.');
   await writeFile('output/playwright/review-model-network.json',JSON.stringify({kind:'Actual Electron and production protocol/preload/UI; isolated model responses',network,raw,failedBody,requests},null,2));
   console.log('PASS: native Electron Network paths/status/raw responses, default/custom models, failed verification rollback, Being/subagent independence. Model responses are fixtures; no production credentials used.');
