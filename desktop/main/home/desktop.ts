@@ -24,7 +24,7 @@ export async function createDesktopHome(options: {
   clearTown?(): Promise<void>;
   logout?: import('../app/mutations').Exclusive;
   startPortal?(connection: Connection): Promise<void>;
-  stopPortal?(): Promise<void>;
+  stopPortal?(logoutConnection?: Connection): Promise<void>;
   directory: string;
   assets: string;
   secretStorage: SecretStorage;

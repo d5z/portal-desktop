@@ -39,23 +39,28 @@ export class PortalTakeover {
   }
   // Call only after a runtime rollback succeeded. A failed external takeover
   // remains paused; recovering our own service does not authorize resuming it.
-  async clearRuntimeFailure(connection: Connection) {
+  clearRuntimeFailure(connection: Connection) {
+    return this.clearBlocked(connection, 'rollback');
+  }
+  async clearBlocked(connection: Connection, reason: 'rollback' | 'logout') {
     let saved: Decision;
     try {
       saved = await readPortalJson<Decision>(this.file, t('invalidTakeover'));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw error;
     }
     if (
       saved.schema === 1 &&
       saved.identity === portalIdentity(connection) &&
       saved.phase === 'blocked' &&
-      saved.replacing === false
+      (reason === 'logout' || saved.replacing === false)
     ) {
       await rm(this.file);
       this.holdMessage = '';
+      return true;
     }
+    return false;
   }
   async run(
     connection: Connection,

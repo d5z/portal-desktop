@@ -13,21 +13,21 @@ export function installHomeBeingConnection(
     exclusive?: Exclusive;
     fetch: typeof fetch;
     startPortal?(connection: Connection): Promise<void>;
-    stopPortal?(): Promise<void>;
+    stopPortal?(logoutConnection?: Connection): Promise<void>;
     clearTown?(): Promise<void>;
   },
 ) {
   let epoch = 0;
   let active: Connection | undefined;
   let portalReady = false;
-  const clearConnection = async () => {
+  const clearConnection = async (logoutConnection?: Connection) => {
     active = undefined;
     portalReady = false;
     const forgotten = store.forgetConnection();
     home.contextChanged();
-    await Promise.all([forgotten, options.stopPortal?.(), options.clearTown?.()]);
+    await Promise.all([forgotten, options.stopPortal?.(logoutConnection), options.clearTown?.()]);
   };
-  home.clearDesktopConnection = clearConnection;
+  home.clearDesktopConnection = () => clearConnection(store.savedConnection ?? undefined);
   home.cancelAutomaticConnection = () => {
     epoch++;
   };

@@ -865,6 +865,9 @@ export async function createPortalController(options: {
     save,
     connectionDefaults,
     startHomeConnection,
+    async clearLogoutFailure(connection: Connection) {
+      if (await takeover.clearBlocked(connection, 'logout')) startupNotice = undefined;
+    },
     start: requestPortalStart,
     forceStart,
     stop,

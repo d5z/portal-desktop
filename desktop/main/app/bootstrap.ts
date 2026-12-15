@@ -568,9 +568,10 @@ export function createDesktopApplication(options: DesktopOptions) {
         await portalController.startHomeConnection(connection, 'automatic');
         refreshPluginModel();
       },
-      stopPortal: async () => {
+      stopPortal: async (logoutConnection) => {
         await portal.stop();
         if (background.state.enabled) await background.disable();
+        if (logoutConnection) await portalController.clearLogoutFailure(logoutConnection);
       },
       connectionChanged: () => {
         proxy.abortAll();
