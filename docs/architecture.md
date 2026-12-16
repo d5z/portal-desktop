@@ -108,7 +108,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 在[任务小窗](../desktop/renderer/chat/components/work-task-preview.tsx)点“继续讨论”会把任务引用和补充内容追加到当前草稿，保留已有附件，等用户发送。开工前用 `task.ask` 提问时省略 `blocking`，收到答复后再调用 `run.start`。已有执行需要等待用户决定时，在原派发对话中使用 `blocking: true`，答复后通过原会话继续。`run.send` 复用原执行的对话。客户端用当前对话核对阻塞问题的答复，向 Pi 转发时去掉 `scene_id`。
 
-[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。任务小窗只从交付清单打开归档文件，避免从执行说明打开已被返工覆盖的源文件。
+[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。待审核页和任务小窗只从交付清单打开归档文件，避免从执行说明打开已被返工覆盖的源文件。
 
 “要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
 
@@ -192,7 +192,7 @@ On Unix, [Kit commands](../desktop/main/kits/runtime.ts) use a profile link to t
 
 Continue discussion in the [task preview](../desktop/renderer/chat/components/work-task-preview.tsx) adds the task reference and note to the current draft, keeps attachments and waits for the user to send it. Before dispatch, omit `blocking` from `task.ask` and wait for the answer before calling `run.start`. When an existing run must wait for a decision, set `blocking: true` in the conversation that started it and continue the same session after the user answers. The client checks the conversation for an answered blocker and removes `scene_id` before forwarding `run.send` to Pi.
 
-[Delivery archival](../desktop/main/work/deliveries.ts) recognizes workspace-relative paths listed one per line. The task preview opens archived files from the delivery list. Paths in the run summary can point to originals overwritten by a later revision.
+[Delivery archival](../desktop/main/work/deliveries.ts) recognizes workspace-relative paths listed one per line. The [attention panel](../desktop/renderer/work/components/attention.tsx) lists files for the selected delivery version with expandable notes, or shows the full text for text-only deliveries. Both the panel and the task preview open archived files from the delivery list. Paths in the run summary can point to originals overwritten by a later revision.
 
 Request changes opens a [draft](../desktop/renderer/work/models/rework-context.ts) in the worker session that produced the delivery. The user must enter feedback unless the draft already includes failed checks and their evidence. It lists original source paths when available. For unarchived work it looks for local paths in the receipt, then in earlier loaded deliveries from that session. These hints leave the working directory and access permissions unchanged.
 
