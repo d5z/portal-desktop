@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { c as archive } from 'tar';
 import { PluginsModel } from '../../desktop/renderer/plugins/model';
 import { PluginRegistry, readPlugin } from '../../desktop/main/plugins/registry';
@@ -20,6 +21,18 @@ async function fixture() {
   const registry = new PluginRegistry(path.join(root, 'registry'));
   return { root, source, registry, bundle: await readPlugin(source) };
 }
+function pluginLanguage(html: string) {
+  const [, attributes, script] = html.match(/<script\b([^>]*)>([\s\S]*?)<\/script>/)!;
+  const dataset = Object.fromEntries([...attributes.matchAll(/data-(\w+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
+  const root = { lang: html.match(/<html\b[^>]*\slang="([^"]*)"/i)?.[1], dataset: {} as Record<string, string> };
+  const parent = { postMessage() {} };
+  let receive!: (event: unknown) => void;
+  runInNewContext(script, {
+    window: {}, parent, document: { currentScript: { dataset }, documentElement: root },
+    addEventListener(name: string, callback: typeof receive) { if (name === 'message') receive = callback; },
+  });
+  return { root, parent, receive };
+}
 describe('desktop plugin contract', () => {
   it('only supplies a default document language when the plugin omits it', async () => {
     const { registry, source } = await fixture();
@@ -28,6 +41,28 @@ describe('desktop plugin contract', () => {
     const session = await registry.open(manifest.id, 'board');
     const html = await registry.document(new URL(session.url)).text();
     expect(html.match(/<html[^>]*>/gi)).toEqual(['<html class="plugin" lang="fr">']);
+    const { root, parent, receive } = pluginLanguage(html);
+    receive({ source: parent, origin: 'beings://desktop', data: { type: 'grove:locale', channel: session.token, lang: 'en-US', fallbacks: ['en'] } });
+    expect(root).toEqual({ lang: 'fr', dataset: {} });
+  });
+  it('accepts only validated language updates from the host window and active plugin session', async () => {
+    const { registry, bundle } = await fixture();
+    await registry.install(bundle, { kind: 'local' });
+    const session = await registry.open(manifest.id, 'board');
+    const origin = 'http://localhost:4173';
+    const { root, parent, receive } = pluginLanguage(await registry.document(new URL(session.url), origin).text());
+    const data = { type: 'grove:locale', channel: session.token, lang: 'ja-JP', fallbacks: ['ja', 'zh', 'en'] };
+    const event = { source: parent, origin, data };
+    receive({ ...event, source: {} });
+    receive({ ...event, origin: 'beings://desktop' });
+    receive({ ...event, data: { ...data, channel: 'stale' } });
+    receive({ ...event, data: { ...data, lang: 'ja-x' } });
+    receive({ ...event, data: { ...data, fallbacks: 'en' } });
+    receive({ ...event, data: { ...data, fallbacks: ['ja', null, 'en'] } });
+    receive({ ...event, data: { ...data, fallbacks: [] } });
+    expect(root).toEqual({ lang: 'zh-CN', dataset: { groveLocales: 'zh en' } });
+    receive(event);
+    expect(root).toEqual({ lang: 'ja-JP', dataset: { groveLocales: 'ja zh en' } });
   });
   it('defaults sidebar shortcuts to hidden and persists opt-in without disabling the plugin or closing sessions', async () => {
     const { registry, source, root } = await fixture();

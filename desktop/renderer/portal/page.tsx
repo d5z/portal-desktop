@@ -4,7 +4,7 @@ import { Icon } from '../shared/icons/icon';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useModel } from '../shared/hooks/use-model';
 import type { AppModel } from '../app/models/app';
-import { PortalStatus, portalDisplayName, portalStatus } from './status';
+import { PortalStatus, portalDisplayName, portalStatus, portalMessageText } from './status';
 export function Portal({
   model,
   embedded = false,
@@ -226,7 +226,7 @@ export function Portal({
           {state?.managed === false
             ? t('theBundledPortalHasntStartedResolve')
             : snapshot?.background?.enabled
-              ? t('stopDisablesLogin', { message: snapshot.background.message })
+              ? t('stopDisablesLogin', { message: portalMessageText(snapshot.background) })
               : t('backgroundModeAndLaunchAtLogin')}
         </p>
       </div>

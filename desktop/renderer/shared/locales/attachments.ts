@@ -188,4 +188,10 @@ export const messages = {
   parsedContentVersionMismatch: { en: 'Parsed content version mismatch', zh: '解析内容版本不匹配' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.shared.attachments': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.shared.attachments');

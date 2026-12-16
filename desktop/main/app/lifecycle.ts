@@ -119,7 +119,8 @@ export class DesktopLifecycle {
 
   /** OAuth result pages can only wake the window, never change the session. */
   private handleOAuthReturn(value: string) {
-    if (value !== 'being-app://connector/complete' && value !== 'being-app://login/complete') return;
+    if (value !== 'being-app://connector/complete' && value !== 'being-app://login/complete')
+      return;
     if (!this.windowReady) this.pendingOAuthReturn = true;
     else this.showWindow();
   }

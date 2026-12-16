@@ -1,4 +1,4 @@
-import { listSeparator, locale } from '../../../shared/i18n';
+import { listSeparator, locale, localeRuntime, type HostLocale } from '../../../shared/i18n';
 import { t } from '../../locales/plugins';
 import { fork, execFile, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +11,8 @@ import { packageName, readDshPackage } from './package';
 import { externalizePluginScripts } from './html';
 import {
   DEFAULT_DSH_SERVICE_CONFIG,
+  modelCompatibility,
+  modelCompatibilityText,
   type DshServiceConfig,
   type DshPlugin,
   type DshHostEntry as Entry,
@@ -102,6 +104,9 @@ export class DshPluginManager {
       ...(this.modelCompatibility ? { modelCompatibility: this.modelCompatibility } : {}),
     };
   }
+  updateLocale(locale: HostLocale) {
+    if (this.child?.connected) this.child.send({ type: 'locale', locale } satisfies DshHostRequest);
+  }
   async refreshModelCompatibility() {
     if (!this.resolveModel) return;
     const revision = ++this.modelRevision;
@@ -110,7 +115,7 @@ export class DshPluginManager {
   }
   clearModel() {
     this.modelRevision++;
-    this.publishModel({ supported: false, message: t('beingDisconnected') });
+    this.publishModel(modelCompatibility({ key: 'beingDisconnected' }));
   }
   private publishModel(compatibility: DshModelCompatibility, services?: DshServiceConfig) {
     this.modelCompatibility = compatibility;
@@ -556,7 +561,9 @@ export class DshPluginManager {
             this.onModelNotice?.(
               message.type === 'model-error'
                 ? message.message
-                : this.modelCompatibility?.message || t('generationUnsupported'),
+                : this.modelCompatibility
+                  ? modelCompatibilityText(this.modelCompatibility)
+                  : t('generationUnsupported'),
             );
           }
           if (message.type === 'open-client' && this.port) this.openClient?.();
@@ -574,6 +581,7 @@ export class DshPluginManager {
         });
         child.send({
           type: 'start',
+          locale: localeRuntime.hostState(),
           entries: this.entries,
           services: this.services,
           modelCompatibility: this.modelCompatibility,

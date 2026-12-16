@@ -1,4 +1,4 @@
-import { localeTag } from '../../shared/i18n';
+import { localeRuntime, localeTag } from '../../shared/i18n';
 import { t } from '../locales/plugins';
 import {
   MAX_PLUGIN_ICON_BYTES,
@@ -22,7 +22,7 @@ import {
   type PluginWorkRequestGrant,
   type PluginEvent,
 } from '../../shared/plugins/manifest';
-import { PLUGIN_SDK } from '../../shared/plugins/sdk';
+import { pluginSdk } from '../../shared/plugins/sdk';
 import { capabilityFor, eventCapability, type PluginServices } from './services';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import { pluginWorkRequest } from './work';
@@ -330,15 +330,16 @@ export class PluginRegistry {
       return { token, url: `beings://plugins/${token}.html` };
     });
   }
-  document(url: URL): Response {
+  document(url: URL, hostOrigin = 'beings://desktop'): Response {
     const token = /^\/([a-f0-9-]{36})\.html$/.exec(url.pathname)?.[1];
     const session = token && this.sessions.get(token);
     if (!session || url.search || url.hash)
       return new Response('Plugin session closed', { status: 404 });
-    const bootstrap = `<script data-channel="${token}" data-view="${session.view}" data-command="${session.command || ''}" data-slot="${session.slot || ''}">${PLUGIN_SDK}</script>`;
     const language = /<html\b[^>]*\slang\s*=/i.test(session.html)
       ? ''
       : `<html lang="${localeTag}">`;
+    const locales = language ? localeRuntime.fallbacks().join(' ') : '';
+    const bootstrap = `<script data-channel="${token}" data-origin="${hostOrigin}" data-locales="${locales}" data-view="${session.view}" data-command="${session.command || ''}" data-slot="${session.slot || ''}">${pluginSdk()}</script>`;
     return new Response(
       `<!doctype html>${language}${bootstrap}${session.html.replace(/<!doctype[^>]*>/i, '')}`,
       {

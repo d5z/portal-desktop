@@ -1,3 +1,4 @@
+import { useLocale } from '../hooks/use-locale';
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../locales/intelligent-ui';
 import { t as commonText } from '../locales/common';
@@ -17,6 +18,8 @@ export const IntelligentUI = memo(function IntelligentUI({
   streaming = false,
   ...actions
 }: UIActions & { source: string; streaming?: boolean }) {
+  useLocale();
+
   const parser = useRef(new UIStream());
   const [accepted, setAccepted] = useState<UIDocument | null>(null),
     [error, setError] = useState('');

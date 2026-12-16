@@ -61,7 +61,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
   const installing =
     agent && (agent.installing || (updating?.id === agent.id && updating.action === 'install'));
   const status = agent && connectionStatus({ ...agent, installing });
-  const guide = agent && workAgentGuides[agent.id];
+  const guide = agent && workAgentGuides()[agent.id];
   const loginCommand = agent?.runtime?.loginCommand;
   const busy = checking || !!updating;
   const copyCommand = (id: string, command: string, text: string) => {

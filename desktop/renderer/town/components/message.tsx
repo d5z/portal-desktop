@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/town';
 import { t as commonText } from '../../shared/locales/common';
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -44,6 +45,8 @@ export const TownMessage = memo(function TownMessage({
   selected: boolean;
   onSelect: (message: FeedMessage) => void;
 }) {
+  useLocale();
+
   const [replyOpen, setReplyOpen] = useState(false);
   const collapsible = m.content.length > 480 || m.content.split('\n').length > 8;
   const renderText = useCallback(

@@ -1,14 +1,12 @@
 import { t } from '../locales/common';
 import type { DesktopAPI } from '../../../shared/types';
 
-const restartMessage = t('fileRevealUnavailable');
-
 /** Empty string means the native reveal request was accepted. */
 export async function revealLocalFile(
   api: Pick<DesktopAPI, 'revealLocalFile'>,
   path: string,
 ): Promise<string> {
-  if (!api.revealLocalFile) return restartMessage;
+  if (!api.revealLocalFile) return t('fileRevealUnavailable');
   try {
     const result = await api.revealLocalFile(path);
     if (result === true || (result && typeof result === 'object' && result.ok)) return '';
@@ -19,7 +17,7 @@ export async function revealLocalFile(
     }
   } catch (error) {
     if (error instanceof Error && /No handler registered|No ipc handler/i.test(error.message))
-      return restartMessage;
+      return t('fileRevealUnavailable');
   }
   return t('unableToOpenContainingFolderTry');
 }

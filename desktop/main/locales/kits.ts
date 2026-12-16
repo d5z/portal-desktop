@@ -225,4 +225,10 @@ export const messages = {
   import: { en: 'Import', zh: '导入' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'main.kits': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'main.kits');

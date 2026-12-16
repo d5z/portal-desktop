@@ -319,6 +319,21 @@
   }
 }
 
+.library [data-layout='grid'] .workspaceMenu {
+  left: 2px;
+  right: auto;
+}
+.library [data-layout='list'] .tile:has(.workspaceMenu) {
+  .tileButton {
+    padding-inline-end: 70px;
+  }
+  .folderName {
+    padding-inline-end: 38px;
+  }
+  &:not(.folderTile) .workspaceMenu {
+    right: 38px;
+  }
+}
 .fileName {
   max-width: 100%;
   overflow: hidden;

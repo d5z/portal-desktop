@@ -1,4 +1,4 @@
-import { listSeparator, localeTag } from '../../../shared/i18n';
+import { localized, listSeparator, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/portal';
 import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -17,7 +17,7 @@ import { DrawerPresence, WorkspaceDrawer } from '../../shared/components/workspa
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import styles from './tasks.module.scss';
 
-const labels: Record<SceneTask['status'], string> = {
+const labels = localized((): Record<SceneTask['status'], string> => ({
   queued: t('queued'),
   running: t('running'),
   done: commonText('completed'),
@@ -27,7 +27,7 @@ const labels: Record<SceneTask['status'], string> = {
   unknown: t('syncingStatus'),
   budget_exhausted: t('limitReached'),
   timeout: t('timedOut'),
-};
+}));
 
 export function SubagentTasks({ app }: { app: AppModel }) {
   const [snapshot, setSnapshot] = useState<SceneTaskSnapshot>();
@@ -163,7 +163,7 @@ export function SubagentTaskPanel({
     });
   }
   function phase(task: SceneTask) {
-    if (task.status !== 'running') return labels[task.status];
+    if (task.status !== 'running') return labels()[task.status];
     const activity = details.find((item) => item.taskId === task.id)?.steps || [];
     const pending = activity.filter(
       (step) =>
@@ -285,7 +285,7 @@ export function SubagentTaskPanel({
                           : 'error'
                   }
                 />
-                <strong>{labels[selected.status]}</strong>
+                <strong>{labels()[selected.status]}</strong>
               </span>
               <span>
                 {elapsed(selected)}

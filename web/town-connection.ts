@@ -22,5 +22,5 @@ export function townCredentialKey(connection: TownConnection): string {
   return 'town-web:town:' + JSON.stringify(connection);
 }
 export function pairingPrompt(connection: TownConnection): string {
-  return townPairPrompt.replace(TOWN_ORIGIN, connection.townOrigin);
+  return townPairPrompt().replace(TOWN_ORIGIN, connection.townOrigin);
 }

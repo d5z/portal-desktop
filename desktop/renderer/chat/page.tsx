@@ -26,7 +26,7 @@ import type { IntelligentUIExamples, UIExampleId } from './components/intelligen
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { isWorkProjectId, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
-import { workProgressRows } from './models/work-progress';
+import { runLabels, workProgressRows } from './models/work-progress';
 import { currentWorkContext, splitSchedulingHint } from './models/scheduling';
 import {
   Component,
@@ -136,9 +136,10 @@ export function ChatView({
   const { viewport, narrow, nativeTouch } = useChatViewport(mobileWeb, !!state.host);
   const flow = useChatFlow(view);
   const { workState, progress, timelineItems, historyWindow, groupedMessages } = flow;
+  const statuses = runLabels();
   const workRows = useMemo(
-    () => workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId),
-    [progress, state.sceneTasks, state.currentScene.sceneId],
+    () => workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId, statuses),
+    [progress, state.sceneTasks, state.currentScene.sceneId, statuses],
   );
   const workContext =
     progress?.records.length || progress?.targets.length || workRows.length

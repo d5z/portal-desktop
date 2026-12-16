@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useState, type FormEvent } from 'react';
@@ -18,13 +19,13 @@ import { useExecutorModels } from '../hooks/use-executor-models';
 import { WorkPlan } from '../../shared/components/work-plan';
 import styles from '../work.module.scss';
 
-export const workRuleStatus: Record<WorkRule['status'], string> = {
+export const workRuleStatus = localized((): Record<WorkRule['status'], string> => ({
   paused: t('inactive'),
   armed: t('waitingForTrigger'),
   starting: t('starting'),
   started: t('dispatched'),
   failed: t('failedToStart'),
-};
+}));
 
 export function WorkOrchestration({
   work,
@@ -470,7 +471,7 @@ export function WorkAutomation({
         <strong>{title}</strong>
         <span>
           {rule
-            ? workRuleStatus[rule.status]
+            ? workRuleStatus()[rule.status]
             : inheritedReview
               ? t('useProjectDefault')
               : commonText('disabled')}

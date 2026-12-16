@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../locales/common';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { formatBytes } from '../lib/format-bytes';
@@ -13,12 +14,12 @@ import { useConfirmation } from './confirmation-dialog';
 import { HomeFileAction } from './being-files';
 
 export const ConnectorResourceAction = createContext<ConnectorResources | undefined>(undefined);
-export const workspaceCopyDeletionPrompt = {
+export const workspaceCopyDeletionPrompt = localized(() => ({
   title: t('deleteWorkspaceCopy'),
   message: t('deleteWorkspaceCopyConfirm'),
   buttons: [t('cancel'), t('deleteCopy')],
-};
-const labels: Record<ConnectorImport['state'], string> = {
+}));
+const labels = localized((): Record<ConnectorImport['state'], string> => ({
   pending: t('exportedWaitingToSave'),
   copying: t('exportedSavingToWorkspace'),
   write_unknown: t('confirmingSave'),
@@ -27,7 +28,7 @@ const labels: Record<ConnectorImport['state'], string> = {
   deleting: t('deletingWorkspaceCopy'),
   delete_unknown: t('confirmingDeletion'),
   deleted: t('workspaceCopyDeleted'),
-};
+}));
 export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportReceipt }) {
   const resources = useContext(ConnectorResourceAction),
     open = useContext(HomeFileAction);
@@ -124,7 +125,10 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
     setError('');
     clearTimeout(timer.current);
     try {
-      if (remove && !(await (resources.confirmDelete?.() ?? confirm(workspaceCopyDeletionPrompt))))
+      if (
+        remove &&
+        !(await (resources.confirmDelete?.() ?? confirm(workspaceCopyDeletionPrompt())))
+      )
         return;
       if (request !== revision.current) return;
       await resources.request(current, root + (remove ? '' : '/retry'), remove ? 'DELETE' : 'POST');
@@ -153,7 +157,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
           {connected && !confirmed && !error
             ? t('checkingWorkspaceSaveStatus')
             : value
-              ? labels[value.state]
+              ? labels()[value.state]
               : t('workspaceSaveUnconfirmed')}
         </p>
         {value?.size_bytes !== undefined && <small>{formatBytes(value.size_bytes)}</small>}

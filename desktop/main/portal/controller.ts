@@ -111,7 +111,13 @@ export async function createPortalController(options: {
     const state = await background.portalState();
     if (takeover.holdMessage) {
       startupNotice = errorLog.report('portal-takeover', takeover.holdMessage, t('switchFailed'));
-      portal.state = { ...state, phase: 'error', managed: false, message: startupNotice };
+      portal.state = {
+        ...state,
+        phase: 'error',
+        managed: false,
+        messageKey: undefined,
+        message: startupNotice,
+      };
       portal.emit('state', portal.state);
       return;
     }

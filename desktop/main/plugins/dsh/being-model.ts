@@ -1,9 +1,8 @@
-import { t } from '../../locales/plugins';
 import { llmPaths } from '../../../shared/llm';
 import type { Settings } from '../../../shared/types';
 import type { Connection } from '../../chat/connection';
 import { resolveSubagentModel } from './subagent-model';
-import type { DshModelCompatibility } from '../../../shared/plugins/dsh';
+import { modelCompatibility, type DshModelCompatibility } from '../../../shared/plugins/dsh';
 
 /** The current Being contract exposes configuration and conversational turns,
  * but no stateless generation endpoint accepting a plugin's system/messages. */
@@ -11,23 +10,19 @@ export async function inspectBeingModel(
   connected: boolean,
   request: (request: Request) => Promise<Response>,
 ): Promise<DshModelCompatibility> {
-  if (!connected) return { supported: false, message: t('beingDisconnected') };
+  if (!connected) return modelCompatibility({ key: 'beingDisconnected' });
   try {
     const response = await request(
       new Request('beings://chat' + llmPaths.config, { signal: AbortSignal.timeout(10000) }),
     );
     if (!response.ok)
-      return { supported: false, message: t('modelReadFailed', { status: response.status }) };
+      return modelCompatibility({ key: 'modelReadFailed', status: response.status });
     const config = await response.json();
     if (typeof config.model !== 'string' || !config.model.trim())
-      return { supported: false, message: t('modelMissing') };
-    return {
-      model: config.model,
-      supported: false,
-      message: t('modelChatOnly', { model: config.model }),
-    };
+      return modelCompatibility({ key: 'modelMissing' });
+    return modelCompatibility({ key: 'modelChatOnly', model: config.model });
   } catch {
-    return { supported: false, message: t('modelCheckFailed') };
+    return modelCompatibility({ key: 'modelCheckFailed' });
   }
 }
 
@@ -44,14 +39,9 @@ export async function resolvePluginModel(
   const being = await inspectBeingModel(connected, request);
   const fallback = await resolveSubagentModel(directory, settings, process.env, connection);
   if (currentConnection?.() !== connection)
-    return { compatibility: { supported: false, message: t('beingDisconnected') } };
+    return { compatibility: modelCompatibility({ key: 'beingDisconnected' }) };
   return {
     ...fallback,
-    compatibility: {
-      ...fallback.compatibility,
-      message: fallback.compatibility.supported
-        ? t('modelFallback', { being: being.message, subagent: fallback.compatibility.message })
-        : being.message + ' ' + fallback.compatibility.message,
-    },
+    compatibility: modelCompatibility(fallback.compatibility.reason!, being.reason),
   };
 }

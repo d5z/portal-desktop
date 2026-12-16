@@ -709,19 +709,20 @@ export const messages = {
   },
   reload: { en: 'Reload', zh: '重新加载' },
   displayLanguage: { en: 'Display language', zh: '界面语言' },
-  english: { en: 'English', zh: 'English' },
-  simplifiedChinese: { en: '简体中文', zh: '简体中文' },
+  languageUnavailable: { en: '{id} (unavailable)', zh: '{id}（暂不可用）' },
   languageSaveFailed: {
     en: "Couldn't save the language. Try again.",
     zh: '语言设置保存失败，请重试。',
-  },
-  languageRestart: {
-    en: 'Quit and reopen the app to apply a new language.',
-    zh: '更改语言后，完全退出并重新打开客户端生效。',
   },
   pinAction: { en: '{action}: {label}', zh: '{action}：{label}' },
   questionsOnDate: { en: 'Questions on {date}', zh: '{date}的提问' },
   imagePreview: { en: ' [Image: {alt}] ', zh: ' [图片：{alt}] ' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.app': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.app');

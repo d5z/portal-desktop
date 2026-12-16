@@ -1,4 +1,5 @@
-import { messages, t } from './locales/common';
+import { localeRuntime, localized, localizedLabels } from './i18n';
+import { t } from './locales/common';
 export type ThemeVariant = 'light' | 'dark';
 export type ThemeMode = ThemeVariant | 'system';
 
@@ -42,13 +43,13 @@ export const defaultThemes: Record<ThemeVariant, DesktopTheme> = {
   dark: { ink: '#F6F6F6', surface: '#141414', accent: '#5CB8FF', fonts: { ui: null, code: null } },
 };
 
-export const themePresets = {
-  portal: t('themePortal'),
-  ocean: t('themeOcean'),
-  forest: t('themeForest'),
-  plum: t('themePlum'),
-  custom: t('themeCustom'),
-} as const;
+export const themePresets = localizedLabels({
+  portal: () => t('themePortal'),
+  ocean: () => t('themeOcean'),
+  forest: () => t('themeForest'),
+  plum: () => t('themePlum'),
+  custom: () => t('themeCustom'),
+});
 export type ThemePreset = keyof typeof themePresets;
 const palette = (ink: string, surface: string, accent: string): DesktopTheme => ({
   ink,
@@ -223,11 +224,18 @@ export function exportCodexTheme(variant: ThemeVariant, value: unknown): string 
   );
 }
 
-export const beingThemeDraftPrompt = t('themeDraft');
+export const beingThemeDraftPrompt = () => t('themeDraft');
 
-// A saved draft can outlive the UI language in which it was composed.
-export function isBeingThemeDraft(line: string): boolean {
-  return Object.values(messages.themeDraft).some((prompt) => line.startsWith(prompt));
+const themePrompts = localized(() =>
+  Object.values(localeRuntime.translations('common', 'themeDraft')),
+);
+
+// New drafts keep their own prompt even after a language pack is removed.
+// Existing drafts and queued messages may only have the original text.
+export function isBeingThemeDraft(text: string, source?: string): boolean {
+  const startsLine = (prompt: string) =>
+    !!prompt && (text.startsWith(prompt) || text.includes('\n' + prompt));
+  return source ? startsLine(source) : themePrompts().some(startsLine);
 }
 
 export type BeingThemeProposal = {

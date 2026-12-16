@@ -4,6 +4,7 @@ import { PortalActions } from './portal-actions';
 import { DesktopThemes } from './desktop-themes';
 import { ChatSessions } from './chat-sessions';
 import { t } from '../../locales/app';
+import { t as sharedText } from '../../../shared/locales/common';
 import { ClientUpdates } from './client-updates';
 import type { ChatConnectorReauthorization } from '../../../shared/chat/connectors';
 import type { ConnectorContext } from '../../../shared/home/connectors';
@@ -379,6 +380,15 @@ export class AppModel extends Store {
   chatTopInset = 0;
   showReasoning = false;
   sceneCreationEnabled = false;
+  // IPC snapshots contain strings in the language that was active when they were sent.
+  chatSceneTitle(id: string | undefined) {
+    if (!id || !this.snapshot) return;
+    const { chatScene, chatSessions } = this.snapshot;
+    if (id === (chatSessions?.[0] ?? chatScene)?.scene_id) return sharedText('mainChat');
+    const scene =
+      id === chatScene?.scene_id ? chatScene : chatSessions?.find((row) => row.scene_id === id);
+    return scene?.scene_meta.scene_label;
+  }
   get canCreateChatScene(): boolean {
     return (
       this.sceneCreationEnabled && Boolean(this.hasToken && this.snapshot?.chatSessions?.length)
@@ -417,7 +427,9 @@ export class AppModel extends Store {
   }
   saving = false;
   formError = '';
-  portalNameHelp = '';
+  get portalNameHelp() {
+    return this.connectionDraft.portalNameHelp;
+  }
   private initializeRevision = 0;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};

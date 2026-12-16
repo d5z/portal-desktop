@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import type { WorkProject } from '../../../shared/work/types';
@@ -17,14 +17,19 @@ type MenuProps = Pick<
 >;
 type ProjectWithItems = WorkProject & { items: WorkItem[] };
 type SearchHit = { item: WorkItem; path: string };
-const projectSortOptions = [
-  { value: 'manual', label: t('manualSorting') },
-  { value: 'name', label: t('byName') },
-  { value: 'created', label: t('recentlyCreated') },
-] as const;
-type ProjectSort = (typeof projectSortOptions)[number]['value'];
+const projectSortOptions = localized(
+  () =>
+    [
+      { value: 'manual', label: t('manualSorting') },
+      { value: 'name', label: t('byName') },
+      { value: 'created', label: t('recentlyCreated') },
+    ] as const,
+);
+type ProjectSort = ReturnType<typeof projectSortOptions>[number]['value'];
 type ProjectNavigation = { sort: ProjectSort; order: string[] };
-const projectNamesOrder = new Intl.Collator(localeTag, { numeric: true, sensitivity: 'base' });
+const projectNamesOrder = localized(
+  () => new Intl.Collator(localeTag, { numeric: true, sensitivity: 'base' }),
+);
 
 function readProjectNavigation(key: string): ProjectNavigation {
   try {
@@ -32,7 +37,7 @@ function readProjectNavigation(key: string): ProjectNavigation {
       localStorage.getItem(key) || 'null',
     ) as Partial<ProjectNavigation> | null;
     const sort =
-      projectSortOptions.find((option) => option.value === saved?.sort)?.value ?? 'manual';
+      projectSortOptions().find((option) => option.value === saved?.sort)?.value ?? 'manual';
     return {
       sort,
       order: Array.isArray(saved?.order) ? saved.order.filter((id) => typeof id === 'string') : [],
@@ -99,18 +104,19 @@ export function WorkProjectList({
     localStorage.setItem(preferencesKey, JSON.stringify(next));
     setNavigation(next);
   };
+  const order = projectNamesOrder();
   const sortedProjects = useMemo(() => {
     const ranks = new Map(navigation.order.map((id, index) => [id, index]));
     return [...projects].sort((a, b) => {
       if (a.id === 'unassigned' || b.id === 'unassigned')
         return Number(b.id === 'unassigned') - Number(a.id === 'unassigned');
-      if (navigation.sort === 'name') return projectNamesOrder.compare(a.name, b.name);
+      if (navigation.sort === 'name') return order.compare(a.name, b.name);
       if (navigation.sort === 'created') return b.createdAt - a.createdAt;
       return (
         (ranks.get(a.id) ?? navigation.order.length) - (ranks.get(b.id) ?? navigation.order.length)
       );
     });
-  }, [navigation, projects]);
+  }, [navigation, projects, order]);
   const canSort = projects.filter((project) => project.id !== 'unassigned').length > 1;
   const clearDrag = () => {
     draggedProject.current = undefined;
@@ -310,7 +316,7 @@ export function WorkProjectList({
                 width={176}
                 className={styles.projectSort}
                 value={navigation.sort}
-                options={projectSortOptions}
+                options={projectSortOptions()}
                 onChange={(sort) => saveNavigation({ ...navigation, sort })}
               >
                 <WorkIcon name="more" width="16" height="16" />

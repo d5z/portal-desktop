@@ -42,7 +42,7 @@ import styles from '../work.module.scss';
 import detailStyles from '../components/item-details.module.scss';
 
 function dispatchStatus(item: WorkItem, status: ReturnType<typeof workDispatchStatus>) {
-  if (status === 'queued') return workQueueNotice;
+  if (status === 'queued') return workQueueNotice();
   if (status === 'starting') return t('waitingForExecutor');
   if (status === 'unconfirmed') return t('unconfirmedLaunch');
   if (status === 'pending')
@@ -169,7 +169,7 @@ export function WorkTaskDetail({
       const reply = await work.workRequest<{ status: string }>('items/' + item.id + '/dispatch');
       setLastCheck(
         reply.status === 'queued'
-          ? workQueueNotice
+          ? workQueueNotice()
           : reply.status === 'started'
             ? t('originalSessionFound')
             : reply.status === 'starting'

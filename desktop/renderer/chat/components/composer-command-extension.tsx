@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/chat';
 import { Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
@@ -14,7 +15,7 @@ export type WorkReferencePresentation = (
 
 const nodeName = 'composerCommand';
 const commandFor = (token: string) =>
-  composerCommands.find((command) =>
+  composerCommands().find((command) =>
     [command.id, ...command.aliases].some(
       (name) => '/' + name.toLowerCase() === token.toLowerCase(),
     ),
@@ -90,6 +91,8 @@ function normalizeCommands(state: EditorState) {
 }
 
 function CommandLabel({ node, selected, extension, editor, getPos }: NodeViewProps) {
+  useLocale();
+
   const command = commandFor(node.attrs.token);
   const mention = !!node.attrs.href;
   const reference = mention ? extension.options.workReference?.(node.attrs.href) : undefined;

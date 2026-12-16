@@ -1,3 +1,4 @@
+import { localizedLabels } from '../i18n';
 import { t } from '../locales/common';
 export type ChatSceneActivity =
   | 'queued'
@@ -14,22 +15,22 @@ export type ChatSceneActivity =
   | 'result-ready'
   | 'callback-failed'
   | 'stopped';
-export const CHAT_SCENE_ACTIVITY_LABELS: Record<ChatSceneActivity, string> = {
-  queued: t('queued'),
-  thinking: t('thinking'),
-  replying: t('replying'),
-  working: t('working'),
-  waiting: t('waiting'),
-  reconnecting: t('reconnecting'),
-  timeout: t('replyTimeout'),
-  done: t('replied'),
-  error: t('executionFailed'),
-  stopped: t('stopped'),
-  'send-failed': t('sendFailed'),
-  'task-failed': t('backgroundTaskFailed'),
-  'result-ready': t('resultReady'),
-  'callback-failed': t('callbackFailed'),
-};
+export const CHAT_SCENE_ACTIVITY_LABELS: Record<ChatSceneActivity, string> = localizedLabels({
+  queued: () => t('queued'),
+  thinking: () => t('thinking'),
+  replying: () => t('replying'),
+  working: () => t('working'),
+  waiting: () => t('waiting'),
+  reconnecting: () => t('reconnecting'),
+  timeout: () => t('replyTimeout'),
+  done: () => t('replied'),
+  error: () => t('executionFailed'),
+  stopped: () => t('stopped'),
+  'send-failed': () => t('sendFailed'),
+  'task-failed': () => t('backgroundTaskFailed'),
+  'result-ready': () => t('resultReady'),
+  'callback-failed': () => t('callbackFailed'),
+});
 export function isChatSceneActivityMap(
   activity: unknown,
 ): activity is Record<string, ChatSceneActivity> {
@@ -46,9 +47,10 @@ export function isChatSceneActivityMap(
     )
   );
 }
-export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, string>> = {
-  'send-failed': t('sendFailedHelp'),
-  'task-failed': t('backgroundTaskHelp'),
-  error: t('executionFailedHelp'),
-  timeout: t('replyTimeoutHelp'),
-};
+export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, string>> =
+  localizedLabels({
+    'send-failed': () => t('sendFailedHelp'),
+    'task-failed': () => t('backgroundTaskHelp'),
+    error: () => t('executionFailedHelp'),
+    timeout: () => t('replyTimeoutHelp'),
+  });

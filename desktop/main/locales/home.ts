@@ -367,4 +367,10 @@ export const messages = {
   webError: { en: '{message} (HTTP {status} · {code})', zh: '{message}（HTTP {status} · {code}）' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'main.home': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'main.home');

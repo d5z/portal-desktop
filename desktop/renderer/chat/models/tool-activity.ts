@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { connectorImport, isConnectorImportId } from '../../../shared/home/connectors';
 import {
@@ -114,7 +115,7 @@ function contentText(value: unknown): string {
     .join('\n');
 }
 
-const toolLabels: Record<string, string> = {
+const toolLabels = localized((): Record<string, string> => ({
   thinking: t('thinking'),
   remember: t('recalling'),
   learn: t('reflecting'),
@@ -126,7 +127,7 @@ const toolLabels: Record<string, string> = {
   list_files: t('inspecting'),
   portal_exec: t('running'),
   act: t('takingAction'),
-};
+}));
 
 function preview(text: string, limit: number) {
   return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
@@ -187,7 +188,7 @@ export function newToolActivity(
     id,
     toolCallId,
     name,
-    label: toolLabels[name] || t('takingAction'),
+    label: toolLabels()[name] || t('takingAction'),
     arg: toolArgument(data.input),
     ts: now,
     inputDetail: bounded(inputDetail),

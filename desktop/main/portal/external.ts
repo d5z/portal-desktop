@@ -435,7 +435,6 @@ export class ExternalPortalObserver {
         );
         const state = portalSampleState(sample);
         return {
-          ...state,
           phase: sample ? state.phase : 'external',
           pid,
           managed: false,

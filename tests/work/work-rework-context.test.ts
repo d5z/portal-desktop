@@ -3,7 +3,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { expect, it, vi } from 'vitest';
 import { missingReworkFeedback, reworkDraft } from '../../desktop/renderer/work/models/rework-context';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
-import { initializeLocale, locale } from '../../desktop/shared/i18n';
+import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
 import type { WorkExecutionVersion } from '../../desktop/shared/work/domain';
 
 const delivery: WorkExecutionVersion = {
@@ -35,6 +35,7 @@ it.each(['zh', 'en'] as const)('keeps the original delivery source and %s receip
     expect(message).toContain(file.source);
     expect(message).not.toContain(file.path);
     expect(message).not.toContain('/another/task.html');
+    initializeLocale(language === 'zh' ? 'en' : 'zh');
     expect(missingReworkFeedback(message)).toBe(true);
     expect(message).toContain('WORK_NEEDS_INPUT');
     expect(message).toContain('WORK_DELIVERED');
@@ -98,6 +99,7 @@ it.each(['zh', 'en'] as const)('requires feedback before sending a %s rework dra
     vi.stubGlobal('fetch', send);
     vi.spyOn(work, 'refresh').mockResolvedValue(undefined);
     const draft = 'Earlier note\n\n' + reworkDraft({ title: 'Report' }, delivery, '', '');
+    initializeLocale(language === 'zh' ? 'en' : 'zh');
     const attachment = new File(['notes'], 'notes.txt', { type: 'text/plain' });
     work.runs.addDraftAttachments([attachment]);
     for (const empty of [draft, draft + ' \t\n', draft + '&nbsp;\u200b', draft.slice(0, -1), draft.slice(0, draft.lastIndexOf('\n'))]) {
@@ -121,6 +123,39 @@ it.each(['zh', 'en'] as const)('requires feedback before sending a %s rework dra
     }
   } finally {
     vi.unstubAllGlobals();
+    initializeLocale(previous);
+  }
+});
+
+it('keeps the original rework boundary when the language pack is unloaded during an edit', () => {
+  const previous = locale;
+  const remove = localeRuntime.addLanguage({ id: 'qaa', label: 'Test', fallback: 'en' });
+  const removeReceipt = localeRuntime.register('shared.work', 'qaa', { reworkReceipt: 'Return the edited files.' });
+  const removeLabel = localeRuntime.register('renderer.work', 'qaa', { changesNeeded: 'Edits:' });
+  const work = new WorkModel();
+  work.configure('one');
+  const task = { id: delivery.taskId, sceneId: 'main', createdAt: 1, status: 'done' as const };
+  work.snapshot = { endpoint: 'one', tasks: [task] };
+  work.selectedId = task.id;
+  try {
+    initializeLocale('qaa');
+    const text = reworkDraft({ title: 'Report' }, delivery, '', '');
+    work.runs.appendReworkDraft(task.id, text);
+    initializeLocale('zh');
+    expect(missingReworkFeedback(text)).toBe(true);
+    removeLabel();
+    removeReceipt();
+    remove();
+    work.drafts[task.id] = 'Edited introduction\n\n' + text + '&nbsp;\u200b';
+    expect(work.runs.missingReworkFeedback).toBe(true);
+    work.drafts[task.id] = text + ' Fix the header.';
+    expect(work.runs.missingReworkFeedback).toBe(false);
+    work.drafts[task.id] = 'A regular message ending with Edits:';
+    expect(work.runs.missingReworkFeedback).toBe(false);
+  } finally {
+    removeLabel();
+    removeReceipt();
+    remove();
     initializeLocale(previous);
   }
 });

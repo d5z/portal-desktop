@@ -1,4 +1,5 @@
-import { listSeparator } from '../../../shared/i18n';
+import { useLocale } from '../../shared/hooks/use-locale';
+import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -27,29 +28,32 @@ import {
   type ToggleTool,
 } from '../models/catalog';
 
-const statusLabels = {
-  awaiting_account: t('waitingForAccountAuthorization'),
-  preparing: t('preparingTools'),
-  ready: t('toolsReady'),
-  needs_auth: t('reconnectRequired'),
-  paused: t('toolsPaused'),
-  failed: t('connectionOrToolSetupFailed'),
-  unknown: t('resultPending'),
-  expired: t('connectionExpired'),
-  cancelled: t('connectionCanceled'),
-  degraded: t('someToolsHaveErrors'),
-  waiting_device: t('waitingForTheDeviceToConnect'),
-  unsupported_auth_channel: t('unsupportedAuthentication'),
-  blocked: t('toolExecutionBlocked'),
-  disabled: t('toolsPaused'),
-  removed: t('appRemoved'),
-} satisfies Record<
-  HomeConnectorInstallation['status'] | HomeConnectorEnableState['status'],
-  string
->;
+const statusLabels = localized(
+  () =>
+    ({
+      awaiting_account: t('waitingForAccountAuthorization'),
+      preparing: t('preparingTools'),
+      ready: t('toolsReady'),
+      needs_auth: t('reconnectRequired'),
+      paused: t('toolsPaused'),
+      failed: t('connectionOrToolSetupFailed'),
+      unknown: t('resultPending'),
+      expired: t('connectionExpired'),
+      cancelled: t('connectionCanceled'),
+      degraded: t('someToolsHaveErrors'),
+      waiting_device: t('waitingForTheDeviceToConnect'),
+      unsupported_auth_channel: t('unsupportedAuthentication'),
+      blocked: t('toolExecutionBlocked'),
+      disabled: t('toolsPaused'),
+      removed: t('appRemoved'),
+    }) satisfies Record<
+      HomeConnectorInstallation['status'] | HomeConnectorEnableState['status'],
+      string
+    >,
+);
 const statusLabel = (
   status: HomeConnectorInstallation['status'] | HomeConnectorEnableState['status'],
-) => statusLabels[status] || t('statusUnconfirmed');
+) => statusLabels()[status] || t('statusUnconfirmed');
 const runtimeTabLabel = (runtime: string) => (runtime === 'local' ? t('local') : t('cloud'));
 
 const ConnectorToolRow = memo(function ConnectorToolRow({
@@ -63,6 +67,8 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
   disabled: boolean;
   onToggle: ToggleTool;
 }) {
+  useLocale();
+
   return (
     <label className="connector-tool">
       <span>

@@ -1,5 +1,5 @@
 import { t } from '../../locales/work';
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import type { SceneTask } from '../../../shared/subagent/tasks';
@@ -32,13 +32,16 @@ export const taskDateTime = (value: number) =>
     minute: '2-digit',
   });
 
-const runTime = new Intl.DateTimeFormat(localeTag, {
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const runTime = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }),
+);
 
 export function WorkTaskExecution({
   visibleResultId,
@@ -170,7 +173,7 @@ export function WorkTaskExecutionDetails({
               {at && (
                 <>
                   {' '}
-                  · <time dateTime={at.toISOString()}>{runTime.format(at)}</time>
+                  · <time dateTime={at.toISOString()}>{runTime().format(at)}</time>
                 </>
               )}
             </small>
@@ -226,14 +229,14 @@ export function WorkTaskExecutionDetails({
   );
 }
 
-const groupRunStatus: Record<string, string> = {
+const groupRunStatus = localized((): Record<string, string> => ({
   ...workStatus,
   unknown: t('verifyRunStatus'),
   pending: t('readyToResumeDispatch'),
   starting: t('dispatching'),
   unconfirmed: t('awaitingDispatchConfirmation'),
   removed: t('removed'),
-};
+}));
 
 export function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem }) {
   const groups = item.runGroups || [];
@@ -338,7 +341,7 @@ export function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem 
               </span>
             </button>
             <span title={run.error || run.question?.prompt}>
-              {groupRunStatus[run.status] || run.status}
+              {groupRunStatus()[run.status] || run.status}
               {run.delivery_version !== undefined &&
                 t('deliverySuffix', { delivery_version: run.delivery_version })}
             </span>

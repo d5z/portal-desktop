@@ -1,14 +1,15 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import type { workCompletion } from '../../../shared/work/domain';
 import WarmTooltip from '../../shared/components/react-bits/WarmTooltip';
 import styles from './progress.module.scss';
 
-const scopes = {
+const scopes = localized(() => ({
   goal: { label: t('topLevelTaskProgress'), basis: t('goalProgressHint') },
   project: { label: t('taskCompletion'), basis: t('projectProgressHint') },
   subtasks: { label: t('subtaskCompletion'), basis: t('subtaskProgressHint') },
   round: { label: t('taskCompletion'), basis: t('roundProgressHint') },
-};
+}));
 
 export function WorkProgressRing({
   fraction,
@@ -63,7 +64,7 @@ export function WorkProgress({
   iconOnly,
 }: {
   completion: ReturnType<typeof workCompletion>;
-  scope: keyof typeof scopes;
+  scope: keyof ReturnType<typeof scopes>;
   size?: 16 | 20;
   iconOnly?: boolean;
 }) {
@@ -80,7 +81,7 @@ export function WorkProgress({
         {counts}
       </span>
     );
-  const { label, basis } = scopes[scope];
+  const { label, basis } = scopes()[scope];
   return (
     <WarmTooltip
       content={

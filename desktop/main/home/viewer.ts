@@ -1,5 +1,5 @@
 import { t } from '../locales/home';
-import { locale } from '../../shared/i18n';
+import { locale, localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from '../app/events';
 import { BaseWindow, WebContentsView, session, ipcMain, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -247,6 +247,7 @@ export class HomeViewer {
     if (this.view && !this.view.webContents.isDestroyed())
       sendDesktopEvent(this.view.webContents, 'home-viewer:event', {
         type: 'presentation',
+        locale: localeRuntime.hostState(),
         preview: b?.presentation !== 'browser',
         visible,
         dark: b?.dark === true,

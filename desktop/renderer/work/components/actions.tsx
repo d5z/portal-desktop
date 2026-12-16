@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import type { useSidebarLayout } from './sidebar';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -32,12 +33,12 @@ export type WorkMenuAction = WorkTaskMenuAction & {
   danger?: boolean;
   group?: 'open' | 'edit' | 'organize' | 'copy' | 'delete';
 };
-const deleteCopy = {
+const deleteCopy = localized(() => ({
   project: { label: t('project'), detail: t('retainFiles') },
   goal: { label: commonText('goal'), detail: t('retainFiles') },
   item: { label: commonText('task'), detail: t('deleteTaskDetails') },
   importedTask: { label: commonText('task'), detail: t('removeImportedTaskDetails') },
-};
+}));
 
 export function useWorkActions(
   app: AppModel,
@@ -86,13 +87,13 @@ export function useWorkActions(
   }>();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState<{
-    kind: keyof typeof deleteCopy;
+    kind: keyof ReturnType<typeof deleteCopy>;
     id: string;
     title: string;
     endpoint: string;
     removeRelated: boolean;
   }>();
-  const deletion = deleting && deleteCopy[deleting.kind];
+  const deletion = deleting && deleteCopy()[deleting.kind];
   const linkedProjects =
     deleting?.kind === 'goal'
       ? work.projects.filter((project) => project.goalId === deleting.id)
@@ -176,7 +177,7 @@ export function useWorkActions(
     };
     return {
       'aria-haspopup': 'menu' as const,
-      'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),
+      'aria-keyshortcuts': shortcutAria(shortcuts().context.keys),
       onContextMenu: open,
       onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
         if (isContextMenuShortcut(event.nativeEvent)) open(event);
@@ -188,7 +189,7 @@ export function useWorkActions(
       await app.api.copyText(value);
       app.toast(t('copied', { label }), true);
     });
-  const confirmDelete = (kind: keyof typeof deleteCopy, id: string, title: string) => {
+  const confirmDelete = (kind: keyof ReturnType<typeof deleteCopy>, id: string, title: string) => {
     setDeleteError('');
     setDeleting({ kind, id, title, endpoint, removeRelated: false });
   };
@@ -307,7 +308,8 @@ export function useWorkActions(
       };
       const rows: WorkMenuAction[] = [
         {
-          label: item.stage === 'blocked' ? beingTaskActions.blocked.label : t('discussWithBeing'),
+          label:
+            item.stage === 'blocked' ? beingTaskActions().blocked.label : t('discussWithBeing'),
           icon: 'conversation',
           group: 'open',
           run: () => void app.run(() => discussItem(item)),
@@ -415,7 +417,7 @@ export function useWorkActions(
       ];
       if (run && workSessionStages[run.status] === 'blocked')
         actions.push({
-          label: beingTaskActions.blocked.label,
+          label: beingTaskActions().blocked.label,
           icon: 'conversation',
           run: () => void app.run(() => discussSession(title, run)),
         });
@@ -470,14 +472,14 @@ export function useWorkActions(
     const reference = workDraftLink(title, run.id);
     return app.draftWorkMessage(
       workSessionStages[run.status] === 'blocked'
-        ? beingTaskActions.blocked.draft(reference)
+        ? beingTaskActions().blocked.draft(reference)
         : t('sessionDraft', { reference }),
       run.sceneId,
     );
   };
   const discussItem = (item: WorkItem) => {
     const { stage } = item;
-    const { draft } = beingTaskActions[stage];
+    const { draft } = beingTaskActions()[stage];
     const execution =
       stage === 'review' || stage === 'done' ? workReviewExecution(item) : item.executions?.at(-1);
     const runId =

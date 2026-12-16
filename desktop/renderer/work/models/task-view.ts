@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { localeTag } from '../../../shared/i18n';
+import { localizedLabels, localized, localeTag } from '../../../shared/i18n';
 import type { WorkProject } from '../../../shared/work/types';
 import {
   workDependencyIds,
@@ -24,29 +24,29 @@ export const taskListStages: WorkStage[] = [
   'cancelled',
 ];
 
-export const taskFilterLabels = {
-  projectId: t('project'),
-  goal: commonText('goal'),
-  stage: t('stage'),
-  lifecycle: t('lifecycle'),
-  priority: t('priority'),
-  labels: t('labels'),
-  dueDate: t('due'),
-} as const;
+export const taskFilterLabels = localizedLabels({
+  projectId: () => t('project'),
+  goal: () => commonText('goal'),
+  stage: () => t('stage'),
+  lifecycle: () => t('lifecycle'),
+  priority: () => t('priority'),
+  labels: () => t('labels'),
+  dueDate: () => t('due'),
+});
 export type TaskFilterField = keyof typeof taskFilterLabels;
 export type TaskFilters = Partial<Record<TaskFilterField, string[]>>;
 export type TaskOption = { value: string; label: string; detail?: string };
 export type TaskFilterOptions = Record<TaskFilterField, TaskOption[]>;
 
-export const taskGroupLabels = {
-  auto: t('default'),
-  stage: t('stage'),
-  project: t('project'),
-  priority: t('priority'),
-  labels: t('labels'),
-  dueDate: t('due'),
-  none: t('ungrouped'),
-} as const;
+export const taskGroupLabels = localizedLabels({
+  auto: () => t('default'),
+  stage: () => t('stage'),
+  project: () => t('project'),
+  priority: () => t('priority'),
+  labels: () => t('labels'),
+  dueDate: () => t('due'),
+  none: () => t('ungrouped'),
+});
 export type TaskGrouping = Exclude<keyof typeof taskGroupLabels, 'auto'>;
 
 export type TaskGroup = {
@@ -59,21 +59,21 @@ export type TaskGroup = {
   project?: WorkProject;
   stage?: WorkStage;
 };
-export const taskSortLabels = {
-  manual: t('manualOrder'),
-  updated: t('lastUpdated'),
-  created: t('created'),
-  title: t('taskName'),
-  priority: t('priority'),
-  dueDate: t('due'),
-} as const;
-export const taskDisplayLabels = {
-  project: t('project'),
-  execution: t('runDetails'),
-  priority: t('priority'),
-  dueDate: t('due'),
-  labels: t('labels'),
-} as const;
+export const taskSortLabels = localizedLabels({
+  manual: () => t('manualOrder'),
+  updated: () => t('lastUpdated'),
+  created: () => t('created'),
+  title: () => t('taskName'),
+  priority: () => t('priority'),
+  dueDate: () => t('due'),
+});
+export const taskDisplayLabels = localizedLabels({
+  project: () => t('project'),
+  execution: () => t('runDetails'),
+  priority: () => t('priority'),
+  dueDate: () => t('due'),
+  labels: () => t('labels'),
+});
 export type TaskDisplayField = keyof typeof taskDisplayLabels;
 export interface TaskDisplay {
   layout: WorkTaskLayout;
@@ -278,11 +278,11 @@ export function taskViewPresentation(display: TaskDisplay, scope: string, filter
 }
 
 export const taskProjectId = (row: WorkItem) => row.projectId || 'unassigned';
-const lifecycleLabels = {
+const lifecycleLabels = localized(() => ({
   active: t('incomplete'),
   done: commonText('completed'),
   cancelled: t('cancelled'),
-};
+}));
 const lifecycle = (stage: WorkStage) =>
   stage === 'done' || stage === 'cancelled' ? stage : 'active';
 const includes = (values: string[] | undefined, value: string) =>
@@ -340,7 +340,7 @@ export function taskFilterOptions(
           })),
         ],
     stage: taskListStages.map((value) => ({ value, label: workStages[value] })),
-    lifecycle: Object.entries(lifecycleLabels).map(([value, label]) => ({ value, label })),
+    lifecycle: Object.entries(lifecycleLabels()).map(([value, label]) => ({ value, label })),
     priority: priorityOrder.map((value) => ({ value, label: workPriorities[value] })),
     labels: [
       { value: '', label: t('noLabels') },

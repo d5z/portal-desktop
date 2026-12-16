@@ -1,21 +1,26 @@
 /** DSH package identity stays separate from the existing Town HTML Plugin SDK. */
+import type { HostLocale } from '../i18n';
+import { t } from '../locales/dsh';
 import type { DshServiceConfig } from '../../../plugins/sdk/dsh';
 export type { DshServiceConfig } from '../../../plugins/sdk/dsh';
 export interface DshMissingClient {
   kind: 'module' | 'service';
   ids: string[];
 }
+export type DshLimitation = 'modelService' | 'speechUnsupported';
+export type DshPackageText = Record<string, string> & { en: string };
 export interface DshPlugin {
   id: string;
   version: string;
   description: string;
+  meta?: { title: DshPackageText; description: DshPackageText };
   source: string;
   enabled: boolean;
   installedAt: string;
   error?: string;
   missingServices?: string[];
   missingClient?: DshMissingClient;
-  limitations?: string[];
+  limitations?: DshLimitation[];
   config?: Record<string, unknown>;
   status: 'disabled' | 'active' | 'blocked' | 'error';
 }
@@ -28,11 +33,13 @@ export interface DshHostEntry {
 export type DshHostRequest =
   | {
       type: 'start';
+      locale: HostLocale;
       entries: DshHostEntry[];
       services: DshServiceConfig;
       modelCompatibility?: DshModelCompatibility;
     }
   | { type: 'model-compatibility'; value?: DshModelCompatibility; services: DshServiceConfig }
+  | { type: 'locale'; locale: HostLocale }
   | { type: 'shutdown' };
 
 export type DshHostEvent =
@@ -89,11 +96,74 @@ export interface DshPluginAPI {
   remove(id: string): Promise<boolean>;
   configure(id: string, config: Record<string, unknown>): Promise<void>;
 }
+export type DshModelReason =
+  | {
+      key:
+        | 'beingDisconnected'
+        | 'modelMissing'
+        | 'modelCheckFailed'
+        | 'subagentMissing'
+        | 'subagentReadError'
+        | 'subagentDisabled'
+        | 'subagentEndpoint'
+        | 'subagentGatewayUnauthorized'
+        | 'subagentCredentials'
+        | 'subagentKeyMissing';
+    }
+  | { key: 'modelReadFailed'; status: number }
+  | { key: 'modelChatOnly'; model: string }
+  | { key: 'subagentProtocol'; modelId: string; protocol: string }
+  | { key: 'subagentModel'; modelId: string };
+
 export interface DshModelCompatibility {
   model?: string;
   supported: boolean;
+  // Keep the original text for hosts without structured status information.
   message: string;
+  reason?: DshModelReason;
+  being?: DshModelReason;
 }
+
+function reasonText(reason: DshModelReason) {
+  switch (reason.key) {
+    case 'modelReadFailed':
+      return t('modelReadFailed', reason);
+    case 'modelChatOnly':
+      return t('modelChatOnly', reason);
+    case 'subagentProtocol':
+      return t('subagentProtocol', reason);
+    case 'subagentModel':
+      return t('subagentModel', reason);
+    default:
+      return t(reason.key);
+  }
+}
+
+export function modelCompatibilityText(status: DshModelCompatibility) {
+  if (!status.reason) return status.message;
+  const detail = reasonText(status.reason);
+  if (!status.being) return detail;
+  const being = reasonText(status.being);
+  return status.supported ? t('modelFallback', { being, subagent: detail }) : being + ' ' + detail;
+}
+
+export function modelCompatibility(reason: DshModelReason, being?: DshModelReason) {
+  const status: DshModelCompatibility = {
+    reason,
+    being,
+    supported: reason.key === 'subagentModel',
+    message: '',
+    model:
+      reason.key === 'subagentModel'
+        ? reason.modelId
+        : reason.key === 'modelChatOnly'
+          ? reason.model
+          : undefined,
+  };
+  status.message = modelCompatibilityText(status);
+  return status;
+}
+
 export const DSH_SLOTS = [
   'settings.section',
   'settings.trigger',

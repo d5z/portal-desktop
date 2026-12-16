@@ -1,3 +1,4 @@
+import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/plugins';
 import { t as commonText } from '../shared/locales/common';
 import { useEffect, useState } from 'react';
@@ -6,6 +7,8 @@ import { PluginFrame } from './page';
 import { errorText } from '../shared/models/store';
 
 export function PluginWindow({ api }: { api: PluginWindowAPI }) {
+  useLocale();
+
   const [info, setInfo] = useState<PluginWindowInfo>();
   const [error, setError] = useState('');
   const [returning, setReturning] = useState(false);

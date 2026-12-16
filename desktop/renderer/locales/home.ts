@@ -665,4 +665,10 @@ export const messages = {
   showMore: { en: 'Show {count} more', zh: '另有 {count} 个' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.home': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.home');

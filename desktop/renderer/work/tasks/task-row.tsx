@@ -30,7 +30,9 @@ export type WorkTaskMenuProps = Pick<
 
 export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map((value) => ({
   value,
-  label: workStages[value],
+  get label() {
+    return workStages[value];
+  },
   icon: <WorkStageMark stage={value} />,
   danger: value === 'cancelled',
 }));

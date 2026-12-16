@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -10,13 +11,13 @@ import {
 } from '../../../shared/home/connectors';
 import { publicErrorMessage } from '../../../shared/errors';
 
-const labels: Record<WeixinAutoChannel['state'], string> = {
+const labels = localized((): Record<WeixinAutoChannel['state'], string> => ({
   starting: t('startingAutomaticReplies'),
   running: t('automaticRepliesActive'),
   stopped: t('automaticRepliesStopped'),
   reauth_required: t('reconnectWechat'),
   error: t('automaticReplyError'),
-};
+}));
 
 interface ChannelScope {
   signal: AbortSignal;
@@ -199,7 +200,7 @@ export function WeixinAutoChannelSettingsCard({
         <div className="connector-auto-channel-copy">
           {channel && (
             <>
-              <strong role="status">{labels[channel.state]}</strong>
+              <strong role="status">{labels()[channel.state]}</strong>
               {channel.state === 'running' && <small>{t('autoRepliesHint')}</small>}
               {channel.state === 'starting' && <small>{t('waitUntilTheServiceIsRunning')}</small>}
               {channel.state === 'error' && <small>{t('checkTheConnectionAndErrorDetails')}</small>}

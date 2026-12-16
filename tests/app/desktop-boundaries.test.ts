@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
@@ -10,7 +10,7 @@ import { createTrustedHandler } from '../../desktop/main/app/ipc';
 import { DesktopLifecycle } from '../../desktop/main/app/lifecycle';
 import { MutationQueue } from '../../desktop/main/app/mutations';
 import type { invoke } from '../../desktop/preload/ipc';
-import type { LanguagePreference } from '../../desktop/shared/i18n';
+import { initializeLocale, locale, localeRuntime, type LanguagePreference } from '../../desktop/shared/i18n';
 import type { DesktopAPI } from '../../desktop/shared/types';
 
 const mocks = vi.hoisted(() => ({
@@ -187,14 +187,18 @@ describe('trusted desktop IPC', () => {
     expectTypeOf<typeof invoke<'beings:attachment-source'>>().parameters.toEqualTypeOf<['beings:attachment-source', string]>();
 
     const directory = await mkdtemp(path.join(os.tmpdir(), 'town-ipc-'));
+    const previous = locale;
+    initializeLocale('zh');
+    let stop: (() => void) | undefined;
     try {
       const { loadAppearance } = await import('../../desktop/main/app/appearance');
       const appearance = await loadAppearance(directory, () => null);
-      appearance.registerIpc(handle, new MutationQueue().run, vi.fn());
+      const changed = vi.fn();
       handle('beings:update-state', () => ({ phase: 'idle' as const, currentVersion: '1', message: '', releaseUrl: '' }));
       mocks.invoke.mockImplementation((channel, ...args) => mocks.handlers.get(channel)!(eventFor(contents, frame), ...args));
       vi.stubGlobal('process', { ...process, isMainFrame: true });
       await import('../../desktop/preload/preload');
+      stop = appearance.registerIpc(handle, new MutationQueue().run, vi.fn(), changed);
       const [name, api] = mocks.expose.mock.calls[0] as [string, DesktopAPI];
       expect(name).toBe('beings');
       expect(api).not.toHaveProperty('invoke');
@@ -205,7 +209,37 @@ describe('trusted desktop IPC', () => {
       await expect(mocks.invoke('beings:language', 'invalid')).rejects.toThrow('redacted error');
       expect(await api.language!()).toBe('en');
       expect(await readFile(path.join(directory, 'language'), 'utf8')).toBe('en');
+      expect(locale).toBe('en');
+      expect(changed).toHaveBeenCalledTimes(1);
+      const addPack = () => localeRuntime.addLanguage({ id: 'qab', label: 'Test', fallback: 'en' });
+      const unload = addPack();
+      try {
+        expect(await api.language!('qab')).toBe('qab');
+        expect(locale).toBe('qab');
+      } finally {
+        unload();
+      }
+      expect(locale).not.toBe('qab');
+      expect(await api.language!()).toBe('qab');
+      expect(await readFile(path.join(directory, 'language'), 'utf8')).toBe('qab');
+      await expect(api.language!('qab')).rejects.toThrow('redacted error');
+      const remove = addPack();
+      try {
+        expect(locale).toBe('qab');
+        expect(await api.language!('en')).toBe('en');
+      } finally {
+        remove();
+      }
+      expect(changed).toHaveBeenCalledTimes(7);
+      changed.mockClear();
+      await mkdir(path.join(directory, 'language.tmp'));
+      await expect(api.language!('zh')).rejects.toThrow('redacted error');
+      expect(locale).toBe('en');
+      expect(await api.language!()).toBe('en');
+      expect(changed).not.toHaveBeenCalled();
     } finally {
+      stop?.();
+      initializeLocale(previous);
       vi.unstubAllGlobals();
       await rm(directory, { recursive: true, force: true });
     }

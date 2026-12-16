@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import type { WorkModel } from '../models/work';
 import type { useWorkActions } from './actions';
 import { t } from '../../locales/work';
@@ -28,7 +29,7 @@ const DEFAULT_SIDEBAR_WIDTH = 236;
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 300;
 const SIDEBAR_CONTENT_RESERVE = 520;
-export const auxiliaryViewLabels = { sessions: t('runHistory') } as const;
+export const auxiliaryViewLabels = localized(() => ({ sessions: t('runHistory') }) as const);
 
 export function useSidebarLayout(work: WorkModel) {
   const { endpoint } = work;
@@ -511,7 +512,7 @@ export function useWorkSidebar(
               {work.views.pinned.map((view) => {
                 const menu = menuProps(
                   t('viewActions'),
-                  auxiliaryViewLabels[view],
+                  auxiliaryViewLabels()[view],
                   () => [
                     {
                       label: t('unpin'),
@@ -535,13 +536,13 @@ export function useWorkSidebar(
                       onClick={() => navigateSidebar(() => work.openProjectPanel(view))}
                     >
                       <WorkIcon name="terminal" width="14" height="14" />
-                      <span>{auxiliaryViewLabels[view]}</span>
+                      <span>{auxiliaryViewLabels()[view]}</span>
                     </button>
                     <WorkIconButton
                       className={styles.projectMore}
                       icon="more"
                       compact
-                      label={t('auxiliaryViewActions', { value: auxiliaryViewLabels[view] })}
+                      label={t('auxiliaryViewActions', { value: auxiliaryViewLabels()[view] })}
                       {...menu}
                       aria-expanded={openMenuId === 'auxiliary:' + view}
                       onClick={menu.onContextMenu}

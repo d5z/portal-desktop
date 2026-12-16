@@ -3,10 +3,11 @@ import type { Context } from '@deepseek-ai/cordis';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type {
-  DshHostEvent,
-  DshServiceConfig,
-  DshModelCompatibility,
+import {
+  modelCompatibilityText,
+  type DshHostEvent,
+  type DshServiceConfig,
+  type DshModelCompatibility,
 } from '../../../shared/plugins/dsh';
 
 /** Generic model services use the host-selected configuration, including the existing subagent model. */
@@ -57,7 +58,7 @@ export async function installModelServices(
     const status = compatibility?.();
     if (status && !status.supported) {
       process.send?.({ type: 'model-unavailable' } satisfies DshHostEvent);
-      throw new Error(status.message);
+      throw new Error(modelCompatibilityText(status));
     }
     if (!configured()) throw new Error(t('noModel'));
     return { provider: config.provider, model: config.model };

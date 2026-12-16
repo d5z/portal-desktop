@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { memo, type ComponentProps } from 'react';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { composerCommands, parseComposerCommands } from '../models/composer-commands';
@@ -10,7 +11,7 @@ function commandContent(text: string) {
   const labels = parsed.commands.length ? (
     <span className="message-command-labels" data-with-body={!!parsed.rest.trim() || undefined}>
       {parsed.commands.map((id) => {
-        const command = composerCommands.find((command) => command.id === id)!;
+        const command = composerCommands().find((command) => command.id === id)!;
         return (
           <span key={id} className="message-command-token" data-command={id} title={`/${id}`}>
             <ComposerMenuIcon chat kind={id} />
@@ -27,6 +28,8 @@ export const CommandMessageMarkdown = memo(function CommandMessageMarkdown({
   content,
   ...props
 }: ComponentProps<typeof ChatMessageMarkdown>) {
+  useLocale();
+
   const message = commandContent(content);
   return (
     <ChatMessageMarkdown {...props} sent content={message.text} leadingContent={message.labels} />

@@ -26,6 +26,7 @@ export function WorkImports({
   const [taskIds, setTaskIds] = useState(() => new Set(catalog.taskIds));
   const [source, setSource] = useState('all');
   const [expanded, setExpanded] = useState<Record<string, number>>({});
+  const unassignedName = t('unassigned');
   const groups = useMemo(() => {
     const search = query.toLowerCase().trim();
     const tasksByProject = new Map<string, typeof catalog.tasks>();
@@ -46,7 +47,7 @@ export function WorkImports({
       ...catalog.projects,
       ...catalog.agents.map((agent) => ({
         id: `${agent.id}_unassigned`,
-        name: t('unassigned'),
+        name: unassignedName,
         directory: '',
         executor: agent.id,
       })),
@@ -66,7 +67,7 @@ export function WorkImports({
           project.tasks.length ||
           `${project.name} ${project.directory}`.toLowerCase().includes(search),
       );
-  }, [catalog, query, source]);
+  }, [catalog, query, source, unassignedName]);
   const visibleTasks = groups.flatMap((group) => group.tasks);
   const visibleProjects = groups.filter((group) => group.directory);
   const selectedCount = catalog.tasks.filter((task) => taskIds.has(task.id)).length;

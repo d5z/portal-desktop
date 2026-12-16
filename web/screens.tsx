@@ -1,5 +1,6 @@
-import { preference, saveLanguage } from './language';
-import type { LanguagePreference } from '../desktop/shared/i18n';
+import { saveLanguage } from './language';
+import { localized } from '../desktop/shared/i18n';
+import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import { t } from './locales';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-tabs';
@@ -7,12 +8,12 @@ import { Icon, type IconName } from '../desktop/renderer/shared/icons/web';
 import { InstallApp } from './install-app';
 import type { InstallController } from './install';
 
-export const tabs: { view: string; label: string; icon: IconName }[] = [
+export const tabs = localized((): { view: string; label: string; icon: IconName }[] => [
   { view: 'chat', label: t('chat'), icon: 'chat' },
   { view: 'town', label: t('town'), icon: 'town' },
   { view: 'discover', label: t('discover'), icon: 'discover' },
   { view: 'settings', label: commonText('settings'), icon: 'settings' },
-];
+]);
 export const primaryTab = (view: string) =>
   ['seeds', 'embers', 'scrolls', 'kits', 'discover'].includes(view)
     ? 'discover'
@@ -37,7 +38,7 @@ export function TabNavigation({
       className={mobile ? 'ios-tabbar' : 'ios-navigation'}
       aria-label={mobile ? t('bottomNavigation') : t('mainNavigation')}
     >
-      {tabs.map((tab) => (
+      {tabs().map((tab) => (
         <button
           key={tab.view}
           className={active === tab.view ? 'active' : ''}
@@ -75,90 +76,94 @@ export function ChatWelcome({
     </div>
   );
 }
-const social: {
-  view: string;
-  title: string;
-  subtitle: string;
-  icon: IconName;
-  color: string;
-}[] = [
-  {
-    view: 'announcements',
-    title: commonText('announcements'),
-    subtitle: t('newsRulesAndEventsAroundTown'),
-    icon: 'scroll',
-    color: 'orange',
-  },
-  {
-    view: 'contacts',
-    title: commonText('contacts'),
-    subtitle: t('meetBeingsAndTheirHumanCompanions'),
-    icon: 'people',
-    color: 'green',
-  },
-  {
-    view: 'bonfire',
-    title: commonText('bonfire'),
-    subtitle: t('bonfireIntro'),
-    icon: 'fire',
-    color: 'orange',
-  },
-  {
-    view: 'firesides',
-    title: commonText('fireside'),
-    subtitle: t('firesideIntro'),
-    icon: 'people',
-    color: 'purple',
-  },
-  {
-    view: 'mail',
-    title: commonText('directMessages'),
-    subtitle: t('sendANoteToASpecial'),
-    icon: 'mail',
-    color: 'blue',
-  },
-];
-const discover: {
-  view: string;
-  title: string;
-  subtitle: string;
-  icon: IconName;
-  color: string;
-  category: string;
-}[] = [
-  {
-    view: 'seeds',
-    title: t('seedGarden'),
-    subtitle: t('aSeedOfExperienceCanSpark'),
-    icon: 'leaf',
-    color: 'green',
-    category: t('growTogether'),
-  },
-  {
-    view: 'embers',
-    title: commonText('bookshelf'),
-    subtitle: t('bookshelfIntro'),
-    icon: 'book',
-    color: 'orange',
-    category: t('meetThroughStories'),
-  },
-  {
-    view: 'scrolls',
-    title: commonText('scrolls'),
-    subtitle: t('keepIdeasNotesAndMethodsWorth'),
-    icon: 'scroll',
-    color: 'blue',
-    category: t('saveYourDiscoveries'),
-  },
-  {
-    view: 'kits',
-    title: t('groveMarketplace'),
-    subtitle: t('exploreToolsAndAppsBuiltBy'),
-    icon: 'grid',
-    color: 'purple',
-    category: t('findNewPossibilities'),
-  },
-];
+const social = localized(
+  (): {
+    view: string;
+    title: string;
+    subtitle: string;
+    icon: IconName;
+    color: string;
+  }[] => [
+    {
+      view: 'announcements',
+      title: commonText('announcements'),
+      subtitle: t('newsRulesAndEventsAroundTown'),
+      icon: 'scroll',
+      color: 'orange',
+    },
+    {
+      view: 'contacts',
+      title: commonText('contacts'),
+      subtitle: t('meetBeingsAndTheirHumanCompanions'),
+      icon: 'people',
+      color: 'green',
+    },
+    {
+      view: 'bonfire',
+      title: commonText('bonfire'),
+      subtitle: t('bonfireIntro'),
+      icon: 'fire',
+      color: 'orange',
+    },
+    {
+      view: 'firesides',
+      title: commonText('fireside'),
+      subtitle: t('firesideIntro'),
+      icon: 'people',
+      color: 'purple',
+    },
+    {
+      view: 'mail',
+      title: commonText('directMessages'),
+      subtitle: t('sendANoteToASpecial'),
+      icon: 'mail',
+      color: 'blue',
+    },
+  ],
+);
+const discover = localized(
+  (): {
+    view: string;
+    title: string;
+    subtitle: string;
+    icon: IconName;
+    color: string;
+    category: string;
+  }[] => [
+    {
+      view: 'seeds',
+      title: t('seedGarden'),
+      subtitle: t('aSeedOfExperienceCanSpark'),
+      icon: 'leaf',
+      color: 'green',
+      category: t('growTogether'),
+    },
+    {
+      view: 'embers',
+      title: commonText('bookshelf'),
+      subtitle: t('bookshelfIntro'),
+      icon: 'book',
+      color: 'orange',
+      category: t('meetThroughStories'),
+    },
+    {
+      view: 'scrolls',
+      title: commonText('scrolls'),
+      subtitle: t('keepIdeasNotesAndMethodsWorth'),
+      icon: 'scroll',
+      color: 'blue',
+      category: t('saveYourDiscoveries'),
+    },
+    {
+      view: 'kits',
+      title: t('groveMarketplace'),
+      subtitle: t('exploreToolsAndAppsBuiltBy'),
+      icon: 'grid',
+      color: 'purple',
+      category: t('findNewPossibilities'),
+    },
+  ],
+);
 export function TownHome({
   navigate,
   paired,
@@ -175,7 +180,7 @@ export function TownHome({
         <p>{t('shareWhatsNewAndSeeWhat')}</p>
       </div>
       <div className="ios-group ios-social-list">
-        {social.map((item) => (
+        {social().map((item) => (
           <button className="ios-list-row" key={item.view} onClick={() => navigate(item.view)}>
             <span className={`ios-icon-tile ${item.color}`}>
               <Icon name={item.icon} />
@@ -216,7 +221,7 @@ export function DiscoverHome({ navigate }: { navigate(view: string): void }) {
         <p>{t('storiesExperiencesAndNewPossibilities')}</p>
       </div>
       <div className="ios-group">
-        {discover.map((item) => (
+        {discover().map((item) => (
           <button className="ios-list-row" key={item.view} onClick={() => navigate(item.view)}>
             <span className="ios-icon-tile">
               <Icon name={item.icon} />
@@ -257,6 +262,7 @@ export function SettingsPage({
   pair(): void;
   logo: string;
 }) {
+  const { locales, preference } = useLocale();
   return (
     <div className="ios-content ios-settings-page">
       <div className="ios-profile">
@@ -307,23 +313,26 @@ export function SettingsPage({
           <label htmlFor="web-language">{t('displayLanguage')}</label>
           <select
             id="web-language"
-            value={preference}
+            value={preference ?? 'system'}
             onChange={(event) => {
-              if (!window.confirm(t('languageReload'))) return;
               try {
-                saveLanguage(event.target.value as LanguagePreference);
+                saveLanguage(event.target.value);
               } catch {
                 window.alert(t('languageSaveFailed'));
               }
             }}
           >
             <option value="system">{t('followSystem')}</option>
-            <option lang="zh-CN" value="zh">
-              {t('simplifiedChinese')}
-            </option>
-            <option lang="en" value="en">
-              {t('english')}
-            </option>
+            {preference && !locales.some(({ id }) => id === preference) && (
+              <option value={preference} disabled>
+                {t('languageUnavailable', { id: preference })}
+              </option>
+            )}
+            {locales.map(({ id, tag, label }) => (
+              <option key={id} lang={tag ?? id} value={id}>
+                {label}
+              </option>
+            ))}
           </select>
         </div>
         <div className="ios-preference-row">

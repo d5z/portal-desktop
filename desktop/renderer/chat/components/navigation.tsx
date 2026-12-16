@@ -82,6 +82,7 @@ export function ChatIndex({
       .filter((item): item is Message => item.kind === 'message' && item.role === 'user')
       .map(({ id, text }) => ({ id, text })),
   );
+  const attachmentLabel = t('attachmentMessage');
   const turns = useMemo(() => {
     const users: { id: string; text: string }[] = JSON.parse(signature);
     return users.map((item) => ({
@@ -92,9 +93,9 @@ export function ChatIndex({
           .map((split) => t('confirmPlan', { title: split.title }))
           .join(listSeparator) ||
         markdownText(splitSchedulingHint(item.text).text).slice(0, 240) ||
-        t('attachmentMessage'),
+        attachmentLabel,
     }));
-  }, [signature]);
+  }, [signature, attachmentLabel]);
   const nav = useRef<HTMLElement>(null),
     ticks = useRef<HTMLDivElement>(null),
     buttons = useRef(new Map<string, HTMLButtonElement>()),

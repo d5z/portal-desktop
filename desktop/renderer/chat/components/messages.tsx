@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { t as activityText } from '../../shared/locales/activity';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -140,6 +141,8 @@ const TranscriptRow = memo(function TranscriptRow({
   render: (item: ChatItem, index: number) => ReactNode;
   revision: object;
 }) {
+  useLocale();
+
   return render(item, index);
 });
 
@@ -536,7 +539,7 @@ export function ChatMessages({
                     value: item.role === 'user' ? t('you') : item.label,
                   }),
                   'aria-haspopup': 'menu',
-                  'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),
+                  'aria-keyshortcuts': shortcutAria(shortcuts().context.keys),
                   onContextMenu: (event) =>
                     messageMenu.openMenu(event, { ...info, hasExtraActions }),
                   onKeyDown: (event) => messageMenu.openMenu(event, { ...info, hasExtraActions }),

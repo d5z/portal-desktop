@@ -1,4 +1,7 @@
+import { localized } from '../desktop/shared/i18n';
+import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import { t } from './locales';
+import { t as sharedText } from '../desktop/shared/locales/common';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -38,7 +41,7 @@ import logoWhite from '../resources/branding/logo-white.png';
 import type { InstallController } from './install';
 import { loadTownConnection, pairingPrompt } from './town-connection';
 
-const places = [
+const places = localized(() => [
   ['chat', t('chat')],
   ['town', t('town')],
   ['discover', t('discover')],
@@ -53,15 +56,16 @@ const places = [
   ['embers', commonText('bookshelf')],
   ['scrolls', commonText('scrolls')],
   ['kits', t('groveMarketplace')],
-];
+]);
 const readRoute = () => {
   const [view, id] = location.hash.slice(1).split('/');
   return {
-    view: places.some(([key]) => key === view) ? view : 'chat',
+    view: places().some(([key]) => key === view) ? view : 'chat',
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
   };
 };
 export function WebApp({ installation }: { installation: InstallController }) {
+  useLocale();
   const [connection, setConnection] = useState(readConnection);
   const [route, setRoute] = useState(readRoute);
   const [settings, setSettings] = useState(false);
@@ -113,7 +117,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const notify = (message: unknown) =>
     setToast(message instanceof Error ? message.message : String(message));
   const navigate = (view: string, id?: string) => {
-    if (!places.some(([key]) => key === view)) return;
+    if (!places().some(([key]) => key === view)) return;
     location.hash = view + (id ? '/' + encodeURIComponent(id) : '');
   };
   const post = (message: unknown) => {
@@ -368,9 +372,9 @@ export function WebApp({ installation }: { installation: InstallController }) {
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
   }, []);
-  const title = places.find(([key]) => key === route.view)?.[1] || t('chat');
+  const title = places().find(([key]) => key === route.view)?.[1] || t('chat');
   const activeTab = primaryTab(route.view);
-  const home = tabs.some((tab) => tab.view === route.view);
+  const home = tabs().some((tab) => tab.view === route.view);
   const themedLogo = theme === 'dark' ? logoWhite : logo;
   const searchTerm = search.trim().toLocaleLowerCase();
   return (
@@ -480,6 +484,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
             <div className="web-scene-toolbar">
               <ChatHistoryPicker
                 sessions={sceneGroup.scenes}
+                mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
                 current={sceneGroup.active}
                 activity={sceneActivity}
                 select={openHistory}
@@ -561,7 +566,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
             <div className="ios-detail-description">
               {route.view === 'kits'
                 ? t('marketplaceIntro')
-                : definitions[route.view === 'directory' ? 'town' : route.view]?.description}
+                : definitions()[route.view === 'directory' ? 'town' : route.view]?.description}
             </div>
             <Town model={town} />
           </div>

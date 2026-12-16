@@ -1,5 +1,5 @@
 import { t } from './locales';
-import { locale } from '../shared/i18n';
+import { localeRuntime, locale } from '../shared/i18n';
 import { invoke, subscribe } from './ipc';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopAPI } from '../shared/types';
@@ -114,6 +114,11 @@ async function connectorRequest(
 
 const api: DesktopAPI = {
   locale,
+  onLocaleChanged: (callback) =>
+    subscribe('beings:locale-changed')((next) => {
+      localeRuntime.adoptHost(next);
+      callback(next.active, next);
+    }),
   confirmationPending: () => invoke('beings:confirmation-pending'),
   answerConfirmation: (id, answer) => invoke('beings:confirmation-answer', id, answer),
   onConfirmationChanged: subscribe('beings:confirmation-changed'),
@@ -353,6 +358,7 @@ if (process.isMainFrame) {
   if (process.argv.includes('--beings-plugin-window')) {
     const windowApi: import('../shared/plugins/manifest').PluginWindowAPI = {
       locale,
+      onLocaleChanged: api.onLocaleChanged,
       info: () => ipcRenderer.invoke('beings:plugin-window', 'info'),
       open: () => ipcRenderer.invoke('beings:plugin-window', 'open'),
       close: (token) => ipcRenderer.invoke('beings:plugin-window', 'close', token),

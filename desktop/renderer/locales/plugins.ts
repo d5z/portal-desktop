@@ -255,13 +255,6 @@ export const messages = {
   },
   invalidFontSize: { en: 'Invalid font size', zh: '无效字体大小' },
   invalidFont: { en: 'Invalid font', zh: '无效字体' },
-  chinese: { en: 'Simplified Chinese', zh: '中文' },
-  unknownLanguageId: { en: 'Unknown language: {id}', zh: '未知语言：{id}' },
-  invalidLanguageOrFallback: { en: 'Invalid language or fallback', zh: '无效语言或 fallback' },
-  invalidDictionary: {
-    en: 'Invalid or duplicate dictionary: {ns}/{id}',
-    zh: '无效或重复的语言字典：{ns}/{id}',
-  },
   navigationIcon: { en: '{title} navigation icon', zh: '{title}导航图标' },
   customNavigationIcon: { en: 'Custom navigation icon', zh: '自定义导航图标' },
   icon: { en: 'Icon', zh: '图标' },
@@ -362,4 +355,10 @@ export const messages = {
   pluginTag: { en: 'Plugin', zh: '插件' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.plugins': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.plugins');

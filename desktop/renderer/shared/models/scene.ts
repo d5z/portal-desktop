@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../locales/common';
 export type SceneView =
   | 'work'
@@ -54,7 +55,7 @@ export interface SceneEnvelope {
   environment: SceneObservation;
   delivery: 'local-only';
 }
-const titles: Record<SceneView, string> = {
+export const sceneTitles = localized((): Record<SceneView, string> => ({
   work: t('work'),
   'ui-examples': t('interactiveExamples'),
   chat: t('chatWithYourBeing'),
@@ -70,13 +71,13 @@ const titles: Record<SceneView, string> = {
   announcements: t('announcements'),
   contacts: t('contacts'),
   plugins: t('clientPlugins'),
-};
+}));
 export class SceneStore extends EventTarget {
   readonly instanceId = crypto.randomUUID();
   current: SceneObservation = {
     sceneId: 'desktop:chat:unconnected',
     view: 'chat',
-    title: titles.chat,
+    title: sceneTitles().chat,
     identity: '',
     revision: 1,
     observedAt: new Date().toISOString(),
@@ -140,7 +141,7 @@ export class SceneStore extends EventTarget {
     this.update({
       sceneId: id,
       view,
-      title: titles[view],
+      title: sceneTitles()[view],
       identity: view === 'chat' ? this.being : '',
       scope: t('notYetLoaded'),
       status: 'loading',

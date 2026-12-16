@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { ChatSessions, loadDesktopScene } from '../../desktop/main/chat/scene';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
 import { parseConnection } from '../../desktop/main/chat/connection';
@@ -99,6 +100,25 @@ describe('desktop scene request scope', () => {
 });
 
 describe('multiple sessions for one Being', () => {
+  it('translates only the generated main title, including when a user title matches its old text', async () => {
+    const previous = locale;
+    const directory = await profile();
+    try {
+      initializeLocale('zh');
+      const main = await loadDesktopScene(directory, 'test');
+      const sessions = new ChatSessions(directory, main);
+      const user = await sessions.create('alice', '主对话', false);
+      const file = path.join(directory, 'chat-sessions.json');
+      const original = await readFile(file, 'utf8');
+      initializeLocale('en');
+      expect(sessions.current('alice').scene_id).toBe(main.scene_id);
+      expect(sessions.list('alice').map(scene => scene.scene_meta.scene_label)).toEqual(['Main chat', '主对话']);
+      expect(sessions.select('alice', user.scene_id).scene_meta.scene_label).toBe('主对话');
+      expect(await readFile(file, 'utf8')).toBe(original);
+    } finally {
+      initializeLocale(previous);
+    }
+  });
   it('keeps large desktop directories and rejects invalid edits without replacing the loaded scenes', async () => {
     const directory = await profile();
     const main = await loadDesktopScene(directory, 'test');

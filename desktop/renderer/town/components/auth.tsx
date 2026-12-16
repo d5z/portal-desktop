@@ -10,7 +10,7 @@ export function TownAuth({
   model,
   embedded = false,
   inline = false,
-  pairPrompt = townPairPrompt,
+  pairPrompt = townPairPrompt(),
   returnToSettings = false,
   onReturnToSettings = () => {},
   onDismissSettingsRoute = () => {},
@@ -168,7 +168,7 @@ export function TownAuth({
                 disabled={town.pairing.busy || (town.pairing.manual && !town.pairing.chatBeing)}
                 onClick={() => {
                   town.pairing.manual = !town.pairing.manual;
-                  town.pairing.error = '';
+                  town.pairing.clearError();
                   town.changed();
                 }}
               >

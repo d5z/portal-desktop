@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import type { AppModel } from '../../app/models/app';
@@ -18,12 +19,15 @@ import { WorkIconButton } from './controls';
 import type { useWorkActions } from './actions';
 import { auxiliaryViewLabels, type useWorkSidebar, type useSidebarLayout } from './sidebar';
 
-const projectTabs = [
-  { value: 'items', label: commonText('task') },
-  { value: 'overview', label: t('overview') },
-  { value: 'sessions', label: t('run') },
-  { value: 'results', label: t('results') },
-] as const;
+const projectTabs = localized(
+  () =>
+    [
+      { value: 'items', label: commonText('task') },
+      { value: 'overview', label: t('overview') },
+      { value: 'sessions', label: t('run') },
+      { value: 'results', label: t('results') },
+    ] as const,
+);
 export function WorkPageHeader({
   app,
   view,
@@ -84,7 +88,7 @@ export function WorkPageHeader({
     project?.name ||
     (work.projectId === 'unassigned'
       ? t('unassigned')
-      : sessionFilters.find(([key]) => key === work.filter)?.[1] || t('allWork'));
+      : sessionFilters().find(([key]) => key === work.filter)?.[1] || t('allWork'));
   const headingExecutor = latest ? latest.executor || 'internal' : undefined;
   const parentItem = selectedItem?.parentId
     ? work.snapshot?.items?.find((row) => row.id === selectedItem.parentId)
@@ -148,8 +152,8 @@ export function WorkPageHeader({
           : []),
         {
           label: work.views.pinned.includes('sessions')
-            ? t('unpinSessions', { sessions: auxiliaryViewLabels.sessions })
-            : t('pinSessions', { sessions: auxiliaryViewLabels.sessions }),
+            ? t('unpinSessions', { sessions: auxiliaryViewLabels().sessions })
+            : t('pinSessions', { sessions: auxiliaryViewLabels().sessions }),
           icon: 'pin',
           run: () => work.views.togglePinnedView('sessions'),
         },
@@ -174,8 +178,8 @@ export function WorkPageHeader({
         filterButton
         active={work.filter !== 'all'}
         label={t('filterBySessionStatus')}
-        options={sessionFilters.map(([value, label]) => ({ value, label }))}
-        value={work.filter as (typeof sessionFilters)[number][0]}
+        options={sessionFilters().map(([value, label]) => ({ value, label }))}
+        value={work.filter as ReturnType<typeof sessionFilters>[number][0]}
         onChange={(value) => {
           work.filter = value;
           work.changed();
@@ -204,7 +208,7 @@ export function WorkPageHeader({
         <SegmentedTabs
           className={styles.contentTabs}
           label={t('projectView')}
-          options={projectTabs}
+          options={projectTabs()}
           value={
             work.projectOverview
               ? 'overview'

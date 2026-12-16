@@ -1,4 +1,4 @@
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import {
   MAX_HOME_PREVIEW,
@@ -9,7 +9,7 @@ import {
 import { Store, errorText } from '../../shared/models/store';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 
-const nameOrder = new Intl.Collator(localeTag, { numeric: true });
+const nameOrder = localized(() => new Intl.Collator(localeTag, { numeric: true }));
 
 export class HomeLibrary extends Store {
   path = '';
@@ -62,7 +62,7 @@ export class HomeLibrary extends Store {
       this.entries = [...result.entries].sort(
         (a, b) =>
           Number(b.type === 'directory') - Number(a.type === 'directory') ||
-          nameOrder.compare(a.name, b.name),
+          nameOrder().compare(a.name, b.name),
       );
       this.loaded = true;
     } catch (error) {

@@ -1,3 +1,4 @@
+import { useLocale } from '../shared/hooks/use-locale';
 import { memo, useEffect, useState } from 'react';
 import type { ChatHost } from '../shared/services/chat-host';
 import { ChatOverlayRoot } from '../shared/components/chat-host';
@@ -7,6 +8,8 @@ import { t } from '../locales/chat';
 import { ChatStatusRow } from '../shared/components/chat-status-row';
 
 export const DesktopConversation = memo(function DesktopConversation({ host }: { host: ChatHost }) {
+  useLocale();
+
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending');
   useEffect(() => {
     if (status !== 'pending') return;

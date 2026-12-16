@@ -128,4 +128,10 @@ export const messages = {
   failureCount: { en: '{count} failed', zh: '{count} 次失败' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.shared.activity': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.shared.activity');

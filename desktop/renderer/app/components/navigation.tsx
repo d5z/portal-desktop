@@ -33,7 +33,7 @@ export function PlaceHeading({
           {onToggleChat && <SplitChatToggle expanded={!!chatExpanded} onToggle={onToggleChat} />}
           <h1 id="view-title">
             {title ||
-              definitions[view]?.title ||
+              definitions()[view]?.title ||
               (view === 'plugins'
                 ? commonText('clientPlugins')
                 : view === 'portal'

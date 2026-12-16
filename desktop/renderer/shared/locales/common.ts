@@ -688,4 +688,10 @@ export const messages = {
   quotedTitle: { en: '“{title}”', zh: '「{title}」' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.shared.common': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.shared.common');

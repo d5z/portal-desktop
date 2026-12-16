@@ -48,7 +48,10 @@ export function DshPluginDetail({
       <div className="dsh-detail-summary">
         <details>
           <summary>{t('pluginInfo')}</summary>
-          <p>{selected.description}</p>
+          {selected.meta && <strong>{runtime.locale.resolveText(selected.meta.title)}</strong>}
+          <p>
+            {runtime.locale.resolveText(selected.meta?.description ?? selected.description ?? '')}
+          </p>
         </details>
         <div className="dsh-actions">
           <button

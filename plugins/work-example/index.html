@@ -83,7 +83,7 @@
     <button type="button" data-page="imports" data-i18n="importSync"></button>
   </nav>
   <main>
-    <header><h1 data-i18n="goals"></h1><div class="toolbar"><span id="load-status" role="status"></span><button class="primary" type="button" id="create" data-i18n="newGoal"></button></div></header>
+    <header><h1></h1><div class="toolbar"><span id="load-status" role="status"></span><button class="primary" type="button" id="create"></button></div></header>
     <p role="alert" hidden></p>
     <button type="button" id="retry" hidden data-i18n="retry"></button>
     <p id="action-feedback" role="status" hidden></p>
@@ -105,7 +105,7 @@
   <form>
     <h2 id="editor-title"></h2>
     <label data-field="title"><span data-i18n="title"></span><input name="title" maxlength="200"></label>
-    <label data-field="description"><span id="description-label" data-i18n="taskDescription"></span><textarea name="description" rows="3"></textarea></label>
+    <label data-field="description"><span id="description-label"></span><textarea name="description" rows="3"></textarea></label>
     <label data-field="criteria"><span data-i18n="acceptanceCriteriaOnePerLine"></span><textarea name="criteria" rows="3"></textarea></label>
     <label data-field="project"><span data-i18n="registeredProject"></span><select name="project"></select></label>
     <label data-field="relation"><span id="relation-label"></span><select name="relation"></select></label>
@@ -113,7 +113,7 @@
     <label data-field="dependency"><span data-i18n="prerequisite"></span><select name="dependency"></select></label>
     <label data-field="instruction"><span data-i18n="instructionsOnAutomaticStart"></span><textarea name="instruction" rows="3" maxlength="1000"></textarea></label>
     <p id="editor-error" role="alert" hidden></p>
-    <footer><button type="button" id="cancel" data-i18n="cancel"></button><button class="primary" type="button" id="save" data-i18n="save"></button></footer>
+    <footer><button type="button" id="cancel" data-i18n="cancel"></button><button class="primary" type="button" id="save"></button></footer>
   </form>
 </dialog>
 <script>
@@ -231,24 +231,18 @@
     running: {"en": "Running", "zh": "执行中"},
     syncing: {"en": "Syncing", "zh": "同步中"},
   };
-  const language = document.documentElement.lang === 'en-US' ? 'en' : 'zh';
-  const separator = language === 'zh' ? '、' : ', ';
+  const root = document.documentElement;
+  let language, date, feedback, actionErrorLabel, pendingTotal;
   function t(key, values) {
     const text = messages[key][language];
     return values ? text.replace(/\{(\w+)\}/g, (_, name) => values[name]) : text;
   }
-  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
-  for (const attr of ['aria-label', 'placeholder']) {
-    const source = 'data-i18n-' + attr;
-    for (const node of document.querySelectorAll('[' + source + ']')) node.setAttribute(attr, t(node.getAttribute(source)));
-  }
-
   const nav = document.querySelector('nav');
   const pendingLink = nav.querySelector('[data-page="attention"]');
   const pendingCount = pendingLink.querySelector('small');
   const needsAttention = item => item.stage === 'review' || item.stage === 'blocked' || item.questions?.some(q => q.status === 'open');
-  function updatePendingCount(rows) {
-    const count = rows?.filter(needsAttention).length;
+  function updatePendingCount(count) {
+    pendingTotal = count;
     if (count === undefined) pendingLink.removeAttribute('aria-description');
     else pendingLink.setAttribute('aria-description', t('pendingCount', { count }));
     pendingCount.textContent = count || '';
@@ -272,9 +266,6 @@
   const editorError = editor.querySelector('#editor-error');
   const actionFeedback = document.querySelector('#action-feedback');
   const actionError = document.querySelector('#action-error');
-  const stageLabels = { backlog: t('backlog'), todo: t('toDo'), in_progress: t('inProgress'), review: t('inReview'), blocked: t('blocked'), done: t('completed'), cancelled: t('cancelled') };
-  const resultLabels = { queued: t('queued'), running: t('running'), unknown: t('syncing'), done: t('completed'), failed: t('runFailed'), cancelled: t('cancelled'), interrupted: t('interrupted'), timeout: t('timedOut'), budget_exhausted: t('limitReached') };
-  const date = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'short', timeStyle: 'short' });
   const launchIds = new Map();
   const reviews = new Map();
   let page = 'goals', revision = 0, data, timer, editing, busy = false, hosted = false;
@@ -295,6 +286,12 @@
     return button;
   }
 
+  function showActionError(label) {
+    actionErrorLabel = label;
+    actionError.textContent = label();
+    actionError.hidden = false;
+  }
+
   async function perform(run) {
     if (busy) return;
     busy = true;
@@ -303,32 +300,54 @@
     try {
       const message = await run();
       if (message) {
-        actionFeedback.textContent = message;
+        feedback = message;
+        actionFeedback.textContent = feedback();
         actionFeedback.hidden = false;
         await refresh();
       } else if (data) show();
     } catch (error) {
-      const field = editor.open ? editorError : actionError;
-      field.textContent = error.message;
-      field.hidden = false;
-      if (field === actionError && data) show();
+      if (editor.open) {
+        editorError.textContent = error.message;
+        editorError.hidden = false;
+      } else {
+        showActionError(() => error.message);
+        if (data) show();
+      }
     } finally {
       save.disabled = cancel.disabled = busy = false;
+    }
+  }
+
+  function updateEditorLabels(kind) {
+    const titles = { goal: t('newGoal'), item: t('newTask'), 'goal-item': t('newTask'), link: t('linkProject'),
+      'assign-project': t('assignToProject'), 'link-item': t('linkExistingTask'), 'link-goal': t('linkGoal'), dependency: t('setPrerequisite') };
+    editor.querySelector('#editor-title').textContent = titles[kind];
+    editor.querySelector('#description-label').textContent = kind === 'goal' ? t('expectedResult') : t('taskDescription');
+    save.textContent = kind === 'link-item' || kind === 'link-goal' ? t('link') : ['goal', 'item', 'goal-item'].includes(kind) ? t('create') : t('save');
+    if (kind === 'item' || kind === 'assign-project') {
+      form.elements.project.options[0].textContent = kind === 'item' ? t('standaloneTask') : t('chooseDestinationProject');
+    }
+    if (kind === 'link-item' || kind === 'link-goal') {
+      const forGoal = kind === 'link-item';
+      const label = editor.querySelector('#relation-label');
+      label.textContent = forGoal ? t('chooseTask') : t('chooseGoal');
+      form.elements.relation.options[0].textContent = label.textContent;
+      const linked = editor.querySelector('#linked-goals');
+      if (save.hidden && !linked.children.length) linked.textContent = forGoal ? t('noTasksAvailableToLink') : t('noGoalsAvailableToLink');
+      for (const button of linked.querySelectorAll('button')) {
+        button.textContent = t('unlink');
+        button.setAttribute('aria-label', t('unlinkTitle', { title: button.dataset.title }));
+      }
     }
   }
 
   async function openEditor(kind, row) {
     editing = { kind, row };
     form.reset();
-    const titles = { goal: t('newGoal'), item: t('newTask'), 'goal-item': t('newTask'), link: t('linkProject'),
-      'assign-project': t('assignToProject'), 'link-item': t('linkExistingTask'), 'link-goal': t('linkGoal'), dependency: t('setPrerequisite') };
     const fields = {
       goal: ['title', 'description', 'criteria'], item: ['title', 'description', 'criteria', 'project'], 'goal-item': ['title', 'description', 'criteria'],
       link: ['project'], 'assign-project': ['project'], 'link-item': ['relation'], 'link-goal': ['relation'], dependency: ['dependency', 'instruction'],
     }[kind];
-    editor.querySelector('#editor-title').textContent = titles[kind];
-    editor.querySelector('#description-label').textContent = kind === 'goal' ? t('expectedResult') : t('taskDescription');
-    save.textContent = kind === 'link-item' || kind === 'link-goal' ? t('link') : ['goal', 'item', 'goal-item'].includes(kind) ? t('create') : t('save');
     const linked = editor.querySelector('#linked-goals');
     linked.replaceChildren();
     save.hidden = false;
@@ -340,10 +359,10 @@
     if (fields.includes('project')) {
       const projects = await grove.work.projects.list();
       const choices = kind === 'link' ? projects.filter(project => !project.goalId) : projects;
-      if (kind === 'assign-project' && !choices.length) throw new Error(t('createAProjectFirst'));
-      if (kind === 'link' && !choices.length) throw new Error(t('noUnassignedProjects'));
+      if (kind === 'assign-project' && !choices.length) return showActionError(() => t('createAProjectFirst'));
+      if (kind === 'link' && !choices.length) return showActionError(() => t('noUnassignedProjects'));
       form.elements.project.replaceChildren(
-        ...(kind === 'item' ? [new Option(t('standaloneTask'), '')] : kind === 'assign-project' ? [new Option(t('chooseDestinationProject'), '')] : []),
+        ...(kind === 'link' ? [] : [new Option('', '')]),
         ...choices.map(project => new Option(project.name, project.id))
       );
     }
@@ -351,31 +370,29 @@
       const forGoal = kind === 'link-item';
       const rows = forGoal ? (await grove.work.items.list()).filter(item => item.kind === 'item') : await grove.work.goals.list();
       const choices = rows.filter(candidate => forGoal ? !candidate.goalIds.includes(row.id) : !row.goalIds.includes(candidate.id));
-      const label = editor.querySelector('#relation-label');
-      label.textContent = forGoal ? t('chooseTask') : t('chooseGoal');
-      label.parentElement.hidden = save.hidden = !choices.length;
+      editor.querySelector('[data-field=relation]').hidden = save.hidden = !choices.length;
       form.elements.relation.required = choices.length > 0;
-      form.elements.relation.replaceChildren(new Option(label.textContent, ''), ...choices.map(candidate => new Option(candidate.title, candidate.id)));
+      form.elements.relation.replaceChildren(new Option('', ''), ...choices.map(candidate => new Option(candidate.title, candidate.id)));
       if (!forGoal) {
         for (const goal of rows.filter(goal => row.goalIds.includes(goal.id))) {
           const remove = action(t('unlink'), async () => {
             await grove.work.items.linkGoal(row.id, { goalId: goal.id, add: false });
             editor.close();
-            return t('unlinked');
+            return () => t('unlinked');
           });
-          remove.setAttribute('aria-label', t('unlinkTitle', { title: goal.title }));
+          remove.dataset.title = goal.title;
           const line = element('div', goal.title, 'toolbar');
           line.append(remove);
           linked.append(line);
         }
       }
-      if (!choices.length && !linked.children.length) linked.textContent = forGoal ? t('noTasksAvailableToLink') : t('noGoalsAvailableToLink');
     }
     if (kind === 'dependency') {
       const choices = data.rows.filter(item => item.kind === 'item' && item.id !== row.id && item.projectId === row.projectId);
-      if (!choices.length) throw new Error(t('createPrerequisiteFirst'));
+      if (!choices.length) return showActionError(() => t('createPrerequisiteFirst'));
       form.elements.dependency.replaceChildren(...choices.map(item => new Option(item.title, item.id)));
     }
+    updateEditorLabels(kind);
     editor.showModal();
   }
 
@@ -391,7 +408,7 @@
         launchIds.set(item.id, launch);
         const receipt = await grove.work.runs.start(item.id, { requestId: launch.requestId });
         launch.taskId = receipt.task_id;
-        return receipt.task_id ? t('dispatchedTitle', { title: item.title }) : t('dispatchSubmitted');
+        return () => receipt.task_id ? t('dispatchedTitle', { title: item.title }) : t('dispatchSubmitted');
       }, true), action(t('setPrerequisite'), () => openEditor('dependency', item)));
     }
     if (launchIds.has(item.id)) {
@@ -399,7 +416,7 @@
         const launch = launchIds.get(item.id);
         const receipt = await grove.work.runs.status(item.id, launch.requestId);
         launch.taskId = receipt.task_id;
-        return receipt.task_id ? t('runReceiptConfirmed') : receipt.error || t('dispatchStatusStatus', { status: receipt.status });
+        return () => receipt.task_id ? t('runReceiptConfirmed') : receipt.error || t('dispatchStatusStatus', { status: receipt.status });
       }));
     }
     return actions.children.length ? actions : undefined;
@@ -427,7 +444,7 @@
             const receipt = await grove.work.deliveries.accept(result.workItemId, { resultId: result.id, expectedVersion: review.planVersion,
               ...((result.planVersion ?? 1) !== review.planVersion && { deliveryPlanVersion: result.planVersion ?? 1 }) });
             reviews.set(result.id, { ...review, acceptedResultId: receipt.resultId });
-            return t('acceptedTitle', { title: result.title });
+            return () => t('acceptedTitle', { title: result.title });
           } catch (error) {
             if (error.status === 409) reviews.set(result.id, { ...review, conflict: true });
             throw error;
@@ -443,15 +460,18 @@
   }
 
   function sourceAction(kind, row) {
-    return row.hasSource ? action(t('returnToSourceMessage'), () => grove.work.openSource({ kind, id: row.id })) : '';
+    return row.hasSource ? action(t('returnToSourceMessage'), async () => { await grove.work.openSource({ kind, id: row.id }); }) : '';
   }
 
   function report(target) {
     workPosition = target;
-    if (hosted) void grove.work.focus(target).catch(error => {
-      actionError.textContent = error.message;
-      actionError.hidden = false;
-    });
+    if (hosted) void grove.work.focus(target).catch(error => showActionError(() => error.message));
+  }
+
+  function updatePageLabels() {
+    const button = nav.querySelector('[aria-current]');
+    heading.textContent = button.getAttribute('aria-label') || button.textContent;
+    create.textContent = page === 'goals' ? t('newGoal') : t('newTask');
   }
 
   function openLocation(target) {
@@ -463,7 +483,7 @@
     const button = nav.querySelector('[data-page="' + page + '"]');
     nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
     button.setAttribute('aria-current', 'page');
-    heading.textContent = button.getAttribute('aria-label') || button.textContent;
+    updatePageLabels();
     if (changedPage) {
       cursors.length = 1;
       selectedImport = undefined;
@@ -476,7 +496,6 @@
     search.hidden = page !== 'items';
     decisionFilter.hidden = page !== 'attention';
     create.hidden = page !== 'goals' && page !== 'items';
-    create.textContent = page === 'goals' ? t('newGoal') : t('newTask');
     actionError.hidden = actionFeedback.hidden = true;
     void refresh();
   }
@@ -511,7 +530,7 @@
       }
       await grove.work.imports.change({ add, remove });
       selectedImport = undefined;
-      return t('syncScopeUpdated');
+      return () => t('syncScopeUpdated');
     }, true));
   }
 
@@ -537,6 +556,9 @@
   }
 
   function show() {
+    const separator = language === 'zh' ? '、' : ', ';
+    const stageLabels = { backlog: t('backlog'), todo: t('toDo'), in_progress: t('inProgress'), review: t('inReview'), blocked: t('blocked'), done: t('completed'), cancelled: t('cancelled') };
+    const resultLabels = { queued: t('queued'), running: t('running'), unknown: t('syncing'), done: t('completed'), failed: t('runFailed'), cancelled: t('cancelled'), interrupted: t('interrupted'), timeout: t('timedOut'), budget_exhausted: t('limitReached') };
     const openIds = new Set([...content.querySelectorAll('li:has(> details[open])')].map(row => row.dataset.entry));
     const focused = document.activeElement?.closest('#content summary')?.closest('li')?.dataset.entry;
     content.replaceChildren();
@@ -555,7 +577,7 @@
           if (task.goalIds.includes(goal.id)) {
             const remove = action(t('unlink'), async () => {
               await grove.work.items.linkGoal(task.id, { goalId: goal.id, add: false });
-              return t('unlinked');
+              return () => t('unlinked');
             });
             remove.setAttribute('aria-label', t('unlinkTitle', { title: task.title }));
             line.append(remove);
@@ -623,7 +645,7 @@
           date.format(result.at)].filter(Boolean).join(' · ');
         const files = result.files || [];
         list.append(entry(result, meta, [result.summary || t('noResultDetailsYet'), files.length ? t('archivedFilesValue', { value: files.map(file => file.name).join(separator) }) : '',
-          ...files.map(file => action(t('previewName', { name: file.name }), () => grove.work.previewFile(result.id, file.id))),
+          ...files.map(file => action(t('previewName', { name: file.name }), async () => { await grove.work.previewFile(result.id, file.id); })),
           sourceAction('result', result), deliveryActions(result)], openIds, { page, id: result.id, taskId: result.taskId }));
       }
     }
@@ -634,6 +656,7 @@
         results: t('noResultsYet'), sessions: t('noRunsYet'), imports: t('nothingToImport') };
       content.append(element('p', empty[page], 'empty'));
     }
+    status.textContent = page === 'results' && data.unread ? t('unreadCount', { unread: data.unread }) : '';
     if (focused) content.querySelector(`[data-entry="${CSS.escape(focused)}"] summary`)?.focus({ preventScroll: true });
     pagination.hidden = page !== 'results' || (!data.next && cursors.length === 1);
     if (page === 'results') {
@@ -648,7 +671,7 @@
     if (page === 'results') previous.disabled = next.disabled = true;
     alert.hidden = retry.hidden = true;
     if (page !== 'attention') void grove.work.attention.list().catch(() => undefined).then(rows => {
-      if (request === revision) updatePendingCount(rows);
+      if (request === revision) updatePendingCount(rows?.filter(needsAttention).length);
     });
     try {
       const { id } = workPosition;
@@ -668,9 +691,8 @@
       } else result = await grove.work[page].list();
       if (request !== revision) return;
       data = result;
-      if (page === 'attention') updatePendingCount(result);
+      if (page === 'attention') updatePendingCount(result.filter(needsAttention).length);
       show();
-      status.textContent = page === 'results' ? (data.unread ? t('unreadCount', { unread: data.unread }) : '') : '';
     } catch (error) {
       if (request !== revision) return;
       status.textContent = '';
@@ -717,8 +739,8 @@
         kind: 'task_done', itemId: fields.get('dependency'), executor: 'internal', instruction: fields.get('instruction'),
       });
       editor.close();
-      return { goal: t('goalCreated'), item: t('taskCreated'), 'goal-item': t('taskCreated'), link: t('projectLinked'),
-        'assign-project': t('taskAssignedToProject'), 'link-item': t('taskLinked'), 'link-goal': t('goalLinked'), dependency: t('dependencySaved') }[kind];
+      return () => ({ goal: t('goalCreated'), item: t('taskCreated'), 'goal-item': t('taskCreated'), link: t('projectLinked'),
+        'assign-project': t('taskAssignedToProject'), 'link-item': t('taskLinked'), 'link-goal': t('goalLinked'), dependency: t('dependencySaved') })[kind];
     });
   });
   form.addEventListener('keydown', event => {
@@ -732,7 +754,31 @@
   retry.addEventListener('click', refresh);
   previous.addEventListener('click', () => { cursors.pop(); void refresh(); });
   next.addEventListener('click', () => { cursors.push(data.next); void refresh(); });
-  grove.onUnload(() => clearTimeout(timer));
+  function localize() {
+    const locales = root.dataset.groveLocales?.split(' ') ?? [root.lang.toLowerCase().split('-')[0]];
+    language = locales.find(id => id === 'en' || id === 'zh') ?? 'en';
+    date = new Intl.DateTimeFormat(root.lang, { dateStyle: 'short', timeStyle: 'short' });
+    for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+    for (const attr of ['aria-label', 'placeholder']) {
+      const source = 'data-i18n-' + attr;
+      for (const node of document.querySelectorAll('[' + source + ']')) node.setAttribute(attr, t(node.getAttribute(source)));
+    }
+    updatePageLabels();
+    updatePendingCount(pendingTotal);
+    if (editor.open) updateEditorLabels(editing.kind);
+    if (!actionFeedback.hidden) actionFeedback.textContent = feedback();
+    if (!actionError.hidden) actionError.textContent = actionErrorLabel();
+    if (data) show();
+    else if (status.textContent) status.textContent = t('loading');
+  }
+
+  localize();
+  const observer = new MutationObserver(localize);
+  observer.observe(root, { attributes: true, attributeFilter: ['lang', 'data-grove-locales'] });
+  grove.onUnload(() => {
+    observer.disconnect();
+    clearTimeout(timer);
+  });
   grove.onUnload(grove.work.onLocationChange(target => { hosted = true; openLocation(target); }));
   grove.work.onChange(() => {
     clearTimeout(timer);

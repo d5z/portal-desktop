@@ -307,8 +307,9 @@ export function createChatBridge(state: ChatState) {
           ui.floatingComposer?.(null);
           return;
         case 'beings:define-theme':
-          if (!state.draft.split('\n').some(isBeingThemeDraft)) {
-            state.appendDraft(beingThemeDraftPrompt);
+          if (!isBeingThemeDraft(state.draft, state.composer.themeDraftPrompt)) {
+            state.composer.themeDraftPrompt = beingThemeDraftPrompt();
+            state.appendDraft(state.composer.themeDraftPrompt);
           }
           requestAnimationFrame(() => ui.focus());
           return;

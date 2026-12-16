@@ -1,3 +1,4 @@
+import { localizedLabels, localized } from '../i18n';
 import { t } from '../locales/work';
 import type { SceneTask } from '../subagent/tasks';
 import type { WorkSnapshot } from './types';
@@ -10,45 +11,48 @@ import {
   type WorkStage,
 } from './domain';
 
-export const beingTaskActions = {
-  backlog: {
-    label: t('askBeingToOutlineTheTask'),
-    draft: (task: string) => t('outlineTaskDraft', { task }),
-  },
-  todo: { label: t('askBeingToStart'), draft: (task: string) => t('startTaskDraft', { task }) },
-  in_progress: {
-    label: t('askBeingToCheckProgress'),
-    draft: (task: string) => t('checkProgressDraft', { task }),
-  },
-  review: {
-    label: t('askBeingToReviewTheResult'),
-    draft: (task: string) => t('reviewResultDraft', { task }),
-  },
-  blocked: {
-    label: t('askBeingToInvestigate'),
-    draft: (task: string) => t('investigateBlockerDraft', { task }),
-  },
-  done: {
-    label: t('askBeingToSummarizeTheDelivery'),
-    draft: (task: string) => t('summarizeDeliveryDraft', { task }),
-  },
-  cancelled: {
-    label: t('askBeingToReviewTheCancellation'),
-    draft: (task: string) => t('reviewCancellationDraft', { task }),
-  },
-} satisfies Record<WorkStage, { label: string; draft: (task: string) => string }>;
+export const beingTaskActions = localized(
+  () =>
+    ({
+      backlog: {
+        label: t('askBeingToOutlineTheTask'),
+        draft: (task: string) => t('outlineTaskDraft', { task }),
+      },
+      todo: { label: t('askBeingToStart'), draft: (task: string) => t('startTaskDraft', { task }) },
+      in_progress: {
+        label: t('askBeingToCheckProgress'),
+        draft: (task: string) => t('checkProgressDraft', { task }),
+      },
+      review: {
+        label: t('askBeingToReviewTheResult'),
+        draft: (task: string) => t('reviewResultDraft', { task }),
+      },
+      blocked: {
+        label: t('askBeingToInvestigate'),
+        draft: (task: string) => t('investigateBlockerDraft', { task }),
+      },
+      done: {
+        label: t('askBeingToSummarizeTheDelivery'),
+        draft: (task: string) => t('summarizeDeliveryDraft', { task }),
+      },
+      cancelled: {
+        label: t('askBeingToReviewTheCancellation'),
+        draft: (task: string) => t('reviewCancellationDraft', { task }),
+      },
+    }) satisfies Record<WorkStage, { label: string; draft: (task: string) => string }>,
+);
 
-export const workStatus: Record<SceneTask['status'], string> = {
-  queued: t('queued'),
-  running: t('running'),
-  done: t('completed'),
-  failed: t('runFailed'),
-  cancelled: t('cancelled'),
-  interrupted: t('interrupted'),
-  unknown: t('syncing'),
-  budget_exhausted: t('limitReached'),
-  timeout: t('timedOut'),
-};
+export const workStatus: Record<SceneTask['status'], string> = localizedLabels({
+  queued: () => t('queued'),
+  running: () => t('running'),
+  done: () => t('completed'),
+  failed: () => t('runFailed'),
+  cancelled: () => t('cancelled'),
+  interrupted: () => t('interrupted'),
+  unknown: () => t('syncing'),
+  budget_exhausted: () => t('limitReached'),
+  timeout: () => t('timedOut'),
+});
 export function workTurnRequest(
   request: string | undefined,
   item: WorkItem | undefined,

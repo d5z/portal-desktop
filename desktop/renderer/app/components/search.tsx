@@ -127,8 +127,7 @@ export function ChatSearch({ model }: { model: AppModel }) {
               </span>
               <span className="search-result-copy">
                 <strong>
-                  {app.snapshot?.chatSessions?.find((scene) => scene.scene_id === entry.sceneId)
-                    ?.scene_meta?.scene_label ||
+                  {app.chatSceneTitle(entry.sceneId) ||
                     entry.sceneLabel ||
                     entry.sceneId ||
                     t('chatHistory')}

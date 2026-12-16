@@ -1,6 +1,7 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  dependencyTitle: { en: '“{title}”', zh: '「{title}」' },
   backlog: { en: 'Backlog', zh: '待规划' },
   toDo: { en: 'To do', zh: '待办' },
   inProgress: { en: 'In progress', zh: '进行中' },
@@ -180,4 +181,10 @@ export const messages = {
   },
 } as const;
 
-export const t = translator(messages);
+declare module '../i18n' {
+  interface LocaleNamespaceMap {
+    'shared.work': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'shared.work');

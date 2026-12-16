@@ -229,7 +229,7 @@ export function SubagentModels({
                 </li>
                 {thinking && (
                   <li>
-                    {t('reasoningEffortValue', { value: thinkingLabels[thinking] || thinking })}
+                    {t('reasoningEffortValue', { value: thinkingLabels()[thinking] || thinking })}
                   </li>
                 )}
                 {!!config?.max_concurrent && (

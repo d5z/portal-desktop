@@ -1,4 +1,4 @@
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { t } from '../locales/activity';
 import { t as commonText } from '../locales/common';
 import { ConnectorWorkspaceFile } from './connector-workspace-file';
@@ -429,25 +429,25 @@ export function ChatActivity({
   );
 }
 
-const replyBoundaryLabels = {
+const replyBoundaryLabels = localized(() => ({
   'message-stop': t('phaseEnded'),
   'sse-eof': t('sseEnded'),
   'stream-finished': t('streamEnded'),
   'history-recovery': t('checkingHistory'),
-};
-const replyEventLabels: Record<string, string> = {
+}));
+const replyEventLabels = localized((): Record<string, string> => ({
   thinking: t('thinking'),
   reasoning: t('thinking'),
   tool_use: t('startedToolCall'),
   tool_result: t('toolResultReceived'),
   content_block_delta: t('replyFragmentReceived'),
-};
-const activeStreamLabels = {
+}));
+const activeStreamLabels = localized(() => ({
   idle: t('noActiveStreamReported'),
   running: t('serverReportsAnActiveStream'),
   finished: t('serverReportsStreamEnded'),
   unavailable: t('unableToConfirmServerActivity'),
-};
+}));
 const replyCheckTime = (at: number) => new Date(at).toLocaleTimeString(localeTag);
 
 function DetailedChatActivity({
@@ -495,7 +495,7 @@ function DetailedChatActivity({
   ];
   const activeTool = pendingTools.at(-1);
   const activeLabel = activeTool?.label?.trim();
-  const boundary = replyWait?.boundary ? replyBoundaryLabels[replyWait.boundary] : undefined;
+  const boundary = replyWait?.boundary ? replyBoundaryLabels()[replyWait.boundary] : undefined;
   const waitSummary =
     boundary ||
     (run.end
@@ -603,14 +603,14 @@ function DetailedChatActivity({
                 <dt>{t('latestProgress')}</dt>
                 <dd>
                   {lastEvent
-                    ? `${replyEventLabels[lastEvent.type]} · ${lastEvent.source === 'sse' ? 'SSE' : t('eventReplay')} · ${replyCheckTime(lastEvent.at)}`
+                    ? `${replyEventLabels()[lastEvent.type]} · ${lastEvent.source === 'sse' ? 'SSE' : t('eventReplay')} · ${replyCheckTime(lastEvent.at)}`
                     : t('noMessageContentOrActivityYet')}
                 </dd>
                 <dt>{t('activeStreamCheck')}</dt>
                 <dd>
                   {active
                     ? [
-                        activeStreamLabels[active.state],
+                        activeStreamLabels()[active.state],
                         active.status !== undefined ? `HTTP ${active.status}` : undefined,
                         replyCheckTime(active.at),
                       ]
@@ -715,7 +715,7 @@ function DetailedChatActivity({
   );
 }
 
-const labels: Record<SceneTask['status'], string> = {
+const labels = localized((): Record<SceneTask['status'], string> => ({
   queued: t('waitingToRun'),
   running: t('runningInBackground'),
   done: t('runComplete'),
@@ -725,7 +725,7 @@ const labels: Record<SceneTask['status'], string> = {
   unknown: t('syncingStatus'),
   budget_exhausted: t('taskLimitReached'),
   timeout: t('runTimedOut'),
-};
+}));
 export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: string }) {
   if (!tasks.length && !hint) return null;
   const { active, completed, unknown, unfinished } = sceneTaskCounts(tasks);
@@ -760,7 +760,7 @@ export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: str
           .map((task) => (
             <li key={task.id} data-status={task.status}>
               <div className="scene-task-row">
-                <span className="scene-task-status">{labels[task.status]}</span>
+                <span className="scene-task-status">{labels()[task.status]}</span>
                 <strong className="scene-task-brief">{task.brief || t('backgroundSubtask')}</strong>
                 <time dateTime={new Date(task.createdAt).toISOString()}>
                   {new Date(task.createdAt).toLocaleString(localeTag)} · {task.id}

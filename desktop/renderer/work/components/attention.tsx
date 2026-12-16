@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -18,23 +19,29 @@ import type { WorkModel } from '../models/work';
 import { WorkButton } from './controls';
 import styles from './attention.module.scss';
 
-const filters = {
-  all: { label: commonText('all'), prompt: t('attentionDraft') },
-  questions: { label: t('awaitingReply'), prompt: t('questionsDraft') },
-  review: { label: t('inReview'), prompt: t('reviewDraft') },
-  blocked: { label: t('blocked'), prompt: t('blockedDraft') },
-  deferred: { label: commonText('deferred'), prompt: t('deferredDraft') },
-} satisfies Record<WorkModel['attentionStage'], { label: string; prompt: string }>;
+const filters = localized(
+  () =>
+    ({
+      all: { label: commonText('all'), prompt: t('attentionDraft') },
+      questions: { label: t('awaitingReply'), prompt: t('questionsDraft') },
+      review: { label: t('inReview'), prompt: t('reviewDraft') },
+      blocked: { label: t('blocked'), prompt: t('blockedDraft') },
+      deferred: { label: commonText('deferred'), prompt: t('deferredDraft') },
+    }) satisfies Record<WorkModel['attentionStage'], { label: string; prompt: string }>,
+);
 
 const queueStages = ['all', 'questions', 'review', 'blocked', 'deferred'] as const;
 
-const signals = {
-  questions: { icon: 'question', label: t('awaitingReply') },
-  review: { icon: 'file', label: t('inReview') },
-  blocked: { icon: 'error', label: t('blocked') },
-  deferred: { icon: 'pause', label: commonText('deferred') },
-} as const;
-type AttentionKind = keyof typeof signals;
+const signals = localized(
+  () =>
+    ({
+      questions: { icon: 'question', label: t('awaitingReply') },
+      review: { icon: 'file', label: t('inReview') },
+      blocked: { icon: 'error', label: t('blocked') },
+      deferred: { icon: 'pause', label: commonText('deferred') },
+    }) as const,
+);
+type AttentionKind = keyof ReturnType<typeof signals>;
 
 function attentionKinds(item: WorkAttentionEntry): AttentionKind[] {
   const kinds: AttentionKind[] = [];
@@ -378,7 +385,7 @@ export function WorkAttention({
         !error &&
         !offline &&
         createPortal(
-          <WorkButton icon="conversation" compact onClick={() => discuss(filters[stage].prompt)}>
+          <WorkButton icon="conversation" compact onClick={() => discuss(filters()[stage].prompt)}>
             {t('reviewWithBeing')}
           </WorkButton>,
           host,
@@ -390,7 +397,7 @@ export function WorkAttention({
             className={styles.filters}
             label={t('filterTasksNeedingAttention')}
             value={stage}
-            options={queueStages.map((value) => ({ value, label: filters[value].label }))}
+            options={queueStages.map((value) => ({ value, label: filters()[value].label }))}
             onChange={changeStage}
           />
           {offline ? (
@@ -411,11 +418,11 @@ export function WorkAttention({
           ) : !visible.length ? (
             <div className={styles.empty}>
               <EmptyResults
-                icon={<WorkIcon name={stage === 'all' ? 'check' : signals[stage].icon} />}
+                icon={<WorkIcon name={stage === 'all' ? 'check' : signals()[stage].icon} />}
                 title={
                   stage === 'all'
                     ? t('nothingNeedsYourAttention')
-                    : t('noTasksInFilter', { label: filters[stage].label })
+                    : t('noTasksInFilter', { label: filters()[stage].label })
                 }
                 action={
                   stage !== 'all' && groups?.all.length
@@ -454,8 +461,8 @@ export function WorkAttention({
                       <small className={styles.metadata}>
                         {attentionKinds(item).map((kind) => (
                           <span className={styles.signal} data-kind={kind} key={kind}>
-                            <WorkIcon name={signals[kind].icon} width="12" height="12" />
-                            {signals[kind].label}
+                            <WorkIcon name={signals()[kind].icon} width="12" height="12" />
+                            {signals()[kind].label}
                           </span>
                         ))}
                         {item.project && (

@@ -22,9 +22,9 @@ Run `pnpm run format` to apply the [shared format](.prettierrc.json) to desktop 
 
 ### Localizing the client
 
-Add the English and Chinese variants to one entry in the [dictionary for the owning layer](docs/architecture.md#localization). Import its typed `t` function and translate the whole message, including accessible names. Use named values such as `t('downloadFileName', { name })` so each language can order them naturally. Pass translated labels to shared controls. Keep identifiers, protocol values, user content and stored history independent of translations.
+Add all bundled languages (currently English and Simplified Chinese) to one entry in the [dictionary for the owning layer](docs/architecture.md#localization). Declare new namespaces in that dictionary’s `LocaleNamespaceMap` augmentation. Import its typed `t` function and translate the whole message, including accessible names. Use named values such as `t('downloadFileName', { name })` so each language can order them naturally. Pass translated labels to shared controls. Keep identifiers, protocol values, user content and stored history independent of translations.
 
-Run `pnpm test tests/i18n.test.ts` to check for unused keys, mismatched placeholders, inline Chinese copy and hardcoded JSX labels. For a protocol literal or legacy alias that must remain unchanged, explain the reason in a preceding `// i18n-ignore:` comment. Use `// i18n-data:` on the declaration of input aliases or other language data. Apply it to a whole file only when the file contains exclusively such data.
+Run `pnpm test tests/i18n.test.ts` to check for missing bundled translations, unused keys, mismatched placeholders, inline Chinese copy and hardcoded JSX labels. For a protocol literal or legacy alias that must remain unchanged, explain the reason in a preceding `// i18n-ignore:` comment. Use `// i18n-data:` on the declaration of input aliases or other language data. Apply it to a whole file only when the file contains exclusively such data.
 
 ## 简体中文
 
@@ -46,9 +46,9 @@ Run `pnpm test tests/i18n.test.ts` to check for unused keys, mismatched placehol
 
 ### 客户端国际化
 
-在[所属模块的词典](docs/architecture.md#localization)里为同一个键填写 `en` 和 `zh`，从该文件导入有类型约束的 `t`。界面文案和无障碍名称都按完整句子翻译，用 `t('downloadFileName', { name })` 这样的具名参数让译文自行安排语序。把翻译好的标签传给通用控件。业务标识、协议字段、用户内容和已保存的历史记录保持原样。
+在[所属模块的词典](docs/architecture.md#localization)里为同一个键填写所有随包语言（当前为 `en` 和 `zh`）。新命名空间在词典内扩展 `LocaleNamespaceMap` 声明，使用方从该文件导入有类型约束的 `t`。界面文案和无障碍名称都按完整句子翻译，用 `t('downloadFileName', { name })` 这样的具名参数让译文自行安排语序。把翻译好的标签传给通用控件。业务标识、协议字段、用户内容和已保存的历史记录保持原样。
 
-`pnpm test tests/i18n.test.ts` 检查未引用的词典键、占位符不一致、内联中文和写死的 JSX 标签。必须保留的协议字面量或历史别名在上一行用 `// i18n-ignore:` 说明原因。输入别名等语言数据在对应变量声明前标注 `// i18n-data:`。仅当整个文件都属于这类数据时才使用文件级标注。
+`pnpm test tests/i18n.test.ts` 检查随包词典覆盖范围、未引用的词典键、占位符不一致、内联中文和写死的 JSX 标签。必须保留的协议字面量或历史别名在上一行用 `// i18n-ignore:` 说明原因。输入别名等语言数据在对应变量声明前标注 `// i18n-data:`。仅当整个文件都属于这类数据时才使用文件级标注。
 
 ## Checks
 
@@ -70,7 +70,8 @@ pnpm run test:distribution
 | Change / 改动 | Local checks / 本地检查 |
 | --- | --- |
 | Desktop code / 桌面代码 | `pnpm run check`, `pnpm test` |
-| Languages / 语言切换 | `pnpm test tests/i18n.test.ts`, `pnpm run test:web-styles`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/work/work-electron.mjs --work-i18n` |
+| Home cloud data / Home 云端数据 | `pnpm test tests/home/privacy.test.ts`, `node tests/home/privacy-electron.mjs` (isolated Home fixture / 使用隔离的模拟服务) |
+| Languages / 语言切换 | `pnpm test tests/i18n.test.ts`, `pnpm run test:web-styles`, `node tests/plugins/dsh-lifecycle.mjs`, `node tests/work/work-electron.mjs --work-i18n`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/chat/desktop-stream-electron.mjs`, `node tests/home/home-viewer-electron.mjs --packaged` |
 | Update recovery / 升级恢复 | `node tests/updates/update-recovery-electron.mjs --windowed-en` checks English with legacy records. Run `node tests/updates/update-recovery-electron.mjs` on an unlocked Mac for native fullscreen. 英文窗口模式验证历史记录兼容性，原生全屏测试需要解锁 Mac。 |
 | Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
 | Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs` |

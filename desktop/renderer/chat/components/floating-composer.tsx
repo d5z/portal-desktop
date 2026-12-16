@@ -57,7 +57,6 @@ export function useFloatingComposer(bridge: ChatBridge) {
     doc.open();
     doc.write('<!doctype html><html><head></head><body></body></html>');
     doc.close();
-    doc.title = t('portalDesktopFloatingComposer');
     doc.body.classList.add('floating-composer-window');
     for (const style of document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>(
       'link[rel="stylesheet"], style',
@@ -71,6 +70,7 @@ export function useFloatingComposer(bridge: ChatBridge) {
       doc.head.append(copy);
     }
     const syncTheme = () => {
+      doc.title = t('portalDesktopFloatingComposer');
       for (const attr of document.documentElement.attributes) {
         if (!attr.name.startsWith('data-') && !['style', 'lang'].includes(attr.name)) continue;
         doc.documentElement.setAttribute(attr.name, attr.value);

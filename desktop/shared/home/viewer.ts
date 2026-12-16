@@ -20,6 +20,7 @@ export type BrowserInput =
 export type ViewerEvent =
   | {
       type: 'presentation';
+      locale: import('../i18n').HostLocale;
       preview: boolean;
       visible: boolean;
       dark: boolean;

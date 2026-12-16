@@ -3,7 +3,6 @@ import { t as commonText } from '../../shared/locales/common';
 import { SettingsField, SettingsItem } from '../../shared/components/settings-surface';
 import { cloneElement, useId, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings';
-import { locale } from '../../../shared/i18n';
 import { dshRuntime, type Configuration } from './runtime';
 /** Schema-driven fallback for plugins that do not register their own configuration page. */
 export function DshConfigForm({
@@ -14,6 +13,8 @@ export function DshConfigForm({
   onState: (state: { dirty: boolean; busy: boolean }) => void;
 }) {
   const formId = useId();
+  const { locale } = dshRuntime;
+  useSyncExternalStore(locale.subscribe, locale.getSnapshot);
   const form = dshRuntime.configForm(view.ns);
   const store = useMemo(
     () => ({
@@ -68,10 +69,7 @@ export function DshConfigForm({
           : (inherited ?? field.meta?.default)
         : read(value, name);
       const description = field.meta?.description;
-      const label =
-        typeof description === 'string'
-          ? description
-          : description?.[locale] || description?.en || name;
+      const label = description === undefined ? name : (locale.resolveText(description) ?? name);
       if (field.type === 'object')
         return (
           <fieldset key={key}>

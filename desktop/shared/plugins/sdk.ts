@@ -1,12 +1,17 @@
+import { localized } from '../i18n';
 import { t } from '../locales/plugins';
 
 // Plugin pages receive an inline script. Escape tag boundaries in translated text.
 const literal = (value: string) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
 /** Injected into the isolated document before the author's bundle. No host globals. */
-export const PLUGIN_SDK = String.raw`
+export const pluginSdk = localized(
+  () => String.raw`
 (() => {
   const channel = document.currentScript.dataset.channel;
+  const { origin, locales } = document.currentScript.dataset;
+  const root = document.documentElement;
+  if (locales) root.dataset.groveLocales = locales;
   const view = document.currentScript.dataset.view;
   const command = document.currentScript.dataset.command || undefined;
   const slot = document.currentScript.dataset.slot || undefined;
@@ -64,8 +69,20 @@ export const PLUGIN_SDK = String.raw`
     return () => { if (subscriptions.delete(id)) void request('events.unsubscribe', { topic, id }).catch(() => {}); };
   }
   addEventListener('message', event => {
-    if (event.source !== parent || event.data?.channel !== channel) return;
+    if (event.source !== parent || event.origin !== origin) return;
     const message = event.data;
+    if (!message || typeof message !== 'object' || Array.isArray(message) || message.channel !== channel) return;
+    if (message.type === 'grove:locale') {
+      const { lang, fallbacks } = message;
+      const valid = id => typeof id === 'string' && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/.test(id) && id !== 'system';
+      if (!locales || typeof lang !== 'string' || !valid(lang.toLowerCase()) ||
+          !Array.isArray(fallbacks) || fallbacks.at(-1) !== 'en' || ![...fallbacks].every(valid)) return;
+      try { Intl.getCanonicalLocales(lang); } catch { return; }
+      const chain = fallbacks.join(' ');
+      if (root.lang !== lang) root.lang = lang;
+      if (root.dataset.groveLocales !== chain) root.dataset.groveLocales = chain;
+      return;
+    }
     if (message.type === 'grove:work-location') {
       workLocation = Object.freeze(message.location);
       for (const callback of workLocations) { try { Promise.resolve(callback(workLocation)).catch(() => {}); } catch {} }
@@ -164,4 +181,5 @@ export const PLUGIN_SDK = String.raw`
     pending.clear();
   }, { once: true });
   parent.postMessage({ type: 'grove:ready', channel }, '*');
-})();`;
+})();`,
+);

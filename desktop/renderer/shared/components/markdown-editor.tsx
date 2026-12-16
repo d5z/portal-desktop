@@ -234,11 +234,13 @@ export function MarkdownEditor({
   useLayoutEffect(() => {
     editor?.setEditable(!disabled, false);
   }, [editor, disabled]);
+  const editorLabel = label || t('enterText');
   useLayoutEffect(() => {
-    editor?.view.dom.setAttribute('aria-label', label || t('enterText'));
+    editor?.view.dom.setAttribute('aria-label', editorLabel);
+    editor?.view.dom.setAttribute('data-placeholder', placeholder || '');
     if (shortcuts) editor?.view.dom.setAttribute('aria-keyshortcuts', shortcuts);
     else editor?.view.dom.removeAttribute('aria-keyshortcuts');
-  }, [editor, label, shortcuts]);
+  }, [editor, editorLabel, placeholder, shortcuts]);
   useEffect(() => {
     if (!editor) return;
     for (const [attribute, value] of Object.entries({

@@ -1,5 +1,6 @@
 import { t } from '../locales/home';
 import { sendDesktopEvent } from '../app/events';
+import { HomePrivacy } from './privacy';
 import { HomeConnectorResources } from './connector-resources';
 import { HomeChat } from './chat';
 import { dialog, net, shell, type BrowserWindow } from 'electron';
@@ -108,6 +109,8 @@ export async function createDesktopHome(options: {
     stopPortal: options.stopPortal,
     fetch: net.fetch.bind(net) as typeof fetch,
   });
+  const privacy = new HomePrivacy(homeClient, home);
+  options.network.privacy = (request) => privacy.handle(request);
   options.network.resource = (request) => resources.handle(request);
   handle('beings:home-connector-context', () => resources.context());
   registerHomeIpc(handle, home, homeViewer, homeFiles, connectors, options.network, options.logout);

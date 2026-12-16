@@ -1,4 +1,4 @@
-import { listSeparator } from '../../../shared/i18n';
+import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { AttachmentImageUpload } from '../attachments/components/image-upload';
@@ -21,11 +21,14 @@ import { MessageImageGroup } from '../../shared/components/message-image-group';
 import { FileName } from '../../shared/components/file-name';
 import { Icon } from '../../shared/icons/icon';
 import { MessageCaptionAnchor } from '../../shared/components/message-action-slot';
-const delivery = {
-  unknown: t('deliveryUnconfirmedCheckHistory'),
-  failed: t('sendFailed'),
-  cancelled: commonText('canceled'),
-} as const;
+const delivery = localized(
+  () =>
+    ({
+      unknown: t('deliveryUnconfirmedCheckHistory'),
+      failed: t('sendFailed'),
+      cancelled: commonText('canceled'),
+    }) as const,
+);
 export const isPreviewImage = (mime = '') => /^image\/(png|jpeg|gif|webp)$/.test(mime);
 
 function renderAttachmentRuns<T>(
@@ -74,9 +77,9 @@ export function AttachmentMessageStatus({
     : (message.attachmentUploads || []).filter((file) => file.progress?.phase === 'failed');
   const deliveryStatus = message.attachmentViews
     ?.map((view) => view.delivery_status)
-    .find((status) => status in delivery);
+    .find((status) => status in delivery());
   const deliveryTitle = deliveryStatus
-    ? delivery[deliveryStatus as keyof typeof delivery]
+    ? delivery()[deliveryStatus as keyof ReturnType<typeof delivery>]
     : undefined;
   if (!uploads.length && !deliveryTitle && !message.retry) {
     if (processing) return processing.part ? null : processing.content;

@@ -13,6 +13,17 @@ export interface SeedFilters {
   lifecycle: string;
 }
 export type TownChannel = 'bonfire' | 'mail' | 'firesides';
+export type TownLiveFailure =
+  | 'networkError'
+  | 'sseMissing'
+  | 'sseIdentityMismatch'
+  | 'sseInvalidClient'
+  | 'sseMissingHello'
+  | number;
+export type TownLiveIssue =
+  | { kind: 'auth-error'; traceId?: string }
+  | { kind: 'reconnecting'; traceId: string; failure: TownLiveFailure };
+
 export interface TownLiveState {
   phase: 'unpaired' | 'connecting' | 'connected' | 'reconnecting' | 'auth-error';
   generation: number;
@@ -22,6 +33,7 @@ export interface TownLiveState {
   beingId?: string;
   display?: string;
   message: string;
+  issue?: TownLiveIssue;
   versions: Record<TownChannel, number>;
   // Per-room counters let the renderer identify which fireside changed while
   // keeping message bodies in the main process.

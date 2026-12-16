@@ -1,14 +1,15 @@
+import { localizedLabels } from './i18n';
 import { t } from './locales/common';
-export const portalFailureMessages = {
-  'registration-restored': t('registrationRestored'),
-  'restore-failed': t('restoreFailed'),
-  'restore-record-missing': t('restoreRecordMissing'),
-  'resume-failed': t('resumeFailed'),
-  'runtime-directory-busy': t('runtimeBusy'),
-  'ready-file-unavailable': t('readyFileUnavailable'),
-  'unidentified-guardian': t('unidentifiedGuardian'),
-  'unsupported-status': t('oldPortal'),
-} as const;
+export const portalFailureMessages = localizedLabels({
+  'registration-restored': () => t('registrationRestored'),
+  'restore-failed': () => t('restoreFailed'),
+  'restore-record-missing': () => t('restoreRecordMissing'),
+  'resume-failed': () => t('resumeFailed'),
+  'runtime-directory-busy': () => t('runtimeBusy'),
+  'ready-file-unavailable': () => t('readyFileUnavailable'),
+  'unidentified-guardian': () => t('unidentifiedGuardian'),
+  'unsupported-status': () => t('oldPortal'),
+});
 export type PortalFailureReason = keyof typeof portalFailureMessages;
 
 export class PortalRuntimeError extends Error {

@@ -46,7 +46,7 @@ export function SessionMenu({
       actions.push({
         label:
           conversationItem.stage === 'blocked'
-            ? beingTaskActions.blocked.label
+            ? beingTaskActions().blocked.label
             : t('discussWithBeing'),
         icon: 'conversation',
         run: () => void app.run(() => workActions.discussItem(conversationItem)),
@@ -55,7 +55,7 @@ export function SessionMenu({
       actions.push({
         label:
           workSessionStages[latest.status] === 'blocked'
-            ? beingTaskActions.blocked.label
+            ? beingTaskActions().blocked.label
             : t('reviewWithBeing'),
         icon: 'conversation',
         run: () => void app.run(() => workActions.discussSession(title, latest)),

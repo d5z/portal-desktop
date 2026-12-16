@@ -34,7 +34,9 @@ Town 使用自己的 Electron 外壳、导航、工具库和 Being 聊天界面�
 | 配置服务 | 本地 settings 与 `remote.settings`；DSH 原版 configForms/settingsSchema；每个 Loader 行独立命名空间、持久化 revision、冲突拒绝、嵌套继承、secret 脱敏。支持普通 Config 的 Town 扩展，不等同于完整 DSH profile/configEditor。 |
 | 本地 Remote | 插件显式装饰的 direct 方法，客户端 `$mount`、JSON 请求/响应、单向结果流与取消、`$on` 事件订阅。同一 namespace 可由多个插件贡献不同方法，按贡献释放并取消其请求；重复方法明确报错。未装饰的方法不可通过此通道调用。 |
 | 主题与字体 | 主题注册、light/dark/system、可释放 token 覆盖层、偏好持久化、字体角色与字号边界；提供基线 DSH 颜色/排版/阴影变量。Town 统一呈现明暗模式，阅读字号和导航不切换主题；插件调色板映射到侧栏、弹窗、控件、选中态和聊天 iframe，撤销时清除旧覆盖。`tokens.scss` 仅提取 MIT 许可的主题变量，未引入 Harness 布局和全局 reset。 |
-| 国际化 | 默认继承 Town 启动时的界面语言。插件显式选择的语言只影响兼容层。支持字典注册、稳定 bind、插值、公共命名空间回退、语言包 addLanguage、语言链、resolveText、snapshot/subscribe。字典刷新不会错误触发语言切换事件。 |
+| 国际化 | 与 Town 复用 [LocaleRuntime](../desktop/shared/i18n/runtime.ts)。插件默认实时跟随客户端并继承可选语言列表，显式选择保存在 `town.dsh.locale`，仅作用于兼容层。内置 `common` 和 `settings.locale` 双语词典。支持注册和释放语言包及词典、稳定 bind、插值、语言链回退、resolveText、snapshot/subscribe。快捷键标签和冲突提示跟随更新。仅实际语言变化触发 `locale/change`。 |
+| 插件名称与介绍 | 安装包通过 `./locale/*.json` 导出 `en.json` 及同目录的其他语言文件，字段为 `meta.title` 和 `meta.description`。插件管理页按当前语言展示，搜索覆盖各语种名称、说明和包名。未提供译文时回退到英语或 npm 包信息。仅解析包内 JSON，不执行元数据脚本。 |
+| 宿主提示 | 已运行的插件宿主随桌面语言同步，无需重新加载插件。模型、转写能力提示按状态重新翻译。第三方插件返回的原始错误保留原文。 |
 | 通用组件 | 独立 ui-primitives 按需加载；对应图标、代码高亮、Markdown/公式依赖随客户端打包。 |
 | 全局视觉 | 动画、壁纸、浮层作用于 Town 主页面；Being 聊天 iframe 同步颜色与字体变量，共用壁纸背景。插件管理采用可搜索、可筛选的列表；设置嵌在客户端设置页内，复用其分类导航和内容滚动。安装、命令与面板、兼容说明按需展开，没有额外模型设置页。插件设置、主面板、右栏及浮层的复选框不套用 Town 滑动开关样式，保留插件原生控件。 |
 | 系统通知 | 主页面浏览器 Notification 权限跟随 Town 通知总开关；其他页面/iframe 不获得权限。实际通知仍取决于操作系统授权。 |
@@ -57,7 +59,7 @@ Town 使用自己的 Electron 外壳、导航、工具库和 Being 聊天界面�
 | 文件/Workspace、终端、任务、自动化等 DSH 域服务 | **本地仍可继续补齐的缺口**。插件自己的 Node 文件/网络/子进程逻辑可运行，但 Town 尚未提供全部对应 DSH 服务及其 UI 插槽。 |
 | 完整 Connection / Typert | 尚无 DSH WebSocket/连接代际协议、context/lookup/resource 作用域、双向 uplink、二进制投影与完整错误分类。当前仅提供上述本地 direct/事件/单向流子集；不应把它当完整 Gateway。 |
 | Profile / configEditor / 插件清单服务 | 未实现 DSH 全局 profile 编辑、原生配置文档格式、任意配置树热编辑、市场搜索和 HMR。Bundle 可配置自己的行，不能 patch 不存在的 Harness 内置行。 |
-| 主题完整 API/视觉完全一致 | CSS 变量和常用主题操作可用，但 Town DOM 与排版不同，inspect token 元数据不是原版完整语义目录。语言偏好目前也不改变 Town 自身全部文案。 |
+| 主题完整 API/视觉完全一致 | CSS 变量和常用主题操作可用，但 Town DOM 与排版不同，inspect token 元数据不是原版完整语义目录。插件注册的语言包和词典只在兼容层生效。 |
 | 私有 DOM、desktop preload / IPC | 硬编码 Harness 页面结构或其桌面私有接口的插件需要适配；Being iframe 不开放任意 DOM 修改。 |
 | 任意 HTML 改写/CSP | tapIndex 只接入 head/body 贡献，不替换整个 Town 文档。内联事件、eval、运行时拼接的相对 import、任意外站脚本仍受限制。 |
 | 完整升级健康检查 | 宿主启动失败自动回退；仅前端启动失败时会停用新版，不自动恢复旧版。 |

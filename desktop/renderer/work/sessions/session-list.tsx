@@ -2,7 +2,7 @@ import type { WorkModel } from '../models/work';
 import type { useWorkActions } from '../components/actions';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { useMemo } from 'react';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
@@ -12,12 +12,15 @@ import { WorkExecutorMark } from './executor-mark';
 import { WorkRunStatusIcon } from '../tasks/stage-mark';
 import styles from '../work.module.scss';
 
-export const sessionFilters = [
-  ['all', t('allSessions')],
-  ['active', t('inProgress')],
-  ['attention', t('attentionFilter')],
-  ['done', commonText('completed')],
-] as const;
+export const sessionFilters = localized(
+  () =>
+    [
+      ['all', t('allSessions')],
+      ['active', t('inProgress')],
+      ['attention', t('attentionFilter')],
+      ['done', commonText('completed')],
+    ] as const,
+);
 
 export function WorkSessionList({
   work,
@@ -33,9 +36,10 @@ export function WorkSessionList({
   sessionMenuProps: ReturnType<typeof useWorkActions>['sessionMenuProps'];
 }) {
   const project = work.project;
+  const filters = sessionFilters();
   const groups = useMemo(
     () =>
-      sessionFilters.slice(1).map(([key, label]) => ({
+      filters.slice(1).map(([key, label]) => ({
         key,
         label,
         threads: threads.filter((thread) => {
@@ -47,7 +51,7 @@ export function WorkSessionList({
               : !isActiveTaskStatus(task.status) && task.status !== 'done';
         }),
       })),
-    [threads],
+    [filters, threads],
   );
   const sessionFiltered = work.filter !== 'all';
 

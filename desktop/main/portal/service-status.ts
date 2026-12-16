@@ -3,7 +3,7 @@ import path from 'node:path';
 import { t } from '../locales/portal';
 import { redact, redactLog, type Connection } from '../chat/connection';
 import type { BackgroundState, PortalState } from '../../shared/host/portal';
-import { readPortalSample, readPortalReady, portalSampleState } from './status';
+import { readPortalSample, readPortalReady, portalSampleState, portalMessage } from './status';
 import type { Service } from './service-record';
 
 async function tail(file: string, completeLines = false) {
@@ -106,27 +106,28 @@ export async function readServiceStatus(
       managed: !service.existing,
       runtimePath: root,
       logs,
-      message: conflict
-        ? t('duplicateInstance')
-        : failure
-          ? t('retriesStopped')
-          : overdue
-            ? t('recoveryOverdue')
-            : t('recoveryPending'),
+      ...(conflict || failure || overdue
+        ? {
+            message: conflict
+              ? t('duplicateInstance')
+              : failure
+                ? t('retriesStopped')
+                : t('recoveryOverdue'),
+          }
+        : portalMessage('recoveryPending')),
     };
   }
   return {
     ...identity,
-    ...state,
     phase: !background.enabled || !background.running ? 'stopped' : state.phase,
     pid: background.pid,
     managed: !service.existing,
     runtimePath: root,
-    message: !background.enabled
-      ? background.message
+    ...(!background.enabled
+      ? { message: background.message, messageKey: background.messageKey }
       : background.running
-        ? state.message
-        : t('serviceInactive'),
+        ? { message: state.message, messageKey: state.messageKey }
+        : portalMessage('serviceInactive')),
     logs,
   };
 }

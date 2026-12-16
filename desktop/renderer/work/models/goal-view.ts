@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import type { WorkProject } from '../../../shared/work/types';
@@ -8,10 +9,10 @@ import {
   type WorkItem,
 } from '../../../shared/work/domain';
 
-export const goalStateLabel: Record<WorkGoal['status'], string> = {
+export const goalStateLabel = localized((): Record<WorkGoal['status'], string> => ({
   active: t('incomplete'),
   done: commonText('completed'),
-};
+}));
 
 type GoalTask = Pick<WorkItem, 'id' | 'parentId' | 'stage' | 'projectId' | 'goalIds'>;
 

@@ -25,10 +25,11 @@ const priorities = (Object.keys(workPriorities) as WorkItem['priority'][])
   .reverse()
   .map((value) => ({
     value,
-    label: value === 'none' ? t('noPriority') : workPriorities[value],
+    get label() {
+      return value === 'none' ? t('noPriority') : workPriorities[value];
+    },
     icon: <WorkPriorityMark priority={value} />,
   }));
-const dueDateLabel = t('due');
 
 export function relationChoices(choices: WorkChoice[], icon: WorkIconName) {
   const counts = new Map<string, number>();
@@ -77,6 +78,7 @@ export function WorkTaskProperties({
   contextFields?: boolean;
 }) {
   const editable = item.id.startsWith('work_');
+  const dueDateLabel = t('due');
   const shown = (field: 'priority' | 'labels' | 'dueDate') =>
     !compact || !!(display && showTaskField(display, field, false));
   const projects = work.projects;

@@ -220,7 +220,13 @@ workTest: try {
     import {createRoot} from 'react-dom/client';
     import {App} from './desktop/renderer/app/page';
     import {AppModel} from './desktop/renderer/app/models/app';
+    import {initializeLocale, localeRuntime} from './desktop/shared/i18n';
     import './desktop/renderer/app/styles.scss';
+    if (${workI18n}) {
+      localeRuntime.addLanguage({id:'fr',tag:'fr-FR',label:'Français',fallback:'en'});
+      localeRuntime.addLanguage({id:'ja',tag:'ja-JP',label:'日本語',fallback:'zh'});
+      window.switchLanguage = initializeLocale;
+    }
     const projectDirectories=${JSON.stringify([projectDirectory, otherProjectDirectory])};
     window.chooseWorkProject=directory=>projectDirectories.unshift(directory);
     const app = new AppModel({prepareWorkSessionDirectory:window.beings.prepareWorkSessionDirectory,revealLocalFile:window.beings.revealLocalFile,platform:'darwin',plugins:${workPlugin} ? window.beings.plugins : undefined,onToolApproval:window.beings.onToolApproval,toolApprovalPending:window.beings.toolApprovalPending,answerToolApproval:window.beings.answerToolApproval,copyText:text=>window.beings.copyText(text),openCodexThread:id=>window.beings.openCodexThread(id),choose:async()=>projectDirectories.shift()||null,appearance:async theme=>theme||'light',notifications:async()=>({supported:false,preferences:{}}),clientStartup:async()=>({supported:false}),browserBounds:async()=>{},browserState:async()=>({open:false,tabs:[]}),onBrowser:()=>()=>{},onWorkChanged:window.beings.onWorkChanged,onSceneTasks:()=>()=>{},sceneTasks:async()=>({endpoint:'fixture-being',tasks:[]})});
@@ -524,6 +530,14 @@ workTest: try {
     const form = plugin.getByRole('dialog');
     const title = '保留原文 {title}';
     await form.getByLabel('Title').fill(title);
+    await page.evaluate(() => window.switchLanguage('zh'));
+    await form.getByRole('heading', { name: '新建目标' }).waitFor();
+    assert.equal(await form.getByLabel('标题').inputValue(), title);
+    await form.getByLabel('预期结果').fill('Expected {outcome}');
+    await page.evaluate(() => window.switchLanguage('fr'));
+    await form.getByRole('heading', { name: 'New goal' }).waitFor();
+    assert.equal(await plugin.locator('html').getAttribute('lang'), 'fr-FR');
+    assert.equal(await form.getByLabel('Expected result').inputValue(), 'Expected {outcome}');
     const request = page.waitForResponse(response => new URL(response.url()).pathname === '/api/work/goals' && response.request().method() === 'POST');
     await form.getByRole('button', { name: 'Create', exact: true }).click();
     const response = await request;
@@ -531,11 +545,28 @@ workTest: try {
     assert.equal(response.request().postDataJSON().title, title);
     assert.equal((await response.json()).version, 1);
     await plugin.getByText(title, { exact: true }).waitFor();
+    await page.evaluate(() => window.switchLanguage('ja'));
+    await plugin.getByText('目标已创建。', { exact: true }).waitFor();
+    assert.equal(await plugin.locator('html').getAttribute('data-grove-locales'), 'ja zh en');
+    assert.equal(await plugin.getByText(title, { exact: true }).isVisible(), true);
+    await plugin.getByText(title, { exact: true }).click();
+    await plugin.getByRole('button', { name: '关联项目' }).click();
+    await plugin.getByText('当前没有可关联的未分配项目。', { exact: true }).waitFor();
+    await page.evaluate(() => window.switchLanguage('en'));
+    await plugin.getByText('No unassigned projects available to link.', { exact: true }).waitFor();
+    await plugin.getByRole('button', { name: 'Link project' }).waitFor();
     await plugin.getByRole('button', { name: 'All tasks' }).click();
-    await plugin.getByRole('searchbox', { name: 'Search tasks' }).waitFor();
+    await plugin.getByRole('searchbox', { name: 'Search tasks' }).fill('draft filter');
+    await page.evaluate(() => window.switchLanguage('zh'));
+    await plugin.getByRole('heading', { name: '全部任务' }).waitFor();
+    await plugin.getByRole('button', { name: '新建任务' }).waitFor();
+    await plugin.getByText('没有匹配的任务。', { exact: true }).waitFor();
+    assert.equal(await plugin.getByRole('searchbox', { name: '搜索任务' }).inputValue(), 'draft filter');
+    await page.evaluate(() => window.switchLanguage('en'));
+    await plugin.getByRole('searchbox', { name: 'Search tasks' }).fill('');
     await page.screenshot({ path: path.join(output, 'work-english.png'), animations: 'disabled' });
     assert.deepEqual(errors, []);
-    console.log('PASS: English Work and Grove, localized navigation and form labels, unmodified goal text.');
+    console.log('PASS: Grove switches languages and follows custom fallbacks without losing Work drafts, filters or original goal text.');
     break workTest;
   }
   await page.getByRole('button',{name:'事项',exact:true}).waitFor();

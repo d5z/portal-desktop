@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { locale } from '../../../shared/i18n';
+import { localeRuntime } from '../../../shared/i18n';
 import { t } from '../../locales/plugins';
 import { t as commonText } from '../../shared/locales/common';
 import { createPortal } from 'react-dom';
@@ -69,7 +69,10 @@ export function DshPluginInstaller({
               {t('chooseLocalPlugin')}
             </button>
             <a
-              href={locale === 'zh' ? 'https://dshopen.org/zh/' : 'https://dshopen.org/'}
+              href={localeRuntime.resolveText({
+                zh: 'https://dshopen.org/zh/',
+                en: 'https://dshopen.org/',
+              })}
               target="_blank"
               rel="noreferrer"
             >

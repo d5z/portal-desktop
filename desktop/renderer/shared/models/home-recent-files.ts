@@ -17,6 +17,17 @@ export class HomeRecentFiles extends Store {
       state.authenticated && !state.authenticating && state.binding === 'matched'
         ? state.username
         : undefined;
+    if (account && state.lifecycle?.filesystem === 'closed') {
+      try {
+        localStorage.removeItem(`beings:recent-home-files:${account}`);
+      } catch {
+        /* Optional local history. */
+      }
+      if (this.account === account && this.entries.some((entry) => entry.source === 'cloud')) {
+        this.entries = this.entries.filter((entry) => entry.source === 'local');
+        this.changed();
+      }
+    }
     if (this.initialized && account === this.account) return;
     this.account = account;
     this.entries = [];
@@ -76,6 +87,13 @@ export class HomeRecentFiles extends Store {
     this.save(entry.source);
   }
 
+  removeCloudPath(path: string) {
+    this.entries = this.entries.filter(
+      (entry) =>
+        entry.source === 'local' || (entry.path !== path && !entry.path.startsWith(path + '/')),
+    );
+    this.save('cloud');
+  }
   remove(path: string, source: RecentFile['source'] = 'cloud') {
     this.entries = this.entries.filter((file) => file.path !== path || file.source !== source);
     this.save(source);

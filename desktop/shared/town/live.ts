@@ -1,7 +1,13 @@
-import { t as sharedT } from '../locales/common';
+import { liveFailureText, liveIssueText } from './live-message';
 import { t } from '../locales/town';
 import type { NotificationTarget } from '../host/system';
-import type { TownChannel, TownLiveState, TownQuery } from './types';
+import type {
+  TownChannel,
+  TownLiveFailure,
+  TownLiveIssue,
+  TownLiveState,
+  TownQuery,
+} from './types';
 import { createTownTraceId, TOWN_ORIGIN, townTraceparent, type TownRequestEvent } from './client';
 import { townDisplayName, validTownIdentity } from './identity';
 
@@ -70,6 +76,7 @@ export class TownLive {
       versions: { bonfire: 0, mail: 0, firesides: 0 },
       firesideVersions: {},
       phase: this.getToken() ? 'connecting' : 'unpaired',
+      issue: undefined,
       message: this.getToken() ? t('confirmingIdentity') : t('unpaired'),
     });
     if (this.getToken()) void this.connect(this.state.generation);
@@ -77,11 +84,13 @@ export class TownLive {
   rejectAuth(traceId?: string) {
     if (this.state.phase === 'auth-error') return;
     this.dispose();
+    const issue: TownLiveIssue = { kind: 'auth-error', traceId };
     this.update({
-      phase: 'auth-error',
+      phase: issue.kind,
+      issue,
       beingId: undefined,
       display: undefined,
-      message: t('authExpired', { trace: traceId ? ` ${sharedT('traceId', { traceId })}` : '' }),
+      message: liveIssueText(issue),
     });
   }
   private rememberKey(value: string) {
@@ -119,7 +128,7 @@ export class TownLive {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     let fatal = false,
       hello = false;
-    let failure = t('networkError');
+    let failure: TownLiveFailure = 'networkError';
     let status: number | undefined;
     try {
       const token = this.getToken();
@@ -143,12 +152,12 @@ export class TownLive {
         return;
       }
       if (!response.ok) {
-        failure = t('sseHttpError', { status: response.status });
+        failure = response.status;
         await response.body?.cancel();
         throw new Error('sse-http');
       }
       if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {
-        failure = t('sseMissing');
+        failure = 'sseMissing';
         await response.body?.cancel();
         throw new Error('sse-format');
       }
@@ -194,8 +203,7 @@ export class TownLive {
             !matchesExpected ||
             (this.state.beingId && this.state.beingId !== beingId)
           ) {
-            failure =
-              expected && expected !== beingId ? t('sseIdentityMismatch') : t('sseInvalidClient');
+            failure = expected && expected !== beingId ? 'sseIdentityMismatch' : 'sseInvalidClient';
             fatal = true;
             this.rejectAuth(trace.traceId);
             throw new Error('identity');
@@ -208,6 +216,7 @@ export class TownLive {
               .find(Boolean);
             this.update({
               phase: 'connected',
+              issue: undefined,
               beingId,
               display,
               sync: this.state.sync + 1,
@@ -217,7 +226,7 @@ export class TownLive {
           return;
         }
         if (!hello) {
-          failure = t('sseMissingHello');
+          failure = 'sseMissingHello';
           throw new Error('missing-hello');
         }
         const channel: TownChannel | undefined =
@@ -316,7 +325,11 @@ export class TownLive {
           : !active
             ? 'cancelled'
             : 'stream-ended';
-      const error = httpFailure ? `HTTP ${status}` : fatal || active ? failure : 'cancelled';
+      const error = httpFailure
+        ? `HTTP ${status}`
+        : fatal || active
+          ? liveFailureText(failure)
+          : 'cancelled';
       try {
         this.reportRequest?.({
           traceId: trace.traceId,
@@ -335,10 +348,8 @@ export class TownLive {
       // Timed-out attempts reconnect; superseded and disposed attempts do not.
       if (!fatal && active) {
         controller.abort();
-        this.update({
-          phase: 'reconnecting',
-          message: t('reconnecting', { failure, traceId: trace.traceId }),
-        });
+        const issue: TownLiveIssue = { kind: 'reconnecting', failure, traceId: trace.traceId };
+        this.update({ phase: issue.kind, issue, message: liveIssueText(issue) });
         const delay =
           Math.min(30000, 1000 * 2 ** Math.min(this.attempts++, 5)) +
           Math.floor(Math.random() * 500);

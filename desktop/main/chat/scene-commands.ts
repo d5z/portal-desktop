@@ -1,22 +1,28 @@
-import { listSeparator } from '../../shared/i18n';
+import { localized, listSeparator } from '../../shared/i18n';
 import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
 import type { Exclusive } from '../app/mutations';
 import type { ClientCommandRequest } from './client-server';
 import type { ChatSessions } from './scene';
 
-const actions = {
-  list: { fields: [], description: t('listConversationsDescription') },
-  get: { fields: ['scene_id'], description: t('lookupConversationDescription') },
-  create: {
-    fields: ['name'],
-    optional: { activate: t('activateConversationDescription') },
-    description: t('createConversationHelp'),
-  },
-  select: { fields: ['scene_id'], description: t('switchTheClientToTheSpecified') },
-  update: { fields: ['scene_id', 'name'], description: t('renameAConversationWhilePreservingIts') },
-  delete: { fields: ['scene_id'], description: t('removeAConversationFromThisDevices') },
-} as const;
+const actions = localized(
+  () =>
+    ({
+      list: { fields: [], description: t('listConversationsDescription') },
+      get: { fields: ['scene_id'], description: t('lookupConversationDescription') },
+      create: {
+        fields: ['name'],
+        optional: { activate: t('activateConversationDescription') },
+        description: t('createConversationHelp'),
+      },
+      select: { fields: ['scene_id'], description: t('switchTheClientToTheSpecified') },
+      update: {
+        fields: ['scene_id', 'name'],
+        description: t('renameAConversationWhilePreservingIts'),
+      },
+      delete: { fields: ['scene_id'], description: t('removeAConversationFromThisDevices') },
+    }) as const,
+);
 
 export function createSceneCommand(
   sessions: ChatSessions | undefined,
@@ -42,17 +48,17 @@ export function createSceneCommand(
       const help = () =>
         JSON.stringify({
           capability: 'scene',
-          actions: Object.entries(actions)
+          actions: Object.entries(actions())
             .filter(([name]) => !action || action === '--help' || name === action)
             .map(([name, spec]) => ({ operation: `scene.${name}`, ...spec })),
           scope: t('sceneScope'),
         });
       if ((!group || group === '--help') && !action) return help();
-      if (group !== 'scene' || (action && action !== '--help' && !Object.hasOwn(actions, action)))
+      if (group !== 'scene' || (action && action !== '--help' && !Object.hasOwn(actions(), action)))
         throw new Error(t('unknownSceneAction'));
       if (((!action || action === '--help') && !argument) || argument === '--help') return help();
       if (!action || action === '--help') throw new Error(t('invalidConversationCommandArguments'));
-      const operation = action as keyof typeof actions;
+      const operation = action as keyof ReturnType<typeof actions>;
       if (
         sceneId !== main &&
         (operation === 'create' || operation === 'update' || operation === 'delete')
@@ -64,7 +70,7 @@ export function createSceneCommand(
         : argument
           ? { scene_id: argument }
           : {};
-      const fields: readonly string[] = actions[operation].fields;
+      const fields: readonly string[] = actions()[operation].fields;
       if (
         !input ||
         typeof input !== 'object' ||

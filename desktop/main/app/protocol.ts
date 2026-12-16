@@ -4,6 +4,7 @@ import { protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { privacyRoute } from '../../shared/home/privacy';
 import { connectorResourceMethods } from '../../shared/home/connectors';
 import { HOME_CHAT_PATH } from '../../shared/home/api';
 import { chatRoutes } from '../chat/proxy';
@@ -229,6 +230,7 @@ export function createLocalRequestHandler(
       url.hostname === 'desktop' &&
       (url.pathname.startsWith('/api/v1/me/') ||
         url.pathname.startsWith('/api/v1/local-kit-bundles/') ||
+        privacyRoute(url.pathname) ||
         connectorResourceMethods(url.pathname)) &&
       connectors
     )
@@ -246,7 +248,7 @@ export function createLocalRequestHandler(
       });
     if (url.hostname === 'preview' && localFiles) return localFiles.resource(request);
     if (url.hostname === 'plugins' && request.method === 'GET' && plugins)
-      return plugins.document(url);
+      return plugins.document(url, shellOrigin());
     if (!['desktop', 'chat'].includes(url.hostname) || request.method !== 'GET')
       return new Response('Not found', { status: 404 });
 

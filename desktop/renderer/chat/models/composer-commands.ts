@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 
 // i18n-data: Slash commands in saved drafts and chat history must parse in every language.
@@ -12,61 +13,64 @@ const commandAliases = {
   subagent: ['子代理', 'agent'],
 } as const;
 
-export const composerCommands = [
-  {
-    id: 'connector',
-    label: t('connectors'),
-    description: t('connectorDescription'),
-    aliases: commandAliases.connector,
-  },
-  {
-    id: 'work',
-    label: t('work'),
-    description: t('describeTheOutcomeBeingWillPlan'),
-    aliases: commandAliases.work,
-  },
-  {
-    id: 'scene',
-    label: t('conversations'),
-    description: t('findOrSwitchConversationsCreateRename'),
-    aliases: commandAliases.scene,
-  },
-  {
-    id: 'image',
-    label: t('generateImage'),
-    description: t('imageDescription'),
-    aliases: commandAliases.image,
-  },
-  {
-    id: 'ui',
-    label: t('intelligentUi'),
-    description: t('createOrEditAnInteractiveInterface'),
-    aliases: commandAliases.ui,
-  },
-  {
-    id: 'doc',
-    label: t('createDocument'),
-    description: t('createAnHtmlPageOrMarkdown'),
-    aliases: commandAliases.doc,
-  },
-  {
-    id: 'computer',
-    label: t('useCloudComputer'),
-    description: t('computerDescription'),
-    aliases: commandAliases.computer,
-  },
-  {
-    id: 'subagent',
-    label: 'Subagent',
-    description: t('delegateTasksToSubagentsAndSummarize'),
-    aliases: commandAliases.subagent,
-  },
-] as const;
-export type ComposerCommand = (typeof composerCommands)[number];
+export const composerCommands = localized(
+  () =>
+    [
+      {
+        id: 'connector',
+        label: t('connectors'),
+        description: t('connectorDescription'),
+        aliases: commandAliases.connector,
+      },
+      {
+        id: 'work',
+        label: t('work'),
+        description: t('describeTheOutcomeBeingWillPlan'),
+        aliases: commandAliases.work,
+      },
+      {
+        id: 'scene',
+        label: t('conversations'),
+        description: t('findOrSwitchConversationsCreateRename'),
+        aliases: commandAliases.scene,
+      },
+      {
+        id: 'image',
+        label: t('generateImage'),
+        description: t('imageDescription'),
+        aliases: commandAliases.image,
+      },
+      {
+        id: 'ui',
+        label: t('intelligentUi'),
+        description: t('createOrEditAnInteractiveInterface'),
+        aliases: commandAliases.ui,
+      },
+      {
+        id: 'doc',
+        label: t('createDocument'),
+        description: t('createAnHtmlPageOrMarkdown'),
+        aliases: commandAliases.doc,
+      },
+      {
+        id: 'computer',
+        label: t('useCloudComputer'),
+        description: t('computerDescription'),
+        aliases: commandAliases.computer,
+      },
+      {
+        id: 'subagent',
+        label: 'Subagent',
+        description: t('delegateTasksToSubagentsAndSummarize'),
+        aliases: commandAliases.subagent,
+      },
+    ] as const,
+);
+export type ComposerCommand = ReturnType<typeof composerCommands>[number];
 export type ComposerCommandId = ComposerCommand['id'];
 
 function findCommand(token: string) {
-  return composerCommands.find((command) =>
+  return composerCommands().find((command) =>
     [command.id, ...command.aliases].some((name) => name.toLowerCase() === token.toLowerCase()),
   );
 }
@@ -107,7 +111,7 @@ export function composerCommandQuery(text: string): string | null {
 }
 
 export function matchingComposerCommands(query: string) {
-  return composerCommands.filter((command) =>
+  return composerCommands().filter((command) =>
     [command.id, command.label, ...command.aliases].some((value) =>
       value.toLowerCase().includes(query),
     ),

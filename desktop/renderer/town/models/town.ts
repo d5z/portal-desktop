@@ -71,7 +71,10 @@ export class TownModel extends Store {
   status = '';
   error?: { message: string; auth: boolean };
   me = '';
-  authLabel = t('townConnection');
+  private needsPairing = false;
+  get authLabel() {
+    return this.me ? '@' + this.me : this.needsPairing ? t('pairBeing') : t('townConnection');
+  }
   feedFilters: Record<string, FeedFilters> = {};
   selectedRing = '';
   ringSearch = '';
@@ -137,8 +140,8 @@ export class TownModel extends Store {
       onAuthOpen,
       async (clear) => {
         this.resetIdentity();
-        this.authLabel = clear ? t('pairBeing') : t('townConnection');
-        if (definitions[this.view]) await this.load();
+        this.needsPairing = clear;
+        if (definitions()[this.view]) await this.load();
       },
     );
     this.tools = new ToolLibrary(api, this.changed, toast, {
@@ -269,7 +272,7 @@ export class TownModel extends Store {
     this.memberLoading = false;
     this.tools.cancelRefresh();
     this.activity.cancelReconcile();
-    this.visible = Boolean(definitions[view]);
+    this.visible = Boolean(definitions()[view]);
     if (!this.visible) {
       this.updateLive();
       return;
@@ -283,7 +286,7 @@ export class TownModel extends Store {
         ? this.localOnly
           ? 'local'
           : 'grove'
-        : this.tabs[view] || definitions[view].tabs[0]?.[0] || view;
+        : this.tabs[view] || definitions()[view].tabs[0]?.[0] || view;
     this.offset = 0;
     if (!samePage) this.search = '';
     void this.load();
@@ -461,7 +464,7 @@ export class TownModel extends Store {
     };
   }
   async load(refresh = false) {
-    if (!this.visible || !definitions[this.view]) return;
+    if (!this.visible || !definitions()[this.view]) return;
     if (this.view === 'bonfire') void this.loadBonfireAnnouncements();
     const generation = ++this.request;
     ++this.detailRequest;
@@ -505,7 +508,7 @@ export class TownModel extends Store {
     this.dataKey = key;
     this.scenes.update({
       sceneId: `town:https://beings.town:${this.view}:${this.tab}`,
-      title: definitions[this.view].title,
+      title: definitions()[this.view].title,
       status: 'loading',
       selection: undefined,
       count: undefined,
@@ -552,7 +555,7 @@ export class TownModel extends Store {
         const auth = await this.api.townAuth().catch(() => ({ configured: false, beingId: '' }));
         if (generation !== this.request) return;
         this.me = auth.configured ? auth.beingId || '' : '';
-        this.authLabel = this.me ? '@' + this.me : t('pairBeing');
+        this.needsPairing = !this.me;
         this.scenes.update({ identity: this.me });
         this.status = t('linkFromChat');
         if (this.view === 'firesides')
@@ -608,11 +611,7 @@ export class TownModel extends Store {
         ]);
         if (generation !== this.request) return;
         this.me = auth.configured ? auth.beingId || '' : '';
-        this.authLabel = this.me
-          ? '@' + this.me
-          : auth.configured
-            ? t('townConnection')
-            : t('pairBeing');
+        this.needsPairing = !auth.configured;
         if (!result.ok) {
           if (preserveContent) this.keepAfterRefreshError(result.message);
           else this.fail(result.message, result.code === 'auth');
@@ -729,7 +728,7 @@ export class TownModel extends Store {
     this.clearToolDetail();
     this.toolSelection = entry?.key || '';
     this.scenes.update({
-      title: entry?.name || definitions.kits.title,
+      title: entry?.name || definitions().kits.title,
       selection: undefined,
       status: 'ready',
       scope: t('currentToolLibraryItem'),
@@ -805,7 +804,7 @@ export class TownModel extends Store {
       }
       const { fragments } = result;
       this.scenes.update({
-        title: str(fragments[0].title, str(fragments[0].name, definitions[this.view].title)),
+        title: str(fragments[0].title, str(fragments[0].name, definitions()[this.view].title)),
         status: 'ready',
         scope: t('partialDetailsScope'),
       });

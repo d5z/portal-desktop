@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import {
@@ -453,18 +454,21 @@ function TaskDocumentField({
   );
 }
 
-const addOptions = [
-  {
-    value: 'requirements',
-    label: t('addRequirements'),
-    icon: <WorkIcon name="edit" width="14" height="14" />,
-  },
-  {
-    value: 'materials',
-    label: t('addMaterials'),
-    icon: <WorkIcon name="file" width="14" height="14" />,
-  },
-] as const;
+const addOptions = localized(
+  () =>
+    [
+      {
+        value: 'requirements',
+        label: t('addRequirements'),
+        icon: <WorkIcon name="edit" width="14" height="14" />,
+      },
+      {
+        value: 'materials',
+        label: t('addMaterials'),
+        icon: <WorkIcon name="file" width="14" height="14" />,
+      },
+    ] as const,
+);
 
 export function WorkTaskAdd({
   item,
@@ -516,7 +520,7 @@ export function WorkTaskAdd({
           ) : (
             <WorkChoiceList
               label={t('addToTask')}
-              options={addOptions.filter(
+              options={addOptions().filter(
                 (option) => option.value === 'materials' || canAddRequirements,
               )}
               onSelect={(choice) => {

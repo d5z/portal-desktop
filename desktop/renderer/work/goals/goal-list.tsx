@@ -17,7 +17,6 @@ import list from './goal-list.module.scss';
 import toolbar from '../tasks/task-toolbar.module.scss';
 
 const goalStatuses = ['active', 'done'] as const;
-const goalStatusChoices = goalStatuses.map((value) => ({ value, label: goalStateLabel[value] }));
 
 export function GoalStatusPicker({
   work,
@@ -39,7 +38,7 @@ export function GoalStatusPicker({
       label={t('changeStatusOfTitle', { title: goal.title })}
       value={goal.status}
       description={description}
-      options={goalStatusChoices}
+      options={goalStatuses.map((value) => ({ value, label: goalStateLabel()[value] }))}
       width={152}
       onChange={(status) => work.saveGoal(goal.id, { status }, goal.version)}
     >
@@ -82,7 +81,7 @@ export function WorkGoalList({
   const groups = group
     ? goalStatuses
         .map((status) => ({
-          label: goalStateLabel[status],
+          label: goalStateLabel()[status],
           rows: visible.filter((goal) => goal.status === status),
         }))
         .filter((section) => section.rows.length)

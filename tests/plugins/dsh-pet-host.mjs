@@ -40,7 +40,7 @@ try {
   const prepared = await manager.prepare(process.env.DSH_PET_SOURCE || 'dsh-pet@0.4.1');
   await manager.install(prepared.entry);
   assert.equal(manager.state().plugins[0].status,'active');
-  assert.ok(manager.state().plugins[0].limitations.some(text=>text.includes('模型')));
+  assert.ok(manager.state().plugins[0].limitations.includes('modelService'));
   assert.ok(manager.state().clients.some(client=>client.id==='dsh-pet'));
   assert.deepEqual((await rpc('list')).value.map(c=>c.name).sort(),['balance','chat','pet']);
   const config = await json('/dsh-pet-7340/config');

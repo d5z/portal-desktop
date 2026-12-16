@@ -1,5 +1,6 @@
 import { marked } from 'marked';
 import { localFileReference } from '../../../shared/files/local';
+import { localeRuntime, localized } from '../../../shared/i18n';
 import { t as workText } from '../../../shared/locales/work';
 import {
   workDirectoryKey,
@@ -34,18 +35,45 @@ function reportedLocations(summary: string) {
   return [...paths];
 }
 
-export function missingReworkFeedback(draft: string) {
-  const receipt = workText('reworkReceipt');
-  const index = draft.lastIndexOf(receipt);
-  if (index === -1) return false;
+export const reworkBoundary = localized(() => ({
+  receipt: workText('reworkReceipt'),
+  placeholder: t('changesNeeded'),
+}));
+
+// Older drafts have no source attached. A receipt and its placeholder can
+// also fall back to different languages in a partially translated pack.
+const legacyBoundaries = localized(() => ({
+  receipts: Object.values(localeRuntime.translations('shared.work', 'reworkReceipt')),
+  placeholders: Object.values(localeRuntime.translations('renderer.work', 'changesNeeded')),
+}));
+
+function feedbackText(text: string) {
   // TipTap serializes consecutive empty paragraphs as &nbsp;.
-  const feedback = draft
-    .slice(index + receipt.length)
+  return text
     .replace(/&nbsp;|[\u200b-\u200d\ufeff]/g, '')
     .trim()
     .replace(/[:：]$/, '')
     .trimEnd();
-  return !feedback || feedback === t('changesNeeded').replace(/[:：]$/, '');
+}
+
+export function missingReworkFeedback(draft: string, source?: ReturnType<typeof reworkBoundary>) {
+  if (!draft) return false;
+  if (source?.receipt) {
+    const index = draft.lastIndexOf(source.receipt);
+    if (index !== -1) {
+      const feedback = feedbackText(draft.slice(index + source.receipt.length));
+      return !feedback || feedback === feedbackText(source.placeholder);
+    }
+  }
+  const { receipts, placeholders } = legacyBoundaries();
+  let end = -1;
+  for (const receipt of receipts) {
+    const index = receipt ? draft.lastIndexOf(receipt) : -1;
+    if (index !== -1) end = Math.max(end, index + receipt.length);
+  }
+  if (end === -1) return false;
+  const feedback = feedbackText(draft.slice(end));
+  return !feedback || placeholders.some((value) => feedback === feedbackText(value));
 }
 
 export function reworkDraft(
@@ -56,6 +84,7 @@ export function reworkDraft(
   history: readonly WorkResult[] = [],
 ) {
   const version = run.deliveryVersion ? ' v' + run.deliveryVersion : '';
+  const { receipt, placeholder } = reworkBoundary();
   const locations = (execution: WorkExecutionVersion) => {
     if (execution.files?.length) return execution.files.map((file) => file.source);
     const result = history.find((row) => row.id === execution.resultId);
@@ -84,8 +113,8 @@ export function reworkDraft(
       t('reworkLocations', { locations: paths.map((path) => `- \`${path}\``).join('\n') }),
     );
   parts.push(
-    workText('reworkReceipt'),
-    feedback ? t('reworkFeedback', { planVersion: run.planVersion, feedback }) : t('changesNeeded'),
+    receipt,
+    feedback ? t('reworkFeedback', { planVersion: run.planVersion, feedback }) : placeholder,
   );
   return parts.join('\n\n');
 }

@@ -1,4 +1,4 @@
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -23,7 +23,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import type { HomeAPI } from '../../../shared/home/api';
+import { useWorkspaceDeletion } from './use-workspace-deletion';
+import type { HomeAPI, HomeState } from '../../../shared/home/api';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
 import { useMenuDismiss } from '../../shared/hooks/use-menu-dismiss';
 import { useModel } from '../../shared/hooks/use-model';
@@ -43,10 +44,13 @@ import styles from './home-library.module.scss';
 import { HomeFilePanel } from './home-file-panel';
 
 const folderPapers = [{}, {}];
-const viewModes = [
-  ['grid', t('gridView'), 'lucide-layout-grid'],
-  ['list', t('listView'), 'lucide-list'],
-] as const;
+const viewModes = localized(
+  () =>
+    [
+      ['grid', t('gridView'), 'lucide-layout-grid'],
+      ['list', t('listView'), 'lucide-list'],
+    ] as const,
+);
 const libraryTooltipAppearance = {
   ...shellTooltipAppearance,
   side: 'top' as const,
@@ -118,6 +122,8 @@ function Library({
 }) {
   const [store] = useState(() => new HomeLibrary(api.files!));
   const model = useModel(store);
+  const [home, setHome] = useState<HomeState>();
+  const deletion = useWorkspaceDeletion(api, store, active, home);
   useEffect(() => {
     const changed = () => {
       if (active && store.loaded) void store.load();
@@ -181,8 +187,11 @@ function Library({
       const primary = event.currentTarget.querySelector<HTMLButtonElement>(
         'button[aria-haspopup="menu"]',
       )!;
-      const pointer = 'clientX' in event;
-      const opener = !pointer && event.target instanceof HTMLButtonElement ? event.target : primary;
+      const pointer = 'clientX' in event && event.type !== 'click';
+      const opener =
+        !pointer && event.target instanceof Element
+          ? (event.target.closest('button') ?? primary)
+          : primary;
       const bounds = opener.getBoundingClientRect();
       setMenu({
         name,
@@ -194,6 +203,10 @@ function Library({
     };
     return {
       onContextMenu: open,
+      onClick: (event: MouseEvent<HTMLLIElement>) => {
+        if (event.target instanceof Element && event.target.closest('[data-workspace-menu]'))
+          open(event);
+      },
       onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
         if (isContextMenuShortcut(event.nativeEvent)) open(event);
       },
@@ -207,6 +220,9 @@ function Library({
       if (!active) return;
       homeRecentFiles.setIdentity(state);
       const next = JSON.stringify([
+        state.contextVersion,
+        state.lifecycle?.filesystem,
+        state.canWriteFiles,
         state.authenticated,
         state.authenticating,
         state.username,
@@ -214,6 +230,7 @@ function Library({
       ]);
       if (identity === next) return;
       identity = next;
+      setHome(state);
       setMenu(undefined);
       store.reset();
       setWorkspaceQuery('');
@@ -263,7 +280,7 @@ function Library({
       className={fileStyles.viewModes}
       label={t('fileLayout')}
       value={view}
-      options={viewModes.map(([value, label, icon]) => ({
+      options={viewModes().map(([value, label, icon]) => ({
         value,
         label: <Icon name={icon} />,
         ariaLabel: label,
@@ -281,6 +298,7 @@ function Library({
   );
   return (
     <WarmTooltipGroup delay={300} travel={0} tooltipClassName={styles.fileTooltip}>
+      {deletion.dialog}
       <div ref={library} className={styles.library} data-warm-tooltip-scope>
         <div className={styles.toolbar}>
           <SegmentedTabs
@@ -438,7 +456,7 @@ function Library({
                   className={styles.tileButton}
                   type="button"
                   aria-haspopup="menu"
-                  aria-keyshortcuts={shortcutAria(shortcuts.context.keys)}
+                  aria-keyshortcuts={shortcutAria(shortcuts().context.keys)}
                   disabled={entry.source === 'local' ? !openLocal : model.busy}
                   data-warm-tooltip={t('recentFile', {
                     name: entry.name,
@@ -479,6 +497,11 @@ function Library({
             )}
             {fileFeedback && <span>{fileFeedback}</span>}
           </div>
+          {deletion.feedback && (
+            <p className={styles.feedback} role="status">
+              {deletion.feedback}
+            </p>
+          )}
           {active && tab === 'workspace' && <ConnectorWorkspaceImports />}
           {model.error && (
             <div className={styles.feedback} role="alert">
@@ -539,6 +562,7 @@ function Library({
                             icon: 'lucide-folder',
                             run: () => navigate(entry.path),
                           },
+                          deletion.action(entry),
                         ]
                       : [
                           {
@@ -551,9 +575,21 @@ function Library({
                             icon: 'chat-download',
                             run: () => void model.download(entry.path),
                           },
+                          deletion.action(entry),
                         ],
                 )}
               >
+                {api.connectorResources && home?.contextVersion && (
+                  <IconButton
+                    className={`${styles.iconButton} ${styles.tileAction} ${styles.workspaceMenu}`}
+                    label={t('fileActions', { name: entry.name })}
+                    data-workspace-menu=""
+                    aria-haspopup="menu"
+                    disabled={model.busy}
+                  >
+                    <Icon name="more" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                  </IconButton>
+                )}
                 {entry.type === 'directory' ? (
                   <>
                     {list ? (
@@ -580,7 +616,7 @@ function Library({
                       className={styles.folderName}
                       type="button"
                       aria-haspopup="menu"
-                      aria-keyshortcuts={shortcutAria(shortcuts.context.keys)}
+                      aria-keyshortcuts={shortcutAria(shortcuts().context.keys)}
                       data-warm-tooltip={entry.name}
                       disabled={model.busy}
                       onClick={() => navigate(entry.path)}
@@ -604,7 +640,7 @@ function Library({
                       className={styles.tileButton}
                       type="button"
                       aria-haspopup="menu"
-                      aria-keyshortcuts={shortcutAria(shortcuts.context.keys)}
+                      aria-keyshortcuts={shortcutAria(shortcuts().context.keys)}
                       data-warm-tooltip={entry.name}
                       disabled={model.busy}
                       onClick={() => void model.open(entry)}

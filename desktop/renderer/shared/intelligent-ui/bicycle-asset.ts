@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../locales/examples';
 import type { Shape } from './runtime';
 // Shared geometry keeps the assembled joints coincident. Offsets only apply during disassembly.
@@ -75,7 +76,7 @@ path(
 );
 path('brakes', 'M532 93 Q515 153 355 156 L275 225 M634 99 Q674 160 620 226', 1.3, 0, -22);
 path('brakes', 'M529 100 L518 109 M637 115 L651 124', 4, 0, -22);
-export const bicycleAsset = {
+export const bicycleAsset = localized(() => ({
   width: 850,
   height: 520,
   shapes,
@@ -86,4 +87,4 @@ export const bicycleAsset = {
     { id: 'brakes', label: t('brakes'), description: t('brakeDescription') },
     { id: 'cockpit', label: t('steeringAndSupport'), description: t('steeringDescription') },
   ],
-};
+}));

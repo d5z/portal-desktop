@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ChatState, type ChatRuntime } from '../../desktop/renderer/chat/models/chat';
 import { createChatBridge } from '../../desktop/renderer/chat/services/bridge';
 import { HistoryCache } from '../../desktop/renderer/chat/history/history-cache';
+import { createComposerDraft } from '../../desktop/renderer/chat/runtime/composer-draft';
+import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
+import { beingThemeDraftPrompt, isBeingThemeDraft } from '../../desktop/shared/theme';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 function fixture() {
@@ -20,6 +23,49 @@ function fixture() {
   const results = () => parent.postMessage.mock.calls.map(call => call[0]).filter(message => message.type === 'beings:scene-draft-result');
   return { state, bridge, runtime, send, results, parent, reasoning };
 }
+it('preserves a generated theme request across language switches, edits and queue recovery', () => {
+  const f = fixture();
+  vi.stubGlobal('requestAnimationFrame', vi.fn());
+  const previous = locale;
+  const remove = localeRuntime.addLanguage({ id: 'qaa', label: 'Test', fallback: 'en' });
+  const unload = localeRuntime.register('common', 'qaa', { themeDraft: 'Test palette:' });
+  const controller = new AbortController();
+  const composer = createComposerDraft(f.state, controller.signal, () => 1, vi.fn(), vi.fn());
+  const define = () => f.send({ type: 'beings:define-theme' });
+  try {
+    f.state.desktopThemeContext = { variant: 'dark', surface: '#111111', foreground: '#ffffff', accent: '#123456' };
+    initializeLocale('en');
+    const legacy = beingThemeDraftPrompt();
+    initializeLocale('qaa');
+    expect(isBeingThemeDraft(legacy)).toBe(true);
+    expect(isBeingThemeDraft(beingThemeDraftPrompt())).toBe(true);
+    f.state.draft = 'Earlier note';
+    define();
+    f.state.draft += ' Navy';
+    initializeLocale('zh');
+    unload();
+    remove();
+    define();
+    const text = 'Earlier note\n\nTest palette: Navy';
+    expect(f.state.draft).toBe(text);
+    expect(composer.requestText(text, {})).toContain('being-theme');
+    const entry = composer.stageQueuedSend(text)!;
+    expect(entry.message.text).toBe(text);
+    expect(f.state.draft).toBe('');
+    const saved = structuredClone(entry.sendOptions);
+    const restored = composer.stageQueuedSend(text, [], saved)!;
+    expect(composer.requestText(text + ' and green', restored.sendOptions)).toContain('being-theme');
+    expect(composer.requestText('A normal note', restored.sendOptions)).toBe('A normal note');
+    expect(composer.requestText('Test palette: ordinary text', {})).toBe('Test palette: ordinary text');
+    expect(f.runtime.send).not.toHaveBeenCalled();
+  } finally {
+    f.bridge.dispose();
+    controller.abort();
+    unload();
+    remove();
+    initializeLocale(previous);
+  }
+});
 it('publishes fresh scene status after the history epoch rolls over without requiring another request', () => {
   const f = fixture();
   f.state.historyEpoch = 'old';

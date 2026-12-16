@@ -1,9 +1,13 @@
-import { t } from '../../locales/plugins';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'smol-toml';
 import type { Settings } from '../../../shared/types';
-import type { DshModelCompatibility, DshServiceConfig } from '../../../shared/plugins/dsh';
+import {
+  modelCompatibility,
+  type DshModelCompatibility,
+  type DshModelReason,
+  type DshServiceConfig,
+} from '../../../shared/plugins/dsh';
 import { subagentGatewayOrigin, subagentGatewayPath } from '../../../shared/subagent/model';
 import type { Connection } from '../../chat/connection';
 
@@ -14,7 +18,7 @@ export async function resolveSubagentModel(
   env = process.env,
   connection?: Connection | null,
 ): Promise<{ compatibility: DshModelCompatibility; services?: DshServiceConfig }> {
-  const unavailable = (message: string) => ({ compatibility: { supported: false, message } });
+  const unavailable = (reason: DshModelReason) => ({ compatibility: modelCompatibility(reason) });
   let document;
   try {
     document = parse(
@@ -24,11 +28,12 @@ export async function resolveSubagentModel(
       ),
     );
   } catch (error) {
-    return unavailable(
-      (error as NodeJS.ErrnoException).code === 'ENOENT'
-        ? t('subagentMissing')
-        : t('subagentReadError'),
-    );
+    return unavailable({
+      key:
+        (error as NodeJS.ErrnoException).code === 'ENOENT'
+          ? 'subagentMissing'
+          : 'subagentReadError',
+    });
   }
   const sub = document.subagent as
     | {
@@ -39,14 +44,14 @@ export async function resolveSubagentModel(
       }
     | undefined;
   if (sub?.inherited_from !== undefined && sub.inherited_from !== settings.endpoint)
-    return unavailable(t('subagentMissing'));
-  if (sub?.enabled === false) return unavailable(t('subagentDisabled'));
+    return unavailable({ key: 'subagentMissing' });
+  if (sub?.enabled === false) return unavailable({ key: 'subagentDisabled' });
   const model = sub?.model || {};
   const value = (key: string) =>
     typeof model[key] === 'string' ? (model[key] as string).trim() : '';
   const provider = value('provider'),
     modelId = value('model');
-  if (!provider || !modelId) return unavailable(t('subagentMissing'));
+  if (!provider || !modelId) return unavailable({ key: 'subagentMissing' });
   const providers: Record<string, [string, string]> = {
     openai: ['https://api.openai.com/v1', 'OPENAI_API_KEY'],
     openrouter: ['https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'],
@@ -54,7 +59,7 @@ export async function resolveSubagentModel(
     xai: ['https://api.x.ai/v1', 'XAI_API_KEY'],
   };
   if (provider === 'portal-custom' ? value('api') !== 'openai-completions' : !providers[provider]) {
-    return unavailable(t('subagentProtocol', { modelId, protocol: value('api') || provider }));
+    return unavailable({ key: 'subagentProtocol', modelId, protocol: value('api') || provider });
   }
   const baseUrl =
     provider === 'portal-custom' ? value('base_url').replace(/\/+$/, '') : providers[provider][0];
@@ -62,7 +67,7 @@ export async function resolveSubagentModel(
   try {
     url = new URL(baseUrl);
   } catch {
-    return unavailable(t('subagentEndpoint'));
+    return unavailable({ key: 'subagentEndpoint' });
   }
   if (
     !['https:', 'http:'].includes(url.protocol) ||
@@ -71,7 +76,7 @@ export async function resolveSubagentModel(
     url.search ||
     url.hash
   )
-    return unavailable(t('subagentEndpoint'));
+    return unavailable({ key: 'subagentEndpoint' });
   const apiKey =
     value('api_key') || (provider === 'portal-custom' ? '' : env[providers[provider][1]] || '');
   // A saved gateway belongs to the verified Loom binding. A relay grant cannot
@@ -85,11 +90,11 @@ export async function resolveSubagentModel(
       connection.token !== apiKey ||
       baseUrl !== gateway)
   )
-    return unavailable(t('subagentGatewayUnauthorized'));
-  if (/[\r\n\0]/.test(apiKey)) return unavailable(t('subagentCredentials'));
-  if (!apiKey && provider !== 'portal-custom') return unavailable(t('subagentKeyMissing'));
+    return unavailable({ key: 'subagentGatewayUnauthorized' });
+  if (/[\r\n\0]/.test(apiKey)) return unavailable({ key: 'subagentCredentials' });
+  if (!apiKey && provider !== 'portal-custom') return unavailable({ key: 'subagentKeyMissing' });
   return {
-    compatibility: { model: modelId, supported: true, message: t('subagentModel', { modelId }) },
+    compatibility: modelCompatibility({ key: 'subagentModel', modelId }),
     services: { provider: 'openai-compatible', model: modelId, baseUrl, apiKey },
   };
 }

@@ -75,7 +75,7 @@ export class AgentBridge {
   private executionStatus(descriptor: AgentDescriptor) {
     return this.executionEnabled(descriptor.id)
       ? descriptor
-      : { ...descriptor, canExecute: false, message: workExecutionDisabled };
+      : { ...descriptor, canExecute: false, message: workExecutionDisabled() };
   }
   async connections(): Promise<WorkAgentConnection[]> {
     return Promise.all(
@@ -182,7 +182,7 @@ export class AgentBridge {
     managedWorkspace?: boolean,
   ) {
     const adapter = this.adapter(executor);
-    if (!this.executionEnabled(executor)) throw new AgentError(workExecutionDisabled, 403);
+    if (!this.executionEnabled(executor)) throw new AgentError(workExecutionDisabled(), 403);
     const nativeId =
       onCreated || managedWorkspace
         ? await adapter.start(directory, message, modelSelection, onCreated, managedWorkspace)
@@ -194,13 +194,13 @@ export class AgentBridge {
     return this.adapter(task.executor!).read(task.nativeId!);
   }
   async send(task: SceneTask, message: string, replayTurnId?: string) {
-    if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled, 403);
+    if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled(), 403);
     const turn = await this.adapter(task.executor!).send(task.nativeId!, message, replayTurnId);
     this.invalidate();
     return turn;
   }
   async steer(task: SceneTask, message: string) {
-    if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled, 403);
+    if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled(), 403);
     const adapter = this.adapter(task.executor!);
     if (!adapter.steer) throw new AgentError(t('steerUnsupported'), 409);
     await adapter.steer(task.nativeId!, message);

@@ -55,6 +55,9 @@ export interface Snapshot {
 export interface DesktopAPI
   extends WindowAPI, SystemAPI, PortalAPI, ToolLibraryAPI, TownAPI, SubagentAPI, LocalFilesAPI {
   readonly locale?: import('./i18n').Locale;
+  onLocaleChanged?(
+    callback: (locale: import('./i18n').Locale, state: import('./i18n').HostLocale) => void,
+  ): () => void;
   home?: import('./home/api').HomeAPI;
   dshPlugins?: import('./plugins/dsh').DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;

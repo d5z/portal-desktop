@@ -1,17 +1,18 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
 import type { CSSProperties } from 'react';
 import type { UpdateState } from '../../../shared/host/system';
 
-const stages: Record<NonNullable<UpdateState['activity']>['phase'], string> = {
+const stages = localized((): Record<NonNullable<UpdateState['activity']>['phase'], string> => ({
   metadata: t('preparingDownload'),
   downloading: t('downloadingUpdate'),
   verifying: t('verifyingPackage'),
   preparing: t('preparingInstallation'),
   ready: t('downloadCompleteClickToInstall'),
   installing: t('stoppingPortalBeforeInstallation'),
-};
+}));
 
 export function UpdateProgress({
   state,
@@ -32,7 +33,7 @@ export function UpdateProgress({
       ? Math.min(1, (activity.received || 0) / activity.total)
       : undefined;
   const label = activity
-    ? stages[activity.phase]
+    ? stages()[activity.phase]
     : t('updateAvailable', { latestVersion: state?.latestVersion });
   const action = activity?.phase === 'ready' ? onInstall : downloading ? onCancel : onDownload;
   return (

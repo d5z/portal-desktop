@@ -1,4 +1,4 @@
-import { listSeparator } from '../../../shared/i18n';
+import { listSeparator, localeRuntime, subscribeLocale } from '../../../shared/i18n';
 import { t } from '../../locales/plugins';
 import {
   builtinShortcutForKey,
@@ -109,14 +109,16 @@ export function installInteractions(ctx: Context, runtime: DshClientRuntime) {
         mod === 'primary' ? mod : mod.slice(0, 1).toUpperCase() + mod.slice(1),
       ),
     );
+  let renderedHost = localeRuntime.getSnapshot();
   const publish = () => {
+    renderedHost = localeRuntime.getSnapshot();
     const rows = [...shortcuts.values()].map((shortcut) => {
       const binding = shortcut.defaults[profile];
       const key = binding && signature(binding);
       const builtin = key && builtinShortcutForKey(key);
       const conflicts = key
         ? [
-            ...(builtin ? [builtinShortcuts[builtin].label] : []),
+            ...(builtin ? [builtinShortcuts()[builtin].label] : []),
             ...[...shortcuts.values()]
               .filter(
                 (other) =>
@@ -202,10 +204,18 @@ export function installInteractions(ctx: Context, runtime: DshClientRuntime) {
   };
   ctx.effect(() => {
     const stopKeyboard = subscribeKeyboard(keydown),
-      stopBindings = subscribeShortcutBindings(publish);
+      stopBindings = subscribeShortcutBindings(publish),
+      stopLocale = runtime.locale.subscribe(publish),
+      // Explicit plugin preferences can leave the scope unchanged when Town's own
+      // shortcut names and conflict messages change.
+      stopHost = subscribeLocale(() => {
+        if (renderedHost !== localeRuntime.getSnapshot()) publish();
+      });
     return () => {
       stopKeyboard();
       stopBindings();
+      stopLocale();
+      stopHost();
       publishPluginShortcuts([]);
     };
   });

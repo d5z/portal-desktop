@@ -1,5 +1,5 @@
 import { t as sharedT } from '../locales/common';
-import { locale } from '../i18n';
+import { clauseSeparator } from '../i18n';
 import { t } from '../locales/town';
 import type { TownPost, TownQuery, TownResult } from './types';
 import { normalizeTownDisplay, normalizeTownIdentity, validTownIdentity } from './identity';
@@ -624,9 +624,7 @@ function townWarning(value: unknown): string {
     townText(warning.token),
     townText(warning.reason),
     townText(warning.hint),
-    candidates.length
-      ? t('candidates', { matches: candidates.join(locale === 'zh' ? '；' : '; ') })
-      : '',
+    candidates.length ? t('candidates', { matches: candidates.join(clauseSeparator) }) : '',
   ]
     .filter(Boolean)
     .join(' · ');

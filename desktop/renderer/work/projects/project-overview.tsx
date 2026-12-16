@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { Dialog } from '../../shared/components/dialog';
@@ -95,7 +96,7 @@ export function WorkProjectOverview({
     .filter((item) => item.artifacts.length && !resultOwners.has(item.id))
     .slice(0, 4);
   const goal = work.goalForProject(project.id);
-  const statusGroup = filter && workProgressGroups[filter];
+  const statusGroup = filter && workProgressGroups()[filter];
   const completion = workCompletion(direct);
   const current = statusGroup
     ? direct.filter(statusGroup.test)
@@ -436,23 +437,26 @@ export function WorkProjectOverview({
 
 type WorkProgressFilter = 'done' | 'remaining' | 'cancelled';
 
-const workProgressGroups = {
-  done: {
-    label: commonText('completed'),
-    stage: 'done',
-    test: (item: WorkItem) => item.stage === 'done',
-  },
-  remaining: {
-    label: t('incomplete'),
-    stage: 'todo',
-    test: (item: WorkItem) => item.stage !== 'done' && item.stage !== 'cancelled',
-  },
-  cancelled: {
-    label: t('cancelled'),
-    stage: 'cancelled',
-    test: (item: WorkItem) => item.stage === 'cancelled',
-  },
-} as const;
+const workProgressGroups = localized(
+  () =>
+    ({
+      done: {
+        label: commonText('completed'),
+        stage: 'done',
+        test: (item: WorkItem) => item.stage === 'done',
+      },
+      remaining: {
+        label: t('incomplete'),
+        stage: 'todo',
+        test: (item: WorkItem) => item.stage !== 'done' && item.stage !== 'cancelled',
+      },
+      cancelled: {
+        label: t('cancelled'),
+        stage: 'cancelled',
+        test: (item: WorkItem) => item.stage === 'cancelled',
+      },
+    }) as const,
+);
 
 function WorkOverviewProgress({
   progress,
@@ -490,8 +494,8 @@ function WorkOverviewProgress({
       )}
       {progress.total > 0 && (
         <div className={styles.progressActions}>
-          {(Object.keys(workProgressGroups) as WorkProgressFilter[]).map((key) => {
-            const { label, stage } = workProgressGroups[key];
+          {(Object.keys(workProgressGroups()) as WorkProgressFilter[]).map((key) => {
+            const { label, stage } = workProgressGroups()[key];
             const count =
               key === 'done'
                 ? progress.completed

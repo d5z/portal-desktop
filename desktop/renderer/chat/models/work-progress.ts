@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
 import {
@@ -8,7 +9,7 @@ import {
 import { workLaunchSession, workSessionStages, workThreads } from '../../../shared/work/view';
 import { workStages } from '../../../shared/work/domain';
 
-export const runLabels: Record<SceneTask['status'], string> = {
+export const runLabels = localized((): Record<SceneTask['status'], string> => ({
   running: t('runningStatus'),
   queued: t('queued'),
   done: t('finished'),
@@ -18,14 +19,14 @@ export const runLabels: Record<SceneTask['status'], string> = {
   cancelled: t('canceled'),
   budget_exhausted: t('runQuotaExhausted'),
   timeout: t('timedOut'),
-};
+}));
 
-const executorLabels: Record<string, string> = {
+const executorLabels = localized((): Record<string, string> => ({
   being: 'Being',
   internal: t('builtInSubagent'),
   codex: 'Codex',
   deepseek: 'DeepSeek',
-};
+}));
 
 export interface WorkProgressRow {
   id: string;
@@ -56,7 +57,7 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
     task,
     state,
     sessionId: execution?.taskId,
-    executor: executor && (executorLabels[executor] || executor),
+    executor: executor && (executorLabels()[executor] || executor),
   };
   if (stage === 'done' || stage === 'cancelled')
     return {
@@ -71,7 +72,7 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
       signal: 'waiting',
       status: state.label,
       runStatus: 'queued',
-      executor: executorLabels.internal,
+      executor: executorLabels().internal,
       detail: state.detail,
       action: t('viewTask'),
     };
@@ -116,14 +117,14 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
   // until a question or a later dispatch calls for a different action.
   const status =
     failed && (!state || (state.kind === 'blocked' && task.dispatch !== 'failed'))
-      ? runLabels[outcome]
+      ? runLabels()[outcome]
       : (state?.label ??
         (unknown
           ? t('statusUnconfirmed')
           : stage === 'in_progress' && runStatus === 'running'
             ? workStages.in_progress
             : runStatus && (isActiveTaskStatus(runStatus) || stage === 'in_progress')
-              ? runLabels[runStatus]
+              ? runLabels()[runStatus]
               : workStages[stage]));
   const detail =
     state?.detail ||
@@ -139,6 +140,7 @@ export function workProgressRows(
   progress: WorkSceneProgress | null | undefined,
   sessions: SceneTask[],
   sceneId?: string,
+  statuses = runLabels(),
 ) {
   const tasks = new Map(
     (progress?.targets || [])
@@ -195,7 +197,7 @@ export function workProgressRows(
     rows.push({
       id: root.id,
       title: root.brief || root.userMessage?.split('\n')[0] || t('standaloneRun'),
-      status: runLabels[session.status],
+      status: statuses[session.status],
       sessionId: session.id,
       runStatus: session.status,
       signal: isActiveTaskStatus(session.status)
@@ -203,7 +205,7 @@ export function workProgressRows(
         : session.status === 'unknown'
           ? 'unknown'
           : 'attention',
-      executor: executorLabels[session.executor || ''] || session.executor,
+      executor: executorLabels()[session.executor || ''] || session.executor,
       detail: session.error,
       action: t('openRun'),
     });

@@ -105,7 +105,7 @@ export class ClientCommandServer {
             'send-with-files',
             'steer-with-files',
           ].includes(workCommand) ||
-          (Object.hasOwn(workCommands, workCommand) && !!workCommands[workCommand].confirm);
+          (Object.hasOwn(workCommands(), workCommand) && !!workCommands()[workCommand].confirm);
         const timeout = waitsForUser
           ? TOOL_APPROVAL_TIMEOUT_MS + 5000
           : data.verb === 'home-web'

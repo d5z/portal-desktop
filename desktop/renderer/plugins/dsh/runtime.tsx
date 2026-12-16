@@ -1,4 +1,5 @@
 import { t } from '../../locales/plugins';
+import { localeRuntime } from '../../../shared/i18n';
 import { clientErrorMessage, startupPluginNotice, type ClientError } from './issue';
 import { LocalRemote } from './remote';
 import { installInteractions, type SidebarTab } from './interactions';
@@ -88,6 +89,9 @@ export class DshClientRuntime extends Store {
   panel?: Slot;
   configurationViews: Configuration[] = [];
   configuration?: Configuration;
+  get locale() {
+    return this.presentation?.locale ?? localeRuntime;
+  }
   configForm(ns: string) {
     return this.ctx.get('configForms')!.get<Record<string, unknown>>(ns);
   }

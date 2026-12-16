@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { llmPaths, type ConfigResult } from '../../../shared/llm';
@@ -11,12 +12,12 @@ import { readLlmResponse } from '../../shared/services/being-model';
 import { useModelCatalog, type CatalogModel } from '../hooks/use-model-catalog';
 import { ModelResults, capabilities } from './model-results';
 
-const thinkingOptions = [
+const thinkingOptions = localized(() => [
   ['off', t('off')],
   ['low', t('low')],
   ['medium', t('medium')],
   ['high', t('high')],
-];
+]);
 export function BeingModelSettings({
   state,
   runtime,
@@ -391,7 +392,7 @@ export function BeingModelSettings({
                 role="group"
                 aria-label={t('reasoningDepth')}
               >
-                {thinkingOptions.map(([value, label]) => (
+                {thinkingOptions().map(([value, label]) => (
                   <button
                     type="button"
                     key={value}

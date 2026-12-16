@@ -1,5 +1,5 @@
 import { t } from '../../locales/work';
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import { useState, type FormEvent } from 'react';
 import type { WorkProject } from '../../../shared/work/types';
 import { WorkIcon } from '../../shared/icons/work-icon';
@@ -14,13 +14,16 @@ import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import type { WorkModel } from '../models/work';
 import styles from '../work.module.scss';
 
-const deliveryTime = new Intl.DateTimeFormat(localeTag, {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const deliveryTime = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }),
+);
 
 function materialName(value: string) {
   const url = URL.parse(value);
@@ -248,7 +251,7 @@ export function WorkProjectMaterials({
                         <span className={material.meta}>
                           <span>v{run.deliveryVersion}</span>
                           <time dateTime={new Date(run.at).toISOString()}>
-                            {deliveryTime.format(run.at)}
+                            {deliveryTime().format(run.at)}
                           </time>
                           {accepted ? (
                             <span className={material.deliveryState} data-accepted>

@@ -1,4 +1,5 @@
 import { t } from '../locales/portal';
+import { t as statusText, type messages } from '../../shared/locales/portal';
 import { open, readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -230,17 +231,22 @@ export async function readPortalSample(
   }
 }
 
+// Keep the original text for diagnostics and a stable key for already-open views.
+export function portalMessage(messageKey: keyof typeof messages) {
+  return { messageKey, message: statusText(messageKey) };
+}
+
 export function portalSampleState(
   sample: PortalSample | null,
   ready = false,
-): Pick<PortalState, 'phase' | 'message'> {
-  if (!sample && ready) return { phase: 'running', message: t('cloudStatusMissing') };
-  if (!sample) return { phase: 'starting', message: t('awaitingStatus') };
+): Pick<PortalState, 'phase' | 'message' | 'messageKey'> {
+  if (!sample && ready) return { phase: 'running', ...portalMessage('cloudStatusMissing') };
+  if (!sample) return { phase: 'starting', ...portalMessage('awaitingStatus') };
   switch (sample.state) {
     case 'connected':
-      return { phase: 'connected', message: t('connected') };
+      return { phase: 'connected', ...portalMessage('connected') };
     case 'retrying':
-      return { phase: 'reconnecting', message: t('reconnecting') };
+      return { phase: 'reconnecting', ...portalMessage('reconnecting') };
     case 'handshake_rejected':
       return { phase: 'error', message: t('handshakeRejected') };
     case 'auth_required':
@@ -250,7 +256,7 @@ export function portalSampleState(
     default:
       return {
         phase: 'starting',
-        message: sample.state === 'local' ? t('localReady') : t('connecting'),
+        ...portalMessage(sample.state === 'local' ? 'localReady' : 'connecting'),
       };
   }
 }

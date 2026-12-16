@@ -1,5 +1,6 @@
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/app';
+import { sceneTitles } from '../../shared/models/scene';
 import { useDisclosurePresence } from '../../shared/hooks/use-disclosure-presence';
 import { useOutsideDismiss } from '../../shared/hooks/use-menu-dismiss';
 import { useEffect, useRef } from 'react';
@@ -10,6 +11,9 @@ export function SceneRibbon({ model }: { model: WorkspaceModel }) {
   const workspace = useModel(model),
     scene = workspace.scenes.current,
     ref = workspace.scenes.reference || scene;
+  const title = ['chat', 'portal', 'work', 'plugins', 'ui-examples'].includes(scene.view)
+    ? sceneTitles()[scene.view]
+    : scene.title;
   const selected = Boolean(ref.selection),
     discussing = scene.view === 'chat' && selected;
   useEffect(() => {
@@ -30,7 +34,7 @@ export function SceneRibbon({ model }: { model: WorkspaceModel }) {
                 : t('topicFromTitle', { title: ref.title })
               : t('youreHere')}
           </span>
-          <h1 id="scene-location">{discussing ? ref.selection!.title : scene.title}</h1>
+          <h1 id="scene-location">{discussing ? ref.selection!.title : title}</h1>
         </div>
       </div>
       <div className="scene-ribbon-end">

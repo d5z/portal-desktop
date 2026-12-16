@@ -549,6 +549,8 @@ await showTasks();
 
 页面根元素自动设置 `data-theme="light"` 或 `"dark"`，可直接用于 CSS；图表等组件可用 `onTheme` 响应变化。页面关闭时清理订阅，保存操作应在关闭前完成。
 
+如果插件没有在 `<html>` 上声明 `lang`，宿主会在插件脚本运行前写入当前语言标签，并在客户端切换语言时更新它。插件可用 `document.documentElement.lang` 格式化日期，按 `data-grove-locales` 中以空格分隔的语言 ID 顺序查找自己的译文。例如 `ja zh en` 表示依次尝试日语、中文和英语。插件可用 `MutationObserver` 监听这两个属性并自行更新文案，无需重新加载页面。参见 [事项示例](plugins/work-example/index.html)。已声明 `lang` 的插件自行管理语言，宿主保留其设置。
+
 ### 任务问答与回执
 
 需要处理任务提问时，在清单中设置 `"minSdkVersion": "1.10.0"`。读取需要 `work.read`，提交答案、暂缓和重新打开问题需要 `work.write`。执行权限单独声明。问题属于具体任务，提交时使用当前选中的问题 ID。

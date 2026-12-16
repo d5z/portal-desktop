@@ -122,7 +122,7 @@ export async function workContext(
       fallback: workFallbackInstructions,
       example: t('workRunExample'),
       cli: t('cliHelp'),
-      commands: workCommands,
+      commands: workCommands(),
       context: [
         'plan',
         'progress',
@@ -307,8 +307,8 @@ export async function workContext(
       }),
     );
   }
-  if (Object.hasOwn(workCommands, command)) {
-    const spec = workCommands[command];
+  if (Object.hasOwn(workCommands(), command)) {
+    const spec = workCommands()[command];
     const input = separator < 0 ? {} : workCommandPayload(id.slice(separator + 1));
     if (command === 'ask' && Object.hasOwn(input, 'id'))
       throw new AgentError(t('questionUseAnswer'), 400);

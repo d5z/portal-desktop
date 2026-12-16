@@ -1,5 +1,6 @@
 import { localeTag, listSeparator } from '../../shared/i18n';
 import { t } from '../locales/town';
+import { liveStatusText } from '../../shared/town/live-message';
 import { t as commonText } from '../shared/locales/common';
 import { EmptyResults } from '../shared/components/empty-results';
 import { AnimatePresence } from 'motion/react';
@@ -33,7 +34,7 @@ import {
 } from './components/civic';
 export function Town({ model, visible = model.visible }: { model: TownModel; visible?: boolean }) {
   const town = useModel(model),
-    definition = definitions[town.view],
+    definition = definitions()[town.view],
     // The drawer can still be exiting after the model stops its live channel.
     channel =
       visible && (town.view === 'bonfire' || town.view === 'mail' || town.view === 'firesides')
@@ -198,7 +199,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
                 }}
               >
                 <option value="">{t('allCategories')}</option>
-                {Object.entries(announcementCategories).map(([value, label]) => (
+                {Object.entries(announcementCategories()).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
@@ -301,7 +302,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
                 role="status"
                 data-phase={town.live?.phase || 'connecting'}
               >
-                {connectionIssue ? town.live?.message : ''}
+                {connectionIssue && town.live && liveStatusText(town.live)}
               </span>
               <button
                 id="town-live-retry"

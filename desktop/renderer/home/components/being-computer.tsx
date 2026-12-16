@@ -1,3 +1,7 @@
+import { browserBlocked } from '../../../shared/home/privacy';
+import { t as privacy } from '../../locales/privacy';
+import { PrivacyError, privacyRequest } from '../services/privacy';
+import { useConfirmation } from '../../shared/components/confirmation-dialog';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { AnimatePresence } from 'motion/react';
@@ -52,6 +56,9 @@ export function BeingComputer({
   browserHost?: HTMLElement | null;
   available?: boolean;
 }) {
+  const { confirm, cancel, dialog } = useConfirmation();
+  const [resetting, setResetting] = useState(false);
+  const [resetNote, setResetNote] = useState<{ context: string; error?: string }>();
   const [panelOpen, setPanelOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -69,7 +76,8 @@ export function BeingComputer({
   const [refreshing, setRefreshing] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const autoOpen = useRef(false);
-  const viewing = state.viewer === 'loading' || state.viewer === 'page';
+  const blocked = browserBlocked(state.computer);
+  const viewing = !blocked && (state.viewer === 'loading' || state.viewer === 'page');
   const showPanel = panelOpen && available && viewing;
   useEffect(
     () =>
@@ -116,13 +124,53 @@ export function BeingComputer({
     };
   }, [api, active, showPanel, viewing, state.viewer, context, menuOpen, confirmation]);
   useEffect(() => {
-    if (!active) setMenuOpen(false);
-  }, [active]);
+    if (!active) {
+      setMenuOpen(false);
+      cancel();
+    }
+  }, [active, cancel]);
+  useEffect(() => {
+    cancel();
+    setResetNote(undefined);
+  }, [cancel, state.contextVersion]);
+  useEffect(() => {
+    if (!resetNote || resetNote.error) return;
+    const timer = setTimeout(() => setResetNote(undefined), 2500);
+    return () => clearTimeout(timer);
+  }, [resetNote]);
+  const resetBrowser = async () => {
+    setMenuOpen(false);
+    autoOpen.current = false;
+    if (
+      !api ||
+      !state.contextVersion ||
+      !(await confirm({
+        title: privacy('reset'),
+        message: privacy('resetMessage'),
+        buttons: [commonText('cancel'), privacy('reset')],
+      }))
+    )
+      return;
+    setResetting(true);
+    setResetNote(undefined);
+    try {
+      const result = await privacyRequest(api, state.contextVersion, 'reset_browser');
+      if (result.status === 'cleared') setResetNote({ context: state.contextVersion });
+    } catch (error) {
+      setResetNote({
+        context: state.contextVersion,
+        error: error instanceof PrivacyError ? error.message : privacy('unknown'),
+      });
+    } finally {
+      await api.refresh().catch(() => {});
+      setResetting(false);
+    }
+  };
   useEffect(() => {
     autoOpen.current = false;
     setPreview(null);
     setPanelOpen(false);
-  }, [context]);
+  }, [context, state.contextVersion]);
   useEffect(() => {
     if (!menuOpen) return;
     const dismiss = (event: PointerEvent) => {
@@ -219,13 +267,14 @@ export function BeingComputer({
       !autoOpen.current ||
       busy ||
       state.pending ||
+      blocked ||
       !state.browserReady ||
       state.computer?.status !== 'running'
     )
       return;
     autoOpen.current = false;
     void openBrowser();
-  }, [active, busy, state.pending, state.browserReady, state.computer?.status]);
+  }, [active, busy, blocked, state.pending, state.browserReady, state.computer?.status]);
   useLayoutEffect(() => {
     if (!api) return;
     if (!available || !viewing || (!active && !showPanel)) {
@@ -386,6 +435,13 @@ export function BeingComputer({
           ? 'recreate'
           : 'wake';
     label = t('resume');
+  } else if (blocked) {
+    const scheduled =
+      state.computer?.browser_reset_pending || state.computer?.browser_reset_state === 'pending';
+    if (running) {
+      title = scheduled ? privacy('resetting') : privacy('unavailable');
+      action = undefined;
+    } else detail = scheduled ? privacy('resetPending') : privacy('unavailable');
   } else if (running && !state.browserReady) {
     title = t('preparingBrowser');
     detail = '';
@@ -423,6 +479,7 @@ export function BeingComputer({
   };
   const refresh = async () => {
     if (!api || refreshing) return;
+    setResetNote(undefined);
     setRefreshing(true);
     try {
       setState(await api.refresh());
@@ -501,6 +558,15 @@ export function BeingComputer({
                 {t('closeBrowser')}
               </button>
             )}
+            {api.connectorResources && ready && state.computer && !blocked && !pending && (
+              <button
+                type="button"
+                disabled={!!busy || resetting}
+                onClick={() => void resetBrowser()}
+              >
+                {privacy('reset')}
+              </button>
+            )}
             {ready && running && !pending && (
               <button type="button" disabled={!!busy} onClick={() => activate('stop')}>
                 {t('stopComputer')}
@@ -516,6 +582,9 @@ export function BeingComputer({
   );
   const feedback = (
     <>
+      {resetNote && resetNote.context === state.contextVersion && (
+        <p role={resetNote.error ? 'alert' : 'status'}>{resetNote.error ?? privacy('cleared')}</p>
+      )}
       {state.error && (
         <p className="being-computer-error" role="alert">
           {state.error}
@@ -562,6 +631,7 @@ export function BeingComputer({
   );
   return (
     <>
+      {dialog}
       <figure className="being-computer" aria-busy={loading || state.viewer === 'loading'}>
         {viewing ? (
           <div className="being-computer-preview">

@@ -1,5 +1,5 @@
 import { t } from './locales/app';
-import { localeTag } from '../shared/i18n';
+import { localeRuntime, syncDocumentLanguage } from '../shared/i18n';
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/page';
@@ -28,7 +28,10 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
     return this.props.children;
   }
 }
-document.documentElement.lang = localeTag;
+const stopDocumentLanguage = syncDocumentLanguage(document);
+const stopLocale = (window.beingsPluginWindow ?? window.beings).onLocaleChanged?.((_, state) => {
+  localeRuntime.adoptHost(state);
+});
 const model = window.beingsPluginWindow ? undefined : new AppModel(window.beings);
 const root = createRoot(document.getElementById('root')!);
 function render() {
@@ -52,4 +55,9 @@ function render() {
     });
 }
 void render();
-if (import.meta.hot) import.meta.hot.dispose(() => root.unmount());
+if (import.meta.hot)
+  import.meta.hot.dispose(() => {
+    stopDocumentLanguage();
+    stopLocale?.();
+    root.unmount();
+  });

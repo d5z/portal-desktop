@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import type { DshPluginAPI } from '../../../shared/plugins/dsh';
+import { modelCompatibilityText, type DshPluginAPI } from '../../../shared/plugins/dsh';
 import { DshSlot, type DshClientRuntime } from './runtime';
 import { DshCommands } from './commands';
 import { DshPluginDetail } from './plugin-detail';
@@ -107,11 +107,16 @@ export function DshPluginManager({
     commands: t('commandsAndPanels'),
     help: t('compatibility'),
   } as const;
+  const normalize = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const needle = normalize(query.trim());
   const visible = runtime.state.plugins.filter(
     (plugin) =>
-      `${plugin.id} ${plugin.description || ''}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()) &&
+      [
+        plugin.id,
+        plugin.description,
+        ...Object.values(plugin.meta?.title ?? {}),
+        ...Object.values(plugin.meta?.description ?? {}),
+      ].some((text) => normalize(text ?? '').includes(needle)) &&
       (filter === 'all' ||
         (filter === 'enabled'
           ? plugin.enabled
@@ -221,7 +226,7 @@ export function DshPluginManager({
             <summary>
               {runtime.state.modelCompatibility.supported ? t('modelSupported') : t('modelLimited')}
             </summary>
-            <p>{runtime.state.modelCompatibility.message}</p>
+            <p>{modelCompatibilityText(runtime.state.modelCompatibility)}</p>
           </details>
         )}
         {reload && (
@@ -324,16 +329,23 @@ export function DshPluginManager({
               <div className="dsh-plugin-list">
                 {visible.map((plugin) => {
                   const issue = pluginIssue(plugin, runtime.errors[plugin.id]);
+                  const title = runtime.locale.resolveText(plugin.meta?.title ?? plugin.id);
+                  const description = runtime.locale.resolveText(
+                    plugin.meta?.description ?? plugin.description ?? '',
+                  );
                   return (
                     <article className="dsh-plugin-row" key={plugin.id}>
                       <button
                         className="dsh-plugin-select"
-                        aria-label={t('configurePlugin', { id: plugin.id })}
+                        aria-label={t('configurePlugin', { id: title })}
                         disabled={busy || formState.busy}
                         onClick={() => requestLeave(() => runtime.openPlugin(plugin.id))}
                       >
                         <span className="dsh-plugin-row-heading">
-                          <strong>{plugin.id}</strong>
+                          <strong>{title}</strong>
+                          {title !== plugin.id && (
+                            <span className="dsh-package-name">{plugin.id}</span>
+                          )}
                           <span className="dsh-plugin-version">v{plugin.version}</span>
                           <span className="dsh-status" data-issue={!!issue || undefined}>
                             {issue
@@ -350,7 +362,7 @@ export function DshPluginManager({
                           </span>
                         </span>
                         <span className="dsh-plugin-description">
-                          {plugin.description || t('noDescriptionProvided')}
+                          {description || t('noDescriptionProvided')}
                         </span>
                         <span className="dsh-row-open" aria-hidden="true">
                           <Icon name="disclosure-down" />

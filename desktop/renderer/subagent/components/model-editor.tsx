@@ -301,9 +301,9 @@ export function ModelEditor({
             }}
             disabled={busy}
           >
-            {(inherit ? defaultThinkingLevels : Object.keys(thinkingLabels)).map((value) => (
+            {(inherit ? defaultThinkingLevels : Object.keys(thinkingLabels())).map((value) => (
               <option key={value} value={value} disabled={alwaysThinks && value === 'off'}>
-                {thinkingLabels[value]}
+                {thinkingLabels()[value]}
               </option>
             ))}
           </select>

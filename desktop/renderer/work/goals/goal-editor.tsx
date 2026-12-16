@@ -129,8 +129,8 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
                     update({ status: event.target.value as WorkGoalFields['status'] })
                   }
                 >
-                  <option value="active">{goalStateLabel.active}</option>
-                  <option value="done">{goalStateLabel.done}</option>
+                  <option value="active">{goalStateLabel().active}</option>
+                  <option value="done">{goalStateLabel().done}</option>
                 </select>
               </label>
             )}

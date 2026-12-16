@@ -1,6 +1,10 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  workReplyInstructions: {
+    en: 'Reply briefly in English with linked task titles and the English status names shown in the panel.',
+    zh: '用任务标题链接和简短中文回复，状态用面板里的中文名称。',
+  },
   off: { en: 'Off', zh: '关闭' },
   low: { en: 'Low', zh: '低' },
   medium: { en: 'Medium', zh: '中' },
@@ -929,4 +933,10 @@ export const messages = {
   memory: { en: 'Memory', zh: '记忆' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.chat': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.chat');

@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { useState, type FormEvent } from 'react';
 import {
@@ -14,22 +15,31 @@ import { SettingsItem } from '../../shared/components/settings-surface';
 import { Icon } from '../../shared/icons/icon';
 import type { AppModel } from '../models/app';
 
-const modes = [
-  ['system', t('followSystem')],
-  ['light', t('light')],
-  ['dark', t('dark')],
-] as const;
+const modes = localized(
+  () =>
+    [
+      ['system', t('followSystem')],
+      ['light', t('light')],
+      ['dark', t('dark')],
+    ] as const,
+);
 const presets = ['ocean', 'forest', 'plum'] as const;
-const colors = [
-  ['surface', t('background'), t('mainWindowAndChatBackground')],
-  ['foreground', t('foreground'), t('foregroundHelp')],
-  ['accent', t('accent'), t('switchesSlidersAndPrimaryControls')],
-] as const;
-const fontFields = [
-  ['ui', t('interfaceFont')],
-  ['content', t('bodyFont')],
-  ['code', t('codeFont')],
-] as const;
+const colors = localized(
+  () =>
+    [
+      ['surface', t('background'), t('mainWindowAndChatBackground')],
+      ['foreground', t('foreground'), t('foregroundHelp')],
+      ['accent', t('accent'), t('switchesSlidersAndPrimaryControls')],
+    ] as const,
+);
+const fontFields = localized(
+  () =>
+    [
+      ['ui', t('interfaceFont')],
+      ['content', t('bodyFont')],
+      ['code', t('codeFont')],
+    ] as const,
+);
 const windowsFonts = [
   'Segoe UI',
   'Microsoft YaHei UI',
@@ -185,7 +195,7 @@ export function AppearanceTheme({
                 {t('pluginThemes')}
               </option>
             )}
-            {modes
+            {modes()
               .filter(([mode]) => mode !== 'system' || !!app.api.desktopTheme)
               .map(([mode, label]) => (
                 <option key={mode} value={mode}>
@@ -251,7 +261,7 @@ export function AppearanceTheme({
               </div>
             </div>
           )}
-          {colors.map(([key, label, description]) => {
+          {colors().map(([key, label, description]) => {
             const value = draft[key] ?? draft.ink;
             const edit = (event: FormEvent<HTMLInputElement>) => {
               const color = event.currentTarget.value.toUpperCase();
@@ -279,7 +289,7 @@ export function AppearanceTheme({
               </SettingsItem>
             );
           })}
-          {fontFields.map(([key, label]) => {
+          {fontFields().map(([key, label]) => {
             const suggested =
               key === 'code'
                 ? windows

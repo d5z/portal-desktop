@@ -28,7 +28,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { portalConfig } from './config';
-import { readPortalSample, readPortalReady } from './status';
+import { portalMessage, readPortalSample, readPortalReady } from './status';
 import type { BackgroundState, PortalState } from '../../shared/host/portal';
 import type { Settings } from '../../shared/types';
 import {
@@ -73,9 +73,9 @@ export class BackgroundPortal {
       enabled: false,
       running: false,
       existing: false,
-      message: ['darwin', 'win32'].includes(platform)
-        ? t('backgroundOff')
-        : t('backgroundPlatforms'),
+      ...portalMessage(
+        ['darwin', 'win32'].includes(platform) ? 'backgroundOff' : 'backgroundPlatforms',
+      ),
     };
   }
   private get domain() {
@@ -229,7 +229,7 @@ export class BackgroundPortal {
       existing: service.existing,
       label: service.label,
       pid,
-      message: !loaded ? t('restoreService') : enabled ? t('serviceEnabled') : t('serviceDisabled'),
+      ...portalMessage(!loaded ? 'restoreService' : enabled ? 'serviceEnabled' : 'serviceDisabled'),
     };
     if (!enabled || running) this.stoppedSince = undefined;
     else this.stoppedSince ??= Date.now();
@@ -237,7 +237,13 @@ export class BackgroundPortal {
   }
   async portalState(): Promise<PortalState> {
     await this.refresh();
-    if (!this.service) return { phase: 'stopped', message: this.state.message, logs: [] };
+    if (!this.service)
+      return {
+        phase: 'stopped',
+        message: this.state.message,
+        messageKey: this.state.messageKey,
+        logs: [],
+      };
 
     return readServiceStatus(this.service, this.state, this.connection, this.stoppedSince);
   }
@@ -689,7 +695,7 @@ else { [string]$t.State }`);
       enabled: false,
       running: false,
       existing: false,
-      message: t('waiting'),
+      ...portalMessage('waiting'),
     };
   }
   async setService(service: Service) {

@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
+import { liveStatusText } from '../../desktop/shared/town/live-message';
 import { TownLive } from '../../desktop/shared/town/live';
 import type { TownRequestEvent } from '../../desktop/shared/town/client';
 
@@ -147,3 +149,26 @@ it.each([{ being_id: 'other', token_kind: 'client', anonymous: false }, { being_
       expect(fetcher).toHaveBeenCalledTimes(1);
     } finally { live.dispose(); }
   });
+
+it.each([401, 503])('translates a retained HTTP %s notice without retrying or changing the trace', async (status) => {
+  const previous = locale;
+  const fetcher = vi.fn(async () => new Response('', { status }));
+  const live = new TownLive(() => 'fixture-token', () => 't_Willow', () => {}, fetcher);
+  try {
+    initializeLocale('zh');
+    live.restart();
+    await vi.waitFor(() => expect(live.state.issue).toBeDefined());
+    const saved = structuredClone(live.state);
+    const traceId = saved.issue!.traceId!;
+    expect(saved.message).toContain(traceId);
+    initializeLocale('en');
+    const translated = liveStatusText(saved);
+    expect(translated).toContain(status === 401 ? 'Town credentials are invalid' : 'SSE request returned HTTP 503');
+    expect(translated).toContain(traceId);
+    expect(live.state.message).toBe(saved.message);
+    expect(fetcher).toHaveBeenCalledOnce();
+  } finally {
+    live.dispose();
+    initializeLocale(previous);
+  }
+});

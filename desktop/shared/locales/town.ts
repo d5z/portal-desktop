@@ -221,4 +221,10 @@ export const messages = {
   unsupportedLink: { en: 'Unsupported Town link.', zh: '不支持的 Town 链接。' },
 } as const;
 
-export const t = translator(messages);
+declare module '../i18n' {
+  interface LocaleNamespaceMap {
+    'shared.town': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'shared.town');

@@ -1,12 +1,11 @@
 import { t } from '../locales/home';
 import { t as commonText } from '../shared/locales/common';
-import { localeTag } from '../../shared/i18n';
+import { localeRuntime, localeTag } from '../../shared/i18n';
 import './home-viewer.scss';
 import RFB from '@novnc/novnc/lib/rfb.js';
 import type { BrowserState, BrowserInput, ViewerEvent } from '../../shared/home/viewer';
 import { framePoint, keyModifiers } from './input';
 import { applyDesktopTheme } from '../shared/desktop-theme';
-document.documentElement.lang = localeTag;
 const api = window.homeViewer!;
 const screen = document.querySelector<HTMLDivElement>('#screen')!;
 const viewport = document.querySelector<HTMLDivElement>('#viewport')!;
@@ -17,16 +16,19 @@ const status = document.querySelector<HTMLSpanElement>('#status')!;
 const control = document.querySelector<HTMLButtonElement>('#control')!;
 const keyboard = document.querySelector<HTMLTextAreaElement>('#keyboard')!;
 const notice = document.querySelector<HTMLDivElement>('#notice')!;
-document.title = t('cloudComputerDisplay');
-viewport.setAttribute('aria-label', t('liveCloudComputerView'));
-frame.alt = t('liveCloudComputerView');
-loadingText.textContent = commonText('connecting');
 const expandButton = document.getElementById('expand')!;
-expandButton.setAttribute('aria-label', t('enlargeCloudBrowser'));
-expandButton.append(t('enlarge'));
-keyboard.setAttribute('aria-label', t('cloudComputerKeyboardInput'));
-status.textContent = t('viewOnly');
-control.textContent = t('takeControl');
+const expandLabel = document.createTextNode('');
+expandButton.append(expandLabel);
+function translateViewer() {
+  document.documentElement.lang = localeTag;
+  document.title = t('cloudComputerDisplay');
+  viewport.setAttribute('aria-label', t('liveCloudComputerView'));
+  frame.alt = t('liveCloudComputerView');
+  loadingText.textContent = loadingLabel();
+  expandButton.setAttribute('aria-label', t('enlargeCloudBrowser'));
+  expandLabel.textContent = t('enlarge');
+  keyboard.setAttribute('aria-label', t('cloudComputerKeyboardInput'));
+}
 let state: BrowserState | undefined;
 let preview = true,
   visible = false,
@@ -137,11 +139,17 @@ function render() {
         : t('viewOnly');
   keyboard.disabled = !controlling;
 }
-function loading(text: string) {
+let loadingLabel = () => commonText('connecting');
+translateViewer();
+const stopTranslations = localeRuntime.subscribe(translateViewer);
+window.addEventListener('pagehide', stopTranslations, { once: true });
+render();
+function loading(label: () => string) {
+  loadingLabel = label;
   live = false;
   clearInput();
   loader.hidden = false;
-  loadingText.textContent = text;
+  loadingText.textContent = label();
   render();
 }
 function painted() {
@@ -179,7 +187,7 @@ function stopStream() {
 }
 function startStream() {
   if (stopped || rfb || reconnect || mode !== 'stream') return;
-  loading(retry ? t('reconnecting') : commonText('connecting'));
+  loading(retry ? () => t('reconnecting') : () => commonText('connecting'));
   const current = epoch;
   channel = new Channel();
   const viewer = new RFB(screen, channel, { shared: true });
@@ -204,7 +212,7 @@ function startStream() {
     if (current !== epoch || rfb !== viewer) return;
     rfb = undefined;
     screen.replaceChildren();
-    loading(t('reconnecting'));
+    loading(() => t('reconnecting'));
     reconnect = setTimeout(
       () => {
         reconnect = undefined;
@@ -238,7 +246,7 @@ async function snapshot(current: number) {
     frameURL = next;
     painted();
   } catch {
-    if (current === epoch) loading(t('reconnecting'));
+    if (current === epoch) loading(() => t('reconnecting'));
   }
   if (current === epoch)
     reconnect = setTimeout(
@@ -269,7 +277,7 @@ function accept(next: BrowserState) {
     if (mode === 'snapshot') void snapshot(epoch);
   }
   if (mode === 'stream') startStream();
-  if (mode === 'unavailable') loading(t('preparingDisplay'));
+  if (mode === 'unavailable') loading(() => t('preparingDisplay'));
   render();
 }
 let polling = false;
@@ -286,7 +294,7 @@ async function poll() {
   } catch {
     stopStream();
     mode = undefined;
-    loading(t('reconnecting'));
+    loading(() => t('reconnecting'));
   } finally {
     polling = false;
     if (!stopped) pollTimer = setTimeout(() => void poll(), visible ? 2000 : 10_000);
@@ -319,6 +327,7 @@ api.subscribe((event) => {
     channel?.receive(event);
     return;
   }
+  localeRuntime.adoptHost(event.locale);
   const changed = preview !== event.preview || visible !== event.visible;
   preview = event.preview;
   visible = event.visible;

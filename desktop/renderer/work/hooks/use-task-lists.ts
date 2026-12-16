@@ -8,7 +8,9 @@ import type { WorkModel } from '../models/work';
 
 export const unassignedProject: WorkProject = {
   id: 'unassigned',
-  name: t('unassigned'),
+  get name() {
+    return t('unassigned');
+  },
   directory: '',
   createdAt: 0,
 };
@@ -70,9 +72,14 @@ export function useTaskLists(work: WorkModel) {
       ),
     [allThreads, work.projectId, scopedSessionItem],
   );
+  const unassignedName = unassignedProject.name;
   const projectGroups = useMemo(
-    () => groupProjectTasks([unassignedProject, ...work.projects], projectEntries),
-    [work.projects, projectEntries],
+    () =>
+      groupProjectTasks(
+        [{ ...unassignedProject, name: unassignedName }, ...work.projects],
+        projectEntries,
+      ),
+    [unassignedName, work.projects, projectEntries],
   );
   const goalProjects = useMemo(
     () => (goalDetails ? groupProjectTasks(work.projects, work.snapshot?.items || []) : []),

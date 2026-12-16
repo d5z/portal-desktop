@@ -3,8 +3,10 @@ import { build } from 'esbuild';
 import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
+import { modelCompatibility, modelCompatibilityText } from '../../desktop/shared/plugins/dsh';
 import { DshPluginManager } from '../../desktop/main/plugins/dsh/manager';
-import { containedFile, readDshPackage } from '../../desktop/main/plugins/dsh/package';
+import { containedFile, readDshMetadata, readDshPackage } from '../../desktop/main/plugins/dsh/package';
 import { externalizePluginScripts } from '../../desktop/main/plugins/dsh/html';
 import { compileIndexInjections } from '../../desktop/main/plugins/dsh/injections';
 import { pluginIssue, startupPluginNotice } from '../../desktop/renderer/plugins/dsh/issue';
@@ -60,6 +62,19 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    expect((await fetch(state.origin+'/status-panel',{headers:{cookie,origin:'https://foreign.test'}})).status).toBe(403);
    expect((await fetch(state.origin+'/',{headers:{cookie}})).status).toBe(200);
    await vi.waitFor(()=>expect(opened).toHaveBeenCalledOnce());
+   const previous = locale;
+   try {
+     for (const [id, tag] of [['en', 'en-US'], ['zh', 'zh-CN']]) {
+       initializeLocale(id);
+       manager.updateLocale(localeRuntime.hostState());
+       await vi.waitFor(async () => expect(await (await fetch(state.origin+'/',{headers:{cookie}})).text()).toContain('lang="'+tag+'"'));
+     }
+     const active = await (await manager.resource(new Request('beings://desktop/desktop-widget'))).json();
+     expect(active.pid).toBe(state.pid);
+   } finally {
+     initializeLocale(previous);
+     manager.updateLocale(localeRuntime.hostState());
+   }
    await manager.enable('desktop-widget',false);
    expect(()=>process.kill(state.pid,0)).toThrow();
    const peer=await(await manager.resource(new Request('beings://desktop/status-panel'))).json();
@@ -452,4 +467,53 @@ it('drops access on disconnect even if a previous model lookup is still running'
   expect(manager.state().modelCompatibility?.supported).toBe(false);
   await pending;
   expect(manager.state().modelCompatibility?.supported).toBe(false);
+});
+
+
+it('reads exported package translations and exchanges stable limitation ids with the live worker', async () => {
+  const { manager, make } = await fixture();
+  const entry = await make('localized-package', `
+    export const inject = ['speechToText', 'agentDefaultModel'];
+    export function apply() {}
+  `, { exports: { '.': './host.js', './locale/*.json': './labels/*.json' } });
+  await mkdir(path.join(entry.root, 'labels'));
+  await writeFile(path.join(entry.root, 'labels/en.json'), JSON.stringify({ meta: { title: 'Tools' } }));
+  await writeFile(path.join(entry.root, 'labels/zh.json'), JSON.stringify({ meta: { title: '工具', description: '一组工具' } }));
+  await manager.install(entry);
+  const plugin = manager.state().plugins[0];
+  expect(plugin.meta).toEqual({
+    title: { en: 'Tools', zh: '工具' },
+    description: { en: 'localized-package', zh: '一组工具' },
+  });
+  expect(plugin.limitations?.sort()).toEqual(['modelService', 'speechUnsupported']);
+  await manager.enable(entry.plugin.id, false);
+  expect(manager.state().plugins[0].meta).toEqual(plugin.meta);
+});
+
+it('ignores exported locale resources outside the package and invalid metadata', async () => {
+  const { home, make } = await fixture();
+  const entry = await make('unsafe-label', '', { exports: { './locale/*.json': './locale/*.json' } });
+  const dir = path.join(home, 'outer');
+  await mkdir(dir);
+  await writeFile(path.join(dir, 'en.json'), JSON.stringify({ meta: { title: 'Outside' } }));
+  await symlink(dir, path.join(entry.root, 'locale'), 'junction');
+  expect(await readDshMetadata(entry.root, entry.plugin)).toBeUndefined();
+  const broken = await make('broken-label', '', { exports: { './locale/*.json': './locale/*.json' } });
+  await mkdir(path.join(broken.root, 'locale'));
+  await writeFile(path.join(broken.root, 'locale/en.json'), '{');
+  expect(await readDshMetadata(broken.root, broken.plugin)).toBeUndefined();
+});
+
+it('translates existing model status without rerunning model discovery or changing raw errors', () => {
+  const previous = locale;
+  try {
+    initializeLocale('zh');
+    const status = structuredClone(modelCompatibility({ key: 'subagentProtocol', modelId: 'my-model', protocol: 'my-protocol' }, { key: 'modelReadFailed', status: 503 }));
+    expect(status.message).toContain('当前模型');
+    initializeLocale('en');
+    expect(modelCompatibilityText(status)).toMatch(/HTTP 503.*my-model.*my-protocol/);
+    expect(modelCompatibilityText({ supported: false, message: '原始错误 {status}' })).toBe('原始错误 {status}');
+  } finally {
+    initializeLocale(previous);
+  }
 });

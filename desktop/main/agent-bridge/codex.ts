@@ -387,10 +387,10 @@ export class CodexAdapter implements AgentAdapter {
       },
       message: this.binary
         ? !this.allowExec()
-          ? externalExecNotice
+          ? externalExecNotice()
           : this.permissionMode() === 'full-access'
             ? undefined
-            : externalApprovalNotice
+            : externalApprovalNotice()
         : t('installCodex'),
     };
   }

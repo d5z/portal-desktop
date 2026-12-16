@@ -1,4 +1,4 @@
-import { locale } from '../../shared/i18n';
+import { clauseSeparator, localeRuntime, localeTag, subscribeLocale } from '../../shared/i18n';
 import { t } from '../locales/plugins';
 import { t as commonText } from '../shared/locales/common';
 import { EmptyResults } from '../shared/components/empty-results';
@@ -140,7 +140,7 @@ export function PluginCard({
             permissions: [
               t('pagesThemes'),
               ...plugin.manifest.capabilities.map((c) => PLUGIN_CAPABILITIES[c]),
-            ].join(locale === 'zh' ? '；' : '; '),
+            ].join(clauseSeparator),
           })}
         </p>
       </details>
@@ -500,6 +500,13 @@ export function PluginFrame({
     if (!session) return;
     let active = true,
       inflight = 0;
+    const updateLocale = () =>
+      send({
+        type: 'grove:locale',
+        channel: session.token,
+        lang: localeTag,
+        fallbacks: localeRuntime.fallbacks(),
+      });
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setError(t('pluginTimeout'));
@@ -530,6 +537,7 @@ export function PluginFrame({
         clearTimeout(timer);
         setReady(true);
         respond({ type: 'grove:theme', channel: session.token, theme: currentTheme.current });
+        updateLocale();
         return;
       }
       if (
@@ -642,6 +650,7 @@ export function PluginFrame({
       }
     };
     window.addEventListener('message', receive);
+    const stopLocale = subscribeLocale(updateLocale);
     const stop = api.onEvent?.((event) => {
       if (active && event.token === session.token)
         send({ type: 'grove:event', channel: session.token, event: event.type, data: event.data });
@@ -650,6 +659,7 @@ export function PluginFrame({
       active = false;
       controller.abort();
       clearTimeout(timer);
+      stopLocale();
       stop?.();
       window.removeEventListener('message', receive);
     };

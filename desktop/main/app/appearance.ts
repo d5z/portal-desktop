@@ -1,6 +1,6 @@
 import { t } from '../locales/app';
-import { isLanguagePreference, type LanguagePreference } from '../../shared/i18n';
-import { dialog, nativeTheme, type BrowserWindow } from 'electron';
+import { localeRuntime, isLanguagePreference, type LanguagePreference } from '../../shared/i18n';
+import { app, dialog, nativeTheme, type BrowserWindow } from 'electron';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,6 +64,7 @@ export async function loadAppearance(
       handle: RegisterHandler,
       exclusive: Exclusive,
       changed: (theme: ThemeVariant) => void,
+      languageChanged: () => void,
     ) {
       let currentScheme = scheme();
       let currentPalette = activeDesktopTheme(preferences, currentScheme);
@@ -101,6 +102,10 @@ export async function loadAppearance(
           await writeFile(languageFile + '.tmp', next);
           await rename(languageFile + '.tmp', languageFile);
           language = next;
+          localeRuntime.adopt(
+            next === 'system' ? undefined : next,
+            next === 'system' ? app.getPreferredSystemLanguages() : undefined,
+          );
           return language;
         }),
       );
@@ -192,6 +197,7 @@ export async function loadAppearance(
         await writeFile(result.filePath, text + '\n', 'utf8');
         return true;
       });
+      return localeRuntime.subscribe(languageChanged);
     },
   };
 }

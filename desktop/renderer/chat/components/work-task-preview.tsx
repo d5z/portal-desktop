@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { useContext, useState } from 'react';
@@ -14,7 +15,7 @@ import { Dialog } from '../../shared/components/dialog';
 import { Icon } from '../../shared/icons/icon';
 import styles from '../../shared/components/work-plan.module.scss';
 
-const nextAction: Record<WorkStage, string> = {
+const nextAction = localized((): Record<WorkStage, string> => ({
   backlog: t('clarifyRequirements'),
   todo: t('startWork'),
   in_progress: t('viewProgress'),
@@ -22,7 +23,7 @@ const nextAction: Record<WorkStage, string> = {
   blocked: t('investigateBlocker'),
   done: t('summarizeResults'),
   cancelled: t('viewCancellationReason'),
-};
+}));
 
 export function WorkTaskPreview({
   task,
@@ -63,8 +64,8 @@ export function WorkTaskPreview({
   const action = isGoal
     ? t('viewGoalProgress')
     : blocked
-      ? nextAction.blocked
-      : nextAction[task.stage];
+      ? nextAction().blocked
+      : nextAction()[task.stage];
   const review = state?.kind === 'review' && result?.status === 'done';
   const inspect =
     state?.kind === 'check' || state?.kind === 'reviewing' || state?.kind === 'starting';
@@ -340,7 +341,7 @@ export function WorkTaskPreview({
               : message
                 ? t('sendToBeing')
                 : blocked
-                  ? beingTaskActions.blocked.label
+                  ? beingTaskActions().blocked.label
                   : action}
           </button>
         )}

@@ -1,5 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { dshRuntime } from './runtime';
+import { modelCompatibilityText } from '../../../shared/plugins/dsh';
+import { t as limitationText } from '../../../shared/locales/dsh';
 import { t } from '../../locales/plugins';
 import { useModel } from '../../shared/hooks/use-model';
 
@@ -30,8 +32,14 @@ export function DshLimitations({ owner }: { owner?: string }) {
   return (
     <details className="dsh-compatibility">
       <summary>{t('someFeaturesUnavailable')}</summary>
-      {limitations.map((message) => (
-        <p key={message}>{message}</p>
+      {limitations.map((key) => (
+        <p key={key}>
+          {key === 'speechUnsupported'
+            ? limitationText('speechUnsupported')
+            : runtime.state.modelCompatibility
+              ? modelCompatibilityText(runtime.state.modelCompatibility)
+              : limitationText('modelService')}
+        </p>
       ))}
     </details>
   );

@@ -11,6 +11,7 @@ import styles from './chat-history-picker.module.scss';
 
 export function ChatHistoryPicker({
   sessions,
+  mainTitle,
   current,
   activity,
   select,
@@ -19,6 +20,7 @@ export function ChatHistoryPicker({
   disabled,
 }: {
   sessions: ChatScene[];
+  mainTitle?: string;
   current: string;
   select: (id: string) => void;
   remove?: (id: string) => Promise<void>;
@@ -34,8 +36,11 @@ export function ChatHistoryPicker({
   const [deleting, setDeleting] = useState<ChatScene>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [main, ...history] = sessions;
-  if (!main || (!history.length && !onCreate)) return null;
+  const [first, ...history] = sessions;
+  if (!first || (!history.length && !onCreate)) return null;
+  const main = mainTitle
+    ? { ...first, scene_meta: { ...first.scene_meta, scene_label: mainTitle } }
+    : first;
   const activityLabel = (sceneId: string) => {
     const status = activity?.[sceneId];
     return status && status !== 'done' ? CHAT_SCENE_ACTIVITY_LABELS[status] : undefined;
@@ -71,7 +76,7 @@ export function ChatHistoryPicker({
         )}
       </select>
     );
-  const selected = sessions.find((scene) => scene.scene_id === current) ?? main;
+  const selected = history.find((scene) => scene.scene_id === current) ?? main;
   const dismiss = () => {
     popup.current?.hidePopover();
     trigger.current?.focus({ preventScroll: true });

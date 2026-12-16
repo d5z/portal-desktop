@@ -105,7 +105,7 @@ function Decision({
       if (action === 'discuss') {
         const id = request.itemId || request.taskId;
         const task = id ? workDraftLink(request.title, id) : request.title;
-        const draft = [beingTaskActions.blocked.draft(task), request.reason, note.trim()]
+        const draft = [beingTaskActions().blocked.draft(task), request.reason, note.trim()]
           .filter(Boolean)
           .join('\n');
         await app.draftWorkMessage(draft, request.sceneId);
@@ -166,7 +166,7 @@ function Decision({
               title={t('addToChatDraftWithBeing')}
               onClick={() => void answer('discuss')}
             >
-              {beingTaskActions.blocked.label}
+              {beingTaskActions().blocked.label}
             </button>
           </div>
           <p>{request.reason}</p>

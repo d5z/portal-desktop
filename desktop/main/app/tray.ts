@@ -20,6 +20,13 @@ export function createApplicationTray(showWindow: () => void) {
     app.once('will-quit', stopWatching);
   }
   tray.setToolTip(CLIENT_NAME);
+  updateTrayMenu(tray, showWindow);
+  tray.on('click', showWindow);
+  tray.on('double-click', showWindow);
+  return tray;
+}
+
+export function updateTrayMenu(tray: Tray, showWindow: () => void) {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: t('showMainWindow'), click: showWindow },
@@ -27,9 +34,6 @@ export function createApplicationTray(showWindow: () => void) {
       { label: t('quitApp'), click: () => app.quit() },
     ]),
   );
-  tray.on('click', showWindow);
-  tray.on('double-click', showWindow);
-  return tray;
 }
 
 export function installApplicationMenu(showWindow: () => void, showUpdates: () => void) {

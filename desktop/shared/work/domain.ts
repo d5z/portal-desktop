@@ -1,18 +1,18 @@
 import { t } from '../locales/work';
-import { listSeparator, locale } from '../i18n';
+import { localizedLabels, listSeparator } from '../i18n';
 import type { WorkModelGroup } from './types';
 
-export const workStages = {
-  backlog: t('backlog'),
-  todo: t('toDo'),
-  in_progress: t('inProgress'),
-  review: t('inReview'),
-  blocked: t('blocked'),
-  done: t('completed'),
-  cancelled: t('cancelled'),
-} as const;
+export const workStages = localizedLabels({
+  backlog: () => t('backlog'),
+  todo: () => t('toDo'),
+  in_progress: () => t('inProgress'),
+  review: () => t('inReview'),
+  blocked: () => t('blocked'),
+  done: () => t('completed'),
+  cancelled: () => t('cancelled'),
+});
 export type WorkStage = keyof typeof workStages;
-export const workQueueNotice = t('queueNotice');
+export const workQueueNotice = () => t('queueNotice');
 
 export function workStatusSummary(item: WorkItem, items: WorkItem[]) {
   const signal = workItemSignal(item, items);
@@ -54,13 +54,13 @@ export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>): Work
   return { total, completed, cancelled, remaining: denominator - completed, denominator, label };
 }
 
-export const workPriorities = {
-  none: t('none'),
-  low: t('low'),
-  medium: t('medium'),
-  high: t('high'),
-  urgent: t('urgent'),
-} as const;
+export const workPriorities = localizedLabels({
+  none: () => t('none'),
+  low: () => t('low'),
+  medium: () => t('medium'),
+  high: () => t('high'),
+  urgent: () => t('urgent'),
+});
 
 export type WorkModelSelection = { model: string; provider?: string };
 
@@ -119,11 +119,11 @@ export interface WorkQuestion {
   };
 }
 
-export const workVerdicts = {
-  pass: t('pass'),
-  fail: t('return'),
-  unverified: t('unverified'),
-} as const;
+export const workVerdicts = localizedLabels({
+  pass: () => t('pass'),
+  fail: () => t('return'),
+  unverified: () => t('unverified'),
+});
 export interface WorkCriterionReview {
   index: number;
   verdict: keyof typeof workVerdicts;
@@ -446,7 +446,7 @@ export function workTaskSignal(
 ) {
   if (stage === 'done' || stage === 'cancelled') return;
   if (dispatch === 'queued' && !waiting)
-    return { kind: 'queued', label: t('queued'), detail: workQueueNotice } as const;
+    return { kind: 'queued', label: t('queued'), detail: workQueueNotice() } as const;
   if (question) return { kind: 'question', label: t('awaitingReply'), detail: question } as const;
   if (dispatch === 'unconfirmed')
     return {
@@ -515,9 +515,7 @@ export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | 
   const pending = rows.filter((row) => row.stage !== 'done' && ids.includes(row.id));
   if (pending.length)
     return t('waitingForApproval', {
-      value: pending
-        .map((row) => (locale === 'zh' ? `「${row.title}」` : `“${row.title}”`))
-        .join(listSeparator),
+      value: pending.map((row) => t('dependencyTitle', { title: row.title })).join(listSeparator),
     });
   if (
     item.wakeup?.kind === 'children_done' &&

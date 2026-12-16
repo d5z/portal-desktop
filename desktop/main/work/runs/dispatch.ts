@@ -97,7 +97,7 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
       (launch?.replaces
         ? launches.find((row) => row.id === launch.replaces)?.fallback?.executor
         : undefined),
-    ...(status === 'queued' && { message: workQueueNotice }),
+    ...(status === 'queued' && { message: workQueueNotice() }),
     fallback_executor: switching ? launch?.fallback?.executor : undefined,
   };
 }

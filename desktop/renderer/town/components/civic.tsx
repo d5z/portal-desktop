@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/town';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -13,12 +14,12 @@ import { DetailError } from './catalog';
 import { ReadingActions } from './reading-actions';
 import { Dialog } from '../../shared/components/dialog';
 
-export const announcementCategories: Record<string, string> = {
+export const announcementCategories = localized((): Record<string, string> => ({
   update: t('releaseNotes'),
   rule: t('townRules'),
   event: t('events'),
   general: t('generalNews'),
-};
+}));
 const name = (entry: Data) =>
   townDisplayName(entry.display_name || entry.display) || t('unnamedBeing');
 const expired = (entry: Data) =>
@@ -29,7 +30,7 @@ function AnnouncementTags({ entry }: { entry: Data }) {
     <span className="civic-tags">
       {entry.pinned === true && <span className="mini-tag announcement-pin">{t('pinned')}</span>}
       <span className="mini-tag">
-        {announcementCategories[str(entry.category)] || commonText('announcements')}
+        {announcementCategories()[str(entry.category)] || commonText('announcements')}
       </span>
       {expired(entry) && <span className="mini-tag">{t('expired')}</span>}
     </span>

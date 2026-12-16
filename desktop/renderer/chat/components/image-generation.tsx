@@ -1,3 +1,5 @@
+import { useLocale } from '../../shared/hooks/use-locale';
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
@@ -22,14 +24,14 @@ import {
 import { useNearViewport } from '../../shared/hooks/use-near-viewport';
 import { ChatStatusRow } from '../../shared/components/chat-status-row';
 
-const labels: Record<GenerationSnapshot['status'], string> = {
+const labels = localized((): Record<GenerationSnapshot['status'], string> => ({
   queued: t('queued'),
   running: t('generating'),
   uncertain: t('resultPendingVerification'),
   succeeded: t('generated'),
   failed: t('generationFailed'),
   cancelled: commonText('canceled'),
-};
+}));
 function PictureIcon() {
   return (
     <Icon
@@ -211,7 +213,7 @@ function ImageGenerationCard({
   const label = snapshot
     ? snapshot.status === 'running' && snapshot.stage === 'validate_convert'
       ? t('verifyingImage')
-      : labels[snapshot.status]
+      : labels()[snapshot.status]
     : job.submission === 'unknown'
       ? t('checkingSubmission')
       : job.submission === 'rejected'
@@ -368,6 +370,8 @@ const ImageGenerationMessage = memo(
     endpoint: string;
     statusInActions: boolean;
   }) {
+    useLocale();
+
     const [completed, setCompleted] = useState<Record<string, GenerationSnapshot | undefined>>({});
     const report = useCallback(
       (key: string, value: GenerationSnapshot | undefined) =>

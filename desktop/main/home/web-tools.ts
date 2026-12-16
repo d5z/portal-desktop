@@ -15,7 +15,6 @@ const WEB_TOOLS = new Set(['web_search', 'web_read']);
 const WEB_READ_PAGE = 'web_read_page';
 const CATALOG_TTL_MS = 30_000;
 const LOGIN_REQUIRED = { scope: '', tools: [], loginRequired: true };
-const LOGIN_GUIDANCE = t('webSignIn');
 const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[\w.-]{1,128}$/.test(value) && value !== '.' && value !== '..';
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -445,7 +444,7 @@ export class HomeWebTools {
         ...(mode === 'loom' ? { mode, scope: randomUUID() } : { mode }),
       };
     } else if (connection && !mode && !this.client.authenticated) {
-      throw new Error(LOGIN_GUIDANCE);
+      throw new Error(t('webSignIn'));
     }
     try {
       return await this.executeCurrent(command, signal);
@@ -473,7 +472,7 @@ export class HomeWebTools {
             (failure.status === 401 || failure.status === 403)))
       ) {
         if (catalog) return JSON.stringify({ ...LOGIN_REQUIRED, diagnostic: error.message });
-        throw new Error(LOGIN_GUIDANCE, { cause: error });
+        throw new Error(t('webSignIn'), { cause: error });
       }
       if (error instanceof HomeError && error.code)
         throw new Error(

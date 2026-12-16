@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
@@ -15,14 +16,14 @@ export type MarkerScene = MessageScene & { historySeq?: number; createdAt?: numb
 export function isHistoryMarker(m: HistoryMessage) {
   return !!m && (m.from === 'system' || m.type === 'marker');
 }
-const BREATH_MARKER_LABELS: Array<[RegExp, string]> = [
+const breathMarkerLabels = localized((): Array<[RegExp, string]> => [
   [/^\[breath yielded/i, t('pausedToRespondToYou')],
   [/^\[breath interrupted/i, t('stopped')],
   [/^\[breath superseded/i, t('replacedByANewConversation')],
-];
+]);
 export function breathMarkerLabel(text: string) {
   const raw = (text || '').trim();
-  for (const [re, label] of BREATH_MARKER_LABELS) if (re.test(raw)) return label;
+  for (const [re, label] of breathMarkerLabels()) if (re.test(raw)) return label;
   return raw.replace(/^\[|\]$/g, '');
 }
 

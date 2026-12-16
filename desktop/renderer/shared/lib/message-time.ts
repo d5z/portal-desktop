@@ -1,4 +1,4 @@
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 /** A quiet time label after an idle gap or at a local calendar-day boundary. */
 export function startsTimeGroup(current?: number, previous?: number) {
   if (current === undefined || !Number.isFinite(new Date(current).getTime())) return false;
@@ -8,24 +8,30 @@ export function startsTimeGroup(current?: number, previous?: number) {
     new Date(current).toDateString() !== new Date(previous).toDateString()
   );
 }
-const timelineTimeFormat = new Intl.DateTimeFormat(localeTag, {
-  month: 'long',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-const fullTimeFormat = new Intl.DateTimeFormat(localeTag, {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-});
+const timelineTimeFormat = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }),
+);
+const fullTimeFormat = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }),
+);
 export function messageTimeLabel(time: number) {
-  return timelineTimeFormat.format(time);
+  return timelineTimeFormat().format(time);
 }
 /** Append text without replacing the user's existing draft or sending it. */
 export function appendChatText(draft: string, text: string) {
@@ -35,6 +41,6 @@ export function appendChatText(draft: string, text: string) {
 
 export function fullMessageTime(time?: number, fallback = '') {
   return time !== undefined && Number.isFinite(new Date(time).getTime())
-    ? fullTimeFormat.format(time)
+    ? fullTimeFormat().format(time)
     : fallback;
 }

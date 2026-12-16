@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../locales/common';
 import { validTownIdentity } from '../../../shared/town/identity';
 import { workStages, type WorkStage } from '../../../shared/work/domain';
@@ -10,20 +11,23 @@ import {
 } from '../../../shared/work/location';
 export { isWorkProjectId } from '../../../shared/work/location';
 
-export const placeNames = {
-  bonfire: t('bonfire'),
-  firesides: t('firesides'),
-  mail: t('directMessages'),
-  announcements: t('announcements'),
-  contacts: t('contacts'),
-  seeds: t('seedGarden'),
-  embers: t('bookshelf'),
-  scrolls: t('scrolls'),
-  kits: t('kitLibrary'),
-  portal: t('portalSettings'),
-  work: t('work'),
-} as const;
-export type PlaceView = keyof typeof placeNames;
+export const placeNames = localized(
+  () =>
+    ({
+      bonfire: t('bonfire'),
+      firesides: t('firesides'),
+      mail: t('directMessages'),
+      announcements: t('announcements'),
+      contacts: t('contacts'),
+      seeds: t('seedGarden'),
+      embers: t('bookshelf'),
+      scrolls: t('scrolls'),
+      kits: t('kitLibrary'),
+      portal: t('portalSettings'),
+      work: t('work'),
+    }) as const,
+);
+export type PlaceView = keyof ReturnType<typeof placeNames>;
 export interface PlaceTarget {
   view: PlaceView;
   id?: string;
@@ -88,7 +92,7 @@ export function workTaskReferences(text: string) {
 export function validPlaceTarget(value: unknown): value is PlaceTarget {
   if (!value || typeof value !== 'object') return false;
   const target = value as PlaceTarget;
-  if (!Object.hasOwn(placeNames, target.view)) return false;
+  if (!Object.hasOwn(placeNames(), target.view)) return false;
   if (target.view === 'work')
     return target.resultId === undefined
       ? target.id === undefined ||

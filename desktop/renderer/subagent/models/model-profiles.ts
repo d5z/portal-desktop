@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import type { SaveSettings } from '../../../shared/types';
 import type {
   SubagentConfig,
@@ -18,7 +19,7 @@ export type ModelPatch = Pick<
   | 'subagentDefaultThinking'
 >;
 
-export const thinkingLabels: Record<string, string> = {
+export const thinkingLabels = localized((): Record<string, string> => ({
   off: commonText('close'),
   minimal: t('minimal'),
   low: t('low'),
@@ -26,7 +27,7 @@ export const thinkingLabels: Record<string, string> = {
   high: t('high'),
   xhigh: t('veryHigh'),
   max: t('maximum'),
-};
+}));
 
 export type ModelEditorTarget =
   | { action: 'current'; config: SubagentConfig }

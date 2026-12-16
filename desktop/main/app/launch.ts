@@ -1,9 +1,4 @@
-import {
-  initializeLocale,
-  isLanguagePreference,
-  resolveLocale,
-  type LanguagePreference,
-} from '../../shared/i18n';
+import { localeRuntime, storedLanguage, type LanguagePreference } from '../../shared/i18n';
 import { app } from 'electron';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -37,9 +32,12 @@ export let preference: LanguagePreference = 'system';
 if (!profileError) {
   try {
     const saved = readFileSync(path.join(userData, 'language'), 'utf8').trim();
-    if (isLanguagePreference(saved)) preference = saved;
+    preference = storedLanguage(saved);
   } catch {
     /* No saved language on first launch. */
   }
 }
-initializeLocale(resolveLocale(preference, app.getPreferredSystemLanguages()));
+localeRuntime.adopt(
+  preference === 'system' ? undefined : preference,
+  app.getPreferredSystemLanguages(),
+);

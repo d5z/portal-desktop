@@ -137,8 +137,8 @@ export function createMarkdownLinks(
           key={match.index}
           type="button"
           className="chat-place-link"
-          title={t('openValue', { value: placeNames[view] })}
-          aria-label={t('openValue', { value: placeNames[view] })}
+          title={t('openValue', { value: placeNames()[view] })}
+          aria-label={t('openValue', { value: placeNames()[view] })}
           onClick={() => onPlace({ view })}
         >
           {match[0]}
@@ -228,7 +228,7 @@ export function createMarkdownLinks(
         title={
           target
             ? t('openHere', {
-                place: placeNames[target.view],
+                place: placeNames()[target.view],
                 details: target.id ? t('details') : '',
               })
             : link.title || undefined

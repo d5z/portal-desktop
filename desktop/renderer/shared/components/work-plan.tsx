@@ -1,4 +1,4 @@
-import { listSeparator } from '../../../shared/i18n';
+import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../locales/common';
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Dialog } from './dialog';
@@ -12,13 +12,13 @@ import { planModelIssue, PlanRowEditor, type RowEditor } from './work-plan/row-e
 import { PlanQuestions } from './work-plan/questions';
 import { PlanSteps, dependencyLabel } from './work-plan/steps';
 
-const executors: Record<string, string> = {
+const executors = localized((): Record<string, string> => ({
   '': t('letBeingChoose'),
   internal: t('builtInSubagentLabel'),
   codex: 'Codex',
   deepseek: 'DeepSeek Harness',
   [agvExecutor.id]: agvExecutor.name,
-};
+}));
 
 // Older conversations used one string per criterion.
 export function readWorkPlan(text: string): Plan | undefined {
@@ -200,10 +200,10 @@ export function WorkPlan({
   const submitDisabled = !!editor || !valid || busy || !writable;
   const answered = answers.filter((answer) => answer.value.trim()).length;
   const names = {
-    ...executors,
+    ...executors(),
     ...Object.fromEntries(
       [...steps.map((s) => s.executor), ...(available || [])]
-        .filter((id) => id && !executors[id])
+        .filter((id) => id && !executors()[id])
         .map((id) => [id, id]),
     ),
   };

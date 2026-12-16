@@ -94,6 +94,7 @@ export function TownFeed({
       ),
     [data, town.mentionNames, town.me, town.live?.display],
   );
+  const language = localeTag;
   const authors = useMemo(
     () =>
       [
@@ -103,8 +104,8 @@ export function TownFeed({
             feedDisplayName(message.author, message.authorId),
           ]),
         ).entries(),
-      ].sort((a, b) => a[1].localeCompare(b[1], localeTag)),
-    [messages],
+      ].sort((a, b) => a[1].localeCompare(b[1], language)),
+    [messages, language],
   );
   const relation = !mail && me && filters.relation === 'about' ? 'about' : 'all';
   const effective = {

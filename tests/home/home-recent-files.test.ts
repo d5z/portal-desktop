@@ -44,6 +44,16 @@ describe('recent Home files', () => {
     expect(restored.entries.map(entry => entry.source)).toEqual(['local', 'cloud']);
     vi.restoreAllMocks();
   });
+  it('forgets deleted cloud descendants without removing local or similarly named files', () => {
+    const recent = new HomeRecentFiles(); recent.setIdentity(state);
+    recent.record(file); recent.recordLocal(file);
+    recent.record({...file,path:'artifacts-copy/intro.txt'});
+    recent.removeCloudPath('artifacts');
+    const restored = new HomeRecentFiles(); restored.setIdentity(state);
+    expect(restored.entries).toHaveLength(2);
+    expect(restored.entries.some(entry=>entry.path===file.path && entry.source==='local')).toBe(true);
+    expect(restored.entries.some(entry=>entry.path==='artifacts-copy/intro.txt')).toBe(true);
+  });
   it('records local files before Home connects', () => {
     const recent = new HomeRecentFiles();
     recent.recordLocal({ path: '/Users/test/local.html', name: 'local.html' });

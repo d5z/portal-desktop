@@ -1,4 +1,5 @@
 import { t } from '../locales/chat';
+import { t as sharedText } from '../../shared/locales/common';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -28,7 +29,12 @@ export async function loadDesktopScene(directory: string, version: string): Prom
   }
   return {
     scene_id: sceneId,
-    scene_meta: { client: `portal-desktop/${version}`, scene_label: t('mainConversation') },
+    scene_meta: {
+      client: `portal-desktop/${version}`,
+      get scene_label() {
+        return sharedText('mainChat');
+      },
+    },
   };
 }
 

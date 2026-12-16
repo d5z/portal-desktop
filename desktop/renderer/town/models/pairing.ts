@@ -1,4 +1,5 @@
 import { t } from '../../locales/town';
+import { liveStatusText } from '../../../shared/town/live-message';
 import { errorText } from '../../shared/models/store';
 import type { TownLiveState, TownAPI } from '../../../shared/town/types';
 
@@ -15,8 +16,37 @@ export class TownPairing {
   being = '';
   pairCode = '';
   token = '';
-  status = '';
-  error = '';
+  private auth?: Pick<Awaited<ReturnType<TownAPI['townAuth']>>, 'warning' | 'display'>;
+  private notice?:
+    | 'automaticPairingCanceledBeingMayStill'
+    | 'enterAPairingCodeManually'
+    | 'deviceUnpaired'
+    | 'connectedToTown';
+  private failure?: { message: string } | 'enterTownCredentials' | 'cancelPairingFailed';
+
+  get status() {
+    if (this.autoPairId) return t('pairingPending', { authChatBeing: this.chatBeing });
+    if (this.notice) return t(this.notice);
+    if (!this.auth) return '';
+    if (this.auth.warning) return this.auth.warning;
+    if (!this.configured) return t('notPaired');
+    const live = this.live();
+    const connection =
+      live?.phase === 'connected'
+        ? t('townConnected')
+        : (live && liveStatusText(live)) || t('credentialsPending');
+    return this.auth.display
+      ? t('pairingSavedDisplay', { display: this.auth.display }) + ' ' + connection
+      : connection;
+  }
+
+  get error() {
+    return typeof this.failure === 'string' ? t(this.failure) : (this.failure?.message ?? '');
+  }
+
+  clearError() {
+    this.failure = undefined;
+  }
 
   constructor(
     private api: Pick<
@@ -45,8 +75,9 @@ export class TownPairing {
     this.manual = this.configured = false;
     this.token = '';
     this.pairCode = '';
-    this.error = '';
-    this.status = '';
+    this.clearError();
+    this.auth = undefined;
+    this.notice = undefined;
     this.being = '';
     this.changed();
     try {
@@ -56,22 +87,10 @@ export class TownPairing {
       this.chatBeing = state.chatBeing || '';
       this.manual = !this.chatBeing;
       this.configured = state.configured;
-      const live = this.live();
-      this.status =
-        state.warning ||
-        (state.configured
-          ? [
-              state.display ? t('pairingSavedDisplay', { display: state.display }) : '',
-              live?.phase === 'connected'
-                ? t('townConnected')
-                : live?.message || t('credentialsPending'),
-            ]
-              .filter(Boolean)
-              .join(' ')
-          : t('notPaired'));
+      this.auth = { display: state.display, warning: state.warning };
     } catch (error) {
       if (revision === this.revision) {
-        this.error = errorText(error);
+        this.failure = { message: errorText(error) };
         this.manual = true;
       }
     }
@@ -87,7 +106,7 @@ export class TownPairing {
       if (!(await this.api.cancelTownPair(id))) return false;
     } catch {
       if (revision !== this.revision) return false;
-      this.error = t('cancelPairingFailed');
+      this.failure = 'cancelPairingFailed';
       this.changed();
       return false;
     }
@@ -96,8 +115,8 @@ export class TownPairing {
     this.autoPairId = undefined;
     ++this.revision;
     this.busy = false;
-    this.error = '';
-    this.status = t('automaticPairingCanceledBeingMayStill');
+    this.clearError();
+    this.notice = 'automaticPairingCanceledBeingMayStill';
     this.changed();
     return true;
   }
@@ -112,7 +131,7 @@ export class TownPairing {
   }
   private complete(clear: boolean) {
     this.configured = !clear;
-    this.status = clear ? t('deviceUnpaired') : t('connectedToTown');
+    this.notice = clear ? 'deviceUnpaired' : 'connectedToTown';
     this.token = this.pairCode = '';
     this.open = this.busy = false;
     this.autoPairId = undefined;
@@ -129,8 +148,7 @@ export class TownPairing {
     const id = crypto.randomUUID();
     this.autoPairId = id;
     this.busy = true;
-    this.error = '';
-    this.status = t('pairingPending', { authChatBeing: this.chatBeing });
+    this.clearError();
     this.changed();
     try {
       await this.api.autoPairTown({ requestId: id, beingId: this.chatBeing });
@@ -140,8 +158,8 @@ export class TownPairing {
       if (revision !== this.revision) return;
       this.manual = true;
       this.being = this.chatBeing;
-      this.error = errorText(error);
-      this.status = t('enterAPairingCodeManually');
+      this.failure = { message: errorText(error) };
+      this.notice = 'enterAPairingCodeManually';
     } finally {
       if (this.autoPairId === id) {
         this.autoPairId = undefined;
@@ -154,7 +172,7 @@ export class TownPairing {
     if (this.busy || this.loading) return;
     const revision = ++this.revision;
     this.busy = true;
-    this.error = '';
+    this.clearError();
     this.changed();
     try {
       if (pair)
@@ -163,13 +181,16 @@ export class TownPairing {
           code: this.pairCode.trim(),
         });
       else {
-        if (!clear && !this.token.trim()) throw new Error(t('enterTownCredentials'));
+        if (!clear && !this.token.trim()) {
+          this.failure = 'enterTownCredentials';
+          return;
+        }
         await this.api.saveTownToken(clear ? '' : this.token.trim());
       }
       if (revision !== this.revision) return;
       await this.complete(clear);
     } catch (error) {
-      if (revision === this.revision) this.error = errorText(error);
+      if (revision === this.revision) this.failure = { message: errorText(error) };
     } finally {
       if (revision === this.revision) {
         this.busy = false;

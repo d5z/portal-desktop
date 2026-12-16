@@ -1,8 +1,10 @@
-import { messages, t } from './locales';
+import { t } from './locales';
+import { messages, t as sharedText } from '../desktop/shared/locales/common';
 import { isSceneGroup, type SceneGroup, type ChatScene } from '../desktop/shared/chat/scenes';
 
 export interface WebScenes extends SceneGroup {
   scope: 'current' | 'all';
+  generatedMainTitle?: string;
 }
 const key = (endpoint: string) => 'town-web:scenes:' + endpoint;
 const validId = (id: unknown): id is string =>
@@ -17,11 +19,12 @@ export function loadScenes(
 ): WebScenes {
   const raw = storage.getItem(key(endpoint));
   if (raw === null) {
-    const scene = make(t('mainChat'));
+    const scene = make(sharedText('mainChat'));
     const group: WebScenes = {
       active: scene.scene_id,
       scope: 'current',
       scenes: [scene],
+      generatedMainTitle: scene.scene_meta.scene_label,
     };
     storage.setItem(key(endpoint), JSON.stringify(group));
     return group;
@@ -38,9 +41,13 @@ export function loadScenes(
   if (
     main.scene_id.startsWith('web-') &&
     main.scene_meta.client === 'town-web' &&
-    Object.values(messages.mainChat).some((label) => label === main.scene_meta.scene_label)
+    (group.generatedMainTitle === main.scene_meta.scene_label ||
+      Object.values(messages.mainChat).some((label) => label === main.scene_meta.scene_label))
   ) {
-    main.scene_meta.scene_label = t('mainChat');
+    main.scene_meta.scene_label = sharedText('mainChat');
+    group.generatedMainTitle = main.scene_meta.scene_label;
+  } else {
+    delete group.generatedMainTitle;
   }
   return { ...group, active: main.scene_id, scope: 'current' };
 }

@@ -83,6 +83,7 @@ try {
   await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
     import { app, BrowserWindow } from 'electron'; import { X509Certificate } from 'node:crypto';
     import { HomeViewer } from './desktop/main/home/viewer';
+    import { initializeLocale } from './desktop/shared/i18n';
     app.setPath('userData', ${JSON.stringify(directory)});
     app.commandLine.appendSwitch('host-resolver-rules', 'MAP home.beings.town 127.0.0.1:${port}'); app.commandLine.appendSwitch('no-proxy-server');
     app.on('session-created', jar => jar.setCertificateVerifyProc((r, cb) => cb(r.hostname === 'home.beings.town' && new X509Certificate(r.certificate.data).fingerprint256 === ${JSON.stringify(fingerprint)} ? 0 : -2)));
@@ -91,7 +92,7 @@ try {
       const window = new BrowserWindow({ width: 900, height: 650, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
       await window.loadURL('data:text/html,<title>Home stream test</title>');
       const phases = []; const viewer = new HomeViewer(() => window, phase => phases.push(phase), ${JSON.stringify(assets)}, (event, fields) => diagnostics.push({event,...fields}));
-      globalThis.fixture = { viewer, window, phases, logs, diagnostics };
+      globalThis.fixture = { viewer, window, phases, logs, diagnostics, initializeLocale };
       viewer.setBounds({ x: 200, y: 100, width: 600, height: 400, visible: true, presentation: 'preview' });
       viewer.open('https://home.beings.town/desktop/connect?ticket=fixture-one', 'computer');
     }); app.on('window-all-closed', () => app.quit());
@@ -115,6 +116,21 @@ try {
   await app.evaluate(() => globalThis.fixture.viewer.setBounds({ x: 200, y: 100, width: 600, height: 400, visible: true, presentation: 'browser', dark: true }));
   await wait(async () => !(await native('document.body.classList.contains("preview")')));
   assert.equal(await native('document.documentElement.dataset.theme'), 'dark');
+  for (const [id, tag, title, status] of [
+    ['en', 'en-US', 'Cloud computer display', 'View only'],
+    ['zh', 'zh-CN', '云电脑画面', '仅观看'],
+  ]) {
+    await app.evaluate(({}, language) => {
+      const { viewer, initializeLocale } = globalThis.fixture;
+      initializeLocale(language);
+      viewer.refreshAppearance();
+    }, id);
+    await wait(async () => await native('document.documentElement.lang') === tag);
+    assert.equal(await native('document.title'), title);
+    assert.equal(await native('document.querySelector("#status").textContent'), status);
+    assert.equal(sockets, 1, 'Changing language must keep the live connection');
+    assert.equal(exchanges, 1);
+  }
   const fitted = () => native(`(() => { const v = document.querySelector('#viewport').getBoundingClientRect(), c = document.querySelector('canvas').getBoundingClientRect(); return Math.abs(c.width - Math.min(v.width, v.height * 320 / 180)) < 2 && Math.abs(c.height / c.width - 180 / 320) < .01; })()`);
   await wait(fitted);
   for (const presentation of ['preview', 'browser', 'preview', 'browser']) {

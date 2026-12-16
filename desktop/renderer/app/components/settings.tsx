@@ -1,3 +1,5 @@
+import { useLocale } from '../../shared/hooks/use-locale';
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -33,7 +35,7 @@ import { NotificationSettings } from './notification-settings';
 import { PortalSettings } from './portal-settings';
 import { ShortcutSettings } from './shortcut-settings';
 
-const baseSettingsTabs = [
+const baseSettingsTabs = localized(() => [
   { id: 'portal', label: 'Portal', group: 'connection', icon: 'settings-portal' as const },
   { id: 'town', label: 'Town', group: 'connection', icon: 'settings-town' as const },
   {
@@ -57,8 +59,10 @@ const baseSettingsTabs = [
   },
   { id: 'general', label: t('general'), group: 'workspace', icon: 'menu-settings' as const },
   { id: 'apps', label: t('apps'), group: 'extensions', icon: 'web-grid' as const },
-];
+]);
 export const ClientSettings = memo(function ClientSettings({ model }: { model: AppModel }) {
+  useLocale();
+
   // A closed dialog retains its form state without reconciling
   // every control on background chat, Portal and Town notifications.
   useSyncExternalStore(model.subscribe, () =>
@@ -87,7 +91,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const open = app.clientSettingsOpen || Boolean(app.settingsRoute);
   const settingsTabs = app.api.dshPlugins
     ? [
-        ...baseSettingsTabs,
+        ...baseSettingsTabs(),
         {
           id: 'plugins',
           label: t('plugins'),
@@ -95,7 +99,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           icon: 'settings-plugins' as const,
         },
       ]
-    : baseSettingsTabs;
+    : baseSettingsTabs();
   const [tabQuery, setTabQuery] = useState('');
   const normalizedTabQuery = tabQuery.trim().toLocaleLowerCase();
   const visibleSettingsTabs = normalizedTabQuery

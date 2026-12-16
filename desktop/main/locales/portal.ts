@@ -1,11 +1,6 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  backgroundOff: { en: 'Background service disabled', zh: '未启用后台服务' },
-  backgroundPlatforms: {
-    en: 'Background service available on macOS and Windows',
-    zh: '此版本的后台服务支持 macOS 和 Windows',
-  },
   oldPathInvalid: {
     en: 'Skipped cleanup. The previous service path is not a regular directory.',
     zh: '旧服务路径不是普通目录，已跳过清理。',
@@ -13,18 +8,6 @@ export const messages = {
   oldRuntimeIdInvalid: {
     en: 'Skipped cleanup. The previous service record has an invalid runtime ID.',
     zh: '旧服务记录中的运行时 ID 无效，已跳过清理。',
-  },
-  restoreService: {
-    en: 'The background service is not registered or loaded. Your settings are saved. Select Start Portal to restore it.',
-    zh: '后台服务当前未注册或未加载，配置已保留，可点击启动 Portal 恢复',
-  },
-  serviceEnabled: {
-    en: 'Starts at sign-in · Keeps running after the client closes · Retries up to 5 consecutive failures',
-    zh: '登录后自动启动 · 退出客户端后继续运行 · 连续异常退出最多重试 5 次',
-  },
-  serviceDisabled: {
-    en: 'The background service is disabled and will not start at sign-in',
-    zh: '后台服务已停用，不会随登录启动',
   },
   duplicateInstance: {
     en: 'A local Portal is already running for this Being. Stop the original service, then select Start Portal.',
@@ -37,14 +20,6 @@ export const messages = {
   recoveryOverdue: {
     en: 'Portal has not recovered after 6 minutes. Select Restart Portal and check the logs.',
     zh: '后台 Portal 超过 6 分钟仍未恢复，请点击「重启 Portal」重试并检查运行日志。',
-  },
-  recoveryPending: {
-    en: 'Portal is not running in the background. Automatic recovery is unconfirmed. Select Restart Portal to retry now.',
-    zh: '后台 Portal 当前未运行，尚未确认自动恢复；可点击「重启 Portal」立即重试。',
-  },
-  serviceInactive: {
-    en: 'Portal is not running in the background. Automatic recovery is unconfirmed.',
-    zh: '后台 Portal 当前未运行；尚未确认自动恢复',
   },
   startupCheckFailed: {
     en: 'The new Portal failed its local startup check.',
@@ -92,7 +67,6 @@ export const messages = {
     en: 'Installation canceled because the previous Portal process is still running.',
     zh: '旧 Portal 进程尚未退出，已中止安装。',
   },
-  waiting: { en: 'Waiting to start the client’s Portal', zh: '等待启动客户端 Portal' },
   notEnabled: { en: 'Background Portal is disabled.', zh: '后台 Portal 尚未启用。' },
   commandTimeout: { en: '{program} timed out', zh: '{program} 超时' },
   statusPending: {
@@ -266,22 +240,6 @@ export const messages = {
     en: 'The last subagent task did not finish. Its result is shown below. Run a new task to verify changes to settings.',
     zh: '最近一次 subagent 任务未完成。下方保留该次结果；修改配置后需通过新任务验证。',
   },
-  cloudStatusMissing: {
-    en: 'Local Portal is ready. This engine does not report cloud connection status.',
-    zh: 'Portal 本地服务已就绪；当前引擎未提供云端连接状态。',
-  },
-  awaitingStatus: {
-    en: 'Portal is running. Waiting for connection status, which older versions do not report.',
-    zh: 'Portal 进程正在运行，等待有效连接状态；旧版 Portal 不提供此状态。',
-  },
-  connected: {
-    en: 'Portal connected to the cloud Being. Waiting for tool calls',
-    zh: 'Portal 已连接云端 Being，等待工具调用',
-  },
-  reconnecting: {
-    en: 'Relay disconnected. Portal is reconnecting',
-    zh: 'Relay 连接断开，Portal 正在自动重连',
-  },
   handshakeRejected: {
     en: 'Relay rejected the Portal handshake. Automatic retries continue. Check the Being connection link or logs.',
     zh: 'Relay 拒绝了 Portal 握手，仍在自动重试。请检查 Being 连接链接或查看日志中的拒绝原因。',
@@ -294,9 +252,6 @@ export const messages = {
     en: 'Invalid Portal configuration. Check the connection link.',
     zh: 'Portal 连接配置无效，请检查连接链接。',
   },
-  localReady: { en: 'Local Portal is ready', zh: 'Portal 本地服务已就绪' },
-  connecting: { en: 'Connecting Portal…', zh: 'Portal 正在连接…' },
-  notStarted: { en: 'Local Portal has not started', zh: '本机 Portal 尚未启动' },
   exitedOnStartup: {
     en: 'The bundled Portal exited during the startup check.',
     zh: '配套 Portal 在启动检查期间退出。',
@@ -305,12 +260,10 @@ export const messages = {
     en: 'The bundled Portal failed its local startup check.',
     zh: '配套 Portal 未通过本地启动检查。',
   },
-  startingLocal: { en: 'Starting local Portal…', zh: '正在启动本机 Portal…' },
   duplicateSwitch: {
     en: 'A local Portal is already running for this Being. Switching to the client’s Portal.',
     zh: '同一个 Being 已有本机 Portal 在运行，已停止重复启动；正在切换到客户端 Portal。',
   },
-  stopped: { en: 'Local Portal stopped', zh: '本机 Portal 已停止' },
   repeatedExit: {
     en: 'Portal failed to start or exited repeatedly. Check files, permissions, and logs before retrying.',
     zh: 'Portal 启动失败或连续退出，请检查文件、权限和日志后重试。',
@@ -327,8 +280,6 @@ export const messages = {
     en: 'Could not save Portal recovery details. Check the configuration folder permissions and try again.',
     zh: '无法保存 Portal 恢复记录，请检查配置目录权限后重试。',
   },
-  managedStopped: { en: 'Client-managed Portal stopped', zh: '客户端管理的 Portal 已停止' },
-  stopping: { en: 'Stopping Portal and cleaning up tasks…', zh: '正在停止 Portal 并清理任务…' },
   stopUnconfirmed: {
     en: 'Could not confirm Portal has stopped. Check processes or system permissions and try again.',
     zh: '无法确认 Portal 已停止，请检查进程或系统权限后重试。',
@@ -392,4 +343,10 @@ export const messages = {
   conflict: { en: '{root}: {problem}', zh: '{root}：{problem}' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'main.portal': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'main.portal');

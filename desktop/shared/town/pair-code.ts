@@ -1,7 +1,7 @@
 import { t } from '../locales/town';
 
 // SDK 284bef4: the connected Being obtains a code through its own Town identity.
-export const townPairPrompt = t('pairPrompt');
+export const townPairPrompt = () => t('pairPrompt');
 
 class PairingError extends Error {}
 
@@ -14,7 +14,7 @@ export async function requestTownPairCode(
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
   client = 'portal-desktop',
-  prompt = townPairPrompt,
+  prompt = townPairPrompt(),
 ): Promise<string> {
   const url = new URL(connection.endpoint + '/api/chat/stream');
   url.searchParams.set('token', connection.token);

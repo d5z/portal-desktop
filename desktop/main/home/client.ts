@@ -1,3 +1,4 @@
+import type { ResourceProgress } from '../../shared/home/privacy';
 import { t } from '../locales/home';
 import { randomBytes, createHash } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
@@ -32,6 +33,7 @@ export interface PendingOperation {
   operation?: HomeOperation;
 }
 interface Saved {
+  resource?: { profile: string; progress: ResourceProgress };
   version: 1;
   tokens: Tokens;
   pending?: PendingOperation;
@@ -90,6 +92,14 @@ export class HomeClient {
   }
   get sessionVersion() {
     return this.generation;
+  }
+  get resource() {
+    return this.saved?.resource;
+  }
+  async saveResource(resource: Saved['resource']) {
+    if (!this.saved) throw new HomeError(401, '');
+    this.saved = { ...this.saved, resource };
+    await this.persist();
   }
   get pending() {
     return this.saved?.pending;

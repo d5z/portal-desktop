@@ -1,3 +1,4 @@
+import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { composerCommandQuery, insertComposerCommand, matchingComposerCommands, parseComposerCommands } from '../../desktop/renderer/chat/models/composer-commands';
 import { withComposerCommandContext } from '../../desktop/renderer/chat/services/composer-command-context';
@@ -20,6 +21,27 @@ it('sends the Work handover instructions with the selected scene and keeps the v
   expect(request).toContain('run.start input={"item_id":"work_fixture","dispatch_id":"dispatch-fixture","scene_id":"dispatch-scene"');
   expect(request).toContain('收到各项启动回执后立即结束本轮');
   expect(stripClientMessageContext(request)).toBe(text);
+});
+
+it('uses the same language pack and fallback for Work replies and the panel', () => {
+  const previous = locale;
+  const remove = localeRuntime.addLanguage({ id: 'qab', label: 'Test', fallback: 'zh' });
+  const request = () => withComposerCommandContext('test', false, undefined, undefined, 'main', { itemId: 'work_fixture', id: 'dispatch-fixture' });
+  try {
+    initializeLocale('qab');
+    expect(request()).toContain('简短中文回复');
+    const unregister = localeRuntime.register('renderer.chat', 'qab', { workReplyInstructions: 'Fixture reply' });
+    try {
+      expect(request()).toContain('Fixture reply');
+    } finally {
+      unregister();
+    }
+    initializeLocale('en');
+    expect(request()).toContain('Reply briefly in English');
+  } finally {
+    remove();
+    initializeLocale(previous);
+  }
 });
 
 it('expands Work references into scoped commands only while sending', () => {

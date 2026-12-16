@@ -39,7 +39,8 @@ try {
     const tag = english ? 'en-US' : 'zh-CN';
     await page.locator('#options-trigger').waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), tag);
-    if (process.platform !== 'win32') {
+    async function checkMenu(english) {
+      if (process.platform === 'win32') return;
       const menu = await app.evaluate(({ Menu }) => Object.fromEntries(
         Menu.getApplicationMenu().items.map(item => [
           item.label, item.submenu?.items.map(child => child.label),
@@ -51,6 +52,7 @@ try {
       for (const [name, command] of Object.entries(commands))
         assert(menu[name]?.includes(command), JSON.stringify(menu));
     }
+    await checkMenu(english);
     if (next === 'en') {
       await page.evaluate(settings => window.beings.save(settings), {
         connectionLink: `http://127.0.0.1:${server.address().port}/willow/?token=local-language-test`,
@@ -82,13 +84,17 @@ try {
       await review.waitFor({ state: 'hidden' });
       assert.deepEqual(await request, { status: 200, body: { installed: false } });
     }
+    const input = frame.locator('#input');
+    const draft = '未发送草稿 – ' + language;
+    if (next) await input.fill(draft);
+    const editor = await input.elementHandle();
     await page.locator('#options-trigger').click();
     await page.locator('#client-settings-button').click();
     await page.getByRole('tab', { name: english ? 'General' : '通用', exact: true }).click();
     const select = page.getByRole('combobox', { name: english ? 'Display language' : '界面语言', exact: true });
     assert.equal(await select.inputValue(), language);
     await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-desktop-' + language + '.png' });
-    if (language === 'en') {
+    async function checkEnglishSettings() {
       for (const id of ['portal', 'town', 'work-agents', 'models', 'appearance', 'shortcuts', 'apps', 'plugins', 'general']) {
         await page.locator('#settings-tab-' + id).click();
         const panel = page.locator('#settings-panel-' + id);
@@ -102,13 +108,37 @@ try {
         }
       }
     }
+    if (language === 'en') await checkEnglishSettings();
     await assert.rejects(page.evaluate(() => window.beings.language('invalid')));
     assert.equal(await page.evaluate(() => window.beings.language()), language);
     if (next) {
       await select.selectOption(next);
       await page.waitForFunction(async value => await window.beings.language() === value, next);
       assert.equal(await readFile(path.join(profile, 'language'), 'utf8'), next);
-      assert.equal(await page.locator('html').getAttribute('lang'), tag);
+      const nextEnglish = next === 'system' ? /^en/i.test(automatic) : next === 'en';
+      const nextTag = nextEnglish ? 'en-US' : 'zh-CN';
+      await page.locator('html[lang="' + nextTag + '"]').waitFor();
+      await page.getByRole('combobox', { name: nextEnglish ? 'Display language' : '界面语言', exact: true }).waitFor();
+      await page.getByRole('tab', { name: nextEnglish ? 'General' : '通用', exact: true }).waitFor();
+      await checkMenu(nextEnglish);
+      if (next === 'en') await checkEnglishSettings();
+      await page.locator('#close-client-settings').click();
+      await frame.getByRole('textbox', { name: nextEnglish ? 'Message input' : '消息输入框', exact: true }).waitFor();
+      assert.equal(await page.locator('[data-navigation-key="bonfire"]').getAttribute('aria-label'), nextEnglish ? 'Bonfire' : '篝火');
+      assert.equal(await editor.evaluate(el => el.isConnected), true);
+      assert.equal(await input.innerText(), draft);
+      assert.equal(await input.getAttribute('data-placeholder'), nextEnglish ? 'Message' : '消息');
+      const current = (await page.evaluate(() => window.beings.snapshot())).chatScene;
+      assert.equal(current.scene_id, scene);
+      const title = nextEnglish ? 'Main chat' : '主对话';
+      assert.equal(current.scene_meta.scene_label, title);
+      await page.locator('.topbar').getByText(title, { exact: true }).first().waitFor();
+      await frame.getByText(original, { exact: true }).first().waitFor();
+      if (next === 'en') {
+        await page.reload();
+        await waitForChatReady(page);
+        assert.equal(await page.locator('html').getAttribute('lang'), nextTag);
+      }
     }
     await app.close();
     app = undefined;

@@ -422,4 +422,10 @@ export const messages = {
   boardCell: { en: 'Cell {number}', zh: '第 {number} 格' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.shared.examples': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.shared.examples');

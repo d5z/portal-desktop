@@ -1,3 +1,4 @@
+import { localizedLabels } from '../i18n';
 import { t } from '../locales/plugins';
 import { gt, valid } from 'semver';
 import { parsePluginIcon } from './icon';
@@ -9,26 +10,26 @@ import type {
   PluginWorkspaceContext,
 } from '../../../plugins/sdk';
 export type { GroveSDK, PluginBeingContext } from '../../../plugins/sdk';
-export const PLUGIN_CAPABILITIES = {
-  storage: t('storage'),
-  'external.open': t('externalOpen'),
-  network: t('network'),
-  'agent.read': t('agentRead'),
-  'agent.write': t('agentWrite'),
-  'town.public.read': t('townPublicRead'),
-  'town.private.read': t('townPrivateRead'),
-  'being.read': t('beingRead'),
-  'being.compose': t('beingCompose'),
-  'being.chat': t('beingChat'),
-  ui: t('ui'),
-  'workspace.read': t('workspaceRead'),
-  'being.tasks.read': t('beingTasksRead'),
-  'work.read': t('workRead'),
-  'work.write': t('workWrite'),
-  'work.execute': t('workExecute'),
-  'work.view': t('workView'),
-  'work.import': t('workImport'),
-} as const;
+export const PLUGIN_CAPABILITIES = localizedLabels({
+  storage: () => t('storage'),
+  'external.open': () => t('externalOpen'),
+  network: () => t('network'),
+  'agent.read': () => t('agentRead'),
+  'agent.write': () => t('agentWrite'),
+  'town.public.read': () => t('townPublicRead'),
+  'town.private.read': () => t('townPrivateRead'),
+  'being.read': () => t('beingRead'),
+  'being.compose': () => t('beingCompose'),
+  'being.chat': () => t('beingChat'),
+  ui: () => t('ui'),
+  'workspace.read': () => t('workspaceRead'),
+  'being.tasks.read': () => t('beingTasksRead'),
+  'work.read': () => t('workRead'),
+  'work.write': () => t('workWrite'),
+  'work.execute': () => t('workExecute'),
+  'work.view': () => t('workView'),
+  'work.import': () => t('workImport'),
+});
 export type PluginCapability = keyof typeof PLUGIN_CAPABILITIES;
 /** Shell only. The plugin receives the business response, never this authorization. */
 export const pluginWorkAccessHeader = 'X-Grove-Work-Access';
@@ -143,6 +144,9 @@ export interface PluginWindowInfo {
 }
 export interface PluginWindowAPI {
   readonly locale?: import('../i18n').Locale;
+  onLocaleChanged?(
+    callback: (locale: import('../i18n').Locale, state: import('../i18n').HostLocale) => void,
+  ): () => void;
   info(): Promise<PluginWindowInfo>;
   open(): Promise<PluginSession>;
   close(token: string): Promise<void>;

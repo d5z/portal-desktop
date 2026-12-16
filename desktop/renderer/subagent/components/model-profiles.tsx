@@ -55,8 +55,8 @@ export function ModelProfiles({
                 <ul className={styles.facts}>
                   {name !== model && <li>{model}</li>}
                   {route && <li>{route}</li>}
-                  {thinkingLabels[thinking] && (
-                    <li>{t('reasoningEffortValue', { value: thinkingLabels[thinking] })}</li>
+                  {thinkingLabels()[thinking] && (
+                    <li>{t('reasoningEffortValue', { value: thinkingLabels()[thinking] })}</li>
                   )}
                 </ul>
               </div>

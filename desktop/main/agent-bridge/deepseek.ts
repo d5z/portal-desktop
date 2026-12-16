@@ -186,10 +186,10 @@ export class DeepSeekAdapter implements AgentAdapter {
       },
       message: available
         ? !this.allowExec()
-          ? externalExecNotice
+          ? externalExecNotice()
           : this.permissionMode() === 'full-access'
             ? undefined
-            : externalApprovalNotice
+            : externalApprovalNotice()
         : t('restartDeepSeek'),
     };
   }

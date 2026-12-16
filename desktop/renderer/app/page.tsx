@@ -1,4 +1,6 @@
+import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/app';
+import { locale } from '../../shared/i18n';
 import { t as commonText } from '../shared/locales/common';
 import { dispatchShortcuts, useKeyboard } from '../shared/shortcuts';
 import { runGlobalShortcut } from './services/global-shortcuts';
@@ -51,6 +53,8 @@ import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../sh
 import logo from '../../../resources/branding/logo.png';
 import logoWhite from '../../../resources/branding/logo-white.png';
 export function App({ model }: { model: AppModel }) {
+  useLocale();
+
   const app = useModel(model),
     panel = useRef<HTMLDivElement>(null);
   const source = app.chatSource;
@@ -446,7 +450,7 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
       />
       {view === 'ui-examples' ? (
         <UIExamplesPlace
-          key={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}`}
+          key={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${locale}`}
           app={app}
         />
       ) : (

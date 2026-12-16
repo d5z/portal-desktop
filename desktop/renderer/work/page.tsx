@@ -229,7 +229,7 @@ export function Work({ app }: { app: AppModel }) {
       discussItem={(item, kind) =>
         void app.run(() =>
           app.draftWorkMessage(
-            beingTaskActions[kind].draft(
+            beingTaskActions()[kind].draft(
               workDraftLink(
                 item.title,
                 item.id,
@@ -406,7 +406,7 @@ export function Work({ app }: { app: AppModel }) {
                 sessionTask={sessionTask}
                 beingAction={
                   selectedItem && {
-                    label: beingTaskActions[selectedItem.stage].label,
+                    label: beingTaskActions()[selectedItem.stage].label,
                     open: () => workActions.discussItem(selectedItem),
                   }
                 }
@@ -440,9 +440,7 @@ export function Work({ app }: { app: AppModel }) {
                 attentionById={attentionById}
                 reportError={app.toastError}
                 draftRework={(threadId, message) => {
-                  const draft = work.drafts[threadId] || '';
-                  if (!draft.includes(message))
-                    work.drafts[threadId] = [draft, message].filter(Boolean).join('\n\n');
+                  work.runs.appendReworkDraft(threadId, message);
                   work.select(threadId);
                   requestAnimationFrame(() => composerRef.current?.focus());
                 }}

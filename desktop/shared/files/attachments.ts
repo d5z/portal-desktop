@@ -1,4 +1,4 @@
-import { locale } from '../i18n';
+import { clauseSeparator } from '../i18n';
 import { t } from '../locales/common';
 /** Never expose signed URLs or credentials from transport exceptions. */
 export function attachmentError(error: unknown): string {
@@ -17,7 +17,7 @@ export function attachmentError(error: unknown): string {
   const code =
     typeof value?.code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.code) ? value.code : '';
   const cause = value?.cause && value.cause !== error ? attachmentErrorCause(value.cause) : '';
-  return [safe.slice(0, 300), code, cause].filter(Boolean).join(locale === 'zh' ? '；' : '; ');
+  return [safe.slice(0, 300), code, cause].filter(Boolean).join(clauseSeparator);
 }
 function attachmentErrorCause(cause: unknown): string {
   const value = cause as { code?: unknown; name?: unknown };

@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { t } from '../../locales/app';
@@ -53,6 +54,8 @@ export function PortalSettings({
 }
 
 const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { model: AppModel }) {
+  useLocale();
+
   useSyncExternalStore(app.subscribe, () => app.getVersion());
   const form = app.form;
   const saving = app.saving;

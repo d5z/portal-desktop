@@ -1,4 +1,4 @@
-import { locale } from '../../shared/i18n';
+import { locale, localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
@@ -28,6 +28,10 @@ export function createMainWindow(options: MainWindowOptions) {
       ? { backgroundColor: '#00000000', vibrancy: 'hud' as const }
       : {}),
   });
+  // A reload reuses the BrowserWindow's original command-line arguments.
+  window.webContents.on('did-finish-load', () =>
+    sendDesktopEvent(window.webContents, 'beings:locale-changed', localeRuntime.hostState()),
+  );
   const presentation = windowPresentation(window);
   if (process.platform === 'win32') {
     window.setMenuBarVisibility(false);

@@ -33,6 +33,8 @@ const snapshot = () => ({ plugins, clients: plugins.filter(p => p.enabled && p.s
 const result = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
   import React from 'react'; import {createRoot} from 'react-dom/client';
   import {dshRuntime} from './desktop/renderer/plugins/dsh/runtime';
+  import {initializeLocale} from './desktop/shared/i18n';
+  window.switchTownLanguage=initializeLocale;
   import {DshPluginSurfaces} from './desktop/renderer/plugins/dsh/page';
   window.runtime=dshRuntime;
   const request=async(path,data)=>{const r=await fetch(path,{method:data?'POST':'GET',body:data&&JSON.stringify(data)});if(!r.ok)throw new Error(await r.text());return r.json()};
@@ -218,12 +220,16 @@ try {
   assert.deepEqual(errors,[]);
   console.log('PASS filtered list return, legacy/bundle deduplication, unrelated sidebar draft retention, and inline slot context');
 
-  reset(); plugins.push(record('locale-test'), record('missing-dependency'));
+  reset(); plugins.push({ ...record('locale-test'), meta: { title: { en: 'Toolbox', zh: '工具箱' }, description: { en: 'Tools', zh: '常用工具' } }, limitations: ['speechUnsupported'] }, record('missing-dependency'));
   sources['locale-test'] = `window.__ModuleLoader__.load({id:'locale-test',factory:()=>({
     inject:['locale'],apply(ctx){
       ctx.locale.register('test.labels',{en:{title:'Panel'},zh:{title:'面板'}});
       window.panelTitle=ctx.locale.bind('test.labels');
       window.selectLanguage=id=>ctx.locale.setLocale(id);
+      window.localeEvents=[];
+      ctx.on('locale/change',snapshot=>window.localeEvents.push(snapshot.active));
+      window.addFrench=()=>ctx.locale.addLanguage({id:'qaa',label:'Français',fallback:'en'});
+      window.addLabels=()=>ctx.locale.register('test.labels','qaa',{title:'Panneau'});
     }
   })})`;
   sources['missing-dependency'] = `window.__ModuleLoader__.load({id:'missing-dependency',factory:require=>require('absent-module')})`;
@@ -232,12 +238,41 @@ try {
   assert.match(await page.evaluate(() => window.runtime.startupNotice), /missing-dependency.*Incompatible.*absent-module/);
   assert.equal(plugins.find(p => p.id === 'missing-dependency').enabled, false);
   await open();
+  const languageFilter = page.getByRole('searchbox');
+  await languageFilter.fill('常用工具');
+  await page.getByRole('button', {name:'Configure Toolbox',exact:true}).waitFor();
+  await page.getByRole('button', {name:'Configure Toolbox',exact:true}).click();
+  const limitation = page.locator('.dsh-compatibility');
+  await limitation.locator('summary').click();
+  await limitation.getByText(/Speech recognition requires host/).waitFor();
+  await page.evaluate(() => window.switchTownLanguage('zh'));
+  await limitation.getByText(/语音识别需要宿主/).waitFor();
+  await page.evaluate(() => window.switchTownLanguage('en'));
+  await limitation.getByText(/Speech recognition requires host/).waitFor();
+  await page.evaluate(() => { window.localeEvents.length=0; window.runtime.openManager(); });
+  await languageFilter.fill('');
   await page.getByRole('button', { name: 'Configure missing-dependency', exact: true }).click();
   await page.getByRole('group', { name: 'missing-dependency: Incompatible with this Town version' }).waitFor();
+  const changes = await page.evaluate(() => {
+    const remove = window.addFrench();
+    window.selectLanguage('qaa');
+    const fallback = window.panelTitle('title');
+    const unload = window.addLabels();
+    const translated = window.panelTitle('title');
+    unload();
+    const restored = window.panelTitle('title');
+    remove();
+    const reinstall = window.addFrench();
+    const active = window.localeEvents.slice();
+    reinstall();
+    return { fallback, translated, restored, active };
+  });
+  assert.deepEqual(changes, { fallback: 'Panel', translated: 'Panneau', restored: 'Panel', active: ['qaa', 'en', 'qaa'] });
   await page.evaluate(() => window.selectLanguage('zh'));
   assert.equal(await page.evaluate(() => window.panelTitle('title')), '面板');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en-US');
   await page.goto('http://lifecycle.test/'); await ready(); await open();
+  await page.getByRole('button', {name:'配置 工具箱',exact:true}).waitFor();
   await page.getByRole('button', { name: '配置 missing-dependency', exact: true }).click();
   const restored = page.getByRole('group', { name: 'missing-dependency：与当前 Town 不适配' });
   await restored.getByText('插件需要的界面模块不可用：absent-module。').waitFor();

@@ -152,6 +152,12 @@ try {
   assert.equal(await dots.locator('i').count(), 3);
   assert.equal(await panel.locator('.run-activity').count(), 0);
   assert.equal(await dots.getAttribute('aria-label'), '思考中');
+  for (const [language, label] of [['en', 'Thinking'], ['zh', '思考中']]) {
+    await page.evaluate(value => window.beings.language(value), language);
+    await panel.locator(`.thinking-bubble[aria-label="${label}"]`).waitFor();
+    assert.equal(requests.length, 1);
+    assert.equal(stops, 0);
+  }
   assert.equal(
     await panel.evaluate((n) => n.ownerDocument === window.top.document && n.tagName === 'DIV'),
     true,
@@ -327,7 +333,9 @@ try {
   await input.fill('补充内容');
   await panel.locator('#send-btn[data-action=steer]').waitFor();
   assert.equal(await send.getAttribute('aria-label'), '引导');
-  await input.fill('');
+  await input.press('ControlOrMeta+a');
+  await input.press('Backspace');
+  await panel.locator('#input[data-empty=true]').waitFor();
   await panel.getByRole('button', { name: '停止处理', exact: true }).click();
   await stop.waitFor({ state: 'hidden' });
   await live.waitFor({ state: 'hidden' });

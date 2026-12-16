@@ -1,4 +1,4 @@
-import { listSeparator } from '../../../shared/i18n';
+import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { createPortal } from 'react-dom';
@@ -14,7 +14,7 @@ import type {
 } from '../../../shared/home/connectors';
 import { publicErrorMessage } from '../../../shared/errors';
 
-const labels: Record<WeixinQR['state'], string> = {
+const labels = localized((): Record<WeixinQR['state'], string> => ({
   waiting: t('scanWithWechatOnYourPhone'),
   scanned: t('scannedConfirmOnYourPhone'),
   needs_verification: t('pairingCodeHint'),
@@ -23,7 +23,7 @@ const labels: Record<WeixinQR['state'], string> = {
   expired: t('qrCodeExpiredReconnect'),
   cancelled: t('connectionCanceled'),
   failed: t('connectionFailedScanAgain'),
-};
+}));
 export function WeixinPairing({
   resources,
   releaseId,
@@ -340,7 +340,7 @@ export function WeixinPairing({
       <div className="dialog-body connector-weixin-body">
         {!qr && !error && !requiresConfirmation && <p role="status">{t('gettingQrCode')}</p>}
         {requiresConfirmation && <p>{t('takingOverDisablesTheOldTool')}</p>}
-        {qr && <p role="status">{labels[qr.state]}</p>}
+        {qr && <p role="status">{labels()[qr.state]}</p>}
         {preview && <p>{t('autoRepliesOnConnect')}</p>}
         {image && (
           <img className="connector-weixin-qr" src={image} alt={t('wechatBotPairingQrCode')} />

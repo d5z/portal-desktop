@@ -198,4 +198,10 @@ export const messages = {
   },
 } as const;
 
-export const t = translator(messages);
+declare module '../i18n' {
+  interface LocaleNamespaceMap {
+    'shared.plugins': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'shared.plugins');

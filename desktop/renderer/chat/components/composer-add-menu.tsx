@@ -175,7 +175,7 @@ export function ComposerAddMenu({
             <div role="separator" />
           </>
         )}
-        {composerCommands.map((command) => (
+        {composerCommands().map((command) => (
           <button
             key={command.id}
             className="composer-command-main"

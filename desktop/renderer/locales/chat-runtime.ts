@@ -377,4 +377,10 @@ export const messages = {
   },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'renderer.chat-runtime': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'renderer.chat-runtime');

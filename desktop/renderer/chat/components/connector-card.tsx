@@ -1,4 +1,4 @@
-import { listSeparator } from '../../../shared/i18n';
+import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
@@ -16,16 +16,16 @@ import { Icon } from '../../shared/icons/icon';
 import type { ChatBridge } from '../services/bridge';
 
 type CardKind = ChatConnectorRecord['kind'];
-const cardLabels = {
+const cardLabels = localized(() => ({
   connect: t('connectApp'),
   enable: t('enableAppPermissions'),
   reauthorize: t('reauthorize'),
-};
-const cardDescriptions = {
+}));
+const cardDescriptions = localized(() => ({
   connect: t('connectAppAccount'),
   enable: t('beingCanUseTheSelectedTools'),
   reauthorize: t('restoreToolAuthorization'),
-};
+}));
 
 function ConnectorRow({
   kind,
@@ -51,7 +51,7 @@ function ConnectorRow({
   children?: ReactNode;
 }) {
   return (
-    <section className="chat-connector-card" aria-label={cardLabels[kind]}>
+    <section className="chat-connector-card" aria-label={cardLabels()[kind]}>
       <div className="chat-connector-main">
         <div className="chat-connector-identity">
           <ConnectorIcon name={name} iconURL={iconURL} />
@@ -61,7 +61,7 @@ function ConnectorRow({
               {meta && <span>{meta}</span>}
             </div>
             <p className="chat-connector-description">
-              {description?.trim() || cardDescriptions[kind]}
+              {description?.trim() || cardDescriptions()[kind]}
             </p>
             {detail && <p>{detail}</p>}
             {status && (

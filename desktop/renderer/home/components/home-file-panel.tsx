@@ -1,6 +1,6 @@
 import { t } from '../../locales/home';
 import { DrawerPresence } from '../../shared/components/workspace-drawer';
-import { MAX_HOME_PREVIEW, HOME_PREVIEW_TOO_LARGE } from '../../../shared/home/api';
+import { MAX_HOME_PREVIEW, homePreviewTooLarge } from '../../../shared/home/api';
 import { lazy, Suspense, useState } from 'react';
 import { FilePreviewPanel, FilePreviewModes } from '../../preview/components/file-preview-panel';
 import { IconButton } from '../../shared/components/icon-button';
@@ -80,7 +80,7 @@ function SelectedFilePanel({
       )}
       {selected.size > MAX_HOME_PREVIEW ? (
         <p className={styles.previewFeedback} role="status">
-          {HOME_PREVIEW_TOO_LARGE}
+          {homePreviewTooLarge()}
         </p>
       ) : model.previewLoading ? (
         <div className={styles.previewLoading} role="status">

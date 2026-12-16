@@ -1,5 +1,12 @@
 import { t } from '../../locales/plugins';
-import { locale as clientLocale } from '../../../shared/i18n';
+import {
+  LocaleRuntime,
+  locale as clientLocale,
+  localeRuntime,
+  subscribeLocale,
+  type LocaleSnapshot,
+} from '../../../shared/i18n';
+import { common, settingsLocale } from './dictionaries';
 import type { Context } from '@deepseek-ai/cordis';
 import { bindThemeController, presentColorScheme } from '../../shared/color-scheme';
 
@@ -14,11 +21,10 @@ type ThemeSnapshot = {
   themes: Theme[];
   revision: number;
 };
-type Language = { id: string; label: string; fallback?: string };
 declare module '@deepseek-ai/cordis' {
   interface Events {
     'theme/change'(snapshot: ThemeSnapshot): void;
-    'locale/change'(snapshot: { active: string; locales: Language[]; revision: number }): void;
+    'locale/change'(snapshot: LocaleSnapshot): void;
   }
 }
 const read = <T>(key: string, fallback: T): T => {
@@ -184,117 +190,26 @@ export function installPresentationServices(ctx: Context) {
   );
   ctx.effect(() => () => media.removeEventListener('change', publish));
 
-  const dictionaries = new Map<string, Map<string, Record<string, string>>>();
-  const listeners = new Set<() => void>();
-  const bound = new Map<string, (key: string, params?: Record<string, unknown>) => string>();
-
-  const catalog = new Map<string, Language>([
-    ['zh', { id: 'zh', label: t('chinese'), fallback: 'en' }],
-    ['en', { id: 'en', label: 'English' }],
-  ]);
-  const languagePattern = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i;
-  let preferenceLocale: string | undefined = read<string | undefined>('town.dsh.locale', undefined);
-  const active = () => catalog.get(preferenceLocale?.toLowerCase() || '')?.id ?? clientLocale;
-  let localeSnapshot = { active: active(), locales: [...catalog.values()], revision: 0 };
-  const chain = () => {
-    const result: string[] = [];
-    let next: string | undefined = localeSnapshot.active.toLowerCase();
-    while (next && !result.includes(next)) {
-      result.push(next);
-      next = catalog.get(next)?.fallback?.toLowerCase();
-    }
-    if (!result.includes('en')) result.push('en');
-    return result;
-  };
-  const localePublish = () => {
-    const previous = localeSnapshot.active;
-    localeSnapshot = {
-      active: active(),
-      locales: [...catalog.values()],
-      revision: localeSnapshot.revision + 1,
-    };
-    for (const fn of [...listeners]) {
-      try {
-        fn();
-      } catch (error) {
-        console.error(error);
-      }
-    }
-    if (previous !== localeSnapshot.active) ctx.emit('locale/change', localeSnapshot);
-  };
-  const locale = {
-    getLocale: () => localeSnapshot,
-    getSnapshot: () => localeSnapshot,
-    subscribe(fn: () => void) {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
+  // Explicit plugin choices belong to this scope and never write the desktop profile.
+  const saved = read<unknown>('town.dsh.locale', undefined);
+  const locale = new LocaleRuntime({
+    preference: typeof saved === 'string' ? saved : undefined,
+    languages: [clientLocale],
+    save(id) {
+      localStorage.setItem('town.dsh.locale', JSON.stringify(id));
     },
-    setLocale(id: string) {
-      const language = catalog.get(id.toLowerCase());
-      if (!language) throw new Error(t('unknownLanguageId', { id }));
-      preferenceLocale = language.id;
-      save('town.dsh.locale', preferenceLocale);
-      localePublish();
-    },
-    addLanguage(input: Language) {
-      const key = input.id.toLowerCase(),
-        fallback = catalog.get(input.fallback?.toLowerCase() || '');
-      if (!languagePattern.test(input.id) || !input.label.trim() || catalog.has(key) || !fallback)
-        throw new Error(t('invalidLanguageOrFallback'));
-      const entry = { ...input, fallback: fallback.id };
-      catalog.set(key, entry);
-      localePublish();
-      return () => {
-        if (catalog.get(key) === entry) {
-          catalog.delete(key);
-          localePublish();
-        }
-      };
-    },
-    resolveText(text: string | Record<string, string>) {
-      if (typeof text === 'string') return text;
-      return (
-        chain()
-          .map((id) => text[id])
-          .find((value) => value !== undefined) ?? text.en
-      );
-    },
-    register(
-      ns: string,
-      languageOrTable: string | Record<string, Record<string, string>>,
-      dictionary?: Record<string, string>,
-    ) {
-      const table = Object.entries(
-        typeof languageOrTable === 'string' ? { [languageOrTable]: dictionary! } : languageOrTable,
-      ).map(([id, dict]) => [id.toLowerCase(), dict] as const);
-      const map = dictionaries.get(ns) ?? new Map();
-      dictionaries.set(ns, map);
-      for (const [id] of table)
-        if (!languagePattern.test(id) || map.has(id))
-          throw new Error(t('invalidDictionary', { ns, id }));
-      for (const [id, dict] of table) map.set(id, dict);
-      localePublish();
-      return () => {
-        for (const [id, dict] of table) if (map.get(id) === dict) map.delete(id);
-        localePublish();
-      };
-    },
-    bind(ns: string) {
-      if (!bound.has(ns))
-        bound.set(ns, (key, params = {}) => {
-          const lookup = (namespace: string) =>
-            chain()
-              .map((id) => dictionaries.get(namespace)?.get(id)?.[key])
-              .find((value) => value !== undefined);
-          const value = lookup(ns) ?? lookup('common') ?? key;
-          return value.replace(/\{(\w+)\}/g, (match, name) =>
-            Object.hasOwn(params, name) ? String(params[name]) : match,
-          );
-        });
-      return bound.get(ns)!;
-    },
-  };
+    changed: (snapshot) => ctx.emit('locale/change', snapshot),
+  });
+  ctx.effect(() => locale.register('common', common));
+  ctx.effect(() => locale.register('settings.locale', settingsLocale));
+  const syncLocale = () =>
+    locale.adopt(
+      locale.getSnapshot().preference,
+      [clientLocale],
+      localeRuntime.getSnapshot().locales,
+    );
+  syncLocale();
   ctx.provide('locale', locale);
-  localePublish();
+  ctx.effect(() => subscribeLocale(syncLocale));
   return { theme, locale, refreshAppearance: publish };
 }

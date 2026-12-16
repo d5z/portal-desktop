@@ -1,4 +1,4 @@
-import { listSeparator, localeTag } from '../../../shared/i18n';
+import { listSeparator, localeRuntime, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/plugins';
 import { Loader, Group, interpolate, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader';
 import { installLocalServices } from './local-services';
@@ -10,11 +10,17 @@ import { pipeline } from 'node:stream/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { readDshPackage, resolvePackageEntry, resolvePackageRoot } from './package';
+import {
+  readDshMetadata,
+  readDshPackage,
+  resolvePackageEntry,
+  resolvePackageRoot,
+} from './package';
 import {
   DEFAULT_DSH_SERVICE_CONFIG,
   type DshServiceConfig,
   type DshPluginState,
+  type DshLimitation,
   type DshHostEntry,
   type DshHostEvent,
   type DshHostRequest,
@@ -252,7 +258,7 @@ async function boot(entries: DshHostEntry[], services: DshServiceConfig) {
   const loader = new Loader(ctx);
   loader.builtins.group = Group;
   const loaded: {
-    record: DshPluginState['plugins'][number] & { limitations: string[] };
+    record: DshPluginState['plugins'][number] & { limitations: DshLimitation[] };
     pkg: Awaited<ReturnType<typeof readDshPackage>>;
     root: string;
     ids: string[];
@@ -262,7 +268,12 @@ async function boot(entries: DshHostEntry[], services: DshServiceConfig) {
   const bases = new Map<string, unknown>();
   const namespaces = new Set<string>();
   for (const entry of entries) {
-    const record = { ...entry.plugin, config: entry.config, limitations: [] as string[] };
+    const record = {
+      ...entry.plugin,
+      config: entry.config,
+      meta: await readDshMetadata(entry.root, entry.plugin),
+      limitations: [] as DshLimitation[],
+    };
     plugins.push(record);
     if (!record.enabled) continue;
     const ids: string[] = [];
@@ -355,11 +366,11 @@ async function boot(entries: DshHostEntry[], services: DshServiceConfig) {
         hostFibers.push(fiber);
         owners.set(fiber, record.id);
         record.limitations.push(
-          ...Object.keys(fiber.inject).flatMap((service) => {
+          ...Object.keys(fiber.inject).flatMap((service): DshLimitation[] => {
             if (!fallbackServices.has(service)) return [];
             if (['llm', 'agentDefaultModel', 'credentials'].includes(service))
-              return [modelCompatibility?.message || t('modelService')];
-            if (service === 'speechToText') return [t('speechUnsupported')];
+              return ['modelService'];
+            if (service === 'speechToText') return ['speechUnsupported'];
             return [];
           }),
         );
@@ -441,11 +452,13 @@ process.on('SIGTERM', () => {
 });
 process.on('message', (message: DshHostRequest) => {
   if (message.type === 'shutdown') return void shutdown();
+  if (message.type === 'locale') return localeRuntime.adoptHost(message.locale);
   Object.assign(modelServices, message.services);
   if (message.type === 'model-compatibility') {
     modelCompatibility = message.value;
     return;
   }
+  localeRuntime.adoptHost(message.locale);
   modelCompatibility = message.modelCompatibility;
   void boot(message.entries, modelServices).catch((error) => {
     process.send?.({ type: 'error', error: String(error) } satisfies DshHostEvent);

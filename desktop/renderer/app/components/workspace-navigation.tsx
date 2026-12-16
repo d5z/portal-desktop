@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
@@ -24,6 +25,8 @@ import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-
 import type { AppModel } from '../models/app';
 import { useModel } from '../../shared/hooks/use-model';
 import { BeingComputer } from '../../home/components/being-computer';
+import { CloudData } from '../../home/components/cloud-data';
+import { t as privacyText } from '../../locales/privacy';
 import { BeingLibrary } from '../../home/components/home-library';
 
 const palettes = ['teal', 'indigo', 'clay', 'blue'] as const;
@@ -37,24 +40,30 @@ function beingMonogram(name: string, id: string) {
   return { initial, palette };
 }
 
-const beingTabs = [
-  ['profile', t('details')],
-  ['library', t('library')],
-  ['computer', t('computer')],
-] as const;
+const beingTabs = localized(
+  () =>
+    [
+      ['profile', t('details')],
+      ['library', t('library')],
+      ['computer', t('computer')],
+    ] as const,
+);
 
-const destinations = [
-  ['bonfire', commonText('bonfire'), 'rail-bonfire'],
-  ['firesides', commonText('fireside'), 'rail-firesides'],
-  ['mail', commonText('directMessages'), 'rail-mail'],
-  ['seeds', t('seedGarden'), 'rail-seeds'],
-  ['embers', commonText('bookshelf'), 'rail-embers'],
-  ['scrolls', commonText('scrolls'), 'rail-scrolls'],
-  ['kits', t('toolLibrary'), 'rail-kits'],
-  ['announcements', commonText('announcements'), 'rail-announcements'],
-  ['contacts', commonText('contacts'), 'rail-contacts'],
-  ['town', t('townSquare'), 'rail-town'],
-] as const;
+const destinations = localized(
+  () =>
+    [
+      ['bonfire', commonText('bonfire'), 'rail-bonfire'],
+      ['firesides', commonText('fireside'), 'rail-firesides'],
+      ['mail', commonText('directMessages'), 'rail-mail'],
+      ['seeds', t('seedGarden'), 'rail-seeds'],
+      ['embers', commonText('bookshelf'), 'rail-embers'],
+      ['scrolls', commonText('scrolls'), 'rail-scrolls'],
+      ['kits', t('toolLibrary'), 'rail-kits'],
+      ['announcements', commonText('announcements'), 'rail-announcements'],
+      ['contacts', commonText('contacts'), 'rail-contacts'],
+      ['town', t('townSquare'), 'rail-town'],
+    ] as const,
+);
 
 function RailButton({
   label,
@@ -185,7 +194,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
     if (restoreFocus) document.getElementById('rail-more-trigger')?.focus();
   };
   const entries = [
-    ...destinations.map(([key, label, glyph]) => ({
+    ...destinations().map(([key, label, glyph]) => ({
       key,
       label,
       glyph,
@@ -418,19 +427,22 @@ export function BeingInfo({ app }: { app: AppModel }) {
   useLayoutEffect(() => {
     setBrowserHost(panel.current?.parentElement || null);
   }, []);
-  const [tab, setTab] = useState<(typeof beingTabs)[number][0]>('profile');
-  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [tab, setTab] = useState<ReturnType<typeof beingTabs>[number][0]>('profile');
+  const [detail, setDetail] = useState<'privacy' | 'cloud'>();
+  const privacyOpen = !!detail;
+  const heading = detail === 'cloud' ? privacyText('manage') : t('privacy');
+  const cloudEntry = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (app.beingInfoOpen) {
       setTab('profile');
-      setPrivacyOpen(false);
+      setDetail(undefined);
     }
   }, [app.beingInfoOpen]);
   const privacyEntry = useRef<HTMLButtonElement>(null);
   const privacyBack = useRef<HTMLButtonElement>(null);
   const closePrivacy = () => {
-    setPrivacyOpen(false);
-    requestAnimationFrame(() => privacyEntry.current?.focus());
+    setDetail(undefined);
+    requestAnimationFrame(() => (detail === 'cloud' ? cloudEntry : privacyEntry).current?.focus());
   };
   useEffect(() => {
     if (privacyOpen) privacyBack.current?.focus();
@@ -486,7 +498,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
       style={{ width, flexBasis: width }}
       id="being-info"
       className="being-info"
-      aria-label={privacyOpen ? t('privacy') : t('beingInfo')}
+      aria-label={privacyOpen ? heading : t('beingInfo')}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented && !privacyOpen) {
           event.stopPropagation();
@@ -507,7 +519,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
       <div className="being-info-body">
         <button
           className="icon-button being-info-close"
-          aria-label={privacyOpen ? t('closePrivacyNotice') : t('closeBeingInfo')}
+          aria-label={detail === 'privacy' ? t('closePrivacyNotice') : t('closeBeingInfo')}
           onClick={() => {
             if (privacyOpen) {
               closePrivacy();
@@ -535,7 +547,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
             label={t('beingInfoSections')}
             value={tab}
             onChange={setTab}
-            options={beingTabs.map(([value, label]) => ({
+            options={beingTabs().map(([value, label]) => ({
               value,
               label,
               id: `being-${value}-tab`,
@@ -564,7 +576,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
                     <Icon name="lucide-message-circle" />
                     {t('currentChat')}
                   </dt>
-                  <dd>{app.snapshot?.chatScene?.scene_meta.scene_label ?? '—'}</dd>
+                  <dd>{app.chatSceneTitle(app.snapshot?.chatScene?.scene_id) ?? '—'}</dd>
                 </div>
                 <div>
                   <dt>
@@ -614,10 +626,21 @@ export function BeingInfo({ app }: { app: AppModel }) {
                   </small>
                   <Icon className="being-action-chevron" name="chat-chevron-right" />
                 </button>
+                {app.api.home?.connectorResources && (
+                  <button
+                    ref={cloudEntry}
+                    className="being-action-row"
+                    onClick={() => setDetail('cloud')}
+                  >
+                    <Icon name="lucide-folder" />
+                    <span className="being-action-copy">{privacyText('manage')}</span>
+                    <Icon className="being-action-chevron" name="chat-chevron-right" />
+                  </button>
+                )}
                 <button
                   ref={privacyEntry}
                   className="being-action-row"
-                  onClick={() => setPrivacyOpen(true)}
+                  onClick={() => setDetail('privacy')}
                 >
                   <Icon name="lucide-shield-check" />
                   <span className="being-action-copy">{t('privacy')}</span>
@@ -678,10 +701,14 @@ export function BeingInfo({ app }: { app: AppModel }) {
               >
                 ‹
               </button>
-              <h2 id="being-privacy-title">{t('privacy')}</h2>
+              <h2 id="being-privacy-title">{heading}</h2>
             </header>
             <div className="being-privacy-content">
-              <PrivacyContent />
+              {detail === 'cloud' ? (
+                !hidden && app.api.home && <CloudData key={modelKey} api={app.api.home} />
+              ) : (
+                <PrivacyContent />
+              )}
             </div>
           </section>
         )}

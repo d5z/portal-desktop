@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import {
   Fragment,
   useId,
@@ -402,14 +402,21 @@ export function WorkPropertySelect({
 
 const firstDate = '0001-01-01';
 const lastDate = '9999-12-31';
-const dayName = new Intl.DateTimeFormat(localeTag, { weekday: 'long', timeZone: 'UTC' });
-const shortDay = new Intl.DateTimeFormat(localeTag, { weekday: 'narrow', timeZone: 'UTC' });
+const dayName = localized(
+  () => new Intl.DateTimeFormat(localeTag, { weekday: 'long', timeZone: 'UTC' }),
+);
+const shortDay = localized(
+  () => new Intl.DateTimeFormat(localeTag, { weekday: 'narrow', timeZone: 'UTC' }),
+);
 const weekdays = Array.from({ length: 7 }, (_, day) => Date.UTC(2023, 0, 1 + day));
-const monthLabel = new Intl.DateTimeFormat(localeTag, {
-  year: 'numeric',
-  month: 'long',
-  timeZone: 'UTC',
-});
+const monthLabel = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      year: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    }),
+);
 
 export function WorkDateProperty({
   label,
@@ -490,7 +497,7 @@ export function WorkDateProperty({
           >
             <WorkIcon name="chevron-left" width="14" height="14" />
           </button>
-          <span aria-live="polite">{monthLabel.format(month)}</span>
+          <span aria-live="polite">{monthLabel().format(month)}</span>
           <button
             type="button"
             aria-label={t('nextMonth')}
@@ -504,11 +511,11 @@ export function WorkDateProperty({
           ref={calendar}
           className={styles.calendar}
           role="group"
-          aria-label={monthLabel.format(month)}
+          aria-label={monthLabel().format(month)}
         >
           {weekdays.map((day) => (
-            <span key={day} aria-label={dayName.format(day)}>
-              {shortDay.format(day)}
+            <span key={day} aria-label={dayName().format(day)}>
+              {shortDay().format(day)}
             </span>
           ))}
           {Array.from({ length: 42 }, (_, index) => {

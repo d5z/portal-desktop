@@ -374,4 +374,10 @@ export const messages = {
   clientLaunchFailed: { en: "{CLIENT_NAME} couldn't start", zh: '{CLIENT_NAME} 启动失败' },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'main.app': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'main.app');

@@ -50,7 +50,12 @@
   overflow-wrap: anywhere;
 }
 
+.dsh-package-name {
+  overflow-wrap: anywhere;
+}
+
 .dsh-status,
+.dsh-package-name,
 .dsh-plugin-version {
   font-size: var(--font-xs);
   color: var(--secondary);

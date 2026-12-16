@@ -388,7 +388,7 @@ export function compileUI(source: string): UIDocument {
     if (n.type === 'diagram') {
       if (n.asset !== undefined) {
         if (n.asset !== 'bicycle') fail(t('unknownDiagramAsset'));
-        Object.assign(n, structuredClone(bicycleAsset));
+        Object.assign(n, structuredClone(bicycleAsset()));
       }
       if (
         n.explodeBind !== undefined &&

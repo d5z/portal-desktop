@@ -116,6 +116,7 @@ try {
   await step('packaged-resources', process.execPath, ['tests/updates/packaged-resources.mjs']);
   await step('packaged-runtime', process.execPath, ['tests/updates/packaged-runtime.mjs']);
   await step('home-viewer-packaged', process.execPath, ['tests/home/home-viewer-electron.mjs', '--packaged']);
+  await step('home-privacy', process.execPath, ['tests/home/privacy-electron.mjs']);
   await step('model-catalog', process.execPath, ['tests/app/model-catalog-ui.mjs']);
   await step('subagent-models', process.execPath, ['tests/subagent/subagent-model-ui.mjs']);
   await step('being-model-network', process.execPath, ['tests/app/being-model-network-electron.mjs']);

@@ -72,6 +72,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 - **桌面 IPC**　[请求和事件](../desktop/shared/host/ipc.ts)约束[主进程注册](../desktop/main/app/ipc.ts)与 [preload 调用](../desktop/preload/ipc.ts)。普通请求复用 `DesktopAPI` 的参数和返回值，文件路径等转换单独声明。主进程核对发送窗口、来源和业务输入。[通知](../desktop/main/app/events.ts)只向页面暴露具名订阅，preload 剥离 Electron 事件。注册订阅的组件负责调用返回的取消函数。见[窗口隔离和清理测试](../tests/app/desktop-events.test.ts)。
 - **操作确认**　[主进程确认队列](../desktop/main/app/confirmation.ts)按窗口管理请求。[桌面壳](../desktop/renderer/app/components/desktop-confirmation.tsx)只展示队首，回答须匹配当前请求 ID。关闭插件会话只撤销它的请求。隐藏主窗口、重载或退出时取消队列，释放等待中的安装事务。页面内的确认复用[对话框](../desktop/renderer/shared/components/confirmation-dialog.tsx)，提交前核对当前账号和会话。见[队列测试](../tests/app/desktop-boundaries.test.ts)和[实机退出测试](../tests/app/client-lifecycle.mjs)。
+- **Home 云端数据管理**　[资料页](../desktop/renderer/home/components/cloud-data.tsx)按当前 Home 的 `lifecycle.allowed_actions` 和影响预览展示注销与重开。资料库的工作区菜单可以永久删除文件或目录，最近记录中的移除只影响本机历史。电脑菜单可清除云端 Chrome 资料。清理成功提示在 2.5 秒后消失，预约清理状态跟随云电脑状态更新。[写请求](../desktop/renderer/home/services/privacy.ts)按[方法表](../desktop/shared/home/privacy.ts)走 `beings://desktop/v1/me/…`。[主进程](../desktop/main/home/privacy.ts)检查会话、权限、字段和预览版本。202 受理后仅保存按 Home 档案隔离的任务回执，密码不进入持久化队列。[HomeService](../desktop/main/home/service.ts)通过电脑任务接口跟踪电脑注销和重开，文件系统任务按 `lifecycle.operation.id` 匹配。浏览器清理完成且就绪后才可接管。用 `node tests/home/privacy-electron.mjs` 验证隔离的模拟 Home 服务，真实清理联调只用可销毁的专用测试账号。
 - **Home 连接器**　[协议表](../desktop/shared/home/api.ts)声明 HTTP 方法、资源路径和允许的 JSON 字段。preload 直接构造 Home 的查询参数和请求正文。[主进程](../desktop/main/home/network.ts)处理预检和访问控制，[连接器](../desktop/main/home/connectors.ts)校验业务字段并通过 HomeClient 发出请求。Network 保留上游状态、内容类型和错误正文，界面单独处理冲突提示。打开授权页和领取本机访问凭据仍用 IPC。
 - **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat/scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。
 - **随包插件**　[打包清单](../desktop/main/plugins/bundled.ts)由 Forge 和插件宿主共用。安装请求只能按清单 ID 选择受信目录，宿主读取包后核对 manifest，再请求用户确认。见[多插件与身份错配测试](../tests/plugins/bundled-plugins.test.ts)。
@@ -143,6 +144,8 @@ Town follows the [Harness client package layout](https://github.com/deepseek-ai/
 The [plugin manager](../desktop/renderer/plugins/dsh/plugin-manager.tsx) handles pending changes while the [installer](../desktop/renderer/plugins/dsh/plugin-installer.tsx) owns the source input. Work owns [snapshot synchronization](../desktop/renderer/work/runtime/snapshot-sync.ts) and [session runs](../desktop/renderer/work/runtime/session-runs.ts) per Being. The [Portal service](../desktop/main/portal/background.ts) manages startup, shutdown and rollback. Registration records, status reads, history cleanup and Windows service commands live in separate modules.
 
 On Windows, the [foreground supervisor](../desktop/main/portal/supervisor.ts) and [background script](../desktop/main/portal/runner.ts) remove the previous `.portal-ready.json` before each launch so polling cannot hold the old file open during replacement. The client checks both the PID and the launch nonce. The foreground startup check handles early exits. The supervisor schedules restarts after that check succeeds. Home retains a failed launch record for the current Being. A successful manual retry, a rollback that restores the previous engine, or signing out clears the corresponding record.
+
+[Cloud data management](../desktop/renderer/home/components/cloud-data.tsx) uses Home's allowed actions and impact previews. Workspace deletion is permanent. Removing a recent entry only changes local history. The computer menu can reset cloud Chrome independently. The success notice disappears after 2.5 seconds. Scheduled cleanup remains visible until the computer reports a change. [Main](../desktop/main/home/privacy.ts) checks the active session, scopes and revision before submitting [allowed requests](../desktop/shared/home/privacy.ts). It saves the accepted task receipt per profile without retaining the password. Computer tasks use the operations endpoint, while file system tasks match the operation ID in the Home lifecycle. Run `node tests/home/privacy-electron.mjs` with the isolated Home fixture. Use only disposable accounts for live deletion tests.
 
 [Desktop IPC contracts](../desktop/shared/host/ipc.ts) connect [main handlers](../desktop/main/app/ipc.ts) and [preload calls](../desktop/preload/ipc.ts). Requests reuse `DesktopAPI` signatures unless preload converts the payload, such as a file to a path. Main checks the sender, origin and business inputs. Preload exposes named methods and strips Electron events from [notifications](../desktop/main/app/events.ts). The caller owns the unsubscribe function. [Home routes](../desktop/shared/home/api.ts) define the method, path and accepted JSON fields for both the client and [request dispatch](../desktop/main/home/network.ts). DevTools shows the Home query, request body and original response. Preload translates conflicts for the UI. Desktop and Web share [scene directory validation](../desktop/shared/chat/scenes.ts) while each keeps its storage and legacy ID rules. Forge and the plugin host read the same [list of bundled plugins](../desktop/main/plugins/bundled.ts).
 
@@ -220,9 +223,18 @@ Desktop marks executors disabled by startup verification failures for retry at t
 | Cross-process contracts / 跨进程协议 | [shared/locales](../desktop/shared/locales) |
 | Preload and Web / 预加载与网页版 | [preload/locales.ts](../desktop/preload/locales.ts), [web/locales.ts](../web/locales.ts) |
 
-[Language selection and interpolation](../desktop/shared/i18n.ts) are shared. Each feature imports its own dictionary directly. The [desktop launch module](../desktop/main/app/launch.ts) and [Web entry](../web/language.ts) apply the preference before loading modules with static labels. Keep saved identities, error classification and dispatch independent of the displayed language.
+Desktop, Web and the DSH compatibility layer use the same [locale runtime](../desktop/shared/i18n/runtime.ts) with separate storage scopes. Desktop main commits a profile preference before publishing the versioned catalog to open windows and the plugin host. Web tabs and the chat frame read the latest saved choice on storage events. A missing pack leaves its preference intact. Restoring the pack activates it again. The two bundled languages are Simplified Chinese and English.
 
-每个功能只导入自己的词典。入口在静态菜单和标签初始化前确定语言。主进程持有桌面偏好，网页按站点保存，切换后分别在重启和刷新时生效。业务状态、错误分类和派发依据稳定标识。历史文本保留原文。
+桌面主进程负责可选语言和偏好持久化。写入成功后，主进程更新菜单、托盘，并把带版本的语言列表、当前选择和扩展词典发给桌面壳、插件窗口、Home 查看器和常驻插件宿主。窗口加载完成时再同步一次，忽略过期版本。Web 按站点保存，聊天帧和其他标签页收到存储事件后重新读取最新值。两端都在原界面更新，保留会话、草稿和用户输入。
+
+[DSH 兼容层](../plugins/DSH-COMPATIBILITY.md)默认跟随客户端，显式选择和插件自带的词典仅影响兼容层。Grove 通过已校验的帧会话同步语言。业务判断使用稳定标识，主题草稿和返工提示保留创建时的来源信息。历史消息、用户命名和外部服务返回的原文不随界面翻译。
+
+### Language packs / 语言包
+
+1. 随包语言由[语言列表](../desktop/shared/i18n/languages.ts)声明。界面选项、系统匹配、日期格式和词典类型都读取这份配置。功能词典在本地扩展 `LocaleNamespaceMap`，通过 [translator](../desktop/shared/i18n.ts) 绑定命名空间。每个随包语言都要覆盖全部键和具名占位符。
+2. 扩展语言通过 `addLanguage` 声明语言标识、自称和已注册的回退语言，通过 `register` 为命名空间添加词典。桌面语言包在主进程注册，Web 在使用它的文档中注册。词典可先于语言加载，也可只提供部分翻译。卸载时分别调用二者返回的清理函数。
+3. 新写入的偏好只能是 `system` 或已注册的语言。启动时遇到尚未加载的语言，或卸载当前语言时，暂按系统语言匹配并保留选择。语言重新注册后自动生效。缺词按本命名空间的回退链查到英文，再查 `common`，最后显示键名。
+4. React 用 `useLocale()` 订阅快照，用 `localized` 按版本缓存文案和格式化器。添加或删除词典会更新快照和界面，只有实际语言改变才触发 DSH 的 `locale/change`。变更词典后运行[国际化检查](../tests/i18n.test.ts)，用[桌面回归](../tests/app/language-electron.mjs)和[网页回归](../tests/web-styles.mjs)验证切换和持久化。
 
 ## Checks / 验证
 

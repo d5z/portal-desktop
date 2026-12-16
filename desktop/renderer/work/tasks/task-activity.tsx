@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { listSeparator, localeTag } from '../../../shared/i18n';
+import { localized, listSeparator, localeTag } from '../../../shared/i18n';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import { workStages, type WorkItem } from '../../../shared/work/domain';
@@ -24,17 +24,25 @@ type ActivityEvent = {
 };
 
 const pageSize = 5;
-const dayFormat = new Intl.DateTimeFormat(localeTag, { month: 'long', day: 'numeric' });
-const yearDayFormat = new Intl.DateTimeFormat(localeTag, {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-});
-const timeFormat = new Intl.DateTimeFormat(localeTag, {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const dayFormat = localized(
+  () => new Intl.DateTimeFormat(localeTag, { month: 'long', day: 'numeric' }),
+);
+const yearDayFormat = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }),
+);
+const timeFormat = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }),
+);
 const dayKey = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 
 function taskActivity(item: WorkItem, sessions: SceneTask[], work: WorkModel): ActivityEvent[] {
@@ -299,8 +307,8 @@ export function WorkTaskActivity({
             <div className={styles.day} key={day}>
               <h4>
                 {(new Date(day).getFullYear() === new Date().getFullYear()
-                  ? dayFormat
-                  : yearDayFormat
+                  ? dayFormat()
+                  : yearDayFormat()
                 ).format(day)}
               </h4>
               <ol>
@@ -330,7 +338,7 @@ export function WorkTaskActivity({
                       }
                       dateTime={new Date(entry.at).toISOString()}
                     >
-                      {timeFormat.format(entry.at)}
+                      {timeFormat().format(entry.at)}
                     </time>
                   </li>
                 ))}

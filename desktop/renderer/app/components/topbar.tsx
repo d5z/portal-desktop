@@ -88,6 +88,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const hasToken = app.hasToken;
   const beingName = app.beingDisplayName;
   const scene = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene : undefined;
+  const sceneTitle = app.chatSceneTitle(scene?.scene_id);
   const sessions = app.snapshot?.chatSessions ?? [];
   const canCreateScene = app.canCreateChatScene;
   const checkingUpdate = app.updates.checking || app.updates.state?.phase === 'checking';
@@ -100,11 +101,12 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   return (
     <header className={`topbar ${styles.bar}`}>
       {scene ? (
-        <div className={styles.sceneName} title={scene.scene_meta.scene_label}>
+        <div className={styles.sceneName} title={sceneTitle}>
           {sessions.length > 1 || canCreateScene ? (
             <ChatHistoryPicker
               key={app.snapshot?.settings.endpoint}
               sessions={sessions}
+              mainTitle={app.chatSceneTitle(sessions[0]?.scene_id)}
               current={scene.scene_id}
               activity={app.chatSceneStatuses.current}
               select={(id) => void app.run(() => app.changeChatSession('select', id))}
@@ -112,7 +114,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
               onCreate={canCreateScene ? () => setCreatingScene(true) : undefined}
             />
           ) : (
-            <span>{scene.scene_meta.scene_label}</span>
+            <span>{sceneTitle}</span>
           )}
           {canCreateScene && creatingScene && (
             <SceneCreationForm

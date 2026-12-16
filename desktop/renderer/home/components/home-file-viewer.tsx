@@ -76,6 +76,7 @@ export function HomeFileViewer({
       homeRecentFiles.setIdentity(state);
       const next = JSON.stringify([
         state.contextVersion,
+        state.lifecycle?.filesystem,
         state.authenticated,
         state.authenticating,
         state.username,
@@ -147,7 +148,7 @@ export function HomeFileViewer({
           message.operation === 'context'
             ? resources.context()
             : message.operation === 'confirm-delete'
-              ? confirm(workspaceCopyDeletionPrompt)
+              ? confirm(workspaceCopyDeletionPrompt())
               : message.operation === 'request'
                 ? resources.request(
                     message.args[0],

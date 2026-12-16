@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/town';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -15,11 +16,11 @@ import { ReadingActions } from './reading-actions';
 import { Icon } from '../../shared/icons/icon';
 
 const emptySeedFilters: SeedFilters = { q: '', domain: '', tag: '', kit: '', lifecycle: '' };
-const states: Record<string, string> = {
+const states = localized((): Record<string, string> => ({
   seed: t('seedGrowing'),
   stale: t('needsUpdate'),
   superseded: t('superseded'),
-};
+}));
 const author = (data: Data) =>
   str(data.display_name) || str(data.display).replace(/\s*\(t_[\w-]+\)$/, '') || t('unnamedBeing');
 const strings = (value: unknown) =>
@@ -109,7 +110,7 @@ export function SeedSearch({ town }: { town: TownModel }) {
             onChange={(event) => setFilters({ ...filters, lifecycle: event.target.value })}
           >
             <option value="">{commonText('allStatuses')}</option>
-            {Object.entries(states).map(([value, label]) => (
+            {Object.entries(states()).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -194,7 +195,7 @@ export function SeedGarden({ town, data }: { town: TownModel; data: Data }) {
                 </span>
                 <span className="card-meta">
                   {[
-                    states[str(seed.lifecycle)] || t('experienceSeeds'),
+                    states()[str(seed.lifecycle)] || t('experienceSeeds'),
                     date(seed.updated_at || seed.created_at),
                   ]
                     .filter(Boolean)
@@ -235,7 +236,7 @@ export function SeedDetail({ town, direct = false }: { town: TownModel; direct?:
           <p className="scroll-metadata">
             {[
               str(seed.domain),
-              states[str(seed.lifecycle)] || t('experienceSeeds'),
+              states()[str(seed.lifecycle)] || t('experienceSeeds'),
               t('adoptions', { value: Number(seed.absorb_count || 0) }),
             ]
               .filter(Boolean)

@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -20,7 +21,7 @@ const baseUrls: Record<string, string> = {
   // Canonical self-hosted endpoint from loom-local a18812c (inferBaseUrl).
   'self-hosted': 'http://115.190.110.33:7860/v1',
 };
-const providerNames: Record<string, string> = {
+const providerNames = localized((): Record<string, string> => ({
   anthropic: 'Anthropic',
   'openai-responses': 'OpenAI',
   openai: 'OpenAI',
@@ -34,13 +35,13 @@ const providerNames: Record<string, string> = {
   openrouter: 'OpenRouter',
   'self-hosted': t('selfHosted'),
   'portal-custom': t('customEndpoint'),
-};
-const thinkingOptions = [
+}));
+const thinkingOptions = localized(() => [
   ['off', t('off')],
   ['low', t('low')],
   ['medium', t('medium')],
   ['high', t('high')],
-];
+]);
 interface ModelDraft {
   preset: Preset;
   route: 'official' | 'openrouter';
@@ -141,7 +142,7 @@ function LegacyChatSettings({
   for (const preset of presets.filter(
     (p) =>
       p !== current &&
-      [p.label, p.model, p.provider, providerNames[p.provider] || '']
+      [p.label, p.model, p.provider, providerNames()[p.provider] || '']
         .join(' ')
         .toLocaleLowerCase()
         .includes(search),
@@ -369,7 +370,7 @@ function LegacyChatSettings({
             </h3>
             {state.config.model && (
               <div className="model-detail">
-                {providerNames[provider || ''] || provider || t('custom')}
+                {providerNames()[provider || ''] || provider || t('custom')}
                 <span> / </span>
                 {state.config.model}
               </div>
@@ -454,7 +455,7 @@ function LegacyChatSettings({
                 )
                 .map(([name, items]) => (
                   <div className="provider-group" key={name}>
-                    <div className="provider-group-label">{providerNames[name] || name}</div>
+                    <div className="provider-group-label">{providerNames()[name] || name}</div>
                     <div className="provider-items">
                       {items.map((preset) => (
                         <button
@@ -504,7 +505,7 @@ function LegacyChatSettings({
                 <span>{t('generationParameters')}</span>
                 <span className="parameter-summary">
                   {t('reasoningHeading')}{' '}
-                  {thinkingOptions.find(
+                  {thinkingOptions().find(
                     ([value]) => value === (state.config.thinking || 'medium'),
                   )?.[1] || state.config.thinking}
                   <Icon
@@ -530,7 +531,7 @@ function LegacyChatSettings({
                   role="group"
                   aria-label={t('reasoningEffort')}
                 >
-                  {thinkingOptions.map(([value, label]) => (
+                  {thinkingOptions().map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
@@ -720,7 +721,7 @@ function LegacyChatSettings({
                     <option key={value} value={value}>
                       {value === 'portal-custom'
                         ? t('customEndpoint')
-                        : providerNames[value] || value}
+                        : providerNames()[value] || value}
                     </option>
                   ))}
                 </select>

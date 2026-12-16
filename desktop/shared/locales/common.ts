@@ -1,6 +1,7 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  mainChat: { en: 'Main chat', zh: '主对话' },
   requestTimeout: { en: 'The request timed out. Try again.', zh: '请求超时，请重试' },
   uploadInterrupted: { en: 'Upload canceled or connection lost', zh: '上传已取消或连接已中断' },
   unknownError: { en: 'Unknown error', zh: '未知错误' },
@@ -183,4 +184,10 @@ export const messages = {
   traceId: { en: 'Trace ID: {traceId}', zh: 'Trace ID：{traceId}' },
 } as const;
 
-export const t = translator(messages);
+declare module '../i18n' {
+  interface LocaleNamespaceMap {
+    common: typeof messages;
+  }
+}
+
+export const t = translator(messages, 'common');

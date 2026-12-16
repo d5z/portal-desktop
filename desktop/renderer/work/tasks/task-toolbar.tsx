@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { createPortal } from 'react-dom';
@@ -38,13 +39,20 @@ const filterIcons: Record<TaskFilterField, WorkIconName> = {
   dueDate: 'deadline',
 };
 const displayFields = Object.keys(taskDisplayLabels) as TaskDisplayField[];
-const displayOptions = {
-  showDone: t('completedTasks'),
-  showCancelled: t('cancelledTasks'),
-  showEmptyGroups: t('emptyGroups'),
-} as const;
-const groupChoices = Object.entries(taskGroupLabels).map(([value, label]) => ({ value, label }));
-const orderChoices = Object.entries(taskSortLabels).map(([value, label]) => ({ value, label }));
+const displayOptions = localized(
+  () =>
+    ({
+      showDone: t('completedTasks'),
+      showCancelled: t('cancelledTasks'),
+      showEmptyGroups: t('emptyGroups'),
+    }) as const,
+);
+const groupChoices = localized(() =>
+  Object.entries(taskGroupLabels).map(([value, label]) => ({ value, label })),
+);
+const orderChoices = localized(() =>
+  Object.entries(taskSortLabels).map(([value, label]) => ({ value, label })),
+);
 
 export function WorkTaskViewsMenu({
   views,
@@ -516,13 +524,13 @@ function TaskDisplayMenu({ work, filtering }: { work: WorkModel; filtering: bool
         <WorkMenuSetting
           label={t('groupBy')}
           value={display.group}
-          options={groupChoices}
+          options={groupChoices()}
           onChange={(group) => work.views.setDisplay({ group: group as TaskDisplay['group'] })}
         />
         <WorkMenuSetting
           label={t('sortBy')}
           value={display.sort}
-          options={orderChoices}
+          options={orderChoices()}
           onChange={(sort) => work.views.setDisplay({ sort: sort as TaskDisplay['sort'] })}
         >
           {!manual && (
@@ -562,18 +570,20 @@ function TaskDisplayMenu({ work, filtering }: { work: WorkModel; filtering: bool
       </fieldset>
       <fieldset className={styles.displayOptions}>
         <legend>{t('visibility')}</legend>
-        {(Object.keys(displayOptions) as (keyof typeof displayOptions)[]).map((key) => (
-          <label className={styles.switch} key={key}>
-            {displayOptions[key]}
-            <input
-              type="checkbox"
-              role="switch"
-              checked={key === 'showEmptyGroups' ? showEmptyGroups : display[key] !== false}
-              disabled={key === 'showEmptyGroups' && grouping === 'none'}
-              onChange={(event) => work.views.setDisplay({ [key]: event.target.checked })}
-            />
-          </label>
-        ))}
+        {(Object.keys(displayOptions()) as (keyof ReturnType<typeof displayOptions>)[]).map(
+          (key) => (
+            <label className={styles.switch} key={key}>
+              {displayOptions()[key]}
+              <input
+                type="checkbox"
+                role="switch"
+                checked={key === 'showEmptyGroups' ? showEmptyGroups : display[key] !== false}
+                disabled={key === 'showEmptyGroups' && grouping === 'none'}
+                onChange={(event) => work.views.setDisplay({ [key]: event.target.checked })}
+              />
+            </label>
+          ),
+        )}
         <label className={styles.switch}>
           {t('nestSubtasksUnderParents')}
           <input

@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { memo, useEffect, useState } from 'react';
@@ -27,6 +28,8 @@ export const WorkAttachmentTile = memo(
     disabled?: boolean;
     inline?: boolean;
   }) {
+    useLocale();
+
     const [src, setSrc] = useState<string | null>();
     const [open, setOpen] = useState(false);
     const image = source instanceof File ? workImageMime.test(source.type) : source.type !== 'file';

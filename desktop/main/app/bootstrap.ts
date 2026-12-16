@@ -1,4 +1,5 @@
 import { t } from '../locales/app';
+import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { registerConfirmationIpc } from './confirmation';
 import { chatCacheScope } from '../../shared/chat/history';
@@ -65,7 +66,7 @@ import { type SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
 import { bundledPnpmCLI, isPackagedClient, nativeResource } from './resources';
-import { createApplicationTray, installApplicationMenu } from './tray';
+import { createApplicationTray, installApplicationMenu, updateTrayMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
 export interface DesktopOptions {
@@ -714,10 +715,28 @@ export function createDesktopApplication(options: DesktopOptions) {
         await dshPlugins?.refreshModelCompatibility();
       },
     });
-    appearance.registerIpc(handle, exclusive, (theme) => {
-      desktopPlugins.windows.updateTheme(theme);
-      desktopHome.refreshAppearance();
-    });
+    const showUpdates = () => {
+      showWindow();
+      void updates.check();
+    };
+    const stopLocale = appearance.registerIpc(
+      handle,
+      exclusive,
+      (theme) => {
+        desktopPlugins.windows.updateTheme(theme);
+        desktopHome.refreshAppearance();
+      },
+      () => {
+        const language = localeRuntime.hostState();
+        sendDesktopEvent(lifecycle.window?.webContents, 'beings:locale-changed', language);
+        desktopPlugins.windows.updateLocale(language);
+        dshPlugins?.updateLocale(language);
+        desktopHome.refreshAppearance();
+        installApplicationMenu(showWindow, showUpdates);
+        if (lifecycle.tray) updateTrayMenu(lifecycle.tray, showWindow);
+      },
+    );
+    app.once('will-quit', stopLocale);
     cancelTownPairing = registerTownIpc({
       handle,
       exclusive,
@@ -761,10 +780,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);
     app.once('will-quit', () => clearInterval(workResultsTimer));
-    installApplicationMenu(showWindow, () => {
-      showWindow();
-      void updates.check();
-    });
+    installApplicationMenu(showWindow, showUpdates);
     lifecycle.tray = createApplicationTray(showWindow);
     lifecycle.openWhenReady();
     await exclusive(() => portalController.restoreStartup());

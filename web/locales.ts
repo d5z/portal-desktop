@@ -239,7 +239,6 @@ export const messages = {
   },
   disconnectBeing: { en: 'Disconnect Being', zh: '断开 Being' },
   verifying: { en: 'Verifying…', zh: '正在验证…' },
-  mainChat: { en: 'Main chat', zh: '主对话' },
   couldntLoadChatsForThisBeing: {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
     zh: '无法读取此 Being 的对话目录，请检查浏览器存储后重试。',
@@ -352,17 +351,18 @@ export const messages = {
     zh: '请输入有效的 Town 专用凭据。',
   },
   displayLanguage: { en: 'Display language', zh: '界面语言' },
-  english: { en: 'English', zh: 'English' },
-  simplifiedChinese: { en: '简体中文', zh: '简体中文' },
+  languageUnavailable: { en: '{id} (unavailable)', zh: '{id}（暂不可用）' },
   languageSaveFailed: {
     en: "Couldn't save the language. Try again.",
     zh: '语言设置保存失败，请重试。',
   },
   followSystem: { en: 'Follow browser', zh: '跟随浏览器' },
-  languageReload: {
-    en: 'Reload to change the display language? Save any unsent drafts first.',
-    zh: '切换语言需要刷新页面，请先保留未发送的草稿。确认刷新吗？',
-  },
 } as const;
 
-export const t = translator(messages);
+declare module '../desktop/shared/i18n' {
+  interface LocaleNamespaceMap {
+    web: typeof messages;
+  }
+}
+
+export const t = translator(messages, 'web');

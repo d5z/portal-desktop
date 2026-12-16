@@ -205,7 +205,7 @@ export function WorkGoalDetail({
                 height="20"
                 role="img"
                 aria-hidden={false}
-                aria-label={goalStateLabel[goal.status]}
+                aria-label={goalStateLabel()[goal.status]}
               />
             </GoalStatusPicker>
             <h2>{goal.title}</h2>

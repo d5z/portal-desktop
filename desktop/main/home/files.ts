@@ -4,7 +4,7 @@ import { open, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import {
   MAX_HOME_PREVIEW,
-  HOME_PREVIEW_TOO_LARGE,
+  homePreviewTooLarge,
   type HomeFileEntry,
   type HomeFileList,
   type HomeFilePreview,
@@ -72,7 +72,7 @@ export class HomeFiles {
           if (part.done) break;
           progress();
           size += part.value.byteLength;
-          if (size > MAX_HOME_PREVIEW) throw new Error(HOME_PREVIEW_TOO_LARGE);
+          if (size > MAX_HOME_PREVIEW) throw new Error(homePreviewTooLarge());
           chunks.push(part.value);
         }
       } finally {

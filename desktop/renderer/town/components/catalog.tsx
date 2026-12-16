@@ -1,3 +1,4 @@
+import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/town';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -11,7 +12,7 @@ import { sceneExcerpt } from '../../shared/models/scene';
 import { Markdown } from '../../shared/components/markdown';
 import { ReadingActions } from './reading-actions';
 import type { LocalKit } from '../../../shared/host/tools';
-const scrollLabels: Record<string, Record<string, string>> = {
+const scrollLabels = localized((): Record<string, Record<string, string>> => ({
   kind: {
     note: t('notes'),
     procedure: t('workflow'),
@@ -29,9 +30,9 @@ const scrollLabels: Record<string, Record<string, string>> = {
     stale: t('needsUpdate'),
     superseded: t('superseded'),
   },
-};
+}));
 const scrollLabel = (field: string, value: unknown) =>
-  scrollLabels[field][str(value)] || str(value, t('unspecified'));
+  scrollLabels()[field][str(value)] || str(value, t('unspecified'));
 export function TownHome({ town, data }: { town: TownModel; data: Data }) {
   const services = Object.entries(record(data.services))
     .map(([name, raw]) => ({
@@ -153,15 +154,15 @@ function KitInstallationNotice({ town }: { town: TownModel }) {
     </div>
   );
 }
-const groveStages: Record<string, string> = {
+const groveStages = localized((): Record<string, string> => ({
   grown: t('established'),
   growing: t('growing'),
   sprouting: t('sprouting'),
   unmaintained: t('unmaintained'),
   rot: t('unmaintained'),
-};
+}));
 function groveStage(data: Data) {
-  return groveStages[str(data.status)] || t('growthStageUnknown');
+  return groveStages()[str(data.status)] || t('growthStageUnknown');
 }
 function groveKind(data: Data) {
   return { app: 'App', kit: 'Kit', plugin: 'Plugin' }[groveEntryKind(data)];

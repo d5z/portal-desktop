@@ -319,7 +319,6 @@ export const messages = {
     en: 'Invalid desktop conversation ID.',
     zh: '无效的桌面对话标识。',
   },
-  mainConversation: { en: 'Main chat', zh: '主对话' },
   invalidConversationName: {
     en: 'Conversation names must contain 1–128 characters on a single line.',
     zh: '对话名称需为 1–128 个字符，且不能换行。',
@@ -367,4 +366,10 @@ export const messages = {
   },
 } as const;
 
-export const t = translator(messages);
+declare module '../../shared/i18n' {
+  interface LocaleNamespaceMap {
+    'main.chat': typeof messages;
+  }
+}
+
+export const t = translator(messages, 'main.chat');

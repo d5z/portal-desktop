@@ -9,7 +9,8 @@ let browser;
 try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
   const errors = [];
   let streamRequests = 0;
   const reply = Promise.withResolvers();
@@ -30,7 +31,7 @@ try {
     { seq: 109, role: 'user', content: '升级前的网页对话', scene_id: 'web-old', at: '2026-10-01T08:05:00Z' },
   ];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/*', async route => {
+  await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname.endsWith('/web-config.json')) return route.fulfill({ json: { mode: 'static', apiBase: '' } });
@@ -51,7 +52,7 @@ try {
     return route.fulfill({ json: { being_name: '样式测试', model: 'fixture', sbs_enabled: false, presets: [] } });
   });
   await page.addInitScript(endpoint => {
-    const scenes = ['web-main','web-old','web-archived','web-stopped','web-pending'].map(id => ({scene_id:id,scene_meta:{scene_label:id,client:'town-web'}}));
+    const scenes = ['web-main','web-old','web-archived','web-stopped','web-pending'].map(id => ({scene_id:id,scene_meta:{scene_label:id==='web-main'?'主对话':id,client:'town-web'}}));
     if (!localStorage.getItem('town-web:scenes:' + endpoint)) localStorage.setItem('town-web:scenes:' + endpoint, JSON.stringify({active:'web-old',scope:'all',scenes}));
     localStorage.setItem('town-web:connection', JSON.stringify({ endpoint, token: 'fixture', relaySecret: 'fixture' }));
   }, `${origin}/fixture`);
@@ -194,22 +195,42 @@ try {
   await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
   assert.equal(await picker.locator('option[value="web-old"]').textContent(),'web-old');
   assert.equal(await picker.locator('option[value="web-archived"]').textContent(),'web-archived');
-  // A preference overrides the browser and survives navigation in both documents.
+  // Switching language preserves the actual editor, draft and active frame.
+  const editor = frame.getByRole('textbox', { name: '消息输入框' });
+  await editor.fill('language draft');
+  const original = await editor.elementHandle();
   await page.getByRole('navigation', { name: '底部导航' }).getByRole('button', { name: '设置', exact: true }).click();
+  const pairing = await context.newPage();
+  pairing.on('pageerror', error => errors.push(error.message));
+  await pairing.goto(origin + '/#town');
+  await pairing.locator('header [aria-label="连接 Town"]').click({timeout:8000});
+  const pairingStatus = pairing.locator('#town-auth-state');
+  await pairingStatus.filter({hasText:'尚未配对。'}).waitFor({timeout:8000});
   const language = page.locator('#web-language');
-  page.once('dialog', dialog => dialog.dismiss());
-  await language.selectOption('en');
+  await language.selectOption('zh');
+  assert.equal(await language.inputValue(), 'zh');
+  await language.selectOption('system');
   assert.equal(await language.inputValue(), 'system');
-  page.once('dialog', dialog => dialog.accept());
   await language.selectOption('en');
   await page.getByLabel('Display language', { exact: true }).waitFor({ timeout: 8000 });
+  // A queued notification from another tab may arrive after this tab saved English.
+  await page.evaluate(() => {
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: 'town.language', newValue: 'zh', storageArea: localStorage,
+    }));
+  });
   assert.equal(await language.inputValue(), 'en');
+  await pairingStatus.filter({hasText:'Not paired.'}).waitFor({timeout:8000});
+  await pairing.close();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
   assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'test-results/language-web-en.png' });
   await page.getByRole('navigation', { name: 'Bottom navigation' }).getByRole('button', { name: 'Chat', exact: true }).click();
   await frame.getByRole('textbox', { name: 'Message input', exact: true }).waitFor({ timeout: 8000 });
   assert.equal(await frame.locator('html').getAttribute('lang'), 'en-US');
+  assert.equal(await original.evaluate(el => el.isConnected && el.editor.getMarkdown().trim()), 'language draft');
+  assert.equal(await page.locator('option[value="web-main"]').textContent(), 'Main chat');
+  assert.equal(await page.locator('option[value="web-old"]').textContent(), 'web-old');
   await frame.getByText('网页样式检查', { exact: true }).waitFor();
   const previousRevision = new URL(await page.locator('iframe').getAttribute('src'), origin).searchParams.get('revision');
   await page.reload();

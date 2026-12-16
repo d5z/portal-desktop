@@ -1,3 +1,4 @@
+import { useLocale } from '../hooks/use-locale';
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked, type Token, type Tokens } from 'marked';
 import { beingFileBlocks } from '../../../shared/files/being';
@@ -51,6 +52,8 @@ export const ChatMessageMarkdown = memo(function ChatMessageMarkdown({
 
 /** File receipts replace their complete JSON range while surrounding prose stays Markdown. */
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
+  useLocale();
+
   const blocks = useMemo(() => beingFileBlocks(props.content), [props.content]);
   if (!blocks.length) return <MarkdownText {...props} />;
   const filesOnly =
@@ -178,6 +181,8 @@ const MarkdownBody = memo(function MarkdownBody({
   streaming = false,
   withinFileReceipt = false,
 }: MarkdownTextProps) {
+  const language = useLocale();
+
   const captionSlot = useContext(MessageCaptionSlot);
   const previewLocalFile = useContext(LocalFileAction);
   const references = useContext(MarkdownReferences);
@@ -201,6 +206,7 @@ const MarkdownBody = memo(function MarkdownBody({
   // Reuse frozen blocks across streaming updates only while their rendering options match.
   const options = useMemo(
     () => ({
+      language,
       onPlace,
       renderText,
       renderLocalImage,
@@ -224,6 +230,7 @@ const MarkdownBody = memo(function MarkdownBody({
       blockCache: new WeakMap<Token, CachedBlock>(),
     }),
     [
+      language,
       onPlace,
       renderText,
       renderLocalImage,

@@ -18,7 +18,6 @@ export class ConnectionDraft {
       | 'saving'
       | 'formError'
       | 'settingsRoute'
-      | 'portalNameHelp'
       | 'connectionFormRevision'
       | 'applySnapshot'
       | 'hasToken'
@@ -27,6 +26,15 @@ export class ConnectionDraft {
     >,
   ) {}
 
+  private detectedName?: string;
+  get portalNameHelp() {
+    if (this.detectedName === undefined) return t('youCanKeepTheExistingLocal');
+    if (!this.detectedName) return t('noLocalPortalForThisBeing');
+    return t('detectedPortalNamePortalnameValue', {
+      portalName: this.detectedName,
+      value: this.nameEdited ? t('keepingTheNameYouEntered') : t('usingTheExistingNameYouCan'),
+    });
+  }
   private nameEdited = false;
   private permissionModeEdited = false;
   private defaultsRevision = 0;
@@ -96,7 +104,7 @@ export class ConnectionDraft {
     this.nameEdited = false;
     this.permissionModeEdited = false;
     app.formError = '';
-    app.portalNameHelp = t('youCanKeepTheExistingLocal');
+    this.detectedName = undefined;
     app.changed();
     void this.fillDefaults();
   }
@@ -128,14 +136,7 @@ export class ConnectionDraft {
         if (this.formBaseline)
           this.formBaseline = { ...this.formBaseline, portalName: defaults.portalName };
       }
-      app.portalNameHelp = defaults.source
-        ? t('detectedPortalNamePortalnameValue', {
-            portalName: defaults.portalName,
-            value: this.nameEdited
-              ? t('keepingTheNameYouEntered')
-              : t('usingTheExistingNameYouCan'),
-          })
-        : t('noLocalPortalForThisBeing');
+      this.detectedName = defaults.source ? defaults.portalName : '';
       app.changed();
     } catch {
       /* Keep the current Portal name if discovery fails. */

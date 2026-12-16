@@ -101,11 +101,15 @@ export function connectorCards(timeline: ChatItem[], scene: MessageScene) {
   for (const entries of cards.values()) {
     const latest = new Map<string, { key: string; expiry: number }>();
     for (const [key, entry] of entries) {
-      const action = 'action' in entry
-        ? entry.action
-        : entry.record.kind === 'reauthorize' && key.startsWith('reauthorize:')
-          ? chatConnectorAction({ kind: 'reauthorize', reference: key.slice('reauthorize:'.length) })
-          : undefined;
+      const action =
+        'action' in entry
+          ? entry.action
+          : entry.record.kind === 'reauthorize' && key.startsWith('reauthorize:')
+            ? chatConnectorAction({
+                kind: 'reauthorize',
+                reference: key.slice('reauthorize:'.length),
+              })
+            : undefined;
       if (action?.kind !== 'reauthorize') continue;
       const target = action.releaseId + '/' + action.connectionId;
       const expiry = Date.parse(action.expires_at);

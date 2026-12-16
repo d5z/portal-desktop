@@ -8,7 +8,12 @@ export type PortalPhase =
   | 'external'
   | 'error';
 
-export interface PortalState {
+interface PortalMessage {
+  message: string;
+  messageKey?: keyof typeof import('../locales/portal').messages;
+}
+
+export interface PortalState extends PortalMessage {
   phase: PortalPhase;
   pid?: number;
   managed?: boolean;
@@ -16,11 +21,10 @@ export interface PortalState {
   conflict?: boolean;
   portalName?: string;
   beingEndpoint?: string;
-  message: string;
   logs: string[];
 }
 
-export interface BackgroundState {
+export interface BackgroundState extends PortalMessage {
   supported: boolean;
   installed: boolean;
   enabled: boolean;
@@ -28,7 +32,6 @@ export interface BackgroundState {
   existing: boolean;
   label?: string;
   pid?: number;
-  message: string;
 }
 
 export interface PortalAPI {

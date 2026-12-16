@@ -1,3 +1,4 @@
+import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { memo, useCallback, type ReactNode } from 'react';
@@ -32,6 +33,8 @@ export const WorkTurn = memo(
     endpoint: string;
     onPlace: (target: PlaceTarget) => void;
   }) {
+    useLocale();
+
     const outcomes = new Map(
       steps.filter((step) => step.kind === 'tool-result').map((step) => [step.callId, step]),
     );

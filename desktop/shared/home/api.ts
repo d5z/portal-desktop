@@ -38,6 +38,9 @@ export function matchesHomeHeart(
 }
 /** Credential-free native Home contract. Remote viewer URLs never cross IPC. */
 export interface HomeComputer {
+  browser_reset_state?: 'idle' | 'pending' | 'unsupported' | 'unavailable';
+  browser_reset_pending?: boolean;
+  browser_reset_error_code?: string | null;
   id: string;
   being_profile_id: string;
   status: string;
@@ -88,6 +91,9 @@ export interface HomeState {
   binding?: 'matched' | 'missing' | 'mismatch' | 'no-connection';
   enabled?: boolean;
   storageReady?: boolean;
+  lifecycle?: import('./privacy').ResourceLifecycle | null;
+  resourceProgress?: import('./privacy').ResourceProgress;
+  canWriteFiles?: boolean;
   browserReady?: boolean;
   computer?: HomeComputer;
   operation?: HomeOperation;
@@ -447,7 +453,7 @@ export interface HomeConnectorAPI {
 }
 
 export const MAX_HOME_PREVIEW = 8 * 1024 * 1024;
-export const HOME_PREVIEW_TOO_LARGE = t('previewLimit');
+export const homePreviewTooLarge = () => t('previewLimit');
 export interface HomeFileEntry {
   name: string;
   path: string;

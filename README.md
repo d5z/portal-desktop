@@ -28,7 +28,7 @@ See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questi
 
 ## Other features
 
-Choose **Settings → General → Display language** for English, Simplified Chinese or the system preference. Quit and reopen the desktop app to apply the change. With no explicit preference, the app uses the first supported system language and falls back to English.
+Choose **Settings → General → Display language** for English, Simplified Chinese or the system preference. The new language takes effect immediately without restarting the desktop app. With no explicit preference, the app uses the first supported system language and falls back to English.
 
 | View | What you can do |
 | --- | --- |

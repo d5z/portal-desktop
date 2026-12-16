@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { LanguagePreference } from '../../../shared/i18n';
+import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/app';
 import { Icon } from '../../shared/icons/icon';
 import { SettingsItem } from '../../shared/components/settings-surface';
@@ -16,7 +16,7 @@ export function GeneralSettings({
   busy: boolean;
   onOpenNotifications: () => void;
 }) {
-  const [language, setLanguage] = useState<LanguagePreference>();
+  const { locales, preference } = useLocale();
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [downloadDirectory, setDownloadDirectory] = useState('');
   const [downloadError, setDownloadError] = useState('');
@@ -24,12 +24,6 @@ export function GeneralSettings({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void app.api
-      .language?.()
-      .then((value) => {
-        if (active) setLanguage(value);
-      })
-      .catch(app.toast);
     setDownloadError('');
     void app.api
       .downloadDirectory?.()
@@ -42,7 +36,7 @@ export function GeneralSettings({
     return () => {
       active = false;
     };
-  }, [open, app.api, app.toast]);
+  }, [open, app.api]);
 
   return (
     <>
@@ -52,24 +46,18 @@ export function GeneralSettings({
       >
         <h3 id="settings-downloads-heading">{t('other')}</h3>
         <div className="settings-section-card">
-          {language && (
-            <SettingsItem
-              label={t('displayLanguage')}
-              htmlFor="display-language"
-              descriptionId="language-help"
-              description={t('languageRestart')}
-            >
+          {app.api.language && (
+            <SettingsItem label={t('displayLanguage')} htmlFor="display-language">
               <select
                 className="desktop-theme-select"
                 id="display-language"
                 aria-label={t('displayLanguage')}
-                value={language}
-                aria-describedby="language-help"
+                value={preference ?? 'system'}
                 disabled={savingLanguage}
                 onChange={async (event) => {
                   setSavingLanguage(true);
                   try {
-                    setLanguage(await app.api.language!(event.target.value as LanguagePreference));
+                    await app.api.language!(event.target.value);
                   } catch {
                     app.toast(t('languageSaveFailed'));
                   } finally {
@@ -78,12 +66,16 @@ export function GeneralSettings({
                 }}
               >
                 <option value="system">{t('followSystem')}</option>
-                <option lang="zh-CN" value="zh">
-                  {t('simplifiedChinese')}
-                </option>
-                <option lang="en" value="en">
-                  {t('english')}
-                </option>
+                {preference && !locales.some(({ id }) => id === preference) && (
+                  <option value={preference} disabled>
+                    {t('languageUnavailable', { id: preference })}
+                  </option>
+                )}
+                {locales.map(({ id, tag, label }) => (
+                  <option key={id} lang={tag ?? id} value={id}>
+                    {label}
+                  </option>
+                ))}
               </select>
             </SettingsItem>
           )}

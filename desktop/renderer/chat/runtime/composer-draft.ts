@@ -231,6 +231,9 @@ export function createComposerDraft(
           sendOptions.uiSnapshot ??
           state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'],
         workDispatch: sendOptions.workDispatch,
+        themeDraftPrompt:
+          sendOptions.themeDraftPrompt ??
+          (filesOverride ? undefined : state.composer.themeDraftPrompt),
       },
     };
     if (!Array.isArray(filesOverride) && !sendOptions.preserveComposer) clearComposer();
@@ -249,6 +252,7 @@ export function createComposerDraft(
         sendOptions.workDispatch,
         state.visibleWorkCommand,
         state.desktopThemeContext,
+        sendOptions.themeDraftPrompt ?? state.composer.themeDraftPrompt,
       ),
     );
   }

@@ -51,7 +51,7 @@ it('opens main on upgrade without replacing a saved conversation or its label', 
   const older = { ...main, scene_id: 'bound-room', scene_meta: { client: 'desktop', scene_label: '旧对话' } };
   const raw = JSON.stringify({ active: older.scene_id, scope: 'all', scenes: [main, older] });
   local.setItem('town-web:scenes:alice', raw);
-  expect(loadScenes('alice', local)).toEqual({ active: main.scene_id, scope: 'current', scenes: [main, older] });
+  expect(loadScenes('alice', local)).toEqual({ active: main.scene_id, scope: 'current', scenes: [main, older], generatedMainTitle: main.scene_meta.scene_label });
   expect(local.getItem('town-web:scenes:alice')).toBe(raw);
   local.setItem('town-web:scenes:alice', 'corrupt');
   expect(() => loadScenes('alice', local)).toThrow();

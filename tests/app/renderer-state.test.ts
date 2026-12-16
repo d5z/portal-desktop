@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { AppModel } from "../../desktop/renderer/app/models/app";
+import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { TownModel } from '../../desktop/renderer/town/models/town';
 import { firesideMemberCount, firesideMemberDetails, firesideMembers } from '../../desktop/renderer/town/models/data';
 import { WorkspaceModel } from "../../desktop/renderer/app/models/workspace";
@@ -919,6 +920,27 @@ describe("React desktop state lifecycle", () => {
   });
 });
 describe("Town request and identity isolation", () => {
+  it('translates pairing while preserving drafts and a single pending request', async () => {
+    const previous = locale;
+    const request = deferred<void>();
+    const autoPairTown = vi.fn(() => request.promise);
+    const { model } = town({townAuth: async () => ({configured:false, chatBeing: '柳树'}), autoPairTown});
+    try {
+      initializeLocale('zh');
+      await model.pairing.show();
+      model.pairing.pairCode = 'ABC123';
+      expect(model.pairing.status).toBe('尚未配对。');
+      const pending = model.pairing.autoPair();
+      initializeLocale('en');
+      expect(model.pairing.status).toContain('Requesting pairing from 柳树');
+      expect(model.pairing.pairCode).toBe('ABC123');
+      expect(autoPairTown).toHaveBeenCalledOnce();
+      request.resolve();
+      await pending;
+    } finally {
+      initializeLocale(previous);
+    }
+  });
   it('defaults to automatic pairing for the connected chat and falls back to manual on failure', async () => {
     const autoPairTown = vi.fn(async () => { throw new Error('自动配对超时'); });
     const { model } = town({ townAuth: async () => ({ configured: false, chatBeing: 'willow' }), autoPairTown });

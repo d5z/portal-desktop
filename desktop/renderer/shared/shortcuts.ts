@@ -1,13 +1,14 @@
+import { localized } from '../../shared/i18n';
 import { t } from './locales/common';
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
 
-export const shortcutGroups = {
+export const shortcutGroups = localized(() => ({
   global: t('globalShortcuts'),
   chat: t('chat'),
   work: t('workAndTown'),
   preview: t('previewAndReading'),
   system: t('systemAndControls'),
-};
+}));
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 const windows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform);
 const primary = mac ? 'Meta' : 'Control';
@@ -16,234 +17,246 @@ const primaryKey = (code: string, shift = false) => [
   ...(mac ? [`Control+${shift ? 'Shift+' : ''}${code}`] : []),
 ];
 
-export const shortcuts = {
-  chat: {
-    group: 'global',
-    scope: 'global',
-    label: t('returnToMainConversation'),
-    detail: t('returnToBeingHint'),
-    keys: primaryKey('Digit1'),
-  },
-  search: {
-    group: 'global',
-    scope: 'global',
-    label: t('findConversation'),
-    detail: t('openConversationSearch'),
-    keys: primaryKey('KeyF'),
-  },
-  settings: {
-    group: 'global',
-    scope: 'global',
-    label: t('openSettings'),
-    detail: t('openClientSettings'),
-    keys: primaryKey('Comma'),
-  },
-  commands: {
-    group: 'global',
-    scope: 'global',
-    label: t('openPluginCommands'),
-    detail: t('openPluginCommandPalette'),
-    keys: primaryKey('KeyP', true),
-  },
-  quote: {
-    group: 'chat',
-    scope: 'selection',
-    label: t('addSelectionToChat'),
-    detail: t('selectTextInAConversationFirst'),
-    keys: [`${primary}+KeyL`],
-  },
-  send: {
-    group: 'chat',
-    scope: 'chatInput',
-    label: t('sendChatMessage'),
-    detail: t('withChatInputFocusedAlsoSaves'),
-    keys: ['Enter'],
-  },
-  queue: {
-    group: 'chat',
-    scope: 'chatInput',
-    label: t('queueMessage'),
-    detail: t('withChatInputFocusedSendAfter'),
-    keys: primaryKey('Enter'),
-  },
-  editQueued: {
-    group: 'chat',
-    scope: 'chatInput',
-    label: t('editLastQueuedMessage'),
-    detail: t('whenTheChatInputIsEmpty'),
-    keys: ['ArrowUp'],
-  },
-  sendWork: {
-    group: 'work',
-    scope: 'workInput',
-    label: t('sendWorkMessage'),
-    detail: t('onlyInTheWorkMessageField'),
-    keys: ['Enter', ...primaryKey('Enter')],
-  },
-  sendTown: {
-    group: 'work',
-    scope: 'townInput',
-    label: t('sendTownMessage'),
-    detail: t('onlyInTheTownMessageBody'),
-    keys: primaryKey('Enter'),
-  },
-  previewPage: {
-    group: 'preview',
-    label: t('switchImageOrSlide'),
-    detail: t('navigateImagesOrSlidesInPreview'),
-    keys: ['ArrowLeft', 'ArrowRight'],
-  },
-  imageZoom: {
-    group: 'preview',
-    label: t('zoomImage'),
-    detail: t('zoomInZoomOutOrFit'),
-    keys: ['Equal', 'Shift+Equal', 'Minus', 'Digit0'],
-  },
-  panelResize: {
-    group: 'preview',
-    label: t('resizePanel'),
-    detail: t('resizeShortcutHelp'),
-    keys: ['ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Home', 'End'],
-  },
-  remotePaste: {
-    group: 'preview',
-    label: t('pasteIntoRemoteComputer'),
-    detail: t('whileTheHomeRemoteDesktopHas'),
-    keys: [...primaryKey('KeyV'), 'Shift+Insert'],
-  },
-  newline: {
-    group: 'system',
-    label: t('insertLineBreak'),
-    detail: t('newLineHint'),
-    keys: ['Shift+Enter'],
-  },
-  dismiss: {
-    group: 'system',
-    label: t('closeOrCancel'),
-    detail: t('closeTheCurrentMenuOrDialog'),
-    keys: ['Escape'],
-  },
-  context: {
-    group: 'system',
-    label: t('openContextMenu'),
-    detail: t('contextMenuHint'),
-    keys: ['Shift+F10', 'ContextMenu'],
-  },
-  cursor: {
-    group: 'system',
-    label: t('navigateAndScroll'),
-    detail: t('navigationKeysHint'),
-    keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'],
-  },
-  copy: {
-    group: 'system',
-    label: t('copy'),
-    detail: t('systemTextEditing'),
-    keys: [`${primary}+KeyC`],
-  },
-  cut: {
-    group: 'system',
-    label: t('cut'),
-    detail: t('systemTextEditing'),
-    keys: [`${primary}+KeyX`],
-  },
-  paste: {
-    group: 'system',
-    label: t('paste'),
-    detail: t('systemTextEditing'),
-    keys: [`${primary}+KeyV`],
-  },
-  pastePlain: {
-    group: 'system',
-    label: t('pasteAndMatchStyle'),
-    detail: t('handledByTheMacosEditMenu'),
-    keys: mac ? ['Meta+Alt+Shift+KeyV'] : [],
-  },
-  selectAll: {
-    group: 'system',
-    label: t('selectAll'),
-    detail: t('systemTextEditing'),
-    keys: [`${primary}+KeyA`],
-  },
-  undo: {
-    group: 'system',
-    label: t('undoAndRedo'),
-    detail: t('editorHistory'),
-    keys: [`${primary}+KeyZ`, `${primary}+Shift+KeyZ`, ...(mac ? [] : ['Control+KeyY'])],
-  },
-  focus: {
-    group: 'system',
-    label: t('moveFocus'),
-    detail: t('moveBetweenControlsInEitherDirection'),
-    keys: ['Tab', 'Shift+Tab'],
-  },
-  devtools: {
-    group: 'system',
-    label: t('developerTools'),
-    detail: t('handledByTheDesktopWindow'),
-    keys: mac ? ['F12', 'Meta+Alt+KeyI'] : ['F12'],
-  },
-  closeWindow: {
-    group: 'system',
-    label: t('closeWindow'),
-    detail: t('handledByWindows'),
-    keys: windows ? ['Alt+F4'] : [],
-  },
-  hideWindow: {
-    group: 'system',
-    label: t('minimizeOrHideWindow'),
-    detail: t('macWindowMenuHint'),
-    keys: mac ? ['Meta+KeyM', 'Meta+KeyH', 'Meta+Alt+KeyH'] : [],
-  },
-  quit: {
-    group: 'system',
-    label: t('quitClient'),
-    detail: t('handledByTheMacosAppMenu'),
-    keys: mac ? ['Meta+KeyQ'] : [],
-  },
-  reload: {
-    group: 'system',
-    label: t('reloadWindow'),
-    detail: t('handledByTheMacosViewMenu'),
-    keys: mac ? ['Meta+KeyR'] : [],
-  },
-  windowZoom: {
-    group: 'system',
-    label: t('zoomInterface'),
-    detail: t('handledByTheMacosViewMenu'),
-    keys: mac ? ['Meta+Shift+Equal', 'Meta+Minus', 'Meta+Digit0'] : [],
-  },
-  fullscreen: {
-    group: 'system',
-    label: t('toggleFullScreen'),
-    detail: t('handledByTheMacosViewMenu'),
-    keys: mac ? ['Meta+Control+KeyF'] : [],
-  },
-  pluginRecovery: {
-    group: 'system',
-    label: t('disablePluginsAndReload'),
-    detail: t('pluginRecoveryHint'),
-    keys: [`${primary}+Alt+Shift+KeyP`],
-  },
-} satisfies Record<
-  string,
-  {
-    group: keyof typeof shortcutGroups;
-    label: string;
-    detail: string;
-    keys: string[];
-    scope?: string;
-  }
->;
+export const shortcuts = localized(
+  () =>
+    ({
+      chat: {
+        group: 'global',
+        scope: 'global',
+        label: t('returnToMainConversation'),
+        detail: t('returnToBeingHint'),
+        keys: primaryKey('Digit1'),
+      },
+      search: {
+        group: 'global',
+        scope: 'global',
+        label: t('findConversation'),
+        detail: t('openConversationSearch'),
+        keys: primaryKey('KeyF'),
+      },
+      settings: {
+        group: 'global',
+        scope: 'global',
+        label: t('openSettings'),
+        detail: t('openClientSettings'),
+        keys: primaryKey('Comma'),
+      },
+      commands: {
+        group: 'global',
+        scope: 'global',
+        label: t('openPluginCommands'),
+        detail: t('openPluginCommandPalette'),
+        keys: primaryKey('KeyP', true),
+      },
+      quote: {
+        group: 'chat',
+        scope: 'selection',
+        label: t('addSelectionToChat'),
+        detail: t('selectTextInAConversationFirst'),
+        keys: [`${primary}+KeyL`],
+      },
+      send: {
+        group: 'chat',
+        scope: 'chatInput',
+        label: t('sendChatMessage'),
+        detail: t('withChatInputFocusedAlsoSaves'),
+        keys: ['Enter'],
+      },
+      queue: {
+        group: 'chat',
+        scope: 'chatInput',
+        label: t('queueMessage'),
+        detail: t('withChatInputFocusedSendAfter'),
+        keys: primaryKey('Enter'),
+      },
+      editQueued: {
+        group: 'chat',
+        scope: 'chatInput',
+        label: t('editLastQueuedMessage'),
+        detail: t('whenTheChatInputIsEmpty'),
+        keys: ['ArrowUp'],
+      },
+      sendWork: {
+        group: 'work',
+        scope: 'workInput',
+        label: t('sendWorkMessage'),
+        detail: t('onlyInTheWorkMessageField'),
+        keys: ['Enter', ...primaryKey('Enter')],
+      },
+      sendTown: {
+        group: 'work',
+        scope: 'townInput',
+        label: t('sendTownMessage'),
+        detail: t('onlyInTheTownMessageBody'),
+        keys: primaryKey('Enter'),
+      },
+      previewPage: {
+        group: 'preview',
+        label: t('switchImageOrSlide'),
+        detail: t('navigateImagesOrSlidesInPreview'),
+        keys: ['ArrowLeft', 'ArrowRight'],
+      },
+      imageZoom: {
+        group: 'preview',
+        label: t('zoomImage'),
+        detail: t('zoomInZoomOutOrFit'),
+        keys: ['Equal', 'Shift+Equal', 'Minus', 'Digit0'],
+      },
+      panelResize: {
+        group: 'preview',
+        label: t('resizePanel'),
+        detail: t('resizeShortcutHelp'),
+        keys: ['ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Home', 'End'],
+      },
+      remotePaste: {
+        group: 'preview',
+        label: t('pasteIntoRemoteComputer'),
+        detail: t('whileTheHomeRemoteDesktopHas'),
+        keys: [...primaryKey('KeyV'), 'Shift+Insert'],
+      },
+      newline: {
+        group: 'system',
+        label: t('insertLineBreak'),
+        detail: t('newLineHint'),
+        keys: ['Shift+Enter'],
+      },
+      dismiss: {
+        group: 'system',
+        label: t('closeOrCancel'),
+        detail: t('closeTheCurrentMenuOrDialog'),
+        keys: ['Escape'],
+      },
+      context: {
+        group: 'system',
+        label: t('openContextMenu'),
+        detail: t('contextMenuHint'),
+        keys: ['Shift+F10', 'ContextMenu'],
+      },
+      cursor: {
+        group: 'system',
+        label: t('navigateAndScroll'),
+        detail: t('navigationKeysHint'),
+        keys: [
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'PageUp',
+          'PageDown',
+          'Home',
+          'End',
+        ],
+      },
+      copy: {
+        group: 'system',
+        label: t('copy'),
+        detail: t('systemTextEditing'),
+        keys: [`${primary}+KeyC`],
+      },
+      cut: {
+        group: 'system',
+        label: t('cut'),
+        detail: t('systemTextEditing'),
+        keys: [`${primary}+KeyX`],
+      },
+      paste: {
+        group: 'system',
+        label: t('paste'),
+        detail: t('systemTextEditing'),
+        keys: [`${primary}+KeyV`],
+      },
+      pastePlain: {
+        group: 'system',
+        label: t('pasteAndMatchStyle'),
+        detail: t('handledByTheMacosEditMenu'),
+        keys: mac ? ['Meta+Alt+Shift+KeyV'] : [],
+      },
+      selectAll: {
+        group: 'system',
+        label: t('selectAll'),
+        detail: t('systemTextEditing'),
+        keys: [`${primary}+KeyA`],
+      },
+      undo: {
+        group: 'system',
+        label: t('undoAndRedo'),
+        detail: t('editorHistory'),
+        keys: [`${primary}+KeyZ`, `${primary}+Shift+KeyZ`, ...(mac ? [] : ['Control+KeyY'])],
+      },
+      focus: {
+        group: 'system',
+        label: t('moveFocus'),
+        detail: t('moveBetweenControlsInEitherDirection'),
+        keys: ['Tab', 'Shift+Tab'],
+      },
+      devtools: {
+        group: 'system',
+        label: t('developerTools'),
+        detail: t('handledByTheDesktopWindow'),
+        keys: mac ? ['F12', 'Meta+Alt+KeyI'] : ['F12'],
+      },
+      closeWindow: {
+        group: 'system',
+        label: t('closeWindow'),
+        detail: t('handledByWindows'),
+        keys: windows ? ['Alt+F4'] : [],
+      },
+      hideWindow: {
+        group: 'system',
+        label: t('minimizeOrHideWindow'),
+        detail: t('macWindowMenuHint'),
+        keys: mac ? ['Meta+KeyM', 'Meta+KeyH', 'Meta+Alt+KeyH'] : [],
+      },
+      quit: {
+        group: 'system',
+        label: t('quitClient'),
+        detail: t('handledByTheMacosAppMenu'),
+        keys: mac ? ['Meta+KeyQ'] : [],
+      },
+      reload: {
+        group: 'system',
+        label: t('reloadWindow'),
+        detail: t('handledByTheMacosViewMenu'),
+        keys: mac ? ['Meta+KeyR'] : [],
+      },
+      windowZoom: {
+        group: 'system',
+        label: t('zoomInterface'),
+        detail: t('handledByTheMacosViewMenu'),
+        keys: mac ? ['Meta+Shift+Equal', 'Meta+Minus', 'Meta+Digit0'] : [],
+      },
+      fullscreen: {
+        group: 'system',
+        label: t('toggleFullScreen'),
+        detail: t('handledByTheMacosViewMenu'),
+        keys: mac ? ['Meta+Control+KeyF'] : [],
+      },
+      pluginRecovery: {
+        group: 'system',
+        label: t('disablePluginsAndReload'),
+        detail: t('pluginRecoveryHint'),
+        keys: [`${primary}+Alt+Shift+KeyP`],
+      },
+    }) satisfies Record<
+      string,
+      {
+        group: keyof ReturnType<typeof shortcutGroups>;
+        label: string;
+        detail: string;
+        keys: string[];
+        scope?: string;
+      }
+    >,
+);
 
-export type ShortcutId = keyof typeof shortcuts;
+export type ShortcutId = keyof ReturnType<typeof shortcuts>;
 type EditableShortcut = {
-  [Id in ShortcutId]: (typeof shortcuts)[Id] extends { scope: string } ? Id : never;
+  [Id in ShortcutId]: ReturnType<typeof shortcuts>[Id] extends { scope: string } ? Id : never;
 }[ShortcutId];
 type Bindings = Partial<Record<EditableShortcut, string | null>>;
 type Handlers = Partial<Record<EditableShortcut, (event: KeyboardEvent) => boolean | void>>;
 const storageKey = 'beings:shortcut-bindings';
-const ids = Object.keys(shortcuts) as ShortcutId[];
+const ids = Object.keys(shortcuts()) as ShortcutId[];
 const modifiers = ['Meta', 'Control', 'Alt', 'Shift'] as const;
 const codePattern =
   /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1\d|2[0-4])|Enter|Space|Tab|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Comma|Period|Slash|Semicolon|Quote|Bracket(?:Left|Right)|Backslash|Backquote|Minus|Equal|ContextMenu)$/;
@@ -277,8 +290,12 @@ const labels: Record<string, string> = {
   ArrowLeft: '←',
   ArrowRight: '→',
   Escape: 'Esc',
-  Space: t('space'),
-  ContextMenu: t('menuKey'),
+  get Space() {
+    return t('space');
+  },
+  get ContextMenu() {
+    return t('menuKey');
+  },
 };
 for (const [key, code] of Object.entries(keyCodes)) labels[code] ??= key;
 const system =
@@ -335,18 +352,18 @@ export function isContextMenuShortcut(event: KeyboardEvent) {
     !event.isComposing &&
     !event.repeat &&
     !!key &&
-    shortcuts.context.keys.includes(key)
+    shortcuts().context.keys.includes(key)
   );
 }
 export function isEditableShortcut(id: ShortcutId): id is EditableShortcut {
-  return 'scope' in shortcuts[id];
+  return 'scope' in shortcuts()[id];
 }
 function keysFor(id: ShortcutId, bindings: Bindings) {
   const key = bindings[id as EditableShortcut];
-  return key === undefined ? shortcuts[id].keys : key === null ? [] : [key];
+  return key === undefined ? shortcuts()[id].keys : key === null ? [] : [key];
 }
 function conflict(id: EditableShortcut, key: string, bindings: Bindings) {
-  const entry = shortcuts[id];
+  const entry = shortcuts()[id];
   if (system.test(key) || /(?:^|\+)F12$/.test(key) || (!mac && key.startsWith('Meta+')))
     return t('reservedShortcut');
   if (
@@ -366,7 +383,7 @@ function conflict(id: EditableShortcut, key: string, bindings: Bindings) {
     return t('addAModifierToKeysUsed');
   const other = ids.find((candidate) => {
     if (candidate === id || !keysFor(candidate, bindings).includes(key)) return false;
-    const rule = shortcuts[candidate];
+    const rule = shortcuts()[candidate];
     if (candidate === 'cursor' && entry.keys.includes(key)) return false;
     return (
       !('scope' in rule) ||
@@ -375,7 +392,7 @@ function conflict(id: EditableShortcut, key: string, bindings: Bindings) {
       ['global', 'selection'].includes(rule.scope)
     );
   });
-  return other ? t('shortcutInUse', { label: shortcuts[other].label }) : '';
+  return other ? t('shortcutInUse', { label: shortcuts()[other].label }) : '';
 }
 function readBindings(raw: unknown) {
   const next: Bindings = {};

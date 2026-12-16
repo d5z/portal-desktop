@@ -41,12 +41,12 @@ export function ShortcutSettings() {
         normalize(text).includes(search),
       ),
     );
-  const rows = (Object.keys(shortcuts) as ShortcutId[]).filter((id) => {
-    const { group, label, detail } = shortcuts[id];
+  const rows = (Object.keys(shortcuts()) as ShortcutId[]).filter((id) => {
+    const { group, label, detail } = shortcuts()[id];
     const keys = shortcutKeys(id, bindings);
     return (
       (isEditableShortcut(id) || keys.length > 0) &&
-      matches(`${shortcutGroups[group]} ${label} ${detail}`, keys)
+      matches(`${shortcutGroups()[group]} ${label} ${detail}`, keys)
     );
   });
   const pluginRows = plugins.filter((row) =>
@@ -110,15 +110,15 @@ export function ShortcutSettings() {
           </span>
         </div>
       </div>
-      {Object.entries(shortcutGroups).map(([group, title]) => {
-        const items = rows.filter((id) => shortcuts[id].group === group);
+      {Object.entries(shortcutGroups()).map(([group, title]) => {
+        const items = rows.filter((id) => shortcuts()[id].group === group);
         if (!items.length) return null;
         return (
           <section key={group} className="settings-group">
             <h3>{title}</h3>
             <div className="settings-section-card">
               {items.map((id) => {
-                const entry = shortcuts[id],
+                const entry = shortcuts()[id],
                   keys = shortcutKeys(id, bindings);
                 const active = recording === id;
                 return (

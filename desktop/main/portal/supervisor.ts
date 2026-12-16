@@ -4,7 +4,7 @@ import { mkdir, writeFile, access } from 'node:fs/promises';
 import { constants, rmSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { readPortalSample, readPortalReady, portalSampleState } from './status';
+import { readPortalSample, readPortalReady, portalSampleState, portalMessage } from './status';
 import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
 import { redact, type Connection } from '../chat/connection';
@@ -35,7 +35,7 @@ export class PortalSupervisor extends EventEmitter {
   } | null = null;
   private launchNonce = '';
   private logPublishTimer: ReturnType<typeof setTimeout> | null = null;
-  state: PortalState = { phase: 'stopped', message: t('notStarted'), logs: [] };
+  state: PortalState = { phase: 'stopped', ...portalMessage('notStarted'), logs: [] };
 
   get managing() {
     return Boolean(this.child || this.wanted);
@@ -58,7 +58,11 @@ export class PortalSupervisor extends EventEmitter {
       Object.entries(patch).every(([key, value]) => this.state[key as keyof PortalState] === value)
     )
       return;
-    this.state = { ...this.state, ...patch };
+    this.state = {
+      ...this.state,
+      ...patch,
+      messageKey: patch.message === undefined ? this.state.messageKey : patch.messageKey,
+    };
     this.emit('state', this.state);
   }
   private line(raw: string) {
@@ -147,7 +151,7 @@ export class PortalSupervisor extends EventEmitter {
     const { settings, connection, configPath, environment } = this.run;
     this.publish({
       phase: 'starting',
-      message: t('startingLocal'),
+      ...portalMessage('startingLocal'),
       logs: [],
       pid: undefined,
       managed: true,
@@ -287,7 +291,9 @@ export class PortalSupervisor extends EventEmitter {
       if (!this.wanted) {
         this.publish({
           pid: undefined,
-          ...(this.state.phase === 'external' ? {} : { phase: 'stopped', message: t('stopped') }),
+          ...(this.state.phase === 'external'
+            ? {}
+            : { phase: 'stopped', ...portalMessage('stopped') }),
         });
         return;
       }
@@ -343,10 +349,10 @@ export class PortalSupervisor extends EventEmitter {
     this.retry = null;
     const child = this.child;
     if (!child) {
-      this.publish({ phase: 'stopped', pid: undefined, message: t('managedStopped') });
+      this.publish({ phase: 'stopped', pid: undefined, ...portalMessage('managedStopped') });
       return this.state;
     }
-    this.publish({ phase: 'stopping', message: t('stopping') });
+    this.publish({ phase: 'stopping', ...portalMessage('stopping') });
     this.stopPromise = new Promise<void>((resolve, reject) => {
       let done = false;
       const finish = () => {
@@ -401,7 +407,7 @@ export class PortalSupervisor extends EventEmitter {
     } finally {
       this.stopPromise = null;
     }
-    this.publish({ phase: 'stopped', pid: undefined, message: t('stopped') });
+    this.publish({ phase: 'stopped', pid: undefined, ...portalMessage('stopped') });
     return this.state;
   }
 }

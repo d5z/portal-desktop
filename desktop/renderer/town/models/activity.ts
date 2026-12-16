@@ -1,4 +1,5 @@
 import { t } from '../../locales/town';
+import { liveStatusText } from '../../../shared/town/live-message';
 import { townDisplayName } from '../../../shared/town/identity';
 import type { TownChannel, TownLiveState, TownQuery } from '../../../shared/town/types';
 import { queryMail } from './feed';
@@ -104,7 +105,14 @@ export class TownActivity {
       // A stream may lose authorization while the last REST response is still
       // perfectly readable. Keep that snapshot visible and only gate writes.
       const hasReadableData = Boolean(town.data || town.ringData || town.detail);
-      town.error = hasReadableData ? undefined : { message: state.message, auth: true };
+      town.error = hasReadableData
+        ? undefined
+        : {
+            get message() {
+              return liveStatusText(state);
+            },
+            auth: true,
+          };
       town.status = hasReadableData
         ? t('cachedContent', { message: state.message })
         : t('townAuthorizationRequired');
@@ -126,7 +134,7 @@ export class TownActivity {
     const changedBeing = connected && town.me !== state.beingId;
     if (changedBeing) town.me = state.beingId || '';
     if (identityChanged || changedBeing) {
-      if (definitions[town.view]) void town.load();
+      if (definitions()[town.view]) void town.load();
     } else if (connected) {
       const channel = town.channel();
       if (

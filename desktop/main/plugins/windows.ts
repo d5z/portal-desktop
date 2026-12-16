@@ -1,4 +1,5 @@
 import { t } from '../locales/plugins';
+import { localeRuntime, type HostLocale } from '../../shared/i18n';
 import { sendDesktopEvent } from '../app/events';
 import { BrowserWindow, ipcMain } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -150,6 +151,9 @@ export class PluginWindows {
       entry.tokens.clear();
     };
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('did-finish-load', () =>
+      sendDesktopEvent(window.webContents, 'beings:locale-changed', localeRuntime.hostState()),
+    );
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     window.webContents.on('will-frame-navigate', (event) => {
       const token = /^beings:\/\/plugins\/([a-f0-9-]{36})\.html$/.exec(event.url)?.[1];
@@ -200,6 +204,10 @@ export class PluginWindows {
     for (const e of this.entries.values())
       if (e.tokens.has(event.token))
         sendDesktopEvent(e.window.webContents, 'beings:plugin-event', event);
+  }
+  updateLocale(language: HostLocale) {
+    for (const { window } of this.entries.values())
+      sendDesktopEvent(window.webContents, 'beings:locale-changed', language);
   }
   updateTheme(theme: 'light' | 'dark') {
     for (const e of this.entries.values()) {

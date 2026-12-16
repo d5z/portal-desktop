@@ -8,12 +8,13 @@ import {
 } from '../../../shared/work/domain';
 import { WorkSessionStartError, workSessionTransport } from '../../../shared/work/transport';
 import { checkWorkFiles } from '../../../shared/work/attachments';
-import { missingReworkFeedback } from '../models/rework-context';
+import { missingReworkFeedback, reworkBoundary } from '../models/rework-context';
 import type { SessionRunTarget, WorkModel } from '../models/work';
 
 export class SessionRuns {
   constructor(private readonly work: WorkModel) {}
   private attachmentDrafts: Record<string, File[]> = {};
+  private reworkSources = new Map<string, ReturnType<typeof reworkBoundary>>();
   private modelDrafts = new Map<string, WorkModelSelection | null>();
   pendingTask?: SceneTask;
   private stopTarget?: SessionRunTarget;
@@ -24,6 +25,7 @@ export class SessionRuns {
     this.stopTarget = undefined;
     this.pendingTask = undefined;
     this.attachmentDrafts = {};
+    this.reworkSources.clear();
     this.modelDrafts.clear();
   }
   get sessionModel() {
@@ -73,10 +75,19 @@ export class SessionRuns {
   get draftAttachments(): readonly File[] {
     return this.attachmentDrafts[this.attachmentKey] || [];
   }
+  appendReworkDraft(threadId: string, message: string) {
+    const draft = this.work.drafts[threadId] || '';
+    if (draft.includes(message)) return;
+    this.work.drafts[threadId] = [draft, message].filter(Boolean).join('\n\n');
+    this.reworkSources.set(threadId, reworkBoundary());
+  }
   get missingReworkFeedback() {
     const selected = this.work.selected;
     if (this.work.creating || !selected) return false;
-    return missingReworkFeedback(this.work.drafts[selected.id] || '');
+    return missingReworkFeedback(
+      this.work.drafts[selected.id] || '',
+      this.reworkSources.get(selected.id),
+    );
   }
   addDraftAttachments(files: File[]) {
     if (!this.work.attachmentMode) throw new Error(t('executorAttachmentsUnsupported'));
@@ -254,8 +265,10 @@ export class SessionRuns {
       });
       if (submission !== this.submission) return;
       if (!cancel && !steering) this.modelDrafts.delete(selected.id);
-      if (!cancel && this.work.drafts[selected.id] === submittedDraft)
+      if (!cancel && this.work.drafts[selected.id] === submittedDraft) {
         this.work.drafts[selected.id] = '';
+        this.reworkSources.delete(selected.id);
+      }
       if (!cancel && this.attachmentDrafts[selected.id] === files)
         delete this.attachmentDrafts[selected.id];
       await this.work.refresh({ changed: true });

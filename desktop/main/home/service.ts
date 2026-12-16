@@ -1,4 +1,10 @@
 import { t } from '../locales/home';
+import {
+  browserBlocked,
+  computerAvailable,
+  type ResourceLifecycle,
+  type ResourceProgress,
+} from '../../shared/home/privacy';
 import { randomUUID } from 'node:crypto';
 import type { Connection } from '../chat/connection';
 import {
@@ -13,6 +19,7 @@ import {
 import type { HomeClient } from './client';
 import { HomeError, ticketURL } from './protocol';
 export interface HomeMe {
+  lifecycle?: ResourceLifecycle | null;
   user: { id: string };
   username: string | null;
   being: { id: string; being_id: string; display_name: string; provisioning_status: string } | null;
@@ -54,6 +61,10 @@ export class HomeService {
   private refreshFlight?: Promise<HomeState>;
   private actionFlight?: Promise<HomeState>;
   private me?: HomeMe;
+  get profileId() {
+    if (!this.me?.being) throw new HomeError(409, 'home_session_changed');
+    return this.me.being.id;
+  }
   private authorizedConnection?: { session: number; link: string };
   private readyChat?: { session: number; beingId: string };
   openBinding?: () => Promise<void>;
@@ -177,6 +188,8 @@ export class HomeService {
       if (this.client.authenticating) throw new Error(t('signInForLibrary'));
       if (!this.client.authenticated) throw new Error(t('connectUnderComputer'));
       if (session !== this.client.sessionVersion) throw new Error(t('refreshLibrary'));
+      if (this.state.lifecycle && this.state.lifecycle.filesystem !== 'enabled')
+        throw new Error(t('filesUnavailable'));
     };
     check();
     const me = await this.client.request<HomeMe>('/v1/me');
@@ -185,9 +198,22 @@ export class HomeService {
     const heart = await this.client.request<HomeHeart>('/v1/me/heart');
     check();
     if (!matchesHomeHeart(this.connection(), heart)) throw new Error(t('linkAccount'));
-    if (!me.storage_enabled || !me.files_enabled) throw new Error(t('filesUnavailable'));
+    if (
+      (me.lifecycle && me.lifecycle.filesystem !== 'enabled') ||
+      !me.storage_enabled ||
+      !me.files_enabled
+    )
+      throw new Error(t('filesUnavailable'));
     if (me.storage?.status !== 'ready') throw new Error(t('storagePending'));
     return check;
+  }
+  async resourceChanged(progress?: ResourceProgress) {
+    this.viewIntent++;
+    this.viewer.close();
+    this.update({ browserReady: false, resourceProgress: progress ?? this.state.resourceProgress });
+    const context = this.state.contextVersion;
+    await this.refreshFlight;
+    if (context === this.state.contextVersion) await this.refresh();
   }
   async refresh(): Promise<HomeState> {
     this.contextChanged();
@@ -221,15 +247,52 @@ export class HomeService {
       this.current(generation);
       if (session !== this.client.sessionVersion) throw new Error(t('accountChanged'));
     };
-    const me = await this.client.request<HomeMe>('/v1/me');
+    let me = await this.client.request<HomeMe>('/v1/me');
     check();
     this.me = me;
     const heart = me.being ? await this.client.request<HomeHeart>('/v1/me/heart') : undefined;
     check();
     const connection = this.connection();
     const matched = matchesHomeHeart(connection, heart);
+    const saved = this.client.resource;
+    let progress = matched && saved && saved.profile === me.being?.id ? saved.progress : undefined;
+    if (progress && progress.action.endsWith('_computer')) {
+      const result = await this.client.request<HomeOperation>(
+        '/v1/me/computer/operations/' + encodeURIComponent(progress.id),
+      );
+      check();
+      if (result.id !== progress.id) throw new HomeError(502, 'invalid_response');
+      progress = { ...progress, status: result.status, error_code: result.error_code };
+      if (result.status === 'succeeded') {
+        const latest = await this.client.request<HomeMe>('/v1/me');
+        check();
+        if (latest.being?.id !== me.being?.id) throw new HomeError(409, 'home_session_changed');
+        this.me = me = latest;
+      }
+    } else if (
+      matched &&
+      me.lifecycle?.operation?.action.endsWith('_filesystem') &&
+      (!progress || progress.id === me.lifecycle.operation.id)
+    ) {
+      progress = me.lifecycle.operation;
+    }
+    if (
+      saved &&
+      progress &&
+      saved.progress.id === progress.id &&
+      this.client.resource === saved &&
+      progress.status === 'succeeded' &&
+      (progress.action.endsWith('_computer')
+        ? me.lifecycle?.computer
+        : me.lifecycle?.filesystem) ===
+        (progress.action.startsWith('close_') ? 'closed' : 'enabled')
+    ) {
+      await this.client.saveResource(undefined);
+      check();
+    }
+    const available = computerAvailable(me.lifecycle);
     let computer: HomeComputer | undefined;
-    if (matched && me.computer_enabled && me.being) {
+    if (matched && available && me.computer_enabled && me.being) {
       try {
         computer = await this.client.request<HomeComputer>('/v1/me/computer');
       } catch (error) {
@@ -248,7 +311,7 @@ export class HomeService {
       throw new Error(t('accountMismatch'));
     }
     const browser =
-      computer?.status === 'running'
+      computer?.status === 'running' && !browserBlocked(computer)
         ? await this.client.request<{ ready: boolean }>('/v1/me/computer/browser')
         : undefined;
     check();
@@ -263,6 +326,7 @@ export class HomeService {
         : undefined;
     if (
       !matched ||
+      browserBlocked(computer) ||
       computer?.status !== 'running' ||
       (this.state.computer &&
         (computer.id !== this.state.computer.id ||
@@ -292,9 +356,13 @@ export class HomeService {
           : heart?.configured
             ? 'mismatch'
             : 'missing',
-      enabled: me.computer_enabled,
+      lifecycle: matched ? me.lifecycle : undefined,
+      resourceProgress: progress,
+      canWriteFiles: this.client.scopes?.includes('files:write'),
+      enabled: me.computer_enabled && available,
       browserReady: browser?.ready === true,
-      storageReady: me.storage?.status === 'ready',
+      storageReady:
+        me.storage?.status === 'ready' && (!me.lifecycle || me.lifecycle.filesystem === 'enabled'),
       computer,
       operation,
       pending: pending?.kind,
@@ -420,6 +488,8 @@ export class HomeService {
       const latest = await this.client.request<HomeComputer>('/v1/me/computer');
       this.current(generation);
       if (
+        browserBlocked(latest) ||
+        !this.state.browserReady ||
         latest.status !== 'running' ||
         latest.id !== computer.id ||
         latest.generation !== computer.generation

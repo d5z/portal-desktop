@@ -1,7 +1,7 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { t as workText } from '../../../shared/locales/work';
-import { localeTag } from '../../../shared/i18n';
+import { localized, localeTag } from '../../../shared/i18n';
 import {
   useCallback,
   useContext,
@@ -55,31 +55,37 @@ type ResultRow = Pick<
 };
 type ResultFilterKey = 'task' | 'project' | 'session' | 'extension' | 'days';
 
-const resultTime = new Intl.DateTimeFormat(localeTag, {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const resultTime = localized(
+  () =>
+    new Intl.DateTimeFormat(localeTag, {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }),
+);
 const fileExtension = (name: string) => name.split('.').at(-1)!.toLowerCase();
 const fileKey = (path: string) => path.replaceAll('\\', '/').replace(/\/\.(?=\/)/g, '');
 const placeholderSummary = /^(?:results?|结果|成果|执行结束|执行完成)[。.:：]?$/i;
 const resultLayoutPreference = 'beings:work-results-layout';
-const resultLayouts = [
-  {
-    value: 'grid',
-    label: <Icon name="lucide-layout-grid" />,
-    ariaLabel: t('thumbnailView'),
-    title: t('thumbnailView'),
-  },
-  {
-    value: 'list',
-    label: <Icon name="lucide-list" />,
-    ariaLabel: t('listView'),
-    title: t('listView'),
-  },
-] as const;
+const resultLayouts = localized(
+  () =>
+    [
+      {
+        value: 'grid',
+        label: <Icon name="lucide-layout-grid" />,
+        ariaLabel: t('thumbnailView'),
+        title: t('thumbnailView'),
+      },
+      {
+        value: 'list',
+        label: <Icon name="lucide-list" />,
+        ariaLabel: t('listView'),
+        title: t('listView'),
+      },
+    ] as const,
+);
 
 export function workResultRows(work: WorkModel, scopeProjectId?: string) {
   const items = work.snapshot?.items || [];
@@ -462,7 +468,7 @@ export function WorkResultsPanel({
     workReviewExecution(owner)?.resultId === id;
   const dateLabel = (at: number) => (
     <time className={styles.resultTime} dateTime={new Date(at).toISOString()}>
-      {resultTime.format(at)}
+      {resultTime().format(at)}
     </time>
   );
   const fileEntry = (row: DisplayResult, file: WorkRecentArtifact['file'], showSource = false) => {
@@ -553,7 +559,7 @@ export function WorkResultsPanel({
         className={fileStyles.viewModes}
         label={t('fileLayout')}
         value={layout}
-        options={resultLayouts}
+        options={resultLayouts()}
         onChange={(value) => {
           setLayout(value);
           try {
