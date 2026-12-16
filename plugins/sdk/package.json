@@ -1,6 +1,6 @@
 {
   "name": "@beings/grove-plugin-sdk",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "TypeScript contracts for the Grove desktop SDK and Town DSH compatibility services",
   "author": "Dimension 5 Pte. Ltd.",
   "license": "Apache-2.0",

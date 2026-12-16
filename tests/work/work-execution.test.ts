@@ -64,3 +64,103 @@ it('keeps the accepted delivery distinct from a newer run and falls back to vers
   item.acceptedDeliveryVersion = 1;
   expect(workReadTask(item, new Map()).delivery).toMatchObject({ status: 'accepted', id: 'v1' });
 });
+
+it.each(['internal', 'codex'] as const)('separates %s rework receipts from deliverables across replay and review', executor => {
+  const worker = executor === 'internal' ? 'sub_work' : 'agent_codex_work';
+  const item: WorkItem = {
+    id: 'work_3', title: 'Report', projectId: '', executor, stage: 'in_progress',
+    priority: 'none', description: '', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1,
+    runIds: [worker, 'review'], artifacts: [], notes: [],
+  };
+  const data: WorkData = { items: [item], results: [], since: 1, pending: [] };
+  const file = { source: '/project/report.md', path: '/archive/one/report.md', name: 'report.md', bytes: 8, sha256: 'one' };
+  function finish(summary: string, files?: WorkResult['files'], request?: string) {
+    const at = data.results.length + 1;
+    const taskId = executor === 'internal' && at > 1 ? 'sub_turn' + at : worker;
+    if (taskId !== worker) (item.runRoots ??= {})[taskId] = worker;
+    setContinuedRun(item, { taskId, submittedAt: executor === 'internal' ? undefined : at });
+    applyWorkOutcome(data, undefined, item);
+    const result: WorkResult = { id: worker + ':' + at, taskId, executor, at, planVersion: 1,
+      status: 'done', sceneId: 'room', title: item.title, summary, files };
+    recordWorkExecution(item, result, request);
+    data.results.push(result);
+    applyWorkOutcome(data, result, item);
+    return result;
+  }
+
+  const first = finish('Report', [file]);
+  const original = workLatestDelivery(item)!;
+  original.reviews = [{ index: 0, verdict: 'fail', evidence: 'Missing dates' }];
+  const copy = structuredClone(original);
+  item.handoff = { kind: 'review', id: 'rule', sceneId: 'room', executor: 'deepseek',
+    instruction: 'Check the report', status: 'started', runId: 'review' };
+  const ask = finish('Which month?', undefined, 'Add dates. WORK_DELIVERED / WORK_NEEDS_INPUT');
+  expect(ask).toMatchObject({ status: 'done', needsInput: true });
+  expect(item.stage).toBe('blocked');
+  expect(item.handoff.status).toBe('started');
+  expect(data.blockers).toMatchObject([{ taskId: ask.taskId, needsInput: true, reason: expect.stringContaining('Which month?') }]);
+  expect(workReadTask(item, new Map(), data.blockers![0])).toMatchObject({
+    latest_run: { status: 'done', result_id: ask.id },
+    delivery: { id: first.id, version: 1 }, attention: { kind: 'inspect_blocker' },
+  });
+
+  const again = finish('日期范围也要包含周末吗？', undefined, 'January. WORK_DELIVERED / WORK_NEEDS_INPUT');
+  expect(again.needsInput).toBe(true);
+  expect(data.blockers).toHaveLength(1);
+  expect(data.blockers![0].taskId).toBe(again.taskId);
+  expect(workReviewExecution(item)).toEqual(copy);
+  const revised = finish('Updated the dates. Do you want a PDF as well?', [{ ...file, path: '/archive/two/report.md', sha256: 'two' }]);
+  expect(item.stage).toBe('review');
+  expect(item.handoff.status).toBe('armed');
+  expect(data.blockers).toEqual([]);
+  expect(revised.deliveryVersion).toBe(2);
+  recordWorkExecution(item, ask);
+  expect(item.executions?.map(row => row.deliveryVersion)).toEqual([1, undefined, undefined, 2]);
+  expect(item.executions![0]).toEqual(copy);
+  expect(workReviewExecution(item)?.resultId).toBe(revised.id);
+
+  const taskId = executor === 'internal' ? 'sub_turn5' : worker;
+  item.questions = [{ id: 'details', prompt: 'Which dates?', options: [], status: 'open',
+    resume: { taskId, sceneId: 'room', submittedAt: executor === 'internal' ? undefined : 5 } }];
+  const waiting = finish('Waiting for a choice.');
+  expect(waiting.needsInput).toBe(true);
+  expect(item.stage).toBe('blocked');
+  expect(workLatestDelivery(item)?.resultId).toBe(revised.id);
+  expect(data.blockers).toEqual([]); // The existing question already owns the reply.
+});
+
+it.each([
+  ['没有修改任何文件。请补充具体意见。', undefined, true],
+  ['标题已更新，没有修改文件名。', 'different', false],
+  ['已更新 [报告](article.md)，没有修改代码。', 'different', false],
+  ['还缺少日期。\nWORK_NEEDS_INPUT', 'different', true],
+  ["I haven't changed any files.", undefined, true],
+  ['具体要改哪里？', undefined, true],
+  ['是要改这份 [参考稿](reference.txt) 吗？', 'other', true],
+  ['Which file should I edit?', undefined, true],
+  ['Please provide the missing path.', undefined, true],
+  ['Which input?\n`WORK_NEEDS_INPUT`', 'other', true],
+  ['请确认是 [参考稿](reference.txt) 吗？我没有修改任何文件。', 'other', true],
+  ['[原文](article.md)', 'same', true],
+  ['WORK_DELIVERED', undefined, true],
+  ['Updated draft\n\nCan cities grow without consuming more land?', undefined, false],
+  ['新版文案：请提供订单编号。\nWORK_DELIVERED', undefined, false],
+  ['Updated the guide. Did this help?', 'different', false],
+] as const)('classifies rework output %s independently of the exit status', (summary, attachment, needsInput) => {
+  const file = { source: '/article.md', path: '/archive/article.md', name: 'article.md', sha256: 'same', bytes: 8 };
+  const item: WorkItem = {
+    id: 'work_4', title: 'Guide', projectId: '', executor: 'codex', stage: 'in_progress',
+    priority: 'none', description: '', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1,
+    runIds: ['worker'], artifacts: [], notes: [],
+    executions: [{ taskId: 'worker', executor: 'codex', at: 1, status: 'done', resultId: 'first', files: [file], deliveryVersion: 1 }],
+  };
+  const result: WorkResult = {
+    id: 'next', taskId: 'worker', executor: 'codex', at: 2, status: 'done', title: item.title, sceneId: 'room', summary,
+    files: attachment && [{ ...file, source: attachment === 'other' ? '/reference.txt' : file.source, sha256: attachment }],
+  };
+  recordWorkExecution(item, result);
+  expect(!!result.needsInput).toBe(needsInput);
+  expect(result.deliveryVersion).toBe(needsInput ? undefined : 2);
+  expect(result.summary).not.toMatch(/WORK_NEEDS_INPUT|WORK_DELIVERED/);
+  if (needsInput) expect(result.files).toBeUndefined();
+});

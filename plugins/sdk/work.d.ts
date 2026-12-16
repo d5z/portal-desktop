@@ -118,7 +118,8 @@ export interface PluginWorkTaskDetail extends PluginWorkTask {
   acceptedDeliveryVersion?: number;
   hasSource?: boolean;
   dependsOn?: string[];
-  wakeup?: { kind: 'dependencies' | 'task_done' | 'children_done' | 'at'; itemId?: string; status: string };
+  dependencyWakeupStatus?: string;
+  wakeup?: { kind: 'task_done' | 'children_done' | 'at'; itemId?: string; status: string };
 }
 
 export interface PluginWorkProject {

@@ -40,7 +40,7 @@ try {
   await mkdir('output/playwright',{recursive:true});
   const toggle=page.getByRole('button',{name:'资料',exact:true});
   await toggle.click();
-  await page.waitForFunction(()=>!document.querySelector('#being-info').hasAttribute('data-animating'));
+  await page.waitForFunction(() => document.querySelector('#being-info[data-open="true"]:not([hidden], [data-animating])'));
   await page.locator('#chat-frame').locator('.message').nth(9).waitFor();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
@@ -53,10 +53,47 @@ try {
       const panel=document.querySelector('#being-info'), chat=document.querySelector('#chat-view');
       const observer=new ResizeObserver(()=>widths.push(frame.clientWidth));
       observer.observe(frame);
-      await new Promise(requestAnimationFrame);
-      const start=performance.now();
+      const sample = () => {
+        const c = chat.getBoundingClientRect(), f = frame.getBoundingClientRect();
+        panelWidths.push(panel.dataset.animating
+          ? parseFloat(getComputedStyle(panel).getPropertyValue('--drawer-size'))
+          : panel.getBoundingClientRect().width);
+        chatWidths.push(c.width);
+        alignment.push({ left: f.left - c.left, width: f.width - c.width });
+      };
+      const nextFrame = () => new Promise(requestAnimationFrame);
+      await nextFrame();
+      const targetHidden = !panel.hidden;
+      // Slow hosts can spend more than a whole transition laying out the long history.
+      // Hold the real drawer animation at creation, before its first paint can be missed.
+      let motions = [];
+      const hold = () => {
+        // The chat viewport and the panel exchange width on the same clock.
+        motions = [panel, chat].flatMap(node => node.getAnimations().filter(animation =>
+          animation.effect.getKeyframes().some(frame => '--drawer-size' in frame)));
+        for (const motion of motions) motion.pause();
+      };
+      window.addEventListener('beings:drawer-motion', hold, { once: true });
+      const start = performance.now();
       window.fixtureApp.toggleBeingInfo();
-      await new Promise(resolve=>{function check(now){const c=chat.getBoundingClientRect(),f=frame.getBoundingClientRect();panelWidths.push(panel.dataset.animating ? parseFloat(getComputedStyle(panel).getPropertyValue('--drawer-size')) : panel.getBoundingClientRect().width);chatWidths.push(c.width);alignment.push({left:f.left-c.left,width:f.width-c.width});if(now-start>650)resolve();else requestAnimationFrame(check);}requestAnimationFrame(check);});
+      do {
+        await nextFrame();
+        if (motions.length) {
+          for (const fraction of [0, 0.125, 0.25]) {
+            for (const motion of motions)
+              motion.currentTime = motion.effect.getComputedTiming().duration * fraction;
+            sample();
+            await nextFrame();
+          }
+          for (const motion of motions) motion.play();
+          motions = [];
+        }
+        sample();
+        if (performance.now() - start > 15000) throw new Error('Drawer did not settle');
+      } while (panel.hidden !== targetHidden || panel.dataset.animating);
+      window.removeEventListener('beings:drawer-motion', hold);
+      await nextFrame();
+      sample();
       observer.disconnect();
       return {widths,panelWidths,chatWidths,alignment,hidden:document.querySelector('#being-info').hidden};
     });

@@ -631,6 +631,7 @@ export function ChatMessages({
                   >
                     {(text, blockId) => (
                       <ScheduledMessage
+                        key={state.historyEpoch}
                         text={item.role === 'being' ? text : item.text}
                         messageId={item.id}
                         planReceipts={planReceipts.get(item.id)}
@@ -688,12 +689,11 @@ export function ChatMessages({
                         intelligentUI={item.role === 'being'}
                         commandLabels={item.role === 'user'}
                         storageKey={
-                          JSON.stringify([
+                          state.intelligentUIStorageKey(
                             historyStorageScope,
-                            state.soul.being_id || state.name,
-                            item.sceneId || 'global',
+                            item.sceneId,
                             item.historySeq ?? item.id,
-                          ]) + (blockId ? `:${blockId}` : '')
+                          ) + (blockId ? `:${blockId}` : '')
                         }
                         onContinue={(text) => {
                           state.appendDraft(text);

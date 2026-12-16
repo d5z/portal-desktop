@@ -10,6 +10,7 @@ const declaration = protocol.match(/\bconst\s+CHAT_CONTENT_SECURITY_POLICY\s*=\s
 assert(declaration, 'Expected the chat content security policy in the desktop protocol');
 const policy = declaration[1];
 const source = JSON.stringify({ version: 1, title: '实时预算', state: { count: 8 }, body: [
+  { id: 'intro', type: 'hero', label: '今天的出行预算', meta: '按人数调整' },
   { id: 'count', type: 'slider', label: '人数', bind: 'count', min: 1, max: 50 },
   { id: 'total', type: 'metric', label: '费用', value: { op: 'mul', args: [{ state: 'count' }, 29] } },
   { id: 'specs', type: 'table', label: '车型规格', columns: ['车型', '参考价格'], rows: Array.from({ length: 28 }, (_, i) => ['车型 ' + (i + 1), 1000 + i * 200]) },
@@ -39,7 +40,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let browser;
 try {
-  browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
+  browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -126,6 +127,32 @@ try {
   await page.getByRole('menuitem', {name:/智能 UI/}).click();
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await page.getByRole('slider', { name: '人数' }).waitFor();
+  const card = page.locator('#messages .intelligent-ui');
+  await card.locator('.iui-status-dot').waitFor();
+  assert.equal(await card.locator('.iui-continue').count(), 0, 'No disabled draft button during generation');
+  let streamingWidth;
+  for (const width of [1100, 320, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await card.evaluate(el => {
+      const lines = selector => {
+        const range = document.createRange();
+        range.selectNodeContents(el.querySelector(selector).lastChild);
+        return range.getClientRects().length;
+      };
+      return {
+        width: el.clientWidth, row: el.closest('.message-bubble-row').clientWidth,
+        overflow: el.scrollWidth - el.clientWidth,
+        lines: lines('.iui-hero h3'),
+        clearance: el.querySelector('.iui-toolbar').getBoundingClientRect().left -
+          el.querySelector('.iui-hero h3').getBoundingClientRect().right,
+      };
+    });
+    assert.ok(layout.width >= layout.row * (width <= 375 ? 0.95 : 0.65), JSON.stringify(layout));
+    assert.equal(layout.lines, 1, 'Short heading fits beside the toolbar');
+    assert.ok(layout.clearance >= 0, 'The toolbar must not cover the heading');
+    assert.ok(layout.overflow <= 1);
+    streamingWidth = layout.width;
+  }
   assert.ok(sends[0].message.includes('[客户端 Intelligent UI Beta 上下文]'));
   const sent = page.locator('.message.user .content').last();
   const command = sent.locator('[data-command="ui"]');
@@ -137,6 +164,8 @@ try {
   event('content_block_delta', { delta: { text: source.slice(split + 1) + '\n```' } });
   event('message_stop', {}); pending.end();
   await page.waitForFunction(() => document.querySelector('.iui-metric output')?.textContent === '290');
+  await card.getByRole('button', { name: '带入草稿', exact: true }).waitFor();
+  assert.equal(await card.evaluate(el => el.clientWidth), streamingWidth, 'Completing the reply keeps the same width');
   await page.locator('#messages').hover();
   await page.mouse.wheel(0, -1500);
   await page.locator('#chat-jump-latest').click();

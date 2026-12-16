@@ -53,6 +53,8 @@
 .previewIdentity {
   display: grid;
   min-width: 0;
+  max-height: min(240px, 40dvh);
+  overflow: auto;
   gap: 4px;
 
   h2 {
@@ -61,8 +63,6 @@
     font-weight: 600;
     line-height: 28px;
     letter-spacing: normal;
-    max-height: 20dvh;
-    overflow: auto;
   }
 }
 

@@ -3,13 +3,17 @@ import { app, safeStorage } from 'electron';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { migrateKitCommands, type KitRuntime } from '../kits/runtime';
 import { BackgroundPortal } from '../portal/background';
 import { portalBinaryName } from '../portal/executable';
 import { type ClientErrorLog } from './error-log';
 import { nativeResource } from './resources';
 import { SettingsStore } from './settings';
 
-export async function loadDesktopConfiguration(errorLog: ClientErrorLog) {
+export async function loadDesktopConfiguration(
+  errorLog: Pick<ClientErrorLog, 'report'>,
+  runtime: KitRuntime,
+) {
   const directory = app.getPath('userData');
   const binary = nativeResource(portalBinaryName());
   const secretStorage = {
@@ -29,6 +33,14 @@ export async function loadDesktopConfiguration(errorLog: ClientErrorLog) {
   let configCandidates: string[] = [];
   const reusePreviousConfig = async () => {
     await store.reusePortalConfig(configCandidates);
+    if (store.previousPortalBinary) {
+      try {
+        await migrateKitCommands(store.settings, store.previousPortalBinary, runtime);
+        store.previousPortalBinary = undefined;
+      } catch (error) {
+        errorLog.report('kit-runtime-migration', error);
+      }
+    }
     if (store.connection && store.settings.portalConfigPath) await store.save(store.settings);
   };
   try {

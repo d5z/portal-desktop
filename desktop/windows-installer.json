@@ -1,6 +1,8 @@
 {
   "appId": "town.beings.portal-desktop",
+  "publisher": "DIMENSION 5 PTE. LTD.",
   "guid": "6c60f1a1-e159-5c1d-b957-49045ea94314",
   "executableName": "portal-desktop",
+  "portalExecutable": "heart-portal.exe",
   "fileOperationsHelper": "windows-file-ops.exe"
 }

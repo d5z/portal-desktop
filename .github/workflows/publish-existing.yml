@@ -8,10 +8,57 @@ on:
       build_run_id:
         description: 'Release workflow run whose macOS ARM64, macOS x64 and Windows x64 build jobs succeeded'
         required: true
+      windows_digest:
+        description: 'Reviewed Windows package digest, if required'
+        required: false
+        type: string
 permissions:
   contents: read
+concurrency: paired-release-${{ inputs.tag }}
 jobs:
+  verify-windows:
+    if: vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID != ''
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the approved draft files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          REVIEWER: ${{ vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTOR_ID" == "$REVIEWER" && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]]
+          target=$(jq -ber '.[] | select(.platform == "win32") | .target' scripts/release-targets.json)
+          base="$(jq -br .name package.json)-${RELEASE_TAG#v}-$target"
+          gh release download "$RELEASE_TAG" --dir approved --pattern "$base-Setup.exe" --pattern "$base.zip"
+      - name: Verify Windows packages
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_RUN: ${{ inputs.build_run_id }}
+          WINDOWS_DIGEST: ${{ inputs.windows_digest }}
+        run: ./scripts/verify-windows-signature.ps1 -ReleaseDirectory approved
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-windows
+          path: approved/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
   publish:
+    needs: verify-windows
+    if: >-
+      !cancelled() && ((vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == '' &&
+      inputs.windows_digest == '' && needs.verify-windows.result == 'skipped') ||
+      needs.verify-windows.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,7 +93,8 @@ jobs:
               select($passed | index("preflight")) |
               ("target", "legacy") as $key |
               select(([$targets[0][] | "build (\(.[$key]))"] - $passed) == []) |
-              "ARTIFACT_KEY=\($key)"
+              ($targets[0][] | select(.platform == "win32") | .[$key]) as $windows |
+              "ARTIFACT_KEY=\($key)", "WINDOWS_ARTIFACT=portal-desktop-\($windows)"
             ' >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
@@ -54,19 +102,47 @@ jobs:
           pattern: portal-desktop-*
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ github.token }}
-      - name: Validate and publish all paired artifacts
+      - uses: actions/download-artifact@v4
+        if: needs.verify-windows.result == 'success'
+        with:
+          name: reviewed-windows
+          path: approved
+      - name: Use verified Windows packages
+        if: needs.verify-windows.result == 'success'
         run: |
+          set -euo pipefail
+          mv "artifacts/$WINDOWS_ARTIFACT" original-windows
+          mv approved "artifacts/$WINDOWS_ARTIFACT"
+      - name: Validate and publish all paired artifacts
+        env:
+          REVIEWED: ${{ needs.verify-windows.result }}
+        run: |
+          set -euo pipefail
           node scripts/stage-release.mjs artifacts release "${RELEASE_TAG#v}" "$ARTIFACT_KEY"
           git show "refs/tags/$RELEASE_TAG:desktop/RELEASE_NOTES.md" > release-notes.md
-          if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
-            node -e 'if (!require("./existing-release.json").isDraft) throw new Error("Refusing to replace a published release")'
+          if [[ "$REVIEWED" == success ]]; then
+            id=$(gh release view "$RELEASE_TAG" --json databaseId,isDraft,isPrerelease | jq -er 'select(.isDraft and (.isPrerelease | not)) | .databaseId')
+            # Keep the two approved files in place, including on a retry.
+            remaining=()
+            for file in release/*; do
+              [[ -f "artifacts/$WINDOWS_ARTIFACT/${file##*/}" ]] || remaining+=("$file")
+            done
+            gh release upload "$RELEASE_TAG" "${remaining[@]}" --clobber
+            gh api "repos/$GH_REPO/releases/$id/assets" --paginate --jq '.[] | [.name, .digest] | @tsv' | sort > uploaded
+            (cd release && sha256sum -- * | awk '{print $2 "\tsha256:" $1}' | sort) > expected
+            diff -u expected uploaded
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file release-notes.md
+            if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
+              node -e 'if (!require("./existing-release.json").isDraft) throw new Error("Refusing to replace a published release")'
+            else
+              gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file release-notes.md
+            fi
+            gh release upload "$RELEASE_TAG" release/* --clobber
           fi
-          gh release upload "$RELEASE_TAG" release/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --latest
   changelog:
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

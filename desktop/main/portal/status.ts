@@ -24,14 +24,19 @@ export function subagentHealth(
   snapshot: SceneTaskSnapshot,
   phase: PortalState['phase'],
 ): SubagentStatus {
-  const defaultId = config.profiles?.find((profile) => profile.isDefault)?.id;
+  const profile = config.profiles?.find((entry) => entry.isDefault);
   const lastTask = snapshot.tasks
-    .filter(
-      (task) =>
-        !isActiveTaskStatus(task.status) &&
-        (!task.modelSelection || task.modelSelection.provider === defaultId) &&
-        (!config.validated_at || (task.endedAt || task.createdAt) >= config.validated_at),
-    )
+    .filter(({ status, createdAt, modelSelection }) => {
+      if (isActiveTaskStatus(status)) return false;
+      // Portal captures the route at launch. An older worker can finish after a switch.
+      if (config.validated_at && createdAt < config.validated_at) return false;
+      if (!modelSelection) return true;
+      if (!profile || modelSelection.model !== profile.model) return false;
+      return (
+        modelSelection.provider === profile.id ||
+        (profile.selfHosted && modelSelection.provider === 'self-hosted')
+      );
+    })
     .sort((a, b) => (b.endedAt || b.createdAt) - (a.endedAt || a.createdAt))[0];
   const configured = Boolean(config.provider && config.model);
   const ready = snapshot.subagentReady === true;

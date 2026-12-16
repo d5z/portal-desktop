@@ -50,9 +50,11 @@ export function workRequests(endpoint: () => string) {
     body?: object,
     resource: 'work' | 'subagent' = 'work',
     sceneId?: string,
+    signal?: AbortSignal,
   ): Promise<T> {
     const response = await fetch(`beings://desktop/api/${resource}/${path}`, {
       method,
+      signal,
       headers: {
         'X-Being-Endpoint': endpoint(),
         ...(sceneId ? { 'X-Work-Scene': sceneId } : {}),

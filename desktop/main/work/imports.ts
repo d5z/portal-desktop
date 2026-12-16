@@ -1,7 +1,8 @@
 import { t } from '../locales/work';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { writeWorkJson } from './persist';
 import type { WorkImportSelection } from '../../shared/work/types';
 
 /** Import choices belong to a Being; selecting a project never grants execution access. */
@@ -32,12 +33,6 @@ export class WorkImports {
     });
     return text === null ? { projectIds: [], taskIds: [] } : JSON.parse(text);
   }
-  private async persist(endpoint: string, selection: WorkImportSelection) {
-    await mkdir(this.directory, { recursive: true });
-    const file = this.file(endpoint);
-    await writeFile(`${file}.tmp`, JSON.stringify(selection), { mode: 0o600 });
-    await rename(`${file}.tmp`, file);
-  }
   reconcileProjects(
     endpoint: string,
     selection: WorkImportSelection,
@@ -48,7 +43,7 @@ export class WorkImports {
     return this.accessFile(async () => {
       const current = await this.load(endpoint);
       current.projectIds = [...new Set(current.projectIds.map((id) => aliases.get(id) || id))];
-      await this.persist(endpoint, current);
+      await writeWorkJson(this.file(endpoint), current);
       return current.projectIds;
     });
   }
@@ -93,7 +88,7 @@ export class WorkImports {
           for (const id of remove?.[key] || []) selected.delete(resolve(id));
           current[key] = [...selected];
         }
-        await this.persist(endpoint, current);
+        await writeWorkJson(this.file(endpoint), current);
         return current;
       });
     });

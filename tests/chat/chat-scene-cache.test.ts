@@ -128,6 +128,91 @@ describe("scene history cache fallback", () => {
     } finally { runtime.dispose(); }
   });
 
+  it('retries from the cached cursor when the first legacy gap request fails', async () => {
+    network = [401, 402, 403].map(seq => ({ ...old[0], seq, content: String(seq) }));
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ messages: [network[2]] }))
+      .mockResolvedValueOnce(Response.json({ error: 'busy' }, { status: 503 }));
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await runtime.refreshHistory();
+      expect(state.historyLoadFailed).toBe(true);
+      expect(HistoryCache.prototype.write).not.toHaveBeenCalled();
+      await runtime.refreshHistory();
+      expect(queries[0].searchParams.get('after')).toBe('400');
+      expect(visible(state).filter(item => item.kind === 'message').map(item => item.historySeq))
+        .toEqual([1, 2, 401, 402, 403]);
+      expect(state.historyLoadFailed).toBe(false);
+    } finally { runtime.dispose(); }
+  });
+
+  it.each(['503', 'offline'])('keeps the legacy probe overlap even if the incremental read fails (%s)', async failure => {
+    const row = (seq: number) => ({ ...old[0], seq, content: String(seq) });
+    vi.mocked(HistoryCache.prototype.read).mockResolvedValue({ messages: [row(3), row(5)], lastSeq: 5 });
+    vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+    network = [4, 5, 6, 7].map(row);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ messages: network }));
+    if (failure === '503') vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    else vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'));
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    const seqs = () => visible(state).filter(row => row.kind === 'message').map(row => row.historySeq);
+    try {
+      await runtime.refreshHistory();
+      expect(state.historyLoadFailed).toBe(true);
+      expect(seqs()).toEqual([3, 4, 5]);
+      expect(HistoryCache.prototype.write).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ seq: 4 })]), 5);
+      network = [6, 7].map(row);
+      await runtime.refreshHistory();
+      expect(queries[0].searchParams.get('after')).toBe('5');
+      expect(seqs()).toEqual([3, 4, 5, 6, 7]);
+      expect(state.historyLoadFailed).toBe(false);
+    } finally { runtime.dispose(); }
+  });
+
+  it('clears one-message form edits in all scenes on epoch change without losing drafts or the preference', async () => {
+    vi.mocked(HistoryCache.prototype.read).mockResolvedValue(null);
+    vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    state.intelligentUIEnabled = true;
+    try {
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ history_epoch: 'old', messages: [] }));
+      await runtime.refreshHistory();
+      state.draft = 'first draft';
+      state.setIntelligentUIForMessage(true);
+      await runtime.selectScene({ sceneId: 'other-room', strict: true });
+      state.draft = 'second draft';
+      state.setIntelligentUIForMessage(true);
+      await runtime.refreshHistory();
+      expect(state.intelligentUIForMessage).toBe(true);
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ history_epoch: 'new', messages: [] }));
+      await runtime.refreshHistory();
+      expect(state.historyEpoch).toBe('new');
+      expect(state.draft).toBe('second draft');
+      expect(state.intelligentUIForMessage).toBe(false);
+      await runtime.selectScene(oldScene);
+      expect(state.draft).toBe('first draft');
+      expect(state.intelligentUIForMessage).toBe(false);
+      expect(state.intelligentUIEnabled).toBe(true);
+    } finally { runtime.dispose(); }
+  });
+
+  it('isolates both form storage keys by history epoch and preserves unversioned keys', () => {
+    const state = new ChatState();
+    const keys = () => [
+      state.intelligentUIStorageKey('scope', 'old-room'),
+      state.intelligentUIStorageKey('scope', 'old-room', 1),
+    ];
+    expect(keys()).toEqual([
+      JSON.stringify(['scope', state.name, 'old-room']),
+      JSON.stringify(['scope', state.name, 'old-room', 1]),
+    ]);
+    state.historyEpoch = 'old';
+    const previous = keys();
+    state.historyEpoch = 'new';
+    expect(keys()[0]).not.toBe(previous[0]);
+    expect(keys()[1]).not.toBe(previous[1]);
+  });
+
   it.each([409, 200])('restarts from the latest page when a history cursor changes epoch (%s)', async status => {
     vi.mocked(HistoryCache.prototype.read).mockResolvedValue(null);
     vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
@@ -152,6 +237,9 @@ describe("scene history cache fallback", () => {
     try {
       await start(runtime);
       expect(state.historyEpoch).toBe('old');
+      const selected = JSON.stringify({ surfaceId: 'previous', revision: 1, values: { field: 'old' } });
+      state.recordIntelligentUISnapshot('old-room', selected, true);
+      state.recordIntelligentUISnapshot('other-room', selected, true);
       const cached = runtime.historySearchCache();
       expect(visible(state).filter(row => row.kind === 'message').map(row => row.text)).toEqual(['old']);
       epoch = 'new+/=';
@@ -159,9 +247,14 @@ describe("scene history cache fallback", () => {
       expect(runtime.historySearchCache()).not.toBe(cached);
       expect(runtime.historySearchCache().epoch).toBe(epoch);
       expect(state.historyEpoch).toBe(epoch);
+      expect(state.intelligentUISnapshots).toEqual({});
+      const current = JSON.stringify({ surfaceId: 'current', revision: 1 });
+      state.recordIntelligentUISnapshot('old-room', current);
+      expect(state.intelligentUISnapshots['old-room']).toBe(current);
       expect(changed).toHaveBeenCalledTimes(2);
       expect(visible(state).filter(row => row.kind === 'message').map(row => row.text)).toEqual([epoch]);
       await runtime.refreshHistory();
+      expect(state.intelligentUISnapshots['old-room']).toBe(current);
       expect(requests.slice(-3)).toEqual([['1', 'old'], [null, null], ['1', epoch]]);
     } finally { runtime.dispose(); }
   });

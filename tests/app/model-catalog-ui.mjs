@@ -219,9 +219,8 @@ else {
       .fill("custom-fixture-key");
     await page.getByRole("tab", { name: "subagent", exact: true }).click();
     await page.getByRole("region", { name: "当前 subagent 模型" }).getByRole("button", { name: "更换" }).click();
-    await page
-      .getByLabel("模型来源", { exact: true })
-      .waitFor();
+    const defaultModel = page.getByRole("combobox", { name: "默认模型", exact: true });
+    assert.equal(await defaultModel.locator("option:checked").textContent(), "local-model");
     await page.getByRole("tab", { name: "Being 模型", exact: true }).click();
     assert.equal(
       await page.getByLabel("模型 ID", { exact: true }).inputValue(),

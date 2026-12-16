@@ -144,15 +144,38 @@ export class ChatState extends ChatEnvironment {
     };
   }
 
-  historyEpoch: string | null = null;
+  private epoch: string | null = null;
+  get historyEpoch() {
+    return this.epoch;
+  }
+  set historyEpoch(epoch: string | null) {
+    if (this.epoch === epoch) return;
+    this.epoch = epoch;
+    this.uiSnapshotStore = new UISnapshotStore();
+    this.intelligentUISnapshots = {};
+  }
   historyLoading = true;
   historyRefreshing = false;
   historyLoadFailed = false;
   intelligentUISnapshots: Record<string, string> = {};
   private uiSnapshotStore = new UISnapshotStore();
+  intelligentUIStorageKey(scope: string, sceneId?: string, messageId?: string | number) {
+    // Keep existing keys for servers without epochs. Both surfaces and message
+    // blocks may reuse the same identifiers after a history reset.
+    const key = [
+      this.historyEpoch ? [scope, this.historyEpoch] : scope,
+      this.soul.being_id || this.name,
+      sceneId || 'global',
+    ];
+    if (messageId !== undefined) key.push(messageId);
+    return JSON.stringify(key);
+  }
   recordIntelligentUISnapshot(scene: string, text: string, active = false) {
     const selected = this.uiSnapshotStore.record(scene, text, active);
-    if (selected !== undefined) this.intelligentUISnapshots[scene] = selected;
+    if (selected === undefined || selected === this.intelligentUISnapshots[scene]) return;
+    this.intelligentUISnapshots[scene] = selected;
+    if (this.intelligentUIForMessage && scene === (this.currentScene.sceneId || 'global'))
+      this.frameChanged();
   }
   workSplits?: {
     sceneId: string;
@@ -165,15 +188,9 @@ export class ChatState extends ChatEnvironment {
   intelligentUIEnabled = readIntelligentUIPreference();
   permissionMode?: import('../../../shared/security').PermissionMode;
   permissionMenuOpen = false;
-  get intelligentUITargetTitle(): string {
-    try {
-      return (
-        JSON.parse(this.intelligentUISnapshots[this.currentScene.sceneId || 'global'] || '{}')
-          .title || ''
-      );
-    } catch {
-      return '';
-    }
+  get intelligentUITargetSnapshot() {
+    if (this.intelligentUIForMessage)
+      return this.intelligentUISnapshots[this.currentScene.sceneId || 'global'];
   }
   // The selected scene and its stream refer to the same draft, including the
   // one-message UI choice. Switching scenes only changes this reference.

@@ -11,6 +11,9 @@ on:
       - 'tests/portal/portal-orphan-windows.test.ts'
       - 'tests/windows/windows-sandbox-cancellation-native.mjs'
       - 'tests/portal/portal-permissions-native.mjs'
+      - 'scripts/prepare-portal-runtime.mjs'
+      - 'scripts/portal-runtime/pnpm.cmd'
+      - 'scripts/portal-runtime/pnpm-paths.cjs'
       - 'heart-portal'
   workflow_dispatch:
 permissions:
@@ -62,7 +65,17 @@ jobs:
         run: node tests/windows/windows-sandbox-cancellation-native.mjs
       - name: Check native permissions and bundled interpreters
         if: success() || failure()
-        run: node tests/portal/portal-permissions-native.mjs
+        run: |
+          node tests/portal/portal-permissions-native.mjs 2>&1 | Tee-Object -FilePath portal-permissions-native.log
+          exit $LASTEXITCODE
+      - name: Upload native permission failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portal-permissions
+          path: client/portal-permissions-native.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Check Windows Rust regressions
         if: success() || failure()
         run: cargo test --manifest-path heart-portal/Cargo.toml --locked -- --test-threads=1

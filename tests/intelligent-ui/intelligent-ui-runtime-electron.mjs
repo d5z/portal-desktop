@@ -105,9 +105,10 @@ app.whenReady().then(()=>{
   await previewAgain.getByLabel('选择交互示例').selectOption('meal');
   await window.evaluate(()=>{window.fixtureApp.theme='dark';window.fixtureApp.changed();});
   await previewAgain.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
-  const divider=window.getByRole('separator',{name:'调整并排对话宽度'}), dividerBox=await divider.boundingBox();
+  const divider=window.getByRole('separator',{name:'调整并排对话宽度'});
+  await divider.hover();
+  const dividerBox=await divider.boundingBox();
   const before=await window.locator('#chat-view').boundingBox();
-  await window.mouse.move(dividerBox.x+dividerBox.width/2,dividerBox.y+dividerBox.height/2);
   await window.mouse.down();await window.mouse.move(dividerBox.x-70,dividerBox.y+dividerBox.height/2,{steps:8});await window.mouse.up();
   await window.waitForFunction(width=>document.querySelector('#chat-view').getBoundingClientRect().width<width-30,before.width);
   const after=await window.locator('#chat-view').boundingBox();

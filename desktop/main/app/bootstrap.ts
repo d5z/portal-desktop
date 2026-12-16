@@ -33,6 +33,7 @@ import { type HomeService } from '../home/service';
 import { ConnectorNetwork } from '../home/network';
 import { downloadFetch } from '../kits/download-fetch';
 import { KitInstaller } from '../kits/install';
+import { kitRuntime } from '../kits/runtime';
 import { registerKitsIpc } from '../kits/ipc';
 import { createDesktopPlugins } from '../plugins/desktop';
 import { registerDshIpc } from '../plugins/dsh/ipc';
@@ -179,7 +180,13 @@ export function createDesktopApplication(options: DesktopOptions) {
     installWindowsTaskbarIcons((error) => {
       errorLog.report('taskbar-icon', error);
     });
-    const configuration = await loadDesktopConfiguration(errorLog);
+    const pnpm = bundledPnpmCLI();
+    const kitRoot = nativeResource('portal-runtime');
+    const runtime = await kitRuntime(userData, kitRoot, pnpm).catch((error) => {
+      errorLog.report('kit-runtime', error);
+      return kitRuntime(undefined, kitRoot, pnpm);
+    });
+    const configuration = await loadDesktopConfiguration(errorLog, runtime);
     const { directory, binary, secretStorage, reusePreviousConfig } = configuration;
     let { startupNotice } = configuration;
     store = configuration.store;
@@ -256,16 +263,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       'bin',
       process.platform === 'win32' ? 'node.exe' : 'node',
     );
-    const pnpm = bundledPnpmCLI();
-    kitInstaller = new KitInstaller(downloadFetch, {
-      node,
-      pnpm,
-      python: nativeResource(
-        'portal-runtime',
-        'python',
-        process.platform === 'win32' ? 'python.exe' : 'bin/python3',
-      ),
-    });
+    kitInstaller = new KitInstaller(downloadFetch, runtime);
     portal = new PortalSupervisor(directory);
     portal.on('log', (line) => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
@@ -332,8 +330,12 @@ export function createDesktopApplication(options: DesktopOptions) {
     );
     dshPlugins.openClient = showWindow;
     dshPlugins.resolveModel = () =>
-      resolvePluginModel(directory, store.snapshotSettings, !!store.connection, (request) =>
-        proxy.handle(request),
+      resolvePluginModel(
+        directory,
+        store.snapshotSettings,
+        !!store.connection,
+        (request) => proxy.handle(request),
+        () => store.connection,
       );
     const refreshPluginModel = () =>
       void dshPlugins

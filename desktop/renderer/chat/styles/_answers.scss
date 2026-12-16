@@ -349,6 +349,11 @@
   place-content: center;
   background: var(--bg);
   cursor: pointer;
+
+  // The desktop shell uses ::before for the thumb of a settings switch.
+  &::before {
+    content: none;
+  }
 }
 
 .iui-timeline input:checked {

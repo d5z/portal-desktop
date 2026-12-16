@@ -317,6 +317,25 @@ try {
   await page.evaluate(()=>fixtureApp.openSubagentSettings());
   await current.getByRole('heading',{name:'fixture',exact:true}).waitFor();
   assert.equal(await source.count(),0);
+  await page.evaluate(() => {
+    const app = window.fixtureApp;
+    app.api.platform = 'win32';
+    app.homeState = {desktopAccess:'linked', homeBound:true, localPortalUnavailable:true};
+    app.snapshot.portal = {phase:'error', managed:false, logs:[]};
+    app.api.startPortal = async () => ({phase:'connected', managed:true, pid:321, logs:[], beingEndpoint:app.snapshot.settings.endpoint});
+  });
+  await settings.getByRole('tab',{name:'Portal',exact:true}).click();
+  const force = settings.getByRole('button',{name:'强制关闭旧 Portal 并启动',exact:true});
+  const start = settings.getByRole('button',{name:'重试启动 Portal',exact:true});
+  await start.waitFor();
+  assert.equal(await force.count(),0,'Home connections only support regular startup');
+  await start.click();
+  await settings.getByText('PID 321',{exact:true}).waitFor();
+  await page.evaluate(() => {
+    fixtureApp.homeState = {desktopAccess:'linked', homeBound:false};
+    fixtureApp.changed();
+  });
+  assert.equal(await force.isEnabled(),true,'Windows direct connections retain force startup');
   console.log('PASS: draft navigation/discard, independent subagent validation and failed-save drafts, shared second-level pages and stable modal geometry, Town shared settings, keyboard tabs, closed-browser zero IPC and modal visibility.');
 } finally {
   await browser?.close();

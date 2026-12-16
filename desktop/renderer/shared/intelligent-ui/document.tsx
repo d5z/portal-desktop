@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { Icon } from '../icons/icon';
 import { t } from '../locales/intelligent-ui';
 import { evaluate, type UINode } from './runtime';
 import { useDocumentState, type UIDocumentProps } from './use-document-state';
@@ -44,8 +45,8 @@ export function UIRuntime(props: UIDocumentProps) {
       case 'hero':
         return (
           <header key={n.id} className="iui-hero">
-            {n.meta && <small>{n.meta}</small>}
             <h3>{n.label || doc.title}</h3>
+            {n.meta && <small>{n.meta}</small>}
             {n.value !== undefined && <p>{value}</p>}
           </header>
         );
@@ -285,7 +286,6 @@ export function UIRuntime(props: UIDocumentProps) {
             {n.type === 'slider' && (
               <div className="iui-range-scale" aria-hidden="true">
                 <span>{n.min}</span>
-                <span>{Number(((n.min! + n.max!) / 2).toFixed(4))}</span>
                 <span>{n.max}</span>
               </div>
             )}
@@ -414,13 +414,9 @@ export function UIRuntime(props: UIDocumentProps) {
       {doc.body.map(node)}
       {fallbackContinue && (
         <div className="iui-continue">
-          <button
-            type="button"
-            className="iui-reset iui-button-primary"
-            disabled={submitDisabled}
-            onClick={continueWithSelections}
-          >
-            {t('continueWithCurrentSelection')}
+          <button type="button" title={t('selectionHint')} onClick={continueWithSelections}>
+            <Icon name="lucide-message-circle" width="15" height="15" />
+            {t('addToDraft')}
           </button>
         </div>
       )}

@@ -67,6 +67,7 @@ export class PortalActions {
     const app = this.app;
     this.logsRequest = '';
     app.logsLoading = false;
+    app.portalError = '';
   }
   sharePortalLogs = async () => {
     const app = this.app;

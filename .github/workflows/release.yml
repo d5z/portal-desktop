@@ -277,6 +277,7 @@ jobs:
   publish:
     needs: [preflight, build]
     if: needs.preflight.outputs.publish == 'true'
+    concurrency: paired-release-${{ needs.preflight.outputs.tag }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -295,18 +296,28 @@ jobs:
           pattern: portal-desktop-*
       - name: Validate all three platform packages and stage checksums
         run: node scripts/stage-release.mjs artifacts release "$(node -p 'require("./package.json").version')" target
-      - name: Publish the complete paired release
+      - name: Prepare the draft and publish when complete
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          WINDOWS_REVIEWER: ${{ vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file desktop/RELEASE_NOTES.md
+          set -euo pipefail
+          if [[ -n "$WINDOWS_REVIEWER" ]] && gh release view "$RELEASE_TAG" --json isDraft,isPrerelease > draft.json; then
+            jq -e '.isDraft and (.isPrerelease | not)' draft.json >/dev/null
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file desktop/RELEASE_NOTES.md
+          fi
+          if [[ -n "$WINDOWS_REVIEWER" ]]; then
+            echo "Draft ready for reviewed Windows packages. Build run $GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh release upload "$RELEASE_TAG" release/*
           gh release edit "$RELEASE_TAG" --draft=false --latest
   changelog:
     needs: [preflight, build, publish]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.outputs.publish == 'false' || needs.publish.result == 'success') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.outputs.publish == 'false' || (needs.publish.result == 'success' && vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

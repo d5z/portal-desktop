@@ -86,6 +86,16 @@
   opacity: 1;
 }
 
+@media (hover: hover) {
+  // Keep the scene name available to screen readers without pushing the chevron away.
+  .run-caption > .message-scene {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+  }
+}
+
 @media (hover: none) {
   .message-scene {
     opacity: 1;

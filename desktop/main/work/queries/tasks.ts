@@ -19,7 +19,6 @@ import {
 } from '../../../shared/work/split';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
-import { subagentModels } from '../model-selection';
 import { workReadPage, workReadTask } from '../reads';
 import type { WorkState } from '../runtime';
 
@@ -187,7 +186,12 @@ export async function sceneProgress(
   const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
   const reviews = new Map(
     data.items
-      .filter((item) => item.stage === 'review' || item.stage === 'done')
+      .filter(
+        (item) =>
+          item.stage === 'review' ||
+          item.stage === 'done' ||
+          (item.stage === 'blocked' && item.executions?.at(-1)?.needsInput),
+      )
       .map((item) => [item.id, workReviewExecution(item)]),
   );
   const latest = new Map<string, WorkResult>();
@@ -289,8 +293,8 @@ export async function sceneProgress(
       },
     };
   });
-  const models = ctx.host.subagentModels ? await subagentModels(ctx, endpoint) : [];
-  return { records, targets, ...(models.length && { subagentModels: models }) };
+  if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+  return { records, targets };
 }
 
 export function openBlockers(data: WorkData) {

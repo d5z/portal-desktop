@@ -231,7 +231,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     publishStreamState,
     setStreamScene,
     async consumeChatStream(res) {
-      transcript.resetReply();
       resetLiveProgress();
       const result = await consumeChatStream(res, applyLiveEvent, finishLiveReply);
       if (typeof result !== 'object') return result;
@@ -892,6 +891,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     stageQueuedSend: composer.stageQueuedSend,
     noteLocalEcho,
     acceptHistoryEpoch: history.acceptHistoryEpoch,
+    liveReplyId: () =>
+      (turn.streaming || turn.recovery) && !turn.settled
+        ? currentReplyBubble()?.replyId
+        : undefined,
     historyCursor: history.historyCursor,
     legacyHistoryAvailable: history.legacyHistoryAvailable,
     importLegacyHistory: history.importLegacyHistory,

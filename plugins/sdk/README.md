@@ -1,4 +1,4 @@
-# Town Plugin SDK 1.10.0
+# Town Plugin SDK 1.11.0
 
 TypeScript types for the host-injected `window.grove`. This package has no runtime and is not published to npm. It includes the [Apache-2.0 license](LICENSE) and [attribution notices](NOTICE). Keep both files when vendoring the SDK.
 
@@ -17,6 +17,10 @@ All APIs, permissions, minimum versions, examples and publishing instructions ar
 Keep the `id` in `desktop.plugin.json` stable across releases. The desktop client uses it to match upgrades and retain plugin data and settings.
 
 To ship a plugin with the desktop client, add its manifest ID and source directory to the [bundled plugin list](https://github.com/d5z/portal-desktop/blob/main/desktop/main/plugins/bundled.ts). Forge copies these directories into the app. The host checks each bundled manifest against the registered ID. Selecting a release in the Tools library sends `POST beings://desktop/api/plugins/{id}` and requires user confirmation before installation or upgrade.
+
+## Task dependencies
+
+Set `minSdkVersion` to `1.11.0` when relying on prerequisite information from `grove.work.items.get(id)`. With `work.read`, `dependsOn` lists the prerequisite task IDs. When the task is configured to start after those prerequisites are accepted, `dependencyWakeupStatus` reports the rule’s status. The existing `wakeup.kind` values remain `task_done`, `children_done` and `at`.
 
 ## Work questions and delivery receipts
 

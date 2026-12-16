@@ -60,7 +60,7 @@ async function runtimeManifestId(root: string) {
     pythonPackages?: Record<string, string>;
     node?: { path?: string };
     pi?: { path?: string };
-    pnpm?: { path?: string };
+    pnpm?: { path?: string; preload?: string };
   }>(path.join(root, 'runtime.json'), t('invalidRuntime'));
   if (
     document?.schema !== 1 ||
@@ -75,6 +75,7 @@ async function runtimeManifestId(root: string) {
     if (!tool.path) return undefined;
     paths.push(tool.path);
   }
+  if (document.pnpm?.preload) paths.push(document.pnpm.preload);
   if (document.pnpm)
     paths.push(process.platform === 'win32' ? 'node/bin/pnpm.cmd' : 'node/bin/pnpm');
   // Older Python/Node and Pi payloads have no distribution manifest.

@@ -22,12 +22,12 @@ import { portalBinaryName } from './executable';
 import { ExternalPortalObserver } from './external';
 import { OrphanPortalRecovery } from './orphan';
 import {
+  canUpdateProfileLive,
   readSubagentConfig,
   setSubagentEnabled,
   saveSubagentPreferences,
   syncSubagentModel,
 } from '../subagent/setup';
-import { portalConfig } from './config';
 import { type PortalSupervisor } from './supervisor';
 import { PortalTakeover } from './takeover';
 import { WindowsForcePortal } from './windows-force';
@@ -253,11 +253,17 @@ export async function createPortalController(options: {
       source: previous?.root,
     };
   };
-  const homeConfigPath = path.join(directory, 'desktop-portal.toml');
   const save = async (
     input: SaveSettings,
     modelRequest: typeof fetch = net.fetch.bind(net) as typeof fetch,
   ) => {
+    // A pending edit can outlive an account switch to the same Being.
+    if (
+      (input.subagentProfile || store.connection?.homeAccountId) &&
+      input.portalConfigPath &&
+      input.portalConfigPath !== store.settings.portalConfigPath
+    )
+      throw new Error(t('connectFirst'));
     // The running Portal reads profiles at each submission. Editing its catalog must
     // not restart concurrent tasks or stage unrelated workspace settings.
     if (input.subagentProfile) {
@@ -266,7 +272,7 @@ export async function createPortalController(options: {
         throw new Error(t('connectFirst'));
       if (connection.homeAccountId && connection.authMode !== 'loom_token')
         throw new Error(t('subagentAuthUnavailable'));
-      if (store.settings.portalConfigPath) {
+      if (await canUpdateProfileLive(store.settings, input.subagentProfile)) {
         await saveSubagentPreferences(
           directory,
           store.settings,
@@ -322,20 +328,18 @@ export async function createPortalController(options: {
         !!input.subagentProfile ||
         input.subagentInherit === true ||
         input.subagentEnabled !== undefined;
-      const freshHomeConfig = home && previous.portalConfigPath !== homeConfigPath;
       const homeCanStart =
         connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(connection.token);
       if (home && changesModel && !homeCanStart) throw new Error(t('subagentAuthUnavailable'));
       if (!home && input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
       if (changesModel) {
-        const file = home ? homeConfigPath : store.settings.portalConfigPath || homeConfigPath;
+        const file = store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
         const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
           throw error;
         });
         modelBackup = { path: file, contents };
-        if (home) store.settings = { ...store.settings, portalConfigPath: homeConfigPath };
       }
       if (input.subagentSetup || input.subagentProfile || input.subagentInherit === true) {
         const configPath = await saveSubagentPreferences(
@@ -348,7 +352,6 @@ export async function createPortalController(options: {
             profile: input.subagentProfile,
             selfHostedModel: input.subagentSelfHostedModel,
             defaultThinking: input.subagentDefaultThinking,
-            freshConfig: freshHomeConfig,
             maxConcurrent: input.subagentConcurrency,
           },
         );
@@ -357,10 +360,10 @@ export async function createPortalController(options: {
       }
       if (home) {
         if (input.subagentEnabled !== undefined) {
-          if (freshHomeConfig && !modelWritten)
-            await writeFileAtomically(homeConfigPath, portalConfig(store.settings));
+          if (input.subagentEnabled && !modelWritten)
+            await syncSubagentModel(directory, store.settings, connection, modelRequest, 'enable');
+          else await setSubagentEnabled(directory, store.settings, input.subagentEnabled);
           modelWritten = true;
-          await setSubagentEnabled(directory, store.settings, input.subagentEnabled);
         }
         if (homeCanStart) {
           restartAttempted = true;
@@ -416,7 +419,7 @@ export async function createPortalController(options: {
       );
       if (modelBackup && (modelWritten || input.subagentEnabled !== undefined)) {
         if (restartAttempted) {
-          await portal.stop();
+          if (portal.managing) await portal.stop();
           if (background.state.enabled) await background.disable();
         }
         if (modelBackup.contents === null) await rm(modelBackup.path, { force: true });
@@ -435,9 +438,12 @@ export async function createPortalController(options: {
         previousPortalRunning &&
         previousConnection?.homeAccountId
       ) {
-        await launchHomePortal(previousConnection, modelBackup.contents !== null).catch(
-          (restoreError) => errorLog.report('subagent-model-rollback', restoreError),
-        );
+        try {
+          await launchHomePortal(previousConnection, modelBackup.contents !== null);
+          if (await takeover.clearRuntimeFailure(previousConnection)) startupNotice = undefined;
+        } catch (restoreError) {
+          errorLog.report('subagent-model-rollback', restoreError);
+        }
       }
       if (resumeService && background.installedService === resumeService) {
         await background.load(resumeService);
@@ -450,31 +456,23 @@ export async function createPortalController(options: {
     if (connection.authMode !== 'loom_token' || !/^[a-zA-Z0-9._~-]+$/.test(connection.token))
       throw new Error(t('unsupportedAuth'));
     if (background.state.enabled) await background.disable();
-    const settings = { ...store.settings, portalConfigPath: homeConfigPath };
+    const settings = store.settings;
     if (!preparedModel) {
-      // Only reuse settings saved for this Home connection. The default file
-      // may otherwise belong to a previously connected account.
-      if (store.settings.portalConfigPath !== homeConfigPath)
-        await writeFileAtomically(homeConfigPath, portalConfig(settings));
+      await store.prepareHomeConfig(connection, settings);
       try {
-        const config = await readSubagentConfig(directory, settings);
-        if (config.enabled)
-          await syncSubagentModel(
-            directory,
-            settings,
-            connection,
-            net.fetch.bind(net) as typeof fetch,
-          );
+        await syncSubagentModel(
+          directory,
+          settings,
+          connection,
+          net.fetch.bind(net) as typeof fetch,
+        );
       } catch (error) {
-        await setSubagentEnabled(directory, settings, false);
+        await setSubagentEnabled(directory, settings, 'sync-failed');
         errorLog.report('subagent-model-sync', error);
       }
     }
     await portal.start(settings, connection);
     await portal.waitReady();
-    // Subsequent profile edits must use the catalog the running Home Portal loaded.
-    if (store.settings.portalConfigPath !== homeConfigPath)
-      await store.save(settings, true, connection);
   };
   const startHomeConnection = async (
     connection: Connection,
@@ -484,12 +482,35 @@ export async function createPortalController(options: {
   ) => {
     if (restart) await portal.stop();
     const wasPaused = !!takeover.holdMessage;
-    const started = await takeover.run(connection, intent, () =>
-      launchHomePortal(connection, preparedModel),
-    );
-    if (started && wasPaused) startupNotice = undefined;
-    await publishCurrentPortal();
-    if (!started) throw new Error(t('startupPaused'));
+    // Keep the foreground failure and its native cause. A disabled background
+    // service can still have logs from a different launch or Being.
+    const publishFailure = (error: unknown) => {
+      if (portal.managing || !takeover.holdMessage) return;
+      startupNotice = errorLog.report('portal-takeover', error, t('startupIncomplete'));
+      portal.state = {
+        phase: 'error',
+        managed: false,
+        beingEndpoint: connection.endpoint,
+        portalName: store.settings.portalName,
+        message: startupNotice,
+        logs: portal.state.beingEndpoint === connection.endpoint ? portal.state.logs : [],
+      };
+      portal.emit('state', portal.state);
+    };
+    let started: boolean;
+    try {
+      started = await takeover.run(connection, intent, () =>
+        launchHomePortal(connection, preparedModel),
+      );
+    } catch (error) {
+      publishFailure(error);
+      throw error;
+    }
+    if (!started) {
+      publishFailure(takeover.holdMessage);
+      throw new Error(t('startupPaused'));
+    }
+    if (wasPaused) startupNotice = undefined;
   };
   const requestPortalStart = async (restart = false) => {
     if (store.connection?.homeAccountId) {
@@ -850,6 +871,7 @@ export async function createPortalController(options: {
       },
       error: (error) => {
         errorLog.report('background-poll', error);
+        if (takeover.holdMessage) return;
         portal.state = { phase: 'error', message: t('pollFailed'), logs: [] };
         portal.emit('state', portal.state);
       },

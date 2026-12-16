@@ -31,6 +31,10 @@ export const messages = {
   return: { en: 'Return', zh: '退回' },
   unverified: { en: 'Unverified', zh: '未核实' },
   queued: { en: 'Queued', zh: '排队中' },
+  reworkReceipt: {
+    en: 'Use Markdown links to list only the files changed in this turn. For a text delivery or changes outside the workspace, write `WORK_DELIVERED` on the last line. If you need more information, ask only the necessary questions and write `WORK_NEEDS_INPUT` on the last line.',
+    zh: '请用 Markdown 链接列出本轮实际修改的文件。交付文本或完成工作区外的修改时，末行写 `WORK_DELIVERED`。缺少信息时只提出问题，末行写 `WORK_NEEDS_INPUT`。',
+  },
   awaitingReply: { en: 'Awaiting reply', zh: '待答复' },
   checkDispatch: { en: 'Check dispatch', zh: '派发待核对' },
   checkOriginalReceipt: {

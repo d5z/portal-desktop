@@ -18,7 +18,7 @@ export interface PluginTask { id: string; status: PluginTaskStatus; createdAt: n
 export interface PluginTaskSnapshot { scopeId: string; sceneId: string; tasks: PluginTask[]; ready: boolean; configured: boolean; enabled: boolean }
 export interface GroveSDK {
   readonly apiVersion: 1;
-  readonly sdkVersion: '1.10.0';
+  readonly sdkVersion: '1.11.0';
   readonly view: string;
   readonly command?: string;
   readonly slot?: string;

@@ -29,7 +29,7 @@ try {
   const profile = path.join(directory, 'profile'), workspace = path.join(directory, '工作区');
   await mkdir(workspace);
   const launch = { executablePath: installed, cwd: directory,
-    env: { ...environment, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1' } };
+    env: { ...environment, HOME: directory, USERPROFILE: directory, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1' } };
   app = await launchDesktop(launch);
   let page = await app.firstWindow();
   await page.waitForFunction(() => Boolean(window.beings));
@@ -37,7 +37,15 @@ try {
   const credential = await app.evaluate(({ safeStorage }) => safeStorage.encryptString(JSON.stringify({ link: 'http://127.0.0.1:1/retained/?token=fixture' })).toString('base64'));
   assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
   await app.close(); app = undefined;
-  const settings = { ...initial.settings, workspace, portalBinary: path.join(directory, 'removed-old-app/heart-portal'),
+  const kit = path.join(directory, '.heart-portal/kits/retained-kit');
+  await mkdir(kit, { recursive: true });
+  const previous = path.join(directory, 'removed-old-app');
+  const oldNode = path.join(previous, 'portal-runtime/node/bin', process.platform === 'win32' ? 'node.exe' : 'node');
+  await writeFile(path.join(kit, 'manifest.json'), JSON.stringify({
+    name: 'retained-kit', version: '1', command: [oldNode, '-p', 'process.execPath'], tools: [],
+  }));
+  await writeFile(path.join(kit, '.beings-install.json'), JSON.stringify({ sha256: 'a'.repeat(64) }));
+  const settings = { ...initial.settings, workspace, portalBinary: path.join(previous, 'heart-portal'),
     portalName: 'retained-profile', autoStart: false, backgroundEnabled: false, allowExec: false, kitsEnabled: false };
   const saved = JSON.stringify({ version: 1, settings, credential });
   await writeFile(path.join(profile, 'connection.json'), saved);
@@ -59,6 +67,11 @@ try {
   assert.equal(restored.settings.hasToken, true);
   assert.equal(restored.settings.allowExec, false);
   assert.equal(restored.settings.portalBinary, path.join(resources, process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'));
+  const { command } = JSON.parse(await readFile(path.join(kit, 'manifest.json'), 'utf8'));
+  const nodeBin = path.join(resources, 'portal-runtime/node/bin');
+  const launched = execFileSync(command[0], command.slice(1), { encoding: 'utf8', env: { ...environment, PATH: nodeBin } }).trim();
+  assert.equal(await realpath(launched), await realpath(path.join(nodeBin, path.basename(oldNode))));
+  console.log('PASS retained Kit launches the relocated bundled Node.');
   await page.waitForFunction(async () => (await window.beings.dshPlugins.state()).plugins[0]?.status === 'active');
   const state = await page.evaluate(() => window.beings.dshPlugins.state());
   assert.deepEqual(state.plugins[0].config, { retained: '原配置' });

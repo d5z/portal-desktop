@@ -81,7 +81,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     });
   }
   const finished = new Set<string>();
-  const nativeSubmissions = new Map<string, number>();
+  const nativeSubmissions = new Map<string, { submittedAt: number; message?: string }>();
   for (const pending of data.pending) {
     const task = visibleNative.find((row) => row.id === pending.taskId);
     // The running turn may be newer than the receipt we need to collect.
@@ -125,7 +125,13 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     finished.add(pending.taskId + ':' + pending.submittedAt);
     if (known.has(turn.task.id)) continue;
     known.add(turn.task.id);
-    nativeSubmissions.set(turn.task.id, pending.submittedAt);
+    nativeSubmissions.set(turn.task.id, {
+      submittedAt: pending.submittedAt,
+      message:
+        pending.message ||
+        turn.task.userMessage ||
+        turn.steps.find((step) => step.kind === 'started')?.input,
+    });
     results.push({
       id: turn.task.id,
       taskId: task.id,
@@ -313,7 +319,12 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           result.planVersion ??= owner.runPlans?.[result.taskId];
           if (result.executor === 'internal')
             result.goalRevision ??= owner.runGoals?.[result.taskId];
-          recordWorkExecution(owner, result);
+          const request =
+            result.executor === 'internal'
+              ? (runs.get(result.taskId)?.userMessage ??
+                byTask.get(result.taskId)?.steps.find((step) => step.kind === 'started')?.input)
+              : nativeSubmissions.get(result.id)?.message;
+          recordWorkExecution(owner, result, request);
         }
         if (!owner) await applyRunOutcome(ctx, endpoint, current, result);
         current.results.push(result);
@@ -341,7 +352,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
             active
               ? result.taskId === active.taskId &&
                 (active.submittedAt === undefined ||
-                  nativeSubmissions.get(result.id) === active.submittedAt)
+                  nativeSubmissions.get(result.id)?.submittedAt === active.submittedAt)
               : rootTaskId(result.taskId, runs) === root,
           )
           .sort((a, b) => b.at - a.at)[0];

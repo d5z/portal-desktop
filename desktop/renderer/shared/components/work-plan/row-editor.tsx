@@ -3,11 +3,23 @@ import { Icon } from '../../icons/icon';
 import { t } from '../../locales/common';
 import styles from '../work-plan.module.scss';
 import type { Step, Criterion } from '../../lib/work-plan-message';
+import { workModelGroup } from '../../../../shared/work/domain';
+import type { WorkModelGroup } from '../../../../shared/work/types';
 
 export type PlanStep = Step & { included: boolean };
 export type RowEditor =
   | { kind: 'step'; index: number; value: Step }
   | { kind: 'criterion'; index: number; value: Criterion };
+
+export function planModelIssue(step: Step, groups?: WorkModelGroup[]) {
+  const selection = step.modelSelection;
+  if (step.executor !== 'internal' || !selection) return;
+  if (groups && selection.provider && workModelGroup(groups, selection)) return;
+  return t(groups ? 'reselectPlanModel' : 'unverifiedPlanModel', {
+    title: step.title,
+    model: selection.model,
+  });
+}
 
 export function PlanRowEditor({
   editor,
@@ -29,11 +41,14 @@ export function PlanRowEditor({
   setCriteria: (criteria: Criterion[]) => void;
   names: Record<string, string>;
   available?: string[];
-  subagentModels?: import('../../../../shared/work/types').WorkModelGroup[];
+  subagentModels?: WorkModelGroup[];
   manual: boolean;
 }) {
+  const issue = editor.kind === 'step' && planModelIssue(editor.value, subagentModels);
   const canSave =
-    !!editor.value.title.trim() && (editor.kind !== 'step' || !!editor.value.instruction.trim());
+    !issue &&
+    !!editor.value.title.trim() &&
+    (editor.kind !== 'step' || !!editor.value.instruction.trim());
   const saveRow = () => {
     if (!canSave) return;
     if (editor.kind === 'step') {
@@ -147,6 +162,11 @@ export function PlanRowEditor({
                 />
               </label>
             ) : null}
+            {issue && (
+              <small className={styles.modelIssue} role="status">
+                {issue}
+              </small>
+            )}
             {editor.index > 0 && (
               <div className={styles.prerequisites} role="group" aria-label={t('prerequisites')}>
                 <small>{t('startAfterAllSelectedPrerequisitesAre')}</small>

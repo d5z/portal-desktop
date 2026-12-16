@@ -1,5 +1,5 @@
 import type { WorkModelGroup } from '../../../shared/work/types';
-import type { WorkModelSelection } from '../../../shared/work/domain';
+import { workModelGroup, type WorkModelSelection } from '../../../shared/work/domain';
 import { t } from '../locales/common';
 
 const optionKey = ({ provider, model }: WorkModelSelection) =>
@@ -35,16 +35,7 @@ export function ModelSelect({
     }
     sections.set(group.name, options);
   }
-  const group =
-    value &&
-    groups?.find((group) =>
-      group.models.some(
-        (model) =>
-          model.id === value.model &&
-          (group.id === (value.provider || '') ||
-            (value.provider && model.savedProvider === value.provider)),
-      ),
-    );
+  const group = value && groups && workModelGroup(groups, value);
   const selected = value
     ? optionKey({ provider: group?.id ?? value.provider, model: value.model })
     : '';
@@ -66,7 +57,7 @@ export function ModelSelect({
     >
       <option value="">{defaultLabel}</option>
       {value && !group && (
-        <option value={selected}>
+        <option value={selected} disabled>
           {groups ? t('unavailablePlanModel', { model: value.model }) : value.model}
         </option>
       )}

@@ -25,6 +25,7 @@ export function Portal({
     if (atBottom.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [state?.logs, logsOpen]);
   const stopped = !state || ['stopped', 'error', 'external'].includes(state.phase);
+  const homeBound = app.homeState?.homeBound;
   return (
     <section
       id={embedded ? 'portal-settings-page' : 'portal-view'}
@@ -82,9 +83,11 @@ export function Portal({
             >
               {app.portalAction === 'start'
                 ? t('starting')
-                : state?.managed === false
-                  ? t('useBundledPortal')
-                  : t('startPortal')}
+                : homeBound && state?.phase === 'error'
+                  ? t('retryPortal')
+                  : state?.managed === false
+                    ? t('useBundledPortal')
+                    : t('startPortal')}
             </button>
             <button
               className="secondary"
@@ -134,7 +137,7 @@ export function Portal({
               </button>
             )}
           </div>
-          {app.api.platform === 'win32' && (
+          {app.api.platform === 'win32' && !homeBound && (
             <div className="portal-recovery">
               <button
                 className="text-button"

@@ -132,7 +132,12 @@ try{
  await page.waitForFunction(()=>{const n=document.querySelector('[role="menu"][aria-label="消息操作"]');return n?.matches(':popover-open')&&n.getAnimations().length===0;});
  await page.screenshot({path:'test-results/message-menu-dark.png'});
  await page.locator('#input').dispatchEvent('scroll');assert.equal(await menu.isVisible(),true);
- await page.locator('#messages').evaluate(node=>{node.scrollTop+=60;});
+ const movement = await page.locator('#messages').evaluate(node => {
+   const before = node.scrollTop;
+   node.scrollTop += before >= 60 ? -60 : 60;
+   return Math.abs(node.scrollTop - before);
+ });
+ assert.ok(movement > 1, 'The message must move for the menu to dismiss');
  await menu.waitFor({state:'detached'});
  // Repeated open/close cycles must not accumulate global listeners.
  for(let i=0;i<5;i++){

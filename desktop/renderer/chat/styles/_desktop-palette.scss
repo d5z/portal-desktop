@@ -625,16 +625,40 @@
 
   // Size the flex item from the message row. Active tiles have no intrinsic
   // content width because the original skeleton label is absolutely positioned.
-  .message.being .message-bubble-body:has(> .image-generation-answer) {
+  .message.being .message-bubble-body:has(.image-generation-answer) {
     width: min(758px, 100%);
   }
 
   .message.being
     .message-bubble-body:has(
-      > .image-generation-answer
+      .image-generation-answer
         > .image-generation-message:is([data-count='1'], [data-count='2']):only-child
     ) {
     width: min(var(--chat-generation-bubble-width, var(--chat-attachment-width)), 100%);
+  }
+
+  // The push wrapper already owns the padding and surface around the receipt.
+  .message.being .message-push-bubble:has(> .image-generation-answer) {
+    width: 100%;
+
+    > .image-generation-answer {
+      width: 100%;
+      padding: 0;
+      background: transparent;
+    }
+  }
+
+  // Reserve the single result's download or error button while it is pending.
+  .message-bubble-row:has(.image-generation-message[data-count='1']:only-child):not(
+      :has(.generated-image-group)
+    )
+    .message-media-actions:empty::before {
+    content: '';
+    width: var(--chat-icon-target);
+
+    @media (hover: none) {
+      width: var(--touch-target);
+    }
   }
 
   .message.being
@@ -694,7 +718,7 @@
 
   .message.being
     .message-bubble-body
-    > .image-generation-answer:not(:has(> :not(.image-generation-message))) {
+    .image-generation-answer:not(:has(> :not(.image-generation-message))) {
     padding: 0;
     border: 0;
     background: transparent;
@@ -745,7 +769,7 @@
     }
   }
 
-  .iui-toolbar {
+  .iui-toolbar:not([data-inline]) {
     gap: 4px 12px;
     padding: 6px 12px;
     border-bottom: 0;
@@ -758,10 +782,6 @@
   }
 
   .iui-toolbar-actions > button {
-    display: inline-grid;
-    place-items: center;
-    min-height: 28px;
-    padding: 0 7px;
     border-radius: var(--radius-compact);
 
     @include chat-icon-control.feedback;

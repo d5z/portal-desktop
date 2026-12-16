@@ -120,6 +120,10 @@ try {
   await step('subagent-models', process.execPath, ['tests/subagent/subagent-model-ui.mjs']);
   await step('being-model-network', process.execPath, ['tests/app/being-model-network-electron.mjs']);
   await step('chat-react', process.execPath, ['tests/chat/chat-react.mjs']);
+  await step('chat-layout', process.execPath, ['tests/chat/chat-layout.mjs']);
+  await step('chat-message-flow', process.execPath, ['tests/chat/chat-message-flow.mjs']);
+  await step('chat-media-layout', process.execPath, ['tests/attachments/chat-media-layout.mjs']);
+  await step('work-card-flow', process.execPath, ['tests/chat/work-card-flow.mjs']);
   await step('chat-surface-interaction', process.execPath, ['tests/chat/chat-surface-interaction.mjs']);
   await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
@@ -128,6 +132,7 @@ try {
   await step('chat-scroll-floating-header', process.execPath, ['tests/chat/chat-scroll.mjs', '--floating-header']);
   await step('chat-context-menu', process.execPath, ['tests/chat/chat-context-menu.mjs']);
   await step('chat-history', process.execPath, ['tests/chat/chat-history.mjs']);
+  await step('intelligent-ui-chat', process.execPath, ['tests/intelligent-ui/intelligent-ui-chat.mjs']);
   await step('intelligent-ui-surfaces', process.execPath, ['tests/intelligent-ui/intelligent-ui-surfaces.mjs']);
   await step('chat-send-queue', process.execPath, ['tests/chat/chat-send-queue.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);

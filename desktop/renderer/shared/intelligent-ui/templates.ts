@@ -43,53 +43,28 @@ const mealFactor = op(
 );
 const mealAmount = (grams: number) =>
   op('concat', op('round', op('mul', state('guests'), grams, mealFactor)), t('grams'));
+const sideDish = state('sideDish');
+const bySide = (potatoes: Expr, mushrooms: Expr, pumpkin: Expr) =>
+  op(
+    'if',
+    op('eq', sideDish, t('rosemaryRoastPotatoes')),
+    potatoes,
+    op('if', op('eq', sideDish, t('garlicMushrooms')), mushrooms, pumpkin),
+  );
+const sideAmount = (name: string, grams: number) => op('concat', name, ' · ', mealAmount(grams));
 export const meal: UIDocument = {
   version: 1,
   title: t('aWeekendAtTheTable'),
-  state: { guests: 6, appetite: t('regular') },
+  state: {
+    guests: 6,
+    appetite: t('regular'),
+    sideDish: t('rosemaryRoastPotatoes'),
+    sideBought: false,
+  },
   body: [
     {
-      id: 'intro',
-      type: 'hero',
-      label: t('aWeekendAtTheTable'),
-      meta: t('weekendTableDinnerAt1800'),
-      value: t('menuIntro'),
-    },
-    {
-      id: 'summary',
-      type: 'grid',
-      variant: 'three',
-      children: [
-        {
-          id: 'people',
-          type: 'metric',
-          label: t('guestCount'),
-          value: state('guests'),
-          unit: t('guests'),
-          appearance: { surface: 'soft', size: 'small' },
-        },
-        {
-          id: 'meat',
-          type: 'metric',
-          label: t('chickenToBuy'),
-          value: op('fixed', op('mul', state('guests'), 0.25, mealFactor), 2),
-          unit: 'kg',
-          appearance: { surface: 'soft', size: 'small' },
-        },
-        {
-          id: 'duration',
-          type: 'metric',
-          label: t('timeAtTheTable'),
-          value: 2,
-          unit: t('hours'),
-          appearance: { surface: 'soft', size: 'small' },
-        },
-      ],
-    },
-    {
       id: 'controls',
-      type: 'card',
-      label: t('customizeDinner'),
+      type: 'grid',
       children: [
         {
           id: 'guests',
@@ -108,43 +83,34 @@ export const meal: UIDocument = {
           options: [t('light'), t('regular'), t('hearty')],
           variant: 'quiet',
         },
-        {
-          id: 'control-note',
-          type: 'text',
-          value: t('portionHint'),
-          appearance: { size: 'small', emphasis: 'muted' },
-        },
       ],
     },
     {
       id: 'menu',
       type: 'section',
       label: t('tonightsMenu'),
+      value: t('menuIntro'),
       children: [
         {
-          id: 'menu-grid',
-          type: 'grid',
-          children: [
-            {
-              id: 'main',
-              type: 'media',
-              label: t('lemonHerbRoastChicken'),
-              value: t('mainServeFamilyStyleWithRosemary'),
-            },
-            {
-              id: 'side',
-              type: 'media',
-              label: t('rosemaryRoastPotatoes'),
-              value: t('sideGoldenAndCrispWithPan'),
-            },
-            {
-              id: 'veg',
-              type: 'media',
-              label: t('seasonalGreensAndSalad'),
-              value: t('sideDressTheGreensJustBefore'),
-            },
-            { id: 'dessert', type: 'media', label: t('fruitAndHotTea'), value: t('mealDessert') },
-          ],
+          id: 'side',
+          type: 'text',
+          label: t('selectedSide'),
+          bind: 'sideDish',
+          value: sideDish,
+        },
+        {
+          id: 'swap',
+          type: 'button',
+          label: t('swapSide'),
+          action: 'set',
+          changes: {
+            sideDish: bySide(
+              t('garlicMushrooms'),
+              t('herbRoastPumpkin'),
+              t('rosemaryRoastPotatoes'),
+            ),
+            sideBought: false,
+          },
         },
       ],
     },
@@ -164,11 +130,15 @@ export const meal: UIDocument = {
           value: mealAmount(250),
         },
         {
-          id: 'potatoes',
-          label: t('potatoes'),
+          id: 'hot-side',
+          label: t('hotSide'),
+          bind: 'sideBought',
           group: t('sidesAndFruit'),
-          description: t('rosemaryRoastPotatoes'),
-          value: mealAmount(200),
+          value: bySide(
+            sideAmount(t('potatoes'), 200),
+            sideAmount(t('kingOysterMushrooms'), 150),
+            sideAmount(t('pumpkin'), 180),
+          ),
         },
         {
           id: 'vegetables',
@@ -224,7 +194,6 @@ export const meal: UIDocument = {
         },
       ],
     },
-    { id: 'tips', type: 'callout', label: t('hostBreak'), value: t('ovenSchedule') },
     {
       id: 'follow',
       type: 'button',

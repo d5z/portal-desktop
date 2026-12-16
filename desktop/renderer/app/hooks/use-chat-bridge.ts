@@ -6,7 +6,8 @@ import type { AppModel } from '../models/app';
 import { validPlaceTarget } from '../../shared/lib/navigation';
 import { isChatSceneActivityMap } from '../../../shared/chat/activity';
 import { dshRuntime } from '../../plugins/dsh/runtime';
-import type { WorkSceneProgress, WorkTaskOverview } from '../../../shared/work/split';
+import type { WorkTaskOverview } from '../../../shared/work/split';
+import { sceneProgressReader } from '../../work/runtime/scene-progress';
 import type { WorkGoal, WorkItem } from '../../../shared/work/domain';
 import { readBeingThemeProposal, activeDesktopTheme } from '../../../shared/theme';
 import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat/connectors';
@@ -152,45 +153,18 @@ export function useChatBridge(
       endpoint = app.work.endpoint;
     if (!app.hasToken || !app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
-    let disposed = false;
-    let pending = false;
-    let changed = false;
-    const refresh = async () => {
-      if (pending) return;
-      pending = true;
-      do {
-        changed = false;
-        try {
-          const progress = await app.work.workRequest<WorkSceneProgress>(
-            'progress',
-            'GET',
-            undefined,
-            'work',
-            sceneId,
-          );
-          if (disposed || changed) continue;
-          visibleTasks.current = new Map(progress.targets.map((task) => [task.id, task]));
-          app.post({ type: 'beings:work-splits', revision, sceneId, progress });
-        } catch {
-          if (disposed || changed) continue;
-          visibleTasks.current.clear();
-          app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
-        }
-      } while (changed && !disposed);
-      pending = false;
-    };
-    const invalidate = () => {
-      changed = true;
-      void refresh();
-    };
-    refreshWorkProgress.current = invalidate;
+    const { refresh, dispose } = sceneProgressReader(app.work, sceneId, (progress) => {
+      visibleTasks.current = new Map(progress?.targets.map((task) => [task.id, task]));
+      app.post({ type: 'beings:work-splits', revision, sceneId, progress });
+    });
+    refreshWorkProgress.current = refresh;
     void refresh();
     const stop = app.api.onWorkChanged?.((changedEndpoint) => {
-      if (changedEndpoint === endpoint) invalidate();
+      if (changedEndpoint === endpoint) void refresh();
     });
     window.addEventListener('focus', refresh);
     return () => {
-      disposed = true;
+      dispose();
       visibleTasks.current.clear();
       stop?.();
       refreshWorkProgress.current = undefined;

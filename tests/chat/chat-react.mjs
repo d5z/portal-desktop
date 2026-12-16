@@ -713,6 +713,10 @@ try {
   assert.equal(requests.length, 1); assert.equal(requests[0].attachments[0].media_type, 'image/png'); assert.equal(requests[0].attachments[0].data, image.toString('base64'));
   assert.equal(await frame.locator('.run-activity').count(), 1, 'One process record per completed turn');
   assert.equal(await frame.locator('.run-activity.running').count(), 0);
+  const chevronGap = summary => summary.evaluate(el =>
+    el.querySelector('.run-chevron').getBoundingClientRect().left -
+    el.querySelector('.run-elapsed').getBoundingClientRect().right);
+  assert.equal(await chevronGap(frame.locator('.run-activity > summary')), 8, 'The hidden scene leaves no space after the duration');
   await frame.locator('.run-activity > summary').click(); assert.match(await frame.locator('.run-list').innerText(), /fixture.txt/);
   assert.equal(await frame.locator('.run-tool-details pre').count(), 0, 'Collapsed tool details do not mount full output');
   await frame.locator('.run-entry[data-tool] > summary').click();
@@ -762,6 +766,7 @@ try {
   await post({type:'beings:reasoning-display',show:true});
   const thinkingSummary = frame.locator('.run-activity.running > summary');
   assert.equal(await thinkingSummary.locator('.message-scene').textContent(), 'Desktop');
+  assert.equal(await chevronGap(thinkingSummary), 8, 'The chevron follows the live timer');
   const thinkingSpinner = thinkingSummary.locator('.run-icon');
   const restingBackground = await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor);
   await thinkingSpinner.hover();

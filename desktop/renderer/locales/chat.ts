@@ -834,6 +834,7 @@ export const messages = {
     en: 'Edit “{intelligentUITargetTitle}”',
     zh: '修改「{intelligentUITargetTitle}」',
   },
+  interfaceOptionSelected: { en: 'Yes', zh: '已选' },
   cancelInterfaceEditsForThisMessage: {
     en: 'Cancel interface edits for this message',
     zh: '取消本条界面修改',

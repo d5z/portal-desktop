@@ -10,6 +10,7 @@ import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town/id
 import {
   workLatestDelivery,
   workReviewExecution,
+  workRunRoot,
   workStages,
   workVerdicts,
   type WorkItem,
@@ -20,7 +21,7 @@ import {
 import { directoryProject } from '../../agent-bridge/project-identity';
 import { archiveWorkDelivery, compareWorkFiles } from '../deliveries';
 import { AgentError } from '../../agent-bridge/protocol';
-import { queueBlocker, recordWorkExecution, setWorkStage, workRunRoot } from '../execution';
+import { queueBlocker, recordWorkExecution, setWorkStage } from '../execution';
 import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
@@ -458,6 +459,7 @@ export async function itemRequest(
         value = file;
         if (
           lastResult?.status === 'done' &&
+          !lastResult.needsInput &&
           !lastResult.files?.some((saved) => saved.source === file)
         )
           archive = await archiveWorkDelivery(

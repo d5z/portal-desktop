@@ -84,12 +84,16 @@ using System;
 using System.IO;
 public class Fixture {
   public static int Main(string[] args) {
+    string ready = Environment.GetEnvironmentVariable("HEART_PORTAL_READY_FILE");
+    if (File.Exists(ready)) return 42;
+    File.WriteAllText(ready, Environment.GetEnvironmentVariable("HEART_PORTAL_READY_NONCE"));
     string mode = File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mode")).Trim();
     Console.Error.WriteLine("engine-fixture " + mode);
     return mode == "conflict" ? 73 : 17;
   }
 }
 '@`);
+  await writeFile(path.join(f.root, '.portal-ready.json'), 'previous launch');
   await writeFile(path.join(f.root, 'mode'), 'conflict');
   await writeFile(path.join(f.root, 'portal.err.log'), 'older-crash-evidence');
   await f.run();

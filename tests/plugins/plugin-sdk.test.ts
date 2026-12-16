@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { PluginWorkTaskDetail } from '../../plugins/sdk/work';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,13 @@ const delta = 'event: content_block_delta\ndata: {"delta":{"text":"建议"}}\n\n
 const stop = 'event: message_stop\ndata: {}\n\n';
 
 describe('Grove SDK capabilities and lifecycle', () => {
+  it('supports dependency summaries without expanding the 1.10 wakeup union', () => {
+    for (const minSdkVersion of ['1.10.0', '1.11.0']) {
+      expect(parsePluginManifest({ ...manifest, minSdkVersion }).minSdkVersion).toBe(minSdkVersion);
+    }
+    expectTypeOf<NonNullable<PluginWorkTaskDetail['wakeup']>['kind']>()
+      .toEqualTypeOf<'task_done' | 'children_done' | 'at'>();
+  });
   it('classifies public/private reads and rejects arbitrary operations', () => {
     for (const kind of ['seeds', 'home', 'grove', 'contacts']) expect(capabilityFor('town.query', { kind })).toBe('town.public.read');
     for (const kind of ['inbox', 'bonfire', 'scrolls', 'my-scrolls']) expect(capabilityFor('town.query', { kind })).toBe('town.private.read');

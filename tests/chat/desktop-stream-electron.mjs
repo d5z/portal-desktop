@@ -378,6 +378,9 @@ try {
   await examples.getByRole('button', { name: '播放', exact: true }).waitFor();
   await capture('06-examples');
   await picker.selectOption('meal');
+  await examples.getByRole('button', { name: '换一道配菜', exact: true }).click();
+  await examples.locator('.iui-task-value').filter({ hasText: '杏鲍菇 · 900 克' }).waitFor();
+  await capture('06-meal');
   await clickWhenPointerReady(
     page,
     examples.getByRole('button', { name: '继续细化食谱与预算 →', exact: true }),
@@ -386,12 +389,54 @@ try {
   const draft = await input.evaluate((node) => node.editor.getMarkdown());
   assert.match(draft, /^\/ui\s+请按当前人数和食量细化食谱与采购预算。/);
   assert.match(draft, /用餐人数[:：]\s*6/);
+  assert.match(draft, /蒜香杏鲍菇/);
   assert.ok(docs.includes('beings://chat/ui-examples.html'));
   assert.ok(!docs.some((url) => url === 'beings://chat/' || url.endsWith('/chat.html')));
   assert.equal(await reply.count(), 1);
   assert.equal(requests.length, 4);
   assert.deepEqual(errors, []);
   console.log('PASS independent example page, animation, return to draft without sending');
+  const meal = await submit('帮我做一份今天的食谱');
+  meal.event('thinking', { text: '按三餐整理。' });
+  await live.waitFor();
+  const recipe = JSON.stringify({
+    version: 1,
+    title: '今日食谱',
+    state: {},
+    body: [
+      { id: 'hero', type: 'hero', label: '今天的减脂食谱', meta: '1 人份参考 · 米饭按熟重，燕麦和面条按干重' },
+      { id: 'breakfast', type: 'text', value: '早餐搭配燕麦和牛奶' },
+      { id: 'ingredients', type: 'checklist', label: '准备食材', items: [{id: 'oats', label: '燕麦'}] },
+    ],
+  });
+  const split = recipe.indexOf('{"id":"breakfast"');
+  meal.delta('```intelligent-ui\n' + recipe.slice(0, split));
+  const card = panel.locator('.message.being .intelligent-ui');
+  await card.locator('.iui-status-dot').waitFor();
+  assert.equal(await card.locator('.iui-continue').count(), 0);
+  await card.getByRole('heading', { name: '今天的减脂食谱' }).waitFor();
+  const layout = await card.evaluate((el) => ({
+    width: el.clientWidth,
+    row: el.closest('.message-bubble-row').clientWidth,
+    overflow: el.scrollWidth - el.clientWidth,
+  }));
+  assert.ok(layout.width >= layout.row * 0.65 && layout.overflow <= 1, JSON.stringify(layout));
+  await capture('07-recipe-stream');
+  meal.delta(recipe.slice(split) + '\n```');
+  meal.finish();
+  await card.getByText('早餐搭配燕麦和牛奶').waitFor();
+  await card.locator('.iui-status-dot').waitFor({ state: 'detached' });
+  assert.equal(await card.evaluate((el) => el.clientWidth), layout.width);
+  const oats = card.getByRole('checkbox', { name: '燕麦' });
+  await oats.check();
+  assert.equal(await oats.evaluate((el) => getComputedStyle(el, '::before').content), 'none',
+    'The shell switch thumb must not cover the checklist checkmark');
+  await card.getByRole('button', { name: '带入草稿', exact: true }).click();
+  await panel.locator('.iui-context-target').getByText('修改「今日食谱」').waitFor();
+  await panel.locator('[data-ui-selection]').filter({ hasText: '燕麦 已选' }).waitFor();
+  assert.equal(requests.length, 5, 'Referencing a recipe does not send another message');
+  assert.deepEqual(errors, []);
+  console.log('PASS packaged Intelligent UI preserves its width from the first block to completion');
 } catch (error) {
   if (page && !page.isClosed()) {
     console.error((await page.locator('#chat-frame').ariaSnapshot()).slice(-1400), errors);

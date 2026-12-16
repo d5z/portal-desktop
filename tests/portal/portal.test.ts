@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
+import * as foreground from '../../desktop/main/portal/foreground-record';
+import * as status from '../../desktop/main/portal/status';
 import { portalConfig } from '../../desktop/main/portal/config';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import type { Settings } from '../../desktop/shared/types';
@@ -25,6 +28,71 @@ async function fixture() {
   return { dir, portal, spawn, children };
 }
 describe('Portal supervision', () => {
+  it('starts each Windows child with no previous readiness file for readers to hold open', async () => {
+    const f = await fixture();
+    const previous = path.join(f.dir, '.portal-ready.json');
+    const start = f.spawn.getMockImplementation()!;
+    const observed: boolean[] = [];
+    f.spawn.mockImplementation(() => {
+      observed.push(existsSync(previous));
+      return start();
+    });
+    const platform = process.platform;
+    const record = vi.spyOn(foreground, 'saveForegroundRecord').mockImplementation(() => {});
+    try {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      await writeFile(previous, JSON.stringify({ pid: 12345, nonce: 'old' }));
+      await f.portal.start(settings, connection);
+      const env = (f.spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }])[2].env;
+      expect(env.HEART_PORTAL_READY_FILE).toBe(previous);
+      await writeFile(previous, JSON.stringify({ pid: 12345, nonce: env.HEART_PORTAL_READY_NONCE }));
+      vi.useFakeTimers();
+      f.children[0].emit('exit', 0);
+      await vi.advanceTimersByTimeAsync(5000);
+      f.children[1].emit('exit', 0);
+      expect(observed).toEqual([false, false]);
+      await mkdir(previous, { recursive: true });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(f.spawn).toHaveBeenCalledTimes(2);
+      expect(f.portal.managing).toBe(false);
+      expect(f.portal.state.phase).toBe('error');
+      await expect(f.portal.start(settings, connection)).rejects.toMatchObject({ reason: 'ready-file-unavailable' });
+      expect(f.portal.managing).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform });
+      record.mockRestore();
+      await f.portal.stop();
+    }
+  });
+  it('rejects an exit during the last readiness read without promising a retry', async () => {
+    const f = await fixture();
+    await f.portal.start(settings, connection);
+    const phases: string[] = [];
+    f.portal.on('state', state => phases.push(state.phase));
+    vi.useFakeTimers();
+    const read = vi.spyOn(status, 'readPortalReady').mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 2000);
+      f.children[0].emit('exit', 1);
+      return true;
+    });
+    try {
+      await Promise.all([
+        expect(f.portal.waitReady()).rejects.toThrow('启动检查期间退出'),
+        vi.advanceTimersByTimeAsync(100),
+      ]);
+      expect(phases).not.toContain('reconnecting');
+      expect(f.portal.managing).toBe(false);
+    } finally { read.mockRestore(); }
+  });
+  it('keeps previous Being output out of a failed foreground launch', async () => {
+    const f = await fixture();
+    f.portal.state = { phase: 'stopped', beingEndpoint: 'https://example.org/previous', message: '', logs: ['previous output'] };
+    await f.portal.start(settings, connection);
+    f.children[0].stderr.write('new launch failed\n');
+    f.children[0].emit('exit', 1);
+    await expect(f.portal.waitReady()).rejects.toThrow();
+    expect(f.portal.state.logs).toEqual(['new launch failed']);
+  });
   it('isolates managed interpreters from developer shell settings and keeps the project PATH', async () => {
     const f = await fixture();
     const overrides = {
@@ -46,6 +114,8 @@ describe('Portal supervision', () => {
       expect(process.env.NODE_OPTIONS).toBe(overrides.NODE_OPTIONS);
     } finally {
       vi.unstubAllEnvs();
+      // The fake PID must never reach Windows taskkill.
+      f.children[0]?.emit('exit', 0);
       await f.portal.stop();
     }
   });

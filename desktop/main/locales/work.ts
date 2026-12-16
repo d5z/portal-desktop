@@ -1193,6 +1193,10 @@ export const messages = {
   },
 
   // Automation, blockers and callbacks
+  reworkNeedsInput: {
+    en: 'No new delivery. Please provide more details to continue.\n\n{message}',
+    zh: '本轮没有新交付，请补充信息后继续。\n\n{message}',
+  },
   blockerAction: {
     en: 'Choose an action. Notes may contain up to 2,000 characters.',
     zh: '请选择处理方式，备注限 2000 字。',

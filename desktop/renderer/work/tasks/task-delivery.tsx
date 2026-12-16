@@ -15,6 +15,7 @@ import {
   type WorkItem,
 } from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
+import { reworkDraft } from '../models/rework-context';
 import { WorkButton } from '../components/controls';
 import { WorkCriterion } from '../components/description';
 import styles from '../work.module.scss';
@@ -23,6 +24,7 @@ import detailStyles from '../components/item-details.module.scss';
 export function WorkDeliveryChecks({
   item,
   run,
+  summary = '',
   editable,
   work,
   draftRework,
@@ -31,6 +33,7 @@ export function WorkDeliveryChecks({
 }: {
   item: WorkItem;
   run: WorkExecutionVersion;
+  summary?: string;
   editable: boolean;
   work: WorkModel;
   draftRework?: (message: string) => void;
@@ -59,19 +62,17 @@ export function WorkDeliveryChecks({
           variant={returned.length ? 'primary' : 'secondary'}
           disabled={busy}
           title={t('draftFeedbackHint')}
-          onClick={() => {
-            const version = run.deliveryVersion ? ' v' + run.deliveryVersion : '';
-            const request = t('reworkRequest', { title: item.title, version });
-            const feedback = returned
-              .map((row) => `- ${criteria?.[row.index]}\n  ${row.evidence}`)
-              .join('\n\n');
+          onClick={() =>
             draftRework(
-              request +
-                (feedback
-                  ? t('reworkFeedback', { planVersion: run.planVersion, feedback })
-                  : t('changesNeeded')),
-            );
-          }}
+              reworkDraft(
+                item,
+                run,
+                summary,
+                returned.map((row) => `- ${criteria?.[row.index]}\n  ${row.evidence}`).join('\n\n'),
+                work.results.entries,
+              ),
+            )
+          }
         >
           {returned.length ? t('draftFeedback', { length: returned.length }) : t('requestChanges')}
         </WorkButton>
@@ -247,9 +248,11 @@ export function WorkDeliveryRow({
       : workStatus[run.status];
   const title = run.deliveryVersion
     ? t('deliveryVersion', { deliveryVersion: run.deliveryVersion })
-    : review
-      ? t('reviewResult')
-      : t('runResult');
+    : run.needsInput
+      ? t('requestedDetails')
+      : review
+        ? t('reviewResult')
+        : t('runResult');
   const versions = [
     run.goalRevision && t('goalVVersion', { version: run.goalRevision.version }),
     run.planVersion && t('requirementsVersion', { planVersion: run.planVersion }),

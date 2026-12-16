@@ -242,10 +242,17 @@
     color: var(--chat-secondary);
     font: 400 var(--font-xs) / 18px var(--font-sans);
 
-    > span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    > svg {
+      flex: none;
+    }
+
+    > span > :first-child {
+      color: var(--chat-ink);
+      font-weight: 500;
+    }
+
+    [data-ui-selection] {
+      color: var(--chat-secondary);
     }
   }
 
@@ -268,6 +275,14 @@
     }
     &:disabled {
       color: var(--neutral-disabled);
+    }
+  }
+
+  @media (pointer: coarse) {
+    #input-area .iui-context-target > button {
+      flex-basis: var(--touch-target);
+      width: var(--touch-target);
+      height: var(--touch-target);
     }
   }
 

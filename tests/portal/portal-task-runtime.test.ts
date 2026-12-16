@@ -78,7 +78,8 @@ it('reuses concurrent installs and repairs a damaged interpreter from the app co
     const node = 'node/node';
     const launcher = process.platform === 'win32' ? 'node/bin/pnpm.cmd' : 'node/bin/pnpm';
     const pnpm = 'pnpm/bin/pnpm.mjs';
-    for (const executable of [python, node, launcher, pnpm]) {
+    const preload = 'node/bin/pnpm-paths.cjs';
+    for (const executable of [python, node, launcher, pnpm, preload]) {
       const target = path.join(source, executable);
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, 'bundled interpreter', { mode: 0o755 });
@@ -86,11 +87,11 @@ it('reuses concurrent installs and repairs a damaged interpreter from the app co
     const pi = 'pi/cli.js';
     await mkdir(path.join(source, 'pi'));
     await writeFile(path.join(source, pi), 'bundled Pi', { mode: 0o644 });
-    await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { path: python }, node: { path: node }, pi: { path: pi }, pnpm: { path: pnpm } }));
+    await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { path: python }, node: { path: node }, pi: { path: pi }, pnpm: { path: pnpm, preload } }));
     const shared = path.join(profile, 'portal-runtimes', id);
     const installs = () => Promise.all(Array.from({ length: 6 }, () => ensurePortalRuntime(binary, profile)));
     expect(await installs()).toEqual(Array(6).fill(shared));
-    for (const file of [launcher, pnpm]) {
+    for (const file of [launcher, pnpm, preload]) {
       await rm(path.join(shared, file));
       expect(await installs()).toEqual(Array(6).fill(shared));
       expect(await readFile(path.join(shared, file), 'utf8')).toBe('bundled interpreter');
