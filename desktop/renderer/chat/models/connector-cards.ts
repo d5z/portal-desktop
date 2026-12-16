@@ -6,6 +6,7 @@ import {
 } from '../../../shared/chat/connectors';
 import type { ChatItem, Message } from './chat';
 import { inCurrentScene } from './scenes';
+import { placeReplyActivity } from './reply-bubbles';
 import { type MessageScene } from '../../shared/models/chat-activity';
 
 export function connectorCardKey(action: ChatConnectorAction) {
@@ -18,7 +19,8 @@ type ConnectorEntry =
   | { action: ChatConnectorAction; turnId?: string; savedRecord?: ChatConnectorRecord }
   | { record: ChatConnectorRecord };
 
-export function connectorCards(items: ChatItem[], scene: MessageScene) {
+export function connectorCards(timeline: ChatItem[], scene: MessageScene) {
+  const items = placeReplyActivity(timeline);
   const cards = new Map<string, Map<string, ConnectorEntry>>();
   const replies = new Map<string | undefined, Message>();
   const latestUser = items.findLastIndex(
@@ -91,6 +93,28 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
               ? undefined
               : turnId,
         });
+      }
+    }
+  }
+  // A fresh receipt changes the reference's expiry, while the OAuth account
+  // stays the same. Keep the newest receipt per account on each reply.
+  for (const entries of cards.values()) {
+    const latest = new Map<string, { key: string; expiry: number }>();
+    for (const [key, entry] of entries) {
+      const action = 'action' in entry
+        ? entry.action
+        : entry.record.kind === 'reauthorize' && key.startsWith('reauthorize:')
+          ? chatConnectorAction({ kind: 'reauthorize', reference: key.slice('reauthorize:'.length) })
+          : undefined;
+      if (action?.kind !== 'reauthorize') continue;
+      const target = action.releaseId + '/' + action.connectionId;
+      const expiry = Date.parse(action.expires_at);
+      const previous = latest.get(target);
+      if (previous && previous.expiry > expiry) {
+        entries.delete(key);
+      } else {
+        if (previous) entries.delete(previous.key);
+        latest.set(target, { key, expiry });
       }
     }
   }
