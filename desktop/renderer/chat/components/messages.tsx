@@ -26,7 +26,16 @@ import {
 import { type PlaceTarget } from '../../shared/lib/navigation';
 import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
-import { memo, Fragment, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  memo,
+  Fragment,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { type ChatState, type ChatRuntime, type ChatItem, type Message } from '../models/chat';
 import { type Run } from '../../shared/models/chat-activity';
 import { inCurrentScene, isGlobalBeingMessage, sceneName } from '../models/scenes';
@@ -43,7 +52,12 @@ import { ChatStatusRow } from '../../shared/components/chat-status-row';
 import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatBridge } from '../services/bridge';
 import { BeingThemePreview, extractBeingThemePreview } from './being-theme-preview';
-import { ConnectorCard, ConnectorRecord, type CardEntry } from './connector-card';
+import {
+  ConnectorCard,
+  ConnectorCardRenderer,
+  ConnectorRecord,
+  type CardEntry,
+} from './connector-card';
 import { connectorCards } from '../models/connector-cards';
 
 const colors = {
@@ -192,8 +206,10 @@ export function ChatMessages({
     timelineItems,
     state.mainSceneId || state.currentScene.sceneId,
   );
+  const customCard = useContext(ConnectorCardRenderer);
+  const ActionCard = customCard ?? ConnectorCard;
   const chatConnectorCards =
-    !mobileWeb && state.desktop && state.embedded
+    customCard || (!mobileWeb && state.desktop && state.embedded)
       ? connectorCards(timelineItems, state.currentScene)
       : undefined;
   const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
@@ -309,7 +325,7 @@ export function ChatMessages({
           <ConnectorRecord key={record.key} record={record} bridge={bridge} />
         ))}
         {Array.from(groups, ([key, { entries, turnId }]) => (
-          <ConnectorCard
+          <ActionCard
             key={key}
             entries={entries}
             bridge={bridge}

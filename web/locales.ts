@@ -1,6 +1,54 @@
 import { translator } from '../desktop/shared/i18n';
 
 export const messages = {
+  homeApps: { en: 'Apps', zh: '应用' },
+  cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
+  homeMismatch: {
+    en: 'Check that Home and this chat are connected to the same Being.',
+    zh: '请确认 Home 与当前对话连接的是同一个 Being。',
+  },
+  homeUnavailable: {
+    en: 'Open Being Home to sign in or manage access. If your browser cannot use the Home session here, continue in Home.',
+    zh: '请打开 Being Home 登录或管理授权。若浏览器无法在此访问 Home 会话，请在 Home 中继续。',
+  },
+  openHome: { en: 'Open Being Home', zh: '打开 Being Home' },
+  closeHome: { en: 'Close Being Home', zh: '关闭 Being Home' },
+  refreshHome: { en: 'Refresh status', zh: '刷新状态' },
+  connectApp: { en: 'Connect app', zh: '连接应用' },
+  reviewInHome: {
+    en: 'Review this app and its permissions in Being Home.',
+    zh: '请在 Being Home 核对应用及授权范围。',
+  },
+  authorizeAgain: { en: 'Reauthorize original account', zh: '重新授权原账号' },
+  toolAccess: { en: 'Tool permissions', zh: '工具权限' },
+  searchApps: { en: 'Search apps', zh: '搜索应用' },
+  moreApps: { en: 'Load more apps', zh: '加载更多应用' },
+  noApps: { en: 'No matching cloud apps', zh: '暂无匹配的云端应用' },
+  manageApp: { en: 'Manage', zh: '管理' },
+  noComputer: {
+    en: 'Cloud computer is not enabled for this Being.',
+    zh: '当前 Being 尚未开启云电脑。',
+  },
+  computerOff: { en: 'Not initialized', zh: '尚未初始化' },
+  computerReady: { en: 'Running · Ready to connect', zh: '运行中 · 可以连接' },
+  computerFailed: {
+    en: 'Check pop-up permissions and refresh the computer status before retrying.',
+    zh: '请检查浏览器弹窗权限，刷新云电脑状态后重试。',
+  },
+  openComputer: { en: 'Open desktop', zh: '打开桌面' },
+  wakeComputer: { en: 'Start computer', zh: '启动云电脑' },
+  stopComputer: { en: 'Stop computer', zh: '停止云电脑' },
+  stopWarning: {
+    en: 'Stopping interrupts running tasks. Stop this cloud computer?',
+    zh: '停止将中断正在执行的任务，确认停止这台云电脑吗？',
+  },
+  keepRunning: { en: 'Keep running', zh: '继续运行' },
+  welcomeTitle: { en: 'Start with an idea', zh: '从一个想法开始' },
+  welcomeHint: {
+    en: 'Connect your Being to continue the conversation.',
+    zh: '连接你的 Being，继续对话。',
+  },
+  myBeing: { en: 'Connect my Being', zh: '连接我的 Being' },
   invalidPairingRequest: { en: 'Invalid pairing request.', zh: '无效的配对请求。' },
   pairingInProgressWaitForIt: {
     en: 'Pairing in progress. Wait for it to finish or cancel the request.',

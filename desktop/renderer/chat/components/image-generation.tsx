@@ -1,7 +1,17 @@
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   type GenerationSnapshot,
   type ImageGenerationJob,
@@ -21,6 +31,8 @@ import {
 } from '../services/image-generations';
 import { useNearViewport } from '../../shared/hooks/use-near-viewport';
 import { ChatStatusRow } from '../../shared/components/chat-status-row';
+
+export const GenerationQueryContext = createContext<typeof imageGenerationQuery | null>(null);
 
 const labels: Record<GenerationSnapshot['status'], string> = {
   queued: t('queued'),
@@ -186,16 +198,17 @@ function ImageGenerationCard({
   const [loadedImages, setLoadedImages] = useState<Record<string, number>>({});
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const watcher = useRef<ReturnType<typeof watchImageGeneration> | null>(null);
+  const query = useContext(GenerationQueryContext) ?? imageGenerationQuery;
   useEffect(() => {
     if (!ready) return;
     setFailedImage(null);
-    const current = watchImageGeneration(job, imageGenerationQuery(endpoint, being), setState);
+    const current = watchImageGeneration(job, query(endpoint, being), setState);
     watcher.current = current;
     return () => {
       current.stop();
       watcher.current = null;
     };
-  }, [job, endpoint, being, ready]);
+  }, [job, endpoint, being, ready, query]);
   const snapshot = state.snapshot;
   useEffect(() => {
     report(job.client_request_id, snapshot);
@@ -453,6 +466,7 @@ export function ImageGenerationAnswer({
   children: ReactNode | ((text: string, blockId: string) => ReactNode);
 }) {
   const blocks = useMemo(() => imageGenerationBlocks(text), [text]);
+  const webQuery = useContext(GenerationQueryContext);
   const hasReceipt = blocks.some((block) => block.kind === 'receipt');
   if (!text || (!hasReceipt && typeof children !== 'function'))
     return <>{typeof children === 'function' ? children(text, '') : children}</>;
@@ -511,7 +525,7 @@ export function ImageGenerationAnswer({
               </p>
             );
           seen.add(identity);
-          if (!enabled)
+          if (!enabled && !webQuery)
             return (
               <div key={block.id} className="image-generation-message" role="status">
                 {t('imageReceipts', { count: receipt.jobs.length })}

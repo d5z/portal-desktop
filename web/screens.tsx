@@ -1,3 +1,4 @@
+import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { preference, saveLanguage } from './language';
 import type { LanguagePreference } from '../desktop/shared/i18n';
 import { t } from './locales';
@@ -40,6 +41,8 @@ export function TabNavigation({
       {tabs.map((tab) => (
         <button
           key={tab.view}
+          title={tab.label}
+          aria-label={tab.label}
           className={active === tab.view ? 'active' : ''}
           aria-current={active === tab.view ? 'page' : undefined}
           onClick={() => navigate(tab.view)}
@@ -51,26 +54,25 @@ export function TabNavigation({
     </nav>
   );
 }
-export function ChatWelcome({
-  connect,
-  navigate,
-  logo,
-}: {
-  connect(): void;
-  navigate(view: string): void;
-  logo: string;
-}) {
+export function ChatWelcome({ connect, logo }: { connect(): void; logo: string }) {
   return (
-    <div className="ios-welcome">
-      <img className="web-welcome-logo" src={logo} alt="" />
-      <h2>{t('connectYourBeing')}</h2>
-      <p>{t('startAConversationOrPickUp')}</p>
-      <button className="ios-main-button" onClick={connect}>
-        {t('connectBeing')}
-      </button>
-      <button className="ios-text-button" onClick={() => navigate('town')}>
-        {t('visitTown')}
-        <Icon name="chevron" size={15} />
+    <div id="welcome" className="welcome-login">
+      <div className="welcome-intro">
+        <img className="welcome-logo" src={logo} alt="" width={88} height={88} />
+        <h1>{t('welcomeTitle')}</h1>
+        <p>{t('welcomeHint')}</p>
+      </div>
+      <button className="welcome-connect welcome-login-button" onClick={connect}>
+        <span>{t('myBeing')}</span>
+        <span className="welcome-connect-arrow" aria-hidden="true">
+          <Glyph
+            name="arrow-up-right-16"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+          />
+        </span>
       </button>
     </div>
   );
@@ -242,6 +244,7 @@ export function SettingsPage({
   readingSize,
   setReadingSize,
   connect,
+  openHome,
   pair,
   logo,
 }: {
@@ -254,6 +257,7 @@ export function SettingsPage({
   readingSize: number;
   setReadingSize(value: number): void;
   connect(): void;
+  openHome(): void;
   pair(): void;
   logo: string;
 }) {
@@ -282,6 +286,18 @@ export function SettingsPage({
           </span>
           <span className="ios-row-value">
             {connected ? commonText('connected') : commonText('disconnected')}
+          </span>
+          <Icon name="chevron" size={16} />
+        </button>
+        <button className="ios-list-row" onClick={openHome}>
+          <span className="ios-icon-tile blue">
+            <Icon name="grid" />
+          </span>
+          <span className="ios-row-copy">
+            <strong>Being Home</strong>
+            <small>
+              {t('homeApps')} · {t('cloudComputer')}
+            </small>
           </span>
           <Icon name="chevron" size={16} />
         </button>

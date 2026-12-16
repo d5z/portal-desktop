@@ -1,30 +1,21 @@
+@use '../../desktop/renderer/shared/styles/chat-palette';
+
 :root {
-  --ios-blue: #527462;
-  --ios-bg: #f5f6f3;
-  --ios-card: #fff;
-  --ios-label: #29332f;
-  --ios-secondary: #8b948f;
-  --ios-separator: #e7eae5;
-  --ios-soft-blue: #e9efe8;
+  --ios-blue: var(--chat-link);
+  --ios-bg: var(--workspace-panel);
+  --ios-card: var(--neutral-raised);
+  --ios-label: var(--neutral-text);
+  --ios-secondary: var(--neutral-secondary);
+  --ios-separator: var(--neutral-border);
+  --ios-soft-blue: color-mix(in srgb, var(--chat-link) 10%, transparent);
   --bg: var(--ios-bg);
   --text: var(--ios-label);
-  --secondary: #707a73;
-  --muted: var(--ios-secondary);
+  --secondary: var(--neutral-secondary);
+  --muted: var(--neutral-tertiary);
   --line: var(--ios-separator);
-  --surface: #eef1eb;
+  --surface: var(--neutral-inset);
   --control: var(--ios-card);
-  --accent: var(--ios-blue);
+  --hover: var(--neutral-card);
+  --accent: var(--chat-action);
   --button-text: #fff;
-}
-
-:root[data-theme='dark'] {
-  --ios-blue: #58b77d;
-  --ios-bg: #191919;
-  --ios-card: #252525;
-  --ios-label: #e5e5e5;
-  --ios-secondary: #999;
-  --ios-separator: #333;
-  --ios-soft-blue: #263b2f;
-  --secondary: #aaa;
-  --surface: #303030;
 }

@@ -1,4 +1,37 @@
-@use './styles/chat-tokens';
-@use './styles/chat-base';
-@use './styles/chat-navigation';
 @use './styles/chat-model-settings';
+
+html,
+body {
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+.web-home-card {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  a {
+    color: var(--chat-link);
+    justify-self: start;
+  }
+}
+
+@media (max-width: 640px) {
+  #chat-index {
+    display: none;
+  }
+  input,
+  textarea,
+  select {
+    font-size: max(16px, var(--font-body));
+  }
+  button {
+    touch-action: manipulation;
+  }
+  #settings-panel .provider-items {
+    grid-template-columns: 1fr;
+  }
+  #settings-panel .model-targets {
+    flex-wrap: wrap;
+  }
+}
