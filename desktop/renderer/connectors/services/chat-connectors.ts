@@ -158,7 +158,6 @@ async function resolveChatConnectorAction(
       iconURL,
     };
     if (action.kind === 'reauthorize') {
-      if (!detail.app.account_providers.includes('feishu')) return null;
       const account = detail.connector.accounts.find((item) => item.id === action.connectionId);
       if (
         account?.auth_type !== 'oauth2' ||

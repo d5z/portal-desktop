@@ -364,7 +364,7 @@ export function completeToolActivity(
       entry.connectorActions?.some((action) => action.kind === 'reauthorize')
     ) {
       entry.error = true;
-      entry.nextAction = t('feishuUserPermissions');
+      entry.nextAction = t('connectorReauthorizationRequired');
     }
   }
   if (!entry.error) {

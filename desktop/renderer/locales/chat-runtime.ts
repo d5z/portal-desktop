@@ -96,9 +96,9 @@ export const messages = {
     en: 'Ask the app owner to enable and publish the required permissions on the Feishu Open Platform.',
     zh: '请应用负责人在飞书开放平台开通并发布所需权限。',
   },
-  feishuUserPermissions: {
-    en: 'Authorize this Feishu account again. Return to chat and check the original result before retrying.',
-    zh: '当前飞书账号缺少用户授权。请重新授权后回到聊天，核对原操作结果后再试。',
+  connectorReauthorizationRequired: {
+    en: 'Reauthorize the original account, then return to chat and check the original result before retrying.',
+    zh: '请为原账号重新授权，然后回到聊天，核对原操作结果后再试。',
   },
   toolFailedTheServerProvidedNo: {
     en: 'Tool failed. The server provided no details.',
