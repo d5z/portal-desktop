@@ -1,5 +1,6 @@
 import type { WorkDeliveryFile } from '../../../shared/work/domain';
 import { WorkIcon } from '../icons/work-icon';
+import { FileTypeIcon } from './file-type-icon';
 import { LocalFileLink } from './local-file-link';
 import styles from './work-artifact-file.module.scss';
 
@@ -18,7 +19,7 @@ export function WorkArtifactFile({
         unavailable={(reason) => <small className={styles.unavailable}>{reason}</small>}
       >
         <span className={styles.icon}>
-          <WorkIcon name="file" width="20" height="20" />
+          <FileTypeIcon path={file.name} compact />
         </span>
         <span className={styles.name} title={file.name}>
           {file.name}

@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import { WorkSplit } from '../../shared/components/work-split';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { WorkProject } from '../../../shared/work/types';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import {
@@ -20,7 +20,7 @@ import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import type { PlaceTarget } from '../../shared/lib/navigation';
-import { cleanContent } from '../../shared/lib/clean-content';
+import { useDeliverySummary } from '../hooks/use-delivery-summary';
 import { hasWorkRequirements } from '../models/requirements';
 import { WorkTaskAssignment, WorkTaskRow, workStageChoices } from './task-row';
 import { WorkSubtasks } from './subtasks';
@@ -149,40 +149,11 @@ export function WorkTaskDetail({
   const splits = work.snapshot?.splits?.filter((record) =>
     record.targets.some((target) => target.id === item.id),
   );
-  const deliveryId = shownDelivery?.resultId;
-  const latestResult = deliveryId
-    ? work.results.entries.find((result) => result.id === deliveryId)
-    : undefined;
-  const missingResultId = latestResult ? undefined : deliveryId;
-  const endpoint = work.endpoint;
-  const [archivedResult, setArchivedResult] = useState<{
-    endpoint: string;
-    id: string;
-    summary?: string;
-    failed?: boolean;
-  }>();
-  useEffect(() => {
-    if (!endpoint || !missingResultId) return;
-    let active = true;
-    void work
-      .workRequest<{ summary: string }>('results/' + encodeURIComponent(missingResultId))
-      .then(
-        ({ summary }) => {
-          if (active) setArchivedResult({ endpoint, id: missingResultId, summary });
-        },
-        () => {
-          if (active) setArchivedResult({ endpoint, id: missingResultId, failed: true });
-        },
-      );
-    return () => {
-      active = false;
-    };
-  }, [endpoint, missingResultId, work]);
-  const archived =
-    archivedResult?.endpoint === endpoint && archivedResult.id === missingResultId
-      ? archivedResult
-      : undefined;
-  const latestSummary = cleanContent((latestResult || archived)?.summary || '').trim();
+  const {
+    result: latestResult,
+    summary: latestSummary,
+    notice: summaryNotice,
+  } = useDeliverySummary(work, shownDelivery?.resultId);
   const directory =
     item.workspace?.directory ||
     itemProject?.directory ||
@@ -385,13 +356,7 @@ export function WorkTaskDetail({
               pending={pendingReview}
               automaticReview={automaticReview}
               latestSummary={latestSummary}
-              summaryNotice={
-                missingResultId && (!archived || archived.failed)
-                  ? archived?.failed
-                    ? t('summaryLoadFailed')
-                    : t('loadingResultSummary')
-                  : undefined
-              }
+              summaryNotice={summaryNotice}
               onPlace={onPlace}
               draftRework={draftRework}
               discuss={discuss}

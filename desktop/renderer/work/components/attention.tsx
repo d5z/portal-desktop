@@ -10,8 +10,10 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { WorkQuestionCard } from '../../shared/components/work-question';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkIcon } from '../../shared/icons/work-icon';
-import { cleanContent } from '../../shared/lib/clean-content';
-import { markdownText } from '../../shared/components/markdown';
+import { LocalFileAction, LocalFileLink } from '../../shared/components/local-file-link';
+import { ChatMessageMarkdown } from '../../shared/components/markdown';
+import { deliveryText, useDeliverySummary } from '../hooks/use-delivery-summary';
+import base from '../work.module.scss';
 import type { WorkModel } from '../models/work';
 import { WorkButton } from './controls';
 import styles from './attention.module.scss';
@@ -139,17 +141,20 @@ export function WorkAttention({
     visible?.find((row) => row.id === selection.id) ??
     visible?.[Math.min(selection.index, visible.length - 1)];
   const kinds = current ? attentionKinds(current) : [];
-  const sourceResult =
-    kinds.includes('review') && current?.latestResultId
-      ? work.snapshot?.results?.entries.find((row) => row.id === current.latestResultId)
-      : undefined;
-  const summary = sourceResult && cleanContent(sourceResult.summary);
-  const filePath =
-    summary && /^(?:[\\/]|[a-z]:[\\/]|~\/|file:)/i.test(summary)
-      ? localFileReference(summary)
-      : undefined;
-  const resultLead = summary && !filePath && markdownText(summary.split(/\n\s*\n/, 1)[0]);
   const task = current && work.snapshot?.items?.find((item) => item.id === current.id);
+  const resultId = kinds.includes('review') ? current?.latestResultId : undefined;
+  const { result, summary, notice } = useDeliverySummary(work, resultId);
+  const files = task?.executions?.find((run) => run.resultId === resultId)?.files ?? result?.files;
+  const body = deliveryText(summary, files, 'body');
+  const filePath =
+    !files?.length && body && /^(?:[\\/]|[a-z]:[\\/]|~\/|file:)/i.test(body)
+      ? localFileReference(body)
+      : undefined;
+  const content = body && (
+    <LocalFileAction.Provider value={undefined}>
+      <ChatMessageMarkdown className={base.resultBody} content={body} />
+    </LocalFileAction.Provider>
+  );
   const runId = task?.runIds.findLast((id) => work.threads.some((thread) => thread.id === id));
 
   const changeStage = (value: typeof stage) => {
@@ -280,6 +285,16 @@ export function WorkAttention({
             <small>{t('deliveryVersion', { deliveryVersion: current.deliveryVersion })}</small>
           )}
         </h3>
+        {!!files?.length && (
+          <ul className={styles.files} aria-label={commonText('deliveredFiles')}>
+            {files.map((file) => (
+              <li key={file.path}>
+                <LocalFileLink path={file.path} listCard={{ name: file.name }} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {notice && <p role="status">{notice}</p>}
         {filePath ? (
           <details className={styles.file}>
             <summary>
@@ -287,10 +302,19 @@ export function WorkAttention({
               <span>{filePath.split(/[\\/]/).at(-1)}</span>
               <WorkIcon name="chevron-right" width={14} />
             </summary>
-            <p>{summary}</p>
+            <p>{body}</p>
+          </details>
+        ) : files?.length && content ? (
+          <details key={resultId} className={base.deliverySummary}>
+            <summary className={base.detailDisclosure}>
+              <WorkIcon name="file" width="14" height="14" />
+              <span>{t('fullResult')}</span>
+              <WorkIcon name="chevron-right" width="14" height="14" />
+            </summary>
+            {content}
           </details>
         ) : (
-          resultLead && <p className={styles.resultLead}>{resultLead}</p>
+          content
         )}
         <div className={styles.actions}>
           {current.latestResultId && (

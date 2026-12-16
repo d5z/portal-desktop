@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
+import { deliveryText } from '../../desktop/renderer/work/hooks/use-delivery-summary';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WorkLabelChips } from '../../desktop/renderer/work/tasks/task-labels';
@@ -21,6 +22,17 @@ const groups = (rows: WorkItem[], display: TaskDisplay, grouping: 'none' | 'proj
 const ids = (rows: readonly WorkItem[]) => rows.map(task => task.id);
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('shows the entire text delivery and omits redundant file receipts in review', () => {
+  const file = { name: 'proof.png', source: '/project/proof.png', path: '/archive/proof.png', bytes: 42, sha256: 'abc' };
+  const body = '## 质检结论\n\n**两张**图缺失。\n\n请先补齐 A、B。';
+  expect(deliveryText('## Result\n\n' + body, undefined, 'body')).toBe(body);
+  expect(deliveryText('## Result', [file], 'body')).toBe('');
+  expect(deliveryText('`proof.png`', [file], 'body')).toBe('');
+  expect(deliveryText('[图册](/project/proof.png)', [file], 'body')).toBe('');
+  expect(deliveryText('proof.png\n\n' + body, [file], 'body')).toBe('proof.png\n\n' + body);
+  expect(deliveryText('## Result\n\n' + body, [file], 'lead')).toBe('质检结论');
+});
 
 it('owns draft navigation, group expansion and pinned task views per Being', () => {
   const storage = new Map<string, string>();

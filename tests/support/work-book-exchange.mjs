@@ -120,7 +120,8 @@ export async function runBookExchange({
     details[runId].steps.push({
       kind: 'message',
       at: task.endedAt,
-      output: '已交付 [' + filename + '](<' + file + '>)',
+      output: (verifyDeliveryLink && runId === first.task_id ? '## Result\n\n任务完成，以下为回执。\n\n' : '') +
+        '已交付 [' + filename + '](<' + file + '>)',
     });
     task.status = 'done';
   };
@@ -243,9 +244,34 @@ export async function runBookExchange({
     await page.screenshot({ path: path.join(folder, '收件箱-多问题与审核.png'), animations: 'disabled' });
     await inbox.getByRole('radio', { name: '待审核', exact: true }).click();
     await entry.click();
+    const archived = (await current(book)).executions.at(-1).files[0];
+    const preview = review.getByRole('button', { name: '预览文件：现场指南.html', exact: true });
+    const fileIcon = button => button.locator('svg').first().evaluate(icon => ({
+      glyph: icon.innerHTML,
+      color: getComputedStyle(icon).color,
+      size: icon.getBoundingClientRect().width,
+    }));
+    const inboxIcon = await fileIcon(preview);
+    assert.equal(await preview.getAttribute('data-local-file'), archived.path);
+    assert.notEqual(archived.path, archived.source);
+    assert.equal(await review.getByText('Result', { exact: true }).count(), 0);
+    const intro = review.getByText('任务完成，以下为回执。', { exact: true });
+    assert.equal(await intro.isVisible(), false);
+    await review.screenshot({ path: path.join(folder, '待审核-交付文件.png'), animations: 'disabled' });
+    await preview.click();
+    await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
+    const notes = review.locator('summary').filter({ hasText: '完整结果' });
+    await notes.click();
+    await intro.waitFor();
+    assert.equal(await review.locator('[data-local-file]').count(), 1);
+    await notes.click();
+    assert.equal((await current(book)).stage, 'review');
     await review.getByRole('button', { name: '查看交付', exact: true }).click();
     const delivery = page.getByRole('region', { name: '任务详情', exact: true }).getByRole('region', { name: '成果', exact: true });
     await delivery.getByText('交付 v1', { exact: true }).waitFor();
+    const detailFile = delivery.getByRole('button', { name: '现场指南.html', exact: true });
+    assert.equal(await detailFile.getAttribute('data-local-file'), archived.path);
+    assert.deepEqual(await fileIcon(detailFile), inboxIcon);
     await page.getByRole('button', { name: '返回上一页', exact: true }).click();
     await entry.waitFor();
     assert.equal(await entry.getAttribute('aria-current'), 'true');

@@ -5,7 +5,8 @@ import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
 import { LocalFileAction } from '../../shared/components/local-file-link';
-import { ChatMessageMarkdown, markdownText } from '../../shared/components/markdown';
+import { ChatMessageMarkdown } from '../../shared/components/markdown';
+import { deliveryText } from '../hooks/use-delivery-summary';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkDeliveryChecks, WorkDeliveryRow } from './task-delivery';
 import { RequirementReading } from './task-requirements';
@@ -51,24 +52,7 @@ export function WorkTaskReview({
       ? currentPlan
       : undefined;
   const resultLead = useMemo(() => {
-    if (!latestSummary) return '';
-    const body = latestSummary
-      .replace(/^(?:#{1,6}\s*)?(?:result|执行结果|结果|交付文件)[:：]?(?:\s*\n|$)/i, '')
-      .trim();
-    const first = markdownText(body.split(/\n\s*\n/, 1)[0]).trim();
-    const singleLink = /^\[[^\]]+\]\(([^\n]+)\)$/.exec(latestSummary)?.[1];
-    if (
-      run.files?.some((file) =>
-        [file.source, file.path, file.name].some(
-          (name) =>
-            name === first ||
-            name === singleLink ||
-            (first.startsWith(name) &&
-              /^\s+[\d,.]+\s*(?:字节|bytes?)$/i.test(first.slice(name.length))),
-        ),
-      )
-    )
-      return '';
+    const first = deliveryText(latestSummary, run.files, 'lead');
     return first.length > 160 ? first.slice(0, 160) + '…' : first;
   }, [latestSummary, run]);
   const acceptDelivery = pending && (

@@ -263,11 +263,17 @@ button.entry {
   }
 }
 
-.resultLead {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+.files {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: var(--space-xs);
+  list-style: none;
+
+  li {
+    min-width: 0;
+  }
 }
 
 .questions {
