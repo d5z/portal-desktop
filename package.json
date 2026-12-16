@@ -15,7 +15,7 @@
   },
   "main": ".vite/build/main.js",
   "scripts": {
-    "start": "node scripts/prepare-desktop.mjs --development && electron-forge start",
+    "start": "node scripts/prepare-desktop.mjs --development && node scripts/start-desktop.mjs",
     "build:portal": "node scripts/build-portal.mjs",
     "build:chat": "node scripts/build-chat.mjs",
     "package": "pnpm run build:portal && node scripts/prepare-desktop.mjs && electron-forge package",
