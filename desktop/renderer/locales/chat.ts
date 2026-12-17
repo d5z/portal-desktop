@@ -1,6 +1,10 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
+  readNow: { en: 'Read now', zh: '现在就看' },
+  morePictures: { en: 'Show {count} more images', zh: '展开其余 {count} 张图片' },
+  moreAttachments: { en: 'Show {count} more files', zh: '展开其余 {count} 个文件' },
   workReplyInstructions: {
     en: 'Reply briefly in English with linked task titles and the English status names shown in the panel.',
     zh: '用任务标题链接和简短中文回复，状态用面板里的中文名称。',

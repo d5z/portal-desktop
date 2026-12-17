@@ -1,6 +1,15 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  orbIdle: { en: 'Ready', zh: '待命' },
+  orbThinking: { en: 'Thinking', zh: '思考中' },
+  orbWorking: { en: 'Working', zh: '执行中' },
+  orbDone: { en: 'Done', zh: '完成' },
+  orbError: { en: 'Error', zh: '出错' },
+  orbWaiting: { en: 'Waiting for confirmation', zh: '等你确认' },
+  requestExpired: { en: 'Permission request expired', zh: '授权请求已过期' },
+  requestAllowed: { en: 'Request approved', zh: '已允许本次请求' },
+  requestDenied: { en: 'Request denied', zh: '已拒绝本次请求' },
   followSystem: { en: 'Follow system', zh: '跟随系统' },
   light: { en: 'Light', zh: '浅色' },
   dark: { en: 'Dark', zh: '深色' },

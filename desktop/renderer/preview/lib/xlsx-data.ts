@@ -27,7 +27,7 @@ function display(value: ExcelJS.CellValue): string {
   }
   return String(value);
 }
-export async function readWorkbook(data: ArrayBuffer): Promise<SheetPreview[]> {
+export async function readWorkbook(data: ArrayBuffer, cover = false): Promise<SheetPreview[]> {
   // Inspect the ZIP directory before ExcelJS inflates any entries.
   let total = 0,
     count = 0;
@@ -65,9 +65,14 @@ export async function readWorkbook(data: ArrayBuffer): Promise<SheetPreview[]> {
   if (workbook.worksheets.length > 100) throw new WorkbookLimitError('sheets');
   return workbook.worksheets
     .filter((sheet) => sheet.state === 'visible')
-    .map((sheet) => {
-      const columns = Math.min(100, Math.max(1, sheet.columnCount));
-      const rowCount = Math.min(500, Math.max(1, sheet.rowCount), Math.floor(budget / columns));
+    .map((sheet, index) => {
+      if (cover && index > 0) return { name: sheet.name, rows: [], widths: [], truncated: true };
+      const columns = Math.min(cover ? 4 : 100, Math.max(1, sheet.columnCount));
+      const rowCount = Math.min(
+        cover ? 5 : 500,
+        Math.max(1, sheet.rowCount),
+        Math.floor(budget / columns),
+      );
       budget -= rowCount * columns;
       const rows = Array.from({ length: rowCount }, (_, r) =>
         Array.from({ length: columns }, (_, c) => {

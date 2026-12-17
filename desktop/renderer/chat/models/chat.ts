@@ -73,7 +73,7 @@ export interface Message extends MessageScene {
   retry?: () => void | Promise<void>;
   attachmentOnly?: boolean;
   retryLabel?: string;
-  notice?: 'stop' | 'network' | 'timeout';
+  notice?: 'stop' | 'network' | 'timeout' | 'rejected';
   statusRunId?: string;
   /** Message whose bubble owns this feedback. Without one, the notice stays in the timeline. */
   statusMessageId?: string;
@@ -274,6 +274,8 @@ export class ChatState extends ChatEnvironment {
   sendWillQueue = false;
   canInterruptQueue = false;
   thinking = false;
+  // The transport owns the turn before the POST has received response headers.
+  sendingMessageId: string | undefined;
   streaming = false;
   sbsStreamingOrigin?: string;
   sbsActivityPhase?: string;

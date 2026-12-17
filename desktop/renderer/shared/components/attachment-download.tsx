@@ -5,6 +5,7 @@ import { ChatActionMenu } from './chat-action-menu';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MessageAction } from './message-action-slot';
 import { ErrorIndicator } from './error-indicator';
+import { deliveryGlyph } from '../lib/delivery-glyph';
 import { FileName } from './file-name';
 import { formatBytes } from '../lib/format-bytes';
 import { ChatStatusRow } from './chat-status-row';
@@ -28,12 +29,16 @@ export function AttachmentDownload({
   iconOnly = false,
   apiBase = window.beings ? 'beings://chat' : '',
   request = fetch,
+  cover,
+  remotePreview,
   onPreview,
   previewing,
   previewFailure,
   onDownloaded,
 }: {
   onDownloaded?: () => void;
+  cover?: (downloaded: boolean) => ReactNode;
+  remotePreview?: () => void;
   onPreview?: () => void;
   request?: typeof fetch;
   apiBase?: string;
@@ -51,7 +56,7 @@ export function AttachmentDownload({
 }) {
   const compact = Boolean(audioMenu);
   const [downloaded, setDownloaded] = useState(false);
-  const hasFileActions = !!file && (downloaded || !!details);
+  const hasFileActions = !!file && (downloaded || !!details || !!remotePreview);
   const [activeAction, setActiveAction] = useState(''),
     [error, setError] = useState('');
   const [checking, setChecking] = useState(true);
@@ -176,7 +181,8 @@ export function AttachmentDownload({
   const fileType = extension || commonText('file');
   const primary = downloaded ? commonText('open') : t('download');
   const imageAction = downloaded ? commonText('open') : children;
-  const canPreview = downloaded && !!onPreview;
+  const preview = downloaded ? onPreview : remotePreview;
+  const canPreview = !!preview;
   const cardAction = checking
     ? t('checkingLocalFile')
     : canPreview
@@ -239,6 +245,7 @@ export function AttachmentDownload({
   );
   return (
     <div className="attachment-download">
+      {cover?.(downloaded)}
       {audioMenu ? (
         audioMenu(
           <>
@@ -273,12 +280,14 @@ export function AttachmentDownload({
             title={`${name} · ${fileType} · ${formatBytes(file.size)}\n${cardAction}`}
             aria-label={`${canPreview ? commonText('preview') : primary} ${name}`}
             aria-description={`${fileType} · ${formatBytes(file.size)}`}
-            onClick={() =>
-              canPreview ? onPreview!() : void action(downloaded ? 'open' : 'download')
-            }
+            onClick={() => (preview ? preview() : void action(downloaded ? 'open' : 'download'))}
           >
             <span className="attachment-file-icon" aria-hidden="true">
-              <Icon name="chat-file" width="20" height="20" />
+              {document.documentElement.dataset.chatHost === 'desktop' ? (
+                <img alt="" src={deliveryGlyph(extension.toLowerCase())} />
+              ) : (
+                <Icon name="chat-file" width="20" height="20" />
+              )}
             </span>
             <span className="attachment-file-label">
               <FileName name={name} />
@@ -286,12 +295,26 @@ export function AttachmentDownload({
                 {fileType} · {formatBytes(file.size)}
               </small>
             </span>
+            {cover && canPreview && (
+              <span className="attachment-preview-open">{commonText('open')}</span>
+            )}
           </button>
           {hasFileActions && (
             <ChatActionMenu label={t('fileActionsForName', { name })}>
               {(dismissMenu) => (
                 <>
-                  {canPreview && (
+                  {!downloaded && remotePreview && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={busy || checking}
+                      onClick={() => void action('download')}
+                    >
+                      <Icon name="chat-download" />
+                      {commonText('downloadOriginal')}
+                    </button>
+                  )}
+                  {downloaded && canPreview && (
                     <button
                       type="button"
                       role="menuitem"

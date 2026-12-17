@@ -239,7 +239,7 @@ function QueueRow({
       (item.queuePhase === 'preparing'
         ? t('processingAttachments')
         : item.queuePhase === 'sending'
-          ? t('sending')
+          ? t('sendingMessage')
           : '');
   const failed =
     item.reorderFailed ||
@@ -285,6 +285,8 @@ function QueueRow({
         : t('parsing');
     }
   }
+  const desktop =
+    typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop';
   const text = originalMessageText(item).trim();
   const label =
     text.replace(/\s+/g, ' ') ||
@@ -326,7 +328,7 @@ function QueueRow({
         names={fileNames}
         position={index + 1}
         dragging={isDragging}
-        progress={attachmentProgress}
+        progress={desktop && !failed && !unconfirmed ? undefined : attachmentProgress}
         status={
           status &&
           (failed ? (
@@ -358,12 +360,17 @@ function QueueRow({
               : undefined
         }
       />
-      {status && !failed && !unconfirmed && (
+      {!desktop && status && !failed && !unconfirmed && (
         <span className="composer-queue-announcement" role="status">
           {attachmentProgress || status}
         </span>
       )}
       <div className="composer-queue-row-actions">
+        {desktop && !unconfirmed && (
+          <small className="queue-delivery" role="status">
+            {failed ? t('sendFailed') : attachmentProgress || status || t('nextStepQueue')}
+          </small>
+        )}
         {item.retry ? (
           <button
             type="button"
@@ -384,7 +391,7 @@ function QueueRow({
               <button
                 type="button"
                 className="composer-queue-steer"
-                aria-label={t('steer')}
+                aria-label={desktop ? t('readNow') : t('steer')}
                 onClick={() => void item.interruptQueued?.()}
               >
                 <Icon
@@ -397,7 +404,7 @@ function QueueRow({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                {t('steer')}
+                {desktop ? t('readNow') : t('steer')}
               </button>
             </ChatActionTooltip>
           )

@@ -1,3 +1,4 @@
+import { PhotoGrid } from './attachment-layout';
 import { t } from '../locales/common';
 import {
   Children,
@@ -17,10 +18,12 @@ import { MessageActionSlot } from './message-action-slot';
 export function MessageImageGroup({
   className,
   children,
+  grid = false,
   initiallyExpanded = false,
 }: {
   className: string;
   children: ReactNode;
+  grid?: boolean;
   initiallyExpanded?: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
@@ -41,7 +44,7 @@ export function MessageImageGroup({
   const desktop =
     typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop';
   useEffect(() => {
-    if (!desktop || expanded || !hasGroup) return;
+    if (grid || !desktop || expanded || !hasGroup) return;
     const stack = deck.current?.querySelector<HTMLElement>('.stack');
     if (!stack) return;
     const verticalWheel = navigator.platform.startsWith('Win');
@@ -90,10 +93,11 @@ export function MessageImageGroup({
     };
     stack.addEventListener('wheel', wheel, { passive: false });
     return () => stack.removeEventListener('wheel', wheel);
-  }, [desktop, expanded, hasGroup]);
+  }, [desktop, grid, expanded, hasGroup]);
   const compact = !!useContext(MessageActionSlot) || desktop;
   const count = cards.length;
   if (!hasGroup) return children;
+  if (desktop && grid) return <PhotoGrid photos={cards} />;
   const toggleLabel = expanded ? t('collapseImages') : t('expandCountImages', { count });
   const trackPress = (event: PointerEvent) => {
     const start = press.current;

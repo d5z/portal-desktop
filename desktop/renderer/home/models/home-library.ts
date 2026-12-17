@@ -86,7 +86,17 @@ export class HomeLibrary extends Store {
     this.previewLoading = false;
     this.changed();
   }
+  showDirectory(path: string) {
+    this.previewRequest++;
+    this.preview = null;
+    this.previewLoading = false;
+    this.previewError = '';
+    this.notice = '';
+    this.selected = { type: 'directory', path, name: path.split('/').pop()!, size: 0 };
+    void this.load(path);
+  }
   async open(entry: HomeFileEntry) {
+    if (this.selected?.type === 'directory') this.listing++;
     if (entry.type === 'directory') return this.load(entry.path);
     const ticket = ++this.previewRequest;
     this.notice = '';
@@ -115,7 +125,7 @@ export class HomeLibrary extends Store {
       }
     }
   }
-  async download(path: string): Promise<boolean> {
+  async download(path: string, reveal = false): Promise<boolean> {
     if (this.busy) return false;
     const generation = this.generation;
     this.busy = true;
@@ -123,7 +133,7 @@ export class HomeLibrary extends Store {
     this.notice = '';
     this.changed();
     try {
-      const saved = await this.api.download(path);
+      const saved = await this.api.download(path, reveal);
       if (generation !== this.generation || !saved) return false;
       this.notice = t('fileSaved');
       return true;

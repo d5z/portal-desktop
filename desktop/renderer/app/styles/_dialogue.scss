@@ -1,0 +1,117 @@
+body[data-portal-light][data-view='chat'] {
+  --workspace-frame: #f1f1f2;
+  --workspace-panel: #fafafa;
+  --workspace-rail-width: 72px;
+  --panel-radius: 20px;
+  --workspace-panel-border: white;
+  --panel-gap: 8px;
+  --panel-shadow: 0 2px 12px #0000000d;
+  .workspace-body {
+    background: var(--workspace-frame);
+  }
+  #being-info {
+    --utility-group: white;
+    --utility-divider: #eeeef0;
+    --accent: #111;
+    background: var(--workspace-panel);
+    .being-overview {
+      padding: 10px 16px 0;
+    }
+    .being-profile {
+      padding: 14px 0 20px;
+    }
+    .being-profile h2 {
+      font-size: 17px;
+      font-weight: 500;
+      letter-spacing: normal;
+    }
+    .being-status {
+      width: fit-content;
+      margin: 4px auto 0;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #f1f1f2;
+      color: #111;
+    }
+    .being-tabs {
+      width: 100%;
+      background: #f1f1f2;
+    }
+    .being-tabs > button[aria-selected='true'] {
+      background: white;
+    }
+    .being-info-content {
+      padding-top: 16px;
+    }
+    :is(.being-details, .being-config-actions) {
+      border: 1px solid #e5e5ea;
+      border-radius: 16px;
+    }
+    :is(.being-details > div, .being-action-row) {
+      min-height: 44px;
+      padding: 10px 14px;
+    }
+  }
+  --dialogue-card: white;
+  #being-info .being-avatar {
+    width: 72px;
+    height: 72px;
+    margin-bottom: 16px;
+    border: 0;
+    border-radius: 50%;
+    box-shadow: 0 5px 14px #0001;
+  }
+  .workspace-rail .rail-navigation .rail-button[aria-current='page'] {
+    background: white;
+    box-shadow: 0 3px 10px #0001;
+  }
+  .workspace-rail {
+    .rail-navigation {
+      width: 48px;
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--dialogue-card) 70%, transparent);
+      outline: none;
+      box-shadow: none;
+      --rail-icon-gap: 4px;
+    }
+    .rail-navigation .rail-button {
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+    }
+    .rail-button.rail-being {
+      width: 36px;
+      height: 36px;
+      font-size: 16px;
+      outline: 1px solid #ffffffe6;
+      color: #18202a;
+      background: linear-gradient(135deg, #d0e4ff, #bff0f5);
+      &[data-palette='1'] {
+        background: linear-gradient(135deg, #cfe9ff, #d9ccff);
+      }
+      &[data-palette='2'] {
+        background: linear-gradient(135deg, #ffd6ec, #c9d4ff);
+      }
+      &[data-palette='3'] {
+        background: linear-gradient(135deg, #ffe7c2, #ffc9de);
+      }
+      &[data-palette='4'] {
+        background: linear-gradient(135deg, #fff0b8, #c9f0e0);
+      }
+      &[data-palette='5'] {
+        background: linear-gradient(135deg, #c9f0e0, #c9d4ff);
+      }
+      &[data-palette='6'] {
+        background: linear-gradient(135deg, #d9ccff, #ffd6ec);
+      }
+      &[data-palette='7'] {
+        background: linear-gradient(135deg, #bff0f5, #fff0b8);
+      }
+      &:hover:not(:disabled, :active) {
+        filter: brightness(0.95);
+      }
+    }
+  }
+}

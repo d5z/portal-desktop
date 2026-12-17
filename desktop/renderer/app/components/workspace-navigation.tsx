@@ -1,3 +1,5 @@
+import type { ToolApprovalView } from '../../../shared/security';
+import { BeingOrb } from './being-orb';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
@@ -419,7 +421,15 @@ function RetainedBeingTab({ active, children }: { active: boolean; children: Rea
   return active || visited ? children : null;
 }
 
-export function BeingInfo({ app }: { app: AppModel }) {
+export function BeingInfo({
+  app,
+  approval,
+}: {
+  app: AppModel;
+  approval?: ToolApprovalView['conversation'];
+}) {
+  const currentScene = app.snapshot?.chatScene?.scene_id;
+  const activity = currentScene ? app.chatSceneStatuses.live[currentScene] : undefined;
   useModel(app.town);
   const panel = useRef<HTMLElement>(null);
   const [width, setWidth] = usePanelWidth('being', 320);
@@ -532,16 +542,18 @@ export function BeingInfo({ app }: { app: AppModel }) {
         </button>
         <div className="being-overview" hidden={privacyOpen}>
           <div className="being-home-title">Being Home</div>
-          <div className="being-profile">
-            <div className="being-avatar" data-palette={palette} aria-hidden="true">
-              {initial}
-            </div>
-            <h2>{name}</h2>
-            <p className="being-status" data-online={app.connection === 'online'}>
-              <span aria-hidden="true" />
-              {status}
-            </p>
-          </div>
+          <BeingOrb
+            key={JSON.stringify([endpoint, beingId, currentScene])}
+            name={name}
+            initial={initial}
+            palette={palette}
+            connection={status}
+            online={app.beingConnected && app.connection === 'online'}
+            activity={hidden || privacyOpen ? undefined : activity}
+            pending={
+              !!approval && approval.endpoint === endpoint && approval.sceneId === currentScene
+            }
+          />
           <SegmentedTabs
             className="being-tabs"
             label={t('beingInfoSections')}

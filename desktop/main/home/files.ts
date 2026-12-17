@@ -38,6 +38,7 @@ function listing(raw: HomeFileList, directory: string): HomeFileList {
 }
 const contentPath = (file: string) => '/v1/me/files/content?' + new URLSearchParams({ path: file });
 interface FileDialogs {
+  reveal?(path: string): void;
   chooseDownload(name: string): Promise<string | undefined>;
 }
 /** Native-selected paths never come from renderer IPC or remote metadata. */
@@ -93,7 +94,7 @@ export class HomeFiles {
       this.transferring = false;
     }
   }
-  download(value: unknown) {
+  download(value: unknown, reveal = false) {
     const file = workspacePath(value);
     return this.transfer(async () => {
       const check = await this.home.fileAccess();
@@ -130,6 +131,7 @@ export class HomeFiles {
         });
         check();
         await rename(temporary, selected);
+        if (reveal) this.dialogs.reveal?.(selected);
         return true;
       } finally {
         await rm(temporary, { force: true });

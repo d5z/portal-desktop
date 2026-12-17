@@ -7,9 +7,18 @@ export interface ApprovalPrompt {
   message: string;
   detail: string;
   signal: AbortSignal;
+  command?: string;
+  isolation?: string;
+  conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
   livePermissionMode?: boolean;
   focusDialog?: boolean;
+}
+function escapeControls(detail: string) {
+  return detail.replace(
+    /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+  );
 }
 /** Keep explicit decisions scoped to the displayed call. */
 export class ToolApproval {
@@ -52,20 +61,29 @@ export class ToolApproval {
       2,
     );
     if (detail.length > 20000) throw new Error(t('operationTooLong'));
+    const isolation =
+      value.isolation === 'windows-lpac-offline'
+        ? t('windowsSandbox')
+        : value.isolation === 'macos-seatbelt-offline'
+          ? t('macSandbox')
+          : value.isolation === 'file-scope'
+            ? t('fileAccess')
+            : value.isolation === 'public-web-read'
+              ? t('webAccess')
+              : t('localTool');
     return this.decide(
       {
+        command:
+          value.tool === 'portal_exec' && typeof value.arguments.command === 'string'
+            ? escapeControls(value.arguments.command)
+            : undefined,
+        isolation,
+        conversation: request.sceneId
+          ? { endpoint: request.endpoint, sceneId: request.sceneId }
+          : undefined,
         title: t('toolApproval'),
         message: t('allowToolToRunThisOperation', { tool: value.tool }),
-        detail:
-          (value.isolation === 'windows-lpac-offline'
-            ? t('windowsSandbox')
-            : value.isolation === 'macos-seatbelt-offline'
-              ? t('macSandbox')
-              : value.isolation === 'file-scope'
-                ? t('fileAccess')
-                : value.isolation === 'public-web-read'
-                  ? t('webAccess')
-                  : t('localTool')) + detail,
+        detail: isolation + detail,
         signal,
         livePermissionMode,
       },
@@ -107,10 +125,7 @@ export class ToolApproval {
       if (!livePermissionMode && current !== mode) throw new Error(t('approvalExpired'));
       const allowed = await this.prompt({
         ...input,
-        detail: input.detail.replace(
-          /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
-          (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
-        ),
+        detail: escapeControls(input.detail),
       });
       if (signal.aborted) throw new Error(t('approvalCancelled'));
       if (!livePermissionMode && this.mode() !== mode) throw new Error(t('approvalExpired'));

@@ -1,3 +1,4 @@
+import { attachmentContentURL } from '../services/view';
 import { t } from '../../../shared/locales/attachments';
 import {
   createContext,
@@ -27,15 +28,16 @@ const ImageGallery = createContext<{
 } | null>(null);
 
 export function AttachmentImageGallery({
-  ids,
+  images,
   endpoint,
   children,
 }: {
-  ids: string[];
+  images: { id: string; name: string; src?: string }[];
   endpoint: string;
   children: ReactNode;
 }) {
   const host = useContext(ChatHostContext);
+  const overlay = useContext(ChatOverlayRoot);
   const loaded = useRef(new Map<string, LoadedImage>());
   const [preview, setPreview] = useState<AttachmentPreview | null>(null);
   const register = useCallback((image: LoadedImage) => {
@@ -46,7 +48,24 @@ export function AttachmentImageGallery({
   }, []);
   const open = useCallback(
     (image: LoadedImage, opener: HTMLButtonElement) => {
-      const items = ids.flatMap((id) => {
+      // The desktop document can display scoped attachment URLs directly. Only
+      // resolve off-grid originals once the user actually opens the gallery.
+      if (overlay && images.some((item) => item.id !== image.id && !loaded.current.has(item.id))) {
+        setPreview({
+          selectedId: image.id,
+          items: images.map(({ id, name, src }) =>
+            id === image.id
+              ? image
+              : (loaded.current.get(id) ?? {
+                  id,
+                  name,
+                  src: src || attachmentContentURL(endpoint, id, true),
+                }),
+          ),
+        });
+        return;
+      }
+      const items = images.flatMap(({ id }) => {
         const candidate = id === image.id ? image : loaded.current.get(id);
         return candidate ? [candidate] : [];
       });
@@ -71,7 +90,7 @@ export function AttachmentImageGallery({
         else parent.postMessage(previewMessage, '*', [port2]);
       } else setPreview({ items, selectedId: image.id });
     },
-    [endpoint, ids, host],
+    [endpoint, images, host, overlay],
   );
   const context = useMemo(() => ({ register, open }), [register, open]);
 

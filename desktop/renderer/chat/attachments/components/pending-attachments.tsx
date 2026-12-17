@@ -4,7 +4,9 @@ import { ChatTooltipGroup } from '../../../shared/components/chat-action-tooltip
 import { FileName } from '../../../shared/components/file-name';
 import { ImageViewer } from '../../../shared/components/image-viewer';
 import type { ComposerHandle } from '../../../shared/components/rich-composer';
-import { Icon } from '../../../shared/icons/icon';
+import { deliveryGlyph } from '../../../shared/lib/delivery-glyph';
+import pendingPdf from '../../../shared/assets/delivery/pending.svg';
+import remove from '../../../shared/assets/delivery/remove.svg';
 import { formatBytes } from '../../../shared/lib/format-bytes';
 import type { Attachment, PendingAttachment } from '../../models/chat';
 
@@ -90,76 +92,80 @@ export function PendingAttachments({
     >
       <ChatTooltipGroup anchorRoot={pending}>
         <div className="pending-files-list" ref={pending} data-warm-tooltip-scope>
-          {files.map((file, i) => {
-            const thumbnail = preview.images.find((image) => image.file === file)?.src;
-            const mediaType = file.type.split('/', 1)[0];
-            const icon =
-              mediaType === 'audio'
-                ? 'chat-audio'
-                : mediaType === 'image'
-                  ? 'chat-image'
-                  : 'chat-file';
-            return (
-              <div
-                className={`pending-file${thumbnail ? ' pending-file-image' : ''}`}
-                key={file.draftId}
-              >
+          {files
+            .map((file, i) => ({
+              file,
+              i,
+              thumbnail: preview.images.find((image) => image.file === file)?.src,
+            }))
+            .sort((a, b) => Number(!!b.thumbnail) - Number(!!a.thumbnail))
+            .map(({ file, i, thumbnail }, position) => {
+              const ext = file.name.split('.').pop()?.toLowerCase() || '';
+              return (
                 <div
-                  className="pending-file-content"
-                  title={
-                    !thumbnail && !file.loading
-                      ? `${file.name} · ${formatBytes(file.size)}`
-                      : undefined
-                  }
+                  className={`pending-file${thumbnail ? ' pending-file-image' : ''}`}
+                  key={file.draftId}
                 >
-                  {thumbnail ? (
+                  <div
+                    className="pending-file-content"
+                    title={
+                      !thumbnail && !file.loading
+                        ? `${file.name} · ${formatBytes(file.size)}`
+                        : undefined
+                    }
+                  >
+                    {thumbnail ? (
+                      <button
+                        className="pending-file-open"
+                        type="button"
+                        aria-label={t('previewName', { name: file.name })}
+                        data-warm-tooltip={t('previewImage')}
+                        onClick={(event) => {
+                          preview.open(file, event.currentTarget.ownerDocument);
+                        }}
+                      >
+                        <img
+                          className="pending-file-preview"
+                          src={thumbnail}
+                          alt=""
+                          draggable={false}
+                        />
+                      </button>
+                    ) : (
+                      <>
+                        <img
+                          alt=""
+                          className="pending-file-icon"
+                          src={ext === 'pdf' ? pendingPdf : deliveryGlyph(ext)}
+                        />
+                        <span className="pending-file-label">
+                          <FileName name={file.name} />
+                          <small
+                            className={file.loading ? undefined : 'pending-file-size'}
+                            role={file.loading ? 'status' : undefined}
+                          >
+                            {file.loading ? t('reading') : formatBytes(file.size)}
+                          </small>
+                        </span>
+                      </>
+                    )}
                     <button
-                      className="pending-file-open"
+                      className="remove"
                       type="button"
-                      aria-label={t('previewName', { name: file.name })}
-                      data-warm-tooltip={t('previewImage')}
-                      onClick={(event) => {
-                        preview.open(file, event.currentTarget.ownerDocument);
+                      aria-label={t('removeName', { name: file.name })}
+                      title=""
+                      data-warm-tooltip={t('removeAttachment')}
+                      onClick={() => {
+                        removedIndex.current = position;
+                        onRemove(i);
                       }}
                     >
-                      <img
-                        className="pending-file-preview"
-                        src={thumbnail}
-                        alt=""
-                        draggable={false}
-                      />
+                      <img src={remove} alt="" />
                     </button>
-                  ) : (
-                    <>
-                      <Icon className="pending-file-icon" name={icon} width="18" height="18" />
-                      <span className="pending-file-label">
-                        <FileName name={file.name} />
-                        <small
-                          className={file.loading ? undefined : 'pending-file-size'}
-                          role={file.loading ? 'status' : undefined}
-                        >
-                          {file.loading ? t('reading') : formatBytes(file.size)}
-                        </small>
-                      </span>
-                    </>
-                  )}
-                  <button
-                    className="remove"
-                    type="button"
-                    aria-label={t('removeName', { name: file.name })}
-                    title=""
-                    data-warm-tooltip={t('removeAttachment')}
-                    onClick={() => {
-                      removedIndex.current = i;
-                      onRemove(i);
-                    }}
-                  >
-                    <Icon name="chat-close" width="14" height="14" />
-                  </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
         </div>
       </ChatTooltipGroup>
     </div>

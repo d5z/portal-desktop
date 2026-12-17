@@ -382,6 +382,7 @@ export function createSceneRuntime(
       files: [],
       queued: 0,
       thinking: false,
+      sendingMessageId: undefined,
       streaming: false,
       stopping: false,
       dotClass: state.dotClass,

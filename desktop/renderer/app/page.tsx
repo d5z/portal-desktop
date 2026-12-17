@@ -1,3 +1,4 @@
+import type { ToolApprovalView } from '../../shared/security';
 import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/app';
 import { locale } from '../../shared/i18n';
@@ -18,13 +19,18 @@ import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
 import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
-import { ChatHostContext } from '../shared/components/chat-host';
+import {
+  ChatApprovalSlot,
+  ChatHostContext,
+  type ApprovalSlot,
+} from '../shared/components/chat-host';
 import { DesktopConversation } from '../chat/desktop-conversation';
-import { useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import type { AppModel } from './models/app';
 import { useModel } from '../shared/hooks/use-model';
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
+import { defaultThemes } from '../../shared/theme';
 import { applyDesktopTheme } from '../shared/desktop-theme';
 import { createChatHost, useChatBridge } from './hooks/use-chat-bridge';
 import { WorkspaceNavigation, BeingInfo } from './components/workspace-navigation';
@@ -58,6 +64,8 @@ export function App({ model }: { model: AppModel }) {
   const app = useModel(model),
     panel = useRef<HTMLDivElement>(null);
   const source = app.chatSource;
+  const [approval, setApproval] = useState<ToolApprovalView | null>(null);
+  const [approvalSlot, setApprovalSlot] = useState<ApprovalSlot | null>(null);
   const host = useMemo(() => (source ? createChatHost(app, source) : undefined), [app, source]);
   const providerActive = !!useModel(app.plugins).workProvider;
   const chatPanel = useRef<HTMLElement>(null);
@@ -82,11 +90,15 @@ export function App({ model }: { model: AppModel }) {
     previousStartupNotice.current = notice;
   }, [app, app.snapshot?.notice]);
   const palette = app.desktopPalette;
+  // The built-in Portal palette also sets data-custom-theme. A live editor draft
+  // has its own palette and must immediately leave the default presentation.
+  const portalLight = palette === defaultThemes.light;
   useLayoutEffect(() => {
     presentColorScheme(renderedColorScheme(app.theme));
+    document.body.toggleAttribute('data-portal-light', portalLight);
     applyDesktopTheme(palette);
     if (panel.current) applyDesktopTheme(palette, panel.current);
-  }, [app.theme, palette]);
+  }, [app.theme, palette, portalLight]);
   useEffect(() => {
     const changed = () => {
       app.postAppearance();
@@ -319,9 +331,12 @@ export function App({ model }: { model: AppModel }) {
                           aria-label={t('beingChat')}
                           hidden={!host}
                           data-chat-host="desktop"
+                          data-portal-light={portalLight || undefined}
                           data-theme={app.colorScheme}
                         >
-                          {host && <DesktopConversation key={source} host={host} />}
+                          <ChatApprovalSlot.Provider value={setApprovalSlot}>
+                            {host && <DesktopConversation key={source} host={host} />}
+                          </ChatApprovalSlot.Provider>
                         </div>
                         <Companion model={app.workspace} />
                       </WorkspaceDrawer>
@@ -340,7 +355,7 @@ export function App({ model }: { model: AppModel }) {
                     </div>
                   </div>
                   <SubagentTasks app={app} />
-                  <BeingInfo app={app} />
+                  <BeingInfo app={app} approval={approval?.conversation} />
                   <DrawerPresence open={app.subagentSettingsOpen && !app.settingsRoute}>
                     {app.subagentSettingsOpen && !app.settingsRoute && (
                       <SubagentModelSettings app={app} />
@@ -376,7 +391,12 @@ export function App({ model }: { model: AppModel }) {
               {app.snapshot?.settings.hasToken && app.work.endpoint && (
                 <WorkBlockerDialog key={app.work.endpoint} app={app} />
               )}
-              <ToolApprovalDialog app={app} />
+              <ToolApprovalDialog
+                app={app}
+                slot={approvalSlot}
+                request={approval}
+                setRequest={setApproval}
+              />
               <DesktopConfirmation api={app.api} />
               <Toast
                 message={app.toastMessage}

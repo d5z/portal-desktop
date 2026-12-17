@@ -37,17 +37,24 @@ export function AttachmentCard({
   endpoint,
   localImage,
   processing,
+  showExcerpt,
 }: {
   part: AttachmentPart;
   endpoint: string;
   localImage?: { src: string; blob: Blob };
   processing?: ReactNode;
+  showExcerpt?: boolean;
 }) {
   const { ref, ready } = useNearViewport<HTMLDivElement>(!!localImage);
   return (
     <div ref={ref} className="attachment-card-host">
       {ready ? (
-        <LoadedAttachmentCard part={part} endpoint={endpoint} localImage={localImage} />
+        <LoadedAttachmentCard
+          showExcerpt={showExcerpt}
+          part={part}
+          endpoint={endpoint}
+          localImage={localImage}
+        />
       ) : part.mime.startsWith('image/') ? (
         <div
           className="attachment-image-placeholder attachment-image-skeleton"
@@ -64,10 +71,12 @@ export function AttachmentCard({
   );
 }
 function LoadedAttachmentCard({
+  showExcerpt,
   part,
   endpoint,
   localImage,
 }: {
+  showExcerpt?: boolean;
   part: AttachmentPart;
   endpoint: string;
   localImage?: { src: string; blob: Blob };
@@ -112,7 +121,8 @@ function LoadedAttachmentCard({
       if (url) URL.revokeObjectURL(url);
     };
   }, [endpoint, part.attachment_id, image, localImage, previewAttempt]);
-  if (part.mime.startsWith('audio/')) return <AttachmentAudio part={part} endpoint={endpoint} />;
+  if (showExcerpt !== false && part.mime.startsWith('audio/'))
+    return <AttachmentAudio part={part} endpoint={endpoint} />;
   if (image)
     return (
       <section className="attachment-image-card" aria-label={part.name}>
@@ -167,8 +177,13 @@ function LoadedAttachmentCard({
       </section>
     );
   return (
-    <section className="attachment-card" aria-label={part.name}>
-      <AttachmentFilePreview part={part} endpoint={endpoint} />
+    <section
+      className="attachment-card"
+      data-compact={showExcerpt === false || undefined}
+      data-format={part.name.split('.').pop()?.toLowerCase()}
+      aria-label={part.name}
+    >
+      <AttachmentFilePreview part={part} endpoint={endpoint} showExcerpt={showExcerpt} />
     </section>
   );
 }

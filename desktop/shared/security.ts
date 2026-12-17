@@ -5,6 +5,9 @@ export interface ToolApprovalView {
   title: string;
   message: string;
   detail: string;
+  command?: string;
+  isolation?: string;
+  conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
   expiresAt: number;
   livePermissionMode?: boolean;

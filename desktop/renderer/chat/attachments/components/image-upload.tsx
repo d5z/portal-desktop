@@ -7,16 +7,30 @@ export function AttachmentImageUpload({
   blob,
   status,
   percent,
+  open,
 }: {
   src: string;
   name: string;
   blob: Blob;
   status?: string;
   percent?: number;
+  open?: () => void;
 }) {
   return (
     <section className="attachment-image-card attachment-image-upload" aria-label={name}>
-      {src && <RemoteImage src={src} name={name} blob={blob} />}
+      {src &&
+        (open ? (
+          <button
+            type="button"
+            data-slot="image-thumbnail"
+            aria-label={t('previewName', { name })}
+            onClick={open}
+          >
+            <img src={src} alt={name} />
+          </button>
+        ) : (
+          <RemoteImage src={src} name={name} blob={blob} />
+        ))}
       {status && (
         <div>
           <span role="status">{status}</span>

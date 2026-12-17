@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ComposerHandle } from '../../shared/components/rich-composer';
 import type { ChatItem } from '../models/chat';
 import { useMessageScroll } from './use-message-scroll';
@@ -11,6 +11,7 @@ export function useChatLayout(visibleItems: ChatItem[]) {
     composer = useRef<ComposerHandle>(null),
     composerDock = useRef<HTMLDivElement>(null),
     composerArea = useRef<HTMLDivElement>(null);
+  const [queueSlot, setQueueSlot] = useState<HTMLDivElement | null>(null);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
   const reader = useMessageScroll(visibleItems, messages, messageElements, composerDock);
   const { scrollLock, releaseAnchor } = reader;
@@ -74,5 +75,15 @@ export function useChatLayout(visibleItems: ChatItem[]) {
     };
   }, []);
 
-  return { chatApp, messages, composer, composerDock, composerArea, messageElements, reader };
+  return {
+    queueSlot,
+    setQueueSlot,
+    chatApp,
+    messages,
+    composer,
+    composerDock,
+    composerArea,
+    messageElements,
+    reader,
+  };
 }

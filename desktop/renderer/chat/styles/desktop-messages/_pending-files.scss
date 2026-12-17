@@ -23,6 +23,9 @@
     padding-block-start: var(--pending-remove-overhang);
     margin-block-start: calc(-1 * var(--pending-remove-overhang));
     overflow: auto hidden;
+    animation: pending-fade linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: calc(100% - 24px) 100%;
     overscroll-behavior-inline: contain;
     scrollbar-width: thin;
     scrollbar-color: var(--chat-edge) transparent;
@@ -247,5 +250,14 @@
         min-width: 0;
       }
     }
+  }
+}
+
+@keyframes pending-fade {
+  from {
+    mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+  }
+  to {
+    mask-image: none;
   }
 }

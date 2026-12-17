@@ -1,3 +1,4 @@
+import { ChatOverlayRoot } from './chat-host';
 import { useLocale } from '../hooks/use-locale';
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked, type Token, type Tokens } from 'marked';
@@ -54,8 +55,21 @@ export const ChatMessageMarkdown = memo(function ChatMessageMarkdown({
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   useLocale();
 
-  const blocks = useMemo(() => beingFileBlocks(props.content), [props.content]);
+  const inline = !!useContext(ChatOverlayRoot) && !props.streaming;
+  const blocks = useMemo(() => {
+    const parsed = beingFileBlocks(props.content);
+    if (!inline) return parsed;
+    const rest: typeof parsed = [];
+    const files = parsed.flatMap((block) => {
+      if (block.kind === 'files' && block.receipt.files) return block.receipt.files;
+      if (block.text.trim()) rest.push(block);
+      return [];
+    });
+    if (files.length) rest.unshift({ kind: 'files', start: -1, text: '', receipt: { files } });
+    return rest;
+  }, [props.content, inline]);
   if (!blocks.length) return <MarkdownText {...props} />;
+  const firstText = blocks.findIndex((b) => b.kind === 'text');
   const filesOnly =
     !props.streaming &&
     blocks.every((block) => (block.kind === 'files' ? !!block.receipt.files : !block.text.trim()));
@@ -63,6 +77,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     <MarkdownReferenceScope text={props.content}>
       <div
         className={props.className ?? 'reading-text'}
+        data-inline-delivery={inline || undefined}
         data-delivered-files-only={filesOnly || undefined}
       >
         {blocks.map((block, index) =>
@@ -78,9 +93,9 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
               {...props}
               key={block.start}
               content={block.text}
-              className=""
+              className={inline ? 'delivered-copy' : ''}
               withinFileReceipt
-              leadingContent={index === 0 ? props.leadingContent : undefined}
+              leadingContent={index === firstText ? props.leadingContent : undefined}
             />
           ),
         )}

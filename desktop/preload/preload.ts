@@ -177,7 +177,7 @@ const api: DesktopAPI = {
     files: {
       list: (path) => invoke('beings:home-files-list', path),
       preview: (path) => invoke('beings:home-files-preview', path),
-      download: (path) => invoke('beings:home-files-download', path),
+      download: (path, reveal) => invoke('beings:home-files-download', path, reveal),
     },
     state: () => invoke('beings:home-state'),
     refresh: () => invoke('beings:home-refresh'),

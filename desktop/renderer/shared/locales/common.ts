@@ -1,6 +1,26 @@
 import { translator } from '../../../shared/i18n';
 
 export const messages = {
+  deliveryFolder: { en: 'Folder · View contents', zh: '文件夹 · 查看内容' },
+  deliveryPages: { en: '{count} pages', zh: '{count} 页' },
+  deliverySheets: { en: '{count} sheets', zh: '{count} 个工作表' },
+  deliveryLines: { en: '{count} lines', zh: '{count} 行' },
+  deliveryWeb: { en: 'Interactive webpage', zh: '网页 · 可交互' },
+  deliveryExpand: { en: 'Expand', zh: '展开' },
+  deliveryGenerating: { en: 'Being is creating this file…', zh: 'Being 正在生成这个文件…' },
+  deliveryFailed: { en: 'Preview unavailable', zh: '暂时无法预览' },
+  deliveryReveal: { en: 'Save and show in folder', zh: '保存并在文件夹中显示' },
+  deliverySave: { en: 'Save to open locally', zh: '下载后用本机应用打开' },
+  galleryKeys: {
+    en: '← → Browse  ·  Space Zoom  ·  Esc Close',
+    zh: '← → 切换  ·  空格放大  ·  Esc 关闭',
+  },
+  galleryPrev: { en: 'Previous image', zh: '上一张' },
+  galleryNext: { en: 'Next image', zh: '下一张' },
+  deliveryPlay: { en: 'Play / pause', zh: '播放或暂停' },
+  deliverySpeed: { en: 'Playback speed', zh: '播放速度' },
+
+  remainingFiles: { en: '{count} more files', zh: '还有 {count} 个文件' },
   previewThumbnailName: { en: 'Preview thumbnail: {name}', zh: '预览缩略图：{name}' },
   deleteCopy: { en: 'Delete copy', zh: '删除副本' },
   clearSearch: { en: 'Clear search', zh: '清除搜索' },

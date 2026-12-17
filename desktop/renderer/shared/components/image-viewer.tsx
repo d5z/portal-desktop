@@ -1,7 +1,12 @@
+import previousIcon from '../assets/delivery/previous.svg';
+import nextIcon from '../assets/delivery/next.svg';
+import closeIcon from '../assets/delivery/close.svg';
 import { t } from '../locales/common';
 import clsx from 'clsx';
 import styles from './image-viewer.module.scss';
 import {
+  createContext,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -12,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Icon } from '../icons/icon';
 
+export const ImageMessageTime = createContext('');
 /** Shared top-layer viewer for generated images and uploaded attachments. */
 export type ImageViewerNavigation = {
   index: number;
@@ -19,7 +25,7 @@ export type ImageViewerNavigation = {
   previous(): void;
   next(): void;
   items: readonly { src: string; name: string }[];
-  renderThumbnail?(item: { src: string; name: string }): ReactNode;
+  renderThumbnail?(item: { src: string; name: string }, index: number): ReactNode;
   select(index: number): void;
 };
 export function ImageViewer({
@@ -28,6 +34,7 @@ export function ImageViewer({
   onClose,
   actions,
   notice,
+  metadata,
   onLoad,
   onError,
   navigation,
@@ -38,11 +45,16 @@ export function ImageViewer({
   onClose(): void;
   actions: ReactNode;
   notice?: ReactNode;
+  metadata?: string;
   onLoad?(): void;
   onError?(): void;
   navigation?: ImageViewerNavigation;
   ownerDocument?: Document;
 }) {
+  const messageTime = useContext(ImageMessageTime);
+  const desktop =
+    ownerDocument.documentElement.dataset.chatHost === 'desktop' ||
+    !!ownerDocument.getElementById('chat-frame');
   const dialog = useRef<HTMLDialogElement>(null),
     stage = useRef<HTMLDivElement>(null),
     image = useRef<HTMLImageElement>(null);
@@ -137,6 +149,7 @@ export function ImageViewer({
   return createPortal(
     <dialog
       ref={dialog}
+      data-gallery={desktop || undefined}
       closedby="any"
       className={styles.viewer}
       aria-label={t('imagePreviewName', { name })}
@@ -159,6 +172,13 @@ export function ImageViewer({
           if (event.key === 'ArrowRight' && navigation.index < navigation.total - 1)
             navigation.next();
         }
+        if (event.key === ' ' && !(event.target as Element).closest('button,input')) {
+          event.preventDefault();
+          if (!event.repeat) {
+            if (zoom === null) changeScale(fit * 2);
+            else reset();
+          }
+        }
         if (event.key === '+' || event.key === '=') {
           event.preventDefault();
           changeScale(scale * 1.25);
@@ -173,6 +193,44 @@ export function ImageViewer({
         }
       }}
     >
+      {desktop && (
+        <>
+          <div className={styles.info}>
+            <strong>{name}</strong>
+            <small>
+              {[ready && `${natural.width} × ${natural.height}`, metadata, messageTime]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </div>
+          {navigation && navigation.total > 1 && (
+            <>
+              <span className={styles.counter}>
+                {navigation.index + 1} / {navigation.total}
+              </span>
+              <button
+                type="button"
+                className={styles.previous}
+                aria-label={t('galleryPrev')}
+                disabled={navigation.index === 0}
+                onClick={navigation.previous}
+              >
+                <img src={previousIcon} alt="" />
+              </button>
+              <button
+                type="button"
+                className={styles.next}
+                aria-label={t('galleryNext')}
+                disabled={navigation.index === navigation.total - 1}
+                onClick={navigation.next}
+              >
+                <img src={nextIcon} alt="" />
+              </button>
+            </>
+          )}
+          <div className={styles.hint}>{t('galleryKeys')}</div>
+        </>
+      )}
       <div className={styles.toolbar}>
         <div className={styles.actions}>{actions}</div>
         <button
@@ -181,7 +239,11 @@ export function ImageViewer({
           title={t('closeEsc')}
           onClick={() => dialog.current?.close()}
         >
-          <Icon name="chat-close" width="20" height="20" strokeWidth="1.5" />
+          {desktop ? (
+            <img src={closeIcon} alt="" />
+          ) : (
+            <Icon name="chat-close" width="20" height="20" strokeWidth="1.5" />
+          )}
         </button>
       </div>
       <div
@@ -286,7 +348,7 @@ export function ImageViewer({
                 onClick={() => navigation.select(index)}
               >
                 {navigation.renderThumbnail ? (
-                  navigation.renderThumbnail(item)
+                  navigation.renderThumbnail(item, index)
                 ) : (
                   <img
                     src={item.src}

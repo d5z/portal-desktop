@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+import type { BeingFile } from '../../../shared/files/being';
+import { ImageViewer } from './image-viewer';
+import { useDeliveryFile, useDeliveryURL, useDeliveryViewport } from './being-file-cover';
+import { t } from '../locales/common';
+import { formatBytes } from '../lib/format-bytes';
+import download from '../assets/delivery/download.svg';
+import finder from '../assets/delivery/finder.svg';
+import styles from './being-files.module.scss';
+
+function Thumbnail({ file }: { file: BeingFile }) {
+  const { ref, visible } = useDeliveryViewport<HTMLCanvasElement>();
+  const { blob, error } = useDeliveryFile(file, visible);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!blob) return;
+    let current = true;
+    void createImageBitmap(blob)
+      .then((image) => {
+        const canvas = ref.current;
+        if (current && canvas) {
+          const ratio = Math.min(1, 600 / image.width, 600 / image.height);
+          canvas.width = Math.max(1, Math.round(image.width * ratio));
+          canvas.height = Math.max(1, Math.round(image.height * ratio));
+          canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+        }
+        image.close();
+      })
+      .catch(() => {
+        if (current) setFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [blob, ref]);
+  return (
+    <>
+      <canvas ref={ref} aria-hidden="true" />
+      {(error || failed) && <span>{file.name}</span>}
+    </>
+  );
+}
+
+export function DeliveryImages({
+  files,
+  open,
+}: {
+  files: BeingFile[];
+  open: (path: string, action: 'download' | 'reveal') => void;
+}) {
+  const [index, select] = useState<number>();
+  const current = files[index ?? 0];
+  const { blob, error, retry } = useDeliveryFile(current, index !== undefined);
+  const url = useDeliveryURL(blob);
+  const size = current.size ?? blob?.size;
+  const [invalid, setInvalid] = useState('');
+
+  return (
+    <div className={styles.photos} data-count={files.length}>
+      {files.slice(0, 4).map((file, i) => (
+        <button
+          key={file.path + i}
+          type="button"
+          aria-label={t('previewFileName', { name: file.name })}
+          onClick={() => select(i)}
+        >
+          <Thumbnail file={file} />
+          {i === 3 && files.length > 4 && <b>+{files.length - 4}</b>}
+        </button>
+      ))}
+      {index !== undefined && (
+        <ImageViewer
+          name={current.name}
+          src={url}
+          metadata={size === undefined ? undefined : formatBytes(size)}
+          onError={() => setInvalid(current.path)}
+          onLoad={() => setInvalid('')}
+          notice={
+            error || invalid === current.path ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setInvalid('');
+                  retry();
+                }}
+              >
+                {t('deliveryFailed')} · {t('retry')}
+              </button>
+            ) : !url ? (
+              '…'
+            ) : null
+          }
+          onClose={() => select(undefined)}
+          actions={
+            <>
+              <button
+                type="button"
+                title={t('downloadOriginalImage')}
+                aria-label={t('downloadOriginalImage')}
+                onClick={() => open(current.path, 'download')}
+              >
+                <img src={download} alt="" />
+              </button>
+              <button
+                type="button"
+                title={t('deliveryReveal')}
+                aria-label={t('deliveryReveal')}
+                onClick={() => open(current.path, 'reveal')}
+              >
+                <img src={finder} alt="" />
+              </button>
+            </>
+          }
+          navigation={
+            files.length > 1
+              ? {
+                  index,
+                  total: files.length,
+                  previous: () => select(index - 1),
+                  next: () => select(index + 1),
+                  select,
+                  items: files.map((f) => ({ name: f.name, src: f.path })),
+                  renderThumbnail: (_, i) => <Thumbnail file={files[i]} />,
+                }
+              : undefined
+          }
+        />
+      )}
+    </div>
+  );
+}

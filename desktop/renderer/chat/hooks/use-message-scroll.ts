@@ -39,10 +39,13 @@ export function useMessageScroll(
     );
     // Bottom padding is not unread content; show the shortcut only when the
     // timeline extends below the visible area above the composer.
+    let tail = el.lastElementChild;
+    while (tail?.matches('.chat-queue-slot:empty, .chat-approval-slot:empty'))
+      tail = tail.previousElementSibling;
     const away =
       el.clientHeight > 0 &&
       el.scrollHeight - el.scrollTop - el.clientHeight > 2 &&
-      (el.lastElementChild?.getBoundingClientRect().bottom ?? 0) > bottom + 2;
+      (tail?.getBoundingClientRect().bottom ?? 0) > bottom + 2;
     const count = away
       ? ordered.current.length -
         firstAfter(

@@ -11,6 +11,8 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
+import type { ApprovalSlot } from '../../shared/components/chat-host';
+import { createPortal } from 'react-dom';
 import { Dialog } from '../../shared/components/dialog';
 import { PermissionIcon } from '../../shared/icons/permission';
 import { permissionChoices } from '../../shared/lib/permissions';
@@ -164,8 +166,30 @@ function logApproval(entry: object) {
   console.info(`[approval-ui] ${JSON.stringify(entry)}`);
 }
 
-export function ToolApprovalDialog({ app }: { app: AppModel }) {
-  const [request, setRequest] = useState<ToolApprovalView | null>(null);
+export function ToolApprovalDialog({
+  app,
+  slot,
+  request,
+  setRequest,
+}: {
+  app: AppModel;
+  slot?: ApprovalSlot | null;
+  request: ToolApprovalView | null;
+  setRequest: React.Dispatch<React.SetStateAction<ToolApprovalView | null>>;
+}) {
+  const target = request?.conversation;
+  const inline =
+    slot &&
+    target &&
+    !request?.focusDialog &&
+    app.view === 'chat' &&
+    !app.subagentSettingsOpen &&
+    !app.settingsRoute &&
+    target.endpoint === app.snapshot?.settings.endpoint &&
+    target.sceneId === app.snapshot?.chatScene?.scene_id &&
+    target.sceneId === slot.node.dataset.scene
+      ? slot
+      : null;
   const [settings, setSettings] = useState<{ id: string; anchor: DOMRect }>();
   const manageButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
@@ -177,9 +201,9 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
   const attachAllowButton = useCallback(
     (button: HTMLButtonElement | null) => {
       // showModal() reads the native attribute. React's autoFocus prop focuses on mount.
-      if (button) button.autofocus = !focusDialog;
+      if (button) button.autofocus = !inline && !focusDialog;
     },
-    [focusDialog],
+    [focusDialog, inline],
   );
   const id = request?.id;
   const closeMenu = useCallback(() => {
@@ -188,7 +212,8 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
   }, [id]);
   useLayoutEffect(() => {
     if (!id) return;
-    if (focusDialog)
+    if (inline) inline.node.scrollIntoView({ block: 'nearest' });
+    else if (focusDialog)
       document.getElementById('tool-approval-dialog')?.focus({ preventScroll: true });
     suppressedRepeats.current = 0;
     logApproval({
@@ -197,11 +222,15 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
       focus: document.activeElement?.getAttribute('data-approval-action') ?? 'other',
     });
     return () => logApproval({ event: 'closed', id, suppressedRepeats: suppressedRepeats.current });
-  }, [id, focusDialog]);
+  }, [id, focusDialog, inline]);
   useEffect(() => {
     let active = true,
       changed = false;
+    let expires = 0;
     const receive = (value: ToolApprovalView | null, source: 'push' | 'pending') => {
+      if (!value && expires && Date.now() >= expires && !answering.current)
+        app.toast(t('requestExpired'));
+      expires = value?.expiresAt ?? 0;
       requestId.current = value?.id ?? null;
       if (value) logApproval({ event: 'received', id: value.id, source });
       setRequest(value);
@@ -224,9 +253,11 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
       active = false;
       off?.();
     };
-  }, [app]);
+  }, [app, setRequest]);
   async function answer(action: ApprovalAction, event?: MouseEvent<HTMLButtonElement>) {
     if (!id || busy || answering.current === id) return;
+    const after = inline?.node.dataset.after;
+    const epoch = inline?.node.dataset.epoch ?? '';
     const allowed = action === 'allow';
     answering.current = id;
     setBusy(true);
@@ -239,6 +270,24 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
     try {
       if (!app.api.answerToolApproval) throw new Error(t('theApprovalChannelIsUnavailable'));
       await app.api.answerToolApproval(id, allowed);
+      if (inline && target && request && after) {
+        inline.remember({
+          id,
+          scene: target.sceneId,
+          epoch,
+          after,
+          card: (
+            <details className={styles.receipt} data-approved={allowed}>
+              <summary>
+                <strong>{t(allowed ? 'requestAllowed' : 'requestDenied')}</strong>
+                <span>{request.command || request.message}</span>
+                <small>{commonText('viewDetails')}</small>
+              </summary>
+              <pre className={styles.request}>{request.detail}</pre>
+            </details>
+          ),
+        });
+      }
       logApproval({ event: 'answer-acknowledged', id });
       setRequest((current) => (current?.id === id ? null : current));
     } catch (e) {
@@ -249,7 +298,7 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
       if (!requestId.current || requestId.current === id) setBusy(false);
     }
   }
-  function guardActivation(event: KeyboardEvent<HTMLDialogElement>) {
+  function guardActivation(event: KeyboardEvent<HTMLElement>) {
     const activatesButton = event.key === 'Enter' || event.key === ' ';
     if (!activatesButton && !(event.key === 'Escape' && event.repeat)) return;
     if (event.repeat) suppressedRepeats.current++;
@@ -257,18 +306,8 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
     event.preventDefault();
   }
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
-  return (
-    <Dialog
-      key={id}
-      id="tool-approval-dialog"
-      open={Boolean(id)}
-      busy={busy}
-      dismissOnBackdrop={false}
-      onClose={() => void answer('dismiss')}
-      onKeyDownCapture={guardActivation}
-      className={styles.dialog}
-      aria-labelledby="tool-approval-title"
-    >
+  const card = (
+    <>
       <header className={styles.header}>
         <span className={styles.headerIcon}>
           <PermissionIcon />
@@ -282,19 +321,41 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
               : t('onlyAppliesToThisCall')}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label={commonText('close')}
-          aria-disabled={busy}
-          data-approval-action="close"
-          onClick={(event) => void answer('close', event)}
-        >
-          ×
-        </button>
+        {inline ? (
+          <span className={styles.pendingBadge}>{t('orbWaiting')}</span>
+        ) : (
+          <button
+            type="button"
+            aria-label={commonText('close')}
+            aria-disabled={busy}
+            data-approval-action="close"
+            onClick={(event) => void answer('close', event)}
+          >
+            ×
+          </button>
+        )}
       </header>
       <div className={styles.body}>
         <strong className={styles.action}>{request?.message}</strong>
-        <pre className={styles.request}>{request?.detail}</pre>
+        {inline && request?.command ? (
+          <div className={styles.command}>
+            <div>
+              {request.isolation
+                ?.trim()
+                .split(' · ')
+                .map((label) => (
+                  <small key={label}>{label}</small>
+                ))}
+            </div>
+            <pre>{request.command}</pre>
+            <details>
+              <summary>{commonText('viewDetails')}</summary>
+              <pre className={styles.request}>{request.detail}</pre>
+            </details>
+          </div>
+        ) : (
+          <pre className={styles.request}>{request?.detail}</pre>
+        )}
         <p className={styles.note}>{t('approvalExpiry')}</p>
         {error && (
           <p role="alert" className="form-error">
@@ -344,6 +405,36 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
           anchor={settings.anchor}
         />
       )}
+    </>
+  );
+  if (inline)
+    return createPortal(
+      <section
+        key={id}
+        role="region"
+        aria-labelledby="tool-approval-title"
+        className={styles.dialog}
+        id="tool-approval-dialog"
+        aria-busy={busy}
+        onKeyDownCapture={guardActivation}
+      >
+        {card}
+      </section>,
+      inline.node,
+    );
+  return (
+    <Dialog
+      key={id}
+      id="tool-approval-dialog"
+      open={Boolean(id)}
+      busy={busy}
+      dismissOnBackdrop={false}
+      onClose={() => void answer('dismiss')}
+      onKeyDownCapture={guardActivation}
+      className={styles.dialog}
+      aria-labelledby="tool-approval-title"
+    >
+      {card}
     </Dialog>
   );
 }

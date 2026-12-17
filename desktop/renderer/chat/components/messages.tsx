@@ -1,3 +1,4 @@
+import type { ApprovalReceipt } from '../../shared/components/chat-host';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t as activityText } from '../../shared/locales/activity';
 import { t } from '../../locales/chat';
@@ -42,6 +43,7 @@ import { type Run } from '../../shared/models/chat-activity';
 import { inCurrentScene, isGlobalBeingMessage, sceneName } from '../models/scenes';
 import { isImageOnlyMarkdown } from '../../shared/components/markdown';
 import { type ComposerHandle } from '../../shared/components/rich-composer';
+import { ImageMessageTime } from '../../shared/components/image-viewer';
 import { MessageHoverRow } from './message-hover-row';
 import type { useMessageMenu } from '../../shared/components/message-menu';
 import { startsTimeGroup, messageTimeLabel, fullMessageTime } from '../../shared/lib/message-time';
@@ -104,21 +106,23 @@ export function SystemStatusRow({
   const warningPrefix = /^⚠\uFE0F?\s*/u;
   const warning = warningPrefix.test(item.text);
   const text = item.text.replace(warningPrefix, '');
+  const rejected = item.notice === 'rejected';
   const networkFailure = item.notice === 'network';
   const timeout = item.notice === 'timeout';
   const stopPending = item.notice === 'stop' && !!item.retry;
-  const title =
-    networkFailure && warning
+  const title = rejected
+    ? t('sendFailed')
+    : networkFailure && warning
       ? t('networkErrorDeliveryUnconfirmed')
       : timeout
         ? t('noNewReplyYet')
         : stopPending
           ? t('stopRequestUnconfirmed')
           : text || t('conversationError');
-  const error = warning || networkFailure || stopPending || timeout;
+  const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
-    : (networkFailure || timeout) && text !== title
+    : (rejected || networkFailure || timeout) && text !== title
       ? text
       : undefined;
   const retry = item.retry && {
@@ -171,6 +175,7 @@ export interface ChatViewProps {
 export function ChatMessages({
   view: { state, runtime, bridge, keywordNavigation, mobileWeb },
   timelineItems,
+  receipts,
   messages: { visibleItems, visibleTimeline, attachedNoticeIds, bubbleNotices },
   historyEndpoint,
   historyStorageScope,
@@ -184,6 +189,7 @@ export function ChatMessages({
 }: {
   view: ChatViewProps;
   timelineItems: ChatItem[];
+  receipts?: ApprovalReceipt[];
   messages: ReturnType<typeof groupVisibleMessages>;
   historyEndpoint: string;
   historyStorageScope: string;
@@ -519,6 +525,7 @@ export function ChatMessages({
               else messageElements.current.delete(id);
             }
           }}
+          data-sending={state.sendingMessageId === item.id || undefined}
           data-message-id={item.id}
           data-history-seq={item.historySeq}
           data-reply-id={item.replyId}
@@ -536,7 +543,7 @@ export function ChatMessages({
               <CopyMessage appearance="chat" text={item.text} copy={bridge.copyText} />
             </SystemStatusRow>
           ) : (
-            <>
+            <ImageMessageTime.Provider value={exactTime}>
               <MessageHoverRow
                 sent={item.role === 'user'}
                 showPushLabel={showPushLabel}
@@ -576,6 +583,11 @@ export function ChatMessages({
                 menu={attachmentMenuMessageId === item.id ? messageMenu.attachmentTarget : null}
                 feedback={
                   <div className="message-feedback">
+                    {state.sendingMessageId === item.id && (
+                      <small className="message-sending" role="status">
+                        {t('sendingMessage')}
+                      </small>
+                    )}
                     {notices.map((notice) => (
                       <SystemStatusRow key={notice.id} item={notice} inActions />
                     ))}
@@ -750,9 +762,10 @@ export function ChatMessages({
                   ) : (
                     <p role="status">{t('invalidTheme')}</p>
                   ))}
-                {cards}
+                {!state.desktop && cards}
               </MessageHoverRow>
-            </>
+              {state.desktop && cards}
+            </ImageMessageTime.Provider>
           )}
         </div>
         {item.role === 'user' && historicalActivity}
@@ -790,14 +803,28 @@ export function ChatMessages({
   );
 
   return visibleItems.map((item, index) => (
-    <TranscriptRow
-      key={item.id}
-      item={item}
-      index={index}
-      revision={historyRevision}
-      render={
-        item.kind === 'message' && item.historySeq && !item.streaming ? renderHistory : renderItem
-      }
-    />
+    <Fragment key={item.id}>
+      <TranscriptRow
+        item={item}
+        index={index}
+        revision={historyRevision}
+        render={
+          item.kind === 'message' &&
+          item.historySeq &&
+          !item.streaming &&
+          state.sendingMessageId !== item.id
+            ? renderHistory
+            : renderItem
+        }
+      />
+      {receipts?.map((receipt) =>
+        receipt.scene === state.currentScene.sceneId &&
+        receipt.epoch === (state.historyEpoch ?? '') &&
+        (receipt.after === item.id ||
+          (item.kind === 'message' && item.sourceMessageIds?.includes(receipt.after))) ? (
+          <Fragment key={receipt.id}>{receipt.card}</Fragment>
+        ) : null,
+      )}
+    </Fragment>
   ));
 }

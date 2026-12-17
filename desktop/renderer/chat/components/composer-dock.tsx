@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -41,7 +42,7 @@ import { JumpToLatest } from './navigation';
 // Both input windows edit the same draft, queue and attachment selection.
 export function ComposerDock({
   view: { state, runtime, bridge, mobileWeb },
-  layout: { composer, composerArea, composerDock, messages, reader },
+  layout: { composer, composerArea, composerDock, messages, reader, queueSlot },
   floating,
   homeChat,
   progress,
@@ -88,11 +89,11 @@ export function ComposerDock({
     queueKeys = shortcutKeys('queue', bindings);
   const hasDraft = !!state.draft.trim() || state.files.length > 0;
   const readingFiles = state.files.some((file) => file.loading);
-  const canSteer = state.streaming && state.canInterruptQueue && !state.attachmentPending;
-  const canChooseFollowUp =
-    canSteer && hasDraft && !state.stopping && (state.files.length === 0 || !state.desktop);
+  const replying = state.streaming && !state.sendingMessageId;
+  const canSteer = replying && state.canInterruptQueue && !state.attachmentPending;
+  const canChooseFollowUp = !state.desktop && canSteer && hasDraft && !state.stopping;
   const action =
-    state.stopping || (!hasDraft && (state.streaming || state.attachmentPending))
+    state.stopping || (!hasDraft && (replying || (!state.desktop && state.attachmentPending)))
       ? 'stop'
       : canChooseFollowUp
         ? 'steer'
@@ -175,6 +176,14 @@ export function ComposerDock({
   const renderComposer = (inPopup: boolean) => {
     const editor = inPopup ? popupComposer : composer;
     const area = inPopup ? popupComposerArea : composerArea;
+    const outbox = !inPopup && queue.items.length > 0 && (
+      <ComposerQueue
+        items={queue.items}
+        saving={editingQueued?.saving}
+        allowInterrupt={canSteer && !state.stopping}
+        onEdit={editingQueued ? undefined : (item) => queue.begin(item, editor)}
+      />
+    );
     const chooser = inPopup ? popupFileInput : fileInput;
     return (
       <div id="composer-dock" ref={inPopup ? undefined : composerDock}>
@@ -187,14 +196,7 @@ export function ComposerDock({
             clearAnchor={releaseAnchor}
           />
         )}
-        {!inPopup && queue.items.length > 0 && (
-          <ComposerQueue
-            items={queue.items}
-            saving={editingQueued?.saving}
-            allowInterrupt={canSteer && !state.stopping}
-            onEdit={editingQueued ? undefined : (item) => queue.begin(item, editor)}
-          />
-        )}
+        {outbox && queueSlot ? createPortal(outbox, queueSlot) : outbox}
         <ChatTooltipGroup anchorRoot={area}>
           <div
             id="input-area"
@@ -331,6 +333,25 @@ export function ComposerDock({
                   compositionEnd.current = Date.now();
                 }}
               />
+              {state.desktop &&
+                !inPopup &&
+                !editingQueued &&
+                hasDraft &&
+                replying &&
+                !state.stopping && (
+                  <button
+                    type="button"
+                    className="composer-stop-secondary"
+                    aria-label={t('stopProcessing')}
+                    data-warm-tooltip={t('stopProcessing')}
+                    onClick={() => {
+                      void runtime.stopCurrentTurn();
+                      editor.current?.focus();
+                    }}
+                  >
+                    <Icon name="chat-composer-stop" width="16" height="16" />
+                  </button>
+                )}
               {editingQueued ? (
                 <QueueEditActions edit={editingQueued} shortcut={sendKeys[0]} />
               ) : (
@@ -338,7 +359,7 @@ export function ComposerDock({
                   label={inPopup && action === 'stop' ? t('sendMessage') : sendLabel}
                   action={inPopup && action === 'stop' ? 'send' : action}
                   mobileWeb={mobileWeb}
-                  arrowIcon={inPopup}
+                  arrowIcon={state.desktop || inPopup}
                   disabled={
                     state.stopping ||
                     ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))

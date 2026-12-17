@@ -92,14 +92,15 @@ export function createMessageSender(
     }
   }
 
-  function addNetworkFailureMessage(
+  function addSendFailureMessage(
     text: string,
     files: Attachment[],
     requestMessage: string,
     target?: Message | null,
+    rejection?: string,
   ) {
     const scene = { ...state.activeScene };
-    const message = addMessageNotice(t('connectionFailed'), target, scene);
+    const message = addMessageNotice(rejection || t('connectionFailed'), target, scene);
     if (!message) return;
     message.retry = () => {
       if (state.currentScene.sceneId !== scene.sceneId) {
@@ -114,7 +115,7 @@ export function createMessageSender(
         queuedMessage: target ?? undefined,
       });
     };
-    message.notice = 'network';
+    message.notice = rejection ? 'rejected' : 'network';
     message.retryLabel = commonText('retry');
     changed();
   }
@@ -334,6 +335,7 @@ export function createMessageSender(
       );
       if (!fromQueue && !sendOptions.preserveComposer) clearComposer();
     }
+    if (state.desktop) state.sendingMessageId = localMessage?.id;
     setStatus('thinking');
     clearActivityLog();
     showActivity();
@@ -415,6 +417,11 @@ export function createMessageSender(
       } else handleStreamError(e, msg, filesToSend, requestMessage, localMessage);
       finalizeSendCleanup();
       return;
+    } finally {
+      if (localMessage && state.sendingMessageId === localMessage.id) {
+        state.sendingMessageId = undefined;
+        changed();
+      }
     }
 
     sendOptions.onAdmission?.(res.ok);
@@ -450,8 +457,12 @@ export function createMessageSender(
       turn.pendingReply = null;
       stopCatchUpWatcher();
       const error = await res.text().catch(() => '');
-      if (!sendOptions.attachmentDelivery)
-        addMessageNotice('⚠ ' + (error.trim() || t('serviceUnavailable')), localMessage);
+      if (!sendOptions.attachmentDelivery) {
+        const reason = error.trim() || t('serviceUnavailable');
+        if (state.desktop && !workRequest && res.status < 500)
+          addSendFailureMessage(msg, filesToSend, requestMessage, localMessage, reason);
+        else addMessageNotice('⚠ ' + reason, localMessage);
+      }
       setStatus('error');
       removeThinkingIndicator();
       hideActivity();
@@ -531,7 +542,7 @@ export function createMessageSender(
         queueDisconnectRecovery(sid, turn.seq);
         hideActivity();
       } else {
-        addNetworkFailureMessage(msg, filesToSend, requestMessage, requestBubble);
+        addSendFailureMessage(msg, filesToSend, requestMessage, requestBubble);
         setStatus('error');
         hideActivity();
       }

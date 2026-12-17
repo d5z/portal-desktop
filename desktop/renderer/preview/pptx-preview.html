@@ -18,4 +18,8 @@
   #thumbs button { flex: none; width: 104px; height: 64px; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 6px; }
   #thumbs button > * { pointer-events: none; }
   #thumbs button[aria-current="true"] { border-color: #a5cef6; }
+  .cover, .cover main { background: white; padding: 0; overflow: hidden; }
+  .cover main { align-items: start; }
+  .cover .arrow, .cover #thumbs, .cover #status { display: none; }
+  .cover #stage { overflow: hidden; }
 </style></head><body><main><div id="stage"></div><button class="arrow" id="previous">‹</button><button class="arrow" id="next">›</button></main><div id="status" role="status"></div><nav id="thumbs"></nav><script src="pptx-preview.js"></script></body></html>

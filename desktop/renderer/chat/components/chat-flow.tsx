@@ -1,4 +1,5 @@
-import type { ComponentProps } from 'react';
+import { ChatApprovalSlot, type ApprovalReceipt } from '../../shared/components/chat-host';
+import { useCallback, useState, useContext, type ComponentProps } from 'react';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
 import { ChatMessages, type ChatViewProps } from './messages';
@@ -56,7 +57,7 @@ type ChatFlowProps = Pick<
 
 export function ChatFlow({
   flow: { historyWindow, groupedMessages, timelineItems },
-  layout: { messages: container, reader, messageElements, composer },
+  layout: { messages: container, reader, messageElements, composer, setQueueSlot },
   currentSceneName,
   homeChat,
   clearSelection,
@@ -64,6 +65,18 @@ export function ChatFlow({
   ...rows
 }: ChatFlowProps) {
   const { state, runtime } = rows.view;
+  const approvalSlot = useContext(ChatApprovalSlot);
+  const [receipts, setReceipts] = useState<ApprovalReceipt[]>([]);
+  const bindApproval = useCallback(
+    (node: HTMLDivElement | null) => {
+      approvalSlot?.(
+        node
+          ? { node, remember: (receipt) => setReceipts((previous) => [...previous, receipt]) }
+          : null,
+      );
+    },
+    [approvalSlot],
+  );
   const { visibleItems } = groupedMessages;
   return (
     <>
@@ -143,10 +156,28 @@ export function ChatFlow({
           {...rows}
           timelineItems={timelineItems}
           messages={groupedMessages}
+          receipts={receipts}
           reader={reader}
           messageElements={messageElements}
           composer={composer}
         />
+        {approvalSlot && !state.historyLoading && (
+          <div
+            key={state.currentScene.sceneId}
+            ref={bindApproval}
+            data-epoch={state.historyEpoch ?? ''}
+            data-after={
+              visibleItems.findLast(
+                (item) =>
+                  item.kind === 'message' &&
+                  (!item.sceneId || item.sceneId === state.currentScene.sceneId),
+              )?.id
+            }
+            className="chat-approval-slot"
+            data-scene={state.currentScene.sceneId}
+          />
+        )}
+        {state.desktop && <div className="chat-queue-slot" ref={setQueueSlot} />}
       </div>
       {document.documentElement.dataset.chatHost === 'desktop' && (
         <>

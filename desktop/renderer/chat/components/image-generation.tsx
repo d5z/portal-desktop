@@ -319,7 +319,7 @@ function ImageGenerationCard({
         <>
           <div className="image-generation-images">
             {grouped ? (
-              <MessageImageGroup className="generated-image-group" initiallyExpanded>
+              <MessageImageGroup grid className="generated-image-group" initiallyExpanded>
                 {photos.map(({ photo }) => photo)}
               </MessageImageGroup>
             ) : (
@@ -409,6 +409,12 @@ const ImageGenerationMessage = memo(
           : [];
       });
     }, [receipt, completed]);
+    const grid =
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.chatHost === 'desktop' &&
+      receipt.jobs.length > 1 &&
+      items.length === receipt.jobs.length &&
+      receipt.jobs.every((job) => completed[job.client_request_id]?.outputs?.length === 1);
     return (
       <div
         className="image-generation-message"
@@ -433,17 +439,25 @@ const ImageGenerationMessage = memo(
           </div>
         </div>
         <RemoteImageGroup items={items}>
-          <div className="image-generation-grid">
-            {receipt.jobs.map((job) => (
-              <ImageGenerationCard
+          <div className={grid ? 'photo-grid' : 'image-generation-grid'} data-count={items.length}>
+            {receipt.jobs.map((job, index) => (
+              <div
                 key={job.client_request_id}
-                job={job}
-                endpoint={endpoint}
-                being={receipt.being_id}
-                report={report}
-                statusInActions={statusInActions}
-                multiple={receipt.jobs.length > 1}
-              />
+                className={grid ? 'photo-cell' : undefined}
+                inert={grid && index >= 4}
+              >
+                <ImageGenerationCard
+                  job={job}
+                  endpoint={endpoint}
+                  being={receipt.being_id}
+                  report={report}
+                  statusInActions={statusInActions}
+                  multiple={receipt.jobs.length > 1}
+                />
+                {grid && index === 3 && items.length > 4 && (
+                  <span className="show-more-images">+{items.length - 4}</span>
+                )}
+              </div>
             ))}
           </div>
         </RemoteImageGroup>

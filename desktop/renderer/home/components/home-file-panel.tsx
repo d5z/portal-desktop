@@ -37,6 +37,50 @@ function SelectedFilePanel({
 }) {
   const [source, setSource] = useState(false);
   const selected = model.selected!;
+  if (selected.type === 'directory')
+    return (
+      <FilePreviewPanel
+        portal
+        name={selected.name}
+        path={selected.path}
+        onClose={() => model.closePreview()}
+        openerPort={openerPort}
+      >
+        <div className={styles.directoryPreview}>
+          {model.loading ? (
+            <p role="status">{t('loadingFile')}</p>
+          ) : model.error ? (
+            <div role="alert">
+              {model.error}
+              <button type="button" onClick={() => void model.load()}>
+                {t('retryPreview')}
+              </button>
+            </div>
+          ) : !model.entries.length ? (
+            <p>{t('thisFolderIsEmpty')}</p>
+          ) : (
+            model.entries.map((entry) => (
+              <button
+                key={entry.path}
+                type="button"
+                onClick={() =>
+                  entry.type === 'directory'
+                    ? model.showDirectory(entry.path)
+                    : void model.open(entry)
+                }
+              >
+                <Icon
+                  name={entry.type === 'directory' ? 'lucide-folder' : 'chat-file'}
+                  width={18}
+                  height={18}
+                />
+                {entry.name}
+              </button>
+            ))
+          )}
+        </div>
+      </FilePreviewPanel>
+    );
   const extension = selected.name.split('.').pop()?.toLowerCase() || '';
   return (
     <FilePreviewPanel

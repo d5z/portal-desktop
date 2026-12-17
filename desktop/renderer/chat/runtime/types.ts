@@ -48,6 +48,7 @@ export type SceneSession = {
     | 'files'
     | 'queued'
     | 'thinking'
+    | 'sendingMessageId'
     | 'streaming'
     | 'stopping'
     | 'dotClass'

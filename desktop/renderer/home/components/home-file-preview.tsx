@@ -115,3 +115,23 @@ export function HomeFileContent({ file, source }: { file: HomeFilePreview; sourc
     </>
   );
 }
+
+export function OfficeCover({
+  blob,
+  extension,
+  report,
+}: {
+  blob: Blob;
+  extension: string;
+  report: (count: number) => void;
+}) {
+  return (
+    <Suspense fallback={null}>
+      {extension === 'xlsx' ? (
+        <Xlsx blob={blob} cover={report} />
+      ) : (
+        <Pptx blob={blob} cover={report} />
+      )}
+    </Suspense>
+  );
+}

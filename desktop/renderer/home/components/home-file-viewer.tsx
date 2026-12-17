@@ -1,3 +1,6 @@
+import { deliveryPreview } from '../../shared/services/delivery-preview';
+import { OfficeCover } from './home-file-preview';
+import { HomeFilePreview } from '../../shared/components/being-file-cover';
 import { t } from '../../locales/home';
 import { useConfirmation } from '../../shared/components/confirmation-dialog';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
@@ -28,6 +31,7 @@ export function HomeFileViewer({
   children: ReactNode;
   onNotice?: (message: string) => void;
 }) {
+  const [identityKey, setIdentityKey] = useState('');
   const store = useMemo(
     () =>
       new HomeLibrary(
@@ -45,6 +49,19 @@ export function HomeFileViewer({
       ),
     [api],
   );
+  const previews = useMemo(
+    () =>
+      api?.files
+        ? {
+            ...deliveryPreview(api.files),
+            OfficeCover,
+            scope,
+            identityKey,
+            showDirectory: (path: string) => store.showDirectory(path),
+          }
+        : undefined,
+    [api, scope, identityKey, store],
+  );
   const resources = useMemo(
     () => (api?.connectorResources ? homeConnectorResources(api.connectorResources) : undefined),
     [api?.connectorResources],
@@ -52,10 +69,10 @@ export function HomeFileViewer({
   const { confirm, cancel, dialog } = useConfirmation();
   const [openerPort, setOpenerPort] = useState<MessagePort>();
   const open = useCallback(
-    (path: string, action: 'preview' | 'download' = 'preview', port?: MessagePort) => {
-      if (action === 'download') {
+    (path: string, action: 'preview' | 'download' | 'reveal' = 'preview', port?: MessagePort) => {
+      if (action === 'download' || action === 'reveal') {
         if (store.busy) return;
-        void store.download(path).then(() => {
+        void store.download(path, action === 'reveal').then(() => {
           const message = store.error || store.notice;
           if (message) onNotice?.(message);
         });
@@ -88,6 +105,7 @@ export function HomeFileViewer({
         store.reset();
       }
       identity = next;
+      setIdentityKey(next);
       window.dispatchEvent(new Event(connectorContextChanged));
       const target = frame.current;
       if (target?.src.startsWith('beings://chat/'))
@@ -183,7 +201,11 @@ export function HomeFileViewer({
       }
       open(
         path,
-        message.type === 'beings:home-file-download' ? 'download' : 'preview',
+        message.type === 'beings:home-file-download'
+          ? message.reveal === true
+            ? 'reveal'
+            : 'download'
+          : 'preview',
         event.ports[0],
       );
     };
@@ -193,7 +215,7 @@ export function HomeFileViewer({
   return (
     <ConnectorResourceAction.Provider value={resources}>
       <HomeFileAction.Provider value={open}>
-        {children}
+        <HomeFilePreview.Provider value={previews}>{children}</HomeFilePreview.Provider>
         {dialog}
         <HomeFilePanel store={store} openerPort={openerPort} />
       </HomeFileAction.Provider>

@@ -130,7 +130,10 @@ export function renderMarkdown(
           }
           if (group.length > 1) {
             const grid = (
-              <MessageImageGroup className="markdown-image-group">
+              <MessageImageGroup
+                grid={group.every(({ src }) => remoteImageURL(src))}
+                className="markdown-image-group"
+              >
                 {group.map(({ src, name, title }, imageIndex) => (
                   <RemoteImage
                     key={imageIndex}

@@ -9,7 +9,7 @@ function columnName(index: number) {
     name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
   return name;
 }
-export function XlsxPreview({ blob }: { blob: Blob }) {
+export function XlsxPreview({ blob, cover }: { blob: Blob; cover?: (count: number) => void }) {
   const panelId = useId();
   const [sheets, setSheets] = useState<SheetPreview[]>([]),
     [active, setActive] = useState(0),
@@ -23,7 +23,10 @@ export function XlsxPreview({ blob }: { blob: Blob }) {
     const worker = new Worker(new URL('./xlsx-worker.ts', import.meta.url), { type: 'module' });
     let disposed = false;
     const fail = (message: string) => {
-      if (!disposed) setError(message);
+      if (!disposed) {
+        setError(message);
+        cover?.(0);
+      }
       worker.terminate();
     };
     const timer = setTimeout(() => fail(t('workbookPreviewTimeout')), 30000);
@@ -40,6 +43,7 @@ export function XlsxPreview({ blob }: { blob: Blob }) {
         );
       else {
         setSheets(e.data.sheets);
+        cover?.(e.data.count);
         if (!e.data.sheets.length) setError(t('noVisibleSheets'));
         worker.terminate();
       }
@@ -51,7 +55,7 @@ export function XlsxPreview({ blob }: { blob: Blob }) {
     void blob
       .arrayBuffer()
       .then((data) => {
-        if (!disposed) worker.postMessage(data, [data]);
+        if (!disposed) worker.postMessage(cover ? { data } : data, [data]);
       })
       .catch(() => fail(t('unableToReadWorkbook')));
     return () => {
@@ -59,9 +63,23 @@ export function XlsxPreview({ blob }: { blob: Blob }) {
       clearTimeout(timer);
       worker.terminate();
     };
-  }, [blob]);
+  }, [blob, cover]);
   const sheet = sheets[active],
     cell = selected && sheet?.rows[selected.row]?.[selected.column];
+  if (cover)
+    return sheet ? (
+      <table>
+        <tbody>
+          {sheet.rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, c) => (
+                <td key={c}>{cell.text}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : null;
   return (
     <div className="xlsx-preview">
       {error ? (

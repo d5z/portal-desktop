@@ -7,7 +7,12 @@ const previous = document.getElementById('previous') as HTMLButtonElement,
 let viewer: PptxViewer | undefined,
   index = 0;
 let handles: { dispose(): void }[] = [];
+let cover = false;
 function fit() {
+  if (cover) {
+    stage.style.width = '100%';
+    return;
+  }
   const data = viewer?.presentationData;
   if (data)
     stage.style.width = `${Math.max(1, Math.min(stage.parentElement!.clientWidth - 64, ((stage.parentElement!.clientHeight - 64) * data.width) / data.height))}px`;
@@ -55,6 +60,9 @@ window.addEventListener('message', async (e) => {
     e.data.blob.size > 128 * 1024 * 1024
   )
     return;
+  const reply = e.ports[0];
+  cover = !!reply;
+  document.body.classList.toggle('cover', cover);
   const { labels, lang } = e.data;
   document.documentElement.lang = lang;
   previous.ariaLabel = labels.previous;
@@ -75,6 +83,11 @@ window.addEventListener('message', async (e) => {
     await viewer.open(e.data.blob, { renderMode: 'slide' });
     fit();
     await show(0);
+    if (reply) {
+      reply.postMessage(viewer.slideCount);
+      reply.close();
+      return;
+    }
     // Thumbnails mount on demand so large decks do not render every slide eagerly.
     const observer = new IntersectionObserver(
       (entries) =>
@@ -101,6 +114,7 @@ window.addEventListener('message', async (e) => {
       observer.observe(button);
     }
   } catch {
+    reply?.postMessage(0);
     status.textContent = labels.failed;
   }
 });

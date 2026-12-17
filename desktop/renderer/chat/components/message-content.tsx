@@ -1,10 +1,13 @@
+import { ChatOverlayRoot } from '../../shared/components/chat-host';
+import { ImageViewer } from '../../shared/components/image-viewer';
+import { AttachmentRows, PhotoGrid } from '../../shared/components/attachment-layout';
 import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { AttachmentImageUpload } from '../attachments/components/image-upload';
 import { attachmentProcessing } from '../attachments/components/processing';
 import { formatBytes } from '../../shared/lib/format-bytes';
-import { Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useContext, Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import type { Message } from '../models/chat';
 import {
   attachmentMessageReader,
@@ -19,7 +22,7 @@ import { CommandMessageText } from './command-message';
 import { ChatStatusRow } from '../../shared/components/chat-status-row';
 import { MessageImageGroup } from '../../shared/components/message-image-group';
 import { FileName } from '../../shared/components/file-name';
-import { Icon } from '../../shared/icons/icon';
+import { deliveryGlyph } from '../../shared/lib/delivery-glyph';
 import { MessageCaptionAnchor } from '../../shared/components/message-action-slot';
 const delivery = localized(
   () =>
@@ -35,7 +38,22 @@ function renderAttachmentRuns<T>(
   items: T[],
   isImage: (item: T) => boolean,
   render: (item: T, index: number) => ReactNode,
+  keepHidden = false,
 ) {
+  if (typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop') {
+    // Preserve the upload index. The thumbnail URL belongs to that original slot.
+    const photos: ReactNode[] = [];
+    const files: ReactNode[] = [];
+    items.forEach((item, index) => {
+      (isImage(item) ? photos : files).push(render(item, index));
+    });
+    return (
+      <>
+        {photos.length > 1 ? <PhotoGrid photos={photos} keepHidden={keepHidden} /> : photos}
+        <AttachmentRows rows={files} />
+      </>
+    );
+  }
   const result: ReactNode[] = [];
   for (let index = 0; index < items.length;) {
     const start = index++;
@@ -57,10 +75,9 @@ function renderAttachmentRuns<T>(
 }
 export function hasAttachmentMessage(message: Message) {
   return (
-    message.role === 'user' &&
-    (!!message.attachmentUploads?.length ||
-      !!message.attachmentViews?.length ||
-      messageReferences(message.text).length > 0)
+    !!message.attachmentViews?.length ||
+    (message.role === 'user' &&
+      (!!message.attachmentUploads?.length || messageReferences(message.text).length > 0))
   );
 }
 type AttachmentMessageProps = {
@@ -218,7 +235,18 @@ function LoadedAttachmentMessage({
       : fetched.key === JSON.stringify([endpoint, ids])
         ? fetched.views
         : [];
-  if (!views.length && message.attachmentUploads?.length)
+  const desktop =
+    typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop';
+  const overlay = useContext(ChatOverlayRoot);
+  const [uploadIndex, selectUpload] = useState<number>();
+  if (!views.length && message.attachmentUploads?.length) {
+    const photos = message.attachmentUploads.flatMap((file, index) => {
+      const src = localImages[index]?.src;
+      return desktop && src && file.progress?.phase !== 'failed'
+        ? [{ src, name: file.name, index }]
+        : [];
+    });
+    const active = photos[uploadIndex ?? -1];
     return (
       <div className="content attachment-message">
         <div>
@@ -232,9 +260,25 @@ function LoadedAttachmentMessage({
               <MessageCaptionAnchor />
             </div>
           )}
+          {active && uploadIndex !== undefined && (
+            <ImageViewer
+              name={active.name}
+              src={active.src}
+              actions={null}
+              onClose={() => selectUpload(undefined)}
+              navigation={{
+                index: uploadIndex,
+                total: photos.length,
+                items: photos,
+                select: selectUpload,
+                previous: () => selectUpload(uploadIndex - 1),
+                next: () => selectUpload(uploadIndex + 1),
+              }}
+            />
+          )}
           {renderAttachmentRuns(
             message.attachmentUploads,
-            (file) => !!file.blob && isPreviewImage(file.mime),
+            (file) => !!file.blob && isPreviewImage(file.mime) && file.progress?.phase !== 'failed',
             (file, index) => {
               const p = file.progress,
                 complete = p?.phase === 'complete',
@@ -257,11 +301,16 @@ function LoadedAttachmentMessage({
                       : p
                         ? t('preparingUpload')
                         : t('waitingToUpload');
-              if (file.blob && isPreviewImage(file.mime))
+              if (file.blob && isPreviewImage(file.mime) && !failed)
                 return (
                   <AttachmentImageUpload
                     key={index}
                     src={localImages[index]?.src || ''}
+                    open={
+                      photos.length > 1
+                        ? () => selectUpload(photos.findIndex((photo) => photo.index === index))
+                        : undefined
+                    }
                     blob={file.blob}
                     name={file.name}
                     percent={percent}
@@ -271,22 +320,41 @@ function LoadedAttachmentMessage({
               return (
                 <section
                   className="attachment-card attachment-upload-card"
+                  data-format={file.name.split('.').pop()?.toLowerCase()}
                   key={index}
                   aria-label={file.name}
                 >
                   <div className="attachment-file-row">
                     <span className="attachment-file-icon" aria-hidden="true">
-                      <Icon name="chat-file" width="20" height="20" />
+                      <img
+                        alt=""
+                        src={deliveryGlyph(file.name.split('.').pop()?.toLowerCase() || '')}
+                      />
                     </span>
                     <span className="attachment-file-label">
                       <FileName name={file.name} />
                       <small>
-                        {file.name.match(/.+\.([^.]+)$/)?.[1]?.toUpperCase() || commonText('file')}{' '}
-                        · {formatBytes(file.size)}
+                        {failed ? p?.error || t('sendFailed') : status}· {formatBytes(file.size)}
                       </small>
                     </span>
+                    {message.cancelQueued &&
+                      !failed &&
+                      !complete &&
+                      message.queuePhase !== 'sending' && (
+                        <button
+                          type="button"
+                          title={t('cancelQueuedMessage')}
+                          onClick={() => void message.cancelQueued?.()}
+                        >
+                          {commonText('cancel')}
+                        </button>
+                      )}
+                    {failed && message.retry && (
+                      <button type="button" onClick={() => void message.retry?.()}>
+                        {commonText('retry')}
+                      </button>
+                    )}
                   </div>
-                  {status && <p role="status">{status}</p>}
                   {percent !== undefined && (
                     <progress
                       aria-label={t('uploadProgressForName', { name: file.name })}
@@ -301,6 +369,7 @@ function LoadedAttachmentMessage({
         </div>
       </div>
     );
+  }
   if (!views.length)
     return (
       <div className="content attachment-fallback">
@@ -326,10 +395,18 @@ function LoadedAttachmentMessage({
         </details>
       </div>
     );
+
+  const groups =
+    desktop && views.length > 1 && views.every((v) => v.channel === 'portal')
+      ? [{ ...views[0], parts: views.flatMap((v) => v.parts) }]
+      : views;
   return (
     <div className="content attachment-message">
-      {views.map((view) => {
+      {groups.map((view) => {
         const parts = view.parts.filter((part) => part.type === 'attachment' || part.text.trim());
+        if (desktop) {
+          parts.sort((a, b) => Number(a.type === 'text') - Number(b.type === 'text'));
+        }
         const content: ReactNode[] = [];
         let attachmentIndex = 0;
         for (let start = 0; start < parts.length;) {
@@ -355,6 +432,8 @@ function LoadedAttachmentMessage({
             );
           } else {
             const attachments = run.filter((part) => part.type === 'attachment');
+            const expandedFiles =
+              !desktop || attachments.filter((part) => !isPreviewImage(part.mime)).length <= 2;
             content.push(
               <Fragment key={start}>
                 {renderAttachmentRuns(
@@ -363,6 +442,7 @@ function LoadedAttachmentMessage({
                   (part, index) => (
                     <AttachmentCard
                       key={part.attachment_id}
+                      showExcerpt={expandedFiles}
                       part={part}
                       endpoint={endpoint}
                       processing={processing?.part === part ? processing.content : undefined}
@@ -371,6 +451,7 @@ function LoadedAttachmentMessage({
                       }
                     />
                   ),
+                  !overlay,
                 )}
               </Fragment>,
             );
@@ -386,9 +467,19 @@ function LoadedAttachmentMessage({
               </small>
             )}
             <AttachmentImageGallery
-              ids={parts.flatMap((part) =>
-                part.type === 'attachment' && isPreviewImage(part.mime) ? [part.attachment_id] : [],
-              )}
+              images={parts
+                .filter((part) => part.type === 'attachment')
+                .flatMap((part, index) =>
+                  isPreviewImage(part.mime)
+                    ? [
+                        {
+                          id: part.attachment_id,
+                          name: part.name,
+                          src: views.length === 1 ? localImages[index]?.src : undefined,
+                        },
+                      ]
+                    : [],
+                )}
               endpoint={endpoint}
             >
               {content}

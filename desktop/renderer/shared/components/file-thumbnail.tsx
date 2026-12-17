@@ -10,11 +10,15 @@ export function FileThumbnail({
   file,
   source,
   iconClassName,
+  cover,
+  onPageCount,
   onOpen,
 }: {
   file: { name: string; path: string; size?: number };
   source?: 'local' | Pick<HomeFilesAPI, 'preview'>;
   iconClassName?: string;
+  cover?: boolean;
+  onPageCount?: (count: number) => void;
   onOpen?: () => void;
 }) {
   const { name, path, size } = file;
@@ -51,13 +55,17 @@ export function FileThumbnail({
         const doc = await documentTask.promise;
         const page = await doc.getPage(1);
         if (disposed) return;
+
         const original = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({
-          scale: Math.min(208 / original.width, 152 / original.height),
+          scale: cover
+            ? Math.min(540 / original.width, 1024 / original.height)
+            : Math.min(208 / original.width, 152 / original.height),
         });
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvas, viewport }).promise;
+        if (!disposed) onPageCount?.(doc.numPages);
       } else {
         const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
         if (disposed) {
@@ -87,7 +95,9 @@ export function FileThumbnail({
       if (!entry.isIntersecting) return;
       observer.disconnect();
       void load()
-        .catch(() => {})
+        .catch(() => {
+          if (cover && !disposed) onPageCount?.(0);
+        })
         .finally(() => {
           if (!disposed) {
             const loading = documentTask;
@@ -103,7 +113,8 @@ export function FileThumbnail({
       void documentTask?.destroy().catch(() => {});
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [source, name, path, size]);
+  }, [source, name, path, size, onPageCount, cover]);
+  if (cover) return <div ref={host}>{thumbnail && <img src={thumbnail.url} alt="" />}</div>;
 
   const fallback = <FileTypeIcon path={file.path} className={iconClassName} glyph="chat-file" />;
   const previewLabel = t('previewThumbnailName', { name: file.name });

@@ -84,6 +84,7 @@ export async function createDesktopHome(options: {
     home.update({ error: t('credentialsUnreadable') });
   }
   const homeFiles = new HomeFiles(homeClient, home, {
+    reveal: (path) => shell.showItemInFolder(path),
     chooseDownload: async (name) => {
       const window = getWindow();
       if (!window || window.isDestroyed()) throw new Error(t('windowClosed'));
