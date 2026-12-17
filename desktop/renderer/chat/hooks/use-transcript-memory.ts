@@ -20,6 +20,7 @@ export function useTranscriptMemory(
 ) {
   const cache = runtime.historySearchCache();
   const revision = state.historyRevision;
+  const loading = state.historyLoading;
   const inspected = useRef(new WeakSet<Message>());
   const following = scrollLock.current;
   // Move the prefetch edges in blocks. A one-row scroll should not rehydrate
@@ -32,6 +33,9 @@ export function useTranscriptMemory(
       .flatMap((item) => (item.kind === 'message' ? item.sourceMessageIds || [item.id] : [])),
   );
   useEffect(() => {
+    // A scene load hides the window until both the local and remote rows arrive.
+    // Its empty range must not evict this scene's older messages from a shared cache.
+    if (loading) return;
     const keep = new Set<string>(JSON.parse(ids));
     // Keep both ends of the loaded history navigable. Fill a gap from the side
     // the reader approaches, without advancing the server synchronization cursor.
@@ -80,7 +84,7 @@ export function useTranscriptMemory(
       }
     }
     const trim = (restored = false) => {
-      if (cache !== runtime.historySearchCache()) return;
+      if (state.historyLoading || cache !== runtime.historySearchCache()) return;
       const changed = trimTranscript(state, cache, keep, scrollLock.current, inspected.current);
       if (changed || restored) state.changed();
     };
@@ -138,5 +142,5 @@ export function useTranscriptMemory(
       active = false;
       unsubscribe();
     };
-  }, [state, runtime, cache, ids, revision, following, scrollLock]);
+  }, [state, runtime, cache, ids, revision, following, scrollLock, loading]);
 }
