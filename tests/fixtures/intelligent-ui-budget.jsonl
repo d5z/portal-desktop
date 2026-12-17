@@ -1,0 +1,6 @@
+{"op":"begin","version":2,"surfaceId":"task-example","title":"任务标题"}
+{"op":"state","key":"count","initial":8}
+{"op":"node","node":{"id":"controls","type":"section","label":"人数与费用","value":"调整人数，总计随之更新"}}
+{"op":"node","parent":"controls","node":{"id":"count","type":"stepper","label":"人数","bind":"count","min":1,"max":50}}
+{"op":"node","parent":"controls","node":{"id":"total","type":"metric","label":"总计","value":{"op":"mul","args":[{"state":"count"},29]}}}
+{"op":"commit"}

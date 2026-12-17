@@ -141,7 +141,7 @@ try {
   assert.equal(await menu.getByRole('menuitemradio',{name:/每次询问/}).getAttribute('aria-checked'),'true');
   await mkdir('output/playwright',{recursive:true});
   await menu.screenshot({path:'output/playwright/portal-permissions-two-options.png'});
-  await menu.getByRole('menuitemradio',{name:/始终允许/}).click();
+  await menu.getByRole('menuitemradio',{name:/完全访问/}).click();
   await page.waitForFunction(()=>window.permissionMode()==='full-access');
   await page.getByRole('button',{name:'电脑操作权限',exact:true}).click();
   await menu.getByRole('menuitemradio',{name:/每次询问/}).click();

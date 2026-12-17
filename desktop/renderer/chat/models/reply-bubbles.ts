@@ -141,6 +141,7 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
     ) {
       const combined: Message = {
         ...previous,
+        archived: previous.archived || item.archived,
         sceneId: previous.sceneId || item.sceneId,
         sceneLabel: previous.sceneLabel || item.sceneLabel,
         text: `${previous.text}\n\n${item.text}`,

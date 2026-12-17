@@ -5,7 +5,7 @@ import type { UIActions } from '../../desktop/renderer/shared/intelligent-ui/vie
 import { SurfaceArtifact, SurfaceContext } from '../../desktop/renderer/shared/intelligent-ui/surface-view';
 import { blockKey, type SurfaceBlock } from '../../desktop/renderer/shared/intelligent-ui/surfaces';
 import { UISnapshotStore } from '../../desktop/renderer/shared/intelligent-ui/snapshots';
-import { withIntelligentUIContext } from '../../desktop/renderer/shared/intelligent-ui/context';
+import { intelligentUIGuide } from '../../desktop/renderer/shared/intelligent-ui/context';
 
 const captured = vi.hoisted(() => ({ actions: null as UIActions | null }));
 vi.mock('../../desktop/renderer/shared/intelligent-ui/view', () => ({
@@ -34,7 +34,7 @@ describe('generated UI continuation context', () => {
     const ui = render({
       onSnapshot: (text, _values, _apps, active) => { store.record('scene', text, active); },
       onEdit,
-      onContinue: text => { request = withIntelligentUIContext(text, enabled, store.current('scene')); },
+      onContinue: () => { request = intelligentUIGuide(enabled, store.current('scene')); },
     });
     const apps = { servings: { title: '配菜模拟', values: { selected: '清淡' } } };
     ui.onSnapshot?.('旧选择', { people: 3 }, {});
@@ -42,9 +42,9 @@ describe('generated UI continuation context', () => {
     expect(JSON.parse(store.current('scene')!).surfaceId).toBe('another-ui');
     ui.onContinue?.('按这些选择细化食谱');
     expect(onEdit).toHaveBeenCalledOnce();
-    const sent = JSON.parse(request.split('[客户端当前界面选择]\n')[1].split('\n[/客户端当前界面选择]')[0]);
-    expect(sent).toEqual({ surfaceId: 'recipe', revision: 2, title: '食谱', document: doc, values: { people: 5 }, apps });
-    expect(request).toContain('按这些选择细化食谱');
+    const sent = JSON.parse(request.split('当前选择 ')[1]);
+    expect(sent).toEqual({ surfaceId: 'recipe', revision: 2, title: '食谱', values: { people: 5 }, apps });
+    expect(request).not.toContain('document');
   });
 
   it('keeps unsaved previews and other-scene actions from enabling edit mode', () => {

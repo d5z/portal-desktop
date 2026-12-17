@@ -21,7 +21,39 @@ export type WorkAgentDescriptor = {
   capabilities?: WorkExecutorCapabilities;
 };
 
+// Display-only receipt. Native permission negotiation stays in the adapter.
+export type WorkRunPolicy = {
+  inheritedFrom?: string;
+  approvalPolicy: string;
+  reviewer: 'manual' | 'automatic' | 'none';
+  sandbox: string;
+  networkAccess: boolean;
+};
+
+export function runPolicyLabel(policy: WorkRunPolicy) {
+  const permissions = t('runPolicy', {
+    policy: policy.approvalPolicy,
+    reviewer: t(
+      policy.reviewer === 'none'
+        ? 'runNoReview'
+        : policy.reviewer === 'manual'
+          ? 'runUserReview'
+          : 'runAutoReview',
+    ),
+    sandbox: policy.sandbox,
+    network: t(policy.networkAccess ? 'runNetworkOn' : 'runNetworkOff'),
+  });
+  return policy.inheritedFrom
+    ? [t('runInherited', { name: policy.inheritedFrom }), permissions].join(' · ')
+    : permissions;
+}
+
+export type ExecutorPermission =
+  'follow' | 'supervised' | 'ask' | 'workspace-write' | 'auto-review' | 'full-access';
+
 export type WorkAgentConnection = WorkAgentDescriptor & {
+  permission?: ExecutorPermission;
+  permissionOptions?: readonly ExecutorPermission[];
   enabled?: boolean;
   diagnostic?: 'unavailable' | 'error';
   runtime?: WorkAgentRuntime;
@@ -29,12 +61,21 @@ export type WorkAgentConnection = WorkAgentDescriptor & {
   installing?: boolean;
 };
 
-export type WorkAgentRuntime = { name: string; version?: string; loginCommand?: string };
+export type WorkAgentRuntime = {
+  name: string;
+  version?: string;
+  loginCommand?: string;
+  runPolicy?: WorkRunPolicy;
+};
 
 export const workAgentGuides = localized(
   (): Record<
     string,
-    { url: string; commands?: { label: string; command: string }[]; setup: string }
+    {
+      url: string;
+      commands?: { label: string; command: string }[];
+      setup: string;
+    }
   > => ({
     codex: {
       url: 'https://developers.openai.com/codex/cli/',
@@ -61,14 +102,6 @@ export const workAgentGuides = localized(
     },
   }),
 );
-
-export const codexWorkSandbox = {
-  type: 'workspaceWrite',
-  writableRoots: [],
-  networkAccess: false,
-  excludeTmpdirEnvVar: false,
-  excludeSlashTmp: false,
-} as const;
 
 export function isUnsupportedCodexMethod(
   method: string,

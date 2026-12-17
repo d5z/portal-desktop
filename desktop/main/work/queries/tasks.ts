@@ -40,10 +40,17 @@ export function workChildrenByParent(items: WorkItem[]) {
   return childrenByParent;
 }
 
-export function recordedTaskStatus(task: SceneTask, results: WorkResult[]): SceneTask {
-  if (task.status !== 'unknown') return task;
-  const recorded = results.find((row) => row.id === (task.latestTurnId || task.id));
-  return recorded ? { ...task, status: recorded.status } : task;
+export function recordedTaskStatus(results: WorkResult[]) {
+  const byTurn = new Map(results.map((row) => [row.id, row]));
+  return (task: SceneTask): SceneTask => {
+    const recorded = byTurn.get(task.latestTurnId || task.id);
+    if (!recorded || (task.status !== 'unknown' && !recorded.runPolicy)) return task;
+    return {
+      ...task,
+      runPolicy: recorded.runPolicy,
+      status: task.status === 'unknown' ? recorded.status : task.status,
+    };
+  };
 }
 
 // An interrupted launch stays on disk until its receipt is reconciled.
@@ -112,11 +119,9 @@ export async function taskReadStatuses(
   ]);
   if (snapshot.endpoint !== endpoint || ctx.current().endpoint !== endpoint)
     throw new AgentError(t('reloadWork'), 409);
+  const withStatus = recordedTaskStatus(results);
   return new Map(
-    [...snapshot.tasks, ...(external?.tasks || [])].map((task) => [
-      task.id,
-      recordedTaskStatus(task, results),
-    ]),
+    [...snapshot.tasks, ...(external?.tasks || [])].map((task) => [task.id, withStatus(task)]),
   );
 }
 
@@ -228,6 +233,9 @@ export async function sceneProgress(
     const execution =
       'stage' in row
         ? {
+            runPolicy: row.activeRun
+              ? runStatuses.get(row.activeRun.taskId)?.runPolicy
+              : result?.runPolicy,
             branch: row.workspace?.branch,
             runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
             taskId: row.activeRun?.taskId || row.runIds.at(-1),
@@ -289,7 +297,7 @@ export async function sceneProgress(
         at: result.at,
         status: result.status,
         summary: result.summary.slice(0, 1200),
-        files: result.files?.map(({ name, path }) => ({ name, path })) || [],
+        files: result.files?.map(({ name, path, source }) => ({ name, path, source })) || [],
       },
     };
   });

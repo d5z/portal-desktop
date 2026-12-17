@@ -233,8 +233,8 @@ try {
   await frame.locator('#send-btn').click();
   await frame.getByText('诊断日志已收到', { exact: true }).waitFor();
   assert.equal(chatRequests.length, 1);
-  assert.match(chatRequests[0].message, /^【客户端场景与 Portal：[^\n]+】\n\n/);
-  assert.equal(chatRequests[0].message.replace(/^【客户端场景与 Portal：[^\n]+】\n\n/, ''),
+  assert.match(chatRequests[0].scene_meta.guide, /本机 Portal/);
+  assert.equal(chatRequests[0].message,
     quote.split('\n\n')[0] + '\n\n' + preview.split('\n').map(line => '> ' + line).join('\n'));
   assert.equal(chatRequests[0].attachments, undefined);
   // Old TOMLs cannot disable the client's controls or silently override a save.

@@ -53,6 +53,43 @@ async function fixture(apiPrefix = "", options: any = {}) {
   };
 }
 
+it.each(['Web', 'Home'])('clears the previous room guide on the first ordinary %s send after reload', async (client) => {
+  const home = client === 'Home';
+  if (home) vi.stubGlobal('location', new URL('beings://chat/?home_session=1&scene_id=room'));
+  const prefix = home ? '/v1/me/heart/chat' : '';
+  const first = await fixture(prefix);
+  try {
+    await first.runtime.send('/doc 生成文档');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(first.posts[0].scene_meta.guide).toContain('文档指南');
+  } finally { first.runtime.dispose(); }
+  const next = await fixture(prefix);
+  try {
+    await next.runtime.send('普通消息');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(next.posts[0].scene_meta.guide).toBe('');
+    next.setPost(() => new Response(null, { status: 202 }));
+    await next.runtime.send('继续', [], { mode: 'interrupt' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(next.posts[1].scene_meta).not.toHaveProperty('guide');
+  } finally { next.runtime.dispose(); }
+});
+
+it('keeps a Home command out of the message and does not lose an oversized draft',async()=>{
+  vi.stubGlobal('location',new URL('beings://chat/?home_session=1&scene_id=room'));
+  const f = await fixture('/v1/me/heart/chat');
+  try {
+    f.state.draft='/ui 更新';
+    f.state.intelligentUISnapshots.room=JSON.stringify({values:{x:'中'.repeat(1200)}});
+    await f.runtime.send(f.state.draft);
+    expect(f.posts).toHaveLength(0);
+    expect(f.state.draft).toBe('/ui 更新');
+    await f.runtime.send('/doc 生成文档');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(f.posts[0]).toMatchObject({message:'/doc 生成文档',scene_meta:{guide:expect.stringContaining('文档指南')}});
+  } finally {f.runtime.dispose();}
+});
+
 it.each([204, 503, 'offline'])('releases an unconfirmed Home send after a bounded wait (%s)', async status => {
   vi.stubGlobal('location', new URL('beings://chat/?home_session=1&scene_id=room'));
   const f = await fixture('/v1/me/heart/chat');
@@ -1277,4 +1314,92 @@ it('settles only the previous messages of the scene with a continuation', () => 
     {event: 'meta', data: {scene_id: 'room', continuation: true}},
     {event: 'message_stop'},
   ], 'room')).toEqual([true, false, false, false, false]);
+});
+
+it.each(['disconnected', 'restarted'])('bounds an unfinished reply when the server has %s and lost its stream', async reason => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('first question');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id:'room',delta:{text:'unfinished'}});
+    await vi.advanceTimersByTimeAsync(20);
+    f.setActive(null);
+    if (reason === 'restarted') {
+      const original = f.fetcher.getMockImplementation()!;
+      f.fetcher.mockImplementation((url, init) => new URL(url).pathname === '/health'
+        ? Promise.resolve(new Response('OK changed')) : original(url, init));
+      window.dispatchEvent(new Event('online'));
+    } else f.failStream();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.state.items.find(i => i.kind === 'message' && i.text === 'unfinished')).toMatchObject({streaming:false, interim:true});
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'waiting', waitingForReply:true});
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({outcome:'timeout'});
+    expect(f.state.sendWillQueue).toBe(false);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it('resumes at the last cursor after disconnecting while the server is quiet', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('question');
+    await vi.advanceTimersByTimeAsync(20);
+    const first = {scene_id:'room', delta:{text:'part one'}};
+    f.emit('content_block_delta', first);
+    await vi.advanceTimersByTimeAsync(20);
+    const active = {stream_id:'human-1',scene_id:'room',origin:'human',finished:false,next_seq:2,
+      events:[{seq:1,event:'content_block_delta',data:first}]};
+    f.setActive(active);
+    f.failStream();
+    await vi.advanceTimersByTimeAsync(10100);
+    f.setActive({...active,finished:true,next_seq:4,events:[
+      {seq:2,event:'content_block_delta',data:{scene_id:'room',delta:{text:' and two'}}},
+      {seq:3,event:'message_stop',data:{scene_id:'room'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being')).toMatchObject([
+      {text:'part one and two', streaming:false},
+    ]);
+    expect(f.state.items.filter(i => i.kind === 'run')).toMatchObject([{status:'done',replyConfirmed:true}]);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it('recovers the reply for an accepted attachment without resending the attachment', async () => {
+  const f = await fixture();
+  const attachmentDelivery = vi.fn(async () => {});
+  try {
+    const options = {preserveComposer:true, attachmentDelivery};
+    await f.runtime.send('accepted attachment', [], options);
+    await vi.advanceTimersByTimeAsync(20);
+    f.setActive(null);
+    f.failStream();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.state.thinking).toBe(false);
+    expect(attachmentDelivery.mock.calls).toEqual([['sending'],['accepted']]);
+    f.history.push({seq:1,role:'being',from:'final',scene_id:'room',content:'late answer'});
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.state.items.filter(i => i.kind === 'run')).toMatchObject([{status:'done',replyConfirmed:true}]);
+    expect(f.posts).toHaveLength(1);
+    expect(f.state.sendWillQueue).toBe(false);
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps older durable answers out of the current question even within the same second', async () => {
+  const f = await fixture();
+  try {
+    f.setPost(() => new Response(''));
+    await f.runtime.send('new question');
+    await vi.advanceTimersByTimeAsync(20);
+    const at = new Date().toISOString();
+    f.history.push({seq:1, role:'being', from:'final', scene_id:'room',content:'delayed old answer',at},
+      {seq:2,role:'user',scene_id:'room',content:'new question',at});
+    await f.runtime.refreshHistory();
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'waiting'});
+    f.history.push({seq:3,role:'being',from:'final',scene_id:'room',content:'correct answer',at});
+    await f.runtime.refreshHistory();
+    const answer = f.state.items.find(i => i.kind === 'message' && i.historySeq === 3)!;
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'done',progressMessageId:answer.id});
+  } finally { f.runtime.dispose(); }
 });

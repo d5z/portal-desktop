@@ -1,3 +1,5 @@
+import { ActivityDetails } from './activity-details';
+import { attachmentMessageId } from '../../../shared/chat/guide';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
 import { messageScene } from '../models/scenes';
@@ -15,6 +17,7 @@ export interface HistoryMessage {
   type?: string;
   scene_id?: string;
   scene_label?: string;
+  attachmentRef?: string;
   connectorRecords?: ChatConnectorRecord[];
   proactive?: boolean;
 }
@@ -30,6 +33,8 @@ export function mergeHistoryRow(
     role: incoming.role,
     content: incoming.content.trim() ? incoming.content : previous?.content || incoming.content,
   };
+  const ref = incoming.attachmentRef ?? previous?.attachmentRef;
+  if (row.role === 'user' && ref) row.attachmentRef = ref;
   const proactive = incoming.proactive ?? previous?.proactive;
   if (typeof proactive === 'boolean') row.proactive = proactive;
   for (const key of ['at', 'from', 'type', 'scene_id', 'scene_label'] as const) {
@@ -65,7 +70,11 @@ export function normalizeHistoryRows(
           ? 'system'
           : null;
     if (!role) continue;
-    const row = mergeHistoryRow(rows.get(Number(message.seq)), { ...message, role });
+    const ref =
+      message.scene_meta?.client_ref ?? (includeLocalRecords ? message.attachmentRef : undefined);
+    const attachmentRef =
+      typeof ref === 'string' && attachmentMessageId.test(ref) ? ref : undefined;
+    const row = mergeHistoryRow(rows.get(Number(message.seq)), { ...message, role, attachmentRef });
     if (includeLocalRecords && message.connectorRecords)
       row.connectorRecords = message.connectorRecords;
     rows.set(row.seq, row);
@@ -118,6 +127,47 @@ export function openHistoryDatabase(name: string) {
 }
 
 export class HistoryCache {
+  // Only committed records may replace resident message bodies.
+  private stored = new Set<number>();
+  readonly activity = new ActivityDetails(() => {
+    for (const listener of this.committed) listener();
+  });
+  private firstEvicted = Infinity;
+  private lastEvicted = 0;
+
+  release(seq: number) {
+    this.stored.delete(seq);
+    this.firstEvicted = Math.min(this.firstEvicted, seq);
+    this.lastEvicted = Math.max(this.lastEvicted, seq);
+  }
+
+  mayHaveEvicted(after: number, before: number) {
+    return before > after + 1 && after < this.lastEvicted && before > this.firstEvicted;
+  }
+  private committed = new Set<() => void>();
+  onCommit(listener: () => void) {
+    this.committed.add(listener);
+    return () => {
+      this.committed.delete(listener);
+    };
+  }
+  hasStored(seq: number) {
+    return this.stored.has(seq);
+  }
+  async readMessages(seqs: number[]) {
+    const db = await this.open();
+    if (!db || this.closed) return [];
+    const tx = db.transaction('messages', 'readonly');
+    const done = transactionDone(tx);
+    const store = tx.objectStore('messages');
+    const reads = seqs.map((seq) => store.get(seq));
+    await done;
+    const rows = reads.flatMap((read): HistoryMessage[] => (read.result ? [read.result] : []));
+    // Search can reinsert an entire context using this path, bypassing readBefore.
+    for (const row of rows) this.stored.add(row.seq);
+    return rows;
+  }
+
   private database: IDBDatabase | null = null;
   private opening?: Promise<IDBDatabase | null>;
   private closed = false;
@@ -167,7 +217,10 @@ export class HistoryCache {
     return this.opening;
   }
 
-  async read(limit = Infinity): Promise<{ messages: HistoryMessage[]; lastSeq: number } | null> {
+  async read(
+    limit = Infinity,
+    track = true,
+  ): Promise<{ messages: HistoryMessage[]; lastSeq: number } | null> {
     try {
       const db = await this.open();
       if (!db || this.closed) return null;
@@ -190,6 +243,7 @@ export class HistoryCache {
       };
       await done;
       if (!messages.length) return null;
+      if (track) for (const row of messages) this.stored.add(row.seq);
       // Targeted reads can cache rows beyond the fully synchronized range.
       // Only legacy databases without metadata may infer a cursor from rows.
       return {
@@ -201,11 +255,12 @@ export class HistoryCache {
     }
   }
 
-  /** Page backwards without moving the forward synchronization cursor. */
+  /** Scan without moving the cursor. Only transcript reads need eviction tracking. */
   async readBefore(
     before: number,
     limit: number,
     include: (message: HistoryMessage) => boolean = () => true,
+    window?: { after?: number; direction?: 'next' | 'prev' },
   ): Promise<HistoryMessage[]> {
     try {
       const db = await this.open();
@@ -213,16 +268,18 @@ export class HistoryCache {
       const tx = db.transaction('messages', 'readonly'),
         done = transactionDone(tx),
         messages: HistoryMessage[] = [];
-      const cursor = tx
-        .objectStore('messages')
-        .openCursor(Number.isFinite(before) ? IDBKeyRange.upperBound(before, true) : null, 'prev');
+      const range = Number.isFinite(before)
+        ? IDBKeyRange.bound(window?.after ?? 0, before, true, true)
+        : null;
+      const cursor = tx.objectStore('messages').openCursor(range, window?.direction ?? 'prev');
       cursor.onsuccess = () => {
         if (!cursor.result || messages.length >= limit) return;
         if (include(cursor.result.value)) messages.push(cursor.result.value);
         cursor.result.continue();
       };
       await done;
-      return messages.reverse();
+      if (window) for (const row of messages) this.stored.add(row.seq);
+      return window?.direction === 'next' ? messages : messages.reverse();
     } catch {
       return [];
     }
@@ -259,6 +316,7 @@ export class HistoryCache {
         };
       }
       await done;
+      for (const row of rows) this.stored.add(row.seq);
       return rows.sort((a, b) => a.seq - b.seq);
     } catch {
       return [];
@@ -288,6 +346,7 @@ export class HistoryCache {
         cursor.result.continue();
       };
       await done;
+      for (const row of messages) this.stored.add(row.seq);
       return messages.reverse();
     } catch {
       return [];
@@ -424,7 +483,7 @@ export class HistoryCache {
     try {
       const db = await this.open();
       if (!db || this.closed) return;
-      const rows = normalizeHistoryRows(messages);
+      const rows = normalizeHistoryRows(messages, true);
       const tx = db.transaction(['messages', 'meta'], 'readwrite');
       const done = transactionDone(tx);
       void done.catch(() => {});
@@ -447,6 +506,8 @@ export class HistoryCache {
         }
       };
       await done;
+      for (const row of rows) this.stored.add(row.seq);
+      if (rows.length) for (const listener of this.committed) listener();
     } catch {
       // Private browsing/quota errors must not break chat or advance a disk cursor.
     }
@@ -475,6 +536,9 @@ export class HistoryCache {
 
   close() {
     this.closed = true;
+    this.activity.close();
+    this.committed.clear();
+    this.stored.clear();
     this.database?.close();
     this.database = null;
   }

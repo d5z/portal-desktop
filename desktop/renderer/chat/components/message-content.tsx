@@ -77,7 +77,7 @@ export function hasAttachmentMessage(message: Message) {
   return (
     !!message.attachmentViews?.length ||
     (message.role === 'user' &&
-      (!!message.attachmentUploads?.length || messageReferences(message.text).length > 0))
+      (!!message.attachmentUploads?.length || messageReferences(message.text, message.attachmentRef).length > 0))
   );
 }
 type AttachmentMessageProps = {
@@ -201,7 +201,7 @@ function LoadedAttachmentMessage({
         if (image) URL.revokeObjectURL(image.src);
       });
   }, [message.attachmentUploads]);
-  const ids = messageReferences(message.text).join(',');
+  const ids = messageReferences(message.text, message.attachmentRef).join(',');
   const service = attachmentMessageReader(
     cacheScope,
     viewRequest(endpoint, new AbortController().signal),

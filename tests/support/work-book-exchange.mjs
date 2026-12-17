@@ -252,7 +252,7 @@ export async function runBookExchange({
       size: icon.getBoundingClientRect().width,
     }));
     const inboxIcon = await fileIcon(preview);
-    assert.equal(await preview.getAttribute('data-local-file'), archived.path);
+    assert.equal(await preview.getAttribute('data-local-file'), archived.source);
     assert.notEqual(archived.path, archived.source);
     assert.equal(await review.getByText('Result', { exact: true }).count(), 0);
     const intro = review.getByText('任务完成，以下为回执。', { exact: true });
@@ -270,7 +270,7 @@ export async function runBookExchange({
     const delivery = page.getByRole('region', { name: '任务详情', exact: true }).getByRole('region', { name: '成果', exact: true });
     await delivery.getByText('交付 v1', { exact: true }).waitFor();
     const detailFile = delivery.getByRole('button', { name: '现场指南.html', exact: true });
-    assert.equal(await detailFile.getAttribute('data-local-file'), archived.path);
+    assert.equal(await detailFile.getAttribute('data-local-file'), archived.source);
     assert.deepEqual(await fileIcon(detailFile), inboxIcon);
     await page.getByRole('button', { name: '返回上一页', exact: true }).click();
     await entry.waitFor();

@@ -33,6 +33,15 @@ try{
   await sendControl.and(page.getByRole('button',{name:'发送消息',exact:true})).waitFor();
   await input.fill('开始任务');await input.press('Enter');
   await page.getByRole('button',{name:'停止处理',exact:true}).waitFor();
+  await page.waitForFunction(() => {
+    const input = document.getElementById('input');
+    return input === document.activeElement && input.editor.isEmpty;
+  });
+  await page.keyboard.press('Control+z');
+  assert.equal(await input.evaluate(el => el.editor.isEmpty), true, 'Undo cannot restore a submitted turn');
+  await page.keyboard.insertText('当前草稿');
+  await page.keyboard.press('Control+z');
+  assert.equal(await input.evaluate(el => el.editor.isEmpty), true, 'The new draft can still be undone');
   const stopGlyph = sendControl.locator('svg rect');
   await stopGlyph.waitFor();
   const { width: stopWidth, height: stopHeight } = await stopGlyph.boundingBox();

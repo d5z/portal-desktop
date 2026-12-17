@@ -229,3 +229,40 @@ it.each(['before', 'after'])('deduplicates stop history arriving %s the HTTP rec
     expect(f.state.items.filter(item=>item.kind==='run')).toHaveLength(1);
   } finally { f.runtime.dispose(); }
 });
+
+it('does not revive a stopped stream from a stale active snapshot', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('stop this reply');
+    await vi.advanceTimersByTimeAsync(20);
+    await f.runtime.stopCurrentTurn();
+    await vi.advanceTimersByTimeAsync(20);
+    f.setActive({stream_id:'stream-1',scene_id:'room',origin:'human',finished:false,next_seq:2,
+      events:[{seq:1,event:'reasoning',data:{text:'stale reasoning',scene_id:'room'}}]});
+    await vi.advanceTimersByTimeAsync(10100);
+    expect(f.state.items.filter(item => item.kind === 'run')).toMatchObject([{status:'stopped'}]);
+    expect(f.state.streaming).toBe(false);
+    expect(f.state.sendWillQueue).toBe(false);
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps a confirmed stop terminal when the follow-up admission arrives late', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('first');
+    await vi.advanceTimersByTimeAsync(20);
+    const original = f.fetcher.getMockImplementation()!;
+    let accept!: (response:Response) => void;
+    f.fetcher.mockImplementation((input, init) => new URL(input).pathname === '/api/chat/stream'
+      ? new Promise<Response>(resolve => { accept = resolve; }) : original(input, init));
+    await f.runtime.send('follow up', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    await f.runtime.stopCurrentTurn();
+    await vi.advanceTimersByTimeAsync(20);
+    accept(new Response(null, {status:202}));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.items.filter(i => i.kind === 'run')).toMatchObject([{status:'stopped'}]);
+    expect(f.state.sendWillQueue).toBe(false);
+    expect(f.state.thinking).toBe(false);
+  } finally { f.runtime.dispose(); }
+});

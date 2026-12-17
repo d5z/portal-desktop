@@ -88,6 +88,7 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, request?
       resultId: result.id,
       taskId: result.taskId,
       status: result.status,
+      runPolicy: result.runPolicy,
       executor: result.executor,
       at: result.at,
       planVersion: result.planVersion,

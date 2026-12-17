@@ -48,7 +48,6 @@ export function workPlanMessage({
   reviewer,
   note,
   reference,
-  manual,
   standalone,
   startNow,
   incompleteGoal,
@@ -62,7 +61,6 @@ export function workPlanMessage({
   reviewer: string;
   note: string;
   reference?: string;
-  manual: boolean;
   standalone: boolean;
   startNow: boolean;
   incompleteGoal: boolean;
@@ -110,8 +108,7 @@ export function workPlanMessage({
         (selectedCount
           ? steps.flatMap((s, i) => (s.included ? [stepText(s, i)] : [])).join('\n\n')
           : '由 Being 根据目标与已有任务动态拓展。'),
-    !manual &&
-      selectedCount > 0 &&
+    selectedCount > 0 &&
       '【复用已有事项】\n先核对原引用与现有对象。相同范围的任务沿用原 ID，只创建明确缺少的已选任务。',
     plan.kind === 'goal' &&
       '【编排方式】\n由 Being 按目标、当前任务和执行结果动态拓展任务，初始任务不代表固定流程；在已确认范围内自行调整，保留明确排除项和执行约束。',
@@ -139,10 +136,7 @@ export function workPlanMessage({
           : reviewer === 'being'
             ? 'Being 自动验收'
             : names[reviewer] || reviewer),
-    !manual &&
-      !incompleteGoal &&
-      title.trim() !== plan.title.trim() &&
-      '【原草案名称】\n' + plan.title.trim(),
+    !incompleteGoal && title.trim() !== plan.title.trim() && '【原草案名称】\n' + plan.title.trim(),
     !incompleteGoal &&
       `【${executionSection}】\n` +
         (startNow ? '按这个方案开工。' : '先建成待办，等我确认后再开工。'),

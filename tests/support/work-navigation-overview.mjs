@@ -54,7 +54,7 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await openActions();
     await actions.waitFor();
     assert.deepEqual((await actions.getByRole('button').allTextContents()).map(text => text.trim()),
-      ['执行记录', '项目执行设置', '导入 / 同步', '执行器连接']);
+      ['执行记录', '导入 / 同步', '执行器连接']);
   };
   const searchButton = sidebar.getByRole('button', { name: '搜索', exact: true });
   const openGoal = goal => page.getByRole('region', { name: '目标列表' }).locator('[data-work-goal="' + goal.id + '"]')
@@ -260,16 +260,13 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     assert.equal(await workspace.locator('option:checked').textContent(), '任务工作目录');
     assert.equal(await workspace.locator('option[value="isolated"]').evaluate(option => option.disabled), true);
     await editor.getByRole('button', { name: '取消', exact: true }).click();
-    await settings.getByRole('button', { name: '编辑执行计划', exact: true }).click();
-    const canvas = page.getByRole('dialog', { name: '编辑执行计划', exact: true });
-    assert.equal(await canvas.getByRole('textbox', { name: '计划标题', exact: true }).inputValue(), unassignedTask.title);
+    assert.equal(await settings.getByRole('button', { name: /^(编辑执行计划|任务编排)$/ }).count(),0);
     await page.evaluate(() => {
       const app = window.workApp;
       const draft = app.draftWorkMessage;
       app.draftWorkMessage = async message => { window.canvasDraft = message; app.draftWorkMessage = draft; };
     });
-    await canvas.getByRole('button', { name: '放入对话草稿', exact: true }).click();
-    await canvas.waitFor({ state: 'hidden' });
+    await settings.getByRole('button', {name:'起草办理方案',exact:true}).click();
     const draft = await page.evaluate(() => window.canvasDraft);
     assert(draft.includes(unassignedTask.id + '#plan'));
     assert(!draft.includes('项目：'));
@@ -346,6 +343,12 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await settingsButton.click();
     await settingsMenu.getByRole('button', { name: '修改目标', exact: true }).waitFor();
     await capture('project-settings-menu');
+    await settingsMenu.getByRole('button', { name: '项目执行设置', exact: true }).click();
+    const projectSettings = page.getByRole('dialog', {name:'项目执行设置',exact:true});
+    await projectSettings.getByText(longName, {exact:true}).waitFor();
+    assert.equal(await projectSettings.getByLabel('项目',{exact:true}).count(),0);
+    await projectSettings.getByRole('button', { name:'关闭',exact:true }).click();
+    await settingsButton.click();
     await settingsMenu.getByRole('button', { name: '移动任务', exact: true }).click();
     const moveTask = page.getByRole('dialog', { name: '移动已有任务', exact: true });
     await moveTask.getByRole('button', { name: '取消', exact: true }).click();

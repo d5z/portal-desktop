@@ -57,6 +57,7 @@ try {
     import { chatCacheScope } from './desktop/shared/chat/history';
     import { ClientCommandServer } from './desktop/main/chat/client-server';
     import { ChatSessions } from './desktop/main/chat/scene';
+    import { ChatProxy } from './desktop/main/chat/proxy';
     import { createSceneCommand } from './desktop/main/chat/scene-commands';
     import { MutationQueue } from './desktop/main/app/mutations';
     import { ApprovalDialogs } from './desktop/main/chat/approval-dialogs';
@@ -84,7 +85,14 @@ try {
       const sessions = new ChatSessions(${JSON.stringify(directory)}, {scene_id:'desktop-main',scene_meta:{client:'test',scene_label:'主对话'}});
       await sessions.load();
       const sceneChanges = [];
-      const sceneCommand = createSceneCommand(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change));
+      const proxy = new ChatProxy(() => ({ endpoint:activeEndpoint,token:'fixture',homeAccountId:accountId }),
+        async (_,init) => Response.json(JSON.parse(init.body)), () => sessions.current(activeEndpoint));
+      const submitted = await proxy.handle(new Request('beings://chat/api/chat/stream', {method:'POST',
+        body:JSON.stringify({message:'读取本轮资料',scene_meta:{guide:'x'.repeat(8000)+'结束'}})}));
+      const guide = (await submitted.json()).scene_meta.guide;
+      globalThis.detailId = guide.match(/"id":"([^"]+)"/)[1];
+      const sceneCommand = createSceneCommand(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change),
+        (endpoint,scene,id)=>proxy.sceneContext(endpoint,scene,id));
       const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => activeEndpoint, (request, signal) =>
         request.verb === 'work' ? work.context(request.args, signal, request.sceneId)
           : request.verb === 'scene' ? sceneCommand(request, signal)
@@ -190,10 +198,15 @@ try {
   assert.equal(createdScene.name, '项目讨论');
   assert.equal(await activeScene(),'desktop-main');
   const sceneId = createdScene.scene_id;
+  const detailId = await application.evaluate(() => globalThis.detailId);
+  const first = resultValue(await sceneCall('context',{id:detailId}));
+  assert.equal(first.text,'x'.repeat(8000));
+  assert.deepEqual(resultValue(await sceneCall('context',{id:first.next_id})),{text:'结束',next_id:null});
   assert.deepEqual(resultValue(await sceneCall('get',{id:sceneId})), createdScene);
   const renamed = resultValue(await sceneCall('update',{input:{scene_id:sceneId,name:'交付讨论'}}));
   assert.deepEqual(renamed,{...createdScene,name:'交付讨论'});
   for (const denied of [
+    await sceneCall('context',{id:detailId},sceneId),
     await sceneCall('create',{input:{name:'越权场景'}},sceneId),
     await sceneCall('create',{input:{name:'缺少来源'}},null),
     await sceneCall('update',{input:{scene_id:'desktop-main',name:'改主对话'}}),

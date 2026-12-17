@@ -160,7 +160,7 @@ export function PermissionSettings({
   );
 }
 
-type ApprovalAction = 'allow' | 'deny' | 'close' | 'dismiss';
+type ApprovalAction = 'allow' | 'deny';
 
 function logApproval(entry: object) {
   console.info(`[approval-ui] ${JSON.stringify(entry)}`);
@@ -205,13 +205,15 @@ export function ToolApprovalDialog({
     },
     [focusDialog, inline],
   );
+  const [collapsed, setCollapsed] = useState<string>();
   const id = request?.id;
+  const minimized = !!id && collapsed === id;
   const closeMenu = useCallback(() => {
     setSettings((current) => (current?.id === id ? undefined : current));
     if (requestId.current === id) manageButton.current?.focus();
   }, [id]);
   useLayoutEffect(() => {
-    if (!id) return;
+    if (!id || minimized) return;
     if (inline) inline.node.scrollIntoView({ block: 'nearest' });
     else if (focusDialog)
       document.getElementById('tool-approval-dialog')?.focus({ preventScroll: true });
@@ -222,15 +224,11 @@ export function ToolApprovalDialog({
       focus: document.activeElement?.getAttribute('data-approval-action') ?? 'other',
     });
     return () => logApproval({ event: 'closed', id, suppressedRepeats: suppressedRepeats.current });
-  }, [id, focusDialog, inline]);
+  }, [id, focusDialog, inline, minimized]);
   useEffect(() => {
     let active = true,
       changed = false;
-    let expires = 0;
     const receive = (value: ToolApprovalView | null, source: 'push' | 'pending') => {
-      if (!value && expires && Date.now() >= expires && !answering.current)
-        app.toast(t('requestExpired'));
-      expires = value?.expiresAt ?? 0;
       requestId.current = value?.id ?? null;
       if (value) logApproval({ event: 'received', id: value.id, source });
       setRequest(value);
@@ -292,7 +290,8 @@ export function ToolApprovalDialog({
       setRequest((current) => (current?.id === id ? null : current));
     } catch (e) {
       logApproval({ event: 'answer-failed', id });
-      if (requestId.current === id) setError(e instanceof Error ? e.message : t('approvalFailed'));
+      if (requestId.current === id)
+        setError(e instanceof Error ? e.message : commonText('approvalFailed'));
     } finally {
       if (answering.current === id) answering.current = null;
       if (!requestId.current || requestId.current === id) setBusy(false);
@@ -305,6 +304,13 @@ export function ToolApprovalDialog({
     else if (!event.nativeEvent.isComposing && event.keyCode !== 229) return;
     event.preventDefault();
   }
+  if (minimized)
+    return (
+      <button type="button" className={styles.resume} onClick={() => setCollapsed(undefined)}>
+        <PermissionIcon />
+        {t('approvalWaiting')}
+      </button>
+    );
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
   const deviceSettings = Boolean(
     inline && request?.livePermissionMode && app.api.setToolApprovalMode,
@@ -318,7 +324,7 @@ export function ToolApprovalDialog({
       data-approval-action="allow"
       onClick={(event) => void answer('allow', event)}
     >
-      {request?.scope === 'turn' ? t('allowThisTurn') : t('allowOnce')}
+      {request?.scope === 'turn' ? commonText('allowThisTurn') : commonText('allowOnce')}
     </button>
   );
   const card = (
@@ -330,8 +336,8 @@ export function ToolApprovalDialog({
           <p>
             {request?.title} ·{' '}
             {request?.scope === 'turn'
-              ? t('permissionLastsForThisTurn')
-              : t('onlyAppliesToThisCall')}
+              ? commonText('permissionLastsForThisTurn')
+              : commonText('onlyAppliesToThisCall')}
           </p>
         </div>
         {inline ? (
@@ -341,14 +347,23 @@ export function ToolApprovalDialog({
             type="button"
             aria-label={commonText('close')}
             aria-disabled={busy}
+            title={t('approvalLater')}
             data-approval-action="close"
-            onClick={(event) => void answer('close', event)}
+            onClick={() => {
+              if (!busy) setCollapsed(id);
+            }}
           >
             ×
           </button>
         )}
       </header>
       <div className={styles.body}>
+        {request?.scopeChanged && <p role="alert">{commonText('approvalChanged')}</p>}
+        {(request?.taskId || request?.sceneId) && (
+          <p className={styles.note}>
+            {t('approvalTask')} · {request.taskTitle || request.taskId || request.sceneId}
+          </p>
+        )}
         <strong className={styles.action}>{request?.message}</strong>
         {inline && request?.command ? (
           <div className={styles.command}>
@@ -380,9 +395,7 @@ export function ToolApprovalDialog({
         ) : (
           <pre className={styles.request}>{request?.detail}</pre>
         )}
-        <p className={styles.note}>
-          {deviceSettings ? t('inlineApprovalExpiry') : t('approvalExpiry')}
-        </p>
+        <p className={styles.note}>{t('approvalWaitForever')}</p>
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -391,27 +404,29 @@ export function ToolApprovalDialog({
       </div>
       <footer className={styles.footer}>
         {inline && allowButton}
-        <button
-          type="button"
-          ref={manageButton}
-          className={styles.manage}
-          aria-disabled={busy}
-          data-approval-action="settings"
-          onClick={(event) => {
-            if (!id || busy) return;
-            logApproval({ event: 'settings-opened', id });
-            setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
-          }}
-        >
-          {deviceSettings ? t('devicePermissions') : t('changePermissions')}
-        </button>
+        {request?.livePermissionMode && (
+          <button
+            type="button"
+            ref={manageButton}
+            className={styles.manage}
+            aria-disabled={busy}
+            data-approval-action="settings"
+            onClick={(event) => {
+              if (!id || busy) return;
+              logApproval({ event: 'settings-opened', id });
+              setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
+            }}
+          >
+            {deviceSettings ? t('devicePermissions') : t('changePermissions')}
+          </button>
+        )}
         <button
           type="button"
           aria-disabled={busy}
           data-approval-action="deny"
           onClick={(event) => void answer('deny', event)}
         >
-          {t('deny')}
+          {commonText('deny')}
         </button>
         {!inline && allowButton}
       </footer>
@@ -447,7 +462,7 @@ export function ToolApprovalDialog({
       open={Boolean(id)}
       busy={busy}
       dismissOnBackdrop={false}
-      onClose={() => void answer('dismiss')}
+      onClose={() => setCollapsed(id)}
       onKeyDownCapture={guardActivation}
       className={styles.dialog}
       aria-labelledby="tool-approval-title"

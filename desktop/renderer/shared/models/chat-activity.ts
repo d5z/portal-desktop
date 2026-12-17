@@ -15,6 +15,7 @@ export interface ActivityEntry {
   preview?: string;
   text?: string;
   result?: string;
+  readDetail?: () => Promise<ActivityDetail>;
   inputDetail?: string;
   resultDetail?: string;
   nextAction?: string;
@@ -32,6 +33,10 @@ export interface ActivityEntry {
   duration?: number;
   ts?: number;
 }
+export type ActivityDetail = Pick<
+  ActivityEntry,
+  'inputDetail' | 'resultDetail' | 'text' | 'nextAction'
+>;
 export interface ReplyWaitDiagnostics {
   httpStatus?: number;
   boundary?: 'message-stop' | 'sse-eof' | 'stream-finished' | 'history-recovery';

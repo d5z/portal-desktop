@@ -28,7 +28,7 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'text/event-stream'});
       return res.end('event: content_block_delta\ndata: {"delta":{"text":"已接收修正请求"}}\n\nevent: message_stop\ndata: {}\n\n');
     }
-    const match=send.message.match(/\[客户端当前界面选择\]\n(.*?)\n\[\/客户端当前界面选择\]/s);
+    const match=send.scene_meta.guide.match(/当前选择 (.*)/);
     assert.ok(match, 'Missing UI context for fixture send ' + sends.length + ': ' + send.message.slice(0,100));
     const action=JSON.parse(match[1]);
     history.push({seq:history.length+1,role:'user',scene_id:'surface-test',content:send.message});
@@ -98,11 +98,12 @@ try{
   assert.equal(await page.getByRole('slider',{name:'温度'}).inputValue(),'28');
   assert.equal(await page.getByRole('textbox',{name:'消息输入框'}).evaluate(el=>el.value??el.editor.getMarkdown()),'');
   assert.equal(sends.length,1);
-  assert.ok(sends[0].message.includes('"surfaceId":"wardrobe"'));
-  assert.ok(sends[0].message.includes('"temp":28'));
-  const original=JSON.parse(sends[0].message.match(/\[客户端当前界面选择\]\n(.*?)\n\[\/客户端当前界面选择\]/s)[1]);
+  assert.ok(sends[0].scene_meta.guide.includes('"surfaceId":"wardrobe"'));
+  assert.ok(sends[0].scene_meta.guide.includes('"temp":28'));
+  const original=JSON.parse(sends[0].scene_meta.guide.match(/当前选择 (.*)/)[1]);
   assert.equal(original.revision,1);
-  assert.ok(original.document.body[0].children.some(node=>node.type==='slider' && node.bind==='temp'),'Edit includes original component structure');
+  assert.equal(original.document,undefined,'Edits use the revision and current selections');
+  assert(!sends[0].message.includes('surfaceId'));
   assert.equal(await page.locator('.iui-context-target').count(),0,'Context clears after this send');
   assert.equal(await page.getByRole('button',{name:'添加附件和工具',exact:true}).getAttribute('data-active'),'false');
 
@@ -146,7 +147,7 @@ try{
   await page.getByRole('menuitem',{name:/智能 UI/}).click();
   await page.locator('#send-btn').click();
   await appSurface.getByText('按当前选择调整后的建议',{exact:true}).waitFor();
-  const appAction=JSON.parse(sends.at(-1).message.match(/\[客户端当前界面选择\]\n(.*?)\n\[\/客户端当前界面选择\]/s)[1]);
+  const appAction=JSON.parse(sends.at(-1).scene_meta.guide.match(/当前选择 (.*)/)[1]);
   assert.equal(appAction.values.budget,12);
   assert.equal(appAction.apps.simulation.values.choice,4);
   // A passive Worker render must not steal the artifact selected by the user.
@@ -165,7 +166,7 @@ try{
   assert.equal(await summary.textContent(), '温度 29', 'Previewing another interface cannot redirect a draft');
   await page.locator('#send-btn').click();
   await page.waitForFunction(()=>document.querySelector('select[aria-label="界面版本"] option')?.textContent.includes('第 3 版'));
-  const selected=JSON.parse(sends.at(-1).message.match(/\[客户端当前界面选择\]\n(.*?)\n\[\/客户端当前界面选择\]/s)[1]);
+  const selected=JSON.parse(sends.at(-1).scene_meta.guide.match(/当前选择 (.*)/)[1]);
   assert.equal(selected.surfaceId,'wardrobe');assert.equal(selected.values.temp,29);
   // Generated continue buttons, including those inside apps, select their source and preserve the draft.
   const continueApp = `let choice=1;function render(){ui.render({version:1,title:'继续模拟',state:{choice},body:[{id:'choice',type:'number',label:'继续模拟人数',bind:'choice',min:1,max:10},{id:'next',type:'button',label:'继续模拟计划',action:'continue',value:'细化模拟'}]});}ui.onEvent(e=>{choice=Number(e.value);render();});render();`;
@@ -201,7 +202,7 @@ try{
     await page.locator('.iui-context-target').getByText('修改「继续操作计划」').waitFor();
     await page.locator('#send-btn').click();
     await page.waitForFunction(revision=>[...document.querySelectorAll('select[aria-label="界面版本"]')].some(el=>el.closest('.iui-surface')?.textContent.includes('继续操作计划') && el.options[0].textContent.includes(`第 ${revision} 版`)),index+2);
-    const action=JSON.parse(sends.at(-1).message.match(/\[客户端当前界面选择\]\n(.*?)\n\[\/客户端当前界面选择\]/s)[1]);
+    const action=JSON.parse(sends.at(-1).scene_meta.guide.match(/当前选择 (.*)/)[1]);
     assert.equal(action.surfaceId,'continue-demo');
     assert.equal(action.revision,index+1);
     assert.equal(action.values.budget,23);

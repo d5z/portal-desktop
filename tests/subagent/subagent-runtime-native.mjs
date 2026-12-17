@@ -637,7 +637,7 @@ async function runDefaultWorkDirectoryCases() {
  const project=await post('subagent/projects',{name:'无目录项目'});
  const [itemA,itemB,grouped]=await Promise.all([
   post('work/items',{title:'CASE:workDirectoryA',executor:'internal',modelSelection:primary}),
-  post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary}),
+  post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary,notifyBeing:false}),
   post('work/items',{title:'CASE:workDirectoryProject',projectId:project.id}),
  ]);
  const runA={item_id:itemA.id,scene_id,executor:'internal',request_id:'first'};
@@ -663,6 +663,9 @@ async function runDefaultWorkDirectoryCases() {
  const [first,second,third]=receipts.map(run=>snapshot.tasks.find(task=>task.id===run.task_id));
  assert.deepEqual(first.modelSelection,primary);
  assert.deepEqual(second.modelSelection,secondary);
+ assert.equal(second.callback,'suppressed');
+ assert.equal(snapshot.items.find(row=>row.id===itemB.id).latestCallback,'suppressed');
+ await until(()=>callbacks.some(row=>row.task_id===first.id));
  assert.notEqual(first.workdir,second.workdir);
  assert.deepEqual(snapshot.projects,[project]);
  assert.deepEqual(snapshot.items.map(item=>[item.id,item.runIds[0]]).sort(),
@@ -744,6 +747,9 @@ async function runDefaultWorkDirectoryCases() {
  const revised=await reworkItem();
  assert.deepEqual(await blockers(),[]);
  assert.equal(revised.stage,'review');
+ assert.equal(revised.latestCallback,'suppressed');
+ assert.ok(reworkTurns.every(id=>!callbacks.some(row=>row.task_id===id)));
+ console.log('PASS disabled task sends no Pi callback across rework, blocker recovery and restart');
  assert.deepEqual(revised.runIds,[second.id]);
  assert.deepEqual((await workNetwork.readTasks()).tasks.filter(task=>task.session===second.session).map(task=>task.id),reworkTurns);
  assert.deepEqual(revised.executions.map(run=>run.deliveryVersion),[1,undefined,undefined,2]);
@@ -1258,7 +1264,20 @@ try{
  await assert.rejects(call('portal_subagent_log',{task_id:missingDelivery.task_id,stream:'events'},'isolated-scene'),/任务所属的聊天/);
  report.cases.push({name:'reads-full-result-after-crash',status:'done'});console.log('PASS reads-full-result-after-crash');
  await runBudgetCases();
+ const executorSettings=path.join(root,'work-agent-connections.json');
+ assert.equal(permissionMode,'full-access');
+ await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'supervised'}}));
+ await run('denied');
+ assert.equal(approvals.length,1);
+ assert.equal(JSON.parse(approvals.pop().args).livePermissionMode,true);
+ await assert.rejects(readFile(path.join(workspace,'denied.txt')),{code:'ENOENT'});
+ await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{}}));
+ await run('allowed');
+ assert.equal(approvals.length,0);
+ await rm(path.join(workspace,'allowed.txt'));
+ await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'full-access'}}));
  await start('supervised');await run('denied');await run('allowed');
+ await rm(executorSettings);
  const archived=await call('portal_subagent_log',{task_id:seed.task_id});
  assert.deepEqual(archived.output,seedLog.output);
  const firstPage=await call('portal_subagent_log',{task_id:seed.task_id,limit:31});

@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
+import { standaloneChat } from '../support/standalone-chat.mjs';
+
+const assets = await standaloneChat(undefined, { inspectSession: true });
+const count = 400;
+const rows = Array.from({ length: count }, (_, i) => ({
+  seq: i + 1,
+  role: i % 2 ? 'being' : 'user',
+  scene_id: 'memory',
+  at: new Date().toISOString(),
+  content: 'row ' + (i + 1) + ' ' + 'abcdefgh '.repeat(125) + ' end-' + (i + 1),
+}));
+const server = createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (assets.has(url.pathname)) {
+    res.setHeader(
+      'Content-Type',
+      url.pathname.endsWith('.js')
+        ? 'text/javascript'
+        : url.pathname.endsWith('.css')
+          ? 'text/css'
+          : 'text/html;charset=utf-8',
+    );
+    return res.end(assets.get(url.pathname));
+  }
+  const json = (data) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(data));
+  };
+  if (url.pathname === '/api/history') {
+    const after = Number(url.searchParams.get('after') ?? 0);
+    return json({
+      messages: rows.filter((r) => r.seq > after).slice(0, Number(url.searchParams.get('limit'))),
+    });
+  }
+  if (url.pathname === '/api/stream/active') return res.writeHead(204).end();
+  if (url.pathname === '/api/status') return json({ being_name: 'Willow' });
+  return json({});
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 1080, height: 860 } });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('beings:show-reasoning', 'true');
+    window.stepReads = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'steps') window.stepReads++;
+      return get.call(this, key);
+    };
+  });
+  await page.goto(
+    'http://127.0.0.1:' +
+      server.address().port +
+      '/chat.html?scene_id=memory&history_limit=' +
+      count,
+  );
+  await page.waitForFunction(
+    () =>
+      window.session?.state.items.length === 80 &&
+      window.session.state.items.filter((item) => item.archived).length === 40,
+  );
+  const stats = () =>
+    page.evaluate(() => {
+      const messages = window.session.state.items.filter(
+        (item) => item.kind === 'message' && item.historySeq,
+      );
+      return {
+        total: messages.length,
+        resident: messages.filter((item) => !item.archived).length,
+        retained: messages.filter(
+          (item) => item.archived && (item.text.length > 240 || item.persistedText),
+        ).length,
+        mounted: document.querySelectorAll('.message').length,
+        reads: window.stepReads,
+      };
+    });
+  const first = await stats();
+  assert.equal(first.total, 80);
+  assert.equal(first.retained, 0);
+  assert.ok(first.resident <= 40);
+  // Search jumps reinsert cached context outside the live window.
+  await page.evaluate(async () => {
+    const { runtime } = window.session;
+    const cache = runtime.historySearchCache();
+    const rows = await cache.readMessages([101, 102, 103]);
+    if (rows.length !== 3) throw Error('Missing search context');
+    runtime.revealHistory(rows);
+  });
+  await page.waitForFunction(
+    () =>
+      window.session.state.items.length === 80 &&
+      !window.session.runtime.historySearchCache().hasStored(101),
+  );
+  const viewport = page.locator('#messages');
+  async function scrollToFirst() {
+    await viewport.hover();
+    const first = page.locator('[data-history-seq="1"]');
+    for (let i = 0; i < count / 20 && !(await first.count()); i++) {
+      await page.mouse.wheel(0, -1000000);
+      await page.waitForTimeout(130);
+    }
+    await first.getByText('end-1', { exact: false }).first().waitFor();
+  }
+  await scrollToFirst();
+  await page.evaluate(() => {
+    const { state } = window.session;
+    state.items.splice(1, 0, {
+      kind: 'run',
+      id: 'memory-run',
+      progressMessageId: state.items[0].id,
+      sceneId: 'memory',
+      start: 1,
+      end: 1001,
+      label: 'done',
+      hint: '',
+      arg: '',
+      status: 'done',
+      entries: [
+        {
+          type: 'tool',
+          name: 'memory-tool',
+          done: true,
+          arg: 'input-brief',
+          result: 'output-brief',
+          inputDetail: 'input-' + 'i'.repeat(12000),
+          resultDetail: 'result-' + 'r'.repeat(19000),
+        },
+        { type: 'think', done: true, preview: 'reasoning', text: 'thinking-' + 'z'.repeat(14000) },
+      ],
+    });
+    state.changed();
+  });
+  await page.waitForFunction(() =>
+    window.session.state.items
+      .find((item) => item.id === 'memory-run')
+      ?.entries.every(
+        (entry) => entry.readDetail && !entry.text && !entry.inputDetail && !entry.resultDetail,
+      ),
+  );
+  assert.ok((await page.locator('[data-history-seq="1"]').innerText()).includes('end-1'));
+  const older = await stats();
+  assert.equal(older.retained, 0);
+  assert.ok(older.total < 240, 'Old indexes must be evicted even while reading');
+  assert.equal(
+    await page.evaluate(() => window.session.runtime.historySearchCache().hasStored(250)),
+    false,
+  );
+  assert.ok(older.resident <= 100);
+  assert.equal(older.reads, 0);
+  const ticks = page.locator('.chat-index-tick');
+  await ticks.first().waitFor();
+  assert.ok((await ticks.count()) <= 40, 'Mount only the visible question index');
+  await ticks.first().focus();
+  for (const [key, seq] of [
+    ['End', count - 1],
+    ['ArrowUp', count - 3],
+    ['Home', 1],
+  ]) {
+    await page.keyboard.press(key);
+    await page.waitForFunction(
+      (seq) => document.activeElement?.getAttribute('aria-label')?.includes('row ' + seq + ' '),
+      seq,
+    );
+  }
+  await page.keyboard.press('Escape');
+  const run = page.locator('.run-activity');
+  await run.locator(':scope > summary').click();
+  assert.equal(await page.evaluate(() => window.stepReads), 0);
+  const tool = run.locator('.run-entry[data-tool]');
+  await tool.locator('summary').click();
+  await tool.locator('pre').last().waitFor();
+  assert.deepEqual(await tool.locator('pre').allTextContents(), [
+    'input-' + 'i'.repeat(12000),
+    'result-' + 'r'.repeat(19000),
+  ]);
+  assert.equal(await page.evaluate(() => window.stepReads), 1);
+  await tool.locator('summary').click();
+  await tool.locator('pre').last().waitFor({ state: 'detached' });
+  await tool.locator('summary').click();
+  await tool.locator('pre').last().waitFor();
+  assert.equal(await page.evaluate(() => window.stepReads), 2);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => {
+      window.copied = JSON.parse(text);
+    };
+  });
+  const firstBubble = page.locator('[data-history-seq="1"] .message-bubble-body');
+  await firstBubble.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '复制对话流 JSON', exact: true }).click();
+  await page.waitForFunction(() => window.copied);
+  const exported = await page.evaluate(() => window.copied.timeline);
+  const steps = exported.find((item) => item.kind === 'run').entries;
+  assert.equal(steps[0].resultDetail, 'result-' + 'r'.repeat(19000));
+  assert.equal(steps[1].text, 'thinking-' + 'z'.repeat(14000));
+  assert.equal(exported[0].text, rows[0].content);
+  async function backToLatest() {
+    await page.locator('#chat-jump-latest').click();
+    await page.waitForFunction(
+      () =>
+        window.session.state.items.length === 80 &&
+        window.session.state.items.filter((item) => item.archived).length === 40 &&
+        !window.session.state.items.some((item) => item.id === 'memory-run'),
+    );
+    await page.locator(`[data-history-seq="${count}"]`).waitFor();
+  }
+  await backToLatest();
+  const latest = await stats();
+  assert.equal(latest.retained, 0);
+  assert.equal(latest.resident, 40);
+  await page.evaluate(async () => {
+    const { runtime } = window.session;
+    await runtime.selectScene({ sceneId: 'empty', strict: true });
+    await runtime.selectScene({ sceneId: 'memory', strict: true });
+  });
+  await scrollToFirst();
+  await page.waitForFunction(() =>
+    window.session.state.items.some((item) => item.id === 'memory-run'),
+  );
+  const restored = await page.evaluate(async () => {
+    const runs = window.session.state.items.filter((item) => item.id === 'memory-run');
+    if (runs.length !== 1 || runs[0].entries[0].result !== 'output-brief')
+      throw Error('Lost or duplicated summary');
+    const entry = runs[0].entries[1];
+    return (await entry.readDetail()).text;
+  });
+  assert.equal(restored, 'thinking-' + 'z'.repeat(14000));
+  // Abort the actual write transaction. The pending payload must survive unchanged.
+  const kept = await page.evaluate(async () => {
+    const { state } = window.session;
+    const add = IDBObjectStore.prototype.add;
+    const entry = {
+      type: 'tool',
+      done: true,
+      name: 'write-failure',
+      resultDetail: 'available after abort',
+    };
+    await new Promise((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new Error('Expected an aborted step transaction')),
+        5000,
+      );
+      IDBObjectStore.prototype.add = function (...args) {
+        if (this.name !== 'steps') return add.apply(this, args);
+        IDBObjectStore.prototype.add = add;
+        this.transaction.addEventListener('abort', () => {
+          clearTimeout(deadline);
+          resolve();
+        });
+        this.transaction.abort();
+      };
+      state.items.splice(1, 0, {
+        kind: 'run',
+        id: 'failed-write',
+        sceneId: 'memory',
+        start: 1,
+        end: 1000,
+        status: 'done',
+        label: '',
+        arg: '',
+        hint: '',
+        entries: [entry],
+      });
+      window.session.runtime.revealHistory([
+        { seq: state.items.length + 1, role: 'being', scene_id: 'memory', content: 'test update' },
+      ]);
+    });
+    return entry.resultDetail;
+  });
+  assert.equal(kept, 'available after abort');
+  const traceNames = () =>
+    page.evaluate(async () =>
+      (await indexedDB.databases())
+        .map(({ name }) => name)
+        .filter((name) => name.startsWith('portal-session-trace-')),
+    );
+  assert.equal((await traceNames()).length, 1);
+  const url = new URL(page.url());
+  await page.goto(url.origin + '/cache-probe');
+  await page.waitForFunction(
+    async () =>
+      !(await indexedDB.databases()).some(({ name }) => name.startsWith('portal-session-trace-')),
+  );
+  assert.deepEqual(await traceNames(), []);
+  // A fresh profile has no fallback copy. Failed history writes cannot evict any original.
+  const cold = await browser.newPage();
+  cold.on('pageerror', (error) => errors.push(error.message));
+  await cold.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name !== 'messages') return put.apply(this, args);
+      this.transaction.addEventListener('abort', () => {
+        window.writeAborted = true;
+      });
+      this.transaction.abort();
+    };
+  });
+  url.searchParams.set('history_limit', '80');
+  await cold.goto(url.href);
+  await cold.waitForFunction(() => window.writeAborted && window.session.state.items.length >= 80);
+  assert.deepEqual(
+    await cold.evaluate(() =>
+      window.session.state.items.filter((item) => item.kind === 'message').map((item) => item.text),
+    ),
+    rows.slice(0, 80).map((row) => row.content),
+  );
+  await cold.close();
+  assert.deepEqual(errors, []);
+  console.log('PASS body eviction, reverse read, tool detail demand, reopen and scene switch', {
+    first,
+    older,
+    latest,
+  });
+} finally {
+  await browser.close();
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+}

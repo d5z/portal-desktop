@@ -28,40 +28,52 @@
     mask-image: none;
     scroll-padding-block-end: var(--composer-scroll-space);
 
-    > :is(.message.user, .message.being, .chat-run) {
-      margin-block: 0 var(--chat-time-divider-before);
+    .chat-virtual-row {
+      > :is(.message.user, .message.being, .chat-run) {
+        margin-block: 0 var(--chat-time-divider-before);
+      }
+
+      &:has(+ .chat-virtual-row > :is(.message.user, .message.being, .chat-run):first-child)
+        > :is(.message.user, .message.being, .chat-run):last-child,
+      > .chat-run:has(+ .message.being) {
+        margin-block-end: 0;
+      }
+
+      &:has(> .message.user:last-child)
+        + .chat-virtual-row
+        > :is(.message.being, .chat-run):first-child,
+      &:has(> :is(.message.being, .chat-run):last-child)
+        + .chat-virtual-row
+        > .message.user:first-child {
+        margin-block-start: var(--chat-turn-gap);
+      }
+
+      @each $role in user, being {
+        &:has(> .message.#{$role}:last-child) + .chat-virtual-row > .message.#{$role}:first-child {
+          margin-block-start: var(--chat-message-group-gap);
+        }
+
+        &:has(> .message.#{$role}:last-child)
+          + .chat-virtual-row
+          > .message.#{$role}.consecutive:first-child {
+          margin-block-start: var(--chat-message-sequence-gap);
+        }
+      }
+
+      &:has(> .chat-run:last-child)
+        + .chat-virtual-row
+        > :is(.message.being, .chat-run):first-child,
+      &:has(> .message.being:last-child) + .chat-virtual-row > .chat-run:first-child,
+      > .chat-run + .message.being {
+        margin-block-start: var(--chat-run-copy-gap);
+      }
     }
 
-    > :is(
-      .message.user + :is(.message.being, .chat-run),
-      :is(.message.being, .chat-run) + .message.user
-    ) {
-      margin-block-start: var(--chat-turn-gap);
-    }
-
-    > :is(.message.user, .message.being, .chat-run):has(
-        + :is(.message.user, .message.being, .chat-run)
-      ) {
-      margin-block-end: 0;
-    }
-
-    > :is(.message.user + .message.user, .message.being + .message.being) {
-      margin-block-start: var(--chat-message-group-gap);
-    }
-
-    > :is(.message.user + .message.user.consecutive, .message.being + .message.being.consecutive) {
-      margin-block-start: var(--chat-message-sequence-gap);
-    }
-
-    > :is(.chat-run + .message.being, .message.being + .chat-run, .chat-run + .chat-run) {
-      margin-block-start: var(--chat-run-copy-gap);
-    }
-
-    > .message-time-divider {
+    .message-time-divider {
       margin-block: 0 var(--chat-time-divider-after);
     }
 
-    > .breath-marker {
+    .breath-marker {
       margin-block: var(--chat-message-group-gap) var(--chat-message-sequence-gap);
       padding: 0;
       color: var(--chat-secondary);

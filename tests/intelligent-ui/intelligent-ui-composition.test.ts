@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { compileUI, applyUIChanges, evaluate } from '../../desktop/renderer/shared/intelligent-ui/runtime';
 import { UIStream } from '../../desktop/renderer/shared/intelligent-ui/stream';
-import { intelligentUIContext } from '../../desktop/renderer/shared/intelligent-ui/context';
+import { catalogDescription } from '../../desktop/renderer/shared/intelligent-ui/catalog';
 const compile = (body: unknown[], state = { count: 3, other: 8, selected: 'a', details: false }) => compileUI(JSON.stringify({ version: 1, title: '组合', state, body }));
 it('streams nested split and box with design tokens and conditional content', () => {
   const records = [{op:'begin',version:2,title:'组合'}, {op:'state',key:'show',initial:true},
@@ -37,6 +37,6 @@ it('validates choice, progress, conditions and bounded style properties', () => 
 it('exposes composition and boolean operations without fixed task recipes', () => {
   expect(evaluate({op:'and',args:[true,{op:'not',args:[false]}]},{})).toBe(true);
   expect(evaluate({op:'or',args:[false,false]},{})).toBe(false);
-  expect(intelligentUIContext).toContain('appearance.ratio');
-  expect(intelligentUIContext).not.toContain('聚餐/露营/活动准备=');
+  expect(catalogDescription).toContain('appearance.ratio');
+  expect(catalogDescription).not.toContain('聚餐/露营/活动准备=');
 });

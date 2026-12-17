@@ -564,7 +564,7 @@ function WorkPlace({ app }: { app: AppModel }) {
     app.chatLoading,
     app.snapshot?.chatScene?.scene_id,
   ]);
-  if (!provider || !plugins.api) return <Work app={app} />;
+  if (!viewingPlugin) return <Work app={app} />;
   const view = provider.manifest.contributes.workView!;
   return (
     <>

@@ -58,7 +58,7 @@ try {
   const frame = page.frameLocator('#chat');
   const child = () => page.frames().find(frame => frame.url().includes('/chat.html'));
   const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage({revision:'fixture', ...data}, location.origin), data);
-  await frame.locator('.message.user').nth(11).waitFor();
+  await frame.locator('[data-history-seq="23"]').waitFor();
   await post({type:'beings:chat-top-inset',value:topInset});
   await child().waitForFunction(value => document.querySelector('.chat-root').style.getPropertyValue('--chat-top-inset') === `${value}px`, topInset);
   await child().waitForFunction(() => performance.getEntriesByName('loom:ready').length > 0);
@@ -82,9 +82,10 @@ try {
   await jump.waitFor({state:'visible'});
   await jump.click();
   await jump.waitFor({state:'hidden'});
+  await frame.locator('#messages').evaluate(el=>{el.scrollTop-=900;});
+  await frame.locator('[data-history-seq="14"]').waitFor();
   await frame.locator('#messages').evaluate(el=>{
-    const nodes=el.querySelectorAll('.message');
-    el.scrollTop+=nodes[nodes.length-11].getBoundingClientRect().bottom-document.querySelector('#input-area').getBoundingClientRect().top+1;
+    el.scrollTop+=el.querySelector('[data-history-seq="14"]').getBoundingClientRect().bottom-document.querySelector('#input-area').getBoundingClientRect().top+1;
   });
   await child().waitForFunction(()=>document.querySelector('#chat-jump-latest').getAttribute('aria-description')==='下方还有10条消息');
   assert.equal(await jump.evaluate(node=>getComputedStyle(node).borderWidth),'0px');
@@ -96,7 +97,8 @@ try {
   await page.setViewportSize({width:435,height:746});
   await child().waitForFunction(()=>{
     const el=document.querySelector('#messages'),bottom=document.querySelector('#input-area').getBoundingClientRect().top;
-    const count=[...el.querySelectorAll('.message')].filter(node=>node.getBoundingClientRect().bottom>bottom+2).length;
+    const nodes=[...el.querySelectorAll('.message')];
+    const count=24-Number(nodes.at(-1).dataset.historySeq)+nodes.filter(node=>node.getBoundingClientRect().bottom>bottom+2).length;
     return document.querySelector('#chat-jump-latest').getAttribute('aria-description')===(count?`下方还有${count}条消息`:null);
   });
   const bounds=await jump.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=435);
@@ -141,11 +143,11 @@ try {
     // Deliver an older programmatic scroll event after new content grows but
     // before ResizeObserver. A new gap is not a reader's upward gesture.
     await messages.evaluate(el => {
-      el.querySelector('.message.being:last-of-type').style.paddingBottom = '80px';
+      [...el.querySelectorAll('.message.being')].at(-1).style.paddingBottom = '80px';
       el.dispatchEvent(new Event('scroll'));
     });
     await expectBottom('Delayed scroll after reflow cannot steal bottom ownership');
-    await messages.evaluate(el => el.querySelector('.message.being:last-of-type').style.removeProperty('padding-bottom'));
+    await messages.evaluate(el => [...el.querySelectorAll('.message.being')].at(-1).style.removeProperty('padding-bottom'));
     await expectBottom('Tail shrink after reflow stays pinned');
     const marker = `调整布局 ${step} 后继续推送 ${width}×${height}`;
     event(heldResponse, 'content_block_delta', {delta:{text:`\n\n${marker}`}});
@@ -161,9 +163,9 @@ try {
   await expectBottom('Late content growth keeps the tail visible');
   await messages.evaluate(el => { el.querySelector('.message').style.minHeight = ''; });
   await expectBottom('Content shrink keeps the tail visible');
-  await messages.evaluate(el => { el.querySelector('.message.being:last-of-type').style.paddingBottom = '80px'; });
+  await messages.evaluate(el => { [...el.querySelectorAll('.message.being')].at(-1).style.paddingBottom = '80px'; });
   await expectBottom('Padding-only layout growth is observed before paint');
-  await messages.evaluate(el => el.querySelector('.message.being:last-of-type').style.removeProperty('padding-bottom'));
+  await messages.evaluate(el => [...el.querySelectorAll('.message.being')].at(-1).style.removeProperty('padding-bottom'));
   await expectBottom('Padding-only shrink stays pinned');
   const bottomBeforeWheel = await messages.evaluate(el => el.scrollTop);
   await messages.hover();
@@ -231,11 +233,11 @@ try {
   await expectBottom('End restores bottom-follow');
   // Scroll events without wheel/keyboard/touch handlers (e.g. scrollbar drag)
   // can arrive after layout growth, so sample movement before following.
-  await messages.evaluate(el => { el.scrollTop -= 120; el.querySelector('.message.being:last-of-type')?.style.setProperty('padding-bottom', '120px'); });
+  await messages.evaluate(el => { el.scrollTop -= 120; [...el.querySelectorAll('.message.being')].at(-1)?.style.setProperty('padding-bottom', '120px'); });
   await jump.waitFor({state:'visible'});
   await jump.click();
   await expectBottom('Explicit latest clears the old reading anchor');
-  await messages.evaluate(el => el.querySelector('.message.being:last-of-type').style.removeProperty('padding-bottom'));
+  await messages.evaluate(el => [...el.querySelectorAll('.message.being')].at(-1).style.removeProperty('padding-bottom'));
   await expectBottom('Shrinking the tail does not release follow');
 
   // Chromium touch input exercises the real native scrolling path.

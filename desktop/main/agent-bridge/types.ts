@@ -1,14 +1,23 @@
+import type { ApprovalPrompt } from '../chat/tool-approval';
+import type { PermissionMode } from '../../shared/security';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkModelGroup, WorkProject } from '../../shared/work/types';
 import type { WorkModelSelection } from '../../shared/work/domain';
-import type { WorkAgentDescriptor, WorkAgentRuntime } from '../../shared/work/executor';
+import type {
+  ExecutorPermission,
+  WorkRunPolicy,
+  WorkAgentDescriptor,
+  WorkAgentRuntime,
+} from '../../shared/work/executor';
 
 export type AgentDescriptor = WorkAgentDescriptor;
 export interface AgentSnapshot {
   projects: WorkProject[];
   tasks: SceneTask[];
 }
-export type AgentTurn = { turnId: string } | { requestId: string };
+export type AgentTurn = ({ turnId: string } | { requestId: string }) & {
+  runPolicy?: WorkRunPolicy;
+};
 export type AgentSessionLaunch =
   { kind: 'codex'; threadId: string } | { kind: 'work'; detail?: SubagentTaskDetail };
 export interface AgentCliTurn {
@@ -30,6 +39,12 @@ export interface AgentNativeLifecycle {
 }
 /** Native IDs are adapter-owned; the bridge only namespaces them and routes operations. */
 export interface AgentAdapter {
+  readonly permissionOptions?: readonly ExecutorPermission[];
+  permission?: () => ExecutorPermission;
+  permissionMode?: () => PermissionMode;
+  allowExec?: () => boolean;
+  executionEnabled?: () => boolean;
+  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
   readonly id: string;
   readonly name: string;
   status(): Promise<AgentDescriptor>;
@@ -43,7 +58,7 @@ export interface AgentAdapter {
     directory: string,
     message: string,
     modelSelection?: WorkModelSelection,
-    onCreated?: (nativeId: string) => Promise<void>,
+    onCreated?: (nativeId: string, policy?: WorkRunPolicy) => Promise<void>,
     managedWorkspace?: boolean,
   ): Promise<string>;
   send(id: string, message: string, replayTurnId?: string): Promise<AgentTurn | void>;

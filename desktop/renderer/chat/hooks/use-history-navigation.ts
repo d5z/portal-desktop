@@ -9,11 +9,7 @@ import type { useHistoryWindow } from './use-history-window';
 
 export function useHistoryNavigation(
   { state, bridge, runtime }: ChatViewProps,
-  {
-    messages,
-    messageElements,
-    reader: { scrollLock, releaseAnchor },
-  }: ReturnType<typeof useChatLayout>,
+  { messages, reader: { scrollLock, releaseAnchor, navigate } }: ReturnType<typeof useChatLayout>,
   historyWindow: ReturnType<typeof useHistoryWindow>,
   timelineItems: ChatItem[],
   clearSelection: () => void,
@@ -59,31 +55,25 @@ export function useHistoryNavigation(
     }
     const message = historyTargetBubble(state.items, timelineItems, pending.seq);
     if (!message) return;
-    const target = messageElements.current.get(message.id);
-    releaseAnchor();
-    scrollLock.current = false;
-    if (!target) {
-      historyWindow.reveal(message.id);
-      return;
-    }
-    target.scrollIntoView({ block: 'center', behavior: 'instant' });
-    setHighlighted(message.id);
-    pendingReveal.current = null;
-    if (pending.sceneId)
-      bridge.send({
-        type: 'beings:history-target-result',
-        sceneId: pending.sceneId,
-        seq: pending.seq,
-        ok: true,
-      });
+    const loaded = navigate(message.id, (target) => {
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      setHighlighted(message.id);
+      pendingReveal.current = null;
+      if (pending.sceneId)
+        bridge.send({
+          type: 'beings:history-target-result',
+          sceneId: pending.sceneId,
+          seq: pending.seq,
+          ok: true,
+        });
+    });
+    if (!loaded) historyWindow.reveal(message.id);
   }, [
     state.historyLoading,
     state.currentScene.sceneId,
     state.items,
     timelineItems,
-    messageElements,
-    releaseAnchor,
-    scrollLock,
+    navigate,
     bridge,
     historyWindow,
   ]);

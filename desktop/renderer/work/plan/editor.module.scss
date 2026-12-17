@@ -1,0 +1,240 @@
+.editor[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100vw - 24px));
+  height: min(780px, calc(100vh - 32px));
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-sm);
+  > header,
+  > footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    flex-shrink: 0;
+    > span {
+      flex: 1;
+      min-width: 0;
+      color: var(--secondary);
+    }
+  }
+  > header {
+    border-bottom: 1px solid var(--line);
+    > span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+  > footer {
+    border-top: 1px solid var(--line);
+    [role='alert'] {
+      color: var(--danger);
+      overflow-wrap: anywhere;
+    }
+  }
+  p {
+    color: var(--secondary);
+    margin: 0;
+    line-height: 1.6;
+    font-size: var(--font-xs);
+  }
+  input:not([type='checkbox']),
+  textarea {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    padding: 7px 9px;
+    box-sizing: border-box;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  > header select,
+  .tools select {
+    max-width: 205px;
+  }
+  textarea {
+    resize: vertical;
+  }
+}
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.canvas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  > p {
+    padding: 0 18px 12px;
+  }
+  > [tabindex] {
+    flex: 1;
+    max-height: none;
+  }
+  > .tools {
+    padding: 12px 18px;
+  }
+}
+.tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  strong {
+    margin-right: auto;
+  }
+}
+.templates {
+  flex-basis: 100%;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 0;
+  > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  input,
+  span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.empty {
+  margin: auto;
+  color: var(--secondary);
+  padding: 25px;
+}
+.node {
+  text-align: start;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  cursor: grab;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: inherit;
+  &[aria-pressed='true'] {
+    outline: 2px solid var(--graph-ink);
+    outline-offset: -2px;
+  }
+  > * {
+    display: block;
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  small,
+  span {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+  small {
+    color: var(--graph-ink);
+  }
+}
+.fields {
+  width: clamp(300px, 34%, 370px);
+  padding: 16px;
+  box-sizing: border-box;
+  overflow: auto;
+  border-left: 1px solid var(--line);
+  scrollbar-width: thin;
+  p {
+    margin-top: 12px;
+  }
+  fieldset {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    border: none;
+    padding: 0;
+    margin: 14px 0 0;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--font-xs);
+    color: var(--secondary);
+    overflow-wrap: anywhere;
+    &:has(input[type='checkbox']) {
+      flex-direction: row;
+      align-items: center;
+      color: var(--text);
+      min-height: 25px;
+    }
+    select,
+    input:not([type='checkbox']),
+    textarea {
+      font-size: var(--font-sm);
+      max-width: none;
+      width: 100%;
+    }
+  }
+  details {
+    display: grid;
+    gap: 10px;
+    summary {
+      cursor: pointer;
+      color: var(--secondary);
+    }
+    label {
+      margin-top: 10px;
+    }
+  }
+  section {
+    max-height: 180px;
+    overflow: auto;
+    strong {
+      display: block;
+      margin-bottom: 5px;
+    }
+  }
+}
+@media (max-width: 740px) {
+  .body {
+    flex-direction: column;
+  }
+  .fields {
+    width: 100%;
+    height: 53%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .editor[open] {
+    > header,
+    > footer {
+      padding: 8px;
+      gap: 6px;
+    }
+    > header select,
+    .tools select {
+      max-width: 145px;
+    }
+  }
+}

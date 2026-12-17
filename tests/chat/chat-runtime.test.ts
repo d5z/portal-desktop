@@ -71,7 +71,7 @@ describe("React chat runtime lifecycle", () => {
       expect(replies()).toEqual([expect.objectContaining({ text: '第一段，第二段，第三段。', streaming: false })]);
     } finally { unsubscribe(); runtime.dispose(); }
   });
-  it('reconciles a server-stored scene Portal notice with the original local message', async () => {
+  it('reconciles the clean server body with a local message carrying Portal metadata', async () => {
     vi.stubGlobal('location', new URL('beings://chat/?scene_id=desktop-fixture'));
     const scene = { scene_id: 'desktop-fixture', scene_meta: { client: 'test', scene_label: '桌面', portal_name: 'laptop', portal_status: 'connected' as const } };
     let saved = '';
@@ -88,7 +88,7 @@ describe("React chat runtime lifecycle", () => {
     try {
       await runtime.send('生成页面');
       await flush();
-      expect(saved).toContain('本机 Portal：laptop');
+      expect(saved).toBe('生成页面');
       await runtime.refreshHistory();
       const messages = state.items.filter(item => item.kind === 'message' && item.role === 'user');
       expect(messages).toHaveLength(1);

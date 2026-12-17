@@ -1,6 +1,6 @@
 import { t } from '../locales/work';
 import type { WorkModelGroup } from './types';
-import { codexWorkSandbox, isUnsupportedCodexMethod } from './executor';
+import { isUnsupportedCodexMethod } from './executor';
 import {
   workDirectoryKey,
   workFailureReason,
@@ -154,7 +154,7 @@ export function workExecutors(
         type: 'client-request',
         rpcId: crypto.randomUUID(),
         method,
-        payload: { args: method === 'commands/execute' ? request : request ? { request } : {} },
+        payload: { args: request ? { request } : {} },
       },
       signal,
       planVersion,
@@ -178,9 +178,6 @@ export function workExecutors(
       {
         threadId: id,
         input,
-        approvalPolicy: 'on-request',
-        approvalsReviewer: 'user',
-        sandboxPolicy: codexWorkSandbox,
       },
       undefined,
       planVersion,
@@ -206,13 +203,6 @@ export function workExecutors(
       if (!uploaded.ok) throw new Error(uploaded.error.message);
       content.push({ type: 'file', receiptId: uploaded.value.receiptId });
     }
-    const permission = await deepseek('commands/execute', {
-      agentId: id,
-      line: '/permission workspace-write',
-      submittedAttachments: [],
-    });
-    if (permission?.result.kind !== 'success')
-      throw new Error(permission?.result.text || t('couldNotSyncClientPermissions'));
     await deepseek(
       'session/prompt',
       { sessionId: id, requestId: crypto.randomUUID(), mode, content },
@@ -270,9 +260,6 @@ export function workExecutors(
           cwd: directory,
           ...(projectId && { projectId }),
           ephemeral: false,
-          approvalPolicy: 'on-request',
-          approvalsReviewer: 'user',
-          sandbox: 'workspace-write',
           model: modelSelection?.model,
         });
         try {
@@ -286,9 +273,6 @@ export function workExecutors(
         const input = await codexInput(message, files);
         await codex('thread/resume', {
           threadId: id,
-          approvalPolicy: 'on-request',
-          approvalsReviewer: 'user',
-          sandbox: 'workspace-write',
         });
         await codexSend(id, input, planVersion);
       },

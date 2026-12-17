@@ -121,6 +121,12 @@ export function RequirementReading({
   const hasNarrative = goal || requirements || excerpt;
   return (
     <div className={styles.reading}>
+      {plan.role && (
+        <section>
+          <h4>{t('stepRole')}</h4>
+          {plan.role}
+        </section>
+      )}
       {goal && (
         <section aria-label={t('expectedResult')}>
           <h4>{t('expectedResult')}</h4>
@@ -447,6 +453,7 @@ function VersionComparison({
       before: version.description,
       after: current.description,
     },
+    { label: t('stepRole'), before: version.role, after: current.role },
     { label: t('expectedResult'), before: version.goal, after: current.goal },
     { label: t('requirements'), before: version.specification, after: current.specification },
     {

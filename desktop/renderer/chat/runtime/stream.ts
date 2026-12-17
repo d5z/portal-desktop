@@ -195,8 +195,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const {
     stopCatchUpWatcher,
     settleReplyBoundary,
-    findPendingReply,
-    finishPendingReplyIfAnswered,
+    findReplyResult,
+    settlePendingReply,
     settleHistoryReply,
     captureActivity,
     reconcileActivity,
@@ -280,7 +280,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
   // A vanished stream may have a persisted reply. Preserve visible partial
   // text while waiting for history to confirm the final reply.
-  async function recoverViaHistory(historyChecked = false) {
+  async function recoverViaHistory(source?: 'checked' | 'restart') {
     cancelPoll();
     const recoveryEpoch = ++turn.epoch; // Invalidate every older reader.
     const recoveryRequest = transport.revision;
@@ -297,14 +297,16 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     turn.recovery = null;
     removeThinkingIndicator();
 
-    const previousItems = historyChecked ? null : new Set(state.items);
-    if (!historyChecked) await reconcileHistory();
+    const previousItems = source === 'checked' ? null : new Set(state.items);
+    if (previousItems) await reconcileHistory({ full: source === 'restart', preserve: true });
     if (lifetime.aborted || turn.epoch !== recoveryEpoch || transport.revision !== recoveryRequest)
       return false;
-    const finalReply = findPendingReply();
+    const result = findReplyResult();
+    const finalReply = result?.kind === 'message' ? result : undefined;
     const recovered =
       !!finalReply ||
-      (!!previousItems &&
+      (!turn.pendingReply &&
+        !!previousItems &&
         state.items.some(
           (item) =>
             item.kind === 'message' &&
@@ -376,10 +378,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       setConnState(navigator.onLine === false ? 'offline' : 'reconnecting');
       return 'unreachable'; // Keep the recovery request until the next successful health check.
     }
-    turn.recovery = null;
-    const action = await applyProbeVerdict(verdict, r.streamId, r.localSeq);
-    if (action === 'stalled') turn.recovery = r;
-    return action;
+    // There is no reader left to wait on. Poll even a quiet stream from
+    // the saved cursor instead of replaying its entire prefix on discovery.
+    if (verdict === 'stalled') {
+      cutoverToReplay(r.streamId, r.localSeq);
+      return 'cutover';
+    }
+    return applyProbeVerdict(verdict, r.streamId, r.localSeq);
   }
 
   async function probeCurrentStream(sid: string) {
@@ -416,8 +421,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     void loadSbsState();
     if (restarted) {
       console.warn('server restarted (commit changed), abandoning in-flight stream');
-      abandonLiveStream();
-      await reconcileHistory({ full: true });
+      await recoverViaHistory('restart');
       return;
     }
 
@@ -434,22 +438,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
     if (!options.historyOwner() && !turn.streaming) await checkActiveStream();
     if (!turn.streaming) await reconcileHistory();
-  }
-
-  function abandonLiveStream() {
-    cancelPoll();
-    turn.reader?.abort();
-    turn.reader = null;
-    turn.epoch++;
-    turn.recovery = null;
-    if (turn.streamId) turn.lastStreamId = turn.streamId;
-    turn.streamId = null;
-    turn.streaming = false;
-    transcript.resetReply();
-    removeThinkingIndicator();
-    hideActivity();
-    clearHint();
-    setStatus('connected');
   }
 
   let lastRefreshAt = 0;
@@ -623,14 +611,14 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       finishActivity();
     }
 
-    finishPendingReplyIfAnswered();
+    settlePendingReply();
   }
 
   function replayStream(data: ActiveStream) {
     if (options.routeReplay?.(data)) return;
     if (lifetime.aborted || transport.inFlight || turn.streaming) return;
     // If the stream already finished, its content is in history — skip replay to avoid duplicates
-    if (data.finished) return;
+    if (data.finished || (turn.stopped && data.stream_id === turn.recoveryId)) return;
     // This runtime may only own the replay transport. Event scene IDs, not
     // the selected desktop scene, determine which runtime has actual work.
     turn.replayTransportOnly = true;

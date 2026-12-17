@@ -1,3 +1,4 @@
+import { workFileTarget } from '../../shared/components/work-artifact-file';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { LocalFileAction, LocalFileLink } from '../../shared/components/local-file-link';
@@ -31,7 +32,7 @@ function GoalTaskDelivery({
           <ul aria-label={commonText('deliveredFiles')}>
             {files.map((file) => (
               <li key={file.path}>
-                <LocalFileLink path={file.path} listCard={{ name: file.name }} />
+                <LocalFileLink {...workFileTarget(file)} listCard={{ name: file.name }} />
               </li>
             ))}
           </ul>

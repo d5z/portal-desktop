@@ -50,15 +50,18 @@ describe('model-facing protocol and wardrobe regressions', () => {
     expect(stream.update(corrected, false)).toEqual(result);
   });
 
-  it('validates the exact nested example supplied in the prompt and its live result', () => {
-    const example = intelligentUIContext.split('\n').filter(line => line.startsWith('{"op":')).join('\n');
+  it('keeps the local protocol example runnable without shipping it on every UI request', () => {
+    expect(intelligentUIContext.length).toBeLessThan(160);
+    expect(intelligentUIContext).toContain('baseRevision');
+    expect(intelligentUIContext).not.toContain('组件目录');
+    const example = readFileSync(new URL('../fixtures/intelligent-ui-budget.jsonl', import.meta.url), 'utf8');
     const result = new UIStream().update(example, false);
     expect(result.error).toBe('');
     const children = result.doc!.body[0].children!;
     expect(children.map(node => node.id)).toEqual(['count', 'total']);
     expect(evaluate(children[1].value, { count: 8 })).toBe(232);
     expect(evaluate(children[1].value, { count: 10 })).toBe(290);
-    const expression = JSON.parse(intelligentUIContext.match(/text\.value可用 (\{[^\n]+?\})。/)![1]);
+    const expression = {op:'if',args:[{op:'lt',args:[{state:'temp'},23]},'加一件薄外搭','单穿轻装']};
     expect(evaluate(expression, { temp: 20 })).toBe('加一件薄外搭');
     expect(evaluate(expression, { temp: 26 })).toBe('单穿轻装');
   });

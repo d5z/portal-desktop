@@ -81,13 +81,15 @@ export async function startSession(
     if (input.attachments !== undefined || input.file_receipts !== undefined)
       return Response.json({ error: t('useNativeAttachments') }, { status: 400, headers });
     const submittedAt = Date.now();
+    let runPolicy: SceneTask['runPolicy'];
     const receipt = await ctx.host
       .bridge!.start(
         executor,
         workdir,
         input.brief,
         modelSelection ?? undefined,
-        async (nativeId) => {
+        async (nativeId, policy) => {
+          runPolicy = policy;
           await launch?.onCreated?.(nativeId);
           await ctx.items.rememberNative(runtime.endpoint, agentTaskId(executor, nativeId));
         },
@@ -98,6 +100,7 @@ export async function startSession(
         throw error;
       });
     await ctx.items.rememberNative(runtime.endpoint, receipt.task_id, {
+      runPolicy,
       sceneId: input.scene_id,
       submittedAt,
       message: input.brief,

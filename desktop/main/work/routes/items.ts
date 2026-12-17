@@ -10,7 +10,7 @@ import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town/id
 import {
   workLatestDelivery,
   workReviewExecution,
-  workRunRoot,
+  workRunScene,
   workStages,
   workVerdicts,
   type WorkItem,
@@ -31,6 +31,7 @@ import { runGroupRequest } from './groups';
 import { deletionBlocked, removeItems } from './projects';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
+import { savePlan } from './plan';
 import { saveTask } from './save-task';
 import { readItem } from './read-item';
 
@@ -64,6 +65,7 @@ export async function itemRequest(
     });
     return Response.json({ id }, { headers });
   }
+  if (id === 'plan' && request.method === 'POST') return savePlan(ctx, request, endpoint, headers);
   if (id === 'order' && request.method === 'POST') {
     const input = await request.json();
     const anchorId = input?.before ?? input?.after;
@@ -238,10 +240,7 @@ export async function itemRequest(
           if (owner.workflow && !owner.workflow.callback)
             throw new AgentError(t('questionDuringReview'), 409);
           const taskId = owner.activeRun?.taskId || owner.runIds.at(-1);
-          const root = workRunRoot(owner, taskId);
-          const sceneId =
-            owner.launches?.findLast((launch) => launch.taskId === root)?.sceneId ||
-            owner.sourceSceneId;
+          const sceneId = workRunScene(owner, taskId);
           const source = request.headers.get('X-Work-Scene');
           if (
             !taskId ||

@@ -88,6 +88,7 @@ export function createTranscript(
       state.activeScene,
       streamMessage,
       streamReplyPrefix ? [streamReplyPrefix + streamText] : [],
+      requestMessageId,
     );
     streamReplyPrefix = '';
     progressBubbles = [];
@@ -331,7 +332,11 @@ export function createTranscript(
     if (message?.text && state.items.includes(message)) return message;
   }
 
-  function resetReply() {
+  // History may settle the pending status before the first streamed token.
+  // The writer still owns this request until its own reply boundary.
+  let requestMessageId: string | undefined;
+  function resetReply(requestId?: string) {
+    requestMessageId = requestId;
     cancelTextFrame();
     streamMessage = null;
     streamText = '';

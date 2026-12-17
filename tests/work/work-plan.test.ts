@@ -76,7 +76,6 @@ it.each(cases)(
         steps: [{ ...step, included: true }],
         criteria: [],
         names: { internal: 'Subagent', codex: 'Codex' },
-        manual: false,
         subagentModels: groups,
         setSteps: () => {},
         setEditor: () => {},
@@ -87,18 +86,17 @@ it.each(cases)(
       html.slice(html.lastIndexOf('<footer')).match(/<button[^>]*>/g) ?? [];
     const save = footerButtons(form).at(-1);
     expect(save?.includes('disabled=""')).toBe(blocked);
-    for (const manual of [false, true]) {
+    for (const draftOnly of [false, true]) {
       const card = renderToStaticMarkup(
         createElement(WorkPlan, {
           plan: { ...plan, steps: [step] },
           subagentModels: groups,
-          manual,
           prepare: () => {},
-          send: manual ? undefined : async () => {},
+          send: draftOnly ? undefined : async () => {},
         }),
       );
       const buttons = footerButtons(card);
-      expect(buttons).toHaveLength(manual ? 1 : 3);
+      expect(buttons).toHaveLength(draftOnly ? 1 : 3);
       for (const button of buttons) expect(button.includes('disabled=""')).toBe(blocked);
       if (blocked) {
         for (const html of [form, card])
@@ -139,7 +137,6 @@ it('only forwards explicitly selected model ids for included built-in tasks', ()
       { ...steps[0], included: false, modelSelection: hidden },
       { ...steps[1], executor: 'codex', modelSelection: hidden },
     ],
-    manual: false,
     standalone: false,
     startNow: true,
     incompleteGoal: false,

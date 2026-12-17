@@ -1,3 +1,4 @@
+import { BeingReceipt } from '../components/being-notification';
 import { t } from '../../locales/work';
 import { WorkSplit } from '../../shared/components/work-split';
 import { useState, type ReactNode } from 'react';
@@ -76,7 +77,6 @@ export function WorkTaskDetail({
   copyDirectory,
   attachProjectDirectory,
   plan,
-  openCanvas,
   beingAction,
   draftRework,
   onPlace,
@@ -90,7 +90,6 @@ export function WorkTaskDetail({
     openSubtask: (child: WorkItem) => void;
     openSource: (scene: string, seq?: number) => void;
     plan: (item: WorkItem) => void;
-    openCanvas: () => void;
     beingAction?: { label: string; open: () => Promise<void> };
     draftRework: (threadId: string, message: string) => void;
     onPlace: (target: PlaceTarget) => void;
@@ -202,18 +201,21 @@ export function WorkTaskDetail({
         </WorkFieldPicker>
       }
       trailing={
-        (item.chatSource || item.sourceSceneId) && (
-          <button
-            type="button"
-            className={detailStyles.textAction}
-            onClick={() =>
-              openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)
-            }
-          >
-            <WorkIcon name="open" width="14" height="14" />
-            {item.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
-          </button>
-        )
+        <>
+          {item.latestCallback && <BeingReceipt latest state={item.latestCallback} />}
+          {(item.chatSource || item.sourceSceneId) && (
+            <button
+              type="button"
+              className={detailStyles.textAction}
+              onClick={() =>
+                openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)
+              }
+            >
+              <WorkIcon name="open" width="14" height="14" />
+              {item.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
+            </button>
+          )}
+        </>
       }
     />
   );
@@ -459,7 +461,6 @@ export function WorkTaskDetail({
             busy={busy}
             perform={perform}
             plan={plan}
-            openCanvas={openCanvas}
             copyDirectory={copyDirectory}
             attachProjectDirectory={attachProjectDirectory}
             openItem={openItem}

@@ -1,6 +1,16 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  runPolicy: {
+    en: 'Approval {policy} · {reviewer} · Sandbox {sandbox} · Network {network}',
+    zh: '审批 {policy} · {reviewer} · 沙箱 {sandbox} · 网络{network}',
+  },
+  runNetworkOn: { en: 'on', zh: '开启' },
+  runNetworkOff: { en: 'off', zh: '关闭' },
+  runNoReview: { en: 'No review', zh: '无需审批' },
+  runAutoReview: { en: 'Auto review', zh: '帮我批准' },
+  runUserReview: { en: 'Manual review', zh: '人工审批' },
+  runInherited: { en: 'From {name}', zh: '沿用 {name}' },
   dependencyTitle: { en: '“{title}”', zh: '「{title}」' },
   backlog: { en: 'Backlog', zh: '待规划' },
   toDo: { en: 'To do', zh: '待办' },
@@ -121,10 +131,6 @@ export const messages = {
   agentRequestFailed: {
     en: '{agent} request failed ({status}): {body}',
     zh: '{agent} 请求失败（{status}）：{body}',
-  },
-  couldNotSyncClientPermissions: {
-    en: 'Could not sync client permissions.',
-    zh: '无法同步客户端权限。',
   },
   refreshBeforeAttaching: {
     en: 'The current Codex run hasn’t synced yet. Refresh the session before adding attachments.',

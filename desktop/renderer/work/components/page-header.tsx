@@ -36,7 +36,6 @@ export function WorkPageHeader({
   workActions,
   setTaskToolbarHost,
   planNewGoal,
-  openOrchestration,
 }: {
   app: AppModel;
   view: WorkView;
@@ -45,7 +44,6 @@ export function WorkPageHeader({
   workActions: ReturnType<typeof useWorkActions>;
   setTaskToolbarHost: (host: HTMLDivElement | null) => void;
   planNewGoal: () => void;
-  openOrchestration: () => void;
 }) {
   const work = app.work;
   const hasSnapshot = !!work.snapshot;
@@ -528,10 +526,6 @@ export function WorkPageHeader({
           >
             <WorkIcon name="time" width="16" height="16" />
             {t('runHistory')}
-          </button>
-          <button type="button" onClick={() => navigateSidebar(openOrchestration)}>
-            <WorkIcon name="workflow" width="16" height="16" />
-            {t('projectRunSettings')}
           </button>
           <button
             type="button"

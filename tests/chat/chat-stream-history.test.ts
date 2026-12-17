@@ -41,6 +41,28 @@ describe("stream progress and persisted replies", () => {
     };
   }
 
+  it('joins a saved answer that arrives before the first delta without stealing a previous identical reply', async () => {
+    const f = fixture();
+    const scene_id = 'desktop-test';
+    f.history.push({ seq: 1, role: 'being', scene_id, content: 'same answer' });
+    try {
+      await f.runtime.start();
+      await f.runtime.send('next question');
+      await vi.advanceTimersByTimeAsync(0);
+      f.history.push(
+        { seq: 2, role: 'user', scene_id, content: 'next question' },
+        { seq: 3, role: 'being', scene_id, content: 'same answer' },
+      );
+      await f.runtime.refreshHistory();
+      expect(f.replies().map(m => m.historySeq)).toEqual([1, 3]);
+      f.event('content_block_delta', { delta: { text: 'same answer' } });
+      f.event('message_stop', {});
+      f.close();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(f.replies().map(m => m.historySeq)).toEqual([1, 3]);
+    } finally { f.runtime.dispose(); }
+  });
+
   it('keeps an empty history reply visible as an error and refetches its seq below the sync cursor', async () => {
     const f = fixture();
     f.history.push({ seq: 1, role: 'assistant', content: '', scene_id: 'desktop-test' });

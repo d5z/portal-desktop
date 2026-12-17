@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { attentionGoals, goalWork } from '../../desktop/renderer/work/models/goal-view';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { deliveryText } from '../../desktop/renderer/work/hooks/use-delivery-summary';
 import { createElement } from 'react';
@@ -12,6 +13,16 @@ const row = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
   dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
 const projects = [{ id: 'p', name: '活动', directory: '', createdAt: 1, goalId: 'g' }];
+it('surfaces descendant actions in parent goals without adding direct links or counting progress twice', () => {
+  const parent = row('parent', { projectId: 'p', goalIds: ['support', 'g'] });
+  const child = row('child', { projectId: 'p', parentId: parent.id });
+  const tasks = [child, parent];
+  expect(attentionGoals(tasks, projects)(child)).toEqual(new Set(['support', 'g']));
+  expect(goalWork('support', projects, tasks).tasks).toEqual([parent]);
+  expect(goalWork('g', projects, tasks).progress.total).toBe(1);
+  expect(child.goalIds).toBeUndefined();
+});
+
 const defaultTaskDisplay = { ...defaultTaskView.display, showCancelled: true, nested: true };
 const matchWorkTasks = (rows: WorkItem[], scopedProjects: typeof projects, projectId: string, search: string, filters: TaskFilters, now?: Date) =>
   matchTaskView(rows.filter(row => !projectId || (row.projectId || 'unassigned') === projectId),

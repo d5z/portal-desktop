@@ -14,27 +14,35 @@ export function historyRevealStart(items: ChatItem[], firstId: string | undefine
     ? historyWindowStart(items, firstId)
     : Math.min(historyWindowStart(items, firstId), Math.max(0, index - 10));
 }
-/** Once exposed, the first row stays fixed as new live messages arrive. */
+/** Follow the latest page during live updates. Pin the first row only while reading history. */
 export function useHistoryWindow(
   items: ChatItem[],
   scope: string,
-  loadOlder: (before?: number) => Promise<number>,
+  following: boolean,
+  loadOlder: (before: number | undefined, signal: AbortSignal) => Promise<number | null>,
 ) {
   const [windows, setWindows] = useState<Record<string, string>>({});
-  const [exhausted, setExhausted] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(false),
-    pending = useRef(false);
-  const boundary = useRef<{ scope: string; id?: string } | null>(null);
+  const [exhausted, setExhausted] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const boundary = useRef<string | undefined>(undefined);
   const latest = useRef(items);
   latest.current = items;
-  const currentScope = useRef(scope);
-  currentScope.current = scope;
-  const start = historyWindowStart(items, windows[scope]);
+  useLayoutEffect(() => {
+    setLoading(false);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+      boundary.current = undefined;
+    };
+  }, [scope]);
+  const start = historyWindowStart(items, following ? undefined : windows[scope]);
   // Save a stable boundary without dropping the user's reading position as messages arrive.
   if (items.length && windows[scope] !== items[start].id)
     setWindows((old) => ({ ...old, [scope]: items[start].id }));
   async function more() {
-    if (pending.current || (start === 0 && exhausted[scope])) return;
+    if (request.current || (start === 0 && exhausted[scope] && exhausted[scope] === items[0]?.id))
+      return;
     if (start > 0) {
       // Commit an in-memory page directly; toggling loading true/false in one
       // event is batched away by React and would leave the page unrevealed.
@@ -44,30 +52,24 @@ export function useHistoryWindow(
       }));
       return;
     }
-    pending.current = true;
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
-    try {
-      // Rows already in memory can be exposed before the next paint. Waiting
-      // two frames here leaves fast upward scrolling at an empty boundary.
-      if (currentScope.current !== scope) return;
-      const previous = items[start]?.id;
-      boundary.current = { scope, id: previous };
-      if (start === 0) {
-        const first = items.find((item) => item.kind === 'message' && item.historySeq);
-        const count = await loadOlder(first?.kind === 'message' ? first.historySeq : undefined);
-        if (count === 0) setExhausted((old) => ({ ...old, [scope]: true }));
-      }
-    } finally {
-      pending.current = false;
-      setLoading(false);
-    }
+    const first = items.find((item) => item.kind === 'message' && item.historySeq);
+    const count = await loadOlder(
+      first?.kind === 'message' ? first.historySeq : undefined,
+      controller.signal,
+    );
+    if (controller.signal.aborted) return;
+    request.current = null;
+    setLoading(false);
+    if (count === 0) setExhausted((old) => ({ ...old, [scope]: items[0]?.id }));
+    if (count) boundary.current = items[0]?.id;
   }
   useLayoutEffect(() => {
     if (loading || !boundary.current) return;
-    const saved = boundary.current;
-    boundary.current = null;
-    if (saved.scope !== scope) return;
-    const oldIndex = items.findIndex((item) => item.id === saved.id);
+    const oldIndex = items.findIndex((item) => item.id === boundary.current);
+    boundary.current = undefined;
     const next = items[Math.max(0, oldIndex - HISTORY_WINDOW_PAGE)];
     if (next) setWindows((old) => ({ ...old, [scope]: next.id }));
   }, [items, loading, scope]);
@@ -81,7 +83,10 @@ export function useHistoryWindow(
   }
   function toLatest() {
     // A late older-page result must not reopen history after explicit navigation to the latest messages.
-    boundary.current = null;
+    request.current?.abort();
+    request.current = null;
+    setLoading(false);
+    boundary.current = undefined;
     const first = latest.current[Math.max(0, latest.current.length - HISTORY_WINDOW_PAGE)];
     if (first) setWindows((old) => (old[scope] === first.id ? old : { ...old, [scope]: first.id }));
   }
@@ -91,6 +96,6 @@ export function useHistoryWindow(
     reveal,
     toLatest,
     loading,
-    hasMore: start > 0 || !exhausted[scope],
+    hasMore: start > 0 || !exhausted[scope] || exhausted[scope] !== items[0]?.id,
   };
 }

@@ -21,6 +21,19 @@ export const messages = {
   deliverySpeed: { en: 'Playback speed', zh: '播放速度' },
 
   remainingFiles: { en: '{count} more files', zh: '还有 {count} 个文件' },
+  approvalFailed: { en: 'Approval failed', zh: '审批失败' },
+  approvalChanged: {
+    en: 'Permissions changed. Review the operation and scope again.',
+    zh: '权限已变更，请重新核对操作和授权范围。',
+  },
+  permissionLastsForThisTurn: {
+    en: 'Permission lasts for this turn',
+    zh: '授权有效期为当前执行轮次',
+  },
+  onlyAppliesToThisCall: { en: 'Only applies to this call', zh: '仅对当前这一次调用生效' },
+  allowOnce: { en: 'Allow once', zh: '允许这一次' },
+  allowThisTurn: { en: 'Allow this turn', zh: '允许本轮' },
+  deny: { en: 'Deny', zh: '拒绝' },
   previewThumbnailName: { en: 'Preview thumbnail: {name}', zh: '预览缩略图：{name}' },
   deleteCopy: { en: 'Delete copy', zh: '删除副本' },
   clearSearch: { en: 'Clear search', zh: '清除搜索' },
@@ -153,6 +166,12 @@ export const messages = {
   zoomInShortcut: { en: 'Zoom in (+)', zh: '放大（+）' },
   fitToWindow: { en: 'Fit to window', zh: '适应窗口' },
   fitShortcut: { en: 'Fit to window (0)', zh: '适应窗口（0）' },
+  originalMissing: { en: 'Project file not found', zh: '找不到项目原件' },
+  snapshotHint: {
+    en: 'Open the archived snapshot instead? It may lack images or other files from the project.',
+    zh: '是否改用交付时的归档快照？快照可能缺少图片等项目资源。',
+  },
+  openSnapshot: { en: 'Use snapshot', zh: '使用快照' },
   previewInClientPath: { en: 'Preview in client: {path}', zh: '在客户端预览：{path}' },
   viewFileIssueName: { en: 'View file issue: {name}', zh: '查看文件问题：{name}' },
   enterText: { en: 'Enter text', zh: '输入内容' },
@@ -292,13 +311,8 @@ export const messages = {
   task: { en: 'Task', zh: '任务' },
   editInitialTask: { en: 'Edit initial task', zh: '编辑初始任务' },
   editAcceptanceCriteria: { en: 'Edit acceptance criteria', zh: '编辑验收标准' },
-  closeEditor: { en: 'Close editor', zh: '关闭编辑' },
   taskName: { en: 'Task name', zh: '任务名称' },
   deliveryRequirements: { en: 'Delivery requirements', zh: '交付要求' },
-  addDeliveryRequirements: {
-    en: 'Edit this task to add delivery requirements',
-    zh: '请编辑此任务，补充交付要求',
-  },
   executor: { en: 'Executor', zh: '执行器' },
   prerequisites: { en: 'Prerequisites', zh: '前置任务' },
   startAfterAllSelectedPrerequisitesAre: {
@@ -331,6 +345,7 @@ export const messages = {
   backToSummary: { en: 'Back to summary', zh: '返回简要' },
   editGoal: { en: 'Edit goal', zh: '编辑目标' },
   viewDetails: { en: 'View details', zh: '查看详情' },
+  permissionDetails: { en: 'Permission details', zh: '权限详情' },
   initialTaskPreview: { en: 'Initial task preview', zh: '初始任务预览' },
   moreTasks: { en: 'Additional tasks: {value}', zh: '另有 {value} 个任务' },
   criteriaCount: { en: 'Acceptance criteria: {length}', zh: '{length} 项验收标准' },
@@ -410,7 +425,6 @@ export const messages = {
   submitting: { en: 'Submitting…', zh: '正在提交…' },
   askBeingToCompleteThePlan: { en: 'Ask Being to complete the plan', zh: '让 Being 完善目标计划' },
   createAndStart: { en: 'Create and start', zh: '创建并开工' },
-  addToConversationDraft: { en: 'Add to conversation draft', zh: '放入对话草稿' },
   prepareToCreate: { en: 'Prepare to create', zh: '准备创建' },
   blockedResumeHint: {
     en: 'Blocked · Answer to notify Being to resume',
@@ -452,15 +466,15 @@ export const messages = {
   kitLibrary: { en: 'Kit library', zh: '工具库' },
   portalSettings: { en: 'Portal settings', zh: 'Portal 设置' },
   work: { en: 'Work', zh: '事项' },
-  alwaysAllow: { en: 'Always allow', zh: '始终允许' },
+  alwaysAllow: { en: 'Full access', zh: '完全访问' },
   alwaysAllowDetail: {
-    en: 'Allow Being and subagents to run commands, modify files, and use tools on this computer without asking again.',
-    zh: '允许 Being 和子代理在此电脑上执行命令、修改文件及调用工具，不再询问',
+    en: 'Being and executors that follow it can run commands, change files and access the network without asking.',
+    zh: 'Being 和跟随它的执行器可直接运行命令、修改文件和访问网络，无需逐次确认。',
   },
   askEveryTime: { en: 'Ask every time', zh: '每次询问' },
   askEveryTimeDetail: {
-    en: 'Require approval before Being or a subagent runs a command, modifies a file, or calls an external tool.',
-    zh: 'Being 和子代理执行每条命令、修改文件或调用外部工具前，都先征求你的同意',
+    en: 'Require approval before Being or a subagent runs a command, modifies a file, or calls an external tool. Executors without per-tool approval can only sync and view sessions.',
+    zh: 'Being 和子代理执行每条命令、修改文件或调用外部工具前，都先征求你的同意。不支持逐条审批的执行器仅可同步和查看会话。',
   },
   excerptLimit: {
     en: '\n[First 2,000 characters quoted. See source for full text.]',

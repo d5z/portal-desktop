@@ -6,6 +6,8 @@ import type { LocalFileRevealResult } from '../../shared/files/local';
 import type { PermissionMode } from '../../shared/security';
 import type { WorkModelGroup } from '../../shared/work/types';
 import {
+  workRunOwner,
+  workRunScene,
   workReviewing,
   workAttentionItems,
   workPlanVersionHeader,
@@ -23,7 +25,12 @@ import { pluginWorkAccessHeader } from '../../shared/plugins/manifest';
 import { workSnapshot, taskDetail } from './queries/snapshot';
 import { workTaskSummary, taskReadPage, sceneProgress, openBlockers } from './queries/tasks';
 import { runResultPhase } from './runs/collection';
-import { recordContinuation, withContinuation, continuationVersions } from './runs/continuation';
+import {
+  pendingTurn,
+  recordContinuation,
+  withContinuation,
+  continuationVersions,
+} from './runs/continuation';
 import { itemRequest } from './routes/items';
 import { goalRequest, projectRequest, projectListRequest } from './routes/projects';
 import { answerBlocker } from './routes/blockers';
@@ -55,7 +62,7 @@ const workResources = [
   workGoalPath,
   workProjectPath,
   workResultPath,
-  /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
+  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
   /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/,
 ];
 
@@ -83,6 +90,7 @@ export class WorkNetwork {
     detail: string,
     signal: AbortSignal,
     livePermissionMode: boolean,
+    sceneId?: string,
   ) => Promise<boolean>;
   chooseProject!: () => Promise<string | null>;
   sceneIds: () => string[] = () => [];
@@ -100,6 +108,17 @@ export class WorkNetwork {
 
   snapshot() {
     return workSnapshot(this.state);
+  }
+
+  async approvalContext(endpoint: string, taskId: string) {
+    const { items, pending } = await this.state.items.read(endpoint);
+    const owner = workRunOwner(items, taskId);
+    return {
+      taskTitle: owner?.title,
+      sceneId:
+        pending.findLast((run) => run.taskId === taskId)?.sceneId ??
+        (owner && workRunScene(owner, taskId)),
+    };
   }
 
   detail(
@@ -221,14 +240,12 @@ export class WorkNetwork {
             const submittedAt = Date.now();
             const { response, receipt } = await submit();
             if (receipt && response.ok) {
-              const turn =
-                'turnId' in receipt ? { expectedTurn: root + ':' + receipt.turnId } : receipt;
               await recordContinuation(ctx, endpoint, root, root, versions, {
                 taskId: root,
                 sceneId,
                 submittedAt,
                 message: '',
-                ...turn,
+                ...pendingTurn(root, receipt),
               });
             }
             return response;
@@ -341,7 +358,7 @@ export class WorkNetwork {
           return {
             ...workTaskSummary(item, byProject.get(item.projectId)?.rules),
             project: byProject.get(item.projectId)?.name,
-            sourceSceneId: item.launches?.at(-1)?.sceneId || item.sourceSceneId,
+            sourceSceneId: workRunScene(item),
             latestResultId: delivery?.resultId,
             reviewing: workReviewing(item) || undefined,
             reason: blockers.get(item.id),

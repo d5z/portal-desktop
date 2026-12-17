@@ -686,7 +686,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
   const confirm = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
   network.confirmCommand = confirm;
   const create = async (title: string) => JSON.parse(await network.context('create ' + JSON.stringify({ title }))).id;
-  const remove = (id: string) => network.context('delete ' + JSON.stringify({ item_id: id }));
+  const remove = (id: string) => network.context('delete ' + JSON.stringify({ item_id: id }), undefined, 'scene-delete');
   const read = (id: string) => network.handle(new Request(`beings://desktop/api/work/items/${id}`, {
     headers: { 'X-Being-Endpoint': endpoint },
   }));
@@ -694,7 +694,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     const first = await create('等待审批');
     const second = await create('下一笔操作');
     const pending = remove(first);
-    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true);
+    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
 
     mode = 'full-access';
     expect(JSON.parse(await remove(second))).toEqual({ id: second });
@@ -707,7 +707,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
 
     confirm.mockResolvedValueOnce(false);
     expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
-    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false);
+    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false, undefined);
     const goal = JSON.parse(await network.context('create-goal {"title":"网站发布"}'));
     const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ name: '产品官网', goal_id: goal.id })));
     confirm.mockResolvedValue(false);
@@ -723,7 +723,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     mode = 'supervised';
     confirm.mockResolvedValueOnce(true);
     expect(JSON.parse(await remove(first))).toEqual({ id: first });
-    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true);
+    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
     expect((await read(first)).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -1458,6 +1458,13 @@ it('relays real HTTP path, message, status and error body without exposing the P
     const request = (target = rootTask.id, selectedEndpoint = endpoint, origin = 'beings://desktop') => new Request(`beings://desktop/api/subagent/tasks/${target}/messages`, {
       method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Being-Endpoint': selectedEndpoint }, body: JSON.stringify({ message: 'Continue this work' }),
     });
+    network.bridge = new AgentBridge([]);
+    await network.bridge.setPermission('internal','supervised');
+    const unsupported = await network.handle(request());
+    expect(unsupported.status).toBe(409);
+    expect((await unsupported.json()).error).toContain('Portal');
+    expect(upstream).not.toHaveBeenCalled();
+    await network.bridge.setPermission('internal','follow');
     const response = await network.handle(request());
     expect(response.status).toBe(409); expect(response.headers.get('Content-Type')).toBe('text/plain');
     expect(await response.text()).toBe('raw upstream conflict');

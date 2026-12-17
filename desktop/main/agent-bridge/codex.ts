@@ -1,5 +1,11 @@
 import { t } from '../locales/subagent';
-import { codexWorkSandbox, isUnsupportedCodexMethod } from '../../shared/work/executor';
+import { codexPolicy } from './codex-policy';
+import {
+  isUnsupportedCodexMethod,
+  type ExecutorPermission,
+  type WorkRunPolicy,
+  type WorkAgentRuntime,
+} from '../../shared/work/executor';
 import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import {
@@ -197,6 +203,10 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
 }
 
 export class CodexAdapter implements AgentAdapter {
+  // Only renderer submissions split thread preparation and turn submission across requests.
+  readonly permissionOptions = ['follow', 'ask', 'auto-review', 'full-access'] as const;
+  permission: () => ExecutorPermission = () => 'follow';
+  private prepared = new Map<string, ExecutorPermission>();
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
@@ -205,7 +215,7 @@ export class CodexAdapter implements AgentAdapter {
   readonly name = 'Codex';
   private rpc = new JsonRpcProcess();
   private connecting?: Promise<void>;
-  private active = new Map<string, Turn>();
+  private active = new Map<string, Turn & { runPolicy: WorkRunPolicy }>();
   private starting = new Set<string>();
   private binary = '';
   private projectAPI?: boolean;
@@ -252,6 +262,7 @@ export class CodexAdapter implements AgentAdapter {
       fileChanges.clear();
       this.connecting = undefined;
       this.projectAPI = undefined;
+      this.prepared.clear();
       this.active.clear();
     };
     this.rpc.notification = (method, params) => {
@@ -299,6 +310,9 @@ export class CodexAdapter implements AgentAdapter {
       pending.set(id, { turn: params.turnId, controller });
       try {
         const allowed = await this.confirmApproval({
+          taskId: agentTaskId(this.id, params.threadId),
+          turnId: `${agentTaskId(this.id, params.threadId)}:${params.turnId}`,
+          reason: typeof params.reason === 'string' ? params.reason : undefined,
           title: t('codexExecutor'),
           message: permissions
             ? t('codexPermissions')
@@ -325,7 +339,11 @@ export class CodexAdapter implements AgentAdapter {
             }
           : { decision: 'accept' };
       } catch {
-        return controller.signal.aborted ? undefined : denied;
+        return controller.signal.aborted
+          ? undefined
+          : permissions
+            ? { permissions: {}, scope: 'turn' }
+            : { decision: 'cancel' };
       } finally {
         pending.delete(id);
       }
@@ -394,7 +412,7 @@ export class CodexAdapter implements AgentAdapter {
         : t('installCodex'),
     };
   }
-  async probe() {
+  async probe(): Promise<WorkAgentRuntime> {
     await this.connectRPC();
     const [version] = await Promise.all([
       probeWorkCLI(this.binary, [], this.env).catch(() => undefined),
@@ -402,6 +420,9 @@ export class CodexAdapter implements AgentAdapter {
       this.rpc.request('thread/list', { limit: 1 }),
     ]);
     return {
+      ...(this.permissionMode() === 'full-access' && {
+        runPolicy: codexPolicy(this.permission()).runPolicy,
+      }),
       name: 'Codex App Server',
       version,
       loginCommand: workCLILoginCommand(this.binary, ['login']),
@@ -439,6 +460,45 @@ export class CodexAdapter implements AgentAdapter {
       throw error;
     }));
   }
+  private async prepareThread(
+    method: 'thread/start' | 'thread/resume',
+    params: {
+      cwd?: string;
+      threadId?: string;
+      projectId?: string;
+      ephemeral?: boolean;
+      model?: string;
+    },
+  ) {
+    if (params.threadId) this.prepared.delete(params.threadId);
+    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    const permission = this.permission();
+    const { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy } = codexPolicy(permission);
+    const result = await this.rpc.request<{
+      thread: Thread;
+      approvalPolicy?: string;
+      approvalsReviewer?: string;
+      sandbox?: { type: string; networkAccess?: boolean };
+    }>(method, { ...params, approvalPolicy, approvalsReviewer, sandbox: runPolicy.sandbox });
+    // Older servers may silently ignore reviewer overrides.
+    if (
+      !result?.thread?.id ||
+      (params.threadId && result.thread.id !== params.threadId) ||
+      result.approvalPolicy !== approvalPolicy ||
+      (approvalsReviewer && result.approvalsReviewer !== approvalsReviewer) ||
+      result.sandbox?.type !== sandboxPolicy.type ||
+      (runPolicy.networkAccess
+        ? result.sandbox.networkAccess === false
+        : result.sandbox.networkAccess !== false)
+    ) {
+      if (result?.thread?.id)
+        await this.rpc
+          .request('thread/unsubscribe', { threadId: result.thread.id })
+          .catch(() => {});
+      throw new AgentError(t('codexApprovalUnavailable'), 409);
+    }
+    return { result, permission, runPolicy };
+  }
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const method = new URL(request.url).pathname.slice(1);
     const params = await request.json();
@@ -446,17 +506,9 @@ export class CodexAdapter implements AgentAdapter {
       'model/list': ['limit', 'cursor'],
       'project/list': ['limit', 'cursor'],
       'project/create': ['name', 'roots', 'idempotencyKey'],
-      'thread/start': [
-        'cwd',
-        'projectId',
-        'ephemeral',
-        'approvalPolicy',
-        'approvalsReviewer',
-        'sandbox',
-        'model',
-      ],
-      'thread/resume': ['threadId', 'approvalPolicy', 'approvalsReviewer', 'sandbox'],
-      'turn/start': ['threadId', 'input', 'approvalPolicy', 'approvalsReviewer', 'sandboxPolicy'],
+      'thread/start': ['cwd', 'projectId', 'ephemeral', 'model'],
+      'thread/resume': ['threadId'],
+      'turn/start': ['threadId', 'input'],
       'turn/steer': ['threadId', 'expectedTurnId', 'input'],
       'turn/interrupt': ['threadId', 'turnId'],
       'thread/backgroundTerminals/clean': ['threadId'],
@@ -466,13 +518,7 @@ export class CodexAdapter implements AgentAdapter {
       Object.keys(params).some((key) => !allowed[method].includes(key))
     )
       throw new AgentError(t('invalidCodexRequest'), 400);
-    if (
-      (method === 'thread/start' || method === 'thread/resume') &&
-      ((method === 'thread/start' && params.ephemeral !== false) ||
-        params.approvalsReviewer !== 'user' ||
-        params.approvalPolicy !== 'on-request' ||
-        params.sandbox !== 'workspace-write')
-    )
+    if (method === 'thread/start' && params.ephemeral !== false)
       throw new AgentError(t('invalidCodexPermissions'), 400);
     const executes = [
       'project/create',
@@ -483,14 +529,7 @@ export class CodexAdapter implements AgentAdapter {
     ].includes(method);
     if (executes)
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    if (
-      method === 'turn/start' &&
-      (typeof params.threadId !== 'string' ||
-        !params.threadId ||
-        params.approvalsReviewer !== 'user' ||
-        params.approvalPolicy !== 'on-request' ||
-        JSON.stringify(params.sandboxPolicy) !== JSON.stringify(codexWorkSandbox))
-    )
+    if (method === 'turn/start' && (typeof params.threadId !== 'string' || !params.threadId))
       throw new AgentError(t('invalidCodexLaunch'), 400);
     await this.connectRPC();
     if (method === 'thread/resume') {
@@ -511,29 +550,35 @@ export class CodexAdapter implements AgentAdapter {
         throw new AgentError(t('stopInCodex'), 409);
     }
     if (method === 'turn/start') {
+      const id = params.threadId;
+      const permission = this.prepared.get(id);
+      this.prepared.delete(id);
+      if (!permission) throw new AgentError(t('codexApprovalUnavailable'), 409);
       const submit = async () => {
-        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-        const id = params.threadId;
         if (this.active.has(id) || this.starting.has(id))
           throw new AgentError(t('waitForSession'), 409);
         this.starting.add(id);
         try {
-          const result = await this.rpc.request<{ turn?: Turn }>(method, params);
+          const { result, runPolicy } = await this.submitTurn(id, params.input, permission);
           const turnId = result.turn?.id;
-          if (result.turn?.status === 'inProgress') this.active.set(id, result.turn);
-          return { response: Response.json(result), receipt: turnId ? { turnId } : undefined };
+          return {
+            response: Response.json(result),
+            receipt: turnId ? { turnId, runPolicy } : undefined,
+          };
         } finally {
           this.starting.delete(id);
         }
       };
       return lifecycle ? lifecycle.turn(params.threadId, submit) : (await submit()).response;
     }
-    const result = await this.rpc.request(method, params);
-    if (method === 'thread/start') {
-      const threadId = (result as { thread?: Thread }).thread?.id;
-      if (threadId) await lifecycle?.created(threadId);
+    if (method === 'thread/start' || method === 'thread/resume') {
+      const { result, permission } = await this.prepareThread(method, params);
+      const threadId = result.thread?.id ?? params.threadId;
+      if (method === 'thread/start' && threadId) await lifecycle?.created(threadId);
+      this.prepared.set(threadId, permission);
+      return Response.json(result);
     }
-    return Response.json(result);
+    return Response.json(await this.rpc.request(method, params));
   }
   private async listProjects() {
     if (this.projectAPI === false) return [];
@@ -652,6 +697,7 @@ export class CodexAdapter implements AgentAdapter {
         brief: thread.name || thread.preview || t('newCodexChat'),
         createdAt: thread.updatedAt * 1000,
         activeTurnId: active ? `${id}:${active}` : undefined,
+        runPolicy: this.active.get(thread.id)?.runPolicy,
         latestTurnId: latest ? `${id}:${latest}` : undefined,
         status:
           this.active.has(thread.id) || thread.status.type === 'active'
@@ -712,7 +758,9 @@ export class CodexAdapter implements AgentAdapter {
       else if (latest.status === 'interrupted' && latest.completedAt == null && !latest.error)
         latest.status = 'inProgress';
     }
-    return codexDetail({ ...thread, turns });
+    const detail = codexDetail({ ...thread, turns });
+    if (active) detail.turns!.at(-1)!.task.runPolicy = active.runPolicy;
+    return detail;
   }
   async reconcileDetached(id: string) {
     await this.connectRPC();
@@ -732,7 +780,7 @@ export class CodexAdapter implements AgentAdapter {
     directory: string,
     message: string,
     modelSelection?: WorkModelSelection,
-    onCreated?: (nativeId: string) => Promise<void>,
+    onCreated?: (nativeId: string, policy?: WorkRunPolicy) => Promise<void>,
     managedWorkspace = false,
   ) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -757,21 +805,22 @@ export class CodexAdapter implements AgentAdapter {
       }
     }
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/start', {
+    const {
+      result: { thread },
+      permission,
+      runPolicy,
+    } = await this.prepareThread('thread/start', {
       cwd: directory,
       ...(projectId && { projectId }),
       ephemeral: false,
-      approvalPolicy: 'on-request',
-      approvalsReviewer: 'user',
-      sandbox: 'workspace-write',
       model: modelSelection?.model,
     });
-    await onCreated?.(thread.id);
-    await this.turn(thread.id, message, false);
+    await onCreated?.(thread.id, runPolicy);
+    await this.turn(thread.id, message, permission);
     return thread.id;
   }
   send(id: string, message: string, replayTurnId?: string) {
-    return this.turn(id, message, true, replayTurnId);
+    return this.turn(id, message, undefined, replayTurnId);
   }
   async steer(id: string, message: string) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -783,7 +832,12 @@ export class CodexAdapter implements AgentAdapter {
       input: [{ type: 'text', text: message }],
     });
   }
-  private async turn(id: string, message: string, resume: boolean, replayTurnId?: string) {
+  private async turn(
+    id: string,
+    message: string,
+    permission?: ExecutorPermission,
+    replayTurnId?: string,
+  ) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.active.has(id) || this.starting.has(id))
       throw new AgentError(t('waitForSession'), 409);
@@ -791,7 +845,7 @@ export class CodexAdapter implements AgentAdapter {
     try {
       await this.connectRPC();
       let input: Item['content'] = [{ type: 'text', text: message }];
-      if (resume) {
+      if (!permission) {
         const detail = await this.read(id);
         if (replayTurnId) {
           const original = (detail.records as Turn[]).at(-1);
@@ -804,26 +858,32 @@ export class CodexAdapter implements AgentAdapter {
         }
         if (detail.turns?.at(-1)?.task.status === 'running')
           throw new AgentError(t('nativeSessionBusy'), 409);
-        await this.rpc.request('thread/resume', {
-          threadId: id,
-          approvalPolicy: 'on-request',
-          approvalsReviewer: 'user',
-          sandbox: 'workspace-write',
-        });
+        permission = (await this.prepareThread('thread/resume', { threadId: id })).permission;
       }
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-      const { turn } = await this.rpc.request<{ turn: Turn }>('turn/start', {
-        threadId: id,
-        input,
-        approvalPolicy: 'on-request',
-        approvalsReviewer: 'user',
-        sandboxPolicy: codexWorkSandbox,
-      });
-      if (turn.status === 'inProgress') this.active.set(id, turn);
-      return { turnId: turn.id };
+      const { result, runPolicy } = await this.submitTurn(id, input, permission);
+      return { turnId: result.turn.id, runPolicy };
     } finally {
       this.starting.delete(id);
     }
+  }
+  private async submitTurn(
+    threadId: string,
+    input: Item['content'],
+    permission: ExecutorPermission,
+  ) {
+    if (permission !== this.permission()) throw new AgentError(t('codexApprovalUnavailable'), 409);
+    const { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy } = codexPolicy(permission);
+    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    const result = await this.rpc.request<{ turn: Turn }>('turn/start', {
+      threadId,
+      input,
+      approvalPolicy,
+      approvalsReviewer,
+      sandboxPolicy,
+    });
+    if (result.turn?.status === 'inProgress')
+      this.active.set(threadId, { ...result.turn, runPolicy });
+    return { result, runPolicy };
   }
   async cancel(id: string) {
     await this.connectRPC();

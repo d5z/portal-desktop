@@ -1,11 +1,11 @@
 import type {
   WorkItem,
   WorkCriterionReview,
-  WorkWakeupTrigger,
   WorkItemFields,
   WorkOrderGroup,
   WorkStage,
 } from '../../../shared/work/domain';
+import type { EditableTrigger } from '../../../shared/work/plan';
 import type { WorkModel } from './work';
 
 export type TaskTextField = 'title' | 'description';
@@ -20,7 +20,7 @@ export type WorkAutomationDraft = Partial<{
   requireHumanAcceptance: boolean;
   executor: string;
   instruction: string;
-  trigger: Exclude<WorkWakeupTrigger['kind'], 'task_done'>;
+  trigger: EditableTrigger['kind'];
   dependsOn: string[];
   at: string;
 }>;

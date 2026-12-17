@@ -5,6 +5,15 @@ import type { Run } from '../../shared/models/chat-activity';
 import type { createHistorySync } from '../history/sync';
 import type { createTranscript } from './transcript';
 
+export function markStoppedRun(run: Run, label: string) {
+  run.end ??= Date.now();
+  run.outcome = run.status = 'stopped';
+  run.label = label;
+  run.hint = '';
+  run.waitingForReply = false;
+  run.replyWait = undefined;
+}
+
 // Either the stop receipt or a persisted interruption marker can confirm the same request.
 export function createStreamStop(
   { state, turn, lifetime, transport, scheduler, changed }: StreamContext,
@@ -60,15 +69,6 @@ export function createStreamStop(
     const targetReader = turn.reader;
     const targetRequest = transport.revision;
     const targetRun = turn.run;
-    const markStoppedRun = () => {
-      if (!targetRun || !state.items.includes(targetRun)) return;
-      targetRun.end = targetRun.end || Date.now();
-      targetRun.outcome = 'stopped';
-      targetRun.status = 'stopped';
-      targetRun.label = targetStreamId ? t('stopped') : t('stoppedWaiting');
-      targetRun.hint = '';
-      targetRun.waitingForReply = false;
-    };
     const sameTurn = () =>
       !lifetime.aborted &&
       turn.streaming &&
@@ -108,13 +108,14 @@ export function createStreamStop(
           targetRun.outcome === 'done' &&
           state.items.includes(targetRun)
         ) {
-          markStoppedRun();
+          markStoppedRun(targetRun, t('stopped'));
         }
         return;
       }
 
       onStopped();
-      markStoppedRun();
+      if (targetRun && state.items.includes(targetRun))
+        markStoppedRun(targetRun, targetStreamId ? t('stopped') : t('stoppedWaiting'));
       if (!targetStreamId) {
         addMessage('system', t('waitCanceled'));
       }

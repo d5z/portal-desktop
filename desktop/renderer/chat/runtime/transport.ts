@@ -1,3 +1,4 @@
+import { GuideDelivery } from '../../../shared/chat/guide';
 import type { createStreamScheduler } from './scheduler';
 import { messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -42,6 +43,8 @@ export function createChatTransport(
       }),
     );
   }
+  // The desktop proxy merges trusted Portal metadata before deduplicating.
+  const guides = !state.desktop || homeChat ? new GuideDelivery() : undefined;
   const fetch = async (input: string, init: RequestInit = {}) => {
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([init.signal, lifetime]) : lifetime;
@@ -49,10 +52,15 @@ export function createChatTransport(
     const requestScene = headers.get('X-Portal-Scene-Id') || state.currentScene.sceneId;
     const url = new URL(input, location.href);
     const path = url.pathname;
-    const report =
-      init.method === 'POST' && path === '/api/chat/stream'
-        ? await options.beforeSend?.(JSON.parse(init.body as string).message || '')
-        : undefined;
+    const chatSend = path.endsWith('/api/chat/stream') && init.method === 'POST';
+    const payload =
+      chatSend && (guides || options.beforeSend) ? JSON.parse(init.body as string) : undefined;
+    const report = payload && !homeChat ? await options.beforeSend?.(payload.message) : undefined;
+    const pending = chatSend ? guides?.prepare(payload.scene_meta.guide ?? '') : undefined;
+    if (pending && pending.guide !== payload.scene_meta.guide) {
+      payload.scene_meta.guide = pending.guide;
+      init = { ...init, body: JSON.stringify(payload) };
+    }
     // Keep sends and model settings bound to this frame's Being during a connection change.
     if (homeChat) {
       headers.set('X-Home-Session', homeSession);
@@ -63,7 +71,6 @@ export function createChatTransport(
         headers.set('X-Portal-Scene-Id', requestScene);
       init = { ...init, headers };
     }
-    const chatSend = path.endsWith('/api/chat/stream') && init.method === 'POST';
     const traced = chatSend || path.endsWith('/api/stream/active') || path.endsWith('/api/stop');
     const startedAt = Date.now();
     if (chatSend) {
@@ -93,6 +100,7 @@ export function createChatTransport(
           status: response.status,
           durationMs: Date.now() - startedAt,
         });
+      if (response.ok) pending?.accept();
       report?.(response.ok);
       return response;
     } catch (error) {
@@ -136,9 +144,11 @@ export function createChatTransport(
     ? params.get('chat_cache_scope') || params.get('history_scope') || ''
     : params.get('history_scope') || API_URL;
 
-  function browserScenePayload(scene = state.currentScene) {
+  function browserScenePayload(scene = state.currentScene, guide = '', clientRef?: string) {
+    const meta = { ...(guide && { guide }), ...(clientRef && { client_ref: clientRef }) };
+    if (homeChat) return { scene_meta: meta };
     // Desktop's trusted proxy supplies its persisted scene and client version.
-    if (state.desktop) return {};
+    if (state.desktop) return guide || clientRef ? { scene_meta: meta } : {};
     // loom-local b113faa: display names are not identities. Older servers may
     // only return a name; retain that fallback and explicit browser room IDs.
     const identity = [state.soul.being_id, state.soul.id, state.name].find(
@@ -146,7 +156,7 @@ export function createChatTransport(
     );
     return {
       scene_id: scene.sceneId || (identity ? `loom-${identity}` : null),
-      scene_meta: { client: 'loom/1.8.2', scene_label: scene.sceneLabel || 'Loom' },
+      scene_meta: { client: 'loom/1.8.2', scene_label: scene.sceneLabel || 'Loom', ...meta },
     };
   }
   async function sendRequest(

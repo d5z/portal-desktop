@@ -1,3 +1,4 @@
+import { workFileTarget } from '../../shared/components/work-artifact-file';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -31,6 +32,7 @@ export function WorkProjectOverview({
   work,
   sceneId,
   attachDirectory,
+  openSettings,
   copyDirectory,
   showTasks,
   showResults,
@@ -44,6 +46,7 @@ export function WorkProjectOverview({
   work: WorkModel;
   sceneId: string;
   attachDirectory: () => void;
+  openSettings: () => void;
   copyDirectory: () => void;
   showTasks: () => void;
   showResults: () => void;
@@ -183,7 +186,17 @@ export function WorkProjectOverview({
               </header>
               <ul className={styles.resourceRows}>
                 {results.map(
-                  ({ id, owner, root, taskId, result, title, files, canOpenDelivery }) => {
+                  ({
+                    id,
+                    owner,
+                    root,
+                    taskId,
+                    result,
+                    title,
+                    files,
+                    historical,
+                    canOpenDelivery,
+                  }) => {
                     const summary =
                       !files.length &&
                       result &&
@@ -222,7 +235,7 @@ export function WorkProjectOverview({
                         {files.slice(0, 2).map((file) => (
                           <LocalFileLink
                             key={file.path}
-                            path={file.path}
+                            {...workFileTarget(file, historical)}
                             listCard={{ name: file.name }}
                           />
                         ))}
@@ -329,6 +342,9 @@ export function WorkProjectOverview({
                 if ((event.target as Element).closest('button')) event.currentTarget.hidePopover();
               }}
             >
+              <WorkButton icon="settings" aria-haspopup="dialog" onClick={openSettings}>
+                {t('projectRunSettings')}
+              </WorkButton>
               <WorkButton icon="goal" aria-haspopup="dialog" onClick={() => begin('goal')}>
                 {goal ? t('changeGoal') : t('linkGoal')}
               </WorkButton>

@@ -65,6 +65,10 @@ try {
   await page.waitForTimeout(100);
   assert.equal(historyCalls,reads,'Typing must not fetch history');
   await page.locator('#messages').hover(); await page.mouse.wheel(0,-800);
+  for(let i=0;i<12 && !await page.locator('[data-history-seq="965"]').count();i++){
+    await page.mouse.wheel(0,-600);
+    await page.waitForTimeout(80);
+  }
   await page.locator('[data-history-seq="965"]').scrollIntoViewIfNeeded();
   await page.getByText('row 965',{exact:true}).waitFor();
   await page.locator('[data-history-seq="967"]').scrollIntoViewIfNeeded();

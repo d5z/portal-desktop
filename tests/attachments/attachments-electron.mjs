@@ -65,7 +65,7 @@ try {
         if(p.endsWith('/api/history'))return Response.json({messages:history});
         if(p.endsWith('/api/stream/active'))return textStream ? Response.json({stream_id:'probe',scene_id:'room',origin:'human',finished:false,next_seq:liveEvents.length+1,events:liveEvents}) : new Response(null,{status:204});
         if(p.endsWith('/api/chat/stream')){
-          const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message,scene_id:'room',at:new Date().toISOString()});
+          const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message,scene_meta:b.scene_meta,scene_id:'room',at:new Date().toISOString()});
           if(b.message!=='监听流式回复')return Response.json({}, {status:202});
           return new Response(new ReadableStream({start(controller){textStream=controller;globalThis.fixture.event('meta',{stream_id:'probe',scene_id:'room'});}}),{headers:{'Content-Type':'text/event-stream'}});
         }

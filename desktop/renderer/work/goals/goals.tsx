@@ -17,7 +17,7 @@ import {
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import type { WorkProject } from '../../../shared/work/types';
 import type { WorkModel } from '../models/work';
-import { goalStateLabel, goalWork } from '../models/goal-view';
+import { attentionGoals, goalStateLabel, goalWork } from '../models/goal-view';
 import { WorkDescription, WorkCriteriaList } from '../components/description';
 import { WorkProgress } from '../components/progress';
 import { WorkViewSwitch, WorkButton, WorkIconButton } from '../components/controls';
@@ -48,7 +48,6 @@ export function WorkGoalDetail({
   addProject,
   discuss,
   plan,
-  openCanvas,
   delegate,
   onPlace,
   openArtifact,
@@ -67,7 +66,6 @@ export function WorkGoalDetail({
   addProject: (goalId: string) => void;
   discuss: (goal: WorkGoal, stage?: WorkStage) => void;
   plan: (goal: WorkGoal) => void;
-  openCanvas: () => void;
   delegate: (project: WorkProject) => void;
   onPlace: (target: PlaceTarget) => void;
   openArtifact: (url: string) => void;
@@ -99,8 +97,10 @@ export function WorkGoalDetail({
   const stages = (Object.keys(workStages) as WorkStage[]).filter(
     (value) => value === stage || goalTasks.some((item) => item.stage === value),
   );
-  const attention = goalTasks.filter((item) =>
-    workNeedsAttention(attentionById.get(item.id) || item),
+  const goalsForTask = attentionGoals(allItems, work.projects);
+  const attention = allItems.filter(
+    (item) =>
+      workNeedsAttention(attentionById.get(item.id) || item) && goalsForTask(item).has(goal.id),
   );
   const visibleDirect = directTasks.filter((item) => !stage || item.stage === stage);
   const addId = useId();
@@ -300,6 +300,7 @@ export function WorkGoalDetail({
             )}
             {goal.status === 'active' &&
               completion.completed > 0 &&
+              !attention.length &&
               goalTasks.every((item) => item.stage === 'done' || item.stage === 'cancelled') && (
                 <div className={detail.emptyWork}>
                   <p>{t('checkGoalBeforeClosing')}</p>
@@ -466,16 +467,11 @@ export function WorkGoalDetail({
             onPlace={onPlace}
             openArtifact={openArtifact}
           />
-          <GoalHistory work={work} goal={goal} goalTasks={goalTasks} sceneId={sceneId}>
+          <GoalHistory work={work} goal={goal}>
             <div className={detail.actions}>
               {hasWork && (
                 <WorkButton compact variant="secondary" icon="workflow" onClick={() => plan(goal)}>
                   {t('askBeingToCoordinate')}
-                </WorkButton>
-              )}
-              {!!goalProjects.length && (
-                <WorkButton compact variant="secondary" onClick={openCanvas}>
-                  {t('editExecutionPlan')}
                 </WorkButton>
               )}
               <WorkButton

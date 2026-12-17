@@ -230,6 +230,19 @@ export function MarkdownEditor({
     // External drafts start fresh undo history with the caret ready to append.
     const { doc, plugins } = editor.state;
     editor.view.updateState(EditorState.create({ doc, plugins, selection: Selection.atEnd(doc) }));
+    // ProseMirror's history reset does not release Chromium's native undo steps.
+    // Detach the editable root when the owner clears a submitted draft. Reuse
+    // the same view, plugins and handlers. Local edits (including Delete) skip
+    // this effect because onUpdate has already recorded lastValue.
+    const { dom } = editor.view;
+    if (!value && dom.parentNode) {
+      const parent = dom.parentNode;
+      const next = dom.nextSibling;
+      const focused = dom.ownerDocument.activeElement === dom;
+      dom.remove();
+      parent.insertBefore(dom, next);
+      if (focused) editor.view.focus();
+    }
   }, [editor, value]);
   useLayoutEffect(() => {
     editor?.setEditable(!disabled, false);

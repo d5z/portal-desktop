@@ -468,7 +468,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect((await request(itemPath, 'PATCH', { stage: 'done' })).status).toBe(200);
     expect((await request(`subagent/projects/${project.id}`, 'PATCH', { goalId: '', expectedGoalId: goal.id })).status).toBe(200);
     const directDelivery = (await network.snapshot()).goalTaskDeliveries?.[item.id];
-    expect(directDelivery?.files).toEqual(v2.files?.map(({ name, path }) => ({ name, path })));
+    expect(directDelivery?.files).toEqual(v2.files?.map(({ name, path, source }) => ({ name, path, source })));
     expect(directDelivery?.acceptance).toMatchObject({ accepted: true });
     expect(await (await directLink(false)).json()).toMatchObject({ id: item.id, goalIds: [] });
     expect((await network.snapshot()).goalTaskDeliveries?.[item.id]).toBeUndefined();
@@ -527,6 +527,20 @@ it('archives a result when its task starts and finishes during a ledger read', a
     await collecting;
     const [outcome] = await command(`results ${item.id}`);
     expect(outcome).toMatchObject({ stage: 'review', result: { deliveryVersion: 1, files: [{ source: html }] } });
+    const file = outcome.result.files[0];
+    const selection = JSON.stringify({ item_id: item.id, resultId: outcome.result.id, source: html });
+    const reveal = network.revealFile = vi.fn(async () => ({ ok: true as const }));
+    expect(await command('delivery-file ' + selection)).toMatchObject({ path: html, snapshotPath: file.path });
+    await command('reveal-file ' + selection);
+    expect(reveal).toHaveBeenLastCalledWith(html);
+    await rm(html);
+    network.confirmCommand = vi.fn(async () => false);
+    expect(await command('reveal-file ' + selection)).toEqual({ cancelled: true });
+    expect(reveal).toHaveBeenCalledTimes(1);
+    network.confirmCommand = vi.fn(async () => true);
+    expect(await command('delivery-file ' + selection)).toMatchObject({ path: file.path });
+    await command('reveal-file ' + selection);
+    expect(reveal).toHaveBeenLastCalledWith(file.path);
     expect(await readFile(outcome.result.files[0].path, 'utf8')).toBe('<h1>照片墙</h1>');
   } finally { resumeLedgerRead(); await collecting; await rm(directory, { recursive: true, force: true }); }
 });
@@ -545,7 +559,7 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
     await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
     await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
     const { project } = await command(`add-project ${JSON.stringify({ directory })}`);
-    const item = await command(`create ${JSON.stringify({ title: '核对现有文件', projectId: project.id, executor: 'internal' })}`);
+    const item = await command(`create ${JSON.stringify({ title: '核对现有文件', projectId: project.id, executor: 'internal', notifyBeing: false })}`);
     const store = new WorkItems(path.join(directory, 'items'));
     await store.update(endpoint, data => {
       const row = data.items.find(row => row.id === item.id)!;
@@ -553,7 +567,10 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
       row.activeRun = JSON.parse('{}');
       row.runPlans = { undefined: 1 };
     });
-    const restored = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async () => Response.json(receipt), directory);
+    const restored = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async (_, init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({ defer_callback: true });
+      return Response.json(receipt);
+    }, directory);
     restored.readTasks = network.readTasks;
     const reply = await restored.handle(new Request('beings://desktop/api/subagent/tasks/sub_first/retry', {
       method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: '{}',
@@ -1154,6 +1171,39 @@ it('reuses the original batch receipt after a child switches to its fallback exe
   } finally { network.bridge.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+it('sends to the original scene and keeps the last notification visible beyond the first results page', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-notifications-')));
+  const endpoint = 'fixture';
+  const runtime = () => ({ directory, endpoint, pid: 7 });
+  const ledger = new WorkItems(path.join(directory, 'work-projects', 'items'));
+  const network = new WorkNetwork(() => 'beings://desktop/', runtime, async (_, init) => {
+    const body = JSON.parse(String(init?.body));
+    expect(body.scene_id).toBe('source');
+    expect(body.defer_callback).toBeUndefined();
+    return Response.json({ task_id: 'sub_original' });
+  });
+  network.sceneIds = () => ['source', 'dispatch'];
+  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const item = JSON.parse(await network.context('create {"title":"通知来源对话","executor":"internal"}', undefined, 'source'));
+    const run = JSON.parse(await network.context('run ' + JSON.stringify({ item_id: item.id }), undefined, 'dispatch'));
+    expect(run.task_id).toBe('sub_original');
+    await ledger.update(endpoint, data => {
+      const result = { id: run.task_id, taskId: run.task_id, executor: 'internal', status: 'done' as const, sceneId: 'source', at: Date.now(), summary: 'ok', title: item.title };
+      data.items[0].executions = [{ ...result, resultId: result.id }];
+      data.results.push({ ...result, workItemId: item.id, internalCallback: 'sent' });
+      for (let i = 1; i <= 51; i++) data.results.push({ ...result, at: result.at + i, id: 'sub_other' + i, taskId: 'sub_other' + i });
+    });
+    const restored = new WorkNetwork(() => 'beings://desktop/', runtime);
+    restored.readTasks = network.readTasks;
+    const snapshot = await restored.snapshot();
+    expect(snapshot.results?.entries.some(row => row.id === run.task_id)).toBe(false);
+    expect(snapshot.items?.[0].latestCallback).toBe('sent');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it('makes a persisted result available while notification delivery is still pending', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-pending-callback-'));
   const endpoint = 'fixture';
@@ -1331,12 +1381,19 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect((await request(questions, 'POST', { id: question.id, action: 'answer', answer: '使用 HTML' })).status).toBe(200);
     await network.collectResults();
     expect(posted.at(-1)).toEqual({ item_id: plan.id, question_id: question.id, task_id: receipt.task_id, scene_id: 'scene' });
+    expect((await request('work/items/' + plan.id, 'PATCH', { notifyBeing: 'false' })).status).toBe(400);
+    expect((await request('work/items/' + plan.id, 'PATCH', { notifyBeing: false })).status).toBe(200);
+    expect((await network.snapshot()).items?.find(row => row.id === plan.id)).toMatchObject({
+      notifyBeing: false, latestCallback: 'sent', planHistory: [{ version: 1 }],
+    });
     const continuation = { message: '应用版式', question_id: question.id };
     const continuationRequest = `subagent/tasks/${receipt.task_id}/messages`;
     expect((await request(continuationRequest, 'POST', continuation, 'other-scene')).status).toBe(409);
     // The recorded answer also consumes the follow-up budget. A rejected attempt must remain resumable.
     expect((await request(continuationRequest, 'POST', { ...continuation, message: '文'.repeat(5_333) })).status).toBe(400);
     expect((await request(continuationRequest, 'POST', continuation)).status).toBe(200);
+    // Edits after dispatch affect the next turn, including after a desktop restart.
+    expect((await request('work/items/' + plan.id, 'PATCH', { notifyBeing: true })).status).toBe(200);
     const followupPrompt = '用户对「选择导出格式」的答复：使用 HTML\n\n应用版式';
     expect(send).toHaveBeenLastCalledWith('fixture', followupPrompt, undefined);
     expect((await request(continuationRequest, 'POST', continuation)).status).toBe(409);
@@ -1391,6 +1448,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     restarted.sceneIds = network.sceneIds;
     const persisted = await restarted.snapshot();
     expect(persisted.items?.map(row => row.stage)).toEqual(['done', 'cancelled']);
+    expect(persisted.items?.find(row => row.id === plan.id)).toMatchObject({ notifyBeing: true, latestCallback: 'suppressed' });
+    expect(posted).not.toContainEqual(expect.objectContaining({ event_id: receipt.task_id + ':followup' }));
     expect(persisted.results?.entries.find(row => row.id === receipt.task_id + ':turn')).toMatchObject({ read: true, portalCallback: 'sent' });
     expect(persisted.results?.entries.find(row => row.id === 'agent_codex_bad:bad')?.portalCallback).toBe('failed');
     expect(JSON.parse(await restarted.context('run ' + JSON.stringify(run), undefined, 'scene'))).toMatchObject({ task_id: receipt.task_id, status: 'started' });
@@ -1724,7 +1783,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(workflowCallbacks.at(-1)).toMatchObject({ task_id: failedWorker.id, status: 'failed', workflow: { work_id: failed.id } });
 
     const reviewCommand = async (name: string, input: object) => JSON.parse(await retry.context(name + ' ' + JSON.stringify(input), undefined, 'scene'));
-    const automatic = await reviewCommand('create', { ...fields, title: 'Being 验收', executor: 'internal', isolated: true });
+    const automatic = await reviewCommand('create', { ...fields, title: 'Being 验收', executor: 'internal', isolated: true, notifyBeing: false });
     await reviewCommand('automate', { item_id: automatic.id, scene_id: 'scene', handoff: { executor: 'being', instruction: '核对交付' } });
     await retry.context('run ' + JSON.stringify({ item_id: automatic.id }), undefined, 'scene');
     const autoWorker = submitted.at(-1)!;
@@ -1859,6 +1918,20 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       expect(restored.executions?.filter(run => run.deliveryVersion).map(run => run.taskId)).toEqual([worker.id]);
       expect(submitted).toHaveLength(count);
     }
+    const quiet = await reviewCommand('create', { ...fields, title: '静默交付', executor: 'codex', notifyBeing: false });
+    const count = callbacks.length;
+    await reviewCommand('run', { item_id: quiet.id });
+    submitted.at(-1)!.status = 'done';
+    bridge.invalidate();
+    await retry.collectResults();
+    expect(submitted.at(-1)!.executor).toBe('deepseek');
+    submitted.at(-1)!.status = 'done';
+    bridge.invalidate();
+    await retry.collectResults();
+    expect(callbacks).toHaveLength(count);
+    expect((await retry.snapshot()).items?.find(item => item.id === quiet.id)).toMatchObject({
+      stage: 'review', latestCallback: 'suppressed', handoff: { status: 'started' },
+    });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

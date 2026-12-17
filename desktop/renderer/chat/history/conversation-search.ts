@@ -16,6 +16,18 @@ export interface SearchEntry {
   role: string;
   at: string;
 }
+function searchEntry(row: HistoryMessage, text: string): SearchEntry {
+  const scene = messageScene(row);
+  return {
+    id: `history-${row.seq}`,
+    text,
+    sceneId: scene.sceneId || '',
+    sceneLabel: scene.sceneLabel || '',
+    role: row.role,
+    at: row.at || '',
+  };
+}
+
 export function searchEntries(rows: HistoryMessage[], query: string): SearchEntry[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
@@ -29,60 +41,83 @@ export function searchEntries(rows: HistoryMessage[], query: string): SearchEntr
         ),
         position = text.toLocaleLowerCase().indexOf(needle);
       if (position < 0) return [];
-      const scene = messageScene(row),
-        start = Math.max(0, position - 55);
+      const start = Math.max(0, position - 55);
       const end = Math.max(start + 220, position + needle.length);
-      return [
-        {
-          id: `history-${row.seq}`,
-          text: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : ''),
-          sceneId: scene.sceneId || '',
-          sceneLabel: scene.sceneLabel || '',
-          role: row.role,
-          at: row.at || '',
-        },
-      ];
+      const excerpt = (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '');
+      return [searchEntry(row, structuredClone(excerpt))];
     })
     .reverse()
     .slice(0, 200);
 }
 export class ConversationSearch {
-  private remoteRows: HistoryMessage[] = [];
-  private localRows: HistoryMessage[] = [];
+  private matches = new Map<number, HistoryMessage>();
   private cache?: HistoryCache;
   private cursor = 0;
   private epoch?: string;
-  private loading?: Promise<void>;
+  private loading?: { signal: AbortSignal; promise: Promise<void> };
+  private query = '';
 
   constructor(
     private request: (path: string, init?: RequestInit) => Promise<Response>,
     private currentCache?: () => HistoryCache,
   ) {}
 
-  get rows(): HistoryMessage[] {
-    if (this.currentCache?.() !== this.cache) return [];
-    const rows = new Map(this.localRows.map((row) => [row.seq, row]));
-    for (const row of this.remoteRows) rows.set(row.seq, mergeHistoryRow(rows.get(row.seq), row));
-    return [...rows.values()].sort((a, b) => a.seq - b.seq);
+  get rows() {
+    return this.currentCache?.() === this.cache
+      ? [...this.matches.values()].sort((a, b) => a.seq - b.seq)
+      : [];
   }
 
-  async sync(signal: AbortSignal, progress: () => void) {
+  entries(query: string) {
+    return query === this.query
+      ? this.rows.reverse().map((row) => searchEntry(row, row.content))
+      : [];
+  }
+
+  // Search holds short excerpts only. Navigation reads the original by sequence.
+  private collect(page: HistoryMessage[]) {
+    for (const incoming of page) {
+      const row = mergeHistoryRow(this.matches.get(incoming.seq), incoming);
+      const excerpt = this.query
+        ? searchEntries([row], this.query)[0]?.text
+        : structuredClone(row.content.slice(0, 720));
+      if (excerpt === undefined) this.matches.delete(row.seq);
+      else this.matches.set(row.seq, { ...row, content: excerpt });
+    }
+    if (this.matches.size > 200)
+      this.matches = new Map(this.rows.slice(-200).map((row) => [row.seq, row]));
+  }
+
+  async sync(signal: AbortSignal, progress: () => void, query = '') {
     const cache = this.currentCache?.();
-    if (cache === this.cache && this.loading) return this.loading;
-    const current = () => !signal.aborted && cache === this.currentCache?.();
+    if (
+      cache === this.cache &&
+      query === this.query &&
+      this.loading &&
+      !this.loading.signal.aborted
+    )
+      return this.loading.promise;
+    const current = () =>
+      !signal.aborted && cache === this.currentCache?.() && this.query === query;
     const loading = (async () => {
-      if (cache !== this.cache) {
+      if (cache !== this.cache || this.query !== query) {
         this.cache = cache;
+        this.query = query;
         this.epoch = cache?.epoch ?? undefined;
         this.cursor = 0;
-        this.remoteRows = [];
-        this.localRows = [];
+        this.matches.clear();
       }
       if (cache) {
-        const local = await cache.read();
+        const local = await cache.read(200, false);
         if (!current()) return;
-        this.localRows = local?.messages ?? [];
+        let batch = local?.messages ?? [];
+        this.collect(batch);
         progress();
+        while (current() && batch.length === 200 && this.matches.size < 200) {
+          batch = await cache.readBefore(batch[0].seq, 200);
+          if (!current()) return;
+          this.collect(batch);
+        }
       }
       while (current()) {
         const version = this.epoch ? `&history_epoch=${encodeURIComponent(this.epoch)}` : '';
@@ -100,8 +135,7 @@ export class ConversationSearch {
         const epoch = (typeof data.history_epoch === 'string' && data.history_epoch) || undefined;
         // A live cache belongs to the runtime. Search must never switch it independently.
         if (cache && (response.status === 409 || epoch !== (cache.epoch ?? undefined))) {
-          this.remoteRows = [];
-          this.localRows = [];
+          this.matches.clear();
           this.cursor = 0;
           progress();
           throw new Error(t('couldNotLoadChatHistory'));
@@ -114,7 +148,7 @@ export class ConversationSearch {
         if (epoch && epoch !== this.epoch) {
           this.epoch = epoch;
           if (this.cursor || response.status === 409) {
-            this.remoteRows = [];
+            this.matches.clear();
             this.cursor = 0;
             progress();
             continue;
@@ -122,14 +156,14 @@ export class ConversationSearch {
         }
         const page = normalizeHistoryRows(data.messages).filter((row) => row.seq > this.cursor);
         if (!page.length) break;
-        this.remoteRows.push(...page);
+        this.collect(page);
         this.cursor = page[page.length - 1].seq;
         progress();
       }
     })().finally(() => {
-      if (this.loading === loading) this.loading = undefined;
+      if (this.loading?.promise === loading) this.loading = undefined;
     });
-    this.loading = loading;
+    this.loading = { signal, promise: loading };
     return loading;
   }
 }

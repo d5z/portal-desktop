@@ -14,7 +14,12 @@ import {
 import type { AppModel } from '../../app/models/app';
 import { type SceneTask } from '../../../shared/subagent/tasks';
 import type { WorkProject } from '../../../shared/work/types';
-import { workReviewExecution, type WorkGoal, type WorkItem } from '../../../shared/work/domain';
+import {
+  workReviewExecution,
+  workRunScene,
+  type WorkGoal,
+  type WorkItem,
+} from '../../../shared/work/domain';
 import { beingTaskActions, workSessionStages } from '../../../shared/work/view';
 import { useMenuDismiss } from '../../shared/hooks/use-menu-dismiss';
 import { dropdownMenuPopover } from '../../shared/components/animate-ui/dropdown-menu-motion';
@@ -48,13 +53,13 @@ export function useWorkActions(
     peeking,
     clearPeek,
     rowRuns,
-    openOrchestration,
+    openProjectSettings,
   }: {
     collectionHeading: boolean;
     peeking: boolean;
     clearPeek(): void;
     rowRuns: ReadonlyMap<string, SceneTask>;
-    openOrchestration(projectId: string): void;
+    openProjectSettings(projectId: string): void;
   },
 ) {
   const { headingRef, savedViewClickTimer, navigateSidebar } = navigation;
@@ -251,7 +256,7 @@ export function useWorkActions(
             actions.push({
               label: t('projectRunSettings'),
               icon: 'workflow',
-              run: () => navigateSidebar(() => openOrchestration(project.id)),
+              run: () => navigateSidebar(() => openProjectSettings(project.id)),
             });
         }
         actions.push(...extra);
@@ -490,8 +495,7 @@ export function useWorkActions(
       work.snapshot?.tasks.find((task) => task.id === runId)?.sceneId ||
       work.snapshot?.results?.entries.find((result) => result.id === execution?.resultId)
         ?.sceneId ||
-      item.launches?.at(-1)?.sceneId ||
-      item.sourceSceneId;
+      workRunScene(item, runId);
     if (stage === 'todo') {
       const previous = item.runIds.at(-1);
       const requestId = previous

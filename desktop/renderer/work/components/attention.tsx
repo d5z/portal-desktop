@@ -1,3 +1,5 @@
+import { attentionGoals } from '../models/goal-view';
+import { workFileTarget } from '../../shared/components/work-artifact-file';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -149,6 +151,8 @@ export function WorkAttention({
     visible?.[Math.min(selection.index, visible.length - 1)];
   const kinds = current ? attentionKinds(current) : [];
   const task = current && work.snapshot?.items?.find((item) => item.id === current.id);
+  const linkedGoals = task && attentionGoals(work.snapshot?.items ?? [], work.projects)(task);
+  const goals = linkedGoals && work.goals.filter((goal) => linkedGoals.has(goal.id));
   const resultId = kinds.includes('review') ? current?.latestResultId : undefined;
   const { result, summary, notice } = useDeliverySummary(work, resultId);
   const files = task?.executions?.find((run) => run.resultId === resultId)?.files ?? result?.files;
@@ -296,7 +300,7 @@ export function WorkAttention({
           <ul className={styles.files} aria-label={commonText('deliveredFiles')}>
             {files.map((file) => (
               <li key={file.path}>
-                <LocalFileLink path={file.path} listCard={{ name: file.name }} />
+                <LocalFileLink {...workFileTarget(file)} listCard={{ name: file.name }} />
               </li>
             ))}
           </ul>
@@ -495,6 +499,17 @@ export function WorkAttention({
               <header className={styles.detailHeading}>
                 <h2>{current.title}</h2>
                 <div className={styles.actions}>
+                  {goals?.map((goal) => (
+                    <WorkButton
+                      key={goal.id}
+                      icon="goal"
+                      compact
+                      onClick={() => work.openGoals(goal.id)}
+                    >
+                      {goal.title}
+                    </WorkButton>
+                  ))}
+
                   <WorkButton
                     icon="open"
                     variant="secondary"

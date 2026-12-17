@@ -129,6 +129,7 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
     parent_id: item.parentId || undefined,
     goal_ids: item.goalIds || [],
     executor: item.executor || undefined,
+    notifyBeing: item.notifyBeing !== false,
     modelSelection: item.modelSelection,
     plan_version: item.planHistory?.at(-1)?.version || 1,
     updated_at: item.updatedAt,

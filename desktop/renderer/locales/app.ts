@@ -114,8 +114,8 @@ export const messages = {
   runOnThisComputer: { en: 'Run on this computer', zh: '在此电脑上运行' },
   switching: { en: 'Switching…', zh: '正在切换…' },
   theNewSettingAppliesToQueued: {
-    en: 'The new setting applies to queued and future actions. This action still needs approval.',
-    zh: '新设置适用于排队中和后续的操作，当前这一次仍需确认',
+    en: 'Pending operations still need confirmation. The new setting applies to future operations.',
+    zh: '新设置适用于后续操作，等待中的操作仍需逐一确认。',
   },
   restartInterruptsTasks: {
     en: 'Switching restarts the runtime and interrupts local tasks',
@@ -125,32 +125,22 @@ export const messages = {
     en: 'The approval channel is unavailable',
     zh: '客户端审批通道不可用',
   },
-  approvalFailed: { en: 'Approval failed', zh: '审批失败' },
   thisActionNeedsYourPermission: {
     en: 'This action needs your permission',
     zh: '此操作需要你的允许',
   },
-  permissionLastsForThisTurn: {
-    en: 'Permission lasts for this turn',
-    zh: '授权有效期为当前执行轮次',
-  },
-  onlyAppliesToThisCall: { en: 'Only applies to this call', zh: '仅对当前这一次调用生效' },
   approvalWorkspace: { en: 'Workspace {path}', zh: '工作区 {path}' },
   approvalTimeoutSeconds: { en: 'Timeout {seconds}s', zh: '超时 {seconds} 秒' },
   approvalParameters: { en: 'View full parameters', zh: '查看完整参数' },
   devicePermissions: { en: 'Always allow on this device…', zh: '此设备始终允许…' },
-  inlineApprovalExpiry: {
-    en: 'Expires after 1 minute. Device permissions affect future operations and can be changed in Settings.',
-    zh: '不处理则 1 分钟后自动过期 · 设备权限影响后续操作，可在设置中改回',
+  approvalWaiting: { en: 'Waiting for approval', zh: '等待审批' },
+  approvalWaitForever: {
+    en: 'The task waits until you approve or deny this request.',
+    zh: '等待审批，任务将在你允许后继续。',
   },
-  approvalExpiry: {
-    en: "Closing denies access · Expires in 1 minute · Permission isn't saved",
-    zh: '关闭即拒绝 · 1 分钟后自动过期 · 不会记住此授权',
-  },
+  approvalTask: { en: 'Task or conversation', zh: '任务或对话' },
+  approvalLater: { en: 'Review later', zh: '稍后处理' },
   changePermissions: { en: 'Change permissions…', zh: '调整权限…' },
-  deny: { en: 'Deny', zh: '拒绝' },
-  allowThisTurn: { en: 'Allow this turn', zh: '允许本轮' },
-  allowOnce: { en: 'Allow once', zh: '允许这一次' },
   couldntLoadLocalChatsTryAgain: {
     en: "Couldn't load local chats. Try again.",
     zh: '本地对话读取失败，请重试。',

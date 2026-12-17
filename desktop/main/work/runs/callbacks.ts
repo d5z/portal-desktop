@@ -221,7 +221,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       )
         return { result };
       // i18n-ignore: Workflow callback instructions for Being.
-      const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。等其余子任务回执到齐后再做整组汇报。`;
+      const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。按整组运行状态核对交付，关闭完成通知的子任务不会单独发送回执。`;
       return {
         result: {
           ...result,

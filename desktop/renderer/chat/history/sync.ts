@@ -146,17 +146,21 @@ export function createHistorySync(
   const historyCachePending: { messages: HistoryMessage[]; cursor: number }[] = [];
   const recentHistory = new Map<number, HistoryMessage>();
   function cacheHistory(messages: HistoryMessage[], cursor: number) {
-    const sources = new Map<number, boolean>();
+    // Some Heart versions return only the clean text and sequence. Keep the
+    // attachment handle of an already reconciled local echo across reloads.
+    const local = new Map<number, Partial<HistoryMessage>>();
     for (const item of state.items) {
-      if (item.kind === 'message' && item.historySeq && item.proactive !== undefined)
-        sources.set(item.historySeq, item.proactive);
+      if (item.kind !== 'message' || !item.historySeq) continue;
+      if (item.proactive !== undefined) local.set(item.historySeq, { proactive: item.proactive });
+      if (item.role === 'user' && item.attachmentViews?.length === 1)
+        local.set(item.historySeq, { attachmentRef: item.attachmentViews[0].message_id });
     }
-    messages = messages.map((row) => {
-      const proactive = sources.get(row.seq);
-      return proactive === undefined ? row : { ...row, proactive };
-    });
+    messages = messages.map((row) =>
+      local.has(row.seq) ? { ...row, ...local.get(row.seq) } : row,
+    );
     for (const message of messages) recentHistory.set(Number(message.seq), message);
-    while (recentHistory.size > 1000) recentHistory.delete(recentHistory.keys().next().value!);
+    // Pending acknowledgements are capped at 40 groups in the reconciler.
+    while (recentHistory.size > 40) recentHistory.delete(recentHistory.keys().next().value!);
     if (lifetime.aborted) return;
     options.onHistoryRows?.(messages);
     if (!historyCacheSeeded) {
@@ -182,7 +186,7 @@ export function createHistorySync(
     reconciler;
 
   function addHistoryMessage(message: HistoryMessage) {
-    if (message.role !== 'user' && !message.content.trim()) {
+    if ((message.attachmentRef || message.role !== 'user') && !message.content.trim()) {
       insertCachedHistory([message]);
       return;
     }
@@ -568,7 +572,7 @@ export function createHistorySync(
         return false;
       }
     },
-    async loadOlderHistory(before?: number) {
+    async loadOlderHistory(before?: number, signal = lifetime) {
       const scene = options.selectedScene?.() || state.currentScene;
       const scope = state.historyScope,
         showSbsMessages = state.showSbsMessages;
@@ -587,12 +591,59 @@ export function createHistorySync(
       // rows below the newest loaded row so those gaps remain pageable.
       const present = new Set(seqs);
       const cache = historyCache;
-      const rows = await cache.readBefore(
+      let rows = await cache.readBefore(
         before ?? (seqs.length ? Math.max(...seqs) : Infinity),
         40,
         (row) => !present.has(row.seq) && include(row),
+        { direction: 'prev' },
       );
-      if (lifetime.aborted || cache !== historyCache) return 0;
+      const active = () =>
+        !signal.aborted &&
+        !lifetime.aborted &&
+        cache === historyCache &&
+        scope === state.historyScope &&
+        scene.sceneId === (options.selectedScene?.() || state.currentScene).sceneId &&
+        showSbsMessages === state.showSbsMessages;
+      if (!active()) return null;
+      // A cold cache only contains the startup page. Walk the preceding sequence
+      // range with the existing forward API without moving the live sync cursor.
+      if (!rows.length && before && before > 1 && epochChecked && !needsFullHistory) {
+        const deadline = AbortSignal.any([lifetime, signal, AbortSignal.timeout(8000)]);
+        let upper = before;
+        try {
+          while (upper > 1 && !rows.length) {
+            const lower = Math.max(0, upper - 41);
+            let after = lower;
+            const page: HistoryMessage[] = [];
+            // A server may cap the page. Finish this interval before going further back.
+            while (after < upper - 1) {
+              const response = await fetch(
+                apiUrl(`/api/history?after=${after}&limit=40${historyEpochQuery()}`),
+                { cache: 'no-store', signal: deadline },
+              );
+              if (!response.ok || !active()) return null;
+              const data = await response.json();
+              if (!active() || (data.history_epoch && data.history_epoch !== historyEpoch))
+                return null;
+              const batch = normalizeHistoryRows(data.messages).filter(
+                (row) => row.seq > after && row.seq < upper,
+              );
+              if (!batch.length) break;
+              page.push(...batch);
+              after = batch[batch.length - 1].seq;
+            }
+            if (!page.length) break;
+            const merged = await cache.merge(page);
+            if (!active()) return null;
+            await cache.write(merged, 0);
+            if (!active()) return null;
+            rows = merged.filter((row) => !present.has(row.seq) && include(row));
+            upper = lower + 1;
+          }
+        } catch {
+          return null;
+        }
+      }
       insertCachedHistory(rows);
       return rows.length;
     },

@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ComposerHandle } from '../../shared/components/rich-composer';
 import type { ChatItem } from '../models/chat';
 import { useMessageScroll } from './use-message-scroll';
 
 // The scroll anchor and the composer share one viewport. Measure the dock after layout,
 // including changes from wrapping text, attachments or a newly visible queue.
-export function useChatLayout(visibleItems: ChatItem[]) {
+export function useChatLayout(visibleItems: ChatItem[], scrollLock: RefObject<boolean>) {
   const chatApp = useRef<HTMLDivElement>(null),
     messages = useRef<HTMLDivElement>(null),
     composer = useRef<ComposerHandle>(null),
@@ -13,8 +13,14 @@ export function useChatLayout(visibleItems: ChatItem[]) {
     composerArea = useRef<HTMLDivElement>(null);
   const [queueSlot, setQueueSlot] = useState<HTMLDivElement | null>(null);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
-  const reader = useMessageScroll(visibleItems, messages, messageElements, composerDock);
-  const { scrollLock, releaseAnchor } = reader;
+  const reader = useMessageScroll(
+    visibleItems,
+    messages,
+    messageElements,
+    composerDock,
+    scrollLock,
+  );
+  const { releaseAnchor } = reader;
   useLayoutEffect(() => {
     const app = chatApp.current,
       area = composerDock.current,

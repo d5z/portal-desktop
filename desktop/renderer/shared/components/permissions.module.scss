@@ -624,3 +624,19 @@ section.dialog:global(#tool-approval-dialog) {
     }
   }
 }
+
+.resume {
+  position: fixed;
+  inset-inline-end: var(--space-lg);
+  bottom: var(--space-lg);
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 4px 16px #0002;
+}

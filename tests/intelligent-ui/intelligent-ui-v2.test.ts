@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { UIStream } from '../../desktop/renderer/shared/intelligent-ui/stream';
 import { compileUI, evaluate } from '../../desktop/renderer/shared/intelligent-ui/runtime';
 import { templates, toUIStream } from '../../desktop/renderer/shared/intelligent-ui/templates';
-import { stripIntelligentUIContext, withIntelligentUIContext } from '../../desktop/renderer/shared/intelligent-ui/context';
+import { stripIntelligentUIContext, intelligentUIGuide } from '../../desktop/renderer/shared/intelligent-ui/context';
 describe('v2 stream protocol', () => {
   it.each(Object.keys(templates))('validates the %s task and decodes every byte boundary', name => {
     const doc = templates[name as keyof typeof templates], source = toUIStream(doc), decoder = new UIStream();
@@ -68,9 +68,9 @@ describe('v2 stream protocol', () => {
     expect(evaluate(templates.bill.body[2].value, { total: 100, people: 3, tip: 10 })).toBe('36.67');
   });
   it('attaches current selection only while enabled and strips it from history', () => {
-    const wire = withIntelligentUIContext('继续', true, 'part: wheels');
-    expect(wire).toContain('part: wheels');
-    expect(stripIntelligentUIContext(wire)).toBe('继续');
-    expect(withIntelligentUIContext('继续', false, 'part: wheels')).toBe('继续');
+    const wire = intelligentUIGuide(true, '{"values":{"part":"wheels"}}');
+    expect(wire).toContain('wheels');
+    expect(stripIntelligentUIContext(wire)).toBe(wire);
+    expect(intelligentUIGuide(false, 'part: wheels')).toBe('');
   });
 });

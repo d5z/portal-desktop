@@ -1,7 +1,12 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useState } from 'react';
-import { workAgentGuides, type WorkAgentConnection } from '../../../shared/work/executor';
+import {
+  runPolicyLabel,
+  workAgentGuides,
+  type ExecutorPermission,
+  type WorkAgentConnection,
+} from '../../../shared/work/executor';
 import { workAgentRequest } from '../../../shared/work/transport';
 import { Icon } from '../../shared/icons/icon';
 import { SettingsItem } from '../../shared/components/settings-surface';
@@ -30,9 +35,10 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
   const [checking, setChecking] = useState(true);
   const [updating, setUpdating] = useState<{
     id: string;
-    action: 'install' | 'connect' | 'enable';
+    action: 'install' | 'connect' | 'enable' | 'permission';
   }>();
   const [notice, setNotice] = useState<{ id: string; text: string }>();
+  const beingMode = app.snapshot?.settings.permissionMode ?? 'supervised';
   useEffect(() => {
     const controller = new AbortController();
     let poll: ReturnType<typeof setTimeout> | undefined;
@@ -56,7 +62,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
       clearTimeout(poll);
       controller.abort();
     };
-  }, [app, endpoint, revision]);
+  }, [app, endpoint, beingMode, revision]);
   const agent = agents.find((row) => row.id === selected) || agents[0];
   const installing =
     agent && (agent.installing || (updating?.id === agent.id && updating.action === 'install'));
@@ -64,6 +70,19 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
   const guide = agent && workAgentGuides()[agent.id];
   const loginCommand = agent?.runtime?.loginCommand;
   const busy = checking || !!updating;
+  const permission = agent?.permission ?? 'follow';
+  const limited =
+    beingMode === 'supervised' && permission !== 'follow' && permission !== 'supervised';
+  const permissionLabels: Record<ExecutorPermission, string> = {
+    follow: t('followBeing', {
+      mode: commonText(beingMode === 'full-access' ? 'alwaysAllow' : 'askEveryTime'),
+    }),
+    supervised: commonText('askEveryTime'),
+    ask: t('executorAsk'),
+    'workspace-write': t('executorWorkspace'),
+    'auto-review': t('executorAuto'),
+    'full-access': commonText('alwaysAllow'),
+  };
   const copyCommand = (id: string, command: string, text: string) => {
     void app.api
       .copyText(command)
@@ -72,13 +91,13 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
   };
   const update = async (
     connection: WorkAgentConnection,
-    action: 'install' | 'connect' | 'enable',
-    enabled?: boolean,
+    action: 'install' | 'connect' | 'enable' | 'permission',
+    value?: boolean | string,
   ) => {
     setUpdating({ id: connection.id, action });
     setNotice(undefined);
     try {
-      if (action !== 'enable') {
+      if (action === 'install' || action === 'connect') {
         await workAgentRequest(endpoint, `/${connection.id}/${action}`, { method: 'POST' });
         setNotice({
           id: connection.id,
@@ -91,11 +110,8 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
         await workAgentRequest(endpoint, `/${connection.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled }),
+          body: JSON.stringify(action === 'enable' ? { enabled: value } : { permission: value }),
         });
-        setAgents((current) =>
-          current.map((row) => (row.id === connection.id ? { ...row, enabled } : row)),
-        );
       }
       if (endpoint && app.work.endpoint === endpoint) void app.work.refresh({ changed: true });
     } catch (error) {
@@ -153,7 +169,14 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                   <span aria-hidden="true">
                     <WorkExecutorMark executor={row.id} />
                   </span>
-                  <strong>{row.name}</strong>
+                  <span className={styles.identity}>
+                    <strong>{row.name}</strong>
+                    {row.permission && row.permission !== 'follow' && (
+                      <span className={styles.override}>
+                        {t('customExecutorPermission', { mode: permissionLabels[row.permission] })}
+                      </span>
+                    )}
+                  </span>
                   <span className={styles.status} data-tone={tone}>
                     {label}
                   </span>
@@ -161,7 +184,11 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
               );
             })}
           </div>
-          <section className={styles.inspector} aria-labelledby="work-agent-inspector-title">
+          <section
+            key={agent.id}
+            className={styles.inspector}
+            aria-labelledby="work-agent-inspector-title"
+          >
             <header>
               <h3 id="work-agent-inspector-title">
                 <span aria-hidden="true">
@@ -173,20 +200,6 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                 {status.label}
               </span>
             </header>
-            {agent.runtime && (
-              <dl className={styles.runtime}>
-                <div>
-                  <dt>{t('invocationMethod')}</dt>
-                  <dd>{agent.runtime.name}</dd>
-                </div>
-                {agent.runtime.version && (
-                  <div>
-                    <dt>{t('currentVersion')}</dt>
-                    <dd translate="no">{agent.runtime.version}</dd>
-                  </div>
-                )}
-              </dl>
-            )}
             {agent.message && (agent.enabled !== false || !agent.available) && (
               <p>{agent.message}</p>
             )}
@@ -231,6 +244,29 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                 </button>
               )}
             </div>
+            {agent.permissionOptions && agent.permissionOptions.length > 1 && (
+              <SettingsItem
+                label={t('executorPermission')}
+                description={limited ? t('executorPermissionLimit') : undefined}
+                descriptionId="work-agent-permission-effect"
+                htmlFor="work-agent-permission"
+              >
+                <select
+                  id="work-agent-permission"
+                  aria-label={t('executorPermission')}
+                  aria-describedby={limited ? 'work-agent-permission-effect' : undefined}
+                  value={permission}
+                  disabled={busy || installing}
+                  onChange={(event) => void update(agent, 'permission', event.target.value)}
+                >
+                  {agent.permissionOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {permissionLabels[option]}
+                    </option>
+                  ))}
+                </select>
+              </SettingsItem>
+            )}
             {agent.enabled !== undefined && (
               <SettingsItem
                 label={t('allowExecution')}
@@ -254,8 +290,31 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                 />
               </SettingsItem>
             )}
+            {agent.runtime && (
+              <details className={styles.disclosure}>
+                <summary>{commonText('viewDetails')}</summary>
+                <dl className={styles.runtime}>
+                  <div>
+                    <dt>{t('invocationMethod')}</dt>
+                    <dd>{agent.runtime.name}</dd>
+                  </div>
+                  {agent.runtime.runPolicy && (
+                    <div>
+                      <dt>{t('agentDefaultPolicy')}</dt>
+                      <dd>{runPolicyLabel(agent.runtime.runPolicy)}</dd>
+                    </div>
+                  )}
+                  {agent.runtime.version && (
+                    <div>
+                      <dt>{t('currentVersion')}</dt>
+                      <dd translate="no">{agent.runtime.version}</dd>
+                    </div>
+                  )}
+                </dl>
+              </details>
+            )}
             {guide && (
-              <details className={styles.guide} key={agent.id} open={!agent.available || undefined}>
+              <details className={styles.disclosure} open={!agent.available || undefined}>
                 <summary>{t('installationAndSignIn')}</summary>
                 <a href={guide.url} target="_blank" rel="noreferrer">
                   {t('officialInstallationGuide')}

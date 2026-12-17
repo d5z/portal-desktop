@@ -6,7 +6,7 @@ export const workReviewerInstructions =
   '用户指定审核方式时，先在已创建的任务上用 task.automate 保存审核人，成功后再 run.start。Being 自动验收用 {"item_id":"任务 ID","scene_id":"<当前场景 ID>","handoff":{"executor":"being","instruction":"按本任务标准验收并登记结果"}}，由 Portal 回调触发；其他审核执行器填其 ID。仅人工审核时填 handoff:null。若用户要求执行器先复核、最终由人验收，在该任务的 handoff 中指定审核执行器并传 requireHumanAcceptance:true，待用户明确确认后再登记验收。未指定时沿用项目设置，必选人工确认项交还用户。';
 
 export const workSceneInstructions =
-  '启动执行和保存自动规则需要当前对话的 scene_id，以便将结果送回该对话。Portal 随工具调用提供场景时会优先使用；未提供时，在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id。创建或更新任务与目标时可提供场景，以便关联用户要求。';
+  '启动执行和保存自动规则需要当前对话的 scene_id。完成通知默认发回任务来源对话，未关联来源时发回派发对话。用户要求关闭时在 task.create 或 task.update 传 notifyBeing:false，审核和求助照常处理。Portal 随工具调用提供场景时会优先使用；未提供时，在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id。创建或更新任务与目标时可提供场景，以便关联用户要求。';
 export const workFallbackInstructions =
   '用户把执行器交给你选择或允许换用时，用 run.executors 查看执行器状态，为 run.start 选择一个可执行的 fallback_executor。主执行器不可用或明确因服务额度、连接、模型不可用失败时，客户端继续派发同一任务一次。原派发未确认时用 run.status 核对。用户要求只能用某个执行器时省略备用执行器。';
 
@@ -39,7 +39,7 @@ export const workPlanningInstructions = [
   workReviewerInstructions,
   '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待审核称为目标完成。',
   '用 task.automate 的 dependsOn:["前置任务实际 ID", "另一任务实际 ID"] 独立保存同项目的全部前置，清空传 []。parentId 只表示层级，不用它表达执行依赖。确认开工时同时传 wakeup={kind:"dependencies",executor:"执行器 ID",instruction:"本步执行指令"}，所有前置验收后自动启动一次。仅建待办时只保存 dependsOn，移除自动启动规则用 wakeup:null，保留规则但暂不启用时在 wakeup 中传 enabled:false。',
-  '已获开工授权且有两个或更多可同时开始的独立子任务时，优先用 portal_work run.parallel，传父事项 item_id、唯一 request_id 和子任务 runs。各子任务用自己的执行器和会话。可按单项回执处理问题，用 run.group 读取整组进度、实际输出及交付 ID。整组仍在运行时等完成回执，避免频繁查询。只有核对所有子任务的执行结果后再汇报整组；执行完成和通过事项验收分开。',
+  '已获开工授权且有两个或更多可同时开始的独立子任务时，优先用 portal_work run.parallel，传父事项 item_id、唯一 request_id 和子任务 runs。各子任务用自己的执行器和会话。可按单项回执处理问题，用 run.group 读取整组进度、实际输出及交付 ID。整组仍在运行时避免频繁查询，关闭完成通知的任务没有单独回执。只有核对所有子任务的执行结果后再汇报整组；执行完成和通过事项验收分开。',
   '同一 Git 仓库中并行修改文件的独立任务可在 task.create 指定 isolated:true，从当前提交创建各自分支。需要直接读取另一任务尚未合并文件的任务使用共享目录。用户要求开工时，通过 run.start 派发可开始的任务。',
 ].join(' ');
 
@@ -82,6 +82,7 @@ export function beingReviewPrompt(
 }
 
 export const executorPrompt = {
+  role: '执行角色：',
   task: '任务：',
   delivery: '交付：',
   reviewInput: '待审核交付：\n',

@@ -3,7 +3,11 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { SceneTask } from '../../shared/subagent/tasks';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
-import type { WorkAgentConnection } from '../../shared/work/executor';
+import type {
+  ExecutorPermission,
+  WorkAgentConnection,
+  WorkRunPolicy,
+} from '../../shared/work/executor';
 import { AgentError, agentTaskId } from './protocol';
 import type { AgentAdapter, AgentDescriptor, AgentSnapshot } from './types';
 import { workExecutionDisabled } from './permissions';
@@ -14,6 +18,7 @@ export class AgentBridge {
   private cached?: Promise<AgentSnapshot & { agents: AgentDescriptor[] }>;
   private refreshedAt = 0;
   private selectionKey = '';
+  private permissions = new Map<string, ExecutorPermission>();
   private disabled = new Set<string>();
   private installing = new Map<string, Promise<void>>();
   private saving: Promise<unknown> = Promise.resolve();
@@ -26,6 +31,7 @@ export class AgentBridge {
   }
   register(adapter: AgentAdapter) {
     if (this.adapters.has(adapter.id)) throw new Error(t('duplicateExecutor', { id: adapter.id }));
+    adapter.permission = () => this.permissions.get(adapter.id) ?? 'follow';
     this.adapters.set(adapter.id, adapter);
     this.invalidate();
   }
@@ -42,32 +48,74 @@ export class AgentBridge {
   }
   async loadSettings() {
     if (!this.settingsFile) return;
+    // Until the file is validated, do not run an executor with an unknown override.
+    this.disabled = new Set(this.adapters.keys());
     const raw = await readFile(this.settingsFile, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
-    if (raw === undefined) return;
-    const disabled: unknown = JSON.parse(raw);
+    const settings = raw === undefined ? [] : JSON.parse(raw);
+    const disabled = Array.isArray(settings) ? settings : settings?.disabled;
     if (!Array.isArray(disabled) || disabled.some((id) => typeof id !== 'string'))
       throw new Error(t('invalidConnection'));
+    const permissions = settings.permissions === undefined ? {} : settings.permissions;
+    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions))
+      throw new Error(t('invalidConnection'));
+    const choices = new Map<string, ExecutorPermission>();
+    for (const [id, choice] of Object.entries(permissions)) {
+      if (id !== 'internal' && !this.adapters.has(id)) {
+        // Retain preferences for temporarily absent executors across other edits.
+        if (typeof choice === 'string') choices.set(id, choice as ExecutorPermission);
+        continue;
+      }
+      const selected = this.options(id).find((option) => option === choice);
+      if (!selected) throw new Error(t('invalidConnection'));
+      choices.set(id, selected);
+    }
+    this.permissions = choices;
     this.disabled = new Set(disabled);
     this.invalidate();
   }
   executionEnabled(id: string) {
     return !this.disabled.has(id);
   }
+  private options(id: string): readonly ExecutorPermission[] {
+    return id === 'internal'
+      ? ['follow', 'supervised', 'full-access']
+      : (this.adapter(id).permissionOptions ?? []);
+  }
+  permissionSettings(id: string) {
+    const permissionOptions = this.options(id);
+    return permissionOptions.length
+      ? { permissionOptions, permission: this.permissions.get(id) ?? ('follow' as const) }
+      : {};
+  }
+  setPermission(id: string, value: unknown) {
+    const permission = this.options(id).find((option) => option === value);
+    if (!permission) throw new AgentError(t('invalidConnection'), 400);
+    return this.save(id, { permission });
+  }
   setExecutionEnabled(id: string, enabled: boolean) {
     this.adapter(id);
+    return this.save(id, { enabled });
+  }
+  private save(id: string, change: { enabled: boolean } | { permission: ExecutorPermission }) {
     const save = this.saving.then(async () => {
       const disabled = new Set(this.disabled);
-      if (enabled) disabled.delete(id);
-      else disabled.add(id);
+      const permissions = new Map(this.permissions);
+      if ('enabled' in change) {
+        if (change.enabled) disabled.delete(id);
+        else disabled.add(id);
+      } else if (change.permission === 'follow') permissions.delete(id);
+      else permissions.set(id, change.permission);
       if (this.settingsFile) {
-        await writeFile(this.settingsFile + '.tmp', JSON.stringify([...disabled]), { mode: 0o600 });
+        const data = { disabled: [...disabled], permissions: Object.fromEntries(permissions) };
+        await writeFile(this.settingsFile + '.tmp', JSON.stringify(data), { mode: 0o600 });
         await rename(this.settingsFile + '.tmp', this.settingsFile);
       }
+      this.permissions = permissions;
       this.disabled = disabled;
       this.invalidate();
-      return { id, enabled };
+      return { id, ...change };
     });
     this.saving = save.catch(() => {});
     return save;
@@ -86,6 +134,7 @@ export class AgentBridge {
           const runtime = status.available ? await adapter.probe?.() : undefined;
           return {
             ...this.executionStatus(status),
+            ...this.permissionSettings(adapter.id),
             enabled: this.executionEnabled(adapter.id),
             ...(runtime && { runtime }),
             ...(this.installers[adapter.id] && {
@@ -97,6 +146,7 @@ export class AgentBridge {
         } catch (error) {
           return {
             ...status,
+            ...this.permissionSettings(adapter.id),
             enabled: this.executionEnabled(adapter.id),
             available: false,
             canExecute: false,
@@ -178,7 +228,7 @@ export class AgentBridge {
     directory: string,
     message: string,
     modelSelection?: WorkModelSelection,
-    onCreated?: (nativeId: string) => Promise<void>,
+    onCreated?: (nativeId: string, policy?: WorkRunPolicy) => Promise<void>,
     managedWorkspace?: boolean,
   ) {
     const adapter = this.adapter(executor);

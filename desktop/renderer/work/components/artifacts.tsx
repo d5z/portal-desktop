@@ -6,6 +6,7 @@ import { WorkIcon } from '../../shared/icons/work-icon';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import material from './materials.module.scss';
 import {
+  workLatestDelivery,
   workAcceptedDelivery,
   workReviewExecution,
   type WorkItem,
@@ -265,7 +266,11 @@ export function WorkProjectMaterials({
                       {!!run.files?.length && (
                         <div className={material.deliveryFiles}>
                           {run.files.map((file) => (
-                            <WorkArtifactFile key={file.path} file={file} />
+                            <WorkArtifactFile
+                              key={file.path}
+                              file={file}
+                              historical={run !== workLatestDelivery(owner)}
+                            />
                           ))}
                         </div>
                       )}

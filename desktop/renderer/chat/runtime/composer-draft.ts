@@ -1,10 +1,6 @@
-import { validateIntelligentUIContext } from '../../shared/intelligent-ui/context';
-import {
-  withComposerCommandContext,
-  usesIntelligentUICommand,
-} from '../services/composer-command-context';
+import { fitsInlineGuide } from '../../../shared/chat/guide';
+import { composerGuide } from '../services/composer-command-context';
 import { formatTime } from '../history/reconcile';
-import { stripLocalFileContext } from '../services/local-file-context';
 import { t } from '../../locales/chat-runtime';
 import type {
   Attachment,
@@ -169,30 +165,12 @@ export function createComposerDraft(
     renderPendingFiles();
   }
 
-  function validContext(text: string, sendOptions: ChatSendOptions) {
-    try {
-      validateIntelligentUIContext(
-        usesIntelligentUICommand(text || '') ||
-          !!sendOptions.uiAction ||
-          (!!state.intelligentUIEnabled &&
-            (sendOptions.intelligentUI ?? state.intelligentUIForMessage)),
-        sendOptions.uiSnapshot ??
-          state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'],
-        sendOptions.uiAction,
-      );
-      return true;
-    } catch (error) {
-      addMessage('system', error instanceof Error ? error.message : t('invalidInterfaceContext'));
-      return false;
-    }
-  }
-
   function stageQueuedSend(
     text: string,
     filesOverride: Attachment[] | null = null,
     sendOptions: ChatSendOptions = {},
   ) {
-    if (!validContext(text, sendOptions)) return null;
+    if (requestGuide(text, sendOptions) === null) return null;
     const msg = (text || '').trim();
     const files = Array.isArray(filesOverride) ? [...filesOverride] : [...pendingFiles];
     if (!msg && !files.length) return null;
@@ -239,9 +217,13 @@ export function createComposerDraft(
     if (!Array.isArray(filesOverride) && !sendOptions.preserveComposer) clearComposer();
     return entry;
   }
-  function requestText(text: string, sendOptions: ChatSendOptions, sceneId?: string) {
-    return stripLocalFileContext(
-      withComposerCommandContext(
+  function requestGuide(
+    text: string,
+    sendOptions: ChatSendOptions,
+    sceneId = state.currentScene.sceneId,
+  ) {
+    try {
+      const guide = composerGuide(
         text,
         !!sendOptions.uiAction ||
           (!!state.intelligentUIEnabled &&
@@ -253,14 +235,21 @@ export function createComposerDraft(
         state.visibleWorkCommand,
         state.desktopThemeContext,
         sendOptions.themeDraftPrompt ?? state.composer.themeDraftPrompt,
-      ),
-    );
+      );
+      if ((!state.desktop || state.params.has('home_session')) && !fitsInlineGuide(guide)) {
+        addMessage('system', t('guideTooLong'));
+        return null;
+      }
+      return guide;
+    } catch (error) {
+      addMessage('system', error instanceof Error ? error.message : t('invalidInterfaceContext'));
+      return null;
+    }
   }
 
   return {
-    validContext,
     stageQueuedSend,
-    requestText,
+    requestGuide,
     handleFiles,
     removePending,
     clearComposer,

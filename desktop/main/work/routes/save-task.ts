@@ -5,7 +5,7 @@ import {
   linkWorkChatSource,
   linkWorkSplit,
   workItemFields,
-  workPlanVersion,
+  recordPlanChange,
   requireWorkGoals,
 } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
@@ -169,13 +169,7 @@ export async function saveTask(
     const excerpt = linkWorkSplit(current, split, item.id);
     if (excerpt) fields.confirmedExcerpt = excerpt;
     linkWorkChatSource(item, chatSource);
-    const before = workPlanVersion(item, version, at, source);
-    const after = workPlanVersion({ ...item, ...fields }, version, at, source);
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
-      (item.planHistory ??= [workPlanVersion(item, 1, item.createdAt, 'user')]).push({
-        ...after,
-        version: version + 1,
-      });
+    if (recordPlanChange(item, fields, at, source)) {
       if (
         item.stage === 'done' &&
         fields.stage === 'done' &&

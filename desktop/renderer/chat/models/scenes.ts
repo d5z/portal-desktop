@@ -7,35 +7,26 @@ export const MESSAGE_GROUP_GAP_MS = 60_000;
 
 const sceneTransitionPattern = /^【新消息来自 scene「[^」\r\n]{1,256}」】\r?\n\r?\n/;
 
-/** Add a small wire-only cue when consecutive conversation messages cross scenes. */
-export function withSceneTransition(
-  text: string,
-  current: MessageScene,
-  previous?: MessageScene,
-): string {
-  if (!current.sceneId || !previous?.sceneId || current.sceneId === previous.sceneId) return text;
+/** Local waiting indicator. The scene identity travels separately in the request. */
+export function sceneTransitionNotice(current: MessageScene, previous?: MessageScene): string {
+  if (!current.sceneId || !previous?.sceneId || current.sceneId === previous.sceneId) return '';
   const sceneId = current.sceneId
     .replace(/[\r\n」]/g, ' ')
     .trim()
     .slice(0, 128);
-  if (!sceneId) return text;
+  if (!sceneId) return '';
   const label = (current.sceneLabel || '')
     .replace(/[\r\n」]/g, ' ')
     .trim()
     .slice(0, 96);
   const identity = label && label !== sceneId ? `${label} · ID: ${sceneId}` : `ID: ${sceneId}`;
   // i18n-ignore: The scene transition marker must match the stored history format.
-  return `【新消息来自 scene「${identity}」】\n\n${stripSceneTransition(text)}`;
+  return `【新消息来自 scene「${identity}」】`;
 }
 
-/** Keep the transport cue out of the user's editable and rendered body. */
+/** Hide the prefix stored by older clients. */
 export function stripSceneTransition(text: string): string {
   return text.replace(sceneTransitionPattern, '');
-}
-
-/** Return the short transport cue so the waiting UI can surface it unobtrusively. */
-export function sceneTransitionNotice(text: string): string {
-  return text.match(sceneTransitionPattern)?.[0].trim() || '';
 }
 
 export function messageScene(value: unknown): MessageScene {

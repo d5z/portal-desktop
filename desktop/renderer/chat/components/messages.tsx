@@ -28,9 +28,12 @@ import {
 import { type PlaceTarget } from '../../shared/lib/navigation';
 import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
+import { readBodies, useTranscriptMemory } from '../hooks/use-transcript-memory';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   memo,
   Fragment,
+  useLayoutEffect,
   useContext,
   useMemo,
   useRef,
@@ -176,7 +179,7 @@ export function ChatMessages({
   view: { state, runtime, bridge, keywordNavigation, mobileWeb },
   timelineItems,
   receipts,
-  messages: { visibleItems, visibleTimeline, attachedNoticeIds, bubbleNotices },
+  messages: { visibleTimeline, bubbleNotices },
   historyEndpoint,
   historyStorageScope,
   messageElements,
@@ -295,7 +298,21 @@ export function ChatMessages({
           bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId })
       : undefined;
   const renderItem = (item: ChatItem, index: number) => {
-    const previous = visibleItems[index - 1];
+    if (item.kind === 'message' && item.archived)
+      return (
+        <div
+          role="status"
+          aria-busy="true"
+          style={{
+            minHeight:
+              reader.viewport.current?.getVirtualItems().find((row) => row.key === item.id)?.size ??
+              120,
+          }}
+        >
+          {t('loadingConversation')}
+        </div>
+      );
+    const previous = visibleTimeline[index - 1];
     const connectorEntries = chatConnectorCards?.get(item.id);
     const replySeq =
       connectorEntries && item.kind === 'message' && item.role === 'being' && !item.streaming
@@ -397,7 +414,6 @@ export function ChatMessages({
           />
         </Fragment>
       );
-    if (attachedNoticeIds.has(item.id)) return null;
     const globalBeingMessage = isGlobalBeingMessage(item);
     const canWriteWorkPlan = globalBeingMessage
       ? isMainChat
@@ -443,7 +459,7 @@ export function ChatMessages({
       fallbackTime: item.timestamp,
       conversationJSON:
         item.role !== 'system'
-          ? () => {
+          ? async () => {
               const scene = state.items.filter(
                 (entry) =>
                   entry.sceneId === item.sceneId &&
@@ -459,46 +475,64 @@ export function ChatMessages({
               const next =
                 start >= 0 ? scene.findIndex((entry, i) => i > selected && isUser(entry)) : -1;
               const turn = start < 0 ? [item] : scene.slice(start, next >= 0 ? next : undefined);
+              const archived = turn.filter(
+                (entry): entry is Message => entry.kind === 'message' && !!entry.archived,
+              );
+              const bodies = archived.length
+                ? await readBodies(runtime.historySearchCache(), archived)
+                : undefined;
+              if (archived.some((entry) => !bodies?.has(entry.historySeq!)))
+                throw new Error(t('messageUnavailable'));
               return JSON.stringify(
                 {
                   version: 1,
                   sceneId: item.sceneId ?? null,
                   selectedMessageId: item.id,
-                  timeline: turn
-                    .filter((entry) => entry.kind !== 'separator')
-                    .map((entry) => {
-                      if (entry.kind === 'run') return entry;
-                      const {
-                        id,
-                        kind,
-                        role,
-                        text,
-                        timestamp,
-                        createdAt,
-                        historySeq,
-                        replyId,
-                        turnId,
-                        streaming,
-                        interim,
-                        persistedStreamId,
-                        statusRunId,
-                      } = entry;
-                      return {
-                        id,
-                        kind,
-                        role,
-                        text,
-                        timestamp,
-                        createdAt,
-                        historySeq,
-                        replyId,
-                        turnId,
-                        streaming,
-                        interim,
-                        persistedStreamId,
-                        statusRunId,
-                      };
-                    }),
+                  timeline: await Promise.all(
+                    turn
+                      .filter((entry) => entry.kind !== 'separator')
+                      .map(async (entry) => {
+                        if (entry.kind === 'run')
+                          return {
+                            ...entry,
+                            entries: await Promise.all(
+                              entry.entries.map(async (step) =>
+                                step.readDetail ? { ...step, ...(await step.readDetail()) } : step,
+                              ),
+                            ),
+                          };
+                        const {
+                          id,
+                          kind,
+                          role,
+                          text,
+                          timestamp,
+                          createdAt,
+                          historySeq,
+                          replyId,
+                          turnId,
+                          streaming,
+                          interim,
+                          persistedStreamId,
+                          statusRunId,
+                        } = entry;
+                        return {
+                          id,
+                          kind,
+                          role,
+                          text: bodies?.get(historySeq!) ?? text,
+                          timestamp,
+                          createdAt,
+                          historySeq,
+                          replyId,
+                          turnId,
+                          streaming,
+                          interim,
+                          persistedStreamId,
+                          statusRunId,
+                        };
+                      }),
+                  ),
                 },
                 null,
                 2,
@@ -802,29 +836,120 @@ export function ChatMessages({
     ],
   );
 
-  return visibleItems.map((item, index) => (
-    <Fragment key={item.id}>
-      <TranscriptRow
-        item={item}
-        index={index}
-        revision={historyRevision}
-        render={
-          item.kind === 'message' &&
-          item.historySeq &&
-          !item.streaming &&
-          state.sendingMessageId !== item.id
-            ? renderHistory
-            : renderItem
-        }
-      />
-      {receipts?.map((receipt) =>
-        receipt.scene === state.currentScene.sceneId &&
-        receipt.epoch === (state.historyEpoch ?? '') &&
-        (receipt.after === item.id ||
-          (item.kind === 'message' && item.sourceMessageIds?.includes(receipt.after))) ? (
-          <Fragment key={receipt.id}>{receipt.card}</Fragment>
-        ) : null,
+  return (
+    <VirtualTranscript items={visibleTimeline} reader={reader} state={state} runtime={runtime}>
+      {(item, index) => (
+        <>
+          <TranscriptRow
+            item={item}
+            index={index}
+            revision={historyRevision}
+            render={
+              item.kind === 'message' &&
+              item.historySeq &&
+              !item.streaming &&
+              state.sendingMessageId !== item.id
+                ? renderHistory
+                : renderItem
+            }
+          />
+          {receipts?.map((receipt) =>
+            receipt.scene === state.currentScene.sceneId &&
+            receipt.epoch === (state.historyEpoch ?? '') &&
+            (receipt.after === item.id ||
+              (item.kind === 'message' && item.sourceMessageIds?.includes(receipt.after))) ? (
+              <Fragment key={receipt.id}>{receipt.card}</Fragment>
+            ) : null,
+          )}
+        </>
       )}
-    </Fragment>
-  ));
+    </VirtualTranscript>
+  );
+}
+
+// Keep scroll-driven renders below the timeline, markdown and composer models.
+function VirtualTranscript({
+  state,
+  runtime,
+  items,
+  reader,
+  children,
+}: {
+  state: ChatState;
+  runtime: ChatRuntime;
+  items: ChatItem[];
+  reader: ReturnType<typeof useMessageScroll>;
+  children: (item: ChatItem, index: number) => ReactNode;
+}) {
+  const signature = useMemo(() => JSON.stringify(items.map((item) => item.id)), [items]);
+  const keys = useMemo<string[]>(() => JSON.parse(signature), [signature]);
+  const previousKeys = useRef(keys);
+  // Only compensate when paging actually shifts the reader's row. Anchoring to
+  // the end on every resize would pull the reader down on each streamed delta.
+  const anchor = reader.viewport.current?.range?.startIndex ?? 0;
+  const previousKey = previousKeys.current[anchor];
+  const shifted = keys[anchor] !== previousKey && keys.includes(previousKey);
+  const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
+    count: keys.length,
+    getScrollElement: () => reader.container.current,
+    getItemKey: useMemo(() => (index: number) => keys[index], [keys]),
+    estimateSize: () => 120,
+    initialOffset: () => keys.length * 120,
+    anchorTo: shifted && !reader.scrollLock.current ? 'end' : 'start',
+    overscan: 5,
+  });
+  // The reader compensates for wrapping and delayed media within a bubble.
+  virtual.shouldAdjustScrollPositionOnItemSizeChange = () => false;
+  const rows = virtual.getVirtualItems();
+  const first = rows[0],
+    last = rows.at(-1);
+  useLayoutEffect(() => {
+    reader.viewport.current = virtual;
+    return () => {
+      reader.viewport.current = null;
+    };
+  }, [reader.viewport, virtual]);
+  useTranscriptMemory(
+    { state, runtime },
+    items,
+    first?.index ?? 0,
+    (last?.index ?? -1) + 1,
+    reader.scrollLock,
+  );
+  // A placeholder acquires a message element after its cache read completes.
+  const archived = rows
+    .filter((row) => {
+      const item = items[row.index];
+      return item.kind === 'message' && item.archived;
+    })
+    .map((row) => row.key)
+    .join('\0');
+  const commitRange = useMemoizedFn(reader.commitRange);
+  useLayoutEffect(() => {
+    if (virtual.itemSizeCache.size > keys.length + 40) {
+      const current = new Set(keys);
+      for (const key of virtual.itemSizeCache.keys())
+        if (!current.has(key)) virtual.itemSizeCache.delete(key);
+    }
+    previousKeys.current = keys;
+    commitRange(first?.index ?? 0, (last?.index ?? -1) + 1, shifted);
+  }, [first?.index, last?.index, keys, commitRange, shifted, archived, virtual]);
+  return (
+    <>
+      {first && first.start > 0 && <div aria-hidden="true" style={{ height: first.start }} />}
+      {rows.map((row) => (
+        <div
+          key={row.key}
+          data-index={row.index}
+          ref={virtual.measureElement}
+          className="chat-virtual-row"
+        >
+          {children(items[row.index], row.index)}
+        </div>
+      ))}
+      {last && last.index < keys.length - 1 && (
+        <div aria-hidden="true" style={{ height: virtual.getTotalSize() - last.end }} />
+      )}
+    </>
+  );
 }

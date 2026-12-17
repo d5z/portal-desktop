@@ -1,3 +1,5 @@
+import type { GoalPlan, PlanChange } from '../../../shared/work/plan';
+import { readStep } from '../plan/graph';
 import { TaskViews, type TaskViewOrigin } from './saved-views';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -118,7 +120,12 @@ export class WorkModel extends Store {
     sort: 'updated',
     group: false,
   };
-  goalEditor?: { id: string; fields: WorkGoalFields; version?: number };
+  goalEditor?: {
+    id: string;
+    fields: Omit<WorkGoalFields, 'status'>;
+    version?: number;
+    plan?: GoalPlan;
+  };
   itemId = '';
   itemEditor?: {
     id: string;
@@ -589,7 +596,6 @@ export class WorkModel extends Store {
         title: goal.title,
         outcome: goal.outcome,
         acceptanceCriteria: goal.acceptanceCriteria,
-        status: goal.status,
       },
     };
     this.changed();
@@ -597,17 +603,42 @@ export class WorkModel extends Store {
   createGoal() {
     this.goalEditor = {
       id: '',
-      fields: { title: '', outcome: '', acceptanceCriteria: [], status: 'active' },
+      fields: { title: '', outcome: '', acceptanceCriteria: [] },
     };
     this.changed();
   }
-  async saveGoal(id: string, fields: Partial<WorkGoalFields>, expectedVersion?: number) {
+  async saveGoal(
+    id: string,
+    fields: Partial<WorkGoalFields>,
+    expectedVersion?: number,
+    plan?: GoalPlan,
+  ) {
     const endpoint = this.endpoint;
-    const goal = await this.workRequest<WorkGoal>(
-      id ? 'goals/' + id : 'goals',
-      id ? 'PATCH' : 'POST',
-      { ...fields, expectedVersion },
-    );
+    const goalFields = { ...fields, expectedVersion };
+    let goal: WorkGoal;
+    if (plan) {
+      const saved = new Map(this.snapshot?.items?.map((item) => [item.id, item]));
+      const body: PlanChange = {
+        ...plan,
+        targetId: id,
+        goal: goalFields,
+        steps: plan.steps.map((step) => {
+          const item = saved.get(step.id);
+          const before = item && readStep(item);
+          const next = { ...step };
+          if (JSON.stringify(before?.wakeup) === JSON.stringify(step.wakeup)) delete next.wakeup;
+          if (JSON.stringify(before?.handoff) === JSON.stringify(step.handoff)) delete next.handoff;
+          return next;
+        }),
+      };
+      goal = (await this.workRequest<{ goal: WorkGoal }>('items/plan', 'POST', body)).goal;
+    } else {
+      goal = await this.workRequest<WorkGoal>(
+        id ? 'goals/' + id : 'goals',
+        id ? 'PATCH' : 'POST',
+        goalFields,
+      );
+    }
     if (endpoint !== this.endpoint) return;
     await this.refresh({ changed: true });
     if (!id && endpoint === this.endpoint && this.panel === 'goals' && !this.goalId)

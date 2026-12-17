@@ -104,6 +104,7 @@ export function WorkTaskReview({
       <div className={styles.latestDelivery}>
         <WorkDeliveryRow
           current
+          historical={run !== currentDelivery}
           lead={resultLead}
           run={run}
           accepted={accepted}

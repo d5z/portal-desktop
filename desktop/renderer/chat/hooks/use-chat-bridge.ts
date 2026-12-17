@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { t } from '../../locales/chat';
 import { useFloatingComposer } from '../components/floating-composer';
 import type { ChatViewProps } from '../components/messages';
-import { ConversationSearch, searchEntries } from '../history/conversation-search';
+import { ConversationSearch } from '../history/conversation-search';
 import type { ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
 import type { useChatLayout } from './use-chat-layout';
@@ -41,11 +41,13 @@ export function useChatBridge(
     );
     const abort = new AbortController();
     let searchQuery = '';
+    let searching = new AbortController();
+    let navigation = 0;
     const publishSearch = (loading: boolean, error = '') =>
       bridge.send({
         type: 'beings:search-index',
         query: searchQuery,
-        entries: searchEntries(search.rows, searchQuery),
+        entries: search.entries(searchQuery),
         loading,
         error,
       });
@@ -77,6 +79,9 @@ export function useChatBridge(
           }
         },
         search: (query) => {
+          searching.abort();
+          searching = new AbortController();
+          const signal = AbortSignal.any([abort.signal, searching.signal]);
           searchQuery = query;
           bridge.send({
             type: 'beings:search-index',
@@ -86,14 +91,18 @@ export function useChatBridge(
             error: '',
           });
           if (!query.trim()) return;
-          const current = () => !abort.signal.aborted && query === searchQuery;
+          const current = () => !signal.aborted && query === searchQuery;
           void runtime
             .refreshHistory()
             .then(() => {
               if (current())
-                return search.sync(abort.signal, () => {
-                  if (searchQuery.trim()) publishSearch(true);
-                });
+                return search.sync(
+                  signal,
+                  () => {
+                    if (current()) publishSearch(true);
+                  },
+                  query,
+                );
             })
             .then(
               () => {
@@ -104,19 +113,34 @@ export function useChatBridge(
               },
             );
         },
-        jump: (id) => {
-          const rows = search.rows;
-          const rowIndex = rows.findIndex((row) => `history-${row.seq}` === id);
-          if (rowIndex < 0) return;
-          runtime.revealHistory(rows.slice(Math.max(0, rowIndex - 10), rowIndex + 11));
+        jump: async (id) => {
+          const row = search.rows.find((row) => `history-${row.seq}` === id);
+          if (!row) return;
+          const request = ++navigation;
+          const cache = runtime.historySearchCache();
+          const current = () =>
+            request === navigation &&
+            !abort.signal.aborted &&
+            cache === runtime.historySearchCache();
+          const context = await cache
+            .readMessages(Array.from({ length: 21 }, (_, i) => Math.max(1, row.seq - 10) + i))
+            .catch(() => []);
+          if (!current()) return;
+          if (context.some((item) => item.seq === row.seq)) runtime.revealHistory(context);
+          else if (
+            !(await runtime.loadHistoryTarget(row.seq, row.scene_id || '', !row.scene_id)) ||
+            !current()
+          )
+            return;
           releaseAnchor();
           scrollLock.current = false;
           state.historyScope = 'all';
-          pendingReveal.current = { seq: rows[rowIndex].seq };
+          pendingReveal.current = { seq: row.seq };
           bridge.send({ type: 'beings:history-scope-state', scope: 'all' });
           state.changed();
         },
         reveal: (seq, sceneId) => {
+          navigation++;
           pendingReveal.current = { seq, sceneId };
           state.changed();
         },

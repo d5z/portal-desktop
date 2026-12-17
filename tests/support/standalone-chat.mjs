@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from '../../scripts/renderer-build.mjs';
 
-export async function standaloneChat(directory) {
+export async function standaloneChat(directory, { inspectSession = false } = {}) {
   const { outputFiles } = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -13,8 +13,14 @@ export async function standaloneChat(directory) {
       import {StrictMode} from 'react';
       import {createRoot} from 'react-dom/client';
       import {IntelligentUIExamples} from './desktop/renderer/chat/components/intelligent-ui-examples';
-      import {ChatApp} from './desktop/renderer/chat/page';
-      createRoot(document.getElementById('root')).render(<StrictMode><ChatApp inlineExamples={IntelligentUIExamples}/></StrictMode>);
+      import {ChatApp, ChatView} from './desktop/renderer/chat/page';
+      import {useChatSession} from './desktop/renderer/chat/hooks/use-chat-session';
+      function SessionProbe(){
+        const session=useChatSession();
+        window.session=session;
+        return session ? <ChatView {...session} keywordNavigation mobileWeb={false}/> : null;
+      }
+      createRoot(document.getElementById('root')).render(<StrictMode>${inspectSession ? '<SessionProbe/>' : '<ChatApp inlineExamples={IntelligentUIExamples}/>'}</StrictMode>);
     `,
     },
     bundle: true,

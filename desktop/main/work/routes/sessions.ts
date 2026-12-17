@@ -9,6 +9,7 @@ import { workRunLogPage } from '../reads';
 import { workSnapshot, taskDetail } from '../queries/snapshot';
 import { resultStatus } from '../runs/lifecycle';
 import {
+  deferContinuationCallback,
   recordContinuation,
   withContinuation,
   continuationVersions,
@@ -226,6 +227,7 @@ export async function subagentRequest(
     }
     return Response.json({ task_id: id }, { headers });
   }
+  delete input.defer_callback;
   delete input.executor;
   delete input.question_id;
   // Existing Pi sessions inherit their scene. Work uses X-Work-Scene for the
@@ -253,6 +255,7 @@ export async function subagentRequest(
           : continuationVersions(owner, goal, request);
       if (action === 'messages' && typeof input.message === 'string')
         input.message = followUpMessage(input.message, answers);
+      if (deferContinuationCallback(owner)) input.defer_callback = true;
       const response = await portalRequest(
         ctx,
         runtime,

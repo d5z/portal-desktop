@@ -59,8 +59,10 @@ try{
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true }));
   await page.goto(origin);
   const frame=page.frameLocator('iframe');
-  await frame.locator('.message').nth(history.length - 1).waitFor();
+  await frame.locator(`[data-history-seq="${history.length}"]`).waitFor();
+  const questions = frame.locator('.chat-index-tick');
   await page.setViewportSize({width:375,height:800});
+  await questions.nth(5).click();
   const sentTable = frame.locator('.message.user .markdown-table');
   await sentTable.locator('button[aria-haspopup="dialog"]').press('Enter');
   const tablePreview = sentTable.locator('.markdown-table-preview');
@@ -84,6 +86,7 @@ try{
     return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   });
   assert.ok(columnWidth > 900 && columnWidth <= 920, 'Desktop conversation aligns within the 920px column');
+  await frame.locator('#chat-jump-latest').click();
   const photos = frame.getByRole('group', {name:'3 张图片',exact:true});
   await photos.locator('.stack-card[data-top]').getByRole('button',{name:'预览 第一张示例图'}).waitFor();
   await photos.getByLabel('图片堆叠，方向键翻看').press('ArrowRight');
@@ -142,6 +145,8 @@ try{
   await frame.getByRole('button',{name:'移除 第二份附件.txt'}).waitFor();
   for(const width of [1100,640,380,300]){
     await page.setViewportSize({width,height:800});
+    await questions.first().click();
+    await frame.locator('[data-history-seq="1"]').waitFor();
     // A side action must not make short messages wrap inside a second percentage width.
     for (const role of ['being', 'user']) {
       for (const text of bodies.slice(0, 3)) {
@@ -200,9 +205,10 @@ try{
   await page.waitForFunction(() => document.querySelector('iframe').contentDocument.querySelector('.pending-files-list').scrollLeft === 0);
   await frame.locator('html').evaluate(n=>n.dataset.theme='dark');
   await page.screenshot({path:'test-results/chat-layout-dark.png'});
+  await questions.nth(4).click();
   // Wrapping must never rewrite the copyable source.
   assert.equal(await frame.locator('.message.being .code-block code').textContent(),'const result = "'+long+'";');
-  const keyboardCopy = frame.locator('.message.being').first().getByRole('button', {name:'复制正文',exact:true});
+  const keyboardCopy = frame.locator('[data-history-seq="9"]').getByRole('button', {name:'复制正文',exact:true});
   await page.mouse.move(0, 0);
   await page.keyboard.press('Tab');
   await keyboardCopy.focus();

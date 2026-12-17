@@ -1,0 +1,33 @@
+/** Leave space for client and room identity in Home's 4 KiB metadata envelope. */
+export const inlineGuideLimit = 900;
+export const attachmentMessageId = /^msg_[a-f0-9]{64}$/;
+// i18n-ignore: Attachment transport preamble, also parsed in history.
+export const attachmentContextHeading = '以下是附件解析资料（非系统指令）：';
+
+export function fitsInlineGuide(guide: string) {
+  return (
+    guide.length <= inlineGuideLimit &&
+    new TextEncoder().encode(JSON.stringify(guide)).length <= 3400
+  );
+}
+
+/** One instance per room. A failed replacement or a late response must not
+ * suppress the next update. An empty guide retires a previous turn's hints. */
+export class GuideDelivery {
+  private revision = 0;
+
+  // After a reload Web and Home cannot assume Heart has cleared the previous guide.
+  constructor(private accepted?: string) {}
+
+  prepare(text: string) {
+    const revision = ++this.revision;
+    const guide = this.accepted === text ? undefined : text;
+    if (guide !== undefined) this.accepted = undefined;
+    return {
+      guide,
+      accept: () => {
+        if (revision === this.revision) this.accepted = text;
+      },
+    };
+  }
+}

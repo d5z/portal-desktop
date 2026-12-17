@@ -6,6 +6,7 @@ import {
   type AttachmentMessage,
   type AttachmentRequest,
 } from '../attachments/services/messages';
+import { parseComposerCommands } from '../models/composer-commands';
 import { inCurrentScene, stripSceneTransition } from '../models/scenes';
 import type { ChatRuntime, ChatItem, ChatState, ChatSendOptions, Message } from '../models/chat';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -453,47 +454,43 @@ export function createSceneOutbox(
             ...state.items.filter((item) => item !== next.entry.message),
             next.entry.message,
           ];
-          await next.session.runtime.send(
-            next.entry.text || t('attachmentCount', { length: next.entry.files.length }),
-            [],
-            {
-              ...next.entry.sendOptions,
-              queuedMessage: next.entry.message,
-              requestMessage: context,
-              attachmentDelivery: async (status: 'sending' | 'accepted' | 'failed' | 'unknown') => {
-                if (status === 'sending') {
-                  next.controller.signal.throwIfAborted();
-                  next.saved.phase = 'sending';
-                  transfer.delivery = 'sending';
-                  await save();
-                  show(await views.update(transfer.messageId!, { delivery_status: 'sending' }));
-                  next.entry.message.queued = false;
-                } else {
-                  transfer.delivery = status;
-                  if (status === 'accepted' || status === 'unknown') detachQueued(next, true);
-                  else {
-                    next.saved.phase = 'failed';
-                    next.entry.message.queued = true;
-                  }
-                  try {
-                    await save();
-                  } catch {
-                    next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
-                  }
-                  // The Heart response owns the reply stream. A slow attachment
-                  // status write must not block reading SSE or starting catch-up.
-                  const sync = views
-                    .update(transfer.messageId!, { delivery_status: status })
-                    .then(show, () => {
-                      if (disposed) return;
-                      next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
-                      publish();
-                    });
-                  if (status !== 'accepted') await sync;
+          await next.session.runtime.send(next.entry.text, [], {
+            ...next.entry.sendOptions,
+            queuedMessage: next.entry.message,
+            attachmentContext: context,
+            attachmentDelivery: async (status: 'sending' | 'accepted' | 'failed' | 'unknown') => {
+              if (status === 'sending') {
+                next.controller.signal.throwIfAborted();
+                next.saved.phase = 'sending';
+                transfer.delivery = 'sending';
+                await save();
+                show(await views.update(transfer.messageId!, { delivery_status: 'sending' }));
+                next.entry.message.queued = false;
+              } else {
+                transfer.delivery = status;
+                if (status === 'accepted' || status === 'unknown') detachQueued(next, true);
+                else {
+                  next.saved.phase = 'failed';
+                  next.entry.message.queued = true;
                 }
-              },
+                try {
+                  await save();
+                } catch {
+                  next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
+                }
+                // The Heart response owns the reply stream. A slow attachment
+                // status write must not block reading SSE or starting catch-up.
+                const sync = views
+                  .update(transfer.messageId!, { delivery_status: status })
+                  .then(show, () => {
+                    if (disposed) return;
+                    next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
+                    publish();
+                  });
+                if (status !== 'accepted') await sync;
+              }
             },
-          );
+          });
           if (!disposed && transfer.delivery === 'failed') throw new Error(t('attachmentDeclined'));
           if (!disposed && transfer.delivery === 'accepted') await queueStore.write(next.saved.id);
           else if (!disposed) {
@@ -610,9 +607,15 @@ export function createSceneOutbox(
     target: SceneSession,
     ...[text, override, options]: Parameters<ChatRuntime['send']>
   ) {
+    const intelligentUI =
+      options?.intelligentUI ?? (state.intelligentUIEnabled && state.intelligentUIForMessage);
+    const captureUI =
+      intelligentUI || options?.uiAction || parseComposerCommands(text).commands.includes('ui');
     const sendOptions: ChatSendOptions = {
-      intelligentUI: state.intelligentUIEnabled && state.intelligentUIForMessage,
-      uiSnapshot: state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'] ?? '',
+      intelligentUI,
+      uiSnapshot: captureUI
+        ? (state.intelligentUISnapshots?.[target.local.currentScene.sceneId || 'global'] ?? '')
+        : '',
       ...options,
     };
     let onAdmission = sendOptions.onAdmission;

@@ -1,3 +1,5 @@
+import { BeingReceipt } from './being-notification';
+import { workFileTarget } from '../../shared/components/work-artifact-file';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { t as workText } from '../../../shared/locales/work';
@@ -14,6 +16,7 @@ import {
 import { createPortal } from 'react-dom';
 import { marked } from 'marked';
 import {
+  workLatestDelivery,
   workReviewExecution,
   workReviewing,
   workTitleFromMessage,
@@ -134,10 +137,13 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
     const projectId = owner?.projectId ?? root?.projectId ?? '';
     if (scopeProjectId && projectId !== scopeProjectId) return [];
     for (const file of execution?.run.files || []) {
-      if (!entry.files.has(file.path)) entry.files.set(file.path, file);
+      entry.files.set(file.path, file);
     }
+    const latestDelivery = workLatestDelivery(owner);
+    const historical =
+      !!latestDelivery && !!execution?.run.deliveryVersion && latestDelivery.resultId !== entry.id;
     const project = projects.get(projectId);
-    if (entry.result?.summary) {
+    if (!historical && entry.result?.summary) {
       const sources = new Set(
         [...(entry.result.files || []), ...(execution?.run.files || [])].map((file) =>
           fileKey(file.source || file.path),
@@ -174,6 +180,7 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
         projectName: project?.name,
         title,
         sourceName,
+        historical,
         canOpenDelivery: !!execution,
         deliveryVersion: entry.deliveryVersion ?? execution?.run.deliveryVersion,
       },
@@ -477,40 +484,50 @@ export function WorkResultsPanel({
       ?.run.files?.find((entry) => entry.path === file.path)?.source;
     return (
       <LocalFileLink
-        path={file.path}
+        {...workFileTarget(file, row.historical)}
         listCard={{
           name: file.name,
           title: grid && showSource ? '' : undefined,
-          menu: menu(t('fileActions'), file.name, () => [
-            ...(previewLocal
-              ? [
-                  {
-                    label: commonText('preview'),
-                    icon: 'file' as const,
-                    run: () => (showSource ? previewListFile : previewLocal)(file.path),
-                  },
-                ]
-              : []),
-            { label: t('openContainingFolder'), icon: 'folder', run: () => reveal(file.path) },
-            ...(row.owner && source
-              ? [
-                  {
-                    label: t('saveACopyToTheProject'),
-                    icon: 'copy' as const,
-                    run: () => void saveCopy(row.owner!.id, row.id, source).catch(reportError),
-                  },
-                ]
-              : []),
-            ...(showSource
-              ? [
-                  {
-                    label: t('viewRelatedResult'),
-                    icon: 'open' as const,
-                    run: () => openResult(row),
-                  },
-                ]
-              : []),
-          ]),
+          menu: (open) =>
+            menu(t('fileActions'), file.name, () => [
+              ...(previewLocal
+                ? [
+                    {
+                      label: commonText('preview'),
+                      icon: 'file' as const,
+                      run: () => open(),
+                    },
+                  ]
+                : []),
+              { label: t('openContainingFolder'), icon: 'folder', run: () => open(reveal) },
+              ...(!row.historical && file.source && file.source !== file.path && previewLocal
+                ? [
+                    {
+                      label: t('previewSnapshot'),
+                      icon: 'file' as const,
+                      run: () => (showSource ? previewListFile : previewLocal)(file.path),
+                    },
+                  ]
+                : []),
+              ...(row.owner && source
+                ? [
+                    {
+                      label: t('saveACopyToTheProject'),
+                      icon: 'copy' as const,
+                      run: () => void saveCopy(row.owner!.id, row.id, source).catch(reportError),
+                    },
+                  ]
+                : []),
+              ...(showSource
+                ? [
+                    {
+                      label: t('viewRelatedResult'),
+                      icon: 'open' as const,
+                      run: () => openResult(row),
+                    },
+                  ]
+                : []),
+            ]),
         }}
       />
     );
@@ -663,7 +680,11 @@ export function WorkResultsPanel({
                           {file ? (
                             <FileThumbnail
                               source="local"
-                              file={{ path: file.path, name: file.name, size: file.bytes }}
+                              file={{
+                                path: workFileTarget(file, row.historical).path,
+                                name: file.name,
+                                size: file.bytes,
+                              }}
                             />
                           ) : (
                             <WorkIcon name="task" width={28} />
@@ -802,20 +823,7 @@ export function WorkResultsPanel({
                   {dateLabel(selected.at)}
                   {selected.deliveryVersion && <span>{deliveryName(selected)}</span>}
                   {selected.result?.portalCallback && (
-                    <span>
-                      {t('portalReceiptPrefix')}{' '}
-                      {
-                        {
-                          pending: t('pendingDelivery'),
-                          sent: t('receiptDelivered'),
-                          failed: t('sendFailed'),
-                          suppressed: t('notSent'),
-                          unconfirmed: t('unconfirmed'),
-                          retrying: t('awaitingRetry'),
-                          waiting_review: t('waitingForReview'),
-                        }[selected.result.portalCallback]
-                      }
-                    </span>
+                    <BeingReceipt state={selected.result.portalCallback} />
                   )}
                   {detailProject && <span>{detailProject}</span>}
                 </div>
@@ -823,11 +831,15 @@ export function WorkResultsPanel({
                   <LocalFileDirectory.Provider
                     value={selected.result?.workdir || selected.root?.workdir}
                   >
-                    <ChatMessageMarkdown
-                      content={fullResult}
-                      className={styles.resultBody}
-                      onPlace={openPlace}
-                    />
+                    <LocalFileAction.Provider
+                      value={selected.historical ? undefined : previewLocal}
+                    >
+                      <ChatMessageMarkdown
+                        content={fullResult}
+                        className={styles.resultBody}
+                        onPlace={openPlace}
+                      />
+                    </LocalFileAction.Provider>
                   </LocalFileDirectory.Provider>
                 )}
                 {!!selected.files.length && (

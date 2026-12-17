@@ -136,6 +136,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       id: turn.task.id,
       taskId: task.id,
       sceneId: pending.sceneId,
+      runPolicy: pending.runPolicy,
       executor: task.executor!,
       planVersion: pending.planVersion,
       goalRevision: pending.goalRevision,

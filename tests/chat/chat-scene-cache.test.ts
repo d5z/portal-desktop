@@ -307,6 +307,40 @@ describe("scene history cache fallback", () => {
       expect(await runtime.loadHistoryTarget(999,'old-room')).toBe(false);
     } finally { runtime.dispose(); }
   });
+  it('retries a failed upward read and fills a capped page without moving the sync cursor', async () => {
+    vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await start(runtime);
+      unavailable = true;
+      expect(await runtime.loadOlderHistory(81)).toBeNull();
+      unavailable = false;
+      const rows = Array.from({ length: 40 }, (_, i) => ({ ...old[0], seq: 41 + i }));
+      const get = vi.mocked(fetch);
+      get.mockResolvedValueOnce(Response.json({ messages: rows.slice(0, 15) }));
+      get.mockResolvedValueOnce(Response.json({ messages: rows.slice(15) }));
+      expect(await runtime.loadOlderHistory(81)).toBe(40);
+      expect(get.mock.calls.slice(-2).map(([url]) => new URL(String(url)).searchParams.get('after'))).toEqual(['40', '55']);
+      expect(HistoryCache.prototype.write).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({seq:80})]), 0);
+      await runtime.refreshHistory();
+      expect(queries.at(-1)?.searchParams.get('after')).toBe('400');
+    } finally { runtime.dispose(); }
+  });
+
+  it('discards an older page if its scene changes while the request is in flight', async () => {
+    vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await start(runtime);
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        state.currentScene = { sceneId: 'another-room', strict: true };
+        return Response.json({messages: [{...old[0], seq:80}]});
+      });
+      expect(await runtime.loadOlderHistory(81)).toBeNull();
+      expect(state.items.some(item => item.kind==='message' && item.historySeq===80)).toBe(false);
+    } finally { runtime.dispose(); }
+  });
+
   it('loads older cached rows on demand without moving the forward sync cursor',async()=>{
     vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([{...old[0],seq:51},{...old[1],seq:52}]);
     const page=vi.spyOn(HistoryCache.prototype,'readBefore').mockResolvedValue([{seq:1,role:'user',content:'更早的问题',scene_id:'old-room'}]);
@@ -314,12 +348,12 @@ describe("scene history cache fallback", () => {
     try{
       await start(runtime);expect(page).not.toHaveBeenCalled();
       expect(await runtime.loadOlderHistory()).toBe(1);
-      expect(page).toHaveBeenCalledWith(52,40,expect.any(Function));
+      expect(page).toHaveBeenCalledWith(52,40,expect.any(Function),{direction:'prev'});
       const include=page.mock.calls[0][2]!;
       expect(include({seq:0,role:'user',content:'',scene_id:'other'})).toBe(false);
       expect(visible(state).some((item:any)=>item.text==='更早的问题')).toBe(true);
       await runtime.loadOlderHistory(1);
-      expect(page).toHaveBeenLastCalledWith(1,40,expect.any(Function));
+      expect(page).toHaveBeenLastCalledWith(1,40,expect.any(Function),{direction:'prev'});
       await runtime.refreshHistory();expect(queries.at(-1)?.searchParams.get('after')).toBe('400');
     }finally{runtime.dispose();}
   });

@@ -6,9 +6,9 @@ import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { permissionMode } from '../../desktop/shared/security';
 import { PermissionPicker } from '../../desktop/renderer/shared/components/permission-picker';
 
-it('offers only always allow and ask every time, defaulting legacy automatic review to asking', () => {
+it('offers only full access and ask every time, defaulting legacy automatic review to asking', () => {
   expect(permissionChoices.map(c => [c.value, c.title])).toEqual([
-    ['full-access', '始终允许'], ['supervised', '每次询问'],
+    ['full-access', '完全访问'], ['supervised', '每次询问'],
   ]);
   for (const value of [undefined, 'auto-review', 'read-only', 'supervised']) {
     expect(permissionMode(value)).toBe('supervised');

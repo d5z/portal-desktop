@@ -11,7 +11,14 @@ export interface ToolApprovalView {
   isolation?: string;
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
-  expiresAt: number;
+  sceneId?: string;
+  turnId?: string;
+  taskTitle?: string;
+  tool?: string;
+  taskId?: string;
+  reason?: string;
+  requestedAt: number;
+  scopeChanged?: boolean;
   livePermissionMode?: boolean;
   focusDialog?: boolean;
 }
@@ -20,5 +27,3 @@ export function permissionMode(value: unknown): PermissionMode {
   if (value === 'supervised' || value === 'full-access') return value;
   throw new Error(t('invalidComputerPermission'));
 }
-// Leave room for execution and error delivery within the cloud's 120s tool budget.
-export const TOOL_APPROVAL_TIMEOUT_MS = 60_000;

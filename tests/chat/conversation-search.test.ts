@@ -100,3 +100,37 @@ describe('conversation search',()=>{
   expect(search.rows.map(row => row.content)).toEqual(['after']);
  });
 });
+
+it('searches earlier pages without keeping every body or an unbounded match list', async () => {
+  const cache = new HistoryCache('https://fixture.test');
+  const rows = Array.from({length:600}, (_,i) => ({
+    seq:i+1,role:'being',content:'x'.repeat(8000)+(i<300?'match':'other'),
+  }));
+  const read = vi.spyOn(cache,'read').mockResolvedValue({messages:rows.slice(-200),lastSeq:600});
+  const before = vi.spyOn(cache,'readBefore').mockImplementation(async (seq,count)=>rows.filter(row=>row.seq<seq).slice(-count));
+  const search = new ConversationSearch(async () => new Response(null,{status:204}),()=>cache);
+  await search.sync(new AbortController().signal,()=>{},'match');
+  expect(read).toHaveBeenCalledWith(200, false);
+  expect(before).toHaveBeenCalledTimes(2);
+  expect(search.rows).toHaveLength(200);
+  expect(search.rows[0].seq).toBe(101);
+  expect(search.rows.every(row=>row.content.length<230 && row.content.includes('match'))).toBe(true);
+});
+
+it('resumes the same query after cancellation without reprocessing its excerpt', async () => {
+  let release!: (value: Response) => void;
+  const pending = new Promise<Response>((resolve) => { release = resolve; });
+  const request = vi.fn()
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({messages: [{seq:1, role:'being', content:'x'.repeat(300)+'needle'}]}))
+    .mockResolvedValueOnce(new Response(null, {status:204}));
+  const search = new ConversationSearch(request);
+  const first = new AbortController();
+  const stale = search.sync(first.signal, () => {}, 'needle');
+  first.abort();
+  const current = search.sync(new AbortController().signal, () => {}, 'needle');
+  release(Response.json({messages: [{seq:2, role:'being', content:'needle stale'}]}));
+  await Promise.all([stale, current]);
+  expect(search.entries('needle').map(entry => entry.text)).toEqual(['…'+'x'.repeat(55)+'needle']);
+  expect(search.entries('another query')).toEqual([]);
+});

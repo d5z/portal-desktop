@@ -30,6 +30,14 @@ export function resultWithPortalCallback(
   results: WorkResult[],
 ): WorkResult {
   const owner = items.find((item) => item.id === result.workItemId);
+  return { ...result, portalCallback: portalCallbackState(result, owner, results) };
+}
+
+export function portalCallbackState(
+  result: WorkResult,
+  owner: WorkItem | undefined,
+  results: WorkResult[],
+): WorkResult['portalCallback'] {
   const workflow = owner?.workflow;
   const handoff = owner?.handoff;
   const combined =
@@ -68,7 +76,7 @@ export function resultWithPortalCallback(
   else
     portalCallback =
       result.executor === 'internal' ? result.internalCallback || 'unconfirmed' : 'pending';
-  return { ...result, portalCallback };
+  return portalCallback;
 }
 
 export function latestItemResult(results: WorkResult[], itemId: string) {

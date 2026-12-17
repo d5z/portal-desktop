@@ -63,9 +63,10 @@ try {
     function TaskPreviewFixture() {
       const [open,setOpen]=useState(false);
       return <><button onClick={()=>setOpen(true)}>查看任务测试结果</button>{open && <WorkTaskPreview
-        task={{id:'work_fixture',title:'一周健身里程碑',stage:'review',createdAt:0,project:'健身',executor:'internal',criteria:['包含一周训练安排'],
+        task={{id:'work_fixture',title:'一周健身里程碑',stage:'review',createdAt:0,project:'健身',executor:'codex',criteria:['包含一周训练安排'],
+          execution:{runPolicy:{inheritedFrom:'Codex',approvalPolicy:'on-request',reviewer:'automatic',sandbox:'workspace-write',networkAccess:false}},
           result:{id:'result_fixture',at:0,status:'done',summary:'文件已生成',files:[
-          {path:${JSON.stringify(markdownFile)},name:'plan-week1.md'},
+          {path:${JSON.stringify(path.join(dir,'snapshot','plan-week1.md'))},source:${JSON.stringify(markdownFile)},name:'plan-week1.md'},
           {path:${JSON.stringify(file)},name:'八字排盘工具.html'},
           {path:${JSON.stringify(path.join(workspace,'missing.html'))},name:'missing.html'},
         ]}}} close={()=>setOpen(false)} openWork={()=>{}} send={()=>{}}/>}</>;
@@ -157,6 +158,15 @@ try {
   const taskPreview = chat.getByRole('dialog', {name: '任务小窗', exact: true});
   const deliveryFiles = taskPreview.getByRole('list', {name: '交付文件', exact: true});
   const markdownLink = deliveryFiles.getByRole('button', {name: 'plan-week1.md', exact: true});
+  const policy = taskPreview.getByText('沿用 Codex · 审批 on-request · 帮我批准 · 沙箱 workspace-write · 网络关闭');
+  await policy.waitFor({state:'attached'});
+  assert.equal(await policy.isVisible(),false);
+  const permissionDetails = taskPreview.getByText('权限详情',{exact:true});
+  await permissionDetails.click();
+  await policy.waitFor();
+  await permissionDetails.press('Space');
+  await policy.waitFor({state:'hidden'});
+  assert.equal(await markdownLink.getAttribute('data-local-file'), markdownFile);
   await markdownLink.waitFor();
   await deliveryFiles.getByRole('button', {name: '八字排盘工具.html', exact: true}).waitFor();
   // Resolving a missing file adds a second line and moves the disclosure below it.

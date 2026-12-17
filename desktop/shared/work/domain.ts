@@ -149,6 +149,7 @@ export function workGoalRevision(goal?: WorkGoal): WorkGoalRevision | undefined 
 }
 
 export interface WorkPlanFields {
+  role?: string;
   confirmedExcerpt?: { splitId: string; text: string };
   goal?: string;
   specification?: string;
@@ -170,9 +171,11 @@ export interface WorkDeliveryFile {
   sha256: string;
   bytes: number;
 }
+export type WorkFileReference = Pick<WorkDeliveryFile, 'path' | 'name'> & { source?: string };
+
 export interface WorkTaskDelivery {
   summary: string;
-  files: Pick<WorkDeliveryFile, 'path' | 'name'>[];
+  files: WorkFileReference[];
   artifacts: string[];
   acceptance?: {
     accepted: boolean;
@@ -183,7 +186,7 @@ export interface WorkTaskDelivery {
 export type WorkFileDiff =
   { lines: string[]; added: number; removed: number } | { message: string };
 export interface WorkRecentArtifact {
-  file: Pick<WorkDeliveryFile, 'path' | 'name'>;
+  file: WorkFileReference;
   resultId: string;
   taskId: string;
   workItemId?: string;
@@ -192,6 +195,7 @@ export interface WorkRecentArtifact {
   deliveryVersion?: number;
 }
 export interface WorkExecutionVersion {
+  runPolicy?: import('./executor').WorkRunPolicy;
   resultId: string;
   taskId: string;
   executor: string;
@@ -211,6 +215,8 @@ export type WorkOrderGroup = {
 };
 
 export interface WorkItemFields extends WorkPlanFields {
+  /** Omitted on existing tasks. Only an explicit false disables completion notifications. */
+  notifyBeing?: boolean;
   isolated?: boolean;
   title: string;
   description: string;
@@ -281,6 +287,8 @@ export interface WorkAssignee {
 }
 
 export interface WorkItem extends WorkItemFields {
+  /** Snapshot of the most recently finished run, independent of result pagination. */
+  latestCallback?: WorkResult['portalCallback'];
   /** Derived from the open blocker when reading a snapshot. */
   reason?: string;
   workspace?: { directory: string; branch: string };
@@ -332,6 +340,13 @@ export interface WorkItem extends WorkItemFields {
   wakeup?: WorkRule & WorkWakeupTrigger;
 }
 
+export function workRunOwner(items: readonly WorkItem[], taskId: string) {
+  return (
+    items.find((item) => item.activeRun?.taskId === taskId) ??
+    items.find((item) => item.runIds.includes(taskId) || item.runRoots?.[taskId])
+  );
+}
+
 export interface WorkAttentionEntry {
   id: string;
   title: string;
@@ -348,6 +363,18 @@ export interface WorkAttentionEntry {
 
 export function workRunRoot(item: Pick<WorkItem, 'runRoots'>, taskId?: string) {
   return taskId && (item.runRoots?.[taskId] || taskId);
+}
+
+/** A launch keeps its dispatch room for retries. Follow-ups belong to the actual session. */
+export function workRunScene(
+  item: WorkItem,
+  taskId = item.activeRun?.taskId || item.runIds.at(-1),
+) {
+  const root = workRunRoot(item, taskId);
+  const launch = root
+    ? item.launches?.findLast((entry) => entry.taskId === root)
+    : item.launches?.at(-1);
+  return launch?.recovery?.sourceSceneId || launch?.sceneId || item.sourceSceneId;
 }
 
 /** Review reports and requests for input are executions without a delivery version. */
@@ -561,6 +588,7 @@ interface WorkLaunchRecovery {
   promptHash: string;
   nativeId?: string;
   portalAdmission?: string;
+  sourceSceneId?: string;
   instruction?: string;
   deferCallback?: boolean;
   workflowReview?: WorkRuleInput;
@@ -725,6 +753,7 @@ export interface WorkBlocker {
 }
 
 export interface WorkResult {
+  runPolicy?: import('./executor').WorkRunPolicy;
   workdir?: string;
   id: string;
   taskId: string;

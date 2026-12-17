@@ -55,9 +55,9 @@ try {
   assert.equal(sends.length, 0, 'Selecting a command must not submit a message');
   await input.pressSequentially('交互预算');
   await sent(0);
-  assert.ok(sends[0].message.startsWith('/ui 交互预算'));
+  assert.ok(sends[0].message === '/ui 交互预算');
   assert.equal(await page.locator('.message.user [data-command=ui]').count(), 1);
-  assert.ok(sends[0].message.includes('[客户端 Intelligent UI Beta 上下文]'));
+  assert.ok(sends[0].scene_meta.guide.includes('智能 UI 协议'));
   await input.fill('/出图');
   assert.equal(await picker.getByRole('option').count(), 1);
   await input.press('Tab');
@@ -68,9 +68,9 @@ try {
   assert.equal(await input.locator('.composer-command-token').count(), 2);
   assert.ok((await input.textContent()).endsWith('一只猫'));
   await sent(1);
-  assert.ok(sends[1].message.includes('用户通过 /image'));
-  assert.ok(sends[1].message.includes('用户通过 /subagent'));
-  assert.equal(sends[1].message.includes('Intelligent UI Beta'), false, 'Commands must not carry over to the next turn');
+  assert.ok(sends[1].scene_meta.guide.includes('出图指南'));
+  assert.ok(sends[1].scene_meta.guide.includes('subagent 可并行'));
+  assert.equal(sends[1].scene_meta.guide.includes('智能 UI 协议'), false, 'Commands must not carry over to the next turn');
   await input.fill('生成 HTML 报告');
   await page.getByRole('button', { name: '添加附件和工具' }).click();
   await page.getByRole('menuitem', { name: /生成文档/ }).click();
@@ -81,8 +81,8 @@ try {
   await input.press('Tab');
   await input.pressSequentially('生成 Markdown 报告');
   await sent(2);
-  assert.ok(sends[2].message.includes('https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3'));
-  assert.equal(sends[2].message.includes('Intelligent UI Beta'), false);
+  assert.ok(sends[2].scene_meta.guide.includes('https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3'));
+  assert.equal(sends[2].scene_meta.guide.includes('智能 UI 协议'), false);
   await input.fill('生成表格');
   await page.getByRole('button', { name: '添加附件和工具' }).click();
   await page.getByRole('menuitem', { name: /使用云电脑/ }).click();
@@ -90,7 +90,7 @@ try {
   assert.ok((await input.textContent()).endsWith('生成表格'));
   await sent(3);
   assert.ok(sends[3].message.startsWith('/computer 生成表格'));
-  assert.ok(sends[3].message.includes('https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg'));
+  assert.ok(sends[3].scene_meta.guide.includes('https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg'));
   await input.fill('/云电脑');
   assert.equal(await picker.getByRole('option').count(), 1);
   await input.press('Tab');

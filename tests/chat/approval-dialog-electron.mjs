@@ -77,11 +77,11 @@ try {
     'Chat did not receive initial keyboard focus');
 
   const { port, token } = JSON.parse(await readFile(path.join(profile, '.portal-client.json'), 'utf8'));
-  const requestApproval = async (livePermissionMode = false) => {
+  const requestApproval = async (livePermissionMode = true) => {
     const response = await fetch('http://127.0.0.1:' + port + '/command', {
       method: 'POST', headers: { authorization: 'Bearer ' + token },
       body: JSON.stringify({ endpoint, verb: 'security-approve', args: JSON.stringify({
-        tool: 'portal_file_write', workspace: temporary, livePermissionMode, arguments: { path: 'approval-test-payload' },
+        tool: 'portal_file_write', taskId:'sub_report', reason:'Create report', workspace: temporary, livePermissionMode, arguments: { path: 'approval-test-payload' },
       }) }),
       signal: AbortSignal.timeout(20000),
     });
@@ -94,6 +94,11 @@ try {
   const settingsButton = dialog.getByRole('button', { name: '调整权限…', exact: true });
   const close = dialog.getByRole('button', { name: '关闭', exact: true });
   const permissionMenu = page.getByRole('menu', { name: '电脑操作权限' });
+  await page.locator('#options-trigger').click();
+  await page.locator('#client-settings-button').click();
+  assert.equal(await page.getByRole('tab',{name:'权限与审批',exact:true}).count(),0);
+  await page.locator('#close-client-settings').click();
+  await input.focus();
   const pendingId = () => page.evaluate(async () => (await window.beings.toolApprovalPending())?.id);
   const focusByTab = async (control, key = 'Tab') => {
     for (let step = 0; step < 8; step++) {
@@ -139,8 +144,22 @@ try {
   });
   await respond('allow-once', () => allow.click());
   await respond('deny', () => deny.click());
-  await respond('deny', () => page.keyboard.press('Escape'));
-  await respond('deny', () => close.click());
+  const resume=page.getByRole('button',{name:'等待审批',exact:true});
+  for (const dismiss of [()=>page.keyboard.press('Escape'),()=>close.click()]) {
+    await respond('allow-once',async()=>{
+      const id=await pendingId();
+      await dismiss();
+      await resume.waitFor();
+      assert.equal(await pendingId(),id);
+      await resume.click();
+      await allow.click();
+    });
+  }
+  const denyDeferred=async id=>{
+    await resume.waitFor();
+    assert.equal(await pendingId(),id);
+    await page.evaluate(key=>window.beings.answerToolApproval(key,false),id);
+  };
   await respond('allow-once', async () => {
     const id = await pendingId();
     await focusByTab(settingsButton, 'Shift+Tab');
@@ -187,6 +206,7 @@ try {
     await page.keyboard.down(key);
     // Space activates on release. Dismiss the first request while it is still held.
     if (key === 'Space') await page.keyboard.press('Escape');
+    if(key!=='Enter')await denyDeferred(firstQueuedId);
     assert.deepEqual(await firstQueued, { text: key === 'Enter' ? 'allow-once' : 'deny' });
     await secondOpened;
     const secondId = await pendingId();
@@ -196,13 +216,13 @@ try {
     assert.equal(await pendingId(), secondId, `Holding or releasing ${key} answered the next approval`);
     assert(await dialog.isVisible());
     await page.keyboard.press(key);
+    if(key==='Escape')await denyDeferred(secondId);
     assert.deepEqual(await secondQueued, { text: key === 'Escape' ? 'deny' : 'allow-once' });
     await dialog.waitFor({ state: 'hidden' });
     queuedRepeatIds.push(secondId);
   }
 
   const logFile = path.join(profile, 'logs', 'client-runtime.log');
-  let nativeCloseId;
   for (const action of ['settings', 'window-close-queued', 'window-close-then-request']) {
     const first = requestApproval();
     await allow.waitFor();
@@ -230,9 +250,10 @@ try {
       assert.equal(await pendingId(), firstId);
       await deny.click();
     } else {
-      nativeCloseId = firstId;
-      // A queued approval can reopen the window before macOS emits a hide event.
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+      assert.equal(await pendingId(),firstId);
+      await page.evaluate(key=>window.beings.answerToolApproval(key,false),firstId);
+      if(next)await app.evaluate(({ BrowserWindow })=>BrowserWindow.getAllWindows()[0].show());
     }
     assert.deepEqual(await first, { text: 'deny' });
     if (!next) {
@@ -253,7 +274,7 @@ try {
     await allow.waitFor();
     assert.equal(await pendingId(), nextId);
     assert(await allow.evaluate(button => document.activeElement === button));
-    await page.keyboard.press('Escape');
+    await deny.click();
     assert.deepEqual(await next, { text: 'deny' });
     await dialog.waitFor({ state: 'hidden' });
   }
@@ -268,7 +289,7 @@ try {
   assert.equal(await pendingId(), recoveredId);
   assert(await allow.evaluate(button => button === document.activeElement),
     'Loading the chat frame moved keyboard focus out of the recovered approval');
-  await page.keyboard.press('Escape');
+  await deny.click();
   assert.deepEqual(await reloaded, { text: 'deny' });
 
   // Connect the bundled engine to the same disposable Desktop. Observe both
@@ -311,7 +332,7 @@ try {
   // write. The fixture configuration must survive and subsequent saves work.
   const savedFile = path.join(profile, 'connection.json');
   const originalSettings = await readFile(savedFile, 'utf8');
-  for (const target of [savedFile, path.join(profile, 'connection.json.tmp', 'fixture')]) {
+  for (const target of [savedFile, path.join(profile, 'connection.json.tmp', 'fixture'), path.join(profile, 'work-agent-connections.json')]) {
     const call = requestWrite('fixture', target);
     await allow.click();
     await waitFor(() => replies.has(call), 'Profile boundary check did not settle');
@@ -327,8 +348,11 @@ try {
     assert(id);
     // Let a second real write queue behind the visible one before switching.
     const queuedWrite = decision === 'allow' ? requestWrite('queued') : undefined;
-    await chooseMode(/始终允许/);
-    assert.equal(await pendingId(), id);
+    if(queuedWrite)await waitFor(async () => (await readFile(logFile,'utf8')).includes('"event":"queued","behindId":"'+id+'"'),'second write not queued');
+    await chooseMode(/完全访问/);
+    const fresh=await pendingId();
+    assert(fresh&&fresh!==id);
+    await assert.rejects(page.evaluate(key=>window.beings.answerToolApproval(key,true),id));
     assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'full-access');
     const next = 'next-' + decision;
     if (decision === 'allow') {
@@ -344,7 +368,7 @@ try {
     await waitFor(() => replies.has(nextCall), 'Next Rust call did not use the new permission mode');
     assert.equal(await readFile(path.join(temporary, next + '.txt'), 'utf8'), next);
     if (decision === 'allow') await app.evaluate(() => globalThis.finishFixturePicker());
-    assert.equal(await pendingId(), id);
+    assert.equal(await pendingId(), fresh);
     assert(!replies.has(currentCall));
     const currentFile = path.join(temporary, current + '.txt');
     await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
@@ -357,9 +381,13 @@ try {
       await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
     } else {
       assert.equal(await readFile(currentFile, 'utf8'), current);
-      await waitFor(() => replies.has(queuedWrite), 'Queued write asked again after switching to full access');
+      assert(!replies.has(queuedWrite),'Pending request bypassed the reviewer');
+      await allow.click();
+      await waitFor(() => replies.has(queuedWrite), 'Queued write did not finish');
       assert.equal(await readFile(path.join(temporary, 'queued.txt'), 'utf8'), 'queued');
-      assert.deepEqual(await requestApproval(true), { text: 'use-current-mode' });
+      const alreadyRequested=requestApproval(true);
+      await allow.click();
+      assert.deepEqual(await alreadyRequested,{text:'allow-once'});
       assert.equal(await pendingId(), undefined);
     }
     await dialog.waitFor({ state: 'hidden' });
@@ -385,7 +413,6 @@ try {
     log = await readFile(logFile, 'utf8');
     return log.includes(fields('closed', repeatId) + ',"suppressedRepeats":2')
       && queuedRepeatIds.every(id => log.includes(fields('closed', id) + ',"suppressedRepeats":1'))
-      && log.includes(fields('settled', nativeCloseId) + ',"source":"window-close","outcome":"denied"')
       && log.includes(fields('received', recoveredId) + ',"source":"pending"');
   }, 'Approval diagnostics were not persisted');
   for (const event of ['requested', 'publish-sent', 'received', 'opened', 'submitting', 'answer-received', 'settled', 'answer-acknowledged']) {

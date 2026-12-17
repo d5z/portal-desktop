@@ -71,7 +71,6 @@ function DependencyGraph({ steps, names, editor, editStep }: StepViewProps) {
 export function PlanSteps({
   steps,
   setSteps,
-  manual,
   names,
   editor,
   editStep,
@@ -79,7 +78,6 @@ export function PlanSteps({
   rowForm,
 }: StepViewProps & {
   setSteps: (steps: PlanStep[]) => void;
-  manual: boolean;
   canvas: boolean;
   rowForm: ReactNode;
 }) {
@@ -93,10 +91,9 @@ export function PlanSteps({
       ) : (
         <ol className={styles.planRows}>
           {steps.map((s, i) => {
-            const needsInstruction = manual && s.included && !s.instruction.trim();
             const details = [
-              !s.included && !manual && t('excluded'),
-              (manual || s.executor) && names[s.executor],
+              !s.included && t('excluded'),
+              s.executor && names[s.executor],
               s.modelSelection?.model,
               s.after.length > 0 &&
                 t('waitingFor', {
@@ -104,7 +101,6 @@ export function PlanSteps({
                     .map((n) => t('quotedTitle', { title: steps[n - 1].title }))
                     .join(listSeparator),
                 }),
-              needsInstruction && t('addDeliveryRequirements'),
             ]
               .filter(Boolean)
               .join(' · ');
@@ -134,14 +130,7 @@ export function PlanSteps({
                 >
                   <span>
                     <strong>{s.title}</strong>
-                    {details && (
-                      <small
-                        id={`${detailId}-step-${i}`}
-                        data-incomplete={needsInstruction || undefined}
-                      >
-                        {details}
-                      </small>
-                    )}
+                    {details && <small id={`${detailId}-step-${i}`}>{details}</small>}
                   </span>
                   <Icon
                     name="chat-edit"
@@ -152,13 +141,13 @@ export function PlanSteps({
                     strokeWidth="1.6"
                   />
                 </button>
-                {!manual && editor?.kind === 'step' && editor.index === i && rowForm}
+                {editor?.kind === 'step' && editor.index === i && rowForm}
               </li>
             );
           })}
         </ol>
       )}
-      {!manual && editor?.kind === 'step' && (canvas || editor.index === steps.length) && rowForm}
+      {editor?.kind === 'step' && (canvas || editor.index === steps.length) && rowForm}
     </>
   );
 }

@@ -8,7 +8,6 @@ import {
   attachmentRecord,
   attachmentProgressData,
   AttachmentMessages,
-  messageMarker,
   type AttachmentMessage,
   type AttachmentRequest,
 } from './messages';
@@ -68,6 +67,7 @@ export async function readParsed(
     if (count > total!) throw new Error(t('attachmentSectionCountMismatch'));
   } while (cursor);
   if (count !== total) throw new Error(t('missingAttachmentSections'));
+  if (truncated && /[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
   return { text, truncated };
 }
 function delay(signal: AbortSignal) {
@@ -236,5 +236,8 @@ export async function prepareAttachments(input: {
     }
   }
   show(await views.get(view.message_id, true));
-  return `${input.text}\n\n${attachmentContextHeading}\n${contexts.join('\n\n')}\n\n${messageMarker(view.message_id)}`;
+  return {
+    client_ref: view.message_id,
+    guide: `${attachmentContextHeading}\n${contexts.join('\n\n')}`,
+  };
 }

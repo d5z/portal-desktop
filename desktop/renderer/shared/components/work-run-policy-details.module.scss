@@ -1,0 +1,18 @@
+.policy {
+  min-width: 0;
+  color: var(--secondary, var(--text-dim));
+  font-size: var(--font-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  > summary {
+    width: fit-content;
+    cursor: pointer;
+    padding-block: 3px;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--text);
+    }
+  }
+}
