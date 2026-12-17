@@ -67,6 +67,7 @@ export function useMessageScroll(
     frame = useRef(0);
   const touchY = useRef(0);
   const reading = useRef<{
+    id: string | undefined;
     node: Element;
     offset: number;
     scrollTop: number;
@@ -89,6 +90,7 @@ export function useMessageScroll(
           (index) => ordered.current[index].getBoundingClientRect().bottom,
         )
       ];
+    const id = node?.getAttribute('data-message-id') ?? undefined;
     // Anchor the visible block inside a long reply, not its offscreen beginning.
     if (node && node.getBoundingClientRect().top < boundary) {
       let anchor: Element = node.querySelector('.message-bubble-body') || node;
@@ -113,7 +115,7 @@ export function useMessageScroll(
     const offset = node ? node.getBoundingClientRect().top - top : el.clientHeight;
     reading.current =
       node && offset < el.clientHeight
-        ? { node, offset, scrollTop: el.scrollTop, width: el.clientWidth }
+        ? { id, node, offset, scrollTop: el.scrollTop, width: el.clientWidth }
         : null;
   }, [container, scrollLock]);
   const releaseAnchor = useCallback(() => {
@@ -258,6 +260,9 @@ export function useMessageScroll(
   return {
     container,
     viewport,
+    get readingId() {
+      return reading.current?.id;
+    },
     commitRange,
     navigate,
     scrollLock,

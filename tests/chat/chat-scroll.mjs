@@ -270,7 +270,8 @@ try {
 
   event(heldResponse, 'message_stop', {});
   event(heldResponse, 'content_block_delta', { delta: { text: '第二条回复开始。' } });
-  await frame.getByText('第二条回复开始。', { exact: true }).waitFor();
+  const secondReply = frame.getByText('第二条回复开始。', { exact: true });
+  await secondReply.waitFor();
   for (let i = 0; i < 30; i++) {
     event(heldResponse, 'content_block_delta', { delta: { text: `\n\n第二条跟随段落 ${i}，验证同一轮回复经过工具阶段后仍会跟随底部。` } });
   }
@@ -278,7 +279,9 @@ try {
   await expectBottom('A later reply in the same turn follows the bottom');
   event(heldResponse, 'message_stop', {});
   await browser.contexts()[0].grantPermissions(['clipboard-read', 'clipboard-write']);
-  const copyTarget = frame.locator('.message.being:not(.thinking-indicator):not(.consecutive)').last();
+  // The first reply can be virtualized while the second one fills the viewport.
+  await secondReply.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const copyTarget = frame.locator('.message.being').filter({ hasText: '开始回复。' });
   const copy = copyTarget.getByRole('button', { name: '复制正文', exact: true });
   await copy.focus();
   await copy.press('Enter');

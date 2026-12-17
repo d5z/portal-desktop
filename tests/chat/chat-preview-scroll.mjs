@@ -38,6 +38,8 @@ try {
   const chat = page.frameLocator('#chat');
   const messages = chat.locator('#messages');
   const card = chat.getByRole('button', { name: '预览文件：report.pdf', exact: true });
+  // The long reply with this file is outside the initial virtualized window.
+  await chat.getByRole('button', { name: /跳转到提问 8：测试提问 14/ }).click();
   await card.waitFor();
   const settle = () => messages.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const paragraph = card.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," message ")][1]').locator('p').filter({ hasText: '说明段落 10：' });
@@ -57,9 +59,11 @@ try {
   await next.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }));
   await settle();
   const moved = (await next.boundingBox()).y;
+  const reading = await next.elementHandle();
   await page.getByRole('button', { name: '关闭文件预览' }).click();
   await settle();
   const after = (await next.boundingBox()).y;
+  assert.ok(await reading.evaluate(node => node.isConnected), 'Closing a preview keeps the visible paragraph mounted');
   assert.ok(Math.abs(after - moved) < 3, `Closing a preview preserves the new reading paragraph: ${moved} -> ${after}`);
   assert.deepEqual(errors, []);
   console.log('PASS: opening, resizing and closing side panels preserve the reading position, including scrolling while a panel is open.');

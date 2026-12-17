@@ -905,9 +905,20 @@ function VirtualTranscript({
   });
   // The reader compensates for wrapping and delayed media within a bubble.
   virtual.shouldAdjustScrollPositionOnItemSizeChange = () => false;
+  const candidates = virtual.getVirtualItems();
+  const range = virtual.range;
+  // Row measurements can arrive before the scroll event for a reflow correction.
+  // Preserve the paragraph's row until the virtual range catches up.
+  const readingId = reader.readingId;
+  const reading = readingId && candidates.find((row) => row.key === readingId);
   const rows = limitOverscan(
-    virtual.getVirtualItems(),
-    virtual.range,
+    candidates,
+    range && reading
+      ? {
+          startIndex: Math.min(range.startIndex, reading.index),
+          endIndex: Math.max(range.endIndex, reading.index),
+        }
+      : range,
     virtual.scrollRect?.height ?? 0,
   );
   const first = rows[0],

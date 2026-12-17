@@ -68,16 +68,17 @@ try{
   await sentTable.locator('button[aria-haspopup="dialog"]').press('Enter');
   const tablePreview = sentTable.locator('.markdown-table-preview');
   await tablePreview.waitFor();
-  const preview = frame.locator('.message.user .markdown-preview');
   const foreground = await sentTable.evaluate(el => getComputedStyle(el).color);
-  assert.equal(await preview.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)',
-    'The Markdown preview must show the sent code block background behind its text');
   for (const selector of ['.markdown-table-actions button', '.markdown-table-preview td']) {
     assert.equal(await sentTable.locator(selector).first().evaluate(el => getComputedStyle(el).color),
       foreground, `Sent table foreground must remain readable on ${selector}`);
   }
   await page.keyboard.press('Escape');
   await tablePreview.waitFor({state:'detached'});
+  await questions.nth(7).click();
+  const preview = frame.locator('.message.user .markdown-preview');
+  assert.equal(await preview.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)',
+    'The Markdown preview must show the sent code block background behind its text');
   await page.setViewportSize({width:1440,height:900});
   await mkdir('test-results',{recursive:true});
   const composerBefore=await frame.locator('#input-area').boundingBox();
@@ -87,6 +88,7 @@ try{
     return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   });
   assert.equal(columnWidth, composerBefore.width, 'Desktop bubble view aligns with the composer');
+  await questions.first().click();
   await frame.locator('#chat-jump-latest').click();
   const photos = frame.getByRole('group', {name:'3 张图片',exact:true});
   await photos.locator('.stack-card[data-top]').getByRole('button',{name:'预览 第一张示例图'}).waitFor();
