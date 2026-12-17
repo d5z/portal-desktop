@@ -371,123 +371,195 @@
 }
 
 section.dialog:global(#tool-approval-dialog) {
-  border: 1px solid var(--neutral-border);
+  display: grid;
+  gap: 14px;
+  box-sizing: border-box;
+  width: min(560px, 100%);
+  max-height: none;
+  margin-block: 10px;
+  padding: clamp(12px, 4vw, 20px);
+  overflow: visible;
+  overflow-wrap: anywhere;
+  color: var(--dialogue-ink);
   background: var(--dialogue-card);
-  border-radius: 22px;
-  box-shadow: var(--dialogue-shadow);
+  border: 0;
+  border-radius: 24px;
+  box-shadow:
+    0 22px 50px #0000001a,
+    0 2px 4px #0000000a;
 
+  .header,
+  .body,
+  .footer {
+    min-width: 0;
+    padding: 0;
+  }
   .header {
-    padding: 20px 20px 12px;
-    gap: 10px;
+    gap: 12px;
+    flex-wrap: wrap;
+    > div {
+      flex: 1 1 155px;
+      min-width: 0;
+    }
+    h2 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    p {
+      margin-top: 3px;
+      font-size: 12px;
+    }
   }
-  .headerIcon,
-  .request {
-    background: var(--neutral-main);
-    border-radius: 12px;
-  }
-  .request {
-    padding: 14px;
-    border: 1px solid var(--neutral-border);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+  .headerIcon {
+    width: 36px;
+    height: 36px;
+    background: var(--dialogue-inset);
+    border: 0;
+    border-radius: 10px;
+    &::before {
+      content: '';
+      width: 18px;
+      height: 18px;
+      background: currentColor;
+      mask: url('../assets/dialogue/shield.svg') center / contain no-repeat;
+      forced-color-adjust: none;
+    }
   }
   .pendingBadge {
-    flex: none;
     margin-inline-start: auto;
-    padding: 4px 10px;
-    border-radius: var(--radius-pill);
-    font-size: var(--font-caption);
-    color: light-dark(#945500, #ffcb72);
-    background: color-mix(in srgb, currentColor 12%, transparent);
-    @media (max-width: 500px) {
-      display: none;
-    }
+    padding: 3px 9px;
+    border-radius: 10px;
+    font-size: 11px;
+    color: light-dark(#9a5b00, #ffcb72);
+    background: #f5a52424;
+  }
+  .body {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  .action {
+    font-size: 14px;
+    margin: 0;
+  }
+  .note {
+    margin: 0;
+    color: var(--secondary);
+    font-size: 11px;
+  }
+  .request {
+    max-height: min(28vh, 260px);
+    padding: 14px;
+    background: var(--dialogue-paper);
+    border-radius: 12px;
+    border: 1px solid var(--dialogue-edge);
   }
   .footer {
     border: 0;
-    padding: 14px 20px 20px;
+    justify-content: flex-start;
     button {
+      padding: 8px 16px;
+      font: 500 13px/16px var(--font-sans);
+      white-space: normal;
+      border: 0;
       border-radius: var(--radius-pill);
+      &.manage {
+        background: var(--dialogue-inset);
+        color: var(--dialogue-ink);
+        margin: 0;
+      }
       &:hover:not([aria-disabled='true']) {
-        background: var(--navigation-hover);
+        background: var(--dialogue-disabled);
       }
       &:global(.primary) {
         background: var(--dialogue-primary);
         color: var(--dialogue-on-primary);
         &:hover:not([aria-disabled='true']) {
-          background: color-mix(in srgb, var(--dialogue-primary), var(--dialogue-on-primary) 15%);
+          background: var(--dialogue-hover);
         }
+      }
+      @media (pointer: coarse) {
+        min-height: 44px;
       }
     }
   }
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  box-sizing: border-box;
-  width: min(560px, 100%);
-  max-height: none;
-  margin-block: 10px;
-  overflow: visible;
-  .request {
-    max-height: min(28vh, 260px);
-    overflow: auto;
-  }
-  .header,
-  .body,
-  .footer {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .body {
-    padding: 0 20px;
-  }
-  .footer {
-    justify-content: flex-start;
-  }
-  .footer .manage {
-    background: var(--neutral-inset);
-    margin-left: 0;
-    margin-right: 0;
-  }
-  .footer button:global(.primary) {
-    order: -1;
+  @media (forced-colors: active) {
+    &,
+    .footer button {
+      border: 1px solid ButtonText;
+    }
   }
 }
 
 .command {
-  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   padding: 14px;
-  background: var(--neutral-inset);
+  background: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 5%);
   border-radius: 12px;
   > div {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
+    &:empty {
+      display: none;
+    }
   }
   small {
     background: var(--dialogue-card);
-    border-radius: 6px;
-    padding: 3px 7px;
-    font-size: var(--font-caption);
+    border: 1px solid var(--dialogue-edge);
+    border-radius: 8px;
+    padding: 3px 8px;
+    font-size: 11px;
   }
   > pre {
-    margin: 10px 0;
+    margin: 0;
     padding: 0;
     background: none;
-  }
-  summary {
-    font-size: var(--font-xs);
-  }
-  pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding: 14px;
-    border-radius: 12px;
-    background: var(--neutral-main);
     max-height: 160px;
     overflow: auto;
+    font:
+      13px/1.5 ui-monospace,
+      Consolas,
+      monospace;
+    &::before {
+      content: '>_ ';
+      color: var(--secondary);
+    }
+  }
+  > p {
+    margin: 0;
+    font-size: 11px;
+    color: var(--secondary);
+    white-space: pre-wrap;
   }
   summary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
     cursor: pointer;
+    &:hover {
+      text-decoration: underline;
+    }
+    &::after {
+      content: '';
+      width: 12px;
+      height: 12px;
+      background: currentColor;
+      mask: url('../assets/dialogue/expand.svg') center / contain no-repeat;
+      forced-color-adjust: none;
+    }
+  }
+  details[open] summary {
+    margin-bottom: 10px;
+    &::after {
+      transform: rotate(180deg);
+    }
   }
 }
 .receipt {
@@ -531,5 +603,24 @@ section.dialog:global(#tool-approval-dialog) {
     overflow-wrap: anywhere;
     max-height: 260px;
     overflow: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .command details {
+    &::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 200ms ease-out,
+        content-visibility 200ms allow-discrete;
+    }
+    &[open]::details-content {
+      block-size: auto;
+    }
+    summary::after {
+      transition: transform 180ms ease-out;
+    }
   }
 }

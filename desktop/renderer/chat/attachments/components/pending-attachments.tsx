@@ -6,7 +6,7 @@ import { ImageViewer } from '../../../shared/components/image-viewer';
 import type { ComposerHandle } from '../../../shared/components/rich-composer';
 import { deliveryGlyph } from '../../../shared/lib/delivery-glyph';
 import pendingPdf from '../../../shared/assets/delivery/pending.svg';
-import remove from '../../../shared/assets/delivery/remove.svg';
+import { Icon } from '../../../shared/icons/icon';
 import { formatBytes } from '../../../shared/lib/format-bytes';
 import type { Attachment, PendingAttachment } from '../../models/chat';
 
@@ -105,6 +105,7 @@ export function PendingAttachments({
                 <div
                   className={`pending-file${thumbnail ? ' pending-file-image' : ''}`}
                   key={file.draftId}
+                  data-reading={file.loading || undefined}
                 >
                   <div
                     className="pending-file-content"
@@ -160,7 +161,7 @@ export function PendingAttachments({
                         onRemove(i);
                       }}
                     >
-                      <img src={remove} alt="" />
+                      <Icon name="chat-close" width={14} height={14} strokeWidth={2.5} />
                     </button>
                   </div>
                 </div>

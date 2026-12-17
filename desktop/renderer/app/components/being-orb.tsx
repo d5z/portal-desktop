@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 import type { ChatSceneActivity } from '../../../shared/chat/activity';
 import { t } from '../../locales/app';
 import orb from '../assets/being-light.jpg?url&inline';
+import done from '../assets/orb/done.webp';
+import error from '../assets/orb/error.webp';
+import idle from '../assets/orb/idle.webp';
+import thinking from '../assets/orb/thinking.webp';
+import waiting from '../assets/orb/waiting.webp';
+import working from '../assets/orb/working.webp';
 import styles from './being-orb.module.scss';
+
+const animations = { done, error, idle, thinking, waiting, working };
 
 function orbState(online: boolean, pending: boolean, activity?: ChatSceneActivity) {
   if (!online) return 'offline';
@@ -47,6 +55,7 @@ export function BeingOrb({
   online,
   pending,
   activity,
+  visible,
 }: {
   name: string;
   initial?: string;
@@ -55,19 +64,21 @@ export function BeingOrb({
   online: boolean;
   pending: boolean;
   activity?: ChatSceneActivity;
+  visible: boolean;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const state = orbState(online, pending, activity);
   // A completed turn from history must not animate when the panel opens.
   const [completion, setCompletion] = useState<'idle' | 'armed' | 'playing'>('idle');
-  const active = state === 'thinking' || state === 'working' || state === 'waiting';
+  const active = visible && (state === 'thinking' || state === 'working' || state === 'waiting');
   if (active && completion !== 'armed') setCompletion('armed');
   else if (state === 'done' && completion === 'armed') setCompletion('playing');
   else if (!active && state !== 'done' && completion !== 'idle') setCompletion('idle');
 
   useEffect(() => {
     if (completion !== 'playing') return;
-    const timer = window.setTimeout(() => setCompletion('idle'), 420);
+    // One cycle of done.webp; do not loop a completed turn.
+    const timer = window.setTimeout(() => setCompletion('idle'), 5940);
     return () => window.clearTimeout(timer);
   }, [completion]);
   const phase = state === 'done' && completion !== 'playing' ? 'idle' : state;
@@ -82,7 +93,12 @@ export function BeingOrb({
         {imageFailed ? (
           initial || 'B'
         ) : (
-          <img src={orb} alt="" draggable={false} onError={() => setImageFailed(true)} />
+          <picture>
+            {visible && phase !== 'offline' && (
+              <source media="(prefers-reduced-motion: no-preference)" srcSet={animations[phase]} />
+            )}
+            <img src={orb} alt="" draggable={false} onError={() => setImageFailed(true)} />
+          </picture>
         )}
       </div>
       <h2>{name}</h2>

@@ -8,6 +8,8 @@ export interface ApprovalPrompt {
   detail: string;
   signal: AbortSignal;
   command?: string;
+  workspace?: string;
+  timeoutSeconds?: number;
   isolation?: string;
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
@@ -76,6 +78,11 @@ export class ToolApproval {
         command:
           value.tool === 'portal_exec' && typeof value.arguments.command === 'string'
             ? escapeControls(value.arguments.command)
+            : undefined,
+        workspace: escapeControls(value.workspace),
+        timeoutSeconds:
+          typeof value.arguments.timeout_secs === 'number'
+            ? value.arguments.timeout_secs
             : undefined,
         isolation,
         conversation: request.sceneId

@@ -51,9 +51,9 @@
   display: grid;
   min-width: 0;
   overflow: clip;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
+  border: 1px solid var(--dialogue-edge);
+  border-radius: 16px;
+  background: var(--settings-card);
 }
 
 .list {
@@ -80,8 +80,8 @@
 }
 
 .list button[aria-pressed='true'] {
-  background: var(--selection-face);
-  box-shadow: var(--selection-shadow);
+  background: var(--settings-active);
+  box-shadow: var(--dialogue-shadow);
 }
 
 .list button:hover:not([aria-pressed='true']),

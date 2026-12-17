@@ -4,8 +4,8 @@
 }
 
 #client-settings-dialog .connector-toolbar {
-  gap: 16px;
-  margin-bottom: 28px;
+  gap: 12px;
+  margin-bottom: 20px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
@@ -13,11 +13,13 @@
 #client-settings-dialog .connector-search input {
   height: 36px;
   min-height: 36px;
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
+  border-color: var(--dialogue-edge);
+  background: var(--settings-card);
 }
 
 #client-settings-dialog .connector-group {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 #client-settings-dialog .connector-group h3 {
@@ -33,18 +35,20 @@
 }
 
 #client-settings-dialog .connector-grid {
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 308px), 1fr));
+  gap: 12px;
 }
 
 #client-settings-dialog .connector-card {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 64px;
-  padding: 11px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--settings-page);
+  min-width: 0;
+  min-height: 72px;
+  padding: 12px 14px;
+  border: 1px solid var(--dialogue-edge);
+  border-radius: 16px;
+  background: var(--settings-card);
   transition:
     background-color 140ms ease,
     border-color 140ms ease;
@@ -54,7 +58,7 @@
 
     &:hover {
       border-color: color-mix(in srgb, var(--secondary) 22%, var(--line));
-      background: var(--settings-hover);
+      background: var(--dialogue-paper);
     }
   }
 
@@ -90,22 +94,22 @@
 
   .connector-local-status {
     -webkit-line-clamp: 1;
-    color: var(--accent);
+    color: var(--secondary);
   }
 }
 
-#client-settings-dialog .connector-card-action {
+#client-settings-dialog .settings-inline-body button.connector-card-action {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   min-width: 48px;
-  height: 30px;
-  padding: 0 11px;
+  min-height: 32px;
+  padding: 4px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--control);
-  color: var(--secondary);
+  border-radius: var(--radius-pill);
+  background: var(--dialogue-inset);
+  color: var(--dialogue-ink);
   font-size: var(--font-xs);
   font-weight: 500;
   white-space: nowrap;

@@ -1,5 +1,12 @@
 import { ChatApprovalSlot, type ApprovalReceipt } from '../../shared/components/chat-host';
-import { useCallback, useState, useContext, type ComponentProps } from 'react';
+import {
+  useCallback,
+  useState,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+} from 'react';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
 import { ChatMessages, type ChatViewProps } from './messages';
@@ -78,6 +85,81 @@ export function ChatFlow({
     [approvalSlot],
   );
   const { visibleItems } = groupedMessages;
+  const scope = JSON.stringify([
+    state.currentScene.sceneId,
+    state.historyEpoch,
+    state.historyScope,
+    state.showSbsMessages,
+  ]);
+  const previous = useRef<{ scope: string; tail?: string } | null>(null);
+  useLayoutEffect(() => {
+    // Only animate a new suffix. Paging, switching scenes and stream patches reuse rows.
+    const last = previous.current;
+    const end = visibleItems.findLastIndex(
+      (item) =>
+        item.kind === 'message' &&
+        item.role !== 'system' &&
+        (item.text || item.attachmentUploads?.length || item.attachmentViews?.length),
+    );
+    const tail = visibleItems[end]?.id;
+    previous.current = { scope, tail };
+    if (
+      !state.desktop ||
+      !reader.scrollLock.current ||
+      !last ||
+      last.scope !== scope ||
+      last.tail === tail ||
+      state.historyLoading ||
+      state.historyRefreshing ||
+      !tail ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return;
+    const start = last.tail ? visibleItems.findLastIndex((item) => item.id === last.tail) + 1 : 0;
+    const now = Date.now();
+    let stagger = 0;
+    for (let i = start; i <= end; i++) {
+      const item = visibleItems[i];
+      if (
+        item.kind !== 'message' ||
+        item.role === 'system' ||
+        (!item.text && !item.attachmentUploads?.length && !item.attachmentViews?.length) ||
+        (!item.streaming &&
+          state.sendingMessageId !== item.id &&
+          (item.historySeq || !item.createdAt || Math.abs(now - item.createdAt) > 2000))
+      )
+        continue;
+      const row = messageElements.current.get(item.id);
+      if (!row || row.dataset.arrival) continue;
+      const bubble = row.querySelector<HTMLElement>('.message-bubble-body');
+      if (!bubble) continue;
+      const sent = item.role === 'user';
+      let x = 0,
+        y = 12;
+      if (sent) {
+        const input = row.ownerDocument.getElementById('input-row')?.getBoundingClientRect();
+        const target = bubble.getBoundingClientRect();
+        if (input?.width && target.width) {
+          x = Math.min(0, input.left + 48 - target.left);
+          y = Math.max(24, Math.min(88, input.top - target.top));
+        }
+      }
+      row.dataset.arrival = item.role;
+      bubble.animate(
+        [
+          { translate: `${x}px ${y}px`, scale: sent ? '0.9' : '0.98', opacity: 0 },
+          { translate: '0 0', scale: '1', opacity: 1 },
+        ],
+        {
+          duration: sent ? 310 : 230,
+          delay: stagger,
+          fill: 'backwards',
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        },
+      );
+      stagger = Math.min(160, stagger + 55);
+    }
+  }, [scope, state, visibleItems, messageElements, reader.scrollLock]);
   return (
     <>
       <div

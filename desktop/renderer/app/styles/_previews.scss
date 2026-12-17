@@ -631,3 +631,18 @@ button.being-history-row:hover {
   border: 0;
   background: var(--bg);
 }
+
+// WorkspaceDrawer owns the panel size and direction. Reveal only its contents.
+@media (prefers-reduced-motion: no-preference) {
+  .file-preview-panel[data-open='true'] > .client-file-body {
+    transform-origin: top center;
+    animation: preview-content-in 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+}
+@keyframes preview-content-in {
+  from {
+    opacity: 0;
+    scale: 0.975;
+    translate: 0 8px;
+  }
+}

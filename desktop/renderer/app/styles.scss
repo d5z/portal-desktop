@@ -43,3 +43,15 @@
 @use './styles/settings/navigation' as settings-navigation;
 @use '../shared/styles/segmented-tabs';
 @use './styles/dialogue';
+
+.rail-glyph {
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  forced-color-adjust: none;
+  @each $icon in chat, work, search, more, settings {
+    &[data-navigation-icon='rail-#{$icon}'] {
+      mask: url('../shared/assets/dialogue/#{$icon}.svg') center / contain no-repeat;
+    }
+  }
+}

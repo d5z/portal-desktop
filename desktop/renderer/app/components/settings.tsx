@@ -186,11 +186,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     if (!open || activeTab !== 'apps') setConnectorDetail(null);
   }, [open, activeTab]);
   useLayoutEffect(() => {
-    if (open && compact)
+    if (open && !tabQuery)
       document
         .getElementById(`settings-tab-${activeTab}`)
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeTab, open, compact]);
+  }, [activeTab, open, compact, tabQuery]);
   useEffect(() => {
     if (open && activeTab === 'plugins') void dshRuntime.refresh().catch(app.toast);
   }, [open, activeTab, app]);
@@ -263,7 +263,14 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
       app.openConnectionSettings('subagent');
   }, [app, open, activeTab, route]);
   const selectTab = async (next: string) => {
-    if (busy || next === activeTab) return;
+    if (busy) return;
+    if (next === activeTab) {
+      if (tabQuery) {
+        setTabQuery('');
+        heading.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (route && !(await leave())) return;
     setTabQuery('');
     setConnectorDetail(null);
@@ -339,6 +346,24 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               placeholder={t('searchSettings')}
               value={tabQuery}
               onChange={(event) => setTabQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Escape' && tabQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setTabQuery('');
+                }
+                if (
+                  busy ||
+                  !visibleSettingsTabs.length ||
+                  !['Enter', 'ArrowDown'].includes(event.key)
+                )
+                  return;
+                event.preventDefault();
+                const first = document.getElementById(`settings-tab-${visibleSettingsTabs[0].id}`);
+                if (event.key === 'Enter' && normalizedTabQuery) first?.click();
+                else first?.focus();
+              }}
             />
           </label>
           <button

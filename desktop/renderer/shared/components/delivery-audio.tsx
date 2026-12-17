@@ -3,7 +3,6 @@ import { useAudioPeaks } from '../hooks/use-audio-peaks';
 import { useDeliveryURL } from './being-file-cover';
 import { t } from '../locales/common';
 import styles from './being-files.module.scss';
-import play from '../assets/delivery/play.svg';
 const clock = (seconds: number) =>
   Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 export function DeliveryAudio({
@@ -50,7 +49,7 @@ export function DeliveryAudio({
           else void audio.play().catch(fail);
         }}
       >
-        {playing ? 'Ⅱ' : <img src={play} alt="" />}
+        {playing ? 'Ⅱ' : <span aria-hidden="true" />}
       </button>
       <div className={styles.wave}>
         {peaks.map((peak, i) => (

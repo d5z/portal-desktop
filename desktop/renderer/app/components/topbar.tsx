@@ -12,7 +12,6 @@ import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-
 import { NavigationMenuMotion } from '../../shared/components/animate-ui/navigation-menu-motion';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
-import { NavigationIcon } from '../../shared/icons/navigation';
 import { SbsControl } from '../../shared/components/sbs-control';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -240,7 +239,11 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                 toggle(!expanded);
               }}
             >
-              <NavigationIcon name="rail-settings" />
+              <span
+                className="rail-glyph"
+                aria-hidden="true"
+                data-navigation-icon="rail-settings"
+              />
             </summary>
             <AnimatePresence>
               {expanded && (

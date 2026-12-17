@@ -1,21 +1,23 @@
 /* Settings uses the same quiet panel language as the rest of the client. */
 #client-settings-dialog {
-  --settings-page: var(--workspace-panel);
-  --settings-sidebar: var(--theme-settings-sidebar, var(--surface));
-  --settings-card: var(--utility-group);
-  --settings-hover: var(--hover);
-  --settings-active: var(--navigation-selected);
+  --settings-page: var(--dialogue-canvas);
+  --settings-gutter: clamp(20px, 3vw, 36px);
+  --utility-divider: var(--dialogue-edge);
+  --settings-sidebar: var(--theme-settings-sidebar, var(--dialogue-frame));
+  --settings-card: var(--dialogue-card);
+  --settings-hover: color-mix(in srgb, var(--dialogue-ink) 6%, transparent);
+  --settings-active: var(--dialogue-card);
 
   width: min(1120px, calc(100vw - 48px));
   height: min(820px, calc(100dvh - 48px));
   border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  border-radius: var(--radius-dialog);
+  border-radius: 24px;
   background: var(--settings-page);
   box-shadow: var(--dialog-shadow);
 }
 
 #client-settings-dialog .client-settings-content {
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: clamp(186px, 19vw, 216px) minmax(0, 1fr);
   grid-template-rows: 88px minmax(0, 1fr);
   background: var(--settings-page);
 }
@@ -68,7 +70,7 @@
 #client-settings-dialog .settings-tabs button[aria-selected='true']:hover:not(:disabled) {
   background: var(--settings-active);
   color: var(--text);
-  box-shadow: var(--selection-shadow);
+  box-shadow: var(--dialogue-shadow);
   font-weight: 600;
 }
 
@@ -104,7 +106,7 @@
 
 #client-settings-dialog .dialog-body,
 #client-settings-dialog .settings-inline-body {
-  padding: 0 36px 44px;
+  padding: 0 var(--settings-gutter) 32px;
   background: var(--settings-page);
   scrollbar-color: var(--muted) transparent;
 }
@@ -303,8 +305,8 @@
 }
 
 #client-settings-dialog .client-settings-content > .dialog-heading #close-client-settings {
-  right: 22px;
-  top: 22px;
+  right: 18px;
+  top: 18px;
   border-radius: var(--radius-lg);
 }
 
@@ -312,11 +314,12 @@
   #client-settings-dialog {
     width: calc(100vw - 24px);
     height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
     border-radius: var(--radius-bubble);
   }
 
   #client-settings-dialog .client-settings-content {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 64px auto minmax(0, 1fr);
   }
 
@@ -493,4 +496,125 @@
 #client-settings-dialog .town-pair-actions button,
 #client-settings-dialog .town-connection-state button {
   flex-shrink: 0;
+}
+
+#client-settings-dialog {
+  .settings-inline-body {
+    container: preferences / inline-size;
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--dialogue-glow) transparent;
+    scroll-padding-block: 12px;
+  }
+  .settings-inline-body :is(.portal-card, .portal-config, .settings-plugin-link),
+  #settings-panel .llm-current,
+  .settings-item-list > .settings-item,
+  .town-connection-state {
+    border: 1px solid var(--dialogue-edge);
+    border-radius: 16px;
+    background: var(--settings-card);
+    box-shadow: none;
+  }
+  .settings-inline-body .settings-plugin-link:hover:not(:disabled),
+  .shortcut-settings-row:focus-within {
+    background: var(--dialogue-paper);
+  }
+  .settings-inline-body button:is(.primary, .secondary, .btn-apply, .download-setting-change) {
+    border-radius: var(--radius-pill);
+    padding-inline: 16px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .settings-inline-body button.primary:not(:disabled, [aria-disabled='true'], .danger) {
+    background: var(--dialogue-primary);
+    color: var(--dialogue-on-primary);
+    border-color: transparent;
+    &:hover {
+      background: var(--dialogue-hover);
+    }
+    &:active {
+      background: var(--dialogue-pressed);
+    }
+  }
+  :is(.settings-inline-form, .model-settings-content)
+    :is(input:not([type='checkbox'], [type='range']), select) {
+    min-width: 0;
+    max-width: 100%;
+    border-radius: 10px;
+  }
+  :is(
+    .settings-item-label,
+    .settings-plugin-link,
+    .settings-page-link,
+    .portal-details,
+    .diagnostic-row,
+    .town-connection-state
+  ) {
+    overflow-wrap: anywhere;
+  }
+  :is(
+    .portal-actions,
+    .town-pair-actions,
+    .town-connection-state,
+    .plugin-actions,
+    .settings-item-control
+  ) {
+    flex-wrap: wrap;
+  }
+  .settings-unsaved {
+    margin-inline: var(--settings-gutter);
+    max-height: 40%;
+    overflow: auto;
+    background: var(--settings-card);
+    box-shadow: var(--dialogue-shadow);
+  }
+  :is(
+    .settings-tabs button,
+    .settings-page-back,
+    .close,
+    .connector-card-action,
+    .connector-refresh,
+    .dialog-footer button
+  ):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+  @container preferences (max-width: 480px) {
+    .settings-item:has(.settings-item-control > :not(input[type='checkbox'])),
+    .portal-details,
+    .diagnostic-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .settings-item-control:has(> :not(input[type='checkbox'])) {
+      justify-content: flex-start;
+    }
+    .connector-toolbar {
+      gap: 8px;
+    }
+    .connector-toolbar-utilities {
+      flex-basis: 100%;
+    }
+    .connector-detail-heading {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  }
+  @media (pointer: coarse) {
+    .settings-tabs button,
+    .settings-inline-body button.connector-card-action,
+    .dialog-footer button {
+      min-height: 44px;
+    }
+  }
+  @media (forced-colors: active) {
+    .settings-tabs button[aria-selected='true'] {
+      border: 2px solid Highlight;
+    }
+    .settings-nav-search:focus-within,
+    button:focus-visible {
+      outline: 2px solid Highlight;
+    }
+  }
 }

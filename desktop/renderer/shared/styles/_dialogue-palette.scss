@@ -1,0 +1,83 @@
+// Shared by the workspace and the scoped conversation. Keep semantic statuses
+// independent of the chosen accent.
+@mixin colors {
+  --dialogue-ink: var(--neutral-text);
+  --dialogue-primary: var(--theme-accent, var(--neutral-text));
+  --dialogue-on-primary: var(--theme-on-accent, var(--neutral-main));
+  --dialogue-canvas: var(--neutral-main);
+  // On-accent is black or white. Move fills away from the label on hover.
+  --dialogue-depth: rgb(from var(--dialogue-on-primary) calc(255 - r) calc(255 - g) calc(255 - b));
+  --dialogue-hover: color-mix(in srgb, var(--dialogue-primary), var(--dialogue-depth) 13%);
+  --dialogue-pressed: color-mix(in srgb, var(--dialogue-primary), var(--dialogue-depth) 23%);
+  --dialogue-card: light-dark(
+    color-mix(in srgb, var(--neutral-main) 32%, white),
+    color-mix(in srgb, var(--neutral-main), var(--neutral-text) 7%)
+  );
+  --dialogue-frame: light-dark(
+    color-mix(in srgb, var(--neutral-main), var(--neutral-text) 5%),
+    color-mix(in srgb, var(--neutral-main), black 24%)
+  );
+  --dialogue-inset: color-mix(in srgb, var(--dialogue-canvas), var(--dialogue-ink) 6%);
+  --dialogue-edge: color-mix(in srgb, var(--dialogue-card), var(--neutral-border) 78%);
+  --dialogue-paper: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 3%);
+  --dialogue-shadow:
+    light-dark(#0000000d, #0003) 0 6px 16px, 0 1px 2px light-dark(#0000000a, #0002);
+  --dialogue-glow: color-mix(in srgb, var(--dialogue-primary) 56%, var(--dialogue-card));
+  --dialogue-cool: color-mix(in srgb, var(--dialogue-glow) 58%, #83dcdc);
+  --dialogue-warm: color-mix(in srgb, var(--dialogue-glow) 62%, #edacbc);
+  --dialogue-rim: linear-gradient(
+    105deg,
+    var(--dialogue-warm),
+    var(--dialogue-glow) 24%,
+    var(--dialogue-cool) 52%,
+    var(--dialogue-glow) 78%,
+    var(--dialogue-warm)
+  );
+  --dialogue-disabled: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 14%);
+  --dialogue-disabled-ink: var(--neutral-tertiary);
+
+  &[data-portal-light] {
+    --dialogue-ink: #111;
+    --dialogue-primary: #111;
+    --dialogue-hover: #333;
+    --dialogue-pressed: #000;
+    --dialogue-on-primary: white;
+    --dialogue-frame: #f1f1f2;
+    --dialogue-canvas: #fafafa;
+    --dialogue-inset: #f1f1f2;
+    --dialogue-edge: #e5e5ea;
+    --dialogue-paper: #f7f7f9;
+    --dialogue-disabled: #e5e5ea;
+    --dialogue-disabled-ink: white;
+    --dialogue-glow: #a599ff;
+    --dialogue-cool: #80dafa;
+    --dialogue-warm: #ffbcb3;
+    --dialogue-rim: linear-gradient(
+      105deg,
+      #ff8ad8,
+      #b39aff 17%,
+      #89baff 34%,
+      #73e6fb 54%,
+      #ffd28c 75%,
+      #ff8ad8
+    );
+  }
+  &[data-portal-dark] {
+    --dialogue-primary: #ededf0;
+    --dialogue-hover: #dcdce1;
+    --dialogue-pressed: #c9c9cf;
+    --dialogue-on-primary: #17171a;
+    --dialogue-glow: #9686d4;
+    --dialogue-cool: #62aaca;
+    --dialogue-warm: #c986a6;
+    --dialogue-rim: linear-gradient(
+      105deg,
+      #c178a7,
+      #9281cb 17%,
+      #739ad6 34%,
+      #58b5c3 54%,
+      #c09c64 75%,
+      #c178a7
+    );
+  }
+}

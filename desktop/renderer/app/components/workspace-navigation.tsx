@@ -158,7 +158,6 @@ function RailButton({
 }
 
 const PINNED_NAVIGATION_KEY = 'beings:pinned-navigation';
-const defaultPins = ['bonfire', 'firesides', 'mail'];
 function readPinnedNavigation(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(PINNED_NAVIGATION_KEY) || 'null');
@@ -166,7 +165,7 @@ function readPinnedNavigation(): string[] {
   } catch {
     /* Use defaults when local preferences are unavailable. */
   }
-  return defaultPins;
+  return [];
 }
 
 export function WorkspaceNavigation({ app }: { app: AppModel }) {
@@ -281,7 +280,11 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       active={app.view === 'chat'}
                       onClick={() => void app.returnToMainChat()}
                     >
-                      <NavigationIcon name="rail-chat" />
+                      <span
+                        className="rail-glyph"
+                        aria-hidden="true"
+                        data-navigation-icon="rail-chat"
+                      />
                     </RailButton>
                   );
                 if (key === 'work')
@@ -294,7 +297,11 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       active={app.view === 'work'}
                       onClick={() => app.openWork()}
                     >
-                      <NavigationIcon name="rail-work" />
+                      <span
+                        className="rail-glyph"
+                        aria-hidden="true"
+                        data-navigation-icon="rail-work"
+                      />
                     </RailButton>
                   );
                 if (key === 'search')
@@ -310,7 +317,11 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       disabled={!app.chatSource}
                       onClick={() => app.openSearch()}
                     >
-                      <NavigationIcon name="rail-search" />
+                      <span
+                        className="rail-glyph"
+                        aria-hidden="true"
+                        data-navigation-icon="rail-search"
+                      />
                     </RailButton>
                   );
                 const entry = entries.find((entry) => entry.key === key)!;
@@ -346,7 +357,11 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
               unread={entries.some((entry) => !pins.includes(entry.key) && entry.unread)}
               onClick={() => setMoreOpen((open) => !open)}
             >
-              <NavigationIcon name={moreOpen ? 'rail-collapse' : 'rail-more'} />
+              {moreOpen ? (
+                <NavigationIcon name="rail-collapse" />
+              ) : (
+                <span className="rail-glyph" aria-hidden="true" data-navigation-icon="rail-more" />
+              )}
             </RailButton>
           </div>
         </DockTooltipGroup>
@@ -483,9 +498,23 @@ export function BeingInfo({
   useLayoutEffect(() => {
     scrollPositions.current = {};
   }, [modelKey]);
+  const previousTab = useRef(tab);
   useLayoutEffect(() => {
-    if (!hidden && !privacyOpen && content.current)
-      content.current.scrollTop = scrollPositions.current[tab] || 0;
+    const from = previousTab.current;
+    previousTab.current = tab;
+    if (hidden || privacyOpen || !content.current) return;
+    content.current.scrollTop = scrollPositions.current[tab] || 0;
+    if (from === tab || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const order = beingTabs().map(([value]) => value);
+    const offset = order.indexOf(tab) > order.indexOf(from) ? 32 : -32;
+    const slide = content.current.querySelector(':scope > section:not([hidden])')?.animate(
+      [
+        { transform: `translateX(${offset}px)`, opacity: 0.3 },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+    return () => slide?.cancel();
   }, [tab, hidden, privacyOpen, modelKey]);
   const libraryActive = !hidden && !privacyOpen && tab === 'library';
   const model = useModel(app.beingModel);
@@ -549,6 +578,7 @@ export function BeingInfo({
             palette={palette}
             connection={status}
             online={app.beingConnected && app.connection === 'online'}
+            visible={!hidden && !privacyOpen}
             activity={hidden || privacyOpen ? undefined : activity}
             pending={
               !!approval && approval.endpoint === endpoint && approval.sceneId === currentScene

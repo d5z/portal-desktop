@@ -6,6 +6,8 @@ export interface ToolApprovalView {
   message: string;
   detail: string;
   command?: string;
+  workspace?: string;
+  timeoutSeconds?: number;
   isolation?: string;
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';

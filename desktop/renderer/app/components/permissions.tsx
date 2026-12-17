@@ -306,12 +306,25 @@ export function ToolApprovalDialog({
     event.preventDefault();
   }
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
+  const deviceSettings = Boolean(
+    inline && request?.livePermissionMode && app.api.setToolApprovalMode,
+  );
+  const allowButton = (
+    <button
+      type="button"
+      ref={attachAllowButton}
+      className="primary"
+      aria-disabled={busy}
+      data-approval-action="allow"
+      onClick={(event) => void answer('allow', event)}
+    >
+      {request?.scope === 'turn' ? t('allowThisTurn') : t('allowOnce')}
+    </button>
+  );
   const card = (
     <>
       <header className={styles.header}>
-        <span className={styles.headerIcon}>
-          <PermissionIcon />
-        </span>
+        <span className={styles.headerIcon}>{!inline && <PermissionIcon />}</span>
         <div>
           <h2 id="tool-approval-title">{t('thisActionNeedsYourPermission')}</h2>
           <p>
@@ -347,16 +360,29 @@ export function ToolApprovalDialog({
                   <small key={label}>{label}</small>
                 ))}
             </div>
-            <pre>{request.command}</pre>
+            <pre dir="ltr">{request.command}</pre>
+            {(request.workspace || request.timeoutSeconds != null) && (
+              <p>
+                {[
+                  request.workspace && t('approvalWorkspace', { path: request.workspace }),
+                  request.timeoutSeconds != null &&
+                    t('approvalTimeoutSeconds', { seconds: request.timeoutSeconds }),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
             <details>
-              <summary>{commonText('viewDetails')}</summary>
+              <summary>{t('approvalParameters')}</summary>
               <pre className={styles.request}>{request.detail}</pre>
             </details>
           </div>
         ) : (
           <pre className={styles.request}>{request?.detail}</pre>
         )}
-        <p className={styles.note}>{t('approvalExpiry')}</p>
+        <p className={styles.note}>
+          {deviceSettings ? t('inlineApprovalExpiry') : t('approvalExpiry')}
+        </p>
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -364,6 +390,7 @@ export function ToolApprovalDialog({
         )}
       </div>
       <footer className={styles.footer}>
+        {inline && allowButton}
         <button
           type="button"
           ref={manageButton}
@@ -376,7 +403,7 @@ export function ToolApprovalDialog({
             setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
           }}
         >
-          {t('changePermissions')}
+          {deviceSettings ? t('devicePermissions') : t('changePermissions')}
         </button>
         <button
           type="button"
@@ -386,16 +413,7 @@ export function ToolApprovalDialog({
         >
           {t('deny')}
         </button>
-        <button
-          type="button"
-          ref={attachAllowButton}
-          className="primary"
-          aria-disabled={busy}
-          data-approval-action="allow"
-          onClick={(event) => void answer('allow', event)}
-        >
-          {request?.scope === 'turn' ? t('allowThisTurn') : t('allowOnce')}
-        </button>
+        {!inline && allowButton}
       </footer>
       {settings && settings.id === id && request && (
         <PermissionSettings

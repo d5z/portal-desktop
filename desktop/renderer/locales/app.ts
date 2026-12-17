@@ -135,6 +135,14 @@ export const messages = {
     zh: '授权有效期为当前执行轮次',
   },
   onlyAppliesToThisCall: { en: 'Only applies to this call', zh: '仅对当前这一次调用生效' },
+  approvalWorkspace: { en: 'Workspace {path}', zh: '工作区 {path}' },
+  approvalTimeoutSeconds: { en: 'Timeout {seconds}s', zh: '超时 {seconds} 秒' },
+  approvalParameters: { en: 'View full parameters', zh: '查看完整参数' },
+  devicePermissions: { en: 'Always allow on this device…', zh: '此设备始终允许…' },
+  inlineApprovalExpiry: {
+    en: 'Expires after 1 minute. Device permissions affect future operations and can be changed in Settings.',
+    zh: '不处理则 1 分钟后自动过期 · 设备权限影响后续操作，可在设置中改回',
+  },
   approvalExpiry: {
     en: "Closing denies access · Expires in 1 minute · Permission isn't saved",
     zh: '关闭即拒绝 · 1 分钟后自动过期 · 不会记住此授权',

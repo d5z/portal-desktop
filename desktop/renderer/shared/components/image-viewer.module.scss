@@ -261,8 +261,8 @@ html[data-theme='dark'] .viewer[data-gallery] {
 .viewer[data-gallery] {
   --side: clamp(56px, 17.8vw, 235px);
   --bottom: clamp(146px, 33vh, 300px);
-  background: light-dark(#f4f4f5f7, #19191bf7);
-  color: light-dark(#111, #fafafa);
+  background: color-mix(in srgb, var(--dialogue-frame, var(--neutral-workspace)) 97%, transparent);
+  color: var(--dialogue-ink, var(--neutral-text));
   padding: clamp(76px, 17vh, 165px) var(--side) var(--bottom);
   border-radius: 20px;
 
@@ -291,14 +291,14 @@ html[data-theme='dark'] .viewer[data-gallery] {
   .previous,
   .next,
   .counter {
-    border: 1px solid light-dark(#e4e4e8, #444);
-    background: light-dark(white, #303032);
+    border: 1px solid var(--dialogue-edge, var(--neutral-border));
+    background: var(--dialogue-card, var(--neutral-raised));
     border-radius: 50%;
     color: inherit;
     width: 36px;
     height: 36px;
     &:hover:not(:disabled) {
-      background: light-dark(#ececef, #444);
+      background: var(--dialogue-inset, var(--neutral-inset));
     }
     > img {
       filter: var(--gallery-icon, none);
@@ -306,7 +306,7 @@ html[data-theme='dark'] .viewer[data-gallery] {
   }
 
   button:focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--dialogue-primary, currentColor);
   }
   .previous,
   .next {
@@ -378,7 +378,7 @@ html[data-theme='dark'] .viewer[data-gallery] {
   }
   .thumbnails button[aria-current='true'] {
     opacity: 1;
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--dialogue-primary, currentColor);
     outline-offset: 0;
     &::after {
       display: none;
@@ -416,4 +416,25 @@ html[data-theme='dark'] .viewer[data-gallery] {
 }
 html[data-platform='darwin'] .viewer[data-gallery] .info {
   top: 36px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .viewer[open]::backdrop {
+    animation: dim 180ms ease-out;
+  }
+  .viewer[open] .canvas[data-ready] img {
+    animation: reveal 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    translate: 0 12px;
+  }
 }

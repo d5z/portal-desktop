@@ -32,6 +32,8 @@ export class ApprovalDialogs {
         detail: input.detail,
         conversation: input.conversation,
         command: input.command,
+        workspace: input.workspace,
+        timeoutSeconds: input.timeoutSeconds,
         isolation: input.isolation,
         scope: input.scope,
         livePermissionMode: input.livePermissionMode,

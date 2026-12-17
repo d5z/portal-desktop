@@ -2,161 +2,21 @@
   position: relative;
   isolation: isolate;
 
-  img,
-  &::before,
-  &::after {
+  img {
     position: absolute;
     inset: 0;
     border-radius: 50%;
     pointer-events: none;
-  }
 
-  img {
     width: 100%;
     height: 100%;
+    :global(html[data-theme='dark']) & {
+      filter: invert(1) hue-rotate(180deg) brightness(2.6) contrast(0.84) saturate(0.7);
+      background: white;
+    }
   }
 
-  // Keep the butterfly stationary while the light moves around its edge.
-  &::before {
-    content: '';
-    z-index: 1;
-    background: conic-gradient(#c5b5ff, #ffbcb3, #fff0b4, #92e2ff, #c5b5ff);
-    mask-image: radial-gradient(transparent 35%, rgb(0 0 0 / 45%) 69%, transparent 71%);
-  }
-
-  &::after {
-    content: '';
-    inset: -6px;
-  }
-
-  &[data-phase='thinking']::after {
-    box-shadow:
-      0 0 14px 3px #a599ff,
-      inset 0 0 8px #80dafa;
-    opacity: 0.35;
-  }
-
-  &[data-phase='working']::after {
-    background: conic-gradient(transparent 64%, #8bd6ff, #9a83ef);
-    mask-image: radial-gradient(closest-side, transparent calc(100% - 2px), black calc(100% - 1px));
-  }
-
-  &[data-phase='waiting']::after {
-    border: 2px solid #f1ae40;
-    box-shadow: 0 0 10px #ffc46299;
-    opacity: 0.65;
-  }
-
-  &[data-phase='done']::after {
-    border: 2px solid #56bd88;
-  }
-
-  &[data-phase='error'],
   &[data-phase='offline'] {
     filter: saturate(0.3) brightness(0.88);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    transition: filter 200ms;
-
-    &[data-phase='idle'] {
-      animation: breathe 4s ease-in-out infinite;
-      &::before {
-        animation: spin 24s linear infinite;
-      }
-    }
-
-    &:is([data-phase='thinking'], [data-phase='working'])::before {
-      animation: spin 5s linear infinite;
-    }
-
-    &[data-phase='thinking']::after {
-      animation: pulse 1.2s ease-in-out infinite;
-    }
-
-    &[data-phase='working']::after {
-      animation: spin 1.4s linear infinite;
-    }
-
-    &[data-phase='waiting'] {
-      animation: float 2s ease-in-out infinite;
-      &::after {
-        animation: amber 2s ease-in-out infinite;
-      }
-    }
-
-    &[data-phase='done'] {
-      animation: bounce 420ms ease-out;
-      &::after {
-        animation: expand 420ms ease-out both;
-      }
-    }
-
-    &[data-phase='error'] {
-      animation: shake 180ms ease-in-out 2;
-    }
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-@keyframes breathe {
-  50% {
-    transform: scale(1.03);
-  }
-}
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.2;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-@keyframes amber {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 0.8;
-  }
-}
-@keyframes float {
-  50% {
-    transform: translateY(-2px);
-  }
-}
-@keyframes bounce {
-  40% {
-    transform: scale(1.14);
-  }
-  75% {
-    transform: scale(0.98);
-  }
-}
-@keyframes expand {
-  from {
-    transform: scale(0.88);
-    opacity: 0;
-  }
-  32% {
-    opacity: 0.7;
-  }
-  to {
-    transform: scale(1.26);
-    opacity: 0;
-  }
-}
-@keyframes shake {
-  25% {
-    transform: translateX(-4px);
-  }
-  75% {
-    transform: translateX(4px);
   }
 }

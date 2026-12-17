@@ -299,6 +299,7 @@ export function ImageViewer({
       >
         <div
           className={styles.canvas}
+          data-ready={ready || undefined}
           style={{
             width: ready ? Math.max(viewport.width, natural.width * scale) : '100%',
             height: ready ? Math.max(viewport.height, natural.height * scale) : '100%',

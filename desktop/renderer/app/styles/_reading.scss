@@ -23,8 +23,8 @@
 /* Available updates stay discoverable while the settings menu is closed. */
 .rail-update {
   position: fixed;
-  left: 20px;
-  bottom: 72px;
+  left: calc(var(--workspace-rail-width) / 2 - 18px);
+  bottom: 54px;
   z-index: 149;
   -webkit-app-region: no-drag;
 }
@@ -35,12 +35,6 @@
 
 body:has(.rail-update:not(:empty)) .rail-settings-placeholder {
   height: 92px;
-}
-
-@media (max-width: 800px) {
-  .rail-update {
-    left: 14px;
-  }
 }
 
 /* Feed actions use the active palette; the bonfire identity keeps its own tint. */

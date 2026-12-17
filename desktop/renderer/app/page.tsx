@@ -93,12 +93,14 @@ export function App({ model }: { model: AppModel }) {
   // The built-in Portal palette also sets data-custom-theme. A live editor draft
   // has its own palette and must immediately leave the default presentation.
   const portalLight = palette === defaultThemes.light;
+  const portalDark = palette === defaultThemes.dark;
   useLayoutEffect(() => {
     presentColorScheme(renderedColorScheme(app.theme));
     document.body.toggleAttribute('data-portal-light', portalLight);
+    document.body.toggleAttribute('data-portal-dark', portalDark);
     applyDesktopTheme(palette);
     if (panel.current) applyDesktopTheme(palette, panel.current);
-  }, [app.theme, palette, portalLight]);
+  }, [app.theme, palette, portalLight, portalDark]);
   useEffect(() => {
     const changed = () => {
       app.postAppearance();
@@ -332,6 +334,7 @@ export function App({ model }: { model: AppModel }) {
                           hidden={!host}
                           data-chat-host="desktop"
                           data-portal-light={portalLight || undefined}
+                          data-portal-dark={portalDark || undefined}
                           data-theme={app.colorScheme}
                         >
                           <ChatApprovalSlot.Provider value={setApprovalSlot}>

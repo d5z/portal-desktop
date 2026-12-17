@@ -1,16 +1,11 @@
-/* The sidebar follows the Cue grouping rhythm: search, three logical sections, then open space. */
-#client-settings-dialog .client-settings-content {
-  grid-template-rows: 78px minmax(0, 1fr);
-}
-
 #client-settings-dialog .client-settings-content > .dialog-heading {
   display: block;
-  padding: 17px 18px 12px;
+  padding: 16px 14px;
 }
 
 #client-settings-dialog .dialog-heading-main {
-  min-height: 28px;
-  padding-inline: 4px;
+  min-height: 0;
+  height: 0;
 }
 
 #client-settings-dialog .client-settings-content > .dialog-heading h2 {
@@ -26,12 +21,12 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 44px;
+  height: 36px;
   margin-top: 0;
   padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-dialog);
-  background: var(--control);
+  border: 1px solid var(--dialogue-edge);
+  border-radius: 12px;
+  background: var(--settings-card);
   color: var(--secondary);
   transition:
     border-color 160ms ease,
@@ -52,7 +47,8 @@
   margin: 0 0 24px;
   padding: 0;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: 16px;
+  border: 1px solid var(--dialogue-edge);
   background: var(--settings-card);
 }
 
@@ -162,6 +158,7 @@
 
 #client-settings-dialog .settings-nav-search input {
   min-width: 0;
+  width: 100%;
   height: 100%;
   padding: 0;
   border: 0;
@@ -180,35 +177,6 @@
   .settings-nav-search:has(> input:focus-visible) {
   border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-#client-settings-dialog .settings-tabs {
-  padding-top: 16px;
-}
-
-@media (max-width: 720px) {
-  #client-settings-dialog .client-settings-content > .dialog-heading {
-    display: flex;
-    padding: 18px 20px;
-  }
-
-  #client-settings-dialog .client-settings-content > .dialog-heading h2 {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-    white-space: normal;
-    font-size: var(--font-reading);
-  }
-
-  #client-settings-dialog .settings-nav-search {
-    display: none;
-  }
-
-  #client-settings-dialog .settings-tabs {
-    padding-top: 6px;
-  }
 }
 
 /* Final compact rhythm overrides keep the row sizing consistent with the Cue reference. */
@@ -264,58 +232,76 @@
   border-radius: var(--radius-sm);
 }
 
-/* The left rail uses a denser navigation rhythm than the content cards. */
-#client-settings-dialog .client-settings-content {
-  grid-template-rows: 68px minmax(0, 1fr);
-}
-
-#client-settings-dialog .client-settings-content > .dialog-heading {
-  padding: 12px 18px 10px;
-}
-
-#client-settings-dialog .dialog-heading-main {
-  min-height: 0;
-  height: 0;
-}
-
-#client-settings-dialog .settings-nav-search {
-  height: 36px;
-}
-
-#client-settings-dialog .settings-tabs {
-  gap: 2px;
-  padding: 8px 14px 20px;
-}
-
-#client-settings-dialog .settings-tab-separator {
-  margin: 8px 10px;
-}
-
-#client-settings-dialog .settings-tabs button {
-  min-height: 40px;
-  padding: 8px 12px;
-  border-radius: var(--radius-lg);
-  gap: 10px;
-  font-size: var(--font-sm);
-}
-
-@media (max-width: 720px) {
-  #client-settings-dialog .client-settings-content {
-    grid-template-rows: 64px auto minmax(0, 1fr);
+#client-settings-dialog {
+  .client-settings-content {
+    grid-template-rows: 68px minmax(0, 1fr);
+  }
+  .settings-nav-search {
+    &:focus-within {
+      border-color: var(--dialogue-glow);
+    }
+  }
+  .settings-tabs {
+    gap: 3px;
+    padding: 2px 12px 16px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scroll-padding-block: 8px;
+    button {
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      gap: 10px;
+      font-size: var(--font-sm);
+      overflow-wrap: anywhere;
+    }
+  }
+  .settings-tab-wrap {
+    flex: none;
+  }
+  .settings-tab-separator {
+    margin: 8px 10px;
   }
 
-  #client-settings-dialog .settings-tabs {
-    gap: 4px;
-    padding: 6px 14px 14px;
+  @media (prefers-reduced-motion: reduce) {
+    .settings-nav-search,
+    .settings-tabs button {
+      transition: none;
+    }
   }
 
-  #client-settings-dialog .settings-tabs button {
-    min-height: 38px;
-    padding: 7px 10px;
-  }
-
-  #client-settings-dialog .dialog-heading-main {
-    min-height: 28px;
-    height: auto;
+  @media (max-width: 720px) {
+    .client-settings-content {
+      grid-template-rows: 56px auto minmax(0, 1fr);
+      > .dialog-heading {
+        padding: 10px 56px 10px 14px;
+        #close-client-settings {
+          top: 12px;
+          right: 12px;
+        }
+      }
+    }
+    .dialog-heading-main {
+      width: 0;
+    }
+    .settings-nav-search {
+      display: flex;
+      width: 100%;
+    }
+    .settings-tabs {
+      gap: 4px;
+      padding: 4px 12px 10px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-padding-inline: 12px;
+      button {
+        min-height: 36px;
+        min-width: auto;
+        white-space: nowrap;
+        padding: 7px 12px;
+      }
+    }
   }
 }
