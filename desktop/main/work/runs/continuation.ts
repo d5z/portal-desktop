@@ -18,6 +18,19 @@ import { applyRunOutcome, requireCollectedRun } from './lifecycle';
 import type { RunVersions, WorkState } from '../runtime';
 import { sessionPromptError } from '../../../shared/work/attachments';
 
+export function pendingTurn(root: string, turn: AgentTurn) {
+  return 'turnId' in turn
+    ? { expectedTurn: root + ':' + turn.turnId, runPolicy: turn.runPolicy }
+    : { requestId: turn.requestId, runPolicy: turn.runPolicy };
+}
+
+export function deferContinuationCallback(owner?: WorkItem) {
+  return (
+    owner?.notifyBeing === false ||
+    (owner?.handoff?.executor === 'being' && ['armed', 'started'].includes(owner.handoff.status))
+  );
+}
+
 export async function recordContinuation(
   ctx: WorkState,
   endpoint: string,
@@ -35,6 +48,7 @@ export async function recordContinuation(
     if (pending)
       data.pending.push({
         ...pending,
+        deferCallback: deferContinuationCallback(item),
         planVersion,
         goalRevision,
         sceneId: nativeSourceScenes(data).get(taskId) || pending.sceneId,
@@ -153,10 +167,7 @@ export async function continueNative(
         sceneId,
         message,
         submittedAt,
-        ...(turn &&
-          ('turnId' in turn
-            ? { expectedTurn: task.id + ':' + turn.turnId }
-            : { requestId: turn.requestId })),
+        ...(turn && pendingTurn(task.id, turn)),
       };
       await recordContinuation(ctx, endpoint, task.id, task.id, versions, pending);
     },

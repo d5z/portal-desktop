@@ -89,7 +89,7 @@ describe('versioned parsing', () => {
       return json(view);
     });
     const output = await prepareAttachments({key:'key',text:'',files:[file],sceneId:'room',transfer:{messageId:msg},request,signal:new AbortController().signal,save:async()=>{},show:()=>{}});
-    expect(output).toContain('parsed'); expect(output).toContain(`[attachment-message:v1:${msg}]`);
+    expect(output.guide).toContain('parsed'); expect(output.client_ref).toBe(msg);
     expect(request.mock.calls.some(([path]) => path.includes('/parse') && !path.includes('/parsed'))).toBe(false);
     expect(request.mock.calls.some(([path]) => path.includes('filename='))).toBe(false);
   });

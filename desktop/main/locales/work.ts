@@ -1,8 +1,20 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  planChanged: {
+    en: 'The plan changed or a step started. Reload before editing.',
+    zh: '编排已变化或步骤已启动，请重新加载后再编辑。',
+  },
+  stepInUse: {
+    en: 'Unlink dependent tasks and subtasks first.',
+    zh: '请先移除下游依赖或移走子任务。',
+  },
   // Shared Work errors and status
   workItemNotFound: { en: 'Work item not found.', zh: '工作不存在。' },
+  useDeliverySnapshot: {
+    en: 'Project file missing. Use the archived snapshot? Linked assets may be missing.',
+    zh: '找不到项目原件，是否使用归档快照？快照可能缺少关联资源。',
+  },
   fileVersionNotFound: { en: 'File version not found.', zh: '找不到指定的文件版本。' },
   localCatalogMissing: {
     en: 'This executor has no local model catalog.',
@@ -186,8 +198,8 @@ export const messages = {
     zh: '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。',
   },
   taskAskHelp: {
-    en: 'For questions before dispatch, omit blocking and wait for the user’s answer before calling run.start. If an existing run needs an answer to continue, set blocking:true only in the conversation that started it. That conversation receives a receipt when the user answers.',
-    zh: '开工前提问请省略 blocking，等用户答复后再调用 run.start。仅当已有执行会话需要答复才能继续时，才在原派发对话中传 blocking:true。答复后该对话会收到回执。',
+    en: 'For questions before dispatch, omit blocking and wait for the user’s answer before calling run.start. If an existing run needs an answer to continue, set blocking:true only in the conversation that owns the current run. That conversation receives a receipt when the user answers.',
+    zh: '开工前提问请省略 blocking，等用户答复后再调用 run.start。仅当已有执行会话需要答复才能继续时，才在本轮执行所属的对话中传 blocking:true。答复后该对话会收到回执。',
   },
   taskQuestionExample: { en: 'Which export format should I use?', zh: '需要哪种导出格式？' },
   taskAnswerHelp: {
@@ -388,8 +400,8 @@ export const messages = {
     zh: '通过 portal_exec 调用 heart-portal work --help 或 @work cli --help。命令组和具体动作都支持 --help。',
   },
   directoryHelp: {
-    en: 'add-project {"name":"…","goal_id":"…","directory":"<absolute path>","create_directory":true}. Omit create_directory for an existing folder. A new folder needs an existing parent. “Always allow” registers it directly. “Ask every time” requests confirmation.',
-    zh: 'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。「始终允许」直接登记指定目录，「每次询问」先确认目录。',
+    en: 'add-project {"name":"…","goal_id":"…","directory":"<absolute path>","create_directory":true}. Omit create_directory for an existing folder. A new folder needs an existing parent. “Full access” registers it directly. “Ask every time” requests confirmation.',
+    zh: 'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。「完全访问」直接登记指定目录，「每次询问」先确认目录。',
   },
   attachHelp: {
     en: 'attach-directory {"project_id":"…","directory":"<absolute path>","create_directory":true}. Link or create a folder for a project without one. The same permissions apply.',
@@ -645,6 +657,10 @@ export const messages = {
     en: 'This Subagent model is unavailable for the current Being. Choose another model or the default.',
     zh: '当前 Being 无法使用所选的 Subagent 模型，请重新选择模型或使用默认模型。',
   },
+  portalPermissionUnsupported: {
+    en: 'Restart with the updated Portal to use separate subagent permissions.',
+    zh: '当前 Portal 不支持单独设置子代理权限，请更新并重启 Portal。',
+  },
   portalModelUnsupported: {
     en: 'Update Portal to switch Subagent models.',
     zh: '请更新 Portal 后再切换 Subagent 模型。',
@@ -760,8 +776,8 @@ export const messages = {
     zh: '请等待编排审核结束后，再为原会话登记阻塞问题。',
   },
   questionSource: {
-    en: 'Add a blocking question for an existing run in the original dispatch conversation.',
-    zh: '请在原派发对话中为已有执行会话登记阻塞问题。',
+    en: 'Add a blocking question for an existing run in the conversation that owns the current run.',
+    zh: '请在本轮执行所属的对话中为已有执行会话登记阻塞问题。',
   },
   questionDuringStart: {
     en: 'The run is starting. Add the blocking question later.',

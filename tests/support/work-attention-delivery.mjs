@@ -33,6 +33,10 @@ export async function runWorkResults({ app, page, root }) {
     await writeFile(file, '<h1>展览清单</h1>');
     return { path: file, source: file, name: '展览清单.html' };
   }));
+  const original = path.join(root, 'project', '展览清单.html');
+  files[1].source = original;
+  await mkdir(path.join(root, 'project', 'assets'), { recursive: true });
+  await writeFile(original, '<h1>展览清单</h1><img src="assets/poster.png" alt="现场海报">');
   const older = { ...base, id: 'exhibit-v1', at: at - 60_000, title: '展览物料交付', workItemId: item.id,
     deliveryVersion: 1, files: [files[0]], summary: '这是第一版清单。' };
   const notesPath = path.join(path.dirname(files[1].path), '展览布置说明.md');
@@ -55,6 +59,7 @@ export async function runWorkResults({ app, page, root }) {
   const text = { ...base, id: 'exhibit-text', at: at + 2_000, title: '展览现场校对', summary: '入口说明已核对。\n\n西门可作为无障碍入口。' };
   const fileOnlyPath = path.join(path.dirname(files[1].path), '展览海报.png');
   const posterImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAGAAAABICAIAAACGBWc0AAAApklEQVR4nO3UMQ2AMABE0VpCAxsrCQsKcIMX9GCBjR0HXUjTg7zkC7i84cq8TapUui8IDxAgQIAABQcIECBAgIIDBAgQIEDBAQIECBCg4AABAgQIUHDlvk5VAgQIECBAwQECBAhQMNA6Dr8PECBAuUACBAhQT6BjX74bIED5QAIEqClQ9x9pdy6AACUACRAgQIAABQcIECBAgIIDBAgQIEDBAQL0rgcKhPL4tdwcvwAAAABJRU5ErkJggg==', 'base64');
+  await writeFile(path.join(root, 'project', 'assets', 'poster.png'), posterImage);
   await writeFile(fileOnlyPath, posterImage);
   const fileOnly = { ...base, id: 'exhibit-file-only', at: at + 1_000, title: '展览海报', summary: '',
     files: [{ path: fileOnlyPath, source: fileOnlyPath, name: '展览海报.png', bytes: posterImage.length }] };
@@ -180,6 +185,14 @@ export async function runWorkResults({ app, page, root }) {
   assert((await filePreview.boundingBox()).x >= (await results.boundingBox()).x + (await results.boundingBox()).width - 1);
   assert.equal(await detail.count(), 0);
   await page.frameLocator('iframe[title="HTML 文件预览"]').getByRole('heading', { name: '展览清单', exact: true }).waitFor();
+  const html = page.frameLocator('iframe[title="HTML 文件预览"]');
+  await html.getByRole('img', { name: '现场海报' }).evaluate(async image => {
+    await image.decode();
+    if (!image.naturalWidth) throw Error('Original HTML did not load its sibling asset');
+  });
+  await filePreview.getByRole('button', { name: '打开所在文件夹', exact: true }).click();
+  await assertRevealed(original);
+  await app.evaluate(() => { globalThis.fixtureRevealedLocalFile = null; });
   await capture('local-file-preview');
   await closeFile();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '预览文件：展览清单.html');
@@ -187,7 +200,41 @@ export async function runWorkResults({ app, page, root }) {
   const fileMenu = page.getByRole('menu', { name: '文件操作', exact: true });
   await fileMenu.getByRole('menuitem', { name: '预览', exact: true }).waitFor();
   await fileMenu.getByRole('menuitem', { name: '打开所在文件夹', exact: true }).click();
-  assert.equal(await app.evaluate(() => globalThis.fixtureRevealedLocalFile), files[1].path);
+  await assertRevealed(original);
+  async function assertRevealed(expected) {
+    for (let i = 0; i < 50; i++) {
+      if (await app.evaluate(() => globalThis.fixtureRevealedLocalFile) === expected) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(await app.evaluate(() => globalThis.fixtureRevealedLocalFile), expected);
+  }
+  await htmlFile.click({ button: 'right' });
+  await fileMenu.getByRole('menuitem', { name: '预览归档快照', exact: true }).click();
+  await html.getByRole('heading', { name: '展览清单' }).waitFor();
+  assert.equal(await html.locator('img').count(), 0);
+  await closeFile();
+  await rename(original, original + '.moved');
+  try {
+    const target = row(newest.id).locator('[data-local-file]').first();
+    const prompt = page.getByRole('dialog', { name: '找不到项目原件' });
+    await target.click();
+    await prompt.getByRole('button', { name: '取消' }).click();
+    assert.equal(await filePreview.count(), 0);
+    await target.click({ button: 'right' });
+    await fileMenu.getByRole('menuitem', { name: '打开所在文件夹' }).click();
+    await prompt.waitFor();
+    assert.equal(await app.evaluate(() => globalThis.fixtureRevealedLocalFile), original);
+    await prompt.getByRole('button', { name: '使用快照' }).click();
+    await assertRevealed(files[1].path);
+    await target.click();
+    await prompt.getByRole('button', { name: '使用快照' }).click();
+    await html.getByRole('heading', { name: '展览清单' }).waitFor();
+    assert.equal(await html.locator('img').count(), 0);
+    await closeFile();
+  } finally {
+    await rename(original + '.moved', original);
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+  }
 
   await row(newest.id).getByRole('button', { name: '成果操作：展览清单.html', exact: true }).click();
   await page.getByRole('menu', { name: '成果操作', exact: true }).getByRole('menuitem', { name: '查看执行记录', exact: true }).click();
@@ -527,6 +574,7 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
   await showDelivery(old.resultId, 1);
   await delivery.getByText('历史版本 · 只读', { exact: true }).waitFor();
   await delivery.locator('strong').filter({ hasText: /^交付 v1$/ }).waitFor();
+  assert.equal(await delivery.locator('[data-current-delivery] [data-local-file]').first().getAttribute('data-local-file'), file.path);
   assert.equal(await delivery.getByRole('button', { name: /^验收 v\d/ }).count(), 0);
   await capture('06-historical-v1');
   await delivery.getByRole('button', { name: '查看最新交付', exact: true }).click();

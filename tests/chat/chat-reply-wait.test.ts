@@ -6,6 +6,7 @@ import { type Run } from '../../desktop/renderer/shared/models/chat-activity';
 import { ChatActivity } from '../../desktop/renderer/shared/components/chat-activity';
 import { createChatRuntime } from '../support/scene-runtime';
 import { placeReplyActivity, replyBubbles } from '../../desktop/renderer/chat/models/reply-bubbles';
+import { sceneItems } from '../../desktop/renderer/chat/models/scenes';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -19,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function fixture(initial: 'live' | 'queued' | 'empty' = 'live') {
+async function fixture(initial: 'live' | 'queued' | 'empty' | Promise<Response> = 'live') {
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   let sends = 0;
   let historyRead: (() => Promise<Response>) | undefined;
@@ -32,6 +33,7 @@ async function fixture(initial: 'live' | 'queued' | 'empty' = 'live') {
     if (path === '/health') return new Response('OK fixture');
     if (path === '/api/chat/stream') {
       if (++sends > 1 || initial === 'queued') return Response.json({queued: true}, {status: 202});
+      if (initial instanceof Promise) return initial;
       if (initial === 'empty') return new Response('');
       return new Response(new ReadableStream({start(controller) { stream = controller; }}));
     }
@@ -54,6 +56,50 @@ async function fixture(initial: 'live' | 'queued' | 'empty' = 'live') {
     close() { runtime.dispose(); try { stream?.close(); } catch {} },
   };
 }
+
+it.each(['interrupted', 'superseded'])('ends an empty SSE wait when history confirms the breath was %s', async reason => {
+  const f = await fixture('empty');
+  try {
+    const run = f.runs()[0];
+    expect(run).toMatchObject({status:'waiting', replyWait:{boundary:'sse-eof'}});
+    const scene_id = 'desktop-test';
+    const rows = [
+      {seq:1, role:'user', content:'long task', scene_id},
+      {seq:2, role:'being', from:'partial', content:'partial', scene_id},
+      {seq:3, role:'system', type:'marker', content:'[breath ' + reason + ']', scene_id},
+    ];
+    f.setHistory(async () => Response.json({messages:rows}));
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(run).toMatchObject({status:'stopped', outcome:'stopped', waitingForReply:false});
+    expect(run.replyWait).toBeUndefined();
+    expect(f.activity.mock.lastCall?.[0][scene_id]).toBe('stopped');
+    expect(f.state.sendWillQueue).toBe(false);
+    expect(sceneItems(f.state.items, 'current', f.state.currentScene).some(i => i.kind === 'separator' && i.marker)).toBe(false);
+    await f.runtime.send('next question');
+    await vi.advanceTimersByTimeAsync(20);
+    rows.push({seq:4,role:'user',content:'next question',scene_id}, {seq:5,role:'being',content:'new answer',scene_id});
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(f.runs().map(r => r.status)).toEqual(['stopped', 'done']);
+    expect(f.fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/stop')).toBe(false);
+  } finally { f.close(); }
+});
+
+it('does not stop a pending reply for old markers, another room, or a yield', async () => {
+  const f = await fixture('empty');
+  try {
+    const scene_id = 'desktop-test';
+    const marker = {role:'system', type:'marker', content:'[breath interrupted]', scene_id};
+    f.setHistory(async () => Response.json({messages:[
+      {...marker, seq:1},
+      {seq:2, role:'user', content:'long task', scene_id},
+      {...marker, seq:3, scene_id:'other'},
+      {...marker, seq:4, content:'[breath yielded]'},
+    ]}));
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.runs()[0]).toMatchObject({status:'waiting', waitingForReply:true});
+  } finally { f.close(); }
+});
 
 it('keeps activity anchored above the first commentary across tools, later speech and completion', async () => {
   const f = await fixture();
@@ -305,6 +351,68 @@ it('does not count the shared replay reader as another busy scene when sending t
   } finally { runtime.dispose(); }
 });
 
+it('keeps a replacement stream active when the first POST is still awaiting headers', async () => {
+  let replacement!: ReadableStreamDefaultController<Uint8Array>;
+  let posts = 0;
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path === '/api/history') return Response.json({messages:[]});
+    if (path === '/api/stream/active') return new Response(null, {status:204});
+    if (path === '/health') return new Response('OK fixture');
+    if (path === '/api/chat/stream') {
+      if (++posts === 1) return new Promise((_, reject) =>
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+      return new Response(new ReadableStream({start(controller) { replacement = controller; }}));
+    }
+    return Response.json({sbs_enabled:false});
+  });
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await runtime.start();
+    await runtime.send('first');
+    await vi.advanceTimersByTimeAsync(20);
+    await runtime.send('replacement', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    expect(state.streaming).toBe(true);
+    replacement.enqueue(new TextEncoder().encode('event: content_block_delta\ndata: {"delta":{"text":"new answer"}}\n\n'));
+    replacement.close();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(state.items.filter(i => i.kind === 'run')).toMatchObject([
+      {status:'stopped'}, {status:'done', replyConfirmed:true},
+    ]);
+  } finally { runtime.dispose(); }
+});
+
+it.each(['before', 'during'])('retires the unanswered run when EOF arrives %s the interrupt request', async order => {
+  const f = await fixture();
+  try {
+    f.emit('reasoning', {text:'previous reasoning'});
+    await vi.advanceTimersByTimeAsync(20);
+    const oldRun = f.runs()[0];
+    const original = f.fetcher.getMockImplementation()!;
+    let accept!: (response: Response) => void;
+    f.fetcher.mockImplementation(input => new URL(input).pathname === '/api/chat/stream'
+      ? new Promise<Response>(resolve => { accept = resolve; }) : original(input));
+    if (order === 'before') {
+      f.finishStream();
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    await f.runtime.send('replacement', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(0);
+    if (order === 'during') {
+      f.finishStream();
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    expect(oldRun.status).toBe('waiting');
+    accept(new Response('event: content_block_delta\ndata: {"delta":{"text":"new answer"}}\n\nevent: message_stop\ndata: {}\n\n'));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(oldRun).toMatchObject({status:'stopped', waitingForReply:false, entries:[{text:'previous reasoning'}]});
+    expect(oldRun.replyWait).toBeUndefined();
+    expect(f.runs()[1]).toMatchObject({status:'done', replyConfirmed:true, entries:[]});
+    expect(f.activity.mock.lastCall?.[0]['desktop-test']).toBe('done');
+  } finally { f.close(); }
+});
+
 // Live capture: the old final/stop arrived 9ms before the interrupt POST's 200.
 it('keeps the completed run with its reply when an interrupt races a new stream', async () => {
   const f = await fixture();
@@ -401,5 +509,113 @@ it('keeps activity above the reply and starts the next turn without the previous
     expect(f.activity.mock.lastCall?.[0]['desktop-test']).toBe('thinking');
     accept(Response.json({queued:true}, {status:202}));
     await sending;
+  } finally { f.close(); }
+});
+
+it('keeps a queued follow-up pending when the first answer arrives during submission', async () => {
+  const f = await fixture();
+  try {
+    const original = f.fetcher.getMockImplementation()!;
+    let accept!: (response: Response) => void;
+    f.fetcher.mockImplementation(input => new URL(input).pathname === '/api/chat/stream'
+      ? new Promise<Response>(resolve => { accept = resolve; }) : original(input));
+    await f.runtime.send('second question', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(0);
+    f.emit('content_block_delta', {delta:{text:'first answer'}});
+    f.emit('message_stop');
+    await vi.advanceTimersByTimeAsync(20);
+    accept(new Response(null, {status:202}));
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.runs().map(run => run.status)).toEqual(['done', 'queued']);
+    f.emit('meta', {continuation:true});
+    f.emit('content_block_delta', {delta:{text:'second answer'}});
+    f.emit('message_stop');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs().map(run => run.status)).toEqual(['done', 'done']);
+    expect(f.state.items.find(item => item.id === f.runs()[1].progressMessageId)).toMatchObject({text:'second answer'});
+  } finally { f.close(); }
+});
+
+it.each([200, 202])('ignores a late %i from an older interrupt after the replacement has answered', async status => {
+  const f = await fixture();
+  try {
+    const original = f.fetcher.getMockImplementation()!;
+    const receipts: ((response: Response) => void)[] = [];
+    f.fetcher.mockImplementation(input => new URL(input).pathname === '/api/chat/stream'
+      ? new Promise<Response>(resolve => receipts.push(resolve)) : original(input));
+    await f.runtime.send('first change', [], {mode:'interrupt'});
+    await f.runtime.send('second change', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(0);
+    receipts[1](new Response('event: content_block_delta\ndata: {"delta":{"text":"latest answer"}}\n\n'));
+    await vi.advanceTimersByTimeAsync(20);
+    receipts[0](new Response('event: content_block_delta\ndata: {"delta":{"text":"obsolete answer"}}\n\n', {status}));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs().map(run => run.status)).toEqual(['stopped', 'done']);
+    expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being')).toMatchObject([{text:'latest answer'}]);
+    expect(f.state.sendWillQueue).toBe(false);
+  } finally { f.close(); }
+});
+
+it('does not credit another persisted turn with answering the timed-out interrupted question', async () => {
+  const f = await fixture('empty');
+  try {
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(f.runs()[0].status).toBe('timeout');
+    const scene_id = 'desktop-test';
+    f.setHistory(async () => Response.json({messages:[
+      {seq:1, role:'user', content:'long task', scene_id},
+      {seq:2, role:'system', type:'marker', content:'[breath interrupted]', scene_id},
+      {seq:3, role:'user', content:'other question', scene_id},
+      {seq:4, role:'being', content:'other answer', scene_id},
+    ]}));
+    await f.runtime.refreshHistory();
+    expect(f.runs()[0]).toMatchObject({status:'stopped', stopHistorySeq:2});
+    expect(f.runs()[0].replyWait).toBeUndefined();
+  } finally { f.close(); }
+});
+
+it.each(['202', 'timeout'])('a delayed initial %s cannot displace a queued follow-up', async result => {
+  let accept!: (response:Response) => void;
+  let reject!: (error: Error) => void;
+  const f = await fixture(new Promise<Response>((resolve, fail) => { accept = resolve; reject = fail; }));
+  try {
+    await f.runtime.send('follow up', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    if (result === 'timeout') reject(new DOMException('expired', 'TimeoutError'));
+    else accept(new Response(null, {status:202}));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs().at(-1)?.status).toBe('queued');
+    const scene_id = 'desktop-test';
+    f.setHistory(async () => Response.json({messages:[
+      {seq:1,role:'user',content:'long task',scene_id},
+      {seq:2,role:'system',type:'marker',content:'[breath interrupted]',scene_id},
+      {seq:3,role:'user',content:'follow up',scene_id},
+      {seq:4,role:'being',content:'follow-up answer',scene_id},
+    ]}));
+    await f.runtime.refreshHistory();
+    expect(f.runs().at(-1)).toMatchObject({status:'done',replyConfirmed:true});
+    expect(f.state.sendWillQueue).toBe(false);
+  } finally { f.close(); }
+});
+
+it('keeps the replacement reader when an earlier HTTP error body finishes late', async () => {
+  let finishError!: () => void;
+  const f = await fixture(Promise.resolve(new Response(new ReadableStream({start(controller) {
+    finishError = () => controller.close();
+  }}), {status:400})));
+  try {
+    const original = f.fetcher.getMockImplementation()!;
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    f.fetcher.mockImplementation(input => new URL(input).pathname === '/api/chat/stream'
+      ? Promise.resolve(new Response(new ReadableStream({start(controller) { stream = controller; }}))) : original(input));
+    await f.runtime.send('replacement', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    finishError();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs().at(-1)?.status).toBe('thinking');
+    stream.enqueue(new TextEncoder().encode('event: content_block_delta\ndata: {"delta":{"text":"new answer"}}\n\n'));
+    stream.close();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs().at(-1)).toMatchObject({status:'done',replyConfirmed:true});
   } finally { f.close(); }
 });

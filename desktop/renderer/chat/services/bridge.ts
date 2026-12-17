@@ -3,6 +3,7 @@ import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
 import { SCENE_TASK_STATUSES, type SceneTask } from '../../../shared/subagent/tasks';
+import type { WorkTaskOverview } from '../../../shared/work/split';
 import { validChatHistoryLimit } from '../../../shared/chat/history';
 import { connectorContextChanged } from '../../../shared/home/connectors';
 import { cachedHistoryEpoch, HistoryCache, type HistoryMessage } from '../history/history-cache';
@@ -634,6 +635,7 @@ export function createChatBridge(state: ChatState) {
             (data.progress !== null &&
               (!Array.isArray(data.progress?.records) ||
                 !Array.isArray(data.progress?.targets) ||
+                !data.progress.targets.every(validTaskPreview) ||
                 (data.progress.subagentModels !== undefined &&
                   !validModelGroups(data.progress.subagentModels))))
           )
@@ -800,6 +802,31 @@ export function createChatBridge(state: ChatState) {
   };
 }
 export type ChatBridge = ReturnType<typeof createChatBridge>;
+
+function validTaskPreview(target: WorkTaskOverview) {
+  if (typeof target?.id !== 'string') return false;
+  const policy = target.execution?.runPolicy;
+  if (
+    policy !== undefined &&
+    (typeof policy?.approvalPolicy !== 'string' ||
+      (policy.inheritedFrom !== undefined && typeof policy.inheritedFrom !== 'string') ||
+      !['manual', 'automatic', 'none'].includes(policy.reviewer) ||
+      typeof policy.sandbox !== 'string' ||
+      typeof policy.networkAccess !== 'boolean')
+  )
+    return false;
+  const files = target.result?.files;
+  return (
+    files === undefined ||
+    (Array.isArray(files) &&
+      files.every(
+        (file) =>
+          typeof file?.path === 'string' &&
+          typeof file.name === 'string' &&
+          (file.source === undefined || typeof file.source === 'string'),
+      ))
+  );
+}
 
 function validModelGroups(value: unknown) {
   return (

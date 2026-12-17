@@ -1,3 +1,4 @@
+import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useState, type ReactNode } from 'react';
@@ -230,6 +231,7 @@ export function WorkDeliveryRow({
   open,
   lead,
   current,
+  historical = true,
   children,
 }: {
   run: WorkExecutionVersion;
@@ -238,6 +240,7 @@ export function WorkDeliveryRow({
   open?: () => void;
   lead?: string;
   current?: boolean;
+  historical?: boolean;
   children?: ReactNode;
 }) {
   const Files = !current && (run.files?.length || 0) > 1 ? 'details' : 'div';
@@ -313,6 +316,7 @@ export function WorkDeliveryRow({
           )}
         </div>
       )}
+      {run.runPolicy && <WorkRunPolicyDetails policy={run.runPolicy} />}
       {lead && <p className={detailStyles.resultLead}>{lead}</p>}
       {!!run.files?.length && (
         <Files>
@@ -328,7 +332,7 @@ export function WorkDeliveryRow({
           <ul className={styles.deliveryFiles}>
             {run.files.map((file) => (
               <li key={file.source}>
-                <WorkArtifactFile file={file} />
+                <WorkArtifactFile file={file} historical={historical} />
               </li>
             ))}
           </ul>

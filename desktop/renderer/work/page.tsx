@@ -36,7 +36,7 @@ import { readableWorkTheme } from './components/theme';
 import { WorkProjectEditor } from './projects/project-editor';
 import { WorkProjectOverview } from './projects/project-overview';
 import { WorkConversation } from './sessions/conversation';
-import { WorkOrchestration } from './projects/automation';
+import { ProjectRunSettings } from './projects/automation';
 import { WorkResultsPanel } from './components/results';
 import { revealLocalFile } from '../shared/services/local-file-reveal';
 import styles from './work.module.scss';
@@ -49,6 +49,7 @@ import { SessionMenu } from './sessions/session-menu';
 
 export function Work({ app }: { app: AppModel }) {
   const work = useModel(app.work);
+  const endpoint = app.snapshot?.settings.endpoint || '';
   const palette = app.desktopPalette;
   const workTheme = useMemo(() => readableWorkTheme(palette), [palette]);
   const openPlace = useCallback(
@@ -61,11 +62,14 @@ export function Work({ app }: { app: AppModel }) {
   const navigation = useSidebarLayout(work);
   const { rootRef, compact, sidebarOpen, setSidebarOverlay, dismissSidebar, navigateSidebar } =
     navigation;
-  const [orchestration, setOrchestration] = useState<{
+  const [projectSettings, setProjectSettings] = useState<{
     projectId: string;
     endpoint: string;
-    targetId?: string;
   }>();
+  const settingsProject =
+    projectSettings?.endpoint === endpoint &&
+    work.projects.find((row) => row.id === projectSettings.projectId);
+  const openProjectSettings = (projectId: string) => setProjectSettings({ projectId, endpoint });
   const [taskToolbarHost, setTaskToolbarHost] = useState<HTMLDivElement | null>(null);
   const [stopConfirm, setStopConfirm] = useState<{
     endpoint: string;
@@ -77,7 +81,6 @@ export function Work({ app }: { app: AppModel }) {
     goalId?: string;
     directoryRequired?: boolean;
   }>();
-  const endpoint = app.snapshot?.settings.endpoint || '';
   const {
     projectEntries,
     scopedTasks,
@@ -102,7 +105,6 @@ export function Work({ app }: { app: AppModel }) {
     project,
     latest,
     title,
-    contextProject,
     taskOverview,
     peeking,
     previewTask,
@@ -124,6 +126,7 @@ export function Work({ app }: { app: AppModel }) {
   useEffect(() => {
     work.configure(endpoint);
     setProjectEditor(undefined);
+    setProjectSettings(undefined);
     setStopConfirm(undefined);
     void work.refresh();
     return work.watch(app.api);
@@ -138,7 +141,7 @@ export function Work({ app }: { app: AppModel }) {
     peeking,
     rowRuns,
     clearPeek,
-    openOrchestration: (projectId) => setOrchestration({ projectId, endpoint }),
+    openProjectSettings,
   });
 
   const sidebarControls = useWorkSidebar(app, navigation, workActions, {
@@ -162,7 +165,6 @@ export function Work({ app }: { app: AppModel }) {
   const planNewGoal = () => void app.run(() => app.draftWorkMessage(t('goalDraft')));
   const openSource = (scene: string, seq?: number) =>
     void app.run(() => app.changeChatSession('select', scene, seq));
-  const planningTarget = selectedItem || (goalView ? work.goal : undefined);
   const planWithBeing = (target: WorkItem | WorkGoal) => {
     const reference = workDraftLink(target.title, target.id, { kind: 'plan' });
     return app.run(() =>
@@ -173,12 +175,6 @@ export function Work({ app }: { app: AppModel }) {
       ),
     );
   };
-  const openCanvas = () =>
-    setOrchestration({
-      targetId: planningTarget?.id,
-      projectId: contextProject?.id || '',
-      endpoint,
-    });
   const discussGoal = (goal: WorkGoal, stage?: WorkStage) =>
     app
       .draftWorkMessage(
@@ -255,7 +251,6 @@ export function Work({ app }: { app: AppModel }) {
         workActions={workActions}
         setTaskToolbarHost={setTaskToolbarHost}
         planNewGoal={planNewGoal}
-        openOrchestration={() => setOrchestration({ projectId: '', endpoint })}
       />
       {!work.views.draft && work.views.error && (
         <div className={styles.workReadError} role="alert">
@@ -330,7 +325,6 @@ export function Work({ app }: { app: AppModel }) {
                 addProject={openProjectEditor}
                 discuss={(goal, stage) => void discussGoal(goal, stage)}
                 plan={planWithBeing}
-                openCanvas={openCanvas}
                 delegate={(project) => void workActions.delegate(project)}
                 onPlace={openPlace}
                 openArtifact={(url) => void app.api.openBrowser(url).catch(app.toastError)}
@@ -385,6 +379,7 @@ export function Work({ app }: { app: AppModel }) {
               attentionById={attentionById}
               copyDirectory={() => workActions.copy(project.directory, t('projectPath'))}
               attachDirectory={() => workActions.attachProjectDirectory(project.id)}
+              openSettings={() => openProjectSettings(project.id)}
               showTasks={() => work.selectProject(project.id)}
               showResults={() => work.openProjectPanel('results', project.id)}
               showResult={(id, resultId) => work.select(id, resultId)}
@@ -411,7 +406,6 @@ export function Work({ app }: { app: AppModel }) {
                   }
                 }
                 plan={planWithBeing}
-                openCanvas={openCanvas}
                 taskMenuProps={(row, actions) =>
                   row.id.startsWith('work_')
                     ? workActions.taskMenuProps(row, actions)
@@ -521,7 +515,9 @@ export function Work({ app }: { app: AppModel }) {
           )}
           {main}
         </div>
-        <WorkGoalEditor key={endpoint} work={work} />
+        {work.goalEditor && (
+          <WorkGoalEditor key={endpoint + work.goalEditor.id} work={work} sceneId={sceneId} />
+        )}
         {sidebarControls.viewDialogs}
         {stopConfirm?.endpoint === endpoint && (
           <Dialog open onClose={() => setStopConfirm(undefined)} aria-labelledby="work-stop-title">
@@ -567,23 +563,12 @@ export function Work({ app }: { app: AppModel }) {
             }
           />
         )}
-        {orchestration?.endpoint === endpoint && orchestration.targetId === planningTarget?.id && (
-          <WorkOrchestration
-            key={endpoint}
-            target={planningTarget}
+        {settingsProject && (
+          <ProjectRunSettings
+            key={endpoint + settingsProject.id}
             work={work}
-            initialProjectId={orchestration.projectId}
-            prepare={(message, project) =>
-              app.draftWorkMessage(
-                project
-                  ? t('projectMessage', {
-                      message,
-                      value: workDraftLink(project.name, project.id, { kind: 'project' }),
-                    })
-                  : message,
-              )
-            }
-            close={() => setOrchestration(undefined)}
+            project={settingsProject}
+            close={() => setProjectSettings(undefined)}
             notify={app.toast}
             reportError={app.toastError}
           />

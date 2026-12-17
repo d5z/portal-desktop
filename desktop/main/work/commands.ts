@@ -78,12 +78,12 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   create: {
     method: 'POST',
     path: '/api/work/items',
-    args: 'title, request_id?, description?, projectId?, goalIds?, executor?, modelSelection?, stage?, priority?, labels?, dueDate?, parentId?, goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), isolated? (Git worktree only, requires project directory), splitRef?, quote?, sourceRef?',
+    args: 'title, request_id?, description?, projectId?, goalIds?, executor?, modelSelection?, notifyBeing? (boolean, default true), stage?, priority?, labels?, dueDate?, parentId?, goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), isolated? (Git worktree only, requires project directory), splitRef?, quote?, sourceRef?',
   },
   update: {
     method: 'PATCH',
     path: '/api/work/items/:item_id',
-    args: 'changed WorkItemFields; projectId?, expectedProjectId? (empty for unassigned); goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), expectedVersion?',
+    args: 'changed WorkItemFields; notifyBeing? (boolean, applies to subsequent runs), projectId?, expectedProjectId? (empty for unassigned); goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), expectedVersion?',
   },
   'link-goal': {
     method: 'PATCH',

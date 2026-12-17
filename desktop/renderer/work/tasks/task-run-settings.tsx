@@ -1,3 +1,4 @@
+import { BeingNotification } from '../components/being-notification';
 import { t } from '../../locales/work';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { useState } from 'react';
@@ -7,7 +8,7 @@ import type { WorkProject } from '../../../shared/work/types';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
-import { WorkAutomation } from '../projects/automation';
+import { TaskAutomation } from './task-automation';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkTaskCheckpoints } from './task-checkpoints';
 import {
@@ -36,7 +37,6 @@ export function WorkTaskRunSettings({
   busy,
   perform,
   plan,
-  openCanvas,
   copyDirectory,
   attachProjectDirectory,
   openItem,
@@ -55,7 +55,6 @@ export function WorkTaskRunSettings({
   quickStart: boolean;
   copyDirectory: (directory: string) => void;
   plan: (item: WorkItem) => void;
-  openCanvas: () => void;
   attachProjectDirectory: (id: string) => void;
   openItem: (item: WorkItem) => void;
 }) {
@@ -119,6 +118,14 @@ export function WorkTaskRunSettings({
           </Collapsible.Trigger>
         </h3>
         <Collapsible.Content>
+          <BeingNotification
+            enabled={item.notifyBeing}
+            disabled={busy}
+            onChange={(notifyBeing) =>
+              void perform(() => work.items.updateTaskFields(item, { notifyBeing }))
+            }
+          />
+          <p className={styles.hint}>{t('notifyBeingHint')}</p>
           <dl className={styles.routeFacts}>
             {item.executor && (
               <div>
@@ -221,7 +228,7 @@ export function WorkTaskRunSettings({
               </div>
             )}
           </dl>
-          <div className={styles.planActions} role="group" aria-label={t('orchestrationActions')}>
+          <div className={styles.planActions} role="group" aria-label={t('taskExecutionActions')}>
             <WorkButton
               variant="secondary"
               icon="settings"
@@ -237,14 +244,6 @@ export function WorkTaskRunSettings({
               onClick={() => plan(item)}
             >
               {t('draftAPlan')}
-            </WorkButton>
-            <WorkButton
-              variant="secondary"
-              icon="workflow"
-              title={t('editPlanHint')}
-              onClick={openCanvas}
-            >
-              {t('editExecutionPlan')}
             </WorkButton>
           </div>
           {showDirectStart && !quickStart && (
@@ -291,14 +290,14 @@ export function WorkTaskRunSettings({
               {setupNotice}
             </p>
           )}
-          <WorkAutomation
+          <TaskAutomation
             key={item.id + ':handoff'}
             item={item}
             work={work}
             sceneId={sceneId}
             kind="handoff"
           />
-          <WorkAutomation
+          <TaskAutomation
             key={item.id + ':wakeup'}
             item={item}
             work={work}

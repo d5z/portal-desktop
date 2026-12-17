@@ -3,6 +3,7 @@ import type { WorkPlanFields } from '../../../shared/work/domain';
 
 export function hasWorkRequirements(plan: WorkPlanFields) {
   return !!(
+    plan.role?.trim() ||
     plan.goal?.trim() ||
     plan.specification?.trim() ||
     plan.confirmedExcerpt?.text.trim() ||

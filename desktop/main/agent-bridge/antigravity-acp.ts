@@ -168,18 +168,40 @@ export async function loadAntigravityHistory(
   }
 }
 
-export function startAntigravityTurn(options: AgentCliTurn & { model?: string }) {
+export function startAntigravityTurn(
+  options: AgentCliTurn & {
+    model?: string;
+    checkPermission: () => void;
+    ask?: (detail: string, signal: AbortSignal) => Promise<boolean>;
+  },
+) {
   const { program, args, cwd, env, existingId, message, onSession, steps, model } = options;
   const rpc = new JsonRpcProcess();
   let sessionId: string | undefined;
   let cancelled = false;
   let cancelTimeout: NodeJS.Timeout | undefined;
-  rpc.serverRequest = async (method) => {
+  const approvals = new AbortController();
+  rpc.serverRequest = async (method, params) => {
     if (
       method === 'session/request_permission' ||
       method === '_antigravity/session/request_permission'
-    )
+    ) {
+      const once = Array.isArray(params?.options)
+        ? params.options.find((option: { kind?: string }) => option?.kind === 'allow_once')
+        : undefined;
+      if (
+        options.ask &&
+        sessionId &&
+        params?.sessionId === sessionId &&
+        params.toolCall &&
+        typeof once?.optionId === 'string' &&
+        !approvals.signal.aborted &&
+        (await options.ask(JSON.stringify(params.toolCall, null, 2), approvals.signal)) &&
+        !approvals.signal.aborted
+      )
+        return { outcome: { outcome: 'selected', optionId: once.optionId } };
       return { outcome: { outcome: 'cancelled' } };
+    }
     if (method === '_antigravity/elicitation/create') return { action: 'cancel' };
     throw new AgentError(`Unsupported Antigravity ACP request: ${method}`);
   };
@@ -194,7 +216,12 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
     const update = params.update;
     appendUpdate(steps, update);
   };
-  rpc.start(program, [...args, 'acp', '--dangerously-skip-permissions'], env, cwd);
+  rpc.start(
+    program,
+    [...args, 'acp', ...(options.ask ? [] : ['--dangerously-skip-permissions'])],
+    env,
+    cwd,
+  );
   const ready = (async () => {
     const initialized = await rpc.request<{ protocolVersion: number }>('initialize', {
       protocolVersion: 1,
@@ -218,6 +245,7 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
     try {
       const sessionId = await ready;
       if (cancelled) return { status: 'cancelled' };
+      options.checkPermission();
       const { stopReason } = await rpc.request<{ stopReason: string }>(
         'session/prompt',
         {
@@ -236,6 +264,7 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
         ? { status: 'cancelled' }
         : { status: 'failed', error: (error as Error).message };
     } finally {
+      approvals.abort();
       clearTimeout(cancelTimeout);
       rpc.close();
     }
@@ -246,6 +275,7 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
     stop() {
       if (cancelled) return;
       cancelled = true;
+      approvals.abort();
       if (!sessionId) return rpc.close();
       rpc.notify('session/cancel', { sessionId });
       cancelTimeout = setTimeout(() => rpc.close(), 5000);

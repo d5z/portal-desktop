@@ -110,7 +110,7 @@ try {
   }
   const supervisedPrompts = prompts;
   assert.equal(supervisedPrompts, process.platform === 'darwin' ? 4 : 3);
-  await changeMode(/每次询问/, /始终允许/, 'full-access');
+  await changeMode(/每次询问/, /完全访问/, 'full-access');
   if (process.platform === 'darwin') assert.match(JSON.stringify(await readOutside()), /private-test-content/);
   const full=await call('echo full>full.txt');
   assert.equal(full.error,undefined,JSON.stringify(full));
@@ -129,7 +129,7 @@ try {
   }
   assert.equal(prompts - supervisedPrompts, 0, 'Full access must not open an approval before or after restart');
   console.log('Full access approval dialogs:', prompts - supervisedPrompts);
-  await changeMode(/始终允许/, /每次询问/, 'supervised');
+  await changeMode(/完全访问/, /每次询问/, 'supervised');
   const finalWrite=call('', 'portal_file_write', {path:'refused.txt',content:'blocked'});
   await page.getByRole('button',{name:'拒绝',exact:true}).click();
   assert.match(JSON.stringify(await finalWrite),/approval|denied|rejected/i);

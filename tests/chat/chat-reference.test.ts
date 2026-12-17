@@ -48,15 +48,15 @@ it('preserves a generated theme request across language switches, edits and queu
     define();
     const text = 'Earlier note\n\nTest palette: Navy';
     expect(f.state.draft).toBe(text);
-    expect(composer.requestText(text, {})).toContain('being-theme');
+    expect(composer.requestGuide(text, {})).toContain('being-theme');
     const entry = composer.stageQueuedSend(text)!;
     expect(entry.message.text).toBe(text);
     expect(f.state.draft).toBe('');
     const saved = structuredClone(entry.sendOptions);
     const restored = composer.stageQueuedSend(text, [], saved)!;
-    expect(composer.requestText(text + ' and green', restored.sendOptions)).toContain('being-theme');
-    expect(composer.requestText('A normal note', restored.sendOptions)).toBe('A normal note');
-    expect(composer.requestText('Test palette: ordinary text', {})).toBe('Test palette: ordinary text');
+    expect(composer.requestGuide(text + ' and green', restored.sendOptions)).toContain('being-theme');
+    expect(composer.requestGuide('A normal note', restored.sendOptions)).toBe('');
+    expect(composer.requestGuide('Test palette: ordinary text', {})).toBe('');
     expect(f.runtime.send).not.toHaveBeenCalled();
   } finally {
     f.bridge.dispose();

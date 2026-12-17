@@ -175,7 +175,6 @@ export const messages = {
     zh: '无法保存发送状态，请重试',
   },
   attachmentSendCanceled: { en: 'Attachment send canceled', zh: '已取消附件发送' },
-  attachmentCount: { en: '[Files sent: {length}]', zh: '[发送了 {length} 个文件]' },
   deliveryStatusHasNotSyncedCheck: {
     en: 'Delivery status has not synced. Check history.',
     zh: '发送状态尚未同步，请核对历史',
@@ -275,6 +274,10 @@ export const messages = {
   serviceUnavailableWarning: {
     en: '⚠ The service cannot receive messages right now.',
     zh: '⚠ 服务暂时无法接收消息',
+  },
+  guideTooLong: {
+    en: 'Too much context to send. Shorten your UI input or send fewer references at a time.',
+    zh: '本条上下文过长，未发送。请缩短界面输入或分次发送引用。',
   },
   invalidInterfaceContext: {
     en: 'Invalid Intelligent UI context. Message not sent.',

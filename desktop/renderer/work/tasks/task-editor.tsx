@@ -1,3 +1,4 @@
+import { BeingNotification } from '../components/being-notification';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { Dialog } from '../../shared/components/dialog';
@@ -127,39 +128,47 @@ export function WorkTaskEditor({
     </label>
   );
   const executionFields = (
-    <div className={styles.itemFields}>
-      {!creatingItem && executorSelect}
-      {editingAgent?.capabilities?.models && (
+    <>
+      <div className={styles.itemFields}>
+        {!creatingItem && executorSelect}
+        {editingAgent?.capabilities?.models && (
+          <label>
+            {t('model')}
+            <WorkModelPicker
+              key={work.endpoint + ':' + editing.executor}
+              endpoint={work.endpoint}
+              executor={editing.executor}
+              value={editing.modelSelection}
+              disabled={busy}
+              onChange={(modelSelection) => update({ modelSelection })}
+            />
+          </label>
+        )}
         <label>
-          {t('model')}
-          <WorkModelPicker
-            key={work.endpoint + ':' + editing.executor}
-            endpoint={work.endpoint}
-            executor={editing.executor}
-            value={editing.modelSelection}
-            disabled={busy}
-            onChange={(modelSelection) => update({ modelSelection })}
-          />
+          {t('workspace')}
+          <select
+            aria-label={t('workspace')}
+            value={editing.isolated ? 'isolated' : 'shared'}
+            disabled={workspaceLocked}
+            onChange={(event) => update({ isolated: event.target.value === 'isolated' })}
+          >
+            <option value="shared">
+              {editingProjectDirectory ? t('sharedProjectFolder') : t('taskWorkingFolder')}
+            </option>
+            <option value="isolated" disabled={!editingProjectDirectory}>
+              {t('separateGitWorktree')}
+            </option>
+          </select>
+          {editing.isolated && <small>{t('worktreeDescription')}</small>}
         </label>
+      </div>
+      {creatingItem && (
+        <BeingNotification
+          enabled={editing.notifyBeing}
+          onChange={(notifyBeing) => update({ notifyBeing })}
+        />
       )}
-      <label>
-        {t('workspace')}
-        <select
-          aria-label={t('workspace')}
-          value={editing.isolated ? 'isolated' : 'shared'}
-          disabled={workspaceLocked}
-          onChange={(event) => update({ isolated: event.target.value === 'isolated' })}
-        >
-          <option value="shared">
-            {editingProjectDirectory ? t('sharedProjectFolder') : t('taskWorkingFolder')}
-          </option>
-          <option value="isolated" disabled={!editingProjectDirectory}>
-            {t('separateGitWorktree')}
-          </option>
-        </select>
-        {editing.isolated && <small>{t('worktreeDescription')}</small>}
-      </label>
-    </div>
+    </>
   );
 
   return (

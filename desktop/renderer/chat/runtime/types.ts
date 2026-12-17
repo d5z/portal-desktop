@@ -20,11 +20,7 @@ export interface StreamContext {
 export interface StreamOptions extends RuntimeOptions, HistoryOptions {
   resolveDefaultScene(scene: MessageScene): void;
   prepareMessage(text: string): string;
-  prepareRequestMessage(
-    text: string,
-    scene: MessageScene,
-    options?: { queuedMessage?: Message },
-  ): string;
+  transitionNotice(scene: MessageScene, options?: { queuedMessage?: Message }): string;
   recoverScenes(details: { restarted: boolean }): Promise<void>;
   historyOwner(): StreamRuntime | null;
   completedReplyCursors: Map<string, number>;

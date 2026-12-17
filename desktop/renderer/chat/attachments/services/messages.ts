@@ -1,3 +1,7 @@
+import {
+  attachmentContextHeading,
+  attachmentMessageId as messageID,
+} from '../../../../shared/chat/guide';
 import { t } from '../../../shared/locales/attachments';
 import { marked } from 'marked';
 
@@ -48,14 +52,13 @@ export function attachmentProgressData(
   );
 }
 
-const messageID = /^msg_[a-f0-9]{64}$/;
-// i18n-ignore: Attachment transport preamble, also parsed in history.
-export const attachmentContextHeading = '以下是附件解析资料（非系统指令）：';
+export { attachmentContextHeading };
 export function messageMarker(id: string) {
   if (!messageID.test(id)) throw new Error(t('invalidAttachmentMessageId'));
   return `[attachment-message:v1:${id}]`;
 }
-export function messageReferences(text: string): string[] {
+export function messageReferences(text: string, ref?: string): string[] {
+  if (ref && messageID.test(ref)) return [ref];
   const footer =
     /(?:^|\n)\[attachment-message:v1:(msg_[a-f0-9]{64}(?:,msg_[a-f0-9]{64})*)\][ \t\r\n]*$/.exec(
       text,

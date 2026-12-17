@@ -9,6 +9,7 @@ const actions = localized(
   () =>
     ({
       list: { fields: [], description: t('listConversationsDescription') },
+      context: { fields: ['id'], description: t('sceneContextDescription') },
       get: { fields: ['scene_id'], description: t('lookupConversationDescription') },
       create: {
         fields: ['name'],
@@ -29,6 +30,7 @@ export function createSceneCommand(
   exclusive: Exclusive,
   currentEndpoint: () => string | undefined,
   changed: (endpoint: string, open: boolean, activeChanged: boolean) => void,
+  readContext: (endpoint: string, sceneId: string, id: string) => string,
 ) {
   return (request: ClientCommandRequest, signal: AbortSignal) =>
     exclusive(async () => {
@@ -64,6 +66,10 @@ export function createSceneCommand(
         (operation === 'create' || operation === 'update' || operation === 'delete')
       ) {
         throw new Error(t('mainConversationRequired'));
+      }
+      if (operation === 'context') {
+        if (!sceneId || !argument) throw new Error(t('sceneContextUnavailable'));
+        return readContext(endpoint, sceneId, argument);
       }
       const input: Record<string, unknown> = argument.startsWith('--input ')
         ? JSON.parse(argument.slice('--input '.length))

@@ -60,7 +60,7 @@ export function hasAttachmentMessage(message: Message) {
     message.role === 'user' &&
     (!!message.attachmentUploads?.length ||
       !!message.attachmentViews?.length ||
-      messageReferences(message.text).length > 0)
+      messageReferences(message.text, message.attachmentRef).length > 0)
   );
 }
 type AttachmentMessageProps = {
@@ -184,7 +184,7 @@ function LoadedAttachmentMessage({
         if (image) URL.revokeObjectURL(image.src);
       });
   }, [message.attachmentUploads]);
-  const ids = messageReferences(message.text).join(',');
+  const ids = messageReferences(message.text, message.attachmentRef).join(',');
   const service = attachmentMessageReader(
     cacheScope,
     viewRequest(endpoint, new AbortController().signal),

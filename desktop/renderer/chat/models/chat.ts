@@ -61,6 +61,7 @@ export interface Message extends MessageScene {
   persistedText?: string;
   label: string;
   consecutive: boolean;
+  attachmentRef?: string;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];
   attachmentEndpoint?: string;
   attachmentUploads?: {

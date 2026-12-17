@@ -1,3 +1,4 @@
+import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { t } from '../../locales/work';
 import { localized, localeTag } from '../../../shared/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -154,6 +155,7 @@ export function WorkTaskExecutionDetails({
   const renderSession = (session: TaskExecutionSession) => {
     const { id, task, result, directory } = session;
     const executor = task?.executor || result?.executor || (task ? 'internal' : undefined);
+    const policy = task?.runPolicy ?? (!task ? result?.runPolicy : undefined);
     const name =
       executor === 'internal'
         ? t('builtInExecutor')
@@ -185,6 +187,7 @@ export function WorkTaskExecutionDetails({
             </button>
           )}
         </div>
+        {policy && <WorkRunPolicyDetails policy={policy} />}
         {task?.error && <p className={detail.executionPreview}>{task.error}</p>}
         {directory && (
           <details className={detail.sessionDirectory}>

@@ -16,6 +16,24 @@ export const goalStateLabel = localized((): Record<WorkGoal['status'], string> =
 
 type GoalTask = Pick<WorkItem, 'id' | 'parentId' | 'stage' | 'projectId' | 'goalIds'>;
 
+// Parent links affect visibility only. Never persist inherited links or count a child twice.
+export function attentionGoals(
+  items: readonly GoalTask[],
+  projects: readonly { id: string; goalId?: string }[],
+) {
+  const parents = new Map(items.map((item) => [item.id, item]));
+  const byProject = new Map(projects.map((project) => [project.id, project.goalId]));
+  return (item: GoalTask) => {
+    const goals = new Set(item.goalIds);
+    const projectGoal = byProject.get(item.projectId);
+    if (projectGoal) goals.add(projectGoal);
+    for (let parent = parents.get(item.parentId); parent; parent = parents.get(parent.parentId)) {
+      for (const id of parent.goalIds ?? []) goals.add(id);
+    }
+    return goals;
+  };
+}
+
 export function goalWork<T extends GoalTask>(
   goalId: string,
   projects: readonly Pick<WorkProject, 'id' | 'goalId'>[],

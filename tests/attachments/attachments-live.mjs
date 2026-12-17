@@ -40,7 +40,10 @@ try {
   const proxy=new ChatProxy(()=>connection,async(url,init)=>{
    const response=await (init?.body instanceof ReadableStream ? fetch(url,init) : net.fetch(url,init));const p=new URL(url).pathname;
    if(p.startsWith('/api/')||p.endsWith('/api/chat/stream')){
-    const event={path:p,status:response.status,method:init?.method||'GET'};if(p.endsWith('/api/chat/stream'))event.message=JSON.parse(init.body).message;events.push(event);
+    const event={path:p,status:response.status,method:init?.method||'GET'};if(p.endsWith('/api/chat/stream')){
+     const {message,scene_meta}=JSON.parse(init.body);
+     event.message=message;event.attachment=scene_meta?.client_ref?.startsWith('msg_');
+    }events.push(event);
     if(p.endsWith('/parsed')||p.startsWith('/api/media-jobs/')||p.endsWith('/complete')) {
      try{event.body=await response.clone().json();}catch{}
     }
@@ -87,11 +90,11 @@ try {
    const until=Date.now()+180000;
    while(Date.now()<until){
     const events=await app.evaluate((_electron,start)=>globalThis.live.events.slice(start),start);
-    if(events.some(e=>e.path.endsWith('/api/chat/stream') && e.message?.includes(file.filename))||await page.getByText('重试附件处理',{exact:true}).count())break;
+    if(events.some(e=>e.path.endsWith('/api/chat/stream') && e.attachment && e.message===file.question.trim())||await page.getByText('重试附件处理',{exact:true}).count())break;
     await new Promise(resolve=>setTimeout(resolve,1500));
    }
    result.events=await app.evaluate((_electron,start)=>globalThis.live.events.slice(start),start);
-   result.sent=result.events.some(e=>e.path.endsWith('/api/chat/stream') && e.message?.includes(file.filename)&&e.status<300);
+   result.sent=result.events.some(e=>e.path.endsWith('/api/chat/stream') && e.attachment && e.message===file.question.trim()&&e.status<300);
    result.card=await card.innerText();
    await page.screenshot({path:path.join(output,file.filename+'.png')});
    if(!result.sent){result.failure=(await page.locator('body').innerText()).slice(-2500);}

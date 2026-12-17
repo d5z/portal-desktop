@@ -51,7 +51,7 @@ flowchart TD
 
 普通短消息按内容收宽。[智能 UI 和工作方案](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss)从消息行获得可用宽度，操作区空间不足时换行。智能 UI 使用容器查询，不能靠标题撑开外层气泡。改动消息包装时，分别检查[生成中的表单](../tests/intelligent-ui/intelligent-ui-chat.mjs)、[主动推送和音频](../tests/attachments/chat-media-layout.mjs)、[工作卡片](../tests/chat/work-card-flow.mjs)及 [Web 历史回放](../tests/web-styles.mjs)。
 
-智能 UI 生成时先展示可用内容，完成后再显示“带入草稿”。有可见的专用继续按钮时，保留该按钮。展开和查看源码不切换引用对象。输入框从[当前界面快照](../desktop/renderer/chat/models/composer-ui-target.ts)选取最多三项可见值，优先展示与默认值不同的内容。摘要仅供核对，传给模型的完整快照仍按对话与版本隔离。取消引用保留草稿，用户确认发送后才提交。桌面与 Web 从交互示例返回时都保留已有草稿。
+智能 UI 生成时先展示可用内容，完成后再显示“带入草稿”。有可见的专用继续按钮时，保留该按钮。展开和查看源码不切换引用对象。输入框从[当前界面快照](../desktop/renderer/chat/models/composer-ui-target.ts)选取最多三项可见值，优先展示与默认值不同的内容。组件树留在本地。发送时只引用所选界面的标识、版本、标题和当前取值。取消引用保留草稿，用户确认发送后才提交。桌面与 Web 从交互示例返回时都保留已有草稿。
 
 首次打开桌面对话时，[迁移器](../desktop/renderer/chat/history/migrate.ts)通过临时隐藏帧读取旧 `beings://chat` 存储，按原账号和会话范围分批复制到桌面源。只补缺失记录，所有事务完成后再标记成功并启动聊天。失败可重试，旧数据保留。打包后运行 `node tests/chat/desktop-history-migration.mjs` 验证离线升级和重启。
 
@@ -81,7 +81,15 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 ### 沿一条事件找代码
 
+对话按 [Heart 更新说明](https://beings.town/changelog/1J9SutONGHoX6hHzGICkR)分开用户原话和场景信息。普通发送、插话、排队和重试都把原话放在 `message`，房间由 `scene_id` 标识。客户端直接用 `scene_meta.guide` 字符串传递 Portal、斜杠命令、事项、主题、智能 UI 和附件说明。该版日志把此字段列为即将加入，旧服务可能忽略。客户端只在读取历史时处理旧前后缀。
+
+[发送状态](../desktop/shared/chat/guide.ts)按房间记录服务已接收的说明。内容相同就省略，临时说明结束后恢复桌面基础说明，Web 和 Home 用空串清除。页面重新加载后，首条普通消息也会显式清除上次的临时说明。桌面[主进程](../desktop/main/chat/proxy.ts)核对房间和客户端身份。附件消息 ID 或事项来源标识走 `scene_meta.client_ref`，历史缓存只提取附件 ID。两者同时存在时，附件占用 `client_ref`，事项来源标识保留在 `guide` 正文中，长资料分页后仍可从历史定位原消息。桌面单轮说明超过 900 个 UTF-16 单元时，[本机内存](../desktop/main/chat/scene-guide.ts)保留最近 32 份长资料。Being 可通过 Portal 的 `portal_client` 调用 `scene.context`，按返回的 `next_id` 续读，每页最多 8,000 个单元。引用仅限原账号、Being 和房间，断开后失效。Web 和 Home 没有本机分页通道，超限会保留草稿并提示缩短。
+
 [输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
+
+参考 [DeepSeek Harness 的流式回复处理](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts)，客户端按会话跟踪提交顺序，迟到的旧回执不能覆盖已受理的新消息。插话返回 202 时继续读取原来的流。插话开启新流时，旧轮次结束等待并保留已有进度。
+
+断线后从已读游标恢复。服务重启或原流消失时，保留已显示的文本并限时查询历史。提问有历史序号时，客户端在同一场景中从该提问查到下一条提问之前，按顺序匹配最终回复、中断或取代标记。单独的流结束或让出标记仍允许接续回复。
 
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
@@ -105,11 +113,27 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [Kit 运行时](../desktop/main/kits/runtime.ts)在 Unix 上通过用户目录的 `kit-runtime` 链接定位随包解释器，启动桌面端时更新链接。Windows 通过 Portal 的搜索路径解析通用命令。应用位置改变后，即使旧副本仍在，桌面端也会迁移有安装收据且精确指向上次随包解释器的命令。对使用该解释器创建的 Kit 虚拟环境，只更新 `pyvenv.cfg` 和对应的解释器链接，保留已安装的依赖。独立虚拟环境、其他命令和无收据的导入项保持原样。单个 Kit 写入失败时继续迁移其余项，并在本地连接配置中保留旧解释器的定位信息，供下次启动重试。
 
+### 工具审批
+
+[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。收起弹窗或隐藏窗口不会结束请求，重新打开时读取当前操作。权限变化后必须核对新请求。停止任务、退出或切换连接时取消，客户端不重放操作。
+
+执行器通过 [AgentAdapter](../desktop/main/agent-bridge/types.ts) 的 `confirmApproval` 请求人工确认，负责撤回调用、核对待执行操作与权限范围。Portal 在执行前重新解析文件目标，DeepSeek 重新读取工具参数。新建通过 `onCreated`，续跑通过 `AgentTurn` 返回可选的 `WorkRunPolicy`，仅供显示实际策略。
+
+[基础审批弹窗](../desktop/renderer/app/components/permissions.tsx)由桌面壳展示。待你处理仍负责求助、阻塞和验收。工具审批不会代替交付验收。
+
+升级需同时构建 heart-portal 子模块与桌面端，旧 Portal 的 70 秒上限会提前断开。
+
 ### 从编辑任务到验收
 
-在[任务小窗](../desktop/renderer/chat/components/work-task-preview.tsx)点“继续讨论”会把任务引用和补充内容追加到当前草稿，保留已有附件，等用户发送。开工前用 `task.ask` 提问时省略 `blocking`，收到答复后再调用 `run.start`。已有执行需要等待用户决定时，在原派发对话中使用 `blocking: true`，答复后通过原会话继续。`run.send` 复用原执行的对话。客户端用当前对话核对阻塞问题的答复，向 Pi 转发时去掉 `scene_id`。
+[目标表单](../desktop/renderer/work/goals/goal-editor.tsx)是[任务编排](../desktop/renderer/work/plan/editor.tsx)的唯一入口。「完成编排」只更新目标草稿。保存带编排的目标时，桌面端通过 `POST /api/work/items/plan` 提交目标字段和[改动的步骤](../desktop/shared/work/plan.ts)。[主进程](../desktop/main/work/routes/plan.ts)复用目标写入逻辑，核对目标版本、项目、归属、任务更新时间和可编辑状态，在最终依赖图上检查循环。任一步失败，目标和步骤一起回滚。派发前先等已进入写入队列的修改完成，再检查任务是否变化。
 
-[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。待审核页和任务小窗只从交付清单打开归档文件，避免从执行说明打开已被返工覆盖的源文件。
+[任务执行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)管理单项规则和通知。[项目设置](../desktop/renderer/work/projects/automation.tsx)只修改当前项目的默认值。[执行器连接](../desktop/renderer/work/sessions/agent-settings.tsx)管理连接与权限。编排通过执行器描述选择分工，保留原任务的工作区、通知和同一执行器的模型。模板只复制内容、分工和依赖，生成新 ID，默认手动启动、人工验收。对话方案卡只在消息内编辑。
+
+任务的 `notifyBeing` 默认开启，只有显式 `false` 关闭完成通知。创建、修改和编排保存共用字段校验。派发和续跑按轮次确定是否发送，外部执行器将决定写入待收集记录，内置执行器通过 Portal 接收 `defer_callback`（包括续跑和重试，需配套构建 Portal）。独立的审核请求和阻塞答复不受影响。[任务快照](../desktop/main/work/queries/snapshot.ts)按最近一轮的结果 ID 读取[回执状态](../desktop/main/work/queries/results.ts)，和成果详情共用判定，不受分页或后续设置修改影响。
+
+在[任务小窗](../desktop/renderer/chat/components/work-task-preview.tsx)点“继续讨论”会把任务引用和补充内容追加到当前草稿，保留已有附件，等用户发送。开工前用 `task.ask` 提问时省略 `blocking`，收到答复后再调用 `run.start`。已有执行需要等待用户决定时，在本轮执行所属的对话中使用 `blocking: true`，答复后通过原会话继续。`run.send` 复用原执行的对话。客户端用当前对话核对阻塞问题的答复，向 Pi 转发时去掉 `scene_id`。
+
+[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待审核页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
 
 “要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
 
@@ -120,6 +144,10 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 1. [自动执行面板](../desktop/renderer/work/projects/automation.tsx)从[事项模型](../desktop/renderer/work/models/work.ts)读取尚未提交的字段，其余值来自当前任务。单独保存前置关系时，保留未提交的指令和触发条件。
 2. [事项路由](../desktop/main/work/routes/items.ts)处理请求。[执行规则](../desktop/main/work/runs/lifecycle.ts)检查当前前置交付和任务状态。[派发](../desktop/main/work/runs/dispatch.ts)和[自动执行](../desktop/main/work/runs/automation.ts)在真正启动时复查条件。等待期间前置任务被重开，队列中其他满足条件的任务仍能开工。
 3. [共享规则](../desktop/shared/work/domain.ts)计算待验收和阻塞状态。预览只读，确认验收要对应用户看到的交付物和计划版本。旧轮次的审核结果不能关闭重开的任务。
+
+Being 的电脑操作权限是执行上限，只有「每次询问」和「完全访问」。[执行器注册表](../desktop/main/agent-bridge/registry.ts)保存本机的独立选择，默认跟随 Being。适配器声明支持的选项，在新建、续跑、重试提交前读取并转换，页面不能指定原生命令或越过执行开关。外部执行器无法逐条审批时，「每次询问」下仅允许同步和查看。内置 Pi 由 Portal 在调用工具前应用本机限制。等待中的审批仍需明确处理。
+
+[Codex](../desktop/main/agent-bridge/codex-policy.ts) 在完全访问时使用 `never` 和 `danger-full-access`。按需询问使用只读沙箱和人工审批，帮我批准使用工作区写入和 Codex 原生自动审核。主进程核对 `thread/start` 或 `thread/resume` 回执，在 `turn/start` 重申策略。策略不匹配或准备后设置发生变化时不提交。DeepSeek 每轮由主进程同步权限预设。Antigravity 按需询问时只接受单次授权。协调者不代批。
 
 [直接创建会话](../desktop/main/work/routes/sessions.ts)和事项派发调用同一套[启动逻辑](../desktop/main/work/runs/sessions.ts)。队列恢复时也直接调用执行层，避免在主进程内部重发页面请求。输入上限按 UTF-8 字节计算。[会话历史](../desktop/renderer/work/models/session-history.ts)按 Being 隔离缓存，切换后由事项模型决定是否提交异步结果。
 
@@ -163,13 +191,21 @@ The renderer shares [activity views](../desktop/renderer/shared/components/chat-
 
 [Settings navigation](../desktop/renderer/app/components/settings.tsx) switches between sections. The [connector catalog](../desktop/renderer/connectors/hooks/use-connector-catalog.ts) and [tool toggles](../desktop/renderer/connectors/hooks/use-connector-tools.ts) share a [connector session](../desktop/renderer/connectors/runtime/connector-session.ts) that tracks pending authorizations across detail views.
 
+Chat keeps the user’s text in `message` and routes the room through `scene_id`. The client sends a string in `scene_meta.guide`, announced as upcoming in the [Heart release notes](https://beings.town/changelog/1J9SutONGHoX6hHzGICkR). Older servers may ignore it. Each room [tracks accepted guides](../desktop/shared/chat/guide.ts). Unchanged guides are omitted. The next ordinary turn restores the desktop guide or clears the Web or Home guide. Web and Home also send an explicit empty guide on the first ordinary turn after reload. Attachments and Work use `scene_meta.client_ref`. When both are present, the attachment keeps that field and the Work reference stays inline in `guide` so history can resolve it even after paged context expires. Readers still support historical message envelopes.
+
+Desktop keeps the last 32 turn guides over 900 UTF-16 units [in memory](../desktop/main/chat/scene-guide.ts). The same account, Being and room can read them through Portal using `portal_client` with `scene.context` and `next_id` for subsequent pages. Disconnecting clears these references. Web and Home preserve the draft and ask the user to shorten oversized context.
+
 [Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The composer, pending attachments and send destination switch scenes together while history reads advance the shared cursor in order. Attachments and the outbox share an account scope. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
+
+Following the [DeepSeek Harness stream handler](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts), Town tracks submission order per session so a late acknowledgement cannot overwrite a newer accepted message. A follow-up accepted with HTTP 202 continues on the existing stream. A replacement stream ends the previous wait and preserves the progress recorded for that turn.
+
+After a disconnect, replay resumes at the last read cursor. If the server restarts or the stream disappears, the client keeps visible text and checks history for a limited time. Once the question has a history sequence number, the client looks for the first final reply, interruption or supersession before the next question in the same scene. EOF or a yield alone still allows a later reply.
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
 Short messages size to their content. [Intelligent UI and Work plans](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss) take their width from the message row, with actions wrapping when space runs out. Container queries prevent a form heading from sizing its parent bubble. When changing reply wrappers, check [streaming forms](../tests/intelligent-ui/intelligent-ui-chat.mjs), [proactive images and audio](../tests/attachments/chat-media-layout.mjs), [Work cards](../tests/chat/work-card-flow.mjs) and [Web history](../tests/web-styles.mjs).
 
-Intelligent UI shows available content as it streams. A completed reply offers Add to draft unless it already has a visible follow-up action. Expanding a different interface or viewing its source keeps the current draft target. The composer [summarizes the selected snapshot](../desktop/renderer/chat/models/composer-ui-target.ts) with up to three visible values, prioritizing changes from the defaults. The summary is local. The full snapshot remains scoped to the conversation and revision. Removing the reference preserves the draft. Continuing from examples on desktop and Web also preserves existing text. Only an explicit send submits the message.
+Intelligent UI shows available content as it streams. A completed reply offers Add to draft unless it already has a visible follow-up action. Expanding a different interface or viewing its source keeps the current draft target. The composer [summarizes the selected snapshot](../desktop/renderer/chat/models/composer-ui-target.ts) with up to three visible values, prioritizing changes from the defaults. The component tree stays local. A follow-up includes only the selected surface ID, revision, title and current values. Removing the reference preserves the draft. Continuing from examples on desktop and Web also preserves existing text. Only an explicit send submits the message.
 
 On first open, the desktop [storage migration](../desktop/renderer/chat/history/migrate.ts) reads the former `beings://chat` origin through a temporary hidden frame. It copies only missing records in batches, preserves account and scene scopes, and starts chat after the final commit. A retry keeps the original data intact. Run `node tests/chat/desktop-history-migration.mjs` against a packaged build to verify offline history and restart.
 
@@ -191,11 +227,27 @@ Foreground and background Portal and workspace MCP servers use the bundled inter
 
 On Unix, [Kit commands](../desktop/main/kits/runtime.ts) use a profile link to the bundled interpreters. Desktop refreshes the link on startup. Windows resolves commands through Portal’s search path. When the app moves, Desktop migrates commands with installation receipts that match the previous bundled interpreter, even while the old app exists. For Kit virtual environments built with that interpreter, it updates `pyvenv.cfg` and the interpreter link in place, preserving installed packages. Independent environments, other commands and imports without receipts stay unchanged. If a write fails, Desktop continues migrating the other Kits and retains the previous binary path in the local connection file for the next startup.
 
+### Tool approvals
+
+Executors use [AgentAdapter](../desktop/main/agent-bridge/types.ts) to request manual review through `confirmApproval`. The adapter cancels withdrawn calls and verifies scope before execution. A run policy describes the effective settings and grants no authority.
+
+The [desktop dialog](../desktop/renderer/app/components/permissions.tsx) handles tool approval. Needs you handles questions, blockers and delivery review.
+
+[ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Collapsing the dialog or hiding the window leaves the request pending without a deadline. Quitting or switching connections cancels it.
+
 ### Work and delivery review
 
-Continue discussion in the [task preview](../desktop/renderer/chat/components/work-task-preview.tsx) adds the task reference and note to the current draft, keeps attachments and waits for the user to send it. Before dispatch, omit `blocking` from `task.ask` and wait for the answer before calling `run.start`. When an existing run must wait for a decision, set `blocking: true` in the conversation that started it and continue the same session after the user answers. The client checks the conversation for an answered blocker and removes `scene_id` before forwarding `run.send` to Pi.
+Only the [goal form](../desktop/renderer/work/goals/goal-editor.tsx) opens the [plan editor](../desktop/renderer/work/plan/editor.tsx). Finishing a plan updates the goal draft. Saving the goal sends its fields and [changed steps](../desktop/shared/work/plan.ts) to `POST /api/work/items/plan`. The [main process](../desktop/main/work/routes/plan.ts) checks the goal version, membership, project, task timestamps and launch state in one ledger transaction. A cycle or a conflict rolls back the goal and steps together. Dispatch waits for earlier writes and checks the task again.
 
-[Delivery archival](../desktop/main/work/deliveries.ts) recognizes workspace-relative paths listed one per line. The [attention panel](../desktop/renderer/work/components/attention.tsx) lists files for the selected delivery version with expandable notes, or shows the full text for text-only deliveries. Both the panel and the task preview open archived files from the delivery list. Paths in the run summary can point to originals overwritten by a later revision.
+Task settings own notifications, workspaces and per-task models. The project menu controls project defaults. Executor settings own connections and permissions. Templates copy requirements, assignments and dependencies with fresh IDs, manual launch and human review. Conversation proposals stay inline.
+
+Continue discussion in the [task preview](../desktop/renderer/chat/components/work-task-preview.tsx) adds the task reference and note to the current draft, keeps attachments and waits for the user to send it. Before dispatch, omit `blocking` from `task.ask` and wait for the answer before calling `run.start`. When an existing run must wait for a decision, set `blocking: true` in the conversation that owns the current run and continue the same session after the user answers. The client checks the conversation for an answered blocker and removes `scene_id` before forwarding `run.send` to Pi.
+
+[Delivery archival](../desktop/main/work/deliveries.ts) recognizes workspace-relative paths listed one per line. The [attention panel](../desktop/renderer/work/components/attention.tsx) lists files for the selected delivery version with expandable notes, or shows the full text for text-only deliveries. The panel and task preview use the delivery manifest. Current deliveries open and reveal the project original (`source`). When it is missing, the user can choose the archived snapshot (`path`). History, diffs and version copies always use snapshots.
+
+Being sets the permission ceiling with Ask every time or Full access. The [executor registry](../desktop/main/agent-bridge/registry.ts) stores local overrides. Adapters declare supported choices and apply the current policy on start, resume and retry. External executors without per-tool consent are limited to viewing and syncing under Ask every time. Portal checks Pi restrictions before each tool call. Pending approvals still require a decision.
+
+[Codex](../desktop/main/agent-bridge/codex-policy.ts) uses `never` and `danger-full-access` for full access. Its optional manual and automatic reviewers use read-only and workspace-write sandboxes respectively. Desktop verifies the thread receipt and reasserts the policy on turn submission. A mismatch stops submission. Desktop synchronizes the DeepSeek preset before each prompt and only accepts one-time grants for Antigravity requests. The coordinator never approves requests.
 
 Request changes opens a [draft](../desktop/renderer/work/models/rework-context.ts) in the worker session that produced the delivery. The user must enter feedback unless the draft already includes failed checks and their evidence. It lists original source paths when available. For unarchived work it looks for local paths in the receipt, then in earlier loaded deliveries from that session. These hints leave the working directory and access permissions unchanged.
 

@@ -158,7 +158,7 @@ export function PermissionSettings({
   );
 }
 
-type ApprovalAction = 'allow' | 'deny' | 'close' | 'dismiss';
+type ApprovalAction = 'allow' | 'deny';
 
 function logApproval(entry: object) {
   console.info(`[approval-ui] ${JSON.stringify(entry)}`);
@@ -181,13 +181,15 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
     },
     [focusDialog],
   );
+  const [collapsed, setCollapsed] = useState<string>();
   const id = request?.id;
+  const minimized = !!id && collapsed === id;
   const closeMenu = useCallback(() => {
     setSettings((current) => (current?.id === id ? undefined : current));
     if (requestId.current === id) manageButton.current?.focus();
   }, [id]);
   useLayoutEffect(() => {
-    if (!id) return;
+    if (!id || minimized) return;
     if (focusDialog)
       document.getElementById('tool-approval-dialog')?.focus({ preventScroll: true });
     suppressedRepeats.current = 0;
@@ -197,7 +199,7 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
       focus: document.activeElement?.getAttribute('data-approval-action') ?? 'other',
     });
     return () => logApproval({ event: 'closed', id, suppressedRepeats: suppressedRepeats.current });
-  }, [id, focusDialog]);
+  }, [id, focusDialog, minimized]);
   useEffect(() => {
     let active = true,
       changed = false;
@@ -243,7 +245,8 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
       setRequest((current) => (current?.id === id ? null : current));
     } catch (e) {
       logApproval({ event: 'answer-failed', id });
-      if (requestId.current === id) setError(e instanceof Error ? e.message : t('approvalFailed'));
+      if (requestId.current === id)
+        setError(e instanceof Error ? e.message : commonText('approvalFailed'));
     } finally {
       if (answering.current === id) answering.current = null;
       if (!requestId.current || requestId.current === id) setBusy(false);
@@ -256,6 +259,13 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
     else if (!event.nativeEvent.isComposing && event.keyCode !== 229) return;
     event.preventDefault();
   }
+  if (minimized)
+    return (
+      <button type="button" className={styles.resume} onClick={() => setCollapsed(undefined)}>
+        <PermissionIcon />
+        {t('approvalWaiting')}
+      </button>
+    );
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
   return (
     <Dialog
@@ -264,7 +274,7 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
       open={Boolean(id)}
       busy={busy}
       dismissOnBackdrop={false}
-      onClose={() => void answer('dismiss')}
+      onClose={() => setCollapsed(id)}
       onKeyDownCapture={guardActivation}
       className={styles.dialog}
       aria-labelledby="tool-approval-title"
@@ -278,24 +288,33 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
           <p>
             {request?.title} ·{' '}
             {request?.scope === 'turn'
-              ? t('permissionLastsForThisTurn')
-              : t('onlyAppliesToThisCall')}
+              ? commonText('permissionLastsForThisTurn')
+              : commonText('onlyAppliesToThisCall')}
           </p>
         </div>
         <button
           type="button"
           aria-label={commonText('close')}
           aria-disabled={busy}
+          title={t('approvalLater')}
           data-approval-action="close"
-          onClick={(event) => void answer('close', event)}
+          onClick={() => {
+            if (!busy) setCollapsed(id);
+          }}
         >
           ×
         </button>
       </header>
       <div className={styles.body}>
+        {request?.scopeChanged && <p role="alert">{commonText('approvalChanged')}</p>}
+        {(request?.taskId || request?.sceneId) && (
+          <p className={styles.note}>
+            {t('approvalTask')} · {request.taskTitle || request.taskId || request.sceneId}
+          </p>
+        )}
         <strong className={styles.action}>{request?.message}</strong>
         <pre className={styles.request}>{request?.detail}</pre>
-        <p className={styles.note}>{t('approvalExpiry')}</p>
+        <p className={styles.note}>{t('approvalWaitForever')}</p>
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -303,27 +322,29 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
         )}
       </div>
       <footer className={styles.footer}>
-        <button
-          type="button"
-          ref={manageButton}
-          className={styles.manage}
-          aria-disabled={busy}
-          data-approval-action="settings"
-          onClick={(event) => {
-            if (!id || busy) return;
-            logApproval({ event: 'settings-opened', id });
-            setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
-          }}
-        >
-          {t('changePermissions')}
-        </button>
+        {request?.livePermissionMode && (
+          <button
+            type="button"
+            ref={manageButton}
+            className={styles.manage}
+            aria-disabled={busy}
+            data-approval-action="settings"
+            onClick={(event) => {
+              if (!id || busy) return;
+              logApproval({ event: 'settings-opened', id });
+              setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
+            }}
+          >
+            {t('changePermissions')}
+          </button>
+        )}
         <button
           type="button"
           aria-disabled={busy}
           data-approval-action="deny"
           onClick={(event) => void answer('deny', event)}
         >
-          {t('deny')}
+          {commonText('deny')}
         </button>
         <button
           type="button"
@@ -333,7 +354,7 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
           data-approval-action="allow"
           onClick={(event) => void answer('allow', event)}
         >
-          {request?.scope === 'turn' ? t('allowThisTurn') : t('allowOnce')}
+          {request?.scope === 'turn' ? commonText('allowThisTurn') : commonText('allowOnce')}
         </button>
       </footer>
       {settings && settings.id === id && request && (

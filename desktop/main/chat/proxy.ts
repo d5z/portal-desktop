@@ -8,10 +8,9 @@ import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCommandHint, workPageHint } from '../../shared/work/prompts';
-import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/chat/portal-context';
+import { attachmentContextHeading, attachmentMessageId } from '../../shared/chat/guide';
+import { SceneGuides, sceneKey } from './scene-guide';
 
-// i18n-ignore: Slash command envelope shared with composer-command-context.
-const commandEnd = '\n[/客户端斜杠功能上下文]';
 // i18n-ignore: Work source marker stored in Heart history.
 const sourcePrefix = '事项消息标识 ';
 
@@ -72,9 +71,7 @@ export class ChatProxy {
     reference: string;
     source: { sceneId: string; seq: number };
   };
-  private noticeSequence = 0;
-  private portalRevision = 0;
-  private acceptedNotice?: { key: string; sequence: number };
+  private guides = new SceneGuides();
   constructor(
     private getConnection: () => Connection | null,
     private fetchUpstream: typeof fetch,
@@ -89,9 +86,16 @@ export class ChatProxy {
     for (const controller of this.requests) controller.abort();
     this.requests.clear();
     this.chatSends.clear();
+    this.guides.reset();
+    this.lastWorkSource = undefined;
   }
   portalStateChanged() {
-    this.portalRevision++;
+    this.guides.invalidate();
+  }
+  sceneContext(endpoint: string, sceneId: string, id: string) {
+    const connection = this.getConnection();
+    if (connection?.endpoint !== endpoint) throw new Error(t('sceneContextUnavailable'));
+    return this.guides.read(sceneKey(connection, sceneId), id);
   }
   async workChatSource(endpoint: string, sceneId: string, reference: string, signal: AbortSignal) {
     const connection = this.getConnection();
@@ -115,7 +119,13 @@ export class ChatProxy {
       });
       if (!response.ok) return;
       const data = (await response.json()) as {
-        messages?: { role: string; seq: number; scene_id: string; content: string }[];
+        messages?: {
+          role: string;
+          seq: number;
+          scene_id: string;
+          content: string;
+          scene_meta?: { client_ref?: string; guide?: string };
+        }[];
       };
       const matches = data.messages?.filter(
         (row) =>
@@ -124,11 +134,13 @@ export class ChatProxy {
           Number.isSafeInteger(row.seq) &&
           row.seq > 0 &&
           typeof row.content === 'string' &&
-          // i18n-ignore: Match historic client metadata only.
-          row.content
-            .split('\n\n[客户端')
-            .slice(1)
-            .some((context) => context.includes(marker)),
+          (row.scene_meta?.client_ref === reference ||
+            (typeof row.scene_meta?.guide === 'string' && row.scene_meta.guide.includes(marker)) ||
+            // i18n-ignore: Support work links created before scene_meta.guide.
+            row.content
+              .split('\n\n[客户端')
+              .slice(1)
+              .some((context) => context.includes(marker))),
       );
       if (matches?.length === 1) {
         const source = { sceneId, seq: matches[0].seq };
@@ -336,7 +348,7 @@ export class ChatProxy {
     };
     // Header timeout only. Long-running chat streams must remain open.
     const timeout = setTimeout(abort, 30_000);
-    let notice: { key: string; sequence: number } | undefined;
+    let guide: ReturnType<SceneGuides['prepare']> | undefined;
     try {
       let body: ArrayBuffer | string | undefined = ['POST', 'PATCH'].includes(request.method)
         ? await request.arrayBuffer()
@@ -381,80 +393,66 @@ export class ChatProxy {
           return Response.json({ error: t('invalidModelRequest') }, { status: 400 });
         }
       }
-      if (isChatSend) {
+      if (isChatSend && scene) {
         let message;
         try {
           message = JSON.parse(new TextDecoder().decode(body as ArrayBuffer));
-          if (!message || typeof message !== 'object' || Array.isArray(message))
+          if (
+            typeof message?.message !== 'string' ||
+            (message.scene_meta?.guide !== undefined &&
+              (typeof message.scene_meta.guide !== 'string' ||
+                message.scene_meta.guide.length > 512000))
+          )
             throw new Error('Invalid chat body');
         } catch {
           clearTimeout(timeout);
           cleanup();
           return Response.json({ error: t('invalidChatRequest') }, { status: 400 });
         }
-        // The main process owns send identity, regardless of the visible history
-        // scope or any scene fields supplied by the renderer, splices or retries.
-        // The short Portal cue is opt-in for desktop sends, and is generated
-        // from main-process identity rather than renderer-supplied metadata.
-        if (scene && this.onWorkSplit && typeof message.message === 'string') {
-          const splits = submittedWorkSplits(message.message);
-          if (splits.length) {
-            const refs = [];
-            for (const split of splits) {
-              const ref = await this.onWorkSplit(connection.endpoint, scene.scene_id, split);
-              refs.push(`${split.title} → ${ref}`);
-            }
-            // i18n-ignore: Instructions attached to a confirmed Work plan before dispatch.
-            const hint = `本轮确认的拆分记录（按方案顺序）：${refs.join('；')}。单项任务确认按交付要求创建或更新一项任务；目标确认按预期和验收条件创建或更新目标，并落实已选任务及依赖。显式自定义的任务步骤沿用确认的编排。通过 portal_work 执行 task.create、goal.create、task.update、goal.update 时在 input 加入对应的 splitRef，复用已有任务时用 task.update 关联原记录。`;
-            // i18n-ignore: Preserve the existing instruction for Work requirement quotations.
-            message.message = message.message.replace(
-              commandEnd,
-              () =>
-                '\n' +
-                hint +
-                ' 任务的 quote 字段逐字引用确认方案正文中对应本任务的交付要求，最多 2000 字；你的补充写入 description 或 specification。' +
-                commandEnd,
-            );
+        // Only per-turn guide text and an attachment handle can cross this boundary.
+        // The main process owns the client, room, Portal and work source identities.
+        const meta = message.scene_meta;
+        let context: string = meta?.guide ?? '';
+        let clientRef =
+          typeof meta?.client_ref === 'string' && attachmentMessageId.test(meta.client_ref)
+            ? meta.client_ref
+            : undefined;
+        const splits = this.onWorkSplit ? submittedWorkSplits(message.message) : [];
+        if (splits.length) {
+          const refs = [];
+          for (const split of splits) {
+            const ref = await this.onWorkSplit!(connection.endpoint, scene.scene_id, split);
+            refs.push(`${split.title} → ${ref}`);
           }
+          // i18n-ignore: Work source links for confirmed plans.
+          context += `\n本轮确认的拆分记录（按方案顺序）：${refs.join('；')}。portal_work 创建或更新对应任务、目标时传 splitRef；quote 逐字引用该任务交付要求（最多 2000 字）。沿用确认的编排和依赖。`;
         }
-        // i18n-ignore: Extract the last slash command envelope.
-        const context =
-          typeof message.message === 'string'
-            ? message.message.split('\n\n[客户端斜杠功能上下文]\n').at(-1)
-            : '';
-        const workHintEnd = workCommandHint + commandEnd;
+        // Ignore commands quoted in attachment data.
+        const instructions = context.split(attachmentContextHeading, 1)[0].trimEnd();
         const plainWork =
-          context === workHintEnd ||
-          (context?.startsWith(workPageHint) && context.endsWith('\n' + workHintEnd));
-        if (
-          !plainWork &&
-          scene &&
-          typeof message.message === 'string' &&
-          message.message.includes(commandEnd.trimStart()) &&
-          /\bportal_work\b/.test(context ?? '')
-        ) {
+          instructions === workCommandHint ||
+          (instructions.startsWith(workPageHint) &&
+            (!instructions.includes('\n') || instructions.endsWith('\n' + workCommandHint)));
+        let sourceHint = '';
+        if (!plainWork && /\bportal_work\b/.test(instructions)) {
           const reference = randomUUID();
-          message.message = message.message.replace(
-            commandEnd,
-            () =>
-              // i18n-ignore: Existing Work source reference protocol.
-              '\n' +
-              sourcePrefix +
-              reference +
-              '。本轮创建或更新任务、目标时将此标识作为 sourceRef 放入 portal_work 的 input。' +
-              commandEnd,
-          );
+          clientRef ??= reference;
+          // i18n-ignore: Work source reference for this turn only.
+          sourceHint = `${sourcePrefix}${reference}。创建或更新任务、目标时传 sourceRef。`;
         }
-        if (!plainWork && this.notifyScenePortal && scene && typeof message.message === 'string') {
-          notice = {
-            key: JSON.stringify([connection.endpoint, scene, this.portalRevision]),
-            sequence: ++this.noticeSequence,
-          };
-          message.message = stripScenePortalNotice(message.message);
-          if (notice.key !== this.acceptedNotice?.key)
-            message.message = withScenePortalNotice(message.message, scene);
-        }
-        body = JSON.stringify({ ...message, ...scene });
+        guide = this.guides.prepare(
+          sceneKey(connection, scene.scene_id),
+          scene,
+          this.notifyScenePortal,
+          context,
+          clientRef,
+          sourceHint,
+        );
+        body = JSON.stringify({
+          ...message,
+          scene_id: scene.scene_id,
+          scene_meta: guide.scene_meta,
+        });
         upstream.headers.set('content-type', 'application/json');
       }
       const response = await this.fetchUpstream(upstream.url, {
@@ -466,10 +464,7 @@ export class ChatProxy {
         body,
         signal: controller.signal,
       });
-      // A failed request must not consume the notice. Ignore late responses
-      // from older sends so they cannot replace the latest accepted context.
-      if (response.ok && notice && notice.sequence > (this.acceptedNotice?.sequence || 0))
-        this.acceptedNotice = notice;
+      guide?.finish(response.ok);
       clearTimeout(timeout);
       const headers = new Headers({
         'Cache-Control': 'no-store',
@@ -503,6 +498,7 @@ export class ChatProxy {
         { status: response.status, headers },
       );
     } catch {
+      guide?.finish(false);
       clearTimeout(timeout);
       cleanup();
       return Response.json({ error: t('couldNotConnectToBeingCheck') }, { status: 502 });

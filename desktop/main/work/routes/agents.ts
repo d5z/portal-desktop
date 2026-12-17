@@ -26,6 +26,7 @@ export async function agentRequest(
     const ready = !!snapshot.subagentReady;
     const internal: WorkAgentConnection = {
       id: 'internal',
+      ...ctx.host.bridge?.permissionSettings('internal'),
       name: t('builtInSubagent'),
       available: ready,
       canExecute: ready,
@@ -54,9 +55,15 @@ export async function agentRequest(
   }
   if (id && !action && request.method === 'PATCH') {
     const body = await request.json().catch(() => null);
-    if (typeof body?.enabled !== 'boolean')
+    if (
+      !body ||
+      Object.keys(body).length !== 1 ||
+      (typeof body.enabled !== 'boolean' && !Object.hasOwn(body, 'permission'))
+    )
       throw new AgentError(t('executionPermissionRequired'), 400);
-    const saved = await ctx.host.bridge.setExecutionEnabled(id, body.enabled);
+    const saved = await ('permission' in body
+      ? ctx.host.bridge.setPermission(id, body.permission)
+      : ctx.host.bridge.setExecutionEnabled(id, body.enabled));
     ctx.host.onChanged?.(runtime.endpoint);
     return Response.json(saved, { headers });
   }

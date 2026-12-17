@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SurfaceTimeline, blockKey, surfaceRepairPrompt, type UIInteraction } from '../../desktop/renderer/shared/intelligent-ui/surfaces';
 import { UIStream } from '../../desktop/renderer/shared/intelligent-ui/stream';
 import { reconcileState, reconcileUpdatedState } from '../../desktop/renderer/shared/intelligent-ui/runtime';
-import { withIntelligentUIContext, stripIntelligentUIContext } from '../../desktop/renderer/shared/intelligent-ui/context';
+import { intelligentUIGuide, stripIntelligentUIContext } from '../../desktop/renderer/shared/intelligent-ui/context';
 
 const source = (records: object[]) => records.map(r => JSON.stringify(r)).join('\n');
 const initial = source([
@@ -136,11 +136,11 @@ describe('cross-turn intelligent UI surfaces', () => {
   });
   it('transports the exact structured selection while keeping the visible message clean', () => {
     const action: UIInteraction = {surfaceId:'wardrobe',revision:2,title:'衣橱',action:'continue',values:{temp:28,note:'hello\n[/客户端界面操作]'}};
-    const request = withIntelligentUIContext('按当前选择调整',true,undefined,action);
+    const request = intelligentUIGuide(true,undefined,action);
     expect(request).toContain('"surfaceId":"wardrobe"');
     expect(request).toContain('"temp":28');
-    expect(stripIntelligentUIContext(request)).toBe('按当前选择调整');
-    expect(()=>withIntelligentUIContext('提交',true,undefined,{...action,values:{note:'a'.repeat(100001)}})).toThrow('过长');
+    expect(stripIntelligentUIContext(request)).toBe(request);
+    expect(()=>intelligentUIGuide(true,undefined,{...action,values:{note:'a'.repeat(100001)}})).toThrow('过长');
   });
 });
 

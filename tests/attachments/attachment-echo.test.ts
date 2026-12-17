@@ -104,7 +104,7 @@ describe('desktop attachment queue and echo',()=>{
   it('sends parsed context once, with a stable marker and no original base64',async()=>{
     const {state,runtime}=await start();try{
       await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(0);
-      expect(posts).toHaveLength(1);expect(posts[0].message).toContain('解析资料');expect(posts[0].message).toContain(`[attachment-message:v1:${id}]`);expect(posts[0].attachments).toBeUndefined();
+      expect(posts).toHaveLength(1);expect(posts[0].message).toBe('原始问题');expect(posts[0].scene_meta.guide).toContain('解析资料');expect(posts[0].scene_meta.client_ref).toBe(id);expect(posts[0].attachments).toBeUndefined();
       expect(delivery).toBe('accepted');expect(rows.size).toBe(0);
       expect(state.items.some((m:any)=>m.attachmentViews?.[0].message_id===id)).toBe(true);
     }finally{runtime.dispose();}
@@ -137,7 +137,7 @@ describe('desktop attachment queue and echo',()=>{
       expect(position().indexOf('run')).toBeGreaterThan(position().indexOf('原始问题'));
       if (status === 202) {
         const at = new Date().toISOString();
-        history.push({seq:2,role:'user',content:posts[0].message,scene_id:'room',at},
+        history.push({seq:2,role:'user',content:posts[0].message,scene_meta:posts[0].scene_meta,scene_id:'room',at},
           {seq:3,role:'assistant',content:'附件回复',scene_id:'room',at});
         await vi.advanceTimersByTimeAsync(2200);
       }
@@ -220,9 +220,10 @@ describe('desktop attachment queue and echo',()=>{
       expect(posts).toHaveLength(1);expect(parseForces).toEqual([false,true]);
     }finally{runtime.dispose();}
   });
-  it('merges the local attachment bubble with exact history identity',async()=>{
-    const {state,runtime}=await start();try{await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(0);
-      history=[{seq:1,role:'user',content:posts[0].message,scene_id:'room',at:new Date().toISOString()}];
+  it.each([['原始问题',true],['',true],['',false]] as const)('merges the attachment echo for "%s" with metadata=%s',async(text,hasMeta)=>{
+    const {state,runtime}=await start();try{await runtime.send(text,[file()]);await vi.advanceTimersByTimeAsync(0);
+      expect(posts[0].message).toBe(text);
+      history=[{seq:1,role:'user',content:text,scene_meta:hasMeta ? posts[0].scene_meta : undefined,scene_id:'room',at:new Date().toISOString()}];
       const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
       const users=state.items.filter((m:any)=>m.kind==='message'&&m.role==='user') as any[];
       expect(users).toHaveLength(1);expect(users[0].historySeq).toBe(1);expect(users[0].attachmentViews[0].message_id).toBe(id);

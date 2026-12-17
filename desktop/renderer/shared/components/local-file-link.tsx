@@ -1,5 +1,6 @@
 import { t } from '../locales/common';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ConfirmationDialog } from './confirmation-dialog';
 import { FileCard, type FileCardMenu } from './file-card';
 import { localFileReference, resolveLocalFilePath } from '../../../shared/files/local';
 import { checkLocalFile, localFileChanges } from '../services/local-file-availability';
@@ -16,6 +17,7 @@ export const LocalFileDirectory = createContext<string | undefined>(undefined);
 
 export function LocalFileLink({
   path: reference,
+  snapshotPath,
   children,
   card = false,
   listCard,
@@ -25,9 +27,14 @@ export function LocalFileLink({
   unavailable,
 }: {
   path: string;
+  snapshotPath?: string;
   children?: ReactNode;
   card?: boolean;
-  listCard?: { name: string; title?: string; menu?: FileCardMenu };
+  listCard?: {
+    name: string;
+    title?: string;
+    menu?: (open: (action?: (path: string) => void) => void) => FileCardMenu;
+  };
   inlineCode?: boolean;
   showIndicator?: boolean;
   indicator?: ReactNode;
@@ -96,7 +103,13 @@ export function LocalFileLink({
     availability.ready !== true
       ? localFileUnavailableMessage(availability.ready)
       : '';
-  const open = async () => {
+  const [fallback, setFallback] = useState<{
+    source: string;
+    snapshot: string;
+    action: (path: string) => void;
+  }>();
+  const open = async (action = preview) => {
+    if (!action) return;
     if (opening.current?.path === path) return;
     const operation = { path };
     opening.current = operation;
@@ -105,41 +118,65 @@ export function LocalFileLink({
       const ready = await checkLocalFile(path, true);
       if (ticket !== version.current) return;
       setAvailability({ path, ready });
-      preview?.(path);
+      if (ready === 'missing' && snapshotPath && snapshotPath !== path)
+        setFallback({ source: path, snapshot: snapshotPath, action });
+      else action(path);
     } finally {
       if (opening.current === operation) opening.current = null;
     }
   };
+  const confirmSnapshot = fallback &&
+    fallback.source === path &&
+    fallback.snapshot === snapshotPath && (
+      <ConfirmationDialog
+        prompt={{
+          title: t('originalMissing'),
+          message: t('snapshotHint'),
+          detail: path,
+          buttons: [t('cancel'), t('openSnapshot')],
+        }}
+        onAnswer={({ response }) => {
+          setFallback(undefined);
+          if (response === 1) fallback.action(fallback.snapshot);
+        }}
+      />
+    );
   if (listCard)
     return (
-      <FileCard
-        path={path}
-        name={listCard.name}
-        localPath={path}
-        layout="list"
-        menu={listCard.menu}
-        title={reason || (listCard.title ?? t('previewInClientPath', { path }))}
-        disabled={!preview}
-        openLabel={reason ? t('viewFileIssueName', { name: listCard.name }) : undefined}
-        onOpen={() => void open()}
-      />
+      <>
+        {confirmSnapshot}
+        <FileCard
+          path={path}
+          name={listCard.name}
+          localPath={path}
+          layout="list"
+          menu={listCard.menu?.(open)}
+          title={reason || (listCard.title ?? t('previewInClientPath', { path }))}
+          disabled={!preview}
+          openLabel={reason ? t('viewFileIssueName', { name: listCard.name }) : undefined}
+          onOpen={() => void open()}
+        />
+      </>
     );
   if (!preview || availability.path !== path || availability.ready !== true) {
     const value = inlineCode ? children : card ? name : children;
     if (reason)
       return (
-        <button
-          type="button"
-          onPointerEnter={() => setCheck((value) => value + 1)}
-          className="chat-local-file-link"
-          data-local-file={unavailable ? path : undefined}
-          title={reason}
-          aria-label={t('viewFileIssueName', { name })}
-          onClick={() => preview?.(path)}
-        >
-          {value}
-          {unavailable?.(reason)}
-        </button>
+        <>
+          {confirmSnapshot}
+          <button
+            type="button"
+            onPointerEnter={snapshotPath ? undefined : () => setCheck((value) => value + 1)}
+            className="chat-local-file-link"
+            data-local-file={unavailable ? path : undefined}
+            title={reason}
+            aria-label={t('viewFileIssueName', { name })}
+            onClick={() => (snapshotPath ? void open() : preview?.(path))}
+          >
+            {value}
+            {unavailable?.(reason)}
+          </button>
+        </>
       );
     return <span onPointerEnter={() => setCheck((value) => value + 1)}>{value}</span>;
   }

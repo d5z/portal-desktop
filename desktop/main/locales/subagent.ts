@@ -56,6 +56,10 @@ export const messages = {
   },
   codexMissing: { en: 'Codex CLI is not installed.', zh: 'Codex CLI 未安装。' },
   invalidCodexRequest: { en: 'Invalid Codex request.', zh: 'Codex 请求无效。' },
+  codexApprovalUnavailable: {
+    en: 'Could not verify Codex approval or sandbox settings. No turn was started.',
+    zh: '无法确认 Codex 的审批或沙箱设置，本轮未启动。',
+  },
   invalidCodexPermissions: { en: 'Invalid Codex permission settings.', zh: 'Codex 权限设置无效。' },
   invalidCodexLaunch: { en: 'Invalid Codex startup parameters.', zh: 'Codex 启动参数无效。' },
   sessionBusy: { en: 'This session is running.', zh: '此会话正在执行。' },
@@ -94,9 +98,10 @@ export const messages = {
   },
   invalidDeepSeekRequest: { en: 'Invalid DeepSeek request.', zh: 'DeepSeek 请求无效。' },
   invalidDeepSeekFields: { en: 'Invalid DeepSeek request fields.', zh: 'DeepSeek 请求字段无效。' },
-  invalidDeepSeekPermissions: {
-    en: 'Invalid DeepSeek permission request.',
-    zh: 'DeepSeek 权限请求无效。',
+  agentToolPermission: { en: 'Allow this operation?', zh: '允许执行这次操作？' },
+  approvalRequiresAgy: {
+    en: 'Ask on request requires Antigravity CLI. Gemini CLI cannot forward approvals.',
+    zh: '按需询问需要 Antigravity CLI。Gemini CLI 无法转交审批。',
   },
   invalidDeepSeekResume: {
     en: 'Invalid parameters for resuming the DeepSeek chat.',
@@ -134,7 +139,7 @@ export const messages = {
   },
   fullAccessRequired: {
     en: 'Run {name} in Full Access mode.',
-    zh: '请在「完整访问」模式下运行 {name}。',
+    zh: '请在「完全访问」模式下运行 {name}。',
   },
   catalogUnavailable: {
     en: 'Install {name} to read the model catalog.',

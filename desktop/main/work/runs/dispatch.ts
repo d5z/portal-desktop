@@ -191,6 +191,10 @@ export async function startItem(
       : current.executor || selection?.executor) ||
     '';
   try {
+    // Finish writes that acquired the ledger before the launch reservation.
+    const latestState = await ctx.items.readAfterWrites(endpoint);
+    if (latestState.items.find((row) => row.id === id)?.updatedAt !== current.updatedAt)
+      throw new AgentError(t('planChanged'), 409);
     const snapshot = await workSnapshot(ctx);
     const runtime = ctx.current();
     const selected = snapshot.endpoint === endpoint && runtime.endpoint === endpoint;
@@ -236,9 +240,16 @@ export async function startItem(
       current.handoff || (!current.projectHandoffDisabled ? rules?.handoff : undefined);
     const beingReview = reviewer?.executor === 'being';
     const workflowReview =
-      !beingReview && automatic?.key !== 'handoff' && rules?.portalCallback ? reviewer : undefined;
-    const deferCallback = beingReview || !!workflowReview || workflowHandoff;
-    if (deferCallback && !snapshot.portalWorkflowCallbacks)
+      current.notifyBeing !== false &&
+      !beingReview &&
+      automatic?.key !== 'handoff' &&
+      rules?.portalCallback
+        ? reviewer
+        : undefined;
+    // A Being review is an explicit assignment, independent of completion notifications.
+    const workflowCallback = beingReview || !!workflowReview || workflowHandoff;
+    const deferCallback = current.notifyBeing === false || workflowCallback;
+    if (workflowCallback && !snapshot.portalWorkflowCallbacks)
       throw new AgentError(t('orchestrationReceiptsUnsupported'), 503);
     if (
       workflowReview &&
@@ -273,6 +284,7 @@ export async function startItem(
       }
     };
     if (!descriptionIncludesTitle) add(current.title, executorPrompt.task);
+    if (automatic?.key !== 'handoff') add(current.role, executorPrompt.role);
     add(automatic?.rule.instruction);
     add(current.description, descriptionIncludesTitle ? executorPrompt.task : '');
     add(current.goal, executorPrompt.delivery);
@@ -345,7 +357,12 @@ export async function startItem(
       if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= workDispatchBytes)
         brief += '\n' + input;
     }
+    const sourceSceneId =
+      current.sourceSceneId && ctx.host.sceneIds().includes(current.sourceSceneId)
+        ? current.sourceSceneId
+        : sceneId;
     const recovery = {
+      sourceSceneId,
       key: randomUUID(),
       executor,
       submittedAt: Date.now(),
@@ -370,7 +387,7 @@ export async function startItem(
         brief,
         workdir,
         executor,
-        scene_id: sceneId,
+        scene_id: sourceSceneId,
         modelSelection:
           automatic?.key !== 'handoff' && current.executor === executor
             ? current.modelSelection
@@ -397,13 +414,23 @@ export async function startItem(
           submitted = true;
         },
       },
-    ).catch((error) => workErrorResponse(error, headers));
+    ).catch((error) => {
+      // Only a local state conflict can leave the queue or rule untouched.
+      // Portal capability errors are returned responses and must reach the blocker.
+      if (
+        executor === 'internal' &&
+        !submitted &&
+        error instanceof AgentError &&
+        error.status === 409
+      )
+        return error;
+      return workErrorResponse(error, headers);
+    });
+    if (response instanceof AgentError)
+      return automatic || selection?.queueKey
+        ? Response.json(status, { status: 202, headers })
+        : workErrorResponse(response, headers);
     if (!response.ok) {
-      // A conflict before Portal admission leaves the existing queue or rule intact.
-      if (executor === 'internal' && !submitted && response.status === 409)
-        return automatic || selection?.queueKey
-          ? Response.json(status, { status: 202, headers })
-          : response;
       const failureStatus =
         submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
       const { reason, capacity } = await workFailure(response.clone());
@@ -438,7 +465,7 @@ export async function startItem(
     const receipt = await response.clone().json();
     await finishLaunch(ctx, endpoint, id, receipt.task_id, {
       executor,
-      sceneId,
+      sceneId: sourceSceneId,
       launch,
       planVersion,
       goalRevision,
@@ -595,6 +622,7 @@ export async function recoverLaunch(
   const launch = item.launches?.find((row) => row.id === status.request_id);
   const recovery = launch?.recovery;
   if (status.status !== 'unconfirmed' || !launch || !recovery) return status;
+  const sourceSceneId = recovery.sourceSceneId || launch.sceneId;
   const automatic = recovery.automatic || (recovery.workflowHandoff ? 'handoff' : undefined);
   let taskId: string | undefined;
   let pending: PendingWorkResult | undefined;
@@ -605,7 +633,7 @@ export async function recoverLaunch(
       taskId = snapshot.tasks.find(
         (task) =>
           task.session === `work-${recovery.key}` &&
-          task.sceneId === launch.sceneId &&
+          task.sceneId === sourceSceneId &&
           !task.parentTaskId,
       )?.id;
     if (!taskId && recovery.portalAdmission) {
@@ -641,7 +669,7 @@ export async function recoverLaunch(
       taskId = agentTaskId(recovery.executor, recovery.nativeId);
       pending = {
         taskId,
-        sceneId: launch.sceneId,
+        sceneId: sourceSceneId,
         expectedTurn: turn.task.id,
         message: '',
         submittedAt: recovery.submittedAt,
@@ -685,7 +713,7 @@ export async function recoverLaunch(
     launch,
     pending,
     executor: recovery.executor,
-    sceneId: launch.sceneId,
+    sceneId: sourceSceneId,
     planVersion: recovery.planVersion,
     goalRevision: recovery.goalRevision,
     handoff: recovery.workflowReview || project?.rules?.handoff,

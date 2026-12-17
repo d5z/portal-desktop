@@ -40,6 +40,7 @@ export const SCENE_TASK_STATUSES = [...PORTAL_TASK_STATUSES, 'unknown'] as const
 
 export interface SceneTask {
   id: string;
+  runPolicy?: import('../work/executor').WorkRunPolicy;
   modelSelection?: import('../work/domain').WorkModelSelection;
   sceneId: string;
   status: (typeof SCENE_TASK_STATUSES)[number];

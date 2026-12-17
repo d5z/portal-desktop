@@ -43,6 +43,7 @@ export async function createDesktopHome(options: {
     homeClient,
     () => void home.refresh(),
     () => !!home.state.chatBeingId,
+    () => home.profileId,
   );
   let mode = '';
   let account = '';

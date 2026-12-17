@@ -1,3 +1,4 @@
+import { attachmentMessageId } from '../../../shared/chat/guide';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
 import { messageScene } from '../models/scenes';
@@ -15,6 +16,7 @@ export interface HistoryMessage {
   type?: string;
   scene_id?: string;
   scene_label?: string;
+  attachmentRef?: string;
   connectorRecords?: ChatConnectorRecord[];
   proactive?: boolean;
 }
@@ -30,6 +32,8 @@ export function mergeHistoryRow(
     role: incoming.role,
     content: incoming.content.trim() ? incoming.content : previous?.content || incoming.content,
   };
+  const ref = incoming.attachmentRef ?? previous?.attachmentRef;
+  if (row.role === 'user' && ref) row.attachmentRef = ref;
   const proactive = incoming.proactive ?? previous?.proactive;
   if (typeof proactive === 'boolean') row.proactive = proactive;
   for (const key of ['at', 'from', 'type', 'scene_id', 'scene_label'] as const) {
@@ -65,7 +69,11 @@ export function normalizeHistoryRows(
           ? 'system'
           : null;
     if (!role) continue;
-    const row = mergeHistoryRow(rows.get(Number(message.seq)), { ...message, role });
+    const ref =
+      message.scene_meta?.client_ref ?? (includeLocalRecords ? message.attachmentRef : undefined);
+    const attachmentRef =
+      typeof ref === 'string' && attachmentMessageId.test(ref) ? ref : undefined;
+    const row = mergeHistoryRow(rows.get(Number(message.seq)), { ...message, role, attachmentRef });
     if (includeLocalRecords && message.connectorRecords)
       row.connectorRecords = message.connectorRecords;
     rows.set(row.seq, row);
@@ -424,7 +432,7 @@ export class HistoryCache {
     try {
       const db = await this.open();
       if (!db || this.closed) return;
-      const rows = normalizeHistoryRows(messages);
+      const rows = normalizeHistoryRows(messages, true);
       const tx = db.transaction(['messages', 'meta'], 'readwrite');
       const done = transactionDone(tx);
       void done.catch(() => {});

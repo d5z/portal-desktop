@@ -17,7 +17,6 @@ export function WorkTaskPanel({
   scopedTasks,
   matchingTasks,
   plan,
-  openCanvas,
   beingAction,
   viewingConversation,
   sessionTask,
@@ -36,7 +35,6 @@ export function WorkTaskPanel({
   scopedTasks: WorkItem[];
   matchingTasks: WorkItem[];
   plan: (item: WorkItem) => void;
-  openCanvas: () => void;
   beingAction?: { label: string; open: () => Promise<void> };
   viewingConversation: boolean;
   sessionTask?: WorkItem;
@@ -278,7 +276,6 @@ export function WorkTaskPanel({
                   }}
                   openSource={openSource}
                   plan={plan}
-                  openCanvas={openCanvas}
                   beingAction={beingAction}
                   draftRework={draftRework}
                   onPlace={onPlace}

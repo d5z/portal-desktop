@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState, type ChatItem } from "../../desktop/renderer/chat/models/chat";
 import { ChatHost } from "../../desktop/renderer/shared/services/chat-host";
-import { inCurrentScene, messageScene, sceneItems, sceneName, sceneTransitionNotice, stripSceneTransition, withSceneTransition } from "../../desktop/renderer/chat/models/scenes";
+import { inCurrentScene, messageScene, sceneItems, sceneName, sceneTransitionNotice, stripSceneTransition } from "../../desktop/renderer/chat/models/scenes";
 import { createChatRuntime } from "../support/scene-runtime";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -294,7 +294,7 @@ describe("scene history refresh", () => {
       await new Promise(resolve => setTimeout(resolve, 30));
       expect(requests).toEqual([expect.objectContaining({
         scene_id: current.sceneId,
-        message: "【新消息来自 scene「桌面·测试机 · ID: desktop-test」】\n\n继续当前场景",
+        message: "继续当前场景",
       })]);
       expect(state.items.find(item => item.kind === "message" && item.role === "user" && item.sceneId === current.sceneId))
         .toMatchObject({ text: "继续当前场景" });
@@ -330,7 +330,7 @@ describe("scene history refresh", () => {
     } finally { runtime.dispose(); }
   });
 
-  it("preserves the global cross-scene cue across a manual network retry", async () => {
+  it("keeps scene cues out of both automatic and manual retries", async () => {
     vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-test&scene_label=桌面·测试机"));
     const requests: string[] = [];
     let online = false;
@@ -370,10 +370,10 @@ describe("scene history refresh", () => {
       const retrying = failure!.retry!();
       await vi.advanceTimersByTimeAsync(20);
       await retrying;
-      const expected = "【新消息来自 scene「桌面·测试机 · ID: desktop-test」】\n\n保留正文";
+      const expected = "保留正文";
       expect(requests).toEqual([expected, expected, expected, expected, expected]);
       expect(state.items.filter(item => item.kind === "message" && item.role === "user" && item.text === "保留正文")).toHaveLength(1);
-      expect(state.items.some(item => item.kind === "message" && item.role === "user" && item.text === expected)).toBe(false);
+      expect(state.items.some(item => item.kind === "message" && item.role === "user" && item.text.includes("新消息来自 scene"))).toBe(false);
     } finally { runtime.dispose(); }
   });
 
@@ -418,14 +418,14 @@ describe("scene history refresh", () => {
       streams[0].close();
       await vi.advanceTimersByTimeAsync(2100);
       expect(requests.map(r => [r.scene_id, r.message])).toEqual([
-        ["desktop-test", "A 独立任务"], ["desktop-b", "【新消息来自 scene「ID: desktop-b」】\n\nB 独立任务"],
+        ["desktop-test", "A 独立任务"], ["desktop-b", "B 独立任务"],
       ]);
       expect(state.items.filter(i => i.kind === "message" && i.queued).map(i => i.sceneId)).toEqual(["desktop-c"]);
       emit(1, "content_block_delta", { scene_id: "desktop-b", delta: { text: "B 完成" } });
       emit(1, "message_stop", { scene_id: "desktop-b" });
       streams[1].close();
       await vi.advanceTimersByTimeAsync(2100);
-      expect(requests[2]).toMatchObject({ scene_id: "desktop-c", message: "【新消息来自 scene「ID: desktop-c」】\n\nC 独立任务" });
+      expect(requests[2]).toMatchObject({ scene_id: "desktop-c", message: "C 独立任务" });
       emit(2, "content_block_delta", { scene_id: "desktop-c", delta: { text: "C 完成" } });
       emit(2, "message_stop", { scene_id: "desktop-c" });
       streams[2].close();
@@ -733,7 +733,7 @@ describe("scene history refresh", () => {
         { seq: 2, role: "being", content: "B 排队回复", scene_id: "desktop-b" });
       await vi.advanceTimersByTimeAsync(4100);
       expect(requests.map(r => r.message)).toEqual([
-        "B 输入", "【新消息来自 scene「ID: desktop-c」】\n\nC 输入",
+        "B 输入", "C 输入",
       ]);
       expect(state.items.filter(i => i.kind === "message" && i.text === "B 输入")).toHaveLength(1);
       expect(state.items.filter(i => i.kind === "message" && i.text === "B 排队回复")).toHaveLength(1);
@@ -782,7 +782,7 @@ describe("scene history refresh", () => {
       expect(state.items.find(item => item.kind === "run" && item.sceneId === "desktop-test")).toMatchObject({ outcome: "done", label: "已回复" });
       expect(requests.map(r => r.message)).toEqual([
         "A 输入",
-        replyScene || strict ? "【新消息来自 scene「ID: desktop-b」】\n\nB 输入" : "B 输入",
+        "B 输入",
       ]);
     } finally { runtime.dispose(); }
   });
@@ -934,15 +934,13 @@ describe("scene history refresh", () => {
 });
 
 describe("chat scene scopes", () => {
-  it("adds an idempotent wire-only cue only when consecutive scene IDs differ", () => {
+  it("shows transitions locally and still recognizes prefixes from earlier clients", () => {
     const text = "保留自定义正文\n和格式";
-    const changed = withSceneTransition(text, { sceneId: "b", sceneLabel: "讨论 B" }, { sceneId: "a" });
-    expect(changed).toBe("【新消息来自 scene「讨论 B · ID: b」】\n\n" + text);
-    expect(sceneTransitionNotice(changed)).toBe("【新消息来自 scene「讨论 B · ID: b」】");
-    expect(stripSceneTransition(changed)).toBe(text);
-    expect(withSceneTransition(changed, { sceneId: "b", sceneLabel: "讨论 B" }, { sceneId: "a" })).toBe(changed);
-    expect(withSceneTransition(text, { sceneId: "b" }, { sceneId: "b" })).toBe(text);
-    expect(withSceneTransition(text, { sceneId: "b" }, {})).toBe(text);
+    const notice = sceneTransitionNotice({ sceneId: "b", sceneLabel: "讨论 B" }, { sceneId: "a" });
+    expect(notice).toBe("【新消息来自 scene「讨论 B · ID: b」】");
+    expect(stripSceneTransition(notice+"\n\n"+text)).toBe(text);
+    expect(sceneTransitionNotice({ sceneId: "b" }, { sceneId: "b" })).toBe("");
+    expect(sceneTransitionNotice({ sceneId: "b" }, {})).toBe("");
   });
 
   it("shares Loom's legacy-message rule while preserving all scenes", () => {

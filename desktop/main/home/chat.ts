@@ -1,4 +1,5 @@
 import { HOME_CHAT_PATH } from '../../shared/home/api';
+import { fitsInlineGuide } from '../../shared/chat/guide';
 import { HomeError } from './protocol';
 import { HomeSessionExpired, type HomeClient } from './client';
 
@@ -14,7 +15,8 @@ export class HomeChat {
   constructor(
     private readonly client: HomeClient,
     private readonly identityChanged: () => void,
-    private readonly active = () => true,
+    private readonly active: () => boolean,
+    private readonly profileId: () => string,
   ) {}
 
   abortAll() {
@@ -24,7 +26,8 @@ export class HomeChat {
 
   async handle(request: Request, shellOrigin = 'beings://desktop'): Promise<Response> {
     const url = new URL(request.url);
-    const method = homeChatMethods[url.pathname.slice(HOME_CHAT_PATH.length)];
+    const route = url.pathname.slice(HOME_CHAT_PATH.length);
+    const method = homeChatMethods[route];
     if (!method || method !== request.method)
       return new Response(null, { status: method ? 405 : 404 });
     const origin = request.headers.get('Origin');
@@ -42,10 +45,27 @@ export class HomeChat {
     this.requests.add(controller);
     const cleanup = () => this.requests.delete(controller);
     try {
-      const body = method === 'POST' ? await request.text() : undefined;
+      const chat = route === '/api/chat/stream';
+      const input = chat ? await request.json().catch(() => null) : undefined;
+      let body = !chat && method === 'POST' ? await request.text() : undefined;
       if (!current()) {
         cleanup();
         return Response.json({ error: 'home_session_changed' }, { status: 409 });
+      }
+      if (chat) {
+        const guide = input?.scene_meta?.guide;
+        if (
+          typeof input?.message !== 'string' ||
+          (guide !== undefined && (typeof guide !== 'string' || !fitsInlineGuide(guide)))
+        ) {
+          cleanup();
+          return Response.json({ error: 'invalid_chat_request' }, { status: 400 });
+        }
+        body = JSON.stringify({
+          ...input,
+          scene_id: `being-home-${this.profileId()}`,
+          scene_meta: { client: 'being-home/0.1.0', scene_label: 'Being Home', guide },
+        });
       }
       const response = await this.client.request<Response>(
         url.pathname + url.search,

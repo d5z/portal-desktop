@@ -292,7 +292,7 @@ button.entry {
   }
 
   .left {
-    max-height: 160px;
+    max-height: min(36dvh, 236px);
     border-inline: 0;
     border-block-end: 1px solid var(--work-divider);
   }

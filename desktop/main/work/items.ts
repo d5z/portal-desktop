@@ -22,7 +22,30 @@ import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work/spli
 import { workGoalId } from '../../shared/work/location';
 import { AgentError } from '../agent-bridge/protocol';
 
+function migrateRunPolicy(row: {
+  runPolicy?: WorkResult['runPolicy'];
+  codexPolicy?: {
+    inherited: boolean;
+    approvalsReviewer: string;
+    approvalPolicy: string;
+    sandbox: string;
+    networkAccess: boolean;
+  };
+}) {
+  if (!row.codexPolicy) return;
+  const { inherited, approvalsReviewer, approvalPolicy, sandbox, networkAccess } = row.codexPolicy;
+  row.runPolicy ??= {
+    ...(inherited && { inheritedFrom: 'Codex' }),
+    reviewer: approvalsReviewer === 'user' ? 'manual' : 'automatic',
+    approvalPolicy,
+    sandbox,
+    networkAccess,
+  };
+  delete row.codexPolicy;
+}
+
 export interface PendingWorkResult {
+  runPolicy?: WorkResult['runPolicy'];
   taskId: string;
   sceneId: string;
   expectedTurn?: string;
@@ -101,6 +124,7 @@ export function workItemFields(
     body.title.length > 200 ||
     typeof body.description !== 'string' ||
     Buffer.byteLength(body.description) > 15000 ||
+    (body.notifyBeing !== undefined && typeof body.notifyBeing !== 'boolean') ||
     (body.isolated !== undefined && typeof body.isolated !== 'boolean') ||
     typeof body.projectId !== 'string' ||
     typeof body.executor !== 'string' ||
@@ -144,6 +168,7 @@ export function workItemFields(
     projectId: body.projectId,
     executor: body.executor,
     ...(body.goalIds === undefined ? {} : { goalIds: workGoalIds(body.goalIds) }),
+    ...(body.notifyBeing === undefined ? {} : { notifyBeing: body.notifyBeing }),
     ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
@@ -248,6 +273,43 @@ export function linkWorkSplit(
   if (typeof quote === 'string') return { splitId: record.id, text: quote };
 }
 
+export function newWorkItem(
+  id: string,
+  fields: WorkItemFields,
+  now: number,
+  source: WorkPlanVersion['source'],
+  sceneId?: string,
+): WorkItem {
+  return {
+    ...fields,
+    ...(sceneId && { sourceSceneId: sceneId }),
+    id,
+    createdAt: now,
+    updatedAt: now,
+    runIds: [],
+    artifacts: [],
+    notes: [],
+    planHistory: [workPlanVersion(fields, 1, now, source)],
+  };
+}
+
+export function recordPlanChange(
+  item: WorkItem,
+  fields: WorkItemFields,
+  at: number,
+  source: WorkPlanVersion['source'],
+) {
+  const version = item.planHistory?.at(-1)?.version || 1;
+  const before = workPlanVersion(item, version, at, source);
+  const after = workPlanVersion({ ...item, ...fields }, version, at, source);
+  if (JSON.stringify(before) === JSON.stringify(after)) return false;
+  (item.planHistory ??= [workPlanVersion(item, 1, item.createdAt, 'user')]).push({
+    ...after,
+    version: version + 1,
+  });
+  return true;
+}
+
 export function workPlanVersion(
   fields: WorkItemFields,
   version: number,
@@ -260,11 +322,93 @@ export function workPlanVersion(
     source,
     title: fields.title,
     description: fields.description,
+    ...(fields.role && { role: fields.role }),
     ...(fields.confirmedExcerpt && { confirmedExcerpt: fields.confirmedExcerpt }),
     goal: fields.goal || '',
     specification: fields.specification || '',
     acceptanceCriteria: fields.acceptanceCriteria || [],
   };
+}
+
+export function saveWorkGoal(
+  data: WorkData,
+  id: string | undefined,
+  input: unknown,
+  source?: WorkSplitSource,
+  sceneId?: string,
+  chatSource?: WorkItem['chatSource'],
+) {
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    throw new AgentError(t('provideGoalProperties'), 400);
+  const goals = (data.goals ??= []);
+  const goal = goals.find((row) => row.id === id);
+  if (id && !goal) throw new AgentError(t('goalNotFound'), 404);
+  const fields = { ...(goal ?? newWorkGoalFields), ...input } as Partial<WorkGoalFields> & {
+    expectedVersion?: number;
+  };
+  if (typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
+    throw new AgentError(t('goalTitleLength'), 400);
+  if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
+    throw new AgentError(t('outcomeLength'), 400);
+  if (!Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12)
+    throw new AgentError(t('goalCriteriaLimit'), 400);
+  const invalidCriterion = fields.acceptanceCriteria.findIndex(
+    (value) => typeof value !== 'string' || Buffer.byteLength(value) > 400,
+  );
+  if (invalidCriterion >= 0)
+    throw new AgentError(t('criterionLength', { value: invalidCriterion + 1 }), 400);
+  if (fields.status !== 'active' && fields.status !== 'done')
+    throw new AgentError(t('invalidGoalStatus'), 400);
+  const criteria = {
+    title: fields.title.trim(),
+    outcome: fields.outcome.trim(),
+    acceptanceCriteria: fields.acceptanceCriteria.map((value) => value.trim()).filter(Boolean),
+  };
+  const status = fields.status;
+  const at = Date.now();
+  if (goal) {
+    if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version)
+      throw new AgentError(t('goalUpdated'), 409);
+    if (
+      goal.title !== criteria.title ||
+      goal.outcome !== criteria.outcome ||
+      JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria)
+    )
+      goal.history.push({ ...criteria, version: ++goal.version, at });
+    linkWorkSplit(data, source, goal.id);
+    linkWorkChatSource(goal, chatSource);
+    Object.assign(goal, criteria, { status, updatedAt: at });
+    return goal;
+  }
+  const payload = input as { request_id?: unknown; sourceRef?: unknown };
+  const creation = creationId(
+    data,
+    'goal',
+    { ...criteria, status },
+    sceneId,
+    source,
+    payload.request_id,
+    payload.sourceRef,
+  );
+  if (creation.replay) {
+    const existing = goals.find((row) => row.id === creation.id);
+    if (!existing) throw new AgentError(t('originalGoalDeleted'), 410);
+    return existing;
+  }
+  const created = {
+    ...criteria,
+    status,
+    ...(sceneId && { sourceSceneId: sceneId }),
+    ...(chatSource && { chatSource }),
+    id: creation.id,
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+    history: [{ ...criteria, version: 1, at }],
+  };
+  linkWorkSplit(data, source, created.id);
+  goals.push(created);
+  return created;
 }
 
 export class WorkItems {
@@ -283,7 +427,10 @@ export class WorkItems {
       data = readFile(this.file(endpoint), 'utf8').then(
         (text) => {
           const saved = JSON.parse(text) as WorkData;
+          saved.results.forEach(migrateRunPolicy);
+          saved.pending.forEach(migrateRunPolicy);
           for (const item of saved.items) {
+            item.executions?.forEach(migrateRunPolicy);
             // Earlier clients kept an accepted task closed when its requirements changed.
             const plan = item.planHistory?.at(-1);
             if (
@@ -323,6 +470,10 @@ export class WorkItems {
       this.loads.set(endpoint, data);
     }
     return data;
+  }
+  async readAfterWrites(endpoint: string) {
+    await this.writing;
+    return this.read(endpoint);
   }
   update<T>(endpoint: string, change: (data: WorkData) => T) {
     const write = this.writing.then(async () => {
@@ -370,79 +521,9 @@ export class WorkItems {
     sceneId?: string,
     chatSource?: WorkItem['chatSource'],
   ) {
-    if (!input || typeof input !== 'object' || Array.isArray(input))
-      throw new AgentError(t('provideGoalProperties'), 400);
-    return this.update(endpoint, (data) => {
-      const goals = (data.goals ??= []);
-      const goal = goals.find((row) => row.id === id);
-      if (id && !goal) throw new AgentError(t('goalNotFound'), 404);
-      const fields = { ...(goal ?? newWorkGoalFields), ...input } as Partial<WorkGoalFields> & {
-        expectedVersion?: number;
-      };
-      if (typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
-        throw new AgentError(t('goalTitleLength'), 400);
-      if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
-        throw new AgentError(t('outcomeLength'), 400);
-      if (!Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12)
-        throw new AgentError(t('goalCriteriaLimit'), 400);
-      const invalidCriterion = fields.acceptanceCriteria.findIndex(
-        (value) => typeof value !== 'string' || Buffer.byteLength(value) > 400,
-      );
-      if (invalidCriterion >= 0)
-        throw new AgentError(t('criterionLength', { value: invalidCriterion + 1 }), 400);
-      if (fields.status !== 'active' && fields.status !== 'done')
-        throw new AgentError(t('invalidGoalStatus'), 400);
-      const criteria = {
-        title: fields.title.trim(),
-        outcome: fields.outcome.trim(),
-        acceptanceCriteria: fields.acceptanceCriteria.map((value) => value.trim()).filter(Boolean),
-      };
-      const status = fields.status;
-      const at = Date.now();
-      if (goal) {
-        if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version)
-          throw new AgentError(t('goalUpdated'), 409);
-        if (
-          goal.title !== criteria.title ||
-          goal.outcome !== criteria.outcome ||
-          JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria)
-        )
-          goal.history.push({ ...criteria, version: ++goal.version, at });
-        linkWorkSplit(data, source, goal.id);
-        linkWorkChatSource(goal, chatSource);
-        Object.assign(goal, criteria, { status, updatedAt: at });
-        return goal;
-      }
-      const payload = input as { request_id?: unknown; sourceRef?: unknown };
-      const creation = creationId(
-        data,
-        'goal',
-        { ...criteria, status },
-        sceneId,
-        source,
-        payload.request_id,
-        payload.sourceRef,
-      );
-      if (creation.replay) {
-        const existing = goals.find((row) => row.id === creation.id);
-        if (!existing) throw new AgentError(t('originalGoalDeleted'), 410);
-        return existing;
-      }
-      const created = {
-        ...criteria,
-        status,
-        ...(sceneId && { sourceSceneId: sceneId }),
-        ...(chatSource && { chatSource }),
-        id: creation.id,
-        version: 1,
-        createdAt: at,
-        updatedAt: at,
-        history: [{ ...criteria, version: 1, at }],
-      };
-      linkWorkSplit(data, source, created.id);
-      goals.push(created);
-      return created;
-    });
+    return this.update(endpoint, (data) =>
+      saveWorkGoal(data, id, input, source, sceneId, chatSource),
+    );
   }
   linkGoal(endpoint: string, id: string, goalId: unknown, add: boolean) {
     const [target] = workGoalIds([goalId]);
@@ -487,18 +568,8 @@ export class WorkItems {
       const now = Date.now();
       const excerpt = linkWorkSplit(data, split, id);
       if (excerpt) fields = { ...fields, confirmedExcerpt: excerpt };
-      const item: WorkItem = {
-        ...fields,
-        ...(sceneId && { sourceSceneId: sceneId }),
-        ...(chatSource && { chatSource }),
-        id,
-        createdAt: now,
-        updatedAt: now,
-        runIds: [],
-        artifacts: [],
-        notes: [],
-        planHistory: [workPlanVersion(fields, 1, now, source)],
-      };
+      const item = newWorkItem(id, fields, now, source, sceneId);
+      if (chatSource) item.chatSource = chatSource;
       data.items.push(item);
       return item;
     });

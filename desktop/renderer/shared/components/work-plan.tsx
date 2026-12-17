@@ -1,7 +1,6 @@
 import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../locales/common';
-import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Dialog } from './dialog';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../icons/icon';
 import type { SubmittedWorkSplit } from '../../../shared/work/split';
 import { agvExecutor } from '../../../shared/work/executor';
@@ -85,11 +84,6 @@ export function readWorkPlan(text: string): Plan | undefined {
   return { ...plan, steps };
 }
 
-function PlanFields({ manual, ...props }: ComponentProps<'fieldset'> & { manual: boolean }) {
-  const fields = <fieldset className={styles.planBody} {...props} />;
-  return manual ? <div className={styles.planScroll}>{fields}</div> : fields;
-}
-
 export function WorkPlanLoading() {
   return (
     <section
@@ -132,8 +126,6 @@ export function WorkPlan({
   confirmed,
   prepare,
   send,
-  manual = false,
-  projectField,
   available,
   subagentModels,
   scope,
@@ -144,8 +136,6 @@ export function WorkPlan({
   scope?: () => string;
   prepare?: (message: string) => void | Promise<void>;
   send?: (message: string) => Promise<void>;
-  manual?: boolean;
-  projectField?: ReactNode;
   available?: string[];
   subagentModels?: import('../../../shared/work/types').WorkModelGroup[];
   readOnlyMessage?: string;
@@ -167,7 +157,7 @@ export function WorkPlan({
     plan.questions.map(() => ({ value: '', custom: false })),
   );
   const [scopeOpen, setScopeOpen] = useState(true);
-  const [stepsOpen, setStepsOpen] = useState(manual || !plan.questions.length || !writable);
+  const [stepsOpen, setStepsOpen] = useState(!plan.questions.length || !writable);
   const stepsToggle = useRef<HTMLButtonElement>(null);
   const [reviewer, setReviewer] = useState(plan.reviewer || '');
   const [note, setNote] = useState(plan.constraints || '');
@@ -179,9 +169,9 @@ export function WorkPlan({
   useEffect(() => {
     setReceipt(undefined);
   }, [title, summary, steps, criteria, answers, note, start, reviewer]);
-  const chatGoal = !manual && plan.kind === 'goal';
+  const chatGoal = plan.kind === 'goal';
   const brief = chatGoal && !editingOverview;
-  const standalone = plan.kind === 'task' && !manual && !steps.length && editor?.kind !== 'step';
+  const standalone = plan.kind === 'task' && !steps.length && editor?.kind !== 'step';
   const included = steps.filter((s) => s.included);
   const independent = included.filter((step) => !step.after.length).length;
   const missing = included.find((s) => s.after.some((n) => !steps[n - 1].included));
@@ -194,9 +184,9 @@ export function WorkPlan({
     !modelIssue &&
     included.every((s) => s.title.trim() && s.instruction.trim());
   const incompleteGoal =
-    !manual && plan.kind === 'goal' && (!summary.trim() || !criteria.some((c) => c.title.trim()));
-  const submitted = !manual && (confirmed || receipt === 'sent');
-  const canStart = !manual && !!send && !incompleteGoal;
+    plan.kind === 'goal' && (!summary.trim() || !criteria.some((c) => c.title.trim()));
+  const submitted = confirmed || receipt === 'sent';
+  const canStart = !!send && !incompleteGoal;
   const submitDisabled = !!editor || !valid || busy || !writable;
   const answered = answers.filter((answer) => answer.value.trim()).length;
   const names = {
@@ -222,7 +212,6 @@ export function WorkPlan({
       reviewer,
       note,
       reference: scope?.(),
-      manual,
       standalone,
       startNow,
       incompleteGoal,
@@ -259,7 +248,6 @@ export function WorkPlan({
       names={names}
       available={available}
       subagentModels={subagentModels}
-      manual={manual}
     />
   );
   if (submitted && !reopening && !busy)
@@ -303,7 +291,7 @@ export function WorkPlan({
   return (
     <section
       data-work-plan=""
-      data-inline={!manual}
+      data-inline="true"
       className={styles.plan}
       aria-label={t('beingsWorkPlan')}
     >
@@ -408,13 +396,13 @@ export function WorkPlan({
           {editor && <p role="status">{t('finishDetailEdits')}</p>}
         </div>
       )}
-      <PlanFields
-        manual={manual}
+      <fieldset
+        className={styles.planBody}
         id={chatGoal ? detailId : undefined}
         hidden={brief}
         disabled={busy || !writable}
       >
-        {!manual && !chatGoal && (
+        {!chatGoal && (
           <header className={styles.overviewHead}>
             <div className={styles.overviewTitle}>
               <span className={styles.goalPlanMeta}>
@@ -440,7 +428,7 @@ export function WorkPlan({
             </button>
           </header>
         )}
-        {!manual && !chatGoal && !editingOverview && summary && (
+        {!chatGoal && !editingOverview && summary && (
           <div className={styles.overviewSummary}>
             <p data-folded={!fullSummary && summary.length > 140}>{summary}</p>
             {summary.length > 140 && (
@@ -454,7 +442,7 @@ export function WorkPlan({
             )}
           </div>
         )}
-        {(manual || editingOverview) && (
+        {editingOverview && (
           <>
             <div className={styles.planIdentity}>
               <label>
@@ -466,13 +454,12 @@ export function WorkPlan({
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </label>
-              {projectField}
             </div>
             <label>
               {t('expectedResult')}
               <textarea
                 aria-label={t('expectedResult')}
-                rows={manual ? 2 : 3}
+                rows={3}
                 value={summary}
                 placeholder={t('whatShouldBeDelivered')}
                 onChange={(e) => setSummary(e.target.value)}
@@ -507,29 +494,25 @@ export function WorkPlan({
         {!standalone && (
           <section aria-label={t('initialTasks')}>
             <header className={styles.stepsHead}>
-              {manual ? (
-                <h3>{t('initialTasks')}</h3>
-              ) : (
-                <button
-                  ref={stepsToggle}
-                  type="button"
-                  className={styles.disclosure}
-                  aria-expanded={stepsOpen}
-                  disabled={editor?.kind === 'step'}
-                  onClick={() => setStepsOpen(!stepsOpen)}
-                >
-                  <strong>{t('initialTasks')}</strong>
-                  {included.length > 0 && <small>{t('items', { count: included.length })}</small>}
-                  <Icon
-                    name="chat-chevron-right"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  />
-                </button>
-              )}
+              <button
+                ref={stepsToggle}
+                type="button"
+                className={styles.disclosure}
+                aria-expanded={stepsOpen}
+                disabled={editor?.kind === 'step'}
+                onClick={() => setStepsOpen(!stepsOpen)}
+              >
+                <strong>{t('initialTasks')}</strong>
+                {included.length > 0 && <small>{t('items', { count: included.length })}</small>}
+                <Icon
+                  name="chat-chevron-right"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                />
+              </button>
               {stepsOpen && (
                 <>
                   {!!steps.length && (
@@ -559,7 +542,6 @@ export function WorkPlan({
                   steps={steps}
                   setSteps={setSteps}
                   names={names}
-                  manual={manual}
                   editor={editor}
                   editStep={editStep}
                   canvas={canvas}
@@ -582,16 +564,14 @@ export function WorkPlan({
           </section>
         )}
         {(criteria.length > 0 || !standalone) && (
-          <details open={manual || undefined}>
+          <details>
             <summary
               onClick={(e) => {
                 if (editor?.kind === 'criterion') e.preventDefault();
               }}
             >
               {t('acceptanceCriteria')}
-              {(manual || criteria.length > 0) && (
-                <small>{t('items', { count: criteria.length })}</small>
-              )}
+              {criteria.length > 0 && <small>{t('items', { count: criteria.length })}</small>}
               <Icon name="chat-chevron-right" width="14" height="14" />
             </summary>
             {criteria.length > 0 && (
@@ -611,12 +591,12 @@ export function WorkPlan({
                         strokeWidth="1.6"
                       />
                     </button>
-                    {!manual && editor?.kind === 'criterion' && editor.index === i && rowForm}
+                    {editor?.kind === 'criterion' && editor.index === i && rowForm}
                   </li>
                 ))}
               </ol>
             )}
-            {!manual && editor?.kind === 'criterion' && editor.index === criteria.length ? (
+            {editor?.kind === 'criterion' && editor.index === criteria.length ? (
               rowForm
             ) : (
               <button
@@ -648,7 +628,7 @@ export function WorkPlan({
               ))}
           </select>
         </label>
-        <details open={manual && plan.constraints?.trim() ? true : undefined}>
+        <details>
           <summary>
             {standalone ? t('additionalRequirements') : t('constraintsAndNotes')}
             <Icon name="chat-chevron-right" width="14" height="14" />
@@ -661,7 +641,7 @@ export function WorkPlan({
             onChange={(e) => setNote(e.target.value)}
           />
         </details>
-      </PlanFields>
+      </fieldset>
       {writable && !editor && modelIssue && (
         <p className={styles.modelIssue} role="status">
           {modelIssue}
@@ -670,7 +650,7 @@ export function WorkPlan({
       {error && <p role="alert">{error}</p>}
       {receipt === 'draft' && <small role="status">{t('addedToConversationDraft')}</small>}
       <footer>
-        {(manual || !send) && !brief && !incompleteGoal && (
+        {!send && !brief && !incompleteGoal && (
           <label className={styles.check}>
             <input
               type="checkbox"
@@ -681,7 +661,7 @@ export function WorkPlan({
             {t('startAfterCreation')}
           </label>
         )}
-        {!manual && steps.length > 0 && (
+        {steps.length > 0 && (
           <small>
             {included.length} / {steps.length} {t('selected')}
           </small>
@@ -706,9 +686,7 @@ export function WorkPlan({
                   : plan.kind === 'goal'
                     ? t('createGoal')
                     : t('createTask')
-                : manual
-                  ? t('addToConversationDraft')
-                  : t('prepareToCreate')}
+                : t('prepareToCreate')}
         </button>
         {canStart && (
           <button type="button" disabled={submitDisabled} onClick={() => void submit('start')}>
@@ -716,16 +694,6 @@ export function WorkPlan({
           </button>
         )}
       </footer>
-      {manual && editor && (
-        <Dialog
-          open
-          onClose={() => setEditor(undefined)}
-          className={styles.rowDialog}
-          aria-label={editor.kind === 'step' ? t('editInitialTask') : t('editAcceptanceCriteria')}
-        >
-          {rowForm}
-        </Dialog>
-      )}
     </section>
   );
 }

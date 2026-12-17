@@ -2,7 +2,7 @@ import type { SceneTask } from '../subagent/tasks';
 import {
   workTaskSignal,
   type WorkCompletion,
-  type WorkDeliveryFile,
+  type WorkFileReference,
   type WorkGoal,
   type WorkItem,
   type WorkResult,
@@ -47,6 +47,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   project?: string;
   parent?: string;
   execution?: {
+    runPolicy?: SceneTask['runPolicy'];
     branch?: string;
     runId?: string;
     taskId?: string;
@@ -67,7 +68,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   waitingFor?: string;
   prerequisiteId?: string;
   result?: Pick<WorkResult, 'id' | 'at' | 'status' | 'summary'> & {
-    files: Pick<WorkDeliveryFile, 'name' | 'path'>[];
+    files: WorkFileReference[];
   };
 }
 

@@ -2,8 +2,6 @@ import type { StreamContext, StreamOptions } from './types';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
 import { parseComposerCommands } from '../models/composer-commands';
-import { stripLocalFileContext, stripClientMessageContext } from '../services/local-file-context';
-import { sceneTransitionNotice, stripSceneTransition } from '../models/scenes';
 import type { Message, ChatState, ChatSendOptions, Attachment } from '../models/chat';
 import type { createStreamActivity } from './stream-activity';
 import type { createComposerDraft } from './composer-draft';
@@ -12,7 +10,8 @@ import type { createReplyWait } from './reply-wait';
 import type { createHistorySync } from '../history/sync';
 
 type StreamSendOptions = ChatSendOptions & {
-  requestMessage?: string;
+  guide?: string;
+  attachmentContext?: { client_ref: string; guide: string };
   queuedMessage?: Message;
   isManualRetry?: boolean;
   attachmentDelivery?(status: 'sending' | 'accepted' | 'failed' | 'unknown'): Promise<void>;
@@ -22,7 +21,7 @@ export function createMessageSender(
   { state, turn, lifetime, transport, changed }: StreamContext,
   options: Pick<
     StreamOptions,
-    'prepareMessage' | 'prepareRequestMessage' | 'finishRoutes' | 'onWorkUncertain'
+    'prepareMessage' | 'transitionNotice' | 'finishRoutes' | 'onWorkUncertain'
   >,
   {
     activity,
@@ -75,6 +74,8 @@ export function createMessageSender(
   } = activity;
   const { stopCatchUpWatcher, startCatchUpWatcher, settleReplyBoundary } = wait;
   let preparingSend = false;
+  let submission = 0;
+  let admitted = 0;
   let fetchRetryMessage: Message | null = null;
 
   function showFetchRetryStatus(target?: Message | null) {
@@ -95,7 +96,7 @@ export function createMessageSender(
   function addNetworkFailureMessage(
     text: string,
     files: Attachment[],
-    requestMessage: string,
+    guide: string,
     target?: Message | null,
   ) {
     const scene = { ...state.activeScene };
@@ -110,7 +111,7 @@ export function createMessageSender(
       removeMessage(message);
       return send(text, files, {
         isManualRetry: true,
-        requestMessage,
+        guide,
         queuedMessage: target ?? undefined,
       });
     };
@@ -141,35 +142,49 @@ export function createMessageSender(
     publishStreamState();
   }
 
-  async function spliceSend(text: string, files: Attachment[], sendOptions: StreamSendOptions) {
+  function releasePost() {
+    removeThinkingIndicator();
+    hideActivity();
+    finalizeSendCleanup();
+  }
+
+  async function spliceSend(
+    text: string,
+    files: Attachment[],
+    sendOptions: StreamSendOptions,
+    guide: string,
+  ) {
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
-    let spliceMsg = (text || '').trim();
-    if (!spliceMsg && !files.length) return;
+    const spliceMsg = (text || '').trim();
+    if (!spliceMsg && !files.length && !sendOptions.attachmentContext) return;
+    const request = ++submission;
+    const previousRun = turn.pendingReply && turn.run;
     turn.timedOutReply = null;
-    spliceMsg = options.prepareMessage?.(spliceMsg || `[${files.length} file(s)]`) ?? spliceMsg;
-    const requestMessage = composer.requestText(
-      (sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`,
-      sendOptions,
-      state.currentScene.sceneId,
-    );
+    options.prepareMessage(spliceMsg);
     const localMessage = ensureUserMessage(
       sendOptions.queuedMessage,
       spliceMsg || `[${files.length} file(s)]`,
     );
-    noteLocalEcho('user', requestMessage, state.currentScene, localMessage, [spliceMsg]);
+    noteLocalEcho('user', spliceMsg, state.currentScene, localMessage);
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
       clearComposer();
+    const controller = new AbortController();
     let res;
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
       res = await fetch(apiUrl('/api/chat/stream'), {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: requestMessage,
+          message: spliceMsg,
           session_id: turn.sessionId,
-          ...browserScenePayload(),
+          ...browserScenePayload(
+            state.currentScene,
+            guide,
+            sendOptions.attachmentContext?.client_ref,
+          ),
           ...(files.length
             ? {
                 attachments: files.map((f) => ({
@@ -193,12 +208,31 @@ export function createMessageSender(
         res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
       );
     if (res.status === 202 || (res.ok && res.body)) {
+      // Follow-ups may be admitted out of order. Only a newer accepted send
+      // replaces the reader or the reply being tracked for this scene.
+      if (lifetime.aborted || turn.stopped || request < admitted) {
+        res.body?.cancel().catch(() => {});
+        return;
+      }
+      admitted = request;
+      // A fresh SSE response replaces the previous reader. A 202 continues it.
+      if (res.status !== 202) {
+        if (turn.pendingReply) {
+          finalizePartialBubble();
+          noteStreamEcho();
+          wait.interruptPendingReply();
+          turn.reader?.abort();
+        }
+        turn.reader = controller;
+        turn.recovery = null;
+      }
       // A reply can finish while its transport remains open. Accepted follow-ups
       // need their own visible wait, without inheriting the completed tool log.
       if (turn.run?.end) clearActivityLog();
       turn.settled = false;
       turn.pendingReply = {
-        baseline: replyBaseline,
+        baseline:
+          res.status === 202 && !previousRun?.replyConfirmed ? replyBaseline : new Set(state.items),
         submittedAt,
         requestMessageId: localMessage?.id,
         phase: res.status === 202 ? 'queued' : 'processing',
@@ -216,7 +250,6 @@ export function createMessageSender(
       return;
     }
     if (res.ok && res.body) {
-      console.warn('splice returned 200 with stale turn.streaming state. Reading the stream.');
       transcript.resetReply();
       turn.streamId = turn.lastStreamId = null;
       turn.streaming = false;
@@ -230,7 +263,7 @@ export function createMessageSender(
         res,
         spliceMsg,
         files,
-        requestMessage,
+        guide,
         !!sendOptions.attachmentDelivery,
         localMessage,
       );
@@ -247,7 +280,6 @@ export function createMessageSender(
     sendOptions: StreamSendOptions = {},
   ) {
     if (lifetime.aborted || preparingSend) return;
-    if (!composer.validContext(text, sendOptions)) return;
     if (!Array.isArray(filesOverride) && composer.reading) {
       preparingSend = true;
       try {
@@ -261,8 +293,12 @@ export function createMessageSender(
       addMessage('system', t('chatUnavailable'));
       return;
     }
-    if (turn.streaming) {
-      await spliceSend(text, filesOverride || composer.snapshot(), sendOptions);
+    const hint = sendOptions.guide ?? composer.requestGuide(text, sendOptions);
+    if (hint === null) return;
+    const guide = [hint, sendOptions.attachmentContext?.guide].filter(Boolean).join('\n');
+    // A queued message can be promoted while the previous reply awaits history.
+    if (turn.streaming || turn.pendingReply) {
+      await spliceSend(text, filesOverride || composer.snapshot(), sendOptions, guide);
       return;
     }
     // A new turn supersedes the previous terminal activity marker. Keep the
@@ -278,27 +314,14 @@ export function createMessageSender(
     const sendingScene = { ...state.currentScene };
     turn.stopped = false;
     const { isManualRetry = false } = sendOptions;
-    let msg = (text || '').trim();
+    const msg = (text || '').trim();
     const fromQueue = Array.isArray(filesOverride) && !isManualRetry;
     const filesToSend = Array.isArray(filesOverride) ? filesOverride : composer.snapshot();
-    if (!msg && !filesToSend.length) return;
-    if (!isManualRetry)
-      msg = options.prepareMessage?.(msg || `[${filesToSend.length} file(s)]`) ?? msg;
-    const requestMessage =
-      isManualRetry && typeof sendOptions.requestMessage === 'string'
-        ? stripLocalFileContext(sendOptions.requestMessage)
-        : composer.requestText(
-            sendOptions.requestMessage ??
-              options.prepareRequestMessage?.(
-                msg || `[${filesToSend.length} file(s)]`,
-                sendingScene,
-                sendOptions,
-              ) ??
-              msg,
-            sendOptions,
-            sendingScene.sceneId,
-          );
-    turn.context = sceneTransitionNotice(requestMessage);
+    if (!msg && !filesToSend.length && !sendOptions.attachmentContext) return;
+    const request = ++submission;
+    admitted = request;
+    if (!isManualRetry) options.prepareMessage(msg);
+    turn.context = options.transitionNotice(sendingScene, sendOptions);
     // Retire the previous writer before the POST. A history reset during
     // admission must not treat its final bubble as part of the new reply.
     transcript.resetReply();
@@ -324,14 +347,7 @@ export function createMessageSender(
       diagnostics: {},
     };
     if (!isManualRetry) {
-      // Servers may persist the user body without the transport-only scene cue.
-      noteLocalEcho(
-        'user',
-        requestMessage || `[${filesToSend.length} file(s)]`,
-        sendingScene,
-        localMessage,
-        [stripSceneTransition(stripClientMessageContext(requestMessage))],
-      );
+      noteLocalEcho('user', msg, sendingScene, localMessage);
       if (!fromQueue && !sendOptions.preserveComposer) clearComposer();
     }
     setStatus('thinking');
@@ -346,8 +362,8 @@ export function createMessageSender(
       session_id?: string;
       attachments?: { media_type: string; data: string }[];
     } = {
-      message: requestMessage || `[Sent ${filesToSend.length} file(s)]`,
-      ...browserScenePayload(sendingScene),
+      message: msg,
+      ...browserScenePayload(sendingScene, guide, sendOptions.attachmentContext?.client_ref),
     };
     if (turn.sessionId) body.session_id = turn.sessionId;
     if (filesToSend.length) {
@@ -372,9 +388,7 @@ export function createMessageSender(
       stopCatchUpWatcher();
       options.onWorkUncertain?.(sendingScene.sceneId);
       addMessageNotice(t('submissionUnconfirmed'), localMessage);
-      removeThinkingIndicator();
-      hideActivity();
-      finalizeSendCleanup();
+      releasePost();
     };
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
@@ -397,36 +411,58 @@ export function createMessageSender(
         },
       );
     } catch (e) {
+      // An interrupt may have replaced this POST before it received headers.
+      if (turn.reader !== sendController) return;
+      if (sendOptions.attachmentDelivery) {
+        await sendOptions.attachmentDelivery('unknown');
+        if (turn.reader !== sendController) return;
+      }
+      if (request < admitted) {
+        clearFetchRetryStatus();
+        return releasePost();
+      }
       if (workRequest && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted)
         return reconcileWork();
       if (homeChat && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted) {
-        removeThinkingIndicator();
-        hideActivity();
         if (turn.pendingReply) turn.pendingReply.phase = 'reply';
-        finalizeSendCleanup();
+        releasePost();
         startCatchUpWatcher();
         return;
       }
       if (sendOptions.attachmentDelivery) {
-        await sendOptions.attachmentDelivery('unknown');
         turn.pendingReply = null;
-        removeThinkingIndicator();
-        hideActivity();
-      } else handleStreamError(e, msg, filesToSend, requestMessage, localMessage);
+        return releasePost();
+      }
+      handleStreamError(e, msg, filesToSend, guide, localMessage);
       finalizeSendCleanup();
       return;
     }
 
+    if (turn.reader !== sendController) {
+      res.body?.cancel().catch(() => {});
+      return;
+    }
     sendOptions.onAdmission?.(res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(
         res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
       );
-    clearFetchRetryStatus();
-    if (workRequest && res.status >= 500) {
-      await res.text().catch(() => '');
-      return reconcileWork();
+    // Both recording delivery and reading an error body can outlive this POST.
+    const error =
+      !res.ok && request === admitted && !(homeChat && res.status >= 500)
+        ? await res.text().catch(() => '')
+        : '';
+    if (turn.reader !== sendController) {
+      res.body?.cancel().catch(() => {});
+      return;
     }
+    clearFetchRetryStatus();
+    // A newer 202 can still need this POST's SSE reader, but owns the wait.
+    if (request < admitted && (res.status === 202 || !res.ok || !res.body)) {
+      res.body?.cancel().catch(() => {});
+      return releasePost();
+    }
+    if (workRequest && res.status >= 500) return reconcileWork();
     setStatus('thinking');
 
     if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
@@ -439,9 +475,7 @@ export function createMessageSender(
         phase: res.status === 202 ? 'queued' : 'reply',
         diagnostics: { httpStatus: res.status },
       };
-      removeThinkingIndicator();
-      hideActivity();
-      finalizeSendCleanup();
+      releasePost();
       startCatchUpWatcher();
       return;
     }
@@ -449,22 +483,19 @@ export function createMessageSender(
     if (!res.ok) {
       turn.pendingReply = null;
       stopCatchUpWatcher();
-      const error = await res.text().catch(() => '');
       if (!sendOptions.attachmentDelivery)
         addMessageNotice('⚠ ' + (error.trim() || t('serviceUnavailable')), localMessage);
       setStatus('error');
-      removeThinkingIndicator();
-      hideActivity();
-      finalizeSendCleanup();
-      return;
+      return releasePost();
     }
 
-    if (turn.pendingReply) turn.pendingReply.diagnostics.httpStatus = res.status;
+    if (request === admitted && turn.pendingReply)
+      turn.pendingReply.diagnostics.httpStatus = res.status;
     await driveChatStream(
       res,
       msg,
       filesToSend,
-      requestMessage,
+      guide,
       !!sendOptions.attachmentDelivery,
       localMessage,
     );
@@ -474,7 +505,7 @@ export function createMessageSender(
     res: Response,
     msg: string,
     filesToSend: Attachment[],
-    requestMessage = msg,
+    guide: string,
     attachmentAccepted = false,
     requestBubble?: Message | null,
   ) {
@@ -489,10 +520,7 @@ export function createMessageSender(
       }
       handedOff = result === 'handed_off';
     } catch (e) {
-      if (attachmentAccepted) {
-        finalizePartialBubble();
-        addMessageNotice(t('replyInterruptedRefreshHistoryToSee'), currentReplyBubble());
-      } else handleStreamError(e, msg, filesToSend, requestMessage, requestBubble);
+      handleStreamError(e, msg, filesToSend, guide, requestBubble, attachmentAccepted);
     } finally {
       if (!handedOff) {
         options.finishRoutes?.();
@@ -505,13 +533,29 @@ export function createMessageSender(
     e: unknown,
     msg: string,
     filesToSend: Attachment[],
-    requestMessage = msg,
+    guide: string,
     requestBubble?: Message | null,
+    attachmentAccepted = false,
   ) {
-    turn.pendingReply = null;
-    stopCatchUpWatcher();
     clearFetchRetryStatus();
     removeThinkingIndicator();
+    // Keep the same pending question and partial writer through replay. Only
+    // the recovered reply or history can decide whether the answer is final.
+    if (!turn.stopped && e instanceof TypeError && turn.recoveryId) {
+      queueDisconnectRecovery(turn.recoveryId, turn.seq);
+      hideActivity();
+      return;
+    }
+    if (attachmentAccepted && !turn.stopped) {
+      if (transcript.message && transcript.message.persistedFrom !== 'final')
+        transcript.message.interim = true;
+      finalizePartialBubble();
+      addMessageNotice(t('replyInterruptedRefreshHistoryToSee'), currentReplyBubble());
+      settleReplyBoundary('history-recovery');
+      return;
+    }
+    turn.pendingReply = null;
+    stopCatchUpWatcher();
     if (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError')) {
       finalizePartialBubble();
       if (e.name === 'TimeoutError') {
@@ -525,16 +569,9 @@ export function createMessageSender(
       }
       hideActivity();
     } else if (e instanceof TypeError) {
-      const sid = turn.recoveryId;
-      if (sid) {
-        finalizePartialBubble();
-        queueDisconnectRecovery(sid, turn.seq);
-        hideActivity();
-      } else {
-        addNetworkFailureMessage(msg, filesToSend, requestMessage, requestBubble);
-        setStatus('error');
-        hideActivity();
-      }
+      addNetworkFailureMessage(msg, filesToSend, guide, requestBubble);
+      setStatus('error');
+      hideActivity();
     } else {
       finalizePartialBubble();
       addMessageNotice(

@@ -1,9 +1,8 @@
 import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { composerCommandQuery, insertComposerCommand, matchingComposerCommands, parseComposerCommands } from '../../desktop/renderer/chat/models/composer-commands';
-import { withComposerCommandContext } from '../../desktop/renderer/chat/services/composer-command-context';
+import { composerGuide } from '../../desktop/renderer/chat/services/composer-command-context';
 import { stripClientMessageContext } from '../../desktop/renderer/chat/services/local-file-context';
-import { withSceneTransition } from '../../desktop/renderer/chat/models/scenes';
 import { ChatState } from '../../desktop/renderer/chat/models/chat';
 import { createChatRuntime } from '../support/scene-runtime';
 import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
@@ -13,20 +12,20 @@ import type { WorkStage } from '../../desktop/shared/work/domain';
 
 it('sends the Work handover instructions with the selected scene and keeps the visible message short', () => {
   const text = '请接管这项任务。';
-  const request = withComposerCommandContext(text, false, undefined, undefined, 'dispatch-scene', { itemId: 'work_fixture', id: 'dispatch-fixture' });
+  const request = composerGuide(text, false, undefined, undefined, 'dispatch-scene', { itemId: 'work_fixture', id: 'dispatch-fixture' });
   expect(request).toContain('task.get id=work_fixture');
   expect(request).toContain('run.executors');
-  expect(request).toContain('run.decline input=');
+  expect(request).toContain('run.decline');
   expect(request).not.toMatch(/@work|portal_exec/);
   expect(request).toContain('run.start input={"item_id":"work_fixture","dispatch_id":"dispatch-fixture","scene_id":"dispatch-scene"');
-  expect(request).toContain('收到各项启动回执后立即结束本轮');
-  expect(stripClientMessageContext(request)).toBe(text);
+  expect(request).toContain('收到回执即报告状态');
+  expect(request).not.toContain(text);
 });
 
 it('uses the same language pack and fallback for Work replies and the panel', () => {
   const previous = locale;
   const remove = localeRuntime.addLanguage({ id: 'qab', label: 'Test', fallback: 'zh' });
-  const request = () => withComposerCommandContext('test', false, undefined, undefined, 'main', { itemId: 'work_fixture', id: 'dispatch-fixture' });
+  const request = () => composerGuide('test', false, undefined, undefined, 'main', { itemId: 'work_fixture', id: 'dispatch-fixture' });
   try {
     initializeLocale('qab');
     expect(request()).toContain('简短中文回复');
@@ -68,8 +67,8 @@ it('expands Work references into scoped commands only while sending', () => {
     [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：待审核`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
   ] as const;
   for (const [visible, instructions] of inputs) {
-    const request = withComposerCommandContext(visible, false, undefined, undefined, 'desktop-scene');
-    expect(stripClientMessageContext(request)).toBe(visible);
+    const request = composerGuide(visible, false, undefined, undefined, 'desktop-scene');
+    expect(request).not.toContain(visible);
     expect(request).toContain('状态用面板里的中文名称');
     for (const instruction of instructions) expect(request).toContain(instruction);
     expect(request).toContain('portal_work');
@@ -78,17 +77,17 @@ it('expands Work references into scoped commands only while sending', () => {
     expect(request).not.toContain('在同一 Being 对话按标题或派发记录定位任务');
   }
   for (const visible of [`> ${run}`, `\`\`\`md\n${run}\n\`\`\``, run.replace('after-original-run', 'invalid.request'), '[报表](beings://work/' + item + ')', '请为报表安排下一轮执行。']) {
-    expect(withComposerCommandContext(visible, false)).toBe(visible);
+    expect(composerGuide(visible, false)).toBe('');
   }
 });
 
 it('uses the visible Work object for Work questions and prioritizes an explicit reference', () => {
   const id = 'work_12345678-abcd-4321-9876-123456789abc';
   const visible = 'goal.get id=goal_11223344-abcd-4321-9876-123456789abc';
-  const send = (text: string) => withComposerCommandContext(text, false, undefined, undefined, 'main', undefined, visible);
+  const send = (text: string) => composerGuide(text, false, undefined, undefined, 'main', undefined, visible);
   expect(send('/work 这个目标进展如何？')).toContain(visible);
   expect(send('这个目标现在卡在哪？')).toContain(visible);
-  expect(withComposerCommandContext('你好', false)).toBe('你好');
+  expect(composerGuide('你好', false)).toBe('');
   expect(send('/work 看看 ' + workDraftLink('首页', id))).not.toContain(visible);
 });
 
@@ -105,8 +104,8 @@ it('scopes Being interaction by task state without dispatching on review or prog
   for (const [stage, instructions] of scenarios) {
     const text = `帮我看看 ${workDraftLink('库存看板', item, { kind: 'stage', value: stage })}。`;
     for (const visible of [text, '/work ' + text]) {
-      const transport = withComposerCommandContext(visible, false);
-      expect(stripClientMessageContext(transport)).toBe(visible);
+      const transport = composerGuide(visible, false);
+      expect(transport).not.toContain(visible);
       expect(transport).toContain(`task.get id=${item}`);
       for (const instruction of instructions) expect(transport).toContain(instruction);
       for (const mutation of ['run.start', 'task.update', 'run.send input=', 'task.create', 'work-plan 围栏']) expect(transport).not.toContain(mutation);
@@ -118,20 +117,20 @@ it('scopes Being interaction by task state without dispatching on review or prog
 it('inserts and sends subagent commands without a separate configuration step', () => {
   const draft = insertComposerCommand('核对报告', 'subagent');
   expect(draft).toBe('/subagent 核对报告');
-  expect(withComposerCommandContext(draft, false)).toContain('用户通过 /subagent');
+  expect(composerGuide(draft, false)).toContain('subagent 可并行');
 });
 
 it('exposes Work and its client operations through slash commands without leaking instruction text into messages', () => {
   const text = '/work 在 Project-A 生成一份测试 HTML';
   expect(parseComposerCommands(text).commands).toEqual(['work']);
   expect(matchingComposerCommands('项目').map(command => command.id)).toEqual(['work']);
-  const request = withComposerCommandContext(text, false);
-  expect(request).toBe(text + '\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。自定义目标先明确成果和验收条件，按交付拆任务、选执行器。独立任务可并行，依赖前置验收。待确认时用 goal.plan 起草可编辑方案，创建后附目标链接。\n[/客户端斜杠功能上下文]');
-  expect(withComposerCommandContext(request, false)).toBe(request);
-  expect(stripClientMessageContext(request)).toBe(text);
-  const scoped = withComposerCommandContext(text, false, undefined, undefined, 'desktop-work-scene');
+  const request = composerGuide(text, false);
+  expect(request).toContain('用 portal_work 处理事项');
+  expect(request).not.toContain('[客户端');
+  expect(request).not.toContain(text);
+  const scoped = composerGuide(text, false, undefined, undefined, 'desktop-work-scene');
   expect(scoped).toBe(request);
-  expect(stripClientMessageContext(scoped)).toBe(text);
+  expect(scoped).not.toContain(text);
 });
 
 it('recognizes only explicit leading slash commands, including aliases and combinations', () => {
@@ -141,7 +140,7 @@ it('recognizes only explicit leading slash commands, including aliases and combi
   for (const name of ['doc', '文档', 'html', 'md', 'markdown']) expect(parseComposerCommands('/' + name + ' 生成报告').commands).toEqual(['doc']);
   for (const text of ['解释 /image', '`/ui`', '```\n/ui\n```', '/image/example.png', '/help', '/unknown', 'https://test/ui']) {
     expect(parseComposerCommands(text).commands).toEqual([]);
-    expect(withComposerCommandContext(text, false)).toBe(text);
+    expect(composerGuide(text, false)).toBe('');
   }
 });
 it('routes /scene to the Desktop scene capability while keeping the visible message intact', () => {
@@ -151,13 +150,13 @@ it('routes /scene to the Desktop scene capability while keeping the visible mess
   expect(parseComposerCommands('/对话 列出对话').commands).toEqual(['scene']);
   expect(parseComposerCommands('/场景 列出对话').commands).toEqual(['scene']);
   expect(matchingComposerCommands('对话场景').map(command => command.id)).toEqual(['scene']);
-  const request = withComposerCommandContext(text, false);
+  const request = composerGuide(text, false);
   expect(request).toContain('capability="scene"');
   for (const action of ['list', 'get', 'create', 'select', 'update', 'delete']) expect(request).toContain(`scene.${action}`);
   expect(request).toContain('"activate":true');
   expect(request).toContain('客户端主对话');
-  expect(stripClientMessageContext(request)).toBe(text);
-  expect(withComposerCommandContext(request, false)).toBe(request);
+  expect(request).not.toContain(text);
+  expect(request).not.toContain('[客户端');
 });
 it('filters and inserts without losing a draft or duplicating a selected function', () => {
   expect(composerCommandQuery('/')).toBe('');
@@ -171,11 +170,11 @@ it('filters and inserts without losing a draft or duplicating a selected functio
 });
 it('includes the document guide only in the request and preserves the visible command', () => {
   const text = '/doc 生成 HTML 报告';
-  const request = withComposerCommandContext(text, false);
+  const request = composerGuide(text, false);
   expect(request).toContain('https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3');
   expect(request).not.toContain('Intelligent UI Beta');
-  expect(withComposerCommandContext(request, false)).toBe(request);
-  expect(stripClientMessageContext(request)).toBe(text);
+  expect(request).not.toContain('[客户端');
+  expect(request).not.toContain(text);
   expect(matchingComposerCommands('markdown').map(command => command.id)).toEqual(['doc']);
 });
 
@@ -185,25 +184,25 @@ it('resolves cloud computer aliases and adds its guide only to the request', () 
   }
   expect(matchingComposerCommands('云电脑').map(command => command.id)).toEqual(['computer']);
   const text = insertComposerCommand('生成表格', 'computer');
-  const request = withComposerCommandContext(text, false);
+  const request = composerGuide(text, false);
   expect(request).toContain('https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');
   expect(request).not.toContain('Intelligent UI Beta');
-  expect(withComposerCommandContext(request, false)).toBe(request);
-  expect(stripClientMessageContext(request)).toBe('/computer 生成表格');
-  const combined = withComposerCommandContext('/doc /computer 生成报告', false);
-  expect(combined).toContain('用户通过 /doc');
-  expect(combined).toContain('用户通过 /computer');
+  expect(request).not.toContain('[客户端');
+  expect(request).not.toContain('/computer 生成表格');
+  const combined = composerGuide('/doc /computer 生成报告', false);
+  expect(combined).toContain('文档指南');
+  expect(combined).toContain('云电脑指南');
 });
 
-it('expands context once and strips it from display, preserving slash tokens and scene cues', () => {
-  const text = withSceneTransition('/image /ui /subagent 设计', { sceneId: 'b' }, { sceneId: 'a' });
-  const request = withComposerCommandContext(text, false, '{"title":"当前界面"}');
-  expect(request).toContain('用户通过 /image');
-  expect(request).toContain('用户通过 /subagent');
-  expect(request).toContain('[客户端 Intelligent UI Beta 上下文]');
+it('combines guides separately from the original command text', () => {
+  const text = '/image /ui /subagent 设计';
+  const request = composerGuide(text, false, '{"title":"当前界面"}');
+  expect(request).toContain('出图指南');
+  expect(request).toContain('subagent 可并行');
+  expect(request).toContain('智能 UI 协议');
   expect(request).toContain('当前界面');
-  expect(withComposerCommandContext(request, false, '{"title":"当前界面"}')).toBe(request);
-  expect(stripClientMessageContext(request)).toBe(text);
+  expect(request).not.toContain('[客户端');
+  expect(request).not.toContain(text);
 });
 
 beforeEach(() => {
@@ -253,7 +252,7 @@ it.each(['work', 'sub', 'goal', 'agent_codex'])('does not infer Work intent from
 });
 
 it.each([true, false])('expands direct, interrupted and queued sends and freezes context (has snapshot: %s)', async hasSnapshot => {
-  const sends: string[] = [], history: any[] = [];
+  const sends: string[] = [], guides: string[] = [], history: any[] = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const route = new URL(input).pathname;
@@ -261,7 +260,9 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
     if (route === '/api/stream/active') return new Response(null, { status: 204 });
     if (route === '/health') return new Response('OK fixture');
     if (route === '/api/chat/stream') {
-      sends.push(JSON.parse(String(init?.body)).message);
+      const body = JSON.parse(String(init?.body));
+      sends.push(body.message);
+      guides.push(body.scene_meta.guide);
       if (sends.length === 1) return new Response(new ReadableStream({ start(controller) { stream = controller; } }));
       if (sends.length === 2) return Response.json({ queued: true }, { status: 202 });
       return new Response('event: content_block_delta\ndata: {"delta":{"text":"完成"}}\n\nevent: message_stop\ndata: {}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
@@ -275,8 +276,8 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
     await vi.advanceTimersByTimeAsync(20);
     await runtime.send('/subagent 调研', [], { mode: 'interrupt' });
     await vi.advanceTimersByTimeAsync(20);
-    expect(sends[0]).toContain('用户通过 /image');
-    expect(sends[1]).toContain('用户通过 /subagent');
+    expect(guides[0]).toContain('出图指南');
+    expect(guides[1]).toContain('subagent 可并行');
     if (hasSnapshot) state.intelligentUISnapshots.a = '{"title":"发送时的界面"}';
     await runtime.send('/ui 预算');
     expect(state.items.some(item => item.kind === 'message' && item.queued && item.text === '/ui 预算')).toBe(true);
@@ -284,10 +285,11 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
     stream?.enqueue(new TextEncoder().encode('event: content_block_delta\ndata: {"delta":{"text":"完成"}}\n\nevent: message_stop\ndata: {}\n\n'));
     stream?.close(); stream = undefined;
     await vi.advanceTimersByTimeAsync(2500);
-    expect(sends[2]).toContain('[客户端 Intelligent UI Beta 上下文]');
-    if (hasSnapshot) expect(sends[2]).toContain('发送时的界面');
-    else expect(sends[2]).not.toContain('[客户端当前界面选择]');
-    expect(sends[2]).not.toContain('后来切换的界面');
+    expect(sends).toEqual(['/image 猫','/subagent 调研','/ui 预算']);
+    expect(guides[2]).toContain('智能 UI 协议');
+    if (hasSnapshot) expect(guides[2]).toContain('发送时的界面');
+    else expect(guides[2]).not.toContain('当前选择');
+    expect(guides[2]).not.toContain('后来切换的界面');
     history.push(...sends.map((content, i) => ({ seq: i + 1, role: 'user', scene_id: 'a', content })));
     history.push({ seq: 4, role: 'assistant', scene_id: 'a', content: '完成' });
     await runtime.refreshHistory();
@@ -302,7 +304,7 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
 it('validates slash UI snapshots before clearing the draft or staging a queue entry', async () => {
   const state = new ChatState(), runtime = createChatRuntime(state);
   state.draft = '/ui 修改';
-  state.intelligentUISnapshots.a = 'x'.repeat(100001);
+  state.intelligentUISnapshots.a = JSON.stringify({values:{notes:'x'.repeat(100001)}});
   try {
     await runtime.send(state.draft);
     expect(state.draft).toBe('/ui 修改');

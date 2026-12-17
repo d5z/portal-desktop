@@ -16,7 +16,7 @@ import { managedNativeSessions, nativeSourceScenes } from '../items';
 import { mergeProjects } from '../../agent-bridge/registry';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
 import { rootTaskId, recordedTaskStatus, openBlockers, withCurrentLaunch } from './tasks';
-import { resultPage } from './results';
+import { portalCallbackState, resultPage } from './results';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
 
@@ -54,7 +54,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
             (managed.has(task.id) &&
               ctx.projects.ownsExecutionDirectory(snapshot.endpoint, task.workdir!))),
       )
-      .map((task) => recordedTaskStatus(task, data.results)) || [];
+      .map(recordedTaskStatus(data.results)) || [];
   for (const task of tasks)
     if (task.projectId && !managedPaths.has(task.id)) projectIds.add(task.projectId);
   const workspaceDirs = new Set(
@@ -171,7 +171,10 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const savedItems = savedData.items;
   const associated = nativeSourceScenes(data);
   const blockerReasons = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
+  const resultsById = new Map(data.results.map((result) => [result.id, result]));
   const items = savedItems.map((item) => {
+    const result = resultsById.get(item.executions?.at(-1)?.resultId || '');
+    if (result) item = { ...item, latestCallback: portalCallbackState(result, item, data.results) };
     if (blockerReasons.has(item.id)) item = { ...item, reason: blockerReasons.get(item.id) };
     return withCurrentLaunch(ctx, snapshot.endpoint, item);
   });
@@ -188,7 +191,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       // Keep the recent list for finished deliverables. The run still holds every archived file.
       if (!isRecentWorkArtifact(file.name) || recentArtifacts.has(file.path)) continue;
       recentArtifacts.set(file.path, {
-        file: { path: file.path, name: file.name },
+        file: { path: file.path, name: file.name, source: file.source },
         resultId: result.id,
         taskId: result.taskId,
         workItemId: result.workItemId,
@@ -215,11 +218,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     const owners = new Map(
       deliveredGoalTasks.flatMap((item) => item.runIds.map((id) => [id, item.id] as const)),
     );
-    const resultsById = new Map<string, WorkResult>();
     const latestByItem = new Map<string, WorkResult>();
     for (const result of data.results) {
       if (result.status !== 'done') continue;
-      resultsById.set(result.id, result);
       const itemId = result.workItemId || owners.get(rootTaskId(result.taskId, runs));
       if (itemId && (latestByItem.get(itemId)?.at ?? -Infinity) < result.at)
         latestByItem.set(itemId, result);
@@ -232,7 +233,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       const result = resultId ? resultsById.get(resultId) : latestByItem.get(item.id);
       const summary = result?.summary.trim() || '';
       const archived = result?.files || execution?.files || [];
-      const files = archived.map(({ path, name }) => ({ path, name }));
+      const files = archived.map(({ path, name, source }) => ({ path, name, source }));
       const artifacts = item.artifacts.filter(
         (value) => !archived.some((file) => file.source === value || file.path === value),
       );
@@ -323,10 +324,10 @@ export async function taskDetail(
 ) {
   if (!task.executor) return (await ctx.host.readDetails(endpoint, [task.id]))[0];
   const detail = await ctx.host.bridge!.read(task);
-  if (!detail.turns?.some((turn) => turn.task.status === 'unknown')) return detail;
-  const recorded = results ?? (await ctx.items.read(endpoint)).results;
+  if (!detail.turns?.length) return detail;
+  const withStatus = recordedTaskStatus(results ?? (await ctx.items.read(endpoint)).results);
   return {
     ...detail,
-    turns: detail.turns.map((turn) => ({ ...turn, task: recordedTaskStatus(turn.task, recorded) })),
+    turns: detail.turns.map((turn) => ({ ...turn, task: withStatus(turn.task) })),
   };
 }

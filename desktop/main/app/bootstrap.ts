@@ -15,6 +15,7 @@ import {
 import { permissionMode } from '../../shared/security';
 import { WorkNetwork } from '../work/network';
 import { subagentModelGroups } from '../work/model-selection';
+import type { AgentAdapter } from '../agent-bridge/types';
 import { AgentBridge } from '../agent-bridge/registry';
 import { CodexAdapter } from '../agent-bridge/codex';
 import { DeepSeekAdapter } from '../agent-bridge/deepseek';
@@ -86,7 +87,6 @@ export function createDesktopApplication(options: DesktopOptions) {
   const { userData, shellURL } = options;
   const connectorNetwork = new ConnectorNetwork(shellURL);
   let closePluginSessions = () => {};
-  let denyPendingApproval = () => {};
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -142,7 +142,6 @@ export function createDesktopApplication(options: DesktopOptions) {
     resumeAfterFailedShutdown,
     cancelPairing: () => cancelTownPairing?.(),
     closePluginSessions: () => closePluginSessions(),
-    onWindowClose: () => denyPendingApproval(),
     recoverPlugins: () => dshPlugins?.disableAll(),
     matchesPlugin: (pathname) => Boolean(dshPlugins?.matches(pathname)),
     finishServices: () => {
@@ -390,12 +389,9 @@ export function createDesktopApplication(options: DesktopOptions) {
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-blockers-changed');
     };
     const agentDirectory = path.join(directory, 'work-executors');
-    const approvalAdapters = [
+    const adapters: AgentAdapter[] = [
       new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)),
       new DeepSeekAdapter(),
-    ];
-    const adapters = [
-      ...approvalAdapters,
       new GeminiAdapter(
         path.join(directory, 'work-agv-sessions'),
         undefined,
@@ -448,7 +444,9 @@ export function createDesktopApplication(options: DesktopOptions) {
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () =>
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
+      sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
       chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
+      approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
       workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
       homeWeb: (args, signal) => homeWeb(args, signal),
       directory,
@@ -489,11 +487,12 @@ export function createDesktopApplication(options: DesktopOptions) {
       );
     };
     workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
-    workNetwork.confirmCommand = (title, detail, signal, livePermissionMode) => {
+    workNetwork.confirmCommand = (title, detail, signal, livePermissionMode, sceneId) => {
       if (!lifecycle.window) showWindow();
       return commands.confirmOperation({
         title,
         message: t('allowBeingToPerformThisTask'),
+        sceneId,
         detail,
         signal,
         livePermissionMode,
@@ -508,8 +507,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       });
       return result.canceled ? null : result.filePaths[0];
     };
-    denyPendingApproval = () => approvalDialogs.denyForWindowClose();
-    for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmOperation;
+    for (const adapter of adapters) adapter.confirmApproval = commands.confirmOperation;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
       directory,

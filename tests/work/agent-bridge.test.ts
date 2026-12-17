@@ -1,4 +1,6 @@
-import { codexWorkSandbox } from '../../desktop/shared/work/executor';
+import { pendingTurn } from '../../desktop/main/work/runs/continuation';
+import { runPolicyLabel } from '../../desktop/shared/work/executor';
+import { codexWorkSandbox } from '../../desktop/main/agent-bridge/codex-policy';
 import { expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -90,6 +92,14 @@ it('diagnoses local connections independently and persists read-only execution p
     expect(probe).toHaveBeenCalledTimes(1);
     expect((await request('/codex', 'PATCH', { enabled: false }, 'https://foreign.test')).status).toBe(403);
     expect((await request('/codex', 'PATCH', { enabled: 'false' })).status).toBe(400);
+    expect((await request('/codex','PATCH',{approvalMode:'manual'})).status).toBe(400);
+    expect((await request('/codex','PATCH',{inheritApprovals:true,enabled:true})).status).toBe(400);
+    expect((await request('/codex','PATCH',{permission:'unsupported'})).status).toBe(400);
+    expect((await request('/codex','PATCH',{permission:'ask'},'https://foreign.test')).status).toBe(403);
+    expect((await request('/codex','PATCH',{permission:'full-access',enabled:true})).status).toBe(400);
+    expect((await request('/internal','PATCH',{permission:'auto-review'})).status).toBe(400);
+    expect((await request('/internal','PATCH',{permission:'supervised'})).status).toBe(200);
+    expect((await request('/codex','PATCH',{permission:'ask'})).status).toBe(200);
     const saved = await request('/codex', 'PATCH', { enabled: false });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual({ id: 'codex', enabled: false });
@@ -99,8 +109,105 @@ it('diagnoses local connections independently and persists read-only execution p
     await reopened.loadSettings();
     expect(reopened.executionEnabled('codex')).toBe(false);
     expect(reopened.executionEnabled('deepseek')).toBe(true);
+    expect(reopened.permissionSettings('internal').permission).toBe('supervised');
+    expect(codex.permission()).toBe('ask');
+    await reopened.setPermission('codex','follow');
+    expect(codex.permission()).toBe('follow');
+    await writeFile(file, JSON.stringify(['deepseek']));
+    await reopened.loadSettings();
+    expect(reopened.executionEnabled('deepseek')).toBe(false);
+    expect(reopened.permissionSettings('internal').permission).toBe('follow');
+    await writeFile(file, JSON.stringify({disabled:[],permissions:{codex:'unknown'}}));
+    await expect(reopened.loadSettings()).rejects.toThrow();
+    expect(reopened.executionEnabled('codex')).toBe(false);
     expect((await request()).headers.get('Content-Type')).toMatch(/^application\/json/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+it('preserves request-based receipts for other adapters', () => {
+  const runPolicy = { inheritedFrom:'Sample', reviewer:'manual', approvalPolicy:'ask', sandbox:'container', networkAccess:true } as const;
+  expect(pendingTurn('sample:1',{requestId:'req',runPolicy})).toEqual({requestId:'req',runPolicy});
+  expect(runPolicyLabel(runPolicy)).toMatch(/Network on|网络开启/);
+});
+it('follows Being for new and resumed Codex turns and rejects unverified policy', async () => {
+  const cwd = await realpath(await mkdtemp(path.join(os.tmpdir(), 'town-codex-policy-')));
+  const thread = { id: 'local', cwd, createdAt: 1, updatedAt: 1, status: { type: 'idle' }, preview: 'Task' };
+  let mismatch: 'reviewer' | 'network' | 'sandbox' | undefined;
+  const turns: object[] = [];
+  const adapter = new CodexAdapter([process.execPath]);
+  adapter.permissionMode = () => 'full-access';
+  const bridge = new AgentBridge([adapter], path.join(cwd, 'connections.json'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
+  network.bridge = bridge;
+  network.sceneIds = () => ['scene'];
+  network.readTasks = async () => ({ endpoint: 'being', tasks: [] });
+  const call = async (path: string, body?: object) => {
+    const response = await network.handle(new Request('beings://desktop/api/' + path, {
+      method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': 'being', 'X-Work-Scene': 'scene' }, body: body && JSON.stringify(body),
+    }));
+    const result = await response.json();
+    if (!response.ok) throw Error(JSON.stringify(result));
+    return result;
+  };
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(() => {});
+  const socket = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(Error('isolated'));
+  const rpc = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async (method, params) => {
+    const input = params as Record<string, unknown>;
+    switch (method) {
+      case 'project/list': return { data: [{id:'project', name:'project', roots:[{path:cwd}]}], nextCursor: null } as never;
+      case 'thread/list': return { data: turns.length ? [thread] : [], nextCursor: null } as never;
+      case 'thread/turns/list': return { data: input.limit === 1 ? turns.slice(-1) : turns, nextCursor: null } as never;
+      case 'thread/read': return { thread } as never;
+      case 'thread/start': case 'thread/resume':
+        return { thread, approvalPolicy: input.approvalPolicy, approvalsReviewer: mismatch === 'reviewer' ? 'user' : input.approvalsReviewer,
+          sandbox: { type: mismatch === 'sandbox' ? 'dangerFullAccess' : input.sandbox === 'danger-full-access' ? 'dangerFullAccess' : input.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite', networkAccess: input.sandbox === 'danger-full-access' ? undefined : mismatch === 'network' } } as never;
+      case 'turn/start': {
+        thread.updatedAt++;
+        const turn = { id: 'turn' + turns.length, status: 'completed', startedAt: Date.now()/1000, completedAt: Date.now()/1000,
+          items: [{ type:'userMessage', content: input.input }, { type:'agentMessage', text:'done' }] };
+        turns.push(turn);
+        return { turn } as never;
+      }
+      default: return {} as never;
+    }
+  });
+  try {
+    await call('subagent/projects', { directory: cwd });
+    const { task_id } = await call('subagent/tasks', { executor:'codex', workdir: cwd, brief: 'first', scene_id:'scene' });
+    await network.collectResults();
+    expect(rpc).toHaveBeenCalledWith('thread/start', expect.objectContaining({ approvalPolicy:'never', sandbox:'danger-full-access' }));
+    expect(rpc).toHaveBeenCalledWith('turn/start', expect.objectContaining({ approvalPolicy:'never', sandboxPolicy:{type:'dangerFullAccess'} }));
+    await call('subagent/tasks/' + task_id + '/messages', { message: 'second' });
+    await network.collectResults();
+    expect(rpc).toHaveBeenCalledWith('thread/resume',{threadId:'local',approvalPolicy:'never',sandbox:'danger-full-access'});
+    const renderer = workExecutors('being', 'scene', (url, init) => network.native(new Request(url, init))).codex;
+    await renderer.send('local', 'third');
+    await network.collectResults();
+    const history = await call('subagent/tasks/' + task_id);
+    expect(history.turns.map((row: { task: { runPolicy: unknown } }) => row.task.runPolicy)).toEqual(
+      Array(3).fill({inheritedFrom:'Being',reviewer:'none',approvalPolicy:'never',sandbox:'danger-full-access',networkAccess:true})
+    );
+    await bridge.setPermission('codex','auto-review');
+    await renderer.send('local','restricted');
+    expect(rpc).toHaveBeenCalledWith('turn/start', expect.objectContaining({ approvalsReviewer:'auto_review', sandboxPolicy:codexWorkSandbox }));
+    for (mismatch of ['reviewer', 'network', 'sandbox'] as const) {
+      await expect(renderer.send('local','rejected')).rejects.toThrow('无法确认 Codex');
+    }
+    mismatch = undefined;
+    const native = (body: object) => adapter.native(new Request('beings://codex/turn/start', { method:'POST', body:JSON.stringify({threadId:'local',input:[],...body}) }));
+    await expect(native({ approvalsReviewer:'auto_review', approvalPolicy:'on-request', sandboxPolicy:codexWorkSandbox })).rejects.toMatchObject({status:400});
+    await expect(native({})).rejects.toMatchObject({status:409});
+    await bridge.setPermission('codex','full-access');
+    await adapter.native(new Request('beings://codex/thread/resume',{method:'POST',body:JSON.stringify({threadId:'local'})}));
+    await bridge.setPermission('codex','ask');
+    await expect(native({})).rejects.toMatchObject({status:409});
+    expect(turns).toHaveLength(4);
+    await bridge.setPermission('codex','full-access');
+    adapter.permissionMode = () => 'supervised';
+    await expect(adapter.send('local','blocked')).rejects.toMatchObject({status:409});
+  } finally {
+    adapter.close(); start.mockRestore(); socket.mockRestore(); rpc.mockRestore();
+    await rm(cwd, { recursive: true, force: true });
+  }
 });
 it('uses registered model catalogs for Being, task edits and session starts', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-models-')));
@@ -212,7 +319,8 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
         return { data: variant === 'modern' ? [{ id: 'native-project', name: 'Fixture', createdAt: 1, roots: [{ path: cwd }] }] : [] } as never;
       case 'project/create': throw new JsonRpcError({ code: -32601, message: 'Method not found' });
       case 'thread/list': return { data: [thread], nextCursor: null } as never;
-      case 'thread/read': case 'thread/start': return { thread } as never;
+      case 'thread/read': return { thread } as never;
+      case 'thread/start': return { thread, approvalPolicy:'never',sandbox:{type:'dangerFullAccess'} } as never;
       case 'thread/turns/list':
         if (variant === 'legacy') expect(params).not.toHaveProperty('itemsView');
         return { data: [turn], nextCursor: null } as never;
@@ -351,7 +459,7 @@ it('keeps an acknowledged Codex turn running while native history catches up', a
   const connect = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('private server'));
   const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async (method, params) => {
     switch (method) {
-      case 'thread/start': return { thread } as never;
+      case 'thread/start': return { thread, approvalPolicy:'never',sandbox:{type:'dangerFullAccess'} } as never;
       case 'thread/read':
         if ((params as { includeTurns?: boolean }).includeTurns) {
           if (history === 'unavailable') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
@@ -423,10 +531,10 @@ it('reads the DeepSeek catalog and selects the model before submitting the first
     const harness = workExecutors('being').deepseek;
     expect(await harness.models(new AbortController().signal)).toMatchObject([{ id: 'provider', models: [{ id: 'model' }] }]);
     expect(await harness.start('/a', '创建一个 HTML 页面', { provider: 'provider', model: 'model' })).toBe('s');
-    expect(calls.map(c => c.url)).toEqual(['beings://deepseek/api/session/modelCatalog', 'beings://deepseek/api/workspace/create', 'beings://deepseek/api/session/create', 'beings://deepseek/api/session/selectModel', 'beings://deepseek/api/commands/execute', 'beings://deepseek/api/session/prompt']);
+    expect(calls.map(c => c.url)).toEqual(['beings://deepseek/api/session/modelCatalog', 'beings://deepseek/api/workspace/create', 'beings://deepseek/api/session/create', 'beings://deepseek/api/session/selectModel', 'beings://deepseek/api/session/prompt']);
     expect(calls[0].body.payload.args).toEqual({});
     expect(calls[3].body.payload.args.request).toEqual({ sessionId: 's', provider: 'provider', model: 'model' });
-    expect(calls[5].body.payload.args.request).toMatchObject({ sessionId: 's', mode: 'queue', content: [{ type: 'text', text: '创建一个 HTML 页面' }] });
+    expect(calls[4].body.payload.args.request).toMatchObject({ sessionId: 's', mode: 'queue', content: [{ type: 'text', text: '创建一个 HTML 页面' }] });
     expect(JSON.stringify(calls)).not.toContain('scene_id');
   } finally { vi.unstubAllGlobals(); }
 });
@@ -478,12 +586,12 @@ it('checks the internal prompt budget before reading images or uploading files',
   expect(transport).toHaveBeenCalledTimes(4);
 });
 
-it('requests native user approval and a workspace sandbox on both resume and turn start', async () => {
+it('leaves native turn and resume permissions to the main process', async () => {
   const calls: { url: string; body: any }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({}); }));
   try {
     await workExecutors('being').codex.send('native', 'continue');
-    expect(calls[0]).toEqual({ url: 'beings://codex/thread/resume', body: { threadId: 'native', approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' } });
+    expect(calls[0]).toEqual({ url: 'beings://codex/thread/resume', body: { threadId: 'native' } });
     expect(calls[1].url).toBe('beings://codex/turn/start');
   } finally { vi.unstubAllGlobals(); }
 });
@@ -494,6 +602,7 @@ it('interrupts only the selected renderer turn and preserves the existing adapte
     this.notification('turn/started', { threadId: 'other', turn: { id: 'background' } });
   });
   const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async method =>
+    method === 'thread/start' ? {thread:{id:'native'},approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}} as never :
     method === 'turn/start' ? { turn: { id: 'turn', status: 'inProgress' } } as never : {} as never);
   const notify = vi.spyOn(JsonRpcProcess.prototype, 'notify').mockImplementation(() => {});
   const adapter = new CodexAdapter([process.execPath]);
@@ -503,8 +612,9 @@ it('interrupts only the selected renderer turn and preserves the existing adapte
     expect(calls).toEqual([
       { url: 'beings://codex/turn/interrupt', body: { threadId: 'native', turnId: 'turn' } },
     ]);
+    await adapter.native(new Request('beings://codex/thread/start',{method:'POST',body:JSON.stringify({ephemeral:false})}));
     await adapter.native(new Request('beings://codex/turn/start', { method: 'POST', body: JSON.stringify({
-      threadId: 'native', input: [{ type: 'text', text: 'work' }], approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox,
+      threadId: 'native', input: [{ type: 'text', text: 'work' }],
     }) }));
     await adapter.cancel('native');
     expect(request.mock.calls.slice(-2)).toEqual([
@@ -533,9 +643,9 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
     'thread/list': { data: [{id:'image-thread',projectId:'native-project',cwd:'/second/source',status:{type:'idle'},updatedAt:1}], nextCursor:null },
     'thread/read': {thread:{id:'image-thread',cwd:'/second/source',createdAt:1,status:{type:'idle'}}},
     'thread/turns/list': {data:[{id:'original',status:'failed',items:[{type:'userMessage',content:[{type:'image',url:'data:image/png;base64,aGVsbG8='}]}]}],nextCursor:null},
-    'thread/resume': {},
+    'thread/resume': {thread:{id:'image-thread'},approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}},
 
-    'thread/start': { thread: { id: 'native-thread', projectId: 'native-project' } },
+    'thread/start': { thread: { id: 'native-thread', projectId: 'native-project' },approvalPolicy:'never',sandbox:{type:'dangerFullAccess'} },
     'turn/start': { turn: { id: 'turn', status: 'inProgress' } },
   };
   const decisions = new Map<string, unknown>();
@@ -567,6 +677,7 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
       params: { threadId: 'native-thread', turnId: 'turn', itemId: 'operation', ...extra } }));
     ask('allow', 'commandExecution', { command: 'pwd' });
     await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('pwd'));
+    expect(dialogs.current()).toMatchObject({ taskId:'agent_codex_native-thread', turnId:'agent_codex_native-thread:turn' });
     expect(decisions.has('allow')).toBe(false);
     dialogs.answer(dialogs.current()!.id, true);
     await vi.waitFor(() => expect(decisions.get('allow')).toEqual({ decision: 'accept' }));
@@ -622,6 +733,7 @@ it('stops a DeepSeek turn if permission sync fails or Town permission changes', 
   const { DeepSeekAdapter } = await import('../../desktop/main/agent-bridge/deepseek');
   const external = new DeepSeekAdapter('/missing');
   external.permissionMode = () => 'full-access';
+  vi.spyOn(external as any, 'followApprovals').mockResolvedValue(undefined);
   const call = vi.spyOn(external, 'call').mockResolvedValue({ result: { kind: 'error', text: 'cannot set permission' } });
   await expect(external.send('native', 'hello')).rejects.toThrow('cannot set permission');
   expect(call).toHaveBeenCalledTimes(1);
@@ -675,6 +787,8 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   adapter.permissionMode = () => 'full-access';
   adapter.confirmApproval = input => dialogs.request(input);
   let requestId = '';
+  const presets:string[]=[];
+  let toolPath='index.html';
   let prompt: unknown;
   const decisions = new Map<string, unknown>();
   const server = createServer(async (req, res) => {
@@ -687,13 +801,13 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     const args = payload.args;
     let value: unknown = {};
     if (method === 'commands/execute') {
-      expect(args.line).toBe('/permission workspace-write');
+      presets.push(args.line);
       value = { result: { kind: 'success' } };
     }
     if (method === 'session/prompt') { requestId = args.request.requestId; prompt = args.request.content; }
     if (method === 'session/page') value = { records: [
       { event: { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: 'update homepage' }] } } },
-      { event: { type: 'tool/call', seq: 2, time: 2, data: { callId: 'tool-1', name: 'write', arguments: { path: 'index.html' } } } },
+      { event: { type: 'tool/call', seq: 2, time: 2, data: { callId: 'tool-1', name: 'write', arguments: { path: toolPath } } } },
     ], hasMore: false };
     if (method === '$events/result') {
       expect(args.clientId).toBe('client-1');
@@ -718,10 +832,21 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     for (const [id, allow] of [['allow', true], ['deny', false]] as const) {
       ask(id);
       await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('index.html'));
+      expect(dialogs.current()?.turnId).toMatch(/^agent_deepseek_website:\d+$/);
       expect(decisions.has(id)).toBe(false);
       dialogs.answer(dialogs.current()!.id, allow);
       await vi.waitFor(() => expect(decisions.get(id)).toEqual({ kind: 'result', value: allow ? 'allowed-once' : 'rejected' }));
     }
+    ask('changed');
+    await vi.waitFor(()=>expect(dialogs.current()?.detail).toContain('index.html'));
+    const previous=dialogs.current()!.id;
+    toolPath='new.html';
+    dialogs.answer(previous,true);
+    await vi.waitFor(()=>expect(dialogs.current()?.detail).toContain('new.html'));
+    expect(decisions.has('changed')).toBe(false);
+    expect(()=>dialogs.answer(previous,true)).toThrow();
+    dialogs.answer(dialogs.current()!.id,false);
+    await vi.waitFor(()=>expect(decisions.get('changed')).toEqual({kind:'result',value:'rejected'}));
     ask('withdraw');
     await vi.waitFor(() => expect(dialogs.current()?.title).toBe('DeepSeek Harness'));
     frame({ type: 'cancel', eventId: 'withdraw' });
@@ -731,7 +856,9 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     await vi.waitFor(() => expect(decisions.get('other')).toEqual({ kind: 'next' }));
     expect(dialogs.current()).toBeNull();
     const original = (await adapter.read('website')).turns!.at(-1)!.task.id;
+    adapter.permission=()=> 'workspace-write';
     await adapter.send('website', '', original);
+    expect(presets).toEqual(['/permission danger-full-access','/permission workspace-write']);
     expect(prompt).toEqual([]);
     await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
   } finally {

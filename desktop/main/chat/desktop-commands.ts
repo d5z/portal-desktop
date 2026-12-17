@@ -17,6 +17,11 @@ import { ToolApproval, type ApprovalPrompt } from './tool-approval';
 
 export async function createDesktopCommands(options: {
   chatCacheScope(endpoint: string): string;
+  approvalContext?(
+    endpoint: string,
+    taskId: string,
+  ): Promise<Pick<ApprovalPrompt, 'taskTitle' | 'sceneId'>>;
+  sceneContext(endpoint: string, sceneId: string, id: string): string;
   workContext?(id: string, signal: AbortSignal, sceneId?: string): Promise<string>;
   homeWeb(args: string, signal: AbortSignal): Promise<string>;
   directory: string;
@@ -42,34 +47,48 @@ export async function createDesktopCommands(options: {
   let startupNotice: string | undefined;
   const clientContext = new ClientContextReader(shellURL(), options.chatCacheScope);
   const logApproval = (entry: object) => errorLog.info('approval', JSON.stringify(entry));
-  const approvalDialogs = new ApprovalDialogs((request) => {
-    const window = getWindow();
-    if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
+  const approvalDialogs = new ApprovalDialogs(
+    (request) => {
+      const window = getWindow();
+      if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
+        if (request)
+          logApproval({ event: 'publish-skipped', id: request.id, reason: 'window-unavailable' });
+        return;
+      }
+      sendDesktopEvent(window.webContents, 'beings:tool-approval', request);
       if (request)
-        logApproval({ event: 'publish-skipped', id: request.id, reason: 'window-unavailable' });
-      return;
-    }
-    sendDesktopEvent(window.webContents, 'beings:tool-approval', request);
-    if (request)
-      logApproval({
-        event: 'publish-sent',
-        id: request.id,
-        loading: window.webContents.isLoadingMainFrame(),
-        visible: window.isVisible(),
-      });
-  }, logApproval);
+        logApproval({
+          event: 'publish-sent',
+          id: request.id,
+          loading: window.webContents.isLoadingMainFrame(),
+          visible: window.isVisible(),
+        });
+    },
+    logApproval,
+    () => store.connection?.endpoint ?? '',
+  );
   app.once('before-quit', () => approvalDialogs.cancel('quit'));
   const toolApproval = new ToolApproval(
     () => permissionMode(store.settings.permissionMode),
     async (input) => {
+      const endpoint = store.connection?.endpoint;
+      const context =
+        endpoint && input.taskId
+          ? await options.approvalContext?.(endpoint, input.taskId).catch(() => undefined)
+          : undefined;
+      const sceneId = input.sceneId || context?.sceneId;
+      const taskTitle =
+        context?.taskTitle ??
+        (endpoint && sceneId && !input.taskId
+          ? chatSessions?.list(endpoint).find((scene) => scene.scene_id === sceneId)?.scene_meta
+              .scene_label
+          : undefined);
+      if (input.signal.aborted || endpoint !== store.connection?.endpoint)
+        throw new Error(t('approvalCancelled'));
       const window = getWindow();
       if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
       windowPresentation(window).show();
-      return approvalDialogs.request(input);
-    },
-    () => {
-      const current = approvalDialogs.current();
-      if (current) logApproval({ event: 'queued', behindId: current.id });
+      return approvalDialogs.request({ ...input, taskTitle, sceneId });
     },
   );
   const sceneCommand = createSceneCommand(
@@ -82,6 +101,7 @@ export async function createDesktopCommands(options: {
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
         sendDesktopEvent(window.webContents, 'beings:chat-sessions-changed', endpoint, open);
     },
+    options.sceneContext,
   );
   const clientCommands = new ClientCommandServer(
     path.join(directory, '.portal-client.json'),

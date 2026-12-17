@@ -146,15 +146,18 @@ export function createHistorySync(
   const historyCachePending: { messages: HistoryMessage[]; cursor: number }[] = [];
   const recentHistory = new Map<number, HistoryMessage>();
   function cacheHistory(messages: HistoryMessage[], cursor: number) {
-    const sources = new Map<number, boolean>();
+    // Some Heart versions return only the clean text and sequence. Keep the
+    // attachment handle of an already reconciled local echo across reloads.
+    const local = new Map<number, Partial<HistoryMessage>>();
     for (const item of state.items) {
-      if (item.kind === 'message' && item.historySeq && item.proactive !== undefined)
-        sources.set(item.historySeq, item.proactive);
+      if (item.kind !== 'message' || !item.historySeq) continue;
+      if (item.proactive !== undefined) local.set(item.historySeq, { proactive: item.proactive });
+      if (item.role === 'user' && item.attachmentViews?.length === 1)
+        local.set(item.historySeq, { attachmentRef: item.attachmentViews[0].message_id });
     }
-    messages = messages.map((row) => {
-      const proactive = sources.get(row.seq);
-      return proactive === undefined ? row : { ...row, proactive };
-    });
+    messages = messages.map((row) =>
+      local.has(row.seq) ? { ...row, ...local.get(row.seq) } : row,
+    );
     for (const message of messages) recentHistory.set(Number(message.seq), message);
     while (recentHistory.size > 1000) recentHistory.delete(recentHistory.keys().next().value!);
     if (lifetime.aborted) return;
@@ -182,7 +185,7 @@ export function createHistorySync(
     reconciler;
 
   function addHistoryMessage(message: HistoryMessage) {
-    if (message.role !== 'user' && !message.content.trim()) {
+    if ((message.attachmentRef || message.role !== 'user') && !message.content.trim()) {
       insertCachedHistory([message]);
       return;
     }

@@ -39,7 +39,11 @@ const config = [
   { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'low', options: [{ value: 'low' }, { value: 'high' }] },
 ];
 createInterface({input:process.stdin}).on('line', line => {
-  const {id,method,params} = JSON.parse(line);
+  const {id,method,params,result} = JSON.parse(line);
+  if (id === 'test-approval') {
+    if (result?.outcome?.optionId !== 'once') process.exit(49);
+    return emit({id:running,result:{stopReason:'end_turn'}});
+  }
   const reply = result => emit({id,result});
   if (method === 'initialize') return reply({protocolVersion:1});
   if (method === 'session/new' || method === 'session/resume') {
@@ -63,6 +67,12 @@ createInterface({input:process.stdin}).on('line', line => {
   if (method === 'session/prompt') {
     if (params.sessionId !== nativeId || params.prompt[0].type !== 'text') process.exit(44);
     if (config[0].currentValue !== 'gemini-example' || config[1].currentValue !== 'high') process.exit(47);
+    if (params.prompt[0].text === 'ask') {
+      if (process.argv.includes('--dangerously-skip-permissions')) process.exit(48);
+      running=id;
+      return emit({id:'test-approval',method:'session/request_permission',params:{sessionId:nativeId,toolCall:{title:'write test file'},options:[{kind:'allow_always',optionId:'always'},{kind:'allow_once',optionId:'once'}]}});
+    }
+    if (!process.argv.includes('--dangerously-skip-permissions')) process.exit(50);
     if (params.prompt[0].text === 'hold') { running = id; return; }
     const update = update => emit({method:'session/update',params:{sessionId:nativeId,update}});
     update({sessionUpdate:'tool_call',toolCallId:'tool-1',title:'read'});
@@ -108,6 +118,12 @@ createInterface({input:process.stdin}).on('line', line => {
     expect(await active.json()).toEqual({ task_id, openInWork: true });
     expect((await request(`${resource}/cancel`, {})).status).toBe(200);
     expect((await turn()).task.status).toBe('cancelled');
+    adapter.confirmApproval=vi.fn(async()=>true);
+    await network.bridge.setPermission('agv','ask');
+    expect((await request(`${resource}/messages`,{message:'ask'})).status).toBe(200);
+    await vi.waitFor(async()=>expect((await turn()).task.status).toBe('done'),{timeout:5000});
+    expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({detail:expect.stringContaining('write test file')}));
+
   } finally {
     network.bridge.close();
     await rm(directory, { recursive: true, force: true });

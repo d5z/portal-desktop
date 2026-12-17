@@ -11,6 +11,8 @@ import {
   type WorkRule,
   type WorkWakeupTrigger,
 } from '../../../shared/work/domain';
+import type { WorkData } from '../items';
+import type { WorkSnapshot } from '../../../shared/work/types';
 import { checkWorkDependencyCycle } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker, setWorkStage } from '../execution';
@@ -28,6 +30,26 @@ export async function saveAutomation(
   headers: Record<string, string>,
   overview: boolean,
 ) {
+  const snapshot = await workSnapshot(ctx);
+  const saved = await ctx.items.update(endpoint, (state) => {
+    const current = state.items.find((row) => row.id === item.id);
+    if (!current) throw new AgentError(t('workItemNotFound'), 404);
+    applyAutomation(ctx, endpoint, current, input, snapshot, state);
+    checkWorkDependencyCycle(current, state.items);
+    return current;
+  });
+  return Response.json(overview ? { id: saved.id } : saved, { headers });
+}
+
+export function applyAutomation(
+  ctx: WorkState,
+  endpoint: string,
+  current: WorkItem,
+  input: unknown,
+  snapshot: WorkSnapshot,
+  state: WorkData,
+  plan = false,
+) {
   const body = input as {
     scene_id?: unknown;
     handoff?: unknown;
@@ -35,7 +57,10 @@ export async function saveAutomation(
     dependsOn?: unknown;
   } | null;
   const sceneId = body?.scene_id;
-  if (typeof sceneId !== 'string' || !ctx.host.sceneIds().includes(sceneId))
+  if (
+    typeof sceneId !== 'string' ||
+    ((!plan || sceneId || body?.wakeup || body?.handoff) && !ctx.host.sceneIds().includes(sceneId))
+  )
     throw new AgentError(t('currentConversationRequired'), 400);
   if (
     !body ||
@@ -50,7 +75,6 @@ export async function saveAutomation(
     (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && id))
   )
     throw new AgentError(t('prerequisiteListRequired'), 400);
-  const snapshot = await workSnapshot(ctx);
   const validate = (raw: unknown, review = false) => {
     const rule = raw as { executor?: unknown; instruction?: unknown };
     const being = review && rule?.executor === 'being';
@@ -89,11 +113,16 @@ export async function saveAutomation(
   }
   let wakeup: WorkItem['wakeup'];
   if (body.wakeup != null) {
-    const trigger = body.wakeup as Partial<WorkWakeupTrigger> & { enabled?: boolean };
+    const trigger = body.wakeup as Partial<WorkWakeupTrigger | { kind: 'ready' }> & {
+      enabled?: boolean;
+    };
     if (trigger.enabled !== undefined && typeof trigger.enabled !== 'boolean')
       throw new AgentError(t('automaticStartChoice'), 400);
     const rule = validate(body.wakeup);
-    if (
+    if (trigger.kind === 'ready') {
+      // A ready step uses the existing scheduler and still waits for all prerequisites.
+      wakeup = { ...rule, kind: 'at', at: Date.now() };
+    } else if (
       trigger.kind === 'at' &&
       typeof trigger.at === 'number' &&
       Number.isFinite(trigger.at) &&
@@ -110,68 +139,62 @@ export async function saveAutomation(
     } else throw new AgentError(t('invalidTrigger'), 400);
     if (trigger.enabled === false) wakeup.status = 'paused';
   }
-  const saved = await ctx.items.update(endpoint, (state) => {
-    const current = state.items.find((row) => row.id === item.id)!;
-    if (ctx.startingItems.has(endpoint + ':' + item.id))
-      throw new AgentError(t('startingAutomation'), 409);
+  if (ctx.startingItems.has(endpoint + ':' + current.id))
+    throw new AgentError(t('startingAutomation'), 409);
+  if (
+    (Object.hasOwn(body, 'handoff') && current.handoff?.status === 'starting') ||
+    ((Object.hasOwn(body, 'wakeup') || ids) && current.wakeup?.status === 'starting')
+  )
+    throw new AgentError(t('checkAutomaticDispatch'), 409);
+  if (
+    (handoff || wakeup) &&
+    current.projectId &&
+    !snapshot.projects.some((project) => project.id === current.projectId)
+  )
+    throw new AgentError(t('taskProjectUnavailable'), 409);
+  if (Object.hasOwn(body, 'handoff')) {
+    if (current.workflow && !current.workflow.callback)
+      throw new AgentError(t('reviewRuleLocked'), 409);
     if (
-      (Object.hasOwn(body, 'handoff') && current.handoff?.status === 'starting') ||
-      ((Object.hasOwn(body, 'wakeup') || ids) && current.wakeup?.status === 'starting')
+      current.handoff?.runId &&
+      current.handoff.runId === current.activeRun?.taskId &&
+      awaitingResult(current, state)
     )
-      throw new AgentError(t('checkAutomaticDispatch'), 409);
+      throw new AgentError(t('waitForReview'), 409);
+    current.handoff = handoff || undefined;
+    current.projectHandoffDisabled = !handoff;
+  }
+  const queued = workQueuedLaunch(current);
+  if (ids || Object.hasOwn(body, 'wakeup')) {
     if (
-      (handoff || wakeup) &&
-      current.projectId &&
-      !snapshot.projects.some((project) => project.id === current.projectId)
+      ids &&
+      ((queued && !queued.recovery.automatic) ||
+        ['starting', 'unconfirmed'].includes(current.launches?.at(-1)?.status || ''))
     )
-      throw new AgentError(t('taskProjectUnavailable'), 409);
-    if (Object.hasOwn(body, 'handoff')) {
-      if (current.workflow && !current.workflow.callback)
-        throw new AgentError(t('reviewRuleLocked'), 409);
-      if (
-        current.handoff?.runId &&
-        current.handoff.runId === current.activeRun?.taskId &&
-        awaitingResult(current, state)
-      )
-        throw new AgentError(t('waitForReview'), 409);
-      current.handoff = handoff || undefined;
-      current.projectHandoffDisabled = !handoff;
-    }
-    const queued = workQueuedLaunch(current);
-    if (ids || Object.hasOwn(body, 'wakeup')) {
-      if (
-        ids &&
-        ((queued && !queued.recovery.automatic) ||
-          ['starting', 'unconfirmed'].includes(current.launches?.at(-1)?.status || ''))
-      )
-        throw new AgentError(t('dispatchPending'), 409);
-      if (ids) {
-        current.dependsOn = ids.length ? [...new Set<string>(ids)] : undefined;
-        if (current.wakeup?.kind === 'task_done' && !Object.hasOwn(body, 'wakeup')) {
-          const { itemId, ...rule } = current.wakeup;
-          current.wakeup = ids.length ? { ...rule, kind: 'dependencies' } : undefined;
-        }
+      throw new AgentError(t('dispatchPending'), 409);
+    if (ids) {
+      current.dependsOn = ids.length ? [...new Set<string>(ids)] : undefined;
+      if (current.wakeup?.kind === 'task_done' && !Object.hasOwn(body, 'wakeup')) {
+        const { itemId, ...rule } = current.wakeup;
+        current.wakeup = ids.length ? { ...rule, kind: 'dependencies' } : undefined;
       }
-      if (Object.hasOwn(body, 'wakeup')) current.wakeup = wakeup;
-      if (current.wakeup?.kind === 'task_done' && current.dependsOn?.length)
-        throw new AgentError(t('existingPrerequisite'), 400);
-      if (current.wakeup?.kind === 'dependencies' && !current.dependsOn?.length)
-        throw new AgentError(t('missingPrerequisite'), 400);
-      if (
-        (ids || wakeup) &&
-        workDependencyIds(current).some(
-          (id) => !state.items.some((row) => row.id === id && row.projectId === current.projectId),
-        )
-      )
-        throw new AgentError(t('prerequisiteProjectMismatch'), 400);
-      checkWorkDependencyCycle(current, state.items);
     }
-    const trigger = queued?.recovery.automatic;
-    if (trigger && current[trigger]?.id !== queued.id) current.launches?.pop();
-    current.updatedAt = Date.now();
-    return current;
-  });
-  return Response.json(overview ? { id: saved.id } : saved, { headers });
+    if (Object.hasOwn(body, 'wakeup')) current.wakeup = wakeup;
+    if (current.wakeup?.kind === 'task_done' && current.dependsOn?.length)
+      throw new AgentError(t('existingPrerequisite'), 400);
+    if (current.wakeup?.kind === 'dependencies' && !current.dependsOn?.length)
+      throw new AgentError(t('missingPrerequisite'), 400);
+    if (
+      (ids || wakeup) &&
+      workDependencyIds(current).some(
+        (id) => !state.items.some((row) => row.id === id && row.projectId === current.projectId),
+      )
+    )
+      throw new AgentError(t('prerequisiteProjectMismatch'), 400);
+  }
+  const trigger = queued?.recovery.automatic;
+  if (trigger && current[trigger]?.id !== queued.id) current.launches?.pop();
+  current.updatedAt = Math.max(Date.now(), current.updatedAt + 1);
 }
 
 export async function dispatchRules(ctx: WorkState, endpoint: string) {

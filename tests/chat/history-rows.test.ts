@@ -3,6 +3,15 @@ import { HistoryCache, mergeHistoryRow, normalizeHistoryRows } from '../../deskt
 import { SceneHistoryStatuses } from '../../desktop/renderer/chat/history/scene-history-status';
 
 describe('durable history rows', () => {
+  it('retains only the attachment identity from transient scene metadata', () => {
+    const id = 'msg_' + 'b'.repeat(64);
+    const row = {seq:42,role:'user',content:'',scene_id:'room'};
+    const result = normalizeHistoryRows([{...row,scene_meta:{client_ref:id,guide:'private data',token:'secret'}}]);
+    expect(result).toEqual([{...row,attachmentRef:id}]);
+    expect(normalizeHistoryRows(result,true)).toEqual(result);
+    expect(mergeHistoryRow(result[0],row)).toEqual(result[0]);
+    expect(normalizeHistoryRows([{...row,scene_meta:{client_ref:'not-a-message'}}])).toEqual([row]);
+  });
   it('retains readable cached content when a later snapshot is blank, and accepts a repaired reply', () => {
     const previous = { seq: 2, role: 'assistant', content: 'saved reply', scene_id: 'room' };
     for (const content of ['', ' \n ']) {

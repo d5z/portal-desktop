@@ -1,5 +1,4 @@
 import { ModelSelect } from '../model-select';
-import { Icon } from '../../icons/icon';
 import { t } from '../../locales/common';
 import styles from '../work-plan.module.scss';
 import type { Step, Criterion } from '../../lib/work-plan-message';
@@ -31,7 +30,6 @@ export function PlanRowEditor({
   names,
   available,
   subagentModels,
-  manual,
 }: {
   editor: RowEditor;
   setEditor: (next?: RowEditor) => void;
@@ -42,7 +40,6 @@ export function PlanRowEditor({
   names: Record<string, string>;
   available?: string[];
   subagentModels?: WorkModelGroup[];
-  manual: boolean;
 }) {
   const issue = editor.kind === 'step' && planModelIssue(editor.value, subagentModels);
   const canSave =
@@ -69,10 +66,10 @@ export function PlanRowEditor({
   };
   return (
     <form
-      className={manual ? undefined : styles.inlineEditor}
+      className={styles.inlineEditor}
       aria-label={editor.kind === 'step' ? t('editInitialTask') : t('editAcceptanceCriteria')}
       onKeyDown={(e) => {
-        if (!manual && e.key === 'Escape') {
+        if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
           setEditor(undefined);
@@ -83,16 +80,6 @@ export function PlanRowEditor({
         saveRow();
       }}
     >
-      {manual && (
-        <header className={styles.modalHead}>
-          <strong>
-            {editor.kind === 'step' ? t('editInitialTask') : t('editAcceptanceCriteria')}
-          </strong>
-          <button type="button" aria-label={t('closeEditor')} onClick={() => setEditor(undefined)}>
-            <Icon name="chat-close" width="16" height="16" />
-          </button>
-        </header>
-      )}
       <div className={styles.planBody}>
         {editor.kind === 'step' ? (
           <>

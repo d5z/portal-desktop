@@ -1,7 +1,5 @@
-import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCliCommand, workCommands } from '../work/commands';
-import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, writeFile, rm } from 'node:fs/promises';
@@ -98,6 +96,8 @@ export class ClientCommandServer {
         const workCommand = data.verb === 'work' ? data.args.trimStart().split(/\s+/, 1)[0] : '';
         const waitsForUser =
           data.verb === 'security-approve' ||
+          workCommand === 'delivery-file' ||
+          workCommand === 'reveal-file' ||
           [
             'add-project',
             'attach-directory',
@@ -106,26 +106,27 @@ export class ClientCommandServer {
             'steer-with-files',
           ].includes(workCommand) ||
           (Object.hasOwn(workCommands(), workCommand) && !!workCommands()[workCommand].confirm);
-        const timeout = waitsForUser
-          ? TOOL_APPROVAL_TIMEOUT_MS + 5000
-          : data.verb === 'home-web'
-            ? 35_000
-            : 8000;
+        const timeout = waitsForUser ? undefined : data.verb === 'home-web' ? 35_000 : 8000;
         const controller = new AbortController();
         this.pending.add(controller);
         const abort = () => controller.abort();
         response.once('close', abort);
         try {
-          const text = await Promise.race([
-            this.execute(data, controller.signal),
-            // Return the dialog's expiry before the upstream 120s tool deadline.
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => {
-                controller.abort();
-                reject(new Error(waitsForUser ? t('dialogTimeout') : 'Client command timed out'));
-              }, timeout);
-            }),
-          ]);
+          const operation = this.execute(data, controller.signal);
+          // A pending decision belongs to the live caller. Disconnect, quit and
+          // connection changes still abort it, regardless of the reminder setting.
+          const text =
+            timeout === undefined
+              ? await operation
+              : await Promise.race([
+                  operation,
+                  new Promise<never>((_, reject) => {
+                    timer = setTimeout(() => {
+                      controller.abort();
+                      reject(new Error('Client command timed out'));
+                    }, timeout);
+                  }),
+                ]);
           if (this.currentEndpoint() !== endpoint) {
             reply(409, { error: 'Being connection changed' });
             return;

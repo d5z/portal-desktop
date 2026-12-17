@@ -65,6 +65,7 @@ export function registerShellIpc(options: {
       if (mode !== 'supervised' && mode !== 'full-access')
         throw new Error(t('invalidComputerAccessPermission'));
       await store.save({ ...store.settings, permissionMode: mode });
+      approvalDialogs.renewScope();
       errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
     }),
   );

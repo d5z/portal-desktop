@@ -1,11 +1,12 @@
 import { t } from '../locales/work';
 import { randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { pathToFileURL } from 'node:url';
 import { workDispatchReply } from '../../shared/work/prompts';
 import {
+  workLatestDelivery,
   workDirectoryKey,
   workPlanVersionToken,
   workProjectProgress,
@@ -170,11 +171,38 @@ export async function workContext(
       ?.find((run) => run.resultId === input.resultId)
       ?.files?.find((file) => file.source === input.source);
     if (!file) throw new AgentError(t('fileVersionNotFound'), 404);
-    return JSON.stringify(
-      command === 'reveal-file'
-        ? await ctx.host.revealFile(file.path)
-        : { ...file, url: pathToFileURL(file.path).href },
-    );
+    let target = file.path;
+    if (
+      workLatestDelivery(item)?.resultId === input.resultId &&
+      file.source &&
+      file.source !== file.path
+    ) {
+      const original = await stat(file.source).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+      });
+      if (original) {
+        if (!original.isFile() || (await realpath(file.source)) !== file.source)
+          throw new AgentError(t('originalFolderMoved'), 409);
+        target = file.source;
+      } else if (
+        !(await ctx.host.confirmCommand(
+          t('useDeliverySnapshot'),
+          file.source,
+          signal ?? new AbortController().signal,
+          false,
+          sceneId,
+        ))
+      )
+        return JSON.stringify({ cancelled: true });
+      if (signal?.aborted || ctx.current().endpoint !== endpoint)
+        throw new AgentError(t('cancelledOrChanged'), 409);
+    }
+    if (command === 'reveal-file') return JSON.stringify(await ctx.host.revealFile(target));
+    const link =
+      target === file.path
+        ? file
+        : { name: file.name, source: file.source, path: target, snapshotPath: file.path };
+    return JSON.stringify({ ...link, url: pathToFileURL(target).href });
   }
   if (['models', 'start-with-files', 'send-with-files', 'steer-with-files'].includes(command)) {
     const input = workCommandPayload(id.slice(separator + 1));
@@ -363,6 +391,7 @@ export async function workContext(
           deletionScope + JSON.stringify(input, null, 2),
           signal ?? new AbortController().signal,
           livePermissionMode,
+          commandScene,
         );
         if (!allowed) return JSON.stringify({ cancelled: true });
       }
@@ -538,6 +567,7 @@ export async function workContext(
           prepared.directory,
           signal ?? new AbortController().signal,
           true,
+          sceneId,
         ))
       )
         return JSON.stringify({ cancelled: true });

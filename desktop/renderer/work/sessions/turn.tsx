@@ -1,3 +1,4 @@
+import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -260,17 +261,14 @@ export const WorkTurn = memo(
               ? steps[firstUserIndex]?.attachments
               : steps.flatMap((step) => step.attachments || []),
           )}
-          {codex ? (
-            <div className={styles.codexHistory}>
-              {messages}
-              {notice}
-            </div>
-          ) : (
-            <div className={styles.assistantMessage} aria-label={t('subagentMessage')}>
-              {messages}
-              {notice}
-            </div>
-          )}
+          <div
+            className={codex ? styles.codexHistory : styles.assistantMessage}
+            aria-label={codex ? undefined : t('subagentMessage')}
+          >
+            {task.runPolicy && <WorkRunPolicyDetails policy={task.runPolicy} />}
+            {messages}
+            {notice}
+          </div>
         </article>
       </LocalFileDirectory.Provider>
     );

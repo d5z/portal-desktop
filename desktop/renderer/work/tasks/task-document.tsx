@@ -206,7 +206,7 @@ export function WorkSessionTaskDocument({
                 <ul className={workStyles.deliveryFiles}>
                   {delivery.files.map((file) => (
                     <li key={file.path}>
-                      <WorkArtifactFile file={file} />
+                      <WorkArtifactFile file={file} historical={delivery.historical} />
                     </li>
                   ))}
                 </ul>

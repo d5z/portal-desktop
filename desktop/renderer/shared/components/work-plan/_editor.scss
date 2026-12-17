@@ -85,67 +85,6 @@
     }
   }
 }
-.plan[data-inline='false'] {
-  display: flex;
-  flex-direction: column;
-  .planScroll {
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scroll-padding-block: var(--space-lg);
-    overscroll-behavior: contain;
-    border-top: 1px solid var(--plan-divider);
-
-    > fieldset {
-      overflow: visible;
-    }
-  }
-  > .modelIssue,
-  > [role='alert'] {
-    padding: var(--space-sm) var(--plan-inset);
-    color: var(--error);
-    overflow-wrap: anywhere;
-  }
-  footer button:last-child {
-    background: var(--accent);
-    color: var(--button-text);
-  }
-}
-.rowDialog {
-  box-sizing: border-box;
-  width: min(460px, calc(100% - 28px));
-  max-height: calc(100dvh - 24px);
-  margin: auto;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--border, var(--line));
-  border-radius: var(--radius-dialog);
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: var(--dialog-shadow);
-  &::backdrop {
-    background: var(--scrim-subtle);
-  }
-  form {
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100dvh - 28px);
-  }
-}
-.modalHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  padding: var(--space-md) var(--plan-inset);
-  border-bottom: 1px solid var(--plan-divider);
-  font-size: var(--font-md);
-  button {
-    display: grid;
-    place-items: center;
-    min-height: var(--work-control-height, 32px);
-  }
-}
 .modelIssue {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
@@ -501,9 +440,6 @@
   small {
     font-size: var(--font-xs);
     line-height: 20px;
-  }
-  small[data-incomplete] {
-    color: var(--work-running);
   }
   > li > button > svg {
     flex: none;

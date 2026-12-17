@@ -5,14 +5,6 @@ export const messages = {
     en: 'Approval was canceled. The operation did not run.',
     zh: '审批调用已取消，操作未执行',
   },
-  resolveThePendingApprovalBeforeTrying: {
-    en: 'Resolve the pending approval before trying again.',
-    zh: '另一个操作正在等待审批，请完成后再试',
-  },
-  approvalTimeout: {
-    en: 'Approval timed out after 60 seconds. The operation did not run. Explain which permission is needed and wait for confirmation before retrying.',
-    zh: '审批等待超过 60 秒，操作未执行。请向用户说明正在等待哪项授权，等用户确认后再重新发起。',
-  },
   approvalExpiredOrNoLongerExists: {
     en: 'Approval expired or no longer exists.',
     zh: '审批已过期或不存在',
@@ -87,10 +79,6 @@ export const messages = {
   attachmentExceedsItsDeclaredSize: {
     en: 'Attachment exceeds its declared size.',
     zh: '附件超过声明大小',
-  },
-  dialogTimeout: {
-    en: 'The dialog timed out. The operation did not run. Try again.',
-    zh: '客户端弹窗等待超时，操作未执行；请重新发起操作',
   },
   enterTheCompleteBeingLink: {
     en: 'Enter the complete Being link.',
@@ -290,6 +278,14 @@ export const messages = {
     zh: '请从当前客户端的对话使用 /scene。',
   },
   invalidConversationCommand: { en: 'Invalid conversation command.', zh: '无效的对话命令。' },
+  sceneContextUnavailable: {
+    en: 'This conversation detail is unavailable.',
+    zh: '本次对话的资料不可用。',
+  },
+  sceneContextDescription: {
+    en: 'Read this conversation’s referenced material by ID. Use next_id for the next page.',
+    zh: '按 ID 读取本对话引用的资料，用 next_id 续读。',
+  },
   sceneScope: {
     en: 'You can look up and switch conversations on this client. To create, rename, or remove conversations, use the main chat.',
     zh: '当前客户端的对话可查询和切换。创建、改名和移除在主对话中操作。',

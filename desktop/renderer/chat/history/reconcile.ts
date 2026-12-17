@@ -116,6 +116,7 @@ export function historyIdentity(message: HistoryMessage, scene = messageScene(me
         ? message.from
         : undefined,
     historySeq: Number(message.seq) || undefined,
+    attachmentRef: message.attachmentRef,
     connectorRecords: message.connectorRecords,
     timestamp: formatHistoryTime(message.at),
     createdAt: Number.isFinite(time) ? time : undefined,
@@ -404,7 +405,7 @@ export function createHistoryReconciler(
     if (owner) return owner.noteLocalEcho(role, text, scene, localMessage, aliases);
     if (localMessage?.historySeq) return;
     const t = normalizeEcho(text, role);
-    if (!t) return;
+    if (!t && !localMessage?.attachmentOnly) return;
     const texts = [t, ...aliases.map((alias) => normalizeEcho(alias, role)).filter(Boolean)];
     const message =
       localMessage ||
@@ -454,6 +455,10 @@ export function createHistoryReconciler(
     if (message.proactive === undefined && typeof history.proactive === 'boolean')
       message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
+    if (history.attachmentRef && message.attachmentRef !== history.attachmentRef) {
+      message.attachmentRef = history.attachmentRef;
+      options.onUserTextChanged(message);
+    }
     if (history.connectorRecords) {
       const records = new Map<string, ChatConnectorRecord>();
       for (const record of history.connectorRecords) records.set(record.key, record);
@@ -537,13 +542,14 @@ export function createHistoryReconciler(
   ) {
     if (role === 'user') {
       const body = visibleMessageText(role, text || '');
-      const ids = messageReferences(body);
+      const ids = messageReferences(body, history.attachmentRef);
       if (ids.length) {
         const matching = state.items.filter(
           (item): item is Message =>
             item.kind === 'message' &&
             item.role === 'user' &&
             !item.historySeq &&
+            echoScenesMatch(item, scene) &&
             !!item.attachmentViews?.some((view) => ids.includes(view.message_id)),
         );
         if (matching.length) {
@@ -565,7 +571,7 @@ export function createHistoryReconciler(
       }
     }
     const t = normalizeEcho(text, role);
-    if (!t) return false;
+    if (!t && role !== 'user') return false;
     const candidates = localEchoes
       .map((echo, index) => ({ echo, index }))
       .filter(
@@ -647,7 +653,7 @@ export function createHistoryReconciler(
         ? `· ${breathMarkerLabel(message.content)} · ${identity.timestamp} ·`
         : visibleMessageText(role, message.content);
       const historyContentError = !marker && role === 'being' && !message.content.trim();
-      if (!text && !historyContentError) continue;
+      if (!text && !historyContentError && !message.attachmentRef) continue;
       const item: ChatItem = marker
         ? {
             ...identity,

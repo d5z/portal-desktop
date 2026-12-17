@@ -1,3 +1,4 @@
+import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -148,6 +149,7 @@ export function WorkTaskPreview({
         {(state?.kind === 'queued' || (state?.kind === 'check' && !task.decision)) && (
           <p role="status">{state.detail}</p>
         )}
+        {task.execution?.runPolicy && <WorkRunPolicyDetails policy={task.execution.runPolicy} />}
         {task.waitingFor && <p>{task.waitingFor}</p>}
         {task.questions?.map((question) => (
           <WorkQuestionCard
@@ -186,7 +188,7 @@ export function WorkTaskPreview({
                   </ul>
                 )}
                 {result.summary && (
-                  // A later run can overwrite paths in the summary. Preview only archived files.
+                  // Only the delivery manifest pairs originals with their snapshots.
                   <LocalFileAction.Provider value={undefined}>
                     {result.files.length ? (
                       <details className={styles.previewDetails}>

@@ -10,7 +10,8 @@ import type { PermissionMode } from '../../shared/security';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkModelSelection } from '../../shared/work/domain';
 import type { WorkModelGroup } from '../../shared/work/types';
-import { agvExecutor } from '../../shared/work/executor';
+import type { ApprovalPrompt } from '../chat/tool-approval';
+import { agvExecutor, type ExecutorPermission } from '../../shared/work/executor';
 import { windowsExecutable } from '../platform/windows';
 import { requireExternalExecution } from './permissions';
 import { AgentError, agentTaskId } from './protocol';
@@ -49,6 +50,9 @@ type ActiveRun = { session?: Session; stop?: () => void; done?: Promise<void> };
 export class GeminiAdapter implements AgentAdapter {
   readonly id = agvExecutor.id;
   readonly name = agvExecutor.name;
+  readonly permissionOptions = ['follow', 'ask', 'full-access'] as const;
+  permission: () => ExecutorPermission = () => 'follow';
+  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
@@ -118,7 +122,9 @@ export class GeminiAdapter implements AgentAdapter {
   async status() {
     const command = await this.command();
     const available = !!command;
-    const canExecute = available && this.allowExec() && this.permissionMode() === 'full-access';
+    const unsupported = command?.cli === 'gemini' && this.permission() === 'ask';
+    const canExecute =
+      available && !unsupported && this.allowExec() && this.permissionMode() === 'full-access';
     return {
       id: this.id,
       name: this.name,
@@ -133,9 +139,11 @@ export class GeminiAdapter implements AgentAdapter {
         ? t('installGemini', { name: this.name })
         : !this.allowExec()
           ? t('executionDisabled')
-          : canExecute
-            ? undefined
-            : t('fullAccessRequired', { name: this.name }),
+          : unsupported
+            ? t('approvalRequiresAgy')
+            : canExecute
+              ? undefined
+              : t('fullAccessRequired', { name: this.name }),
     };
   }
 
@@ -321,6 +329,13 @@ export class GeminiAdapter implements AgentAdapter {
       const command = await this.command(session.geminiId ? (session.cli ?? 'gemini') : undefined);
       if (!command) throw new AgentError(t('cliMissing'), 503);
       const { cli, program, args } = command;
+      const permission = this.permission();
+      const ask = permission !== 'follow' && permission !== 'full-access';
+      if (ask && cli !== 'agy') throw new AgentError(t('approvalRequiresAgy'), 409);
+      const checkPermission = () => {
+        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+        if (this.permission() !== permission) throw new AgentError(t('syncPermissions'), 409);
+      };
       if (session.model && cli !== 'agy') throw new AgentError(t('antigravityRequired'), 409);
       session.cli = cli;
       const workdir = directory ?? last!.workdir!;
@@ -363,9 +378,29 @@ export class GeminiAdapter implements AgentAdapter {
           else if (changed) await this.save(id, session);
         },
       };
+      checkPermission();
       const transport =
         cli === 'agy'
-          ? startAntigravityTurn({ ...options, model: session.model })
+          ? startAntigravityTurn({
+              ...options,
+              model: session.model,
+              checkPermission,
+              ask: ask
+                ? async (detail, signal) => {
+                    checkPermission();
+                    const approved = await this.confirmApproval?.({
+                      title: this.name,
+                      message: t('agentToolPermission'),
+                      taskId: agentTaskId(this.id, id),
+                      turnId: task.id,
+                      detail,
+                      signal,
+                    });
+                    checkPermission();
+                    return approved === true;
+                  }
+                : undefined,
+            })
           : this.startGeminiTurn(options);
       active.stop = transport.stop;
       if (session.model && 'ready' in transport) await transport.ready;

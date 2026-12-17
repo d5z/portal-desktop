@@ -1,88 +1,84 @@
-import { t } from '../locales/chat';
 import { randomUUID } from 'node:crypto';
+import { t } from '../locales/chat';
 import type { ApprovalPrompt } from './tool-approval';
-import { TOOL_APPROVAL_TIMEOUT_MS, type ToolApprovalView } from '../../shared/security';
+import type { ToolApprovalView } from '../../shared/security';
 
-type Cancellation = 'quit' | 'settings-change';
-type Settlement = Cancellation | 'renderer' | 'window-close' | 'timeout' | 'aborted';
-const approvalIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+type Pending = {
+  view: ToolApprovalView;
+  finish: (
+    source: 'renderer' | 'aborted' | 'quit' | 'settings-change',
+    result: boolean | Error,
+  ) => void;
+};
 
-/** Only the source-checked top-level shell can resolve these one-shot requests. */
+// Each caller owns its operation until the visible request is answered or cancelled.
 export class ApprovalDialogs {
-  private pending?: {
-    view: ToolApprovalView;
-    finish: (source: Settlement, result: boolean | Error) => void;
-  };
+  private pending = new Set<Pending>();
+  private owner?: string;
   constructor(
     private publish: (request: ToolApprovalView | null) => void,
     private log?: (entry: object) => void,
+    private endpoint: () => string = () => '',
   ) {}
   current() {
-    return this.pending?.view ?? null;
+    if (this.pending.size && this.owner !== this.endpoint()) this.cancel('settings-change');
+    return this.pending.values().next().value?.view ?? null;
   }
   request(input: ApprovalPrompt): Promise<boolean> {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
-    if (this.pending) return Promise.reject(new Error(t('resolveThePendingApprovalBeforeTrying')));
+    const previous = this.current();
+    this.owner = this.endpoint();
+    const { signal, ...fields } = input;
     return new Promise((resolve, reject) => {
-      const startedAt = Date.now();
-      const view: ToolApprovalView = {
-        id: randomUUID(),
-        title: input.title,
-        message: input.message,
-        detail: input.detail,
-        scope: input.scope,
-        livePermissionMode: input.livePermissionMode,
-        focusDialog: input.focusDialog,
-        expiresAt: startedAt + TOOL_APPROVAL_TIMEOUT_MS,
+      const abort = () => entry.finish('aborted', new Error(t('approvalCancelled')));
+      const entry: Pending = {
+        view: { ...fields, id: randomUUID(), requestedAt: Date.now() },
+        finish: (source, result) => {
+          if (!this.pending.delete(entry)) return;
+          signal.removeEventListener('abort', abort);
+          const { id, requestedAt } = entry.view;
+          const outcome =
+            typeof result === 'boolean' ? (result ? 'allowed' : 'denied') : 'cancelled';
+          this.log?.({
+            event: 'settled',
+            id,
+            source,
+            outcome,
+            elapsedMs: Date.now() - requestedAt,
+          });
+          if (typeof result === 'boolean') resolve(result);
+          else reject(result);
+          if (source === 'renderer' || source === 'aborted') this.publish(this.current());
+        },
       };
-      const abort = () => finish('aborted', new Error(t('approvalCancelled')));
-      const finish = (source: Settlement, result: boolean | Error) => {
-        if (this.pending?.view.id !== view.id) return;
-        clearTimeout(timer);
-        input.signal.removeEventListener('abort', abort);
-        this.pending = undefined;
-        const outcome =
-          typeof result === 'boolean'
-            ? result
-              ? 'allowed'
-              : 'denied'
-            : 'unavailable_or_cancelled';
-        this.log?.({
-          event: 'settled',
-          id: view.id,
-          source,
-          outcome,
-          elapsedMs: Date.now() - startedAt,
-        });
-        if (typeof result === 'boolean') resolve(result);
-        else reject(result);
-        this.publish(null);
-      };
-      const timer = setTimeout(
-        () => finish('timeout', new Error(t('approvalTimeout'))),
-        TOOL_APPROVAL_TIMEOUT_MS,
-      );
-      this.pending = { view, finish };
-      input.signal.addEventListener('abort', abort, { once: true });
-      this.log?.({ event: 'requested', id: view.id, expiresAt: view.expiresAt });
-      this.publish(view);
+      this.pending.add(entry);
+      signal.addEventListener('abort', abort, { once: true });
+      this.log?.({ event: 'requested', id: entry.view.id });
+      if (previous) this.log?.({ event: 'queued', behindId: previous.id });
+      else this.publish(entry.view);
     });
   }
   answer(id: unknown, allowed: unknown) {
-    const pending = this.pending;
-    const approvalId = typeof id === 'string' && approvalIdPattern.test(id) ? id : undefined;
-    if (!approvalId || typeof allowed !== 'boolean' || pending?.view.id !== approvalId) {
-      const reason = approvalId && typeof allowed === 'boolean' ? 'stale-id' : 'invalid-input';
-      this.log?.({ event: 'answer-rejected', id: approvalId, pendingId: pending?.view.id, reason });
+    const view = this.current();
+    const entry = this.pending.values().next().value;
+    if (!entry || view?.id !== id || typeof allowed !== 'boolean') {
+      this.log?.({ event: 'answer-rejected', pendingId: view?.id });
       throw new Error(t('approvalExpiredOrNoLongerExists'));
     }
-    this.log?.({ event: 'answer-received', id: approvalId, allowed });
-    pending.finish('renderer', allowed);
+    this.log?.({ event: 'answer-received', id, allowed });
+    entry.finish('renderer', allowed);
   }
-  denyForWindowClose() {
-    this.pending?.finish('window-close', false);
+  renewScope() {
+    this.current();
+    for (const entry of this.pending) {
+      if (entry.view.livePermissionMode)
+        entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };
+    }
+    this.publish(this.current());
   }
-  cancel(source: Cancellation) {
-    this.pending?.finish(source, new Error(t('approvalInterrupted')));
+  cancel(source: 'quit' | 'settings-change') {
+    if (!this.pending.size) return;
+    for (const entry of this.pending) entry.finish(source, new Error(t('approvalInterrupted')));
+    this.publish(null);
   }
 }

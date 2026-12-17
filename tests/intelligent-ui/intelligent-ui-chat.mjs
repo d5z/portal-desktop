@@ -153,13 +153,13 @@ try {
     assert.ok(layout.overflow <= 1);
     streamingWidth = layout.width;
   }
-  assert.ok(sends[0].message.includes('[客户端 Intelligent UI Beta 上下文]'));
+  assert.ok(sends[0].scene_meta.guide.includes('智能 UI 协议'));
   const sent = page.locator('.message.user .content').last();
   const command = sent.locator('[data-command="ui"]');
   assert.equal((await command.innerText()).trim(), '智能 UI');
   assert.ok(await command.evaluate(node => parseFloat(getComputedStyle(node).marginInlineEnd) > 0));
   assert.match((await sent.innerText()).trim(), /^智能 UI\s*给我一个实时预算$/);
-  assert.ok(sends[0].message.startsWith('/ui 给我一个实时预算'));
+  assert.ok(sends[0].message === '/ui 给我一个实时预算');
   await page.getByRole('slider', { name: '人数' }).fill('10');
   event('content_block_delta', { delta: { text: source.slice(split + 1) + '\n```' } });
   event('message_stop', {}); pending.end();

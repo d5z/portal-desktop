@@ -1,12 +1,13 @@
 import type { StreamContext } from './types';
 import { t } from '../../locales/chat-runtime';
 import type { createStreamActivity } from './stream-activity';
-import type { Message } from '../models/chat';
+import type { ChatItem, Message } from '../models/chat';
 import type { ReplyWaitDiagnostics } from '../../shared/models/chat-activity';
 import type { HistoryOptions } from '../history/reconcile';
 import type { createHistorySync } from '../history/sync';
 import { inCurrentScene, messageScene } from '../models/scenes';
 import type { ActiveStream } from './recovery';
+import { markStoppedRun } from './stop';
 
 // Follow a submitted message through progress, history confirmation and late replies.
 export function createReplyWait(
@@ -23,7 +24,7 @@ export function createReplyWait(
     restoredHistory: HistoryOptions['restoredHistory'];
     reconcileHistory: ReturnType<typeof createHistorySync>['reconcileHistory'];
     checkActiveStream(): Promise<NonNullable<ReplyWaitDiagnostics['active']>>;
-    recoverViaHistory(historyChecked?: boolean): Promise<boolean>;
+    recoverViaHistory(source?: 'checked'): Promise<boolean>;
     publishStreamState(): void;
   },
 ) {
@@ -70,7 +71,7 @@ export function createReplyWait(
   function settleReplyBoundary(boundary: NonNullable<ReplyWaitDiagnostics['boundary']>) {
     if (!turn.pendingReply) return;
     if (turn.pendingReply.phase !== 'queued') turn.pendingReply.diagnostics.boundary = boundary;
-    if (finishPendingReplyIfAnswered()) return;
+    if (settlePendingReply()) return;
     // Heart can end a breath during a scene switch without emitting a reply.
     // Keep the submitted request unresolved instead of showing a success check.
     turn.pendingReply.phase = 'reply';
@@ -104,27 +105,59 @@ export function createReplyWait(
     turn.settled = true;
     changed();
   }
-  function findPendingReply(reply = turn.pendingReply): Message | undefined {
-    return reply
-      ? state.items.find(
-          (item): item is Message =>
-            item.kind === 'message' &&
-            item.role === 'being' &&
-            !item.proactive &&
-            inCurrentScene(item, state.currentScene) &&
-            !item.streaming &&
-            !item.interim &&
-            !reply.baseline.has(item) &&
-            !restoredHistory?.has(item) &&
-            (!Number.isFinite(item.createdAt) ||
-              item.createdAt! >= Math.floor(reply.submittedAt / 1000) * 1000),
-        )
-      : undefined;
+  // History rows are ordered by sequence. Once the question has an echo,
+  // only its own history segment can confirm a reply or an interruption.
+  function findReplyResult(reply = turn.pendingReply) {
+    if (!reply) return;
+    const index = state.items.findLastIndex((item) => item.id === reply.requestMessageId);
+    const request = state.items[index];
+    const persisted = request?.kind === 'message' && request.historySeq;
+    for (let i = persisted ? index + 1 : 0; i < state.items.length; i++) {
+      const item = state.items[i];
+      if (item.kind === 'run') continue;
+      if (persisted && item.historySeq && item.sceneId === request.sceneId) {
+        if (item.kind === 'message' && item.role === 'user') return;
+        if (item.kind === 'separator' && (item.stopMarker || (item.handoffMarker && !item.yielded)))
+          return item;
+      }
+      if (
+        item.kind === 'message' &&
+        item.role === 'being' &&
+        !item.proactive &&
+        inCurrentScene(item, state.currentScene) &&
+        !item.streaming &&
+        !item.interim &&
+        !reply.baseline.has(item) &&
+        !restoredHistory?.has(item) &&
+        ((persisted && item.historySeq) ||
+          !Number.isFinite(item.createdAt) ||
+          item.createdAt! >= Math.floor(reply.submittedAt / 1000) * 1000)
+      )
+        return item;
+    }
   }
-  function finishPendingReplyIfAnswered() {
-    const answer = findPendingReply();
-    if (!answer) return false;
-    finishPendingReply(answer);
+
+  function interruptPendingReply(marker?: Extract<ChatItem, { kind: 'separator' }>) {
+    const run = turn.run;
+    if (!run) return;
+    if (turn.pendingReply) {
+      stopCatchUpWatcher();
+      turn.pendingReply = null;
+      activityLog.finishReasoning();
+      run.entries = snapshotActivity();
+    }
+    turn.timedOutReply = null;
+    turn.settled = true;
+    run.stopHistorySeq = marker?.historySeq;
+    markStoppedRun(run, marker?.stopMarker ? t('stopped') : t('replacedByANewConversation'));
+    changed();
+  }
+
+  function settlePendingReply() {
+    const result = findReplyResult();
+    if (!result) return false;
+    if (result.kind === 'separator') interruptPendingReply(result);
+    else finishPendingReply(result);
     return true;
   }
   function startCatchUpWatcher() {
@@ -144,7 +177,7 @@ export function createReplyWait(
       // Progress, cancellation, or a new wait may arrive while history loads.
       if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
       reply.diagnostics.history = { at: Date.now(), failed: !!state.historyLoadFailed };
-      if (finishPendingReplyIfAnswered()) return;
+      if (settlePendingReply()) return;
       const active = await checkActiveStream();
       if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
       reply.diagnostics.active = active;
@@ -207,17 +240,17 @@ export function createReplyWait(
           : undefined;
       const drainingReader =
         terminalAt !== undefined && Date.now() - terminalAt < STALE_STREAM_GRACE_MS;
-      if (drainingReader && !findPendingReply()) {
+      if (drainingReader && !findReplyResult()) {
         await reconcileHistory({ preserve: true });
-        if (!isCurrent() || !findPendingReply()) return;
+        if (!isCurrent() || !findReplyResult()) return;
       }
       traceNetwork('reset-stale-stream', {
         streamId: id || null,
         reason: !data ? 'gone' : data.finished ? 'finished' : 'superseded',
       });
-      await recoverViaHistory(drainingReader);
+      await recoverViaHistory(drainingReader ? 'checked' : undefined);
     } else {
-      finishPendingReplyIfAnswered();
+      settlePendingReply();
     }
     const reply = turn.pendingReply;
     if (!reply || reply.phase !== 'queued' || turn.streaming || turn.recovery) return;
@@ -249,7 +282,7 @@ export function createReplyWait(
       streamId: data?.stream_id,
       sceneId: data ? messageScene(data).sceneId : undefined,
     };
-    if (finishPendingReplyIfAnswered()) return;
+    if (settlePendingReply()) return;
     traceNetwork('reset-orphaned-wait', {
       reason: 'server-idle-without-reply',
       idleMs: now - reply.idleSince!,
@@ -277,15 +310,16 @@ export function createReplyWait(
   }
 
   function settleHistoryReply() {
-    if (finishPendingReplyIfAnswered()) return;
+    if (settlePendingReply()) return;
     if (
       !turn.pendingReply &&
       turn.timedOutReply &&
       turn.run === turn.timedOutReply.run &&
       turn.run.outcome === 'timeout'
     ) {
-      const answer = findPendingReply(turn.timedOutReply.reply);
+      const answer = findReplyResult(turn.timedOutReply.reply);
       if (!answer) return;
+      if (answer.kind === 'separator') return interruptPendingReply(answer);
       // Only reconcile the latest unresolved request. A newer send clears
       // this reference, so its answer cannot retroactively finish this run.
       const { progressMessageId } = turn.run;
@@ -307,8 +341,9 @@ export function createReplyWait(
     stopCatchUpWatcher,
     startCatchUpWatcher,
     settleReplyBoundary,
-    findPendingReply,
-    finishPendingReplyIfAnswered,
+    interruptPendingReply,
+    findReplyResult,
+    settlePendingReply,
     settleHistoryReply,
     captureActivity,
     reconcileActivity,

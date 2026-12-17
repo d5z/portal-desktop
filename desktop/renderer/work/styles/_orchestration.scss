@@ -93,10 +93,6 @@
     color: var(--secondary);
   }
 }
-.orchestrationForm {
-  display: grid;
-  gap: 16px;
-}
 .itemEditor > .orchestrationFooter {
   display: flex;
   justify-content: flex-end;
@@ -113,8 +109,8 @@
     grid-template-columns: minmax(0, 1fr);
     row-gap: 16px;
   }
-  [role='radiogroup'] {
-    justify-self: start;
+  .itemEditorBody > strong {
+    overflow-wrap: anywhere;
   }
 }
 .orchestrationFlow {
@@ -179,7 +175,9 @@
     margin: 0;
   }
 }
+.itemPlan label.orchestrationToggle,
 .itemEditorBody label.orchestrationToggle {
+  min-height: var(--work-control-height);
   display: flex;
   align-items: center;
   gap: 8px;

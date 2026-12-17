@@ -35,6 +35,15 @@ export async function portalRequest(
 ) {
   const capability = await portalCapability(runtime);
   if (!capability) return Response.json({ error: t('workApiMissing') }, { status: 503, headers });
+  // Only task submissions require executor policy support. Receipts and recovery
+  // still have to reach the Portal that owns an earlier run.
+  if (
+    (pathname === '/api/subagent/tasks' ||
+      /^\/api\/subagent\/tasks\/[^/]+\/(messages|retry|steer)$/.test(pathname)) &&
+    capability.executorPermissions !== true &&
+    ctx.host.bridge?.permissionSettings('internal').permission === 'supervised'
+  )
+    return Response.json({ error: t('portalPermissionUnsupported') }, { status: 409, headers });
   if ('modelSelection' in input && capability.modelSelection !== true)
     return Response.json({ error: t('portalModelUnsupported') }, { status: 400, headers });
   if (launch?.onPortalSend)

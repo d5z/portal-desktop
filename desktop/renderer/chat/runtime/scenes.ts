@@ -14,7 +14,7 @@ import type { SceneSession } from './types';
 import {
   inCurrentScene,
   messageScene,
-  withSceneTransition,
+  sceneTransitionNotice,
   type HistoryScope,
 } from '../models/scenes';
 import { type MessageScene } from '../../shared/models/chat-activity';
@@ -127,7 +127,7 @@ export function createSceneRuntime(
   function attachmentIds(message: Message) {
     const cached = references.get(message);
     if (cached) return cached;
-    const ids = messageReferences(message.text);
+    const ids = messageReferences(message.text, message.attachmentRef);
     references.set(message, ids);
     return ids;
   }
@@ -419,7 +419,7 @@ export function createSceneRuntime(
         session.submittedAt = Date.now();
         return text;
       },
-      prepareRequestMessage(text, scene, sendOptions = {}) {
+      transitionNotice(scene, sendOptions = {}) {
         const previous = [...state.items]
           .reverse()
           .find(
@@ -429,7 +429,7 @@ export function createSceneRuntime(
               (item.role === 'user' || item.role === 'being') &&
               !item.queued,
           );
-        return withSceneTransition(text, scene, previous);
+        return sceneTransitionNotice(scene, previous);
       },
       onConnection(next) {
         for (const other of sessions.values())
