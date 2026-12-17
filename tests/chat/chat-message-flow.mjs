@@ -48,7 +48,7 @@ try{
  const bubble=page.locator('[data-history-seq="2"] .message-bubble-body');
  await bubble.click({button:'right'});
  const menu=page.getByRole('menu',{name:'消息操作'});
- await menu.waitFor();assert.equal(await menu.evaluate(n=>getComputedStyle(n).borderRadius),'12px');assert.match(await menu.locator('time').innerText(),/10月29日.*15:31/);
+ await menu.waitFor();assert.equal(await menu.evaluate(n=>getComputedStyle(n).borderRadius),'18px');assert.match(await menu.locator('time').innerText(),/10月29日.*15:31/);
  assert.doesNotMatch(await menu.locator('time').innerText(),/2026|15:31:00/);
  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['复制','复制对话流 JSON']);
  assert.equal(await menu.locator('small').count(),0);

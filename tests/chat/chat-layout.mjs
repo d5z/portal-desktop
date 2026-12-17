@@ -12,7 +12,8 @@ const bodies = [
   '这是一条短消息',
   '布局检查：长链接与行内代码\n\nhttps://example.com/'+long+'\n\n`'+long+'`',
   '代码应完整换行，复制时保留原文。\n\n```javascript\nconst result = "'+long+'";\n```',
-  '| 场景 | 内容 | 状态 |\n| --- | --- | --- |\n| 日常对话 | '+long+' | 已完成 |',
+  // Enough columns to overflow even when the long identifier wraps.
+  '| 场景 | 内容 | 状态 | 日期 | 来源 | 用户 | 分组 | 备注 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| 日常对话 | '+long+' | 已完成 | 今天 | 网页 | 示例 | 对话 | 备注 |',
   '> 多层列表\n> - '+long+'\n>   - '+long,
   '```markdown\n## 预览标题\n\n正文与[链接](https://example.com)\n```',
   '![布局检查](data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="160"><rect width="1600" height="160" fill="#cce5ff"/></svg>').toString('base64')+')',
@@ -80,12 +81,12 @@ try{
   await page.setViewportSize({width:1440,height:900});
   await mkdir('test-results',{recursive:true});
   const composerBefore=await frame.locator('#input-area').boundingBox();
-  assert.equal(composerBefore.width, 760, 'Desktop Prompt has the Figma maximum width');
+  assert.equal(composerBefore.width, 720, 'Desktop prompt uses the dialogue column width');
   const columnWidth = await frame.locator('#messages').evaluate(el => {
     const style = getComputedStyle(el);
     return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   });
-  assert.ok(columnWidth > 900 && columnWidth <= 920, 'Desktop conversation aligns within the 920px column');
+  assert.equal(columnWidth, composerBefore.width, 'Desktop bubble view aligns with the composer');
   await frame.locator('#chat-jump-latest').click();
   const photos = frame.getByRole('group', {name:'3 张图片',exact:true});
   await photos.locator('.stack-card[data-top]').getByRole('button',{name:'预览 第一张示例图'}).waitFor();
@@ -250,21 +251,19 @@ try{
   const results = generated.getByRole('region', { name:'多张生成结果' });
   await results.locator('.image-generation-photo[data-loaded="true"]').nth(3).waitFor();
   const actions = results.locator('xpath=ancestor::*[@data-message-hover]').locator('[data-message-actions]');
-  await results.getByRole('button',{name:'预览 多张生成结果'}).last().hover();
-  const collapse = results.getByRole('button',{name:'收起图片',exact:true});
-  await collapse.click({timeout:3000});
-  const photoGroup = results.getByRole('group',{name:'4 张图片',exact:true});
-  await photoGroup.locator('.stack-card[data-top] button').waitFor();
-  await photoGroup.getByLabel('图片堆叠，方向键翻看').press('ArrowRight');
-  const second = photoGroup.locator('.stack-card[data-top] img');
-  assert.match(await second.getAttribute('src'),/generated=1$/);
-  await photoGroup.getByRole('button',{name:'展开 4 张图片',exact:true}).click();
-  const expandedPhotos = photoGroup.locator('.message-image-stack img');
-  assert.equal(await expandedPhotos.count(),4);
-  await generated.waitForFunction(() => Array.from(document.querySelectorAll('.generated-image-group .message-image-stack img'))
-    .every(img => img.naturalWidth && Math.abs(img.clientHeight - img.clientWidth * img.naturalHeight / img.naturalWidth) < 1));
-  await collapse.click();
-  assert.match(await second.getAttribute('src'),/generated=1$/);
+  // Generated photos use a grid. The Markdown photo deck is exercised above.
+  const cells = results.locator('.photo-grid .photo-cell');
+  assert.deepEqual(await cells.evaluateAll(nodes => nodes.map(cell => {
+    const img = cell.querySelector('img');
+    return [new URL(img.src).searchParams.get('generated'), img.naturalWidth > 0,
+      Math.abs(cell.clientWidth - cell.clientHeight) <= 1, getComputedStyle(img).objectFit];
+  })), [0, 1, 2, 3].map(index => [String(index), true, true, 'cover']));
+  await cells.nth(1).getByRole('button',{name:'预览 多张生成结果'}).click();
+  const viewer = generated.locator('dialog:modal');
+  await viewer.waitFor();
+  await generated.keyboard.press('Escape');
+  await viewer.waitFor({state:'hidden'});
+  await cells.last().hover();
   await actions.getByRole('button',{name:'更多消息操作',exact:true}).press('Enter');
   const downloads = generated.getByRole('menuitem',{name:/^下载原图 多张生成结果/});
   assert.deepEqual(await downloads.allTextContents(),[1,2,3,4].map(index => `下载原图 多张生成结果 ${index}`));

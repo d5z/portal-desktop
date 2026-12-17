@@ -746,7 +746,8 @@ try {
   assert.match(await toolReply.innerText(), /开始回复。/);
   await pasteDraft('continuation'); await frame.locator('#send-btn').click();
   await page.waitForFunction(() => window.received.some(item => item.type === 'beings:scene-result' && item.ok));
-  await frame.locator('.message.being').last().getByText('React 回复完成',{exact:true}).waitFor();
+  await frame.locator('.message.user').filter({ hasText: 'continuation' }).waitFor();
+  await frame.locator('.message.being').filter({ hasText: 'React 回复完成' }).filter({ hasNotText: '开始回复。' }).last().waitFor();
   await frame.locator('.run-activity.running').waitFor({ state: 'hidden' });
   const continuationReplies = await frame.locator('.message.being:not(.thinking-indicator)').allTextContents();
   assert.ok(continuationReplies.at(-2).includes('开始回复。') && !continuationReplies.at(-2).includes('React 回复完成') &&

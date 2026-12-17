@@ -20,6 +20,7 @@
 @use '../shared/styles/segmented-tabs';
 
 @use './styles/dialogue';
+@use './styles/flow-layout';
 :root {
   --chat-task-check: url('./assets/task-check.svg');
 }

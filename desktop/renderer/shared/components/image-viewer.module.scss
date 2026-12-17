@@ -261,6 +261,7 @@ html[data-theme='dark'] .viewer[data-gallery] {
 .viewer[data-gallery] {
   --side: clamp(56px, 17.8vw, 235px);
   --bottom: clamp(146px, 33vh, 300px);
+
   background: color-mix(in srgb, var(--dialogue-frame, var(--neutral-workspace)) 97%, transparent);
   color: var(--dialogue-ink, var(--neutral-text));
   padding: clamp(76px, 17vh, 165px) var(--side) var(--bottom);

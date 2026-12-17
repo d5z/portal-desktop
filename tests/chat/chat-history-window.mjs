@@ -87,6 +87,21 @@ try {
   const offset=await messages.evaluate((el,id)=>el.querySelector(`[data-message-id="${id}"]`).getBoundingClientRect().top-el.getBoundingClientRect().top,anchor.id);
   assert.ok(Math.abs(offset-anchor.offset)<3,'Reading position must settle without jumping after prepend');
   assert.ok(before<=40,'Prepending must evict distant rows');
+  // Changing the reading layout must not reopen the session or jump to the latest turn.
+  for (const layout of ['flow', 'bubble']) {
+    await page.evaluate(layout => document.querySelector('#chat').contentWindow.postMessage({
+      type: 'beings:reading', revision: 'fixture', size: 16, layout,
+    }, location.origin), layout);
+    await frame.locator(`.chat-root[data-chat-layout="${layout}"]`).waitFor();
+    const visible = await messages.evaluate(async (el, id) => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = el.querySelector(`[data-message-id="${id}"]`)?.getBoundingClientRect();
+      const viewport = el.getBoundingClientRect();
+      return row && row.bottom > viewport.top && row.top < viewport.bottom;
+    }, anchor.id);
+    assert.ok(visible, `Switching to ${layout} must keep the current message in view`);
+    assert.ok(await count() <= 40, 'Layout changes must keep history virtualized');
+  }
   // A resize and user scroll can happen in one frame before scroll dispatch.
   // Layout compensation must retain the 80px user movement, not cancel it.
   const race=await messages.evaluate(async el=>{

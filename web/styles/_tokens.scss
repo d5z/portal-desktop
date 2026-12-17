@@ -3,6 +3,7 @@
 
 :root {
   @include dialogue-palette.colors;
+
   --ios-blue: var(--chat-link);
   --ios-bg: var(--dialogue-canvas);
   --ios-card: var(--dialogue-card);

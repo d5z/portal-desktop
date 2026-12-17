@@ -10,8 +10,7 @@
 .ios-sidebar {
   display: grid;
   grid-template-rows: 1fr auto 1fr;
-  justify-items: center;
-  align-items: center;
+  place-items: center center;
   flex: 0 0 66px;
   padding-block: 10px 2px;
   overflow-y: auto;
@@ -120,7 +119,7 @@
     height: 18px;
     flex: none;
     fill: none;
-    stroke: currentColor;
+    stroke: currentcolor;
     stroke-width: 1.6;
   }
   .web-pin-row {

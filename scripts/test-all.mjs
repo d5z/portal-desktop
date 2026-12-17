@@ -91,6 +91,7 @@ try {
   await step('chat-history-recovery', process.execPath, ['tests/chat/chat-history-recovery.mjs']);
   await step('chat-history-empty', process.execPath, ['tests/chat/chat-history-empty.mjs']);
   await step('chat-history-window', process.execPath, ['tests/chat/chat-history-window.mjs']);
+  await step('chat-payload-memory', process.execPath, ['tests/chat/chat-payload-memory.mjs']);
   await step('chat-history-target', process.execPath, ['tests/chat/chat-history-target.mjs']);
   await step('chat-scene-loading', process.execPath, ['tests/chat/chat-scene-loading.mjs']);
   await step('chat-streaming-text', process.execPath, ['tests/chat/chat-streaming-text.mjs']);

@@ -48,6 +48,13 @@ export const messages = {
   collapse: { en: 'Collapse', zh: '收起' },
   clearFilters: { en: 'Clear filters', zh: '清除筛选' },
   refresh: { en: 'Refresh', zh: '刷新' },
+  messageLayout: { en: 'Message layout', zh: '消息布局' },
+  bubbleLayout: { en: 'Bubbles', zh: '气泡' },
+  flowLayout: { en: 'Flow', zh: '对话流' },
+  messageLayoutSaveFailed: {
+    en: 'Could not save the message layout. Try again.',
+    zh: '无法保存消息布局，请重试。',
+  },
   settings: { en: 'Settings', zh: '设置' },
   keepEditing: { en: 'Keep editing', zh: '继续编辑' },
   thirdPartyPlugins: { en: 'Third-party plugins', zh: '第三方插件' },

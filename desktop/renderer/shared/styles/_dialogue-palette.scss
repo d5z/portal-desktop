@@ -5,6 +5,7 @@
   --dialogue-primary: var(--theme-accent, var(--neutral-text));
   --dialogue-on-primary: var(--theme-on-accent, var(--neutral-main));
   --dialogue-canvas: var(--neutral-main);
+
   // On-accent is black or white. Move fills away from the label on hover.
   --dialogue-depth: rgb(from var(--dialogue-on-primary) calc(255 - r) calc(255 - g) calc(255 - b));
   --dialogue-hover: color-mix(in srgb, var(--dialogue-primary), var(--dialogue-depth) 13%);

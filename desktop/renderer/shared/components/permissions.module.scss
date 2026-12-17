@@ -420,7 +420,7 @@ section.dialog:global(#tool-approval-dialog) {
       content: '';
       width: 18px;
       height: 18px;
-      background: currentColor;
+      background: currentcolor;
       mask: url('../assets/dialogue/shield.svg') center / contain no-repeat;
       forced-color-adjust: none;
     }
@@ -475,9 +475,9 @@ section.dialog:global(#tool-approval-dialog) {
       &:global(.primary) {
         background: var(--dialogue-primary);
         color: var(--dialogue-on-primary);
-        &:hover:not([aria-disabled='true']) {
-          background: var(--dialogue-hover);
-        }
+      }
+      &:global(.primary):hover:not([aria-disabled='true']) {
+        background: var(--dialogue-hover);
       }
       @media (pointer: coarse) {
         min-height: 44px;
@@ -550,7 +550,7 @@ section.dialog:global(#tool-approval-dialog) {
       content: '';
       width: 12px;
       height: 12px;
-      background: currentColor;
+      background: currentcolor;
       mask: url('../assets/dialogue/expand.svg') center / contain no-repeat;
       forced-color-adjust: none;
     }
@@ -581,7 +581,7 @@ section.dialog:global(#tool-approval-dialog) {
   summary::before {
     content: '×';
     grid-row: 1/3;
-    color: light-dark(#b33838, #ff9999);
+    color: light-dark(#b33838, #f99);
   }
   &[data-approved='true'] summary::before {
     content: '✓';

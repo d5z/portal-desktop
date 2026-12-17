@@ -97,7 +97,7 @@
     "@radix-ui/react-collapsible": "1.2.1",
     "@radix-ui/react-radio-group": "1.5.1",
     "@shikijs/langs": "4.6.0",
-    "@tanstack/react-virtual": "3.15.3",
+    "@tanstack/react-virtual": "3.15.1",
     "@tiptap/core": "^3.31.4",
     "@tiptap/extension-table": "^3.31.4",
     "@tiptap/extension-task-item": "^3.31.4",

@@ -32,7 +32,7 @@ export class HomeFiles {
       '/v1/me/files' + (directory ? '?' + new URLSearchParams({ path: directory }) : ''),
     );
     check();
-    return workspaceListing(result, directory, t);
+    return workspaceListing(result, directory, (key) => t(key));
   }
   async preview(value: unknown): Promise<HomeFilePreview> {
     const file = workspacePath(value),

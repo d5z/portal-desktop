@@ -1,6 +1,7 @@
 import { applyPortalTheme } from '../../shared/desktop-theme';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { t } from '../../locales/chat';
+import type { ChatLayout } from '../../shared/lib/chat-layout';
 import { useFloatingComposer } from '../components/floating-composer';
 import type { ChatViewProps } from '../components/messages';
 import { ConversationSearch } from '../history/conversation-search';
@@ -18,6 +19,7 @@ export function useChatBridge(
   const floating = useFloatingComposer(bridge);
   const [panel, setPanel] = useState<ChatPanel>(null),
     [panelReturnsToSettings, setPanelReturnsToSettings] = useState(false);
+  const [chatLayout, setChatLayout] = useState<ChatLayout>();
   const [readingSize, setReadingSize] = useState(16);
   const [topInset, setTopInset] = useState(0);
   const [showReasoning, setShowReasoning] = useState(() => {
@@ -68,7 +70,10 @@ export function useChatBridge(
           if (mobileWeb) applyPortalTheme(value, palette);
           else setTheme(value);
         },
-        reading: setReadingSize,
+        reading: (size, layout) => {
+          setReadingSize(size);
+          if (layout) setChatLayout(layout);
+        },
         topInset: setTopInset,
         reasoning: (show) => {
           setShowReasoning(show);
@@ -163,6 +168,7 @@ export function useChatBridge(
     };
   }, [
     bridge,
+    mobileWeb,
     runtime,
     state,
     releaseAnchor,
@@ -210,6 +216,7 @@ export function useChatBridge(
     setPanel,
     panelReturnsToSettings,
     readingSize,
+    chatLayout,
     topInset,
     showReasoning,
     close,

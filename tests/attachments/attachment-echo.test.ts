@@ -16,7 +16,7 @@ const view = () => ({version:1,message_id:id,channel:'portal',scene_id:'room',sc
 beforeEach(() => {
   vi.useFakeTimers(); rows=new Map(); history=[]; delivery='pending';jobState='succeeded';posts=[];requests=[];failSend=false;sendStatus=202;parseForces=[];
   vi.stubGlobal('location',new URL('beings://chat/?history_scope='+encodeURIComponent(endpoint)+'&scene_id=room'));
-  vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible'}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
+  vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{chatHost:'desktop'}}}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
   vi.stubGlobal('requestAnimationFrame',(fn:()=>void)=>setTimeout(fn,16));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
   vi.spyOn(SceneQueueStore.prototype,'write').mockImplementation(async row=>{if(typeof row==='string')rows.delete(row);else rows.set(row.id,structuredClone(row));});
   vi.spyOn(SceneQueueStore.prototype,'read').mockImplementation(async ()=>structuredClone([...rows.values()]));

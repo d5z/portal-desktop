@@ -487,10 +487,26 @@
 }
 
 .directoryPreview {
-  overflow:auto;
-  padding:16px;
-  button {display:flex;gap:10px;width:100%;align-items:center;padding:12px;border:0;border-radius:10px;background:transparent;color:inherit;cursor:pointer;text-align:start;overflow-wrap:anywhere;
-    svg {flex:none;}
-    &:hover {background:var(--hover);}
+  overflow: auto;
+  padding: 16px;
+  button {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    align-items: center;
+    padding: 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    text-align: start;
+    overflow-wrap: anywhere;
+    svg {
+      flex: none;
+    }
+    &:hover {
+      background: var(--hover);
+    }
   }
 }

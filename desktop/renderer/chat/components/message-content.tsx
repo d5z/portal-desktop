@@ -77,7 +77,8 @@ export function hasAttachmentMessage(message: Message) {
   return (
     !!message.attachmentViews?.length ||
     (message.role === 'user' &&
-      (!!message.attachmentUploads?.length || messageReferences(message.text, message.attachmentRef).length > 0))
+      (!!message.attachmentUploads?.length ||
+        messageReferences(message.text, message.attachmentRef).length > 0))
   );
 }
 type AttachmentMessageProps = {
@@ -334,7 +335,8 @@ function LoadedAttachmentMessage({
                     <span className="attachment-file-label">
                       <FileName name={file.name} />
                       <small>
-                        {failed ? p?.error || t('sendFailed') : status}· {formatBytes(file.size)}
+                        {status && `${status} · `}
+                        {formatBytes(file.size)}
                       </small>
                     </span>
                     {message.cancelQueued &&

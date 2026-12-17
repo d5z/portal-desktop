@@ -7,7 +7,6 @@ export const messages = {
   orbDone: { en: 'Done', zh: '完成' },
   orbError: { en: 'Error', zh: '出错' },
   orbWaiting: { en: 'Waiting for confirmation', zh: '等你确认' },
-  requestExpired: { en: 'Permission request expired', zh: '授权请求已过期' },
   requestAllowed: { en: 'Request approved', zh: '已允许本次请求' },
   requestDenied: { en: 'Request denied', zh: '已拒绝本次请求' },
   followSystem: { en: 'Follow system', zh: '跟随系统' },
@@ -240,6 +239,10 @@ export const messages = {
   },
   restoreDefaults: { en: 'Restore defaults', zh: '恢复默认' },
   readingAndChat: { en: 'Reading and chat', zh: '阅读与对话' },
+  flowLayoutDescription: {
+    en: 'Flow uses the full width for replies in chats and work sessions, giving code and charts more room.',
+    zh: '对话流让聊天和事项会话中的回复铺满可用宽度，方便阅读代码和图表。',
+  },
   showReasoning: { en: 'Show reasoning', zh: '显示思考链路' },
   showReasoningAndToolCallsReturned: {
     en: 'Show reasoning and tool calls returned by the server. When off, a typing indicator shows activity.',

@@ -335,6 +335,7 @@ export function App({ model }: { model: AppModel }) {
                           data-chat-host="desktop"
                           data-portal-light={portalLight || undefined}
                           data-portal-dark={portalDark || undefined}
+                          data-chat-layout={app.chatLayout}
                           data-theme={app.colorScheme}
                         >
                           <ChatApprovalSlot.Provider value={setApprovalSlot}>

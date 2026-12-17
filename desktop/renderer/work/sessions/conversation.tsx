@@ -43,7 +43,7 @@ export function WorkConversation({
   confirmStop,
   renderMenu,
 }: {
-  app: Pick<AppModel, 'work' | 'api' | 'toastError' | 'openSubagentSettings'>;
+  app: Pick<AppModel, 'work' | 'chatLayout' | 'api' | 'toastError' | 'openSubagentSettings'>;
   endpoint: string;
   sceneId: string;
   composerRef: RefObject<ComposerHandle | null>;
@@ -149,6 +149,7 @@ export function WorkConversation({
     resultIndex,
     work.resultTurnId,
     work.details,
+    app.chatLayout,
     work.sending,
   ]);
   const draft = work.creating ? work.newDraft : selected ? work.drafts[selected.id] || '' : '';
@@ -268,6 +269,7 @@ export function WorkConversation({
         <div
           className={styles.conversation}
           data-work-scroll="conversation"
+          data-chat-layout={app.chatLayout}
           ref={scrollRef}
           onScroll={(event) => {
             const el = event.currentTarget;

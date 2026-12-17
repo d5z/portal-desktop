@@ -277,10 +277,10 @@
       grid-template-rows: 56px auto minmax(0, 1fr);
       > .dialog-heading {
         padding: 10px 56px 10px 14px;
-        #close-client-settings {
-          top: 12px;
-          right: 12px;
-        }
+      }
+      > .dialog-heading #close-client-settings {
+        top: 12px;
+        right: 12px;
       }
     }
     .dialog-heading-main {
@@ -293,8 +293,7 @@
     .settings-tabs {
       gap: 4px;
       padding: 4px 12px 10px;
-      overflow-x: auto;
-      overflow-y: hidden;
+      overflow: auto hidden;
       scroll-padding-inline: 12px;
       button {
         min-height: 36px;

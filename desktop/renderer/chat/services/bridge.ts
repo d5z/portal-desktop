@@ -1,4 +1,5 @@
 import { t } from '../../locales/chat-runtime';
+import type { ChatLayout } from '../../shared/lib/chat-layout';
 import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
@@ -245,7 +246,7 @@ export function createChatBridge(state: ChatState) {
       floatingComposerPlacement?(placement: FloatingComposerPlacement): void;
       panel(value: ChatPanel, returnToSettings?: boolean): void;
       theme(value: 'light' | 'dark', palette?: ReturnType<typeof normalizeDesktopTheme>): void;
-      reading(value: number): void;
+      reading(value: number, layout?: ChatLayout): void;
       topInset?(value: number): void;
       reasoning?(show: boolean): void;
       search(query: string): void;
@@ -590,8 +591,13 @@ export function createChatBridge(state: ChatState) {
           if (typeof data.show === 'boolean') ui.reasoning?.(data.show);
           return;
         case 'beings:reading':
-          if (Number.isInteger(data.size) && data.size >= 13 && data.size <= 21)
-            ui.reading(data.size);
+          if (
+            Number.isInteger(data.size) &&
+            data.size >= 13 &&
+            data.size <= 21 &&
+            (data.layout === undefined || data.layout === 'bubble' || data.layout === 'flow')
+          )
+            ui.reading(data.size, data.layout);
           return;
         case 'beings:chat-top-inset':
           if (Number.isFinite(data.value) && data.value >= 0 && data.value <= 128)
