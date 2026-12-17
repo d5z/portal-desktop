@@ -29,6 +29,7 @@ import { type PlaceTarget } from '../../shared/lib/navigation';
 import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
 import { readBodies, useTranscriptMemory } from '../hooks/use-transcript-memory';
+import { limitOverscan } from '../models/scroll-position';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   memo,
@@ -900,7 +901,11 @@ function VirtualTranscript({
   });
   // The reader compensates for wrapping and delayed media within a bubble.
   virtual.shouldAdjustScrollPositionOnItemSizeChange = () => false;
-  const rows = virtual.getVirtualItems();
+  const rows = limitOverscan(
+    virtual.getVirtualItems(),
+    virtual.range,
+    virtual.scrollRect?.height ?? 0,
+  );
   const first = rows[0],
     last = rows.at(-1);
   useLayoutEffect(() => {
