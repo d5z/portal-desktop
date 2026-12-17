@@ -91,12 +91,15 @@ function LibraryListIcon({ name, directory }: { name: string; directory?: boolea
   );
 }
 
+type LibraryAPI = Pick<HomeAPI, 'state' | 'files' | 'connectorResources'> &
+  Partial<Pick<HomeAPI, 'subscribe'>>;
+
 export function BeingLibrary({
   api,
   onConnect,
   active = true,
 }: {
-  api?: HomeAPI;
+  api?: LibraryAPI;
   onConnect: () => void;
   active?: boolean;
 }) {
@@ -116,7 +119,7 @@ function Library({
   onConnect,
   active,
 }: {
-  api: HomeAPI;
+  api: LibraryAPI;
   onConnect: () => void;
   active: boolean;
 }) {
@@ -237,7 +240,7 @@ function Library({
       setRecentQuery('');
       void store.load();
     };
-    const stop = api.subscribe((state) => {
+    const stop = api.subscribe?.((state) => {
       received = true;
       receive(state);
     });
@@ -251,7 +254,7 @@ function Library({
       });
     return () => {
       active = false;
-      stop();
+      stop?.();
       store.reset();
     };
   }, [api, store]);

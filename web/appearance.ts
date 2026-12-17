@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import {
+  activeDesktopTheme,
+  exportCodexTheme,
+  isThemeMode,
+  isThemePreset,
+  isThemeVariant,
+  normalizeDesktopTheme,
+  type ThemeChange,
+  type ThemePreferences,
+  type ThemeVariant,
+  type DesktopTheme,
+} from '../desktop/shared/theme';
+import { applyPortalTheme } from '../desktop/renderer/shared/desktop-theme';
+import {
+  CHAT_HISTORY_LIMIT_KEY,
+  DEFAULT_CHAT_HISTORY_LIMIT,
+  validChatHistoryLimit,
+} from '../desktop/shared/chat/history';
+
+function read(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function loadTheme(): ThemePreferences {
+  const mode = read('town-web:theme');
+  const prefs: ThemePreferences = {
+    mode: isThemeMode(mode) ? mode : 'light',
+    themes: {},
+    presets: {},
+  };
+  try {
+    const saved = JSON.parse(read('town-web:palette') || 'null');
+    if (isThemeVariant(saved?.customVariant)) prefs.customVariant = saved.customVariant;
+    for (const scheme of ['dark', 'light'] as const) {
+      const theme = normalizeDesktopTheme(saved?.themes?.[scheme]);
+      if (theme) prefs.themes[scheme] = theme;
+      const preset = saved?.presets?.[scheme];
+      if (isThemePreset(preset)) prefs.presets![scheme] = preset;
+    }
+  } catch {
+    /* Ignore malformed preferences from browser storage. */
+  }
+  return prefs;
+}
+
+export function useWebAppearance(notify: (text: string) => void) {
+  const [themePreferences, setPreferences] = useState(loadTheme);
+  const [systemDark, setSystemDark] = useState(
+    () => matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+  const [readingSize, setReadingSize] = useState(() => {
+    const size = Number(read('town-web:reading'));
+    return Number.isInteger(size) && size >= 13 && size <= 21 ? size : 16;
+  });
+  const [showReasoning, setShowReasoning] = useState(
+    () => read('beings:show-reasoning') === 'true',
+  );
+  const [chatHistoryLimit, setChatHistoryLimit] = useState(() => {
+    const limit = Number(read(CHAT_HISTORY_LIMIT_KEY));
+    return validChatHistoryLimit(limit) ? limit : DEFAULT_CHAT_HISTORY_LIMIT;
+  });
+  const colorScheme: ThemeVariant =
+    themePreferences.mode === 'system' ? (systemDark ? 'dark' : 'light') : themePreferences.mode;
+  const desktopPalette = activeDesktopTheme(themePreferences, colorScheme);
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => setSystemDark(media.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  useEffect(() => {
+    applyPortalTheme(colorScheme, desktopPalette);
+  }, [colorScheme, desktopPalette]);
+  useEffect(() => {
+    document.documentElement.style.setProperty('--reading-size', readingSize + 'px');
+  }, [readingSize]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('town-web:theme', themePreferences.mode);
+      localStorage.setItem('town-web:palette', JSON.stringify(themePreferences));
+      localStorage.setItem('town-web:reading', String(readingSize));
+      localStorage.setItem('beings:show-reasoning', String(showReasoning));
+      localStorage.setItem(CHAT_HISTORY_LIMIT_KEY, String(chatHistoryLimit));
+    } catch {
+      /* Session preferences still work with storage disabled. */
+    }
+  }, [themePreferences, readingSize, showReasoning, chatHistoryLimit]);
+  function change(change: ThemeChange) {
+    setPreferences((previous) => {
+      if ('mode' in change) {
+        const variant = change.mode === 'system' ? (systemDark ? 'dark' : 'light') : change.mode;
+        return {
+          ...previous,
+          mode: change.mode,
+          presets: change.preset
+            ? { ...previous.presets, [variant]: change.preset }
+            : previous.presets,
+        };
+      }
+      const { variant } = change;
+      const next = {
+        ...previous,
+        mode: change.activate ? variant : previous.mode,
+        presets: { ...previous.presets },
+      };
+      if ('theme' in change) {
+        next.themes = { ...previous.themes, [variant]: change.theme ?? undefined };
+        next.customVariant = variant;
+        next.presets[variant] = change.theme ? 'custom' : 'portal';
+      } else next.presets[variant] = change.preset;
+      return next;
+    });
+  }
+  const toast = (error: unknown) => notify(error instanceof Error ? error.message : String(error));
+  return {
+    colorScheme,
+    desktopPalette,
+    themePreferences,
+    readingSize,
+    setReadingSize,
+    showReasoning,
+    setShowReasoning,
+    chatHistoryLimit,
+    setChatHistoryLimit,
+    toast,
+    toastError: toast,
+    themeSaving: false,
+    api: {
+      platform: /Win/.test(navigator.platform) ? 'win32' : 'web',
+      desktopTheme: true as const,
+      async exportDesktopTheme(variant: ThemeVariant, palette: DesktopTheme) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(
+          new Blob([exportCodexTheme(variant, palette)], { type: 'text/plain' }),
+        );
+        link.download = 'being-' + variant + '.codex-theme';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        return true;
+      },
+    },
+    async changeDesktopTheme(update: ThemeChange) {
+      change(update);
+      return true;
+    },
+    editDesktopTheme(variant: ThemeVariant, theme: DesktopTheme) {
+      change({ variant, theme });
+    },
+    async setTheme(mode: ThemeVariant) {
+      change({ mode });
+      return true;
+    },
+  };
+}

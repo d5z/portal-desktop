@@ -19,7 +19,7 @@ import {
   type ShortcutId,
 } from '../../shared/shortcuts';
 
-export function ShortcutSettings() {
+export function ShortcutSettings({ available }: { available?: readonly ShortcutId[] } = {}) {
   const bindings = useShortcutBindings();
   const plugins = usePluginShortcuts();
   const [query, setQuery] = useState('');
@@ -42,6 +42,7 @@ export function ShortcutSettings() {
       ),
     );
   const rows = (Object.keys(shortcuts()) as ShortcutId[]).filter((id) => {
+    if (available && !available.includes(id)) return false;
     const { group, label, detail } = shortcuts()[id];
     const keys = shortcutKeys(id, bindings);
     return (

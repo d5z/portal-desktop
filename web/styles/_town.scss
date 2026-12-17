@@ -43,7 +43,7 @@
 }
 
 .web-town .segmented button.selected {
-  background: var(--ios-card);
+  background: light-dark(var(--ios-card), var(--segment-dark-fill));
   color: var(--ios-label);
 }
 

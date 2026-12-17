@@ -1,5 +1,15 @@
+import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
+import {
+  browserBlocked,
+  computerAvailable,
+  type ResourceLifecycle,
+} from '../desktop/shared/home/privacy';
 import {
   HOME_BASE_URL,
+  MAX_HOME_PREVIEW,
+  homePreviewTooLarge,
+  type HomeFileList,
+  type HomeConnectorInstallationPage,
   matchesHomeHeart,
   connectorListQuery,
   type HomeHeart,
@@ -16,6 +26,7 @@ export type HomeIdentity = {
   user: { id: string };
   being: { id: string; display_name: string } | null;
   computer_enabled: boolean;
+  lifecycle?: ResourceLifecycle | null;
 };
 
 export function currentConnection(expected: WebConnection) {
@@ -74,14 +85,99 @@ export async function identity(connection: WebConnection, signal: AbortSignal) {
     !matchesHomeHeart({ endpoint: connection.endpoint, being: connection.name }, heart)
   )
     throw Error(t('homeMismatch'));
-  return me;
+  return { ...me, computer_enabled: me.computer_enabled && computerAvailable(me.lifecycle) };
 }
 
-export async function catalog(signal: AbortSignal, query = '', after?: string) {
-  return homeRequest<HomeConnectorCatalogPage>(
-    '/v1/me/app-catalog?' + connectorListQuery('catalog', { q: query, after }),
+export async function catalog(signal: AbortSignal, query: string) {
+  async function pages<T>(op: 'catalog' | 'installations', path: string) {
+    const load = (after?: string) =>
+      homeRequest<{ items: T[]; next_after: string | null; enabled?: boolean }>(
+        path + '?' + connectorListQuery(op, { q: query, after }),
+        signal,
+      );
+    const first = await load();
+    let after = first.next_after;
+    while (after) {
+      const next = await load(after);
+      first.items.push(...next.items);
+      after = next.next_after;
+    }
+    return first;
+  }
+  const [kits, installed] = await Promise.all([
+    pages<HomeConnectorCatalogPage['items'][number]>('catalog', '/v1/me/app-catalog'),
+    pages<HomeConnectorInstallationPage['items'][number]>(
+      'installations',
+      '/v1/me/kit-installations',
+    ),
+  ]);
+  return { kits, installations: installed.items };
+}
+
+export async function listFiles(path: string, signal: AbortSignal) {
+  const directory = workspacePath(path, true);
+  const data = await homeRequest<HomeFileList>(
+    '/v1/me/files' + (directory ? '?' + new URLSearchParams({ path: directory }) : ''),
     signal,
   );
+  return workspaceListing(data, directory, () => t('homeUnavailable'));
+}
+
+export async function fileBlob(
+  connection: WebConnection,
+  path: string,
+  signal: AbortSignal,
+  before: HomeIdentity,
+  preview: boolean,
+) {
+  const safe = workspacePath(path);
+  if (before.lifecycle && before.lifecycle.filesystem !== 'enabled')
+    throw Error(t('homeUnavailable'));
+  const response = await fetch(
+    HOME_BASE_URL + '/v1/me/files/content?' + new URLSearchParams({ path: safe }),
+    {
+      credentials: 'include',
+      redirect: 'error',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal,
+    },
+  );
+  if (!response.ok || !response.body) throw Error(t('homeUnavailable'));
+  let size = 0;
+  const blob = preview
+    ? await new Response(
+        response.body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+              size += chunk.byteLength;
+              if (size > MAX_HOME_PREVIEW) throw Error(homePreviewTooLarge());
+              controller.enqueue(chunk);
+            },
+          }),
+        ),
+      ).blob()
+    : await response.blob();
+  const after = await identity(connection, signal);
+  if (before.user.id !== after.user.id || before.being?.id !== after.being?.id)
+    throw Error(t('homeMismatch'));
+  return { path: safe, name: safe.split('/').pop()!, blob };
+}
+
+export async function readFile(
+  connection: WebConnection,
+  path: string,
+  signal: AbortSignal,
+  owner?: HomeIdentity,
+) {
+  const { blob, ...file } = await fileBlob(
+    connection,
+    path,
+    signal,
+    owner ?? (await identity(connection, signal)),
+    true,
+  );
+  return { ...file, bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
 export async function computerStatus(profile: string, signal: AbortSignal) {
@@ -92,6 +188,7 @@ export async function computerStatus(profile: string, signal: AbortSignal) {
   if (computer && computer.being_profile_id !== profile) throw Error(t('homeMismatch'));
   const ready =
     computer?.status === 'running' &&
+    !browserBlocked(computer) &&
     (await homeRequest<{ ready: boolean }>('/v1/me/computer/browser', signal)).ready;
   return { computer, ready };
 }
@@ -112,6 +209,7 @@ export async function openComputer(
   if (
     !currentConnection(connection) ||
     latest.status !== 'running' ||
+    browserBlocked(latest) ||
     latest.id !== computer.id ||
     latest.generation !== computer.generation ||
     latest.being_profile_id !== computer.being_profile_id ||

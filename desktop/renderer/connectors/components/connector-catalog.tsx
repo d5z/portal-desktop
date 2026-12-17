@@ -34,33 +34,54 @@ export function ConnectorToolbar({
         ).map(([value, label]) => ({ value, label }))}
         onChange={setRuntimeFilter}
       />
-      <div className="connector-toolbar-utilities">
-        <label className="connector-search">
-          <Icon className="connector-line-icon" name="search-20" aria-hidden="true" />
-          <input
-            aria-label={t('searchApps')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void load();
-            }}
-            placeholder={t('searchApps')}
-          />
-        </label>
-        <button
-          className="connector-refresh"
-          type="button"
-          aria-label={commonText('refresh')}
-          title={t('refreshApps')}
-          onClick={() => {
-            void load();
+      <ConnectorSearch
+        query={query}
+        setQuery={setQuery}
+        load={load}
+        catalogLoading={catalogLoading}
+      />
+    </div>
+  );
+}
+
+export function ConnectorSearch({
+  query,
+  setQuery,
+  load,
+  catalogLoading,
+}: {
+  query: string;
+  setQuery(value: string): void;
+  load(): void;
+  catalogLoading: boolean;
+}) {
+  return (
+    <div className="connector-toolbar-utilities">
+      <label className="connector-search">
+        <Icon className="connector-line-icon" name="search-20" aria-hidden="true" />
+        <input
+          aria-label={t('searchApps')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void load();
           }}
-          disabled={catalogLoading}
-          aria-busy={catalogLoading}
-        >
-          <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
-        </button>
-      </div>
+          placeholder={t('searchApps')}
+        />
+      </label>
+      <button
+        className="connector-refresh"
+        type="button"
+        aria-label={commonText('refresh')}
+        title={t('refreshApps')}
+        onClick={() => {
+          void load();
+        }}
+        disabled={catalogLoading}
+        aria-busy={catalogLoading}
+      >
+        <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
+      </button>
     </div>
   );
 }

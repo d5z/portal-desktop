@@ -1,13 +1,19 @@
+import { useState } from 'react';
+import { t as appText } from '../desktop/renderer/locales/app';
+import { destinations } from '../desktop/renderer/app/components/workspace-options';
+import { NavigationIcon } from '../desktop/renderer/shared/icons/navigation';
+import {
+  shortcutLabel,
+  shortcutAria,
+  shortcutKeys,
+  useShortcutBindings,
+} from '../desktop/renderer/shared/shortcuts';
+import { RailIcon } from '../desktop/renderer/shared/icons/rail';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
-import { saveLanguage } from './language';
 import { localized } from '../desktop/shared/i18n';
-import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import { t } from './locales';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
-import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-tabs';
 import { Icon, type IconName } from '../desktop/renderer/shared/icons/web';
-import { InstallApp } from './install-app';
-import type { InstallController } from './install';
 
 export const tabs = localized((): { view: string; label: string; icon: IconName }[] => [
   { view: 'chat', label: t('chat'), icon: 'chat' },
@@ -23,22 +29,240 @@ export const primaryTab = (view: string) =>
         )
       ? 'town'
       : view === 'settings'
-        ? 'settings'
+        ? view
         : 'chat';
-export function TabNavigation({
+export function WebRail({
+  active,
+  name,
+  navigate,
+  search,
+  searchOpen,
+  signOut,
+  about,
+}: {
+  active: string;
+  name: string;
+  navigate(view: string): void;
+  search(): void;
+  searchOpen: boolean;
+  signOut(): void;
+  about?: (action: 'being' | 'privacy') => void;
+}) {
+  const bindings = useShortcutBindings();
+  const [pins, setPins] = useState<string[]>(() => {
+    try {
+      return localStorage.getItem('town-web:pins')?.split(',').filter(Boolean) ?? [];
+    } catch {
+      return [];
+    }
+  });
+  const [help, setHelp] = useState(false);
+  const entries = destinations();
+  const pinned = pins.flatMap((key) => entries.filter(([view]) => view === key));
+  const moreActive = !pins.includes(active) && ['town', 'discover'].includes(primaryTab(active));
+  return (
+    <nav className="ios-sidebar" aria-label={t('mainNavigation')}>
+      <button
+        className="web-monogram"
+        aria-label={name}
+        title={name}
+        onClick={() => navigate('chat')}
+      >
+        {Array.from(name.trim())[0]?.toUpperCase() || 'B'}
+      </button>
+      <div className="web-rail-links">
+        <button
+          aria-label={t('chat')}
+          aria-keyshortcuts={shortcutAria(shortcutKeys('chat', bindings))}
+          title={t('chat')}
+          aria-current={active === 'chat' ? 'page' : undefined}
+          onClick={() => navigate('chat')}
+        >
+          <RailIcon name="chat" />
+        </button>
+        <button
+          aria-label={t('searchChats')}
+          aria-keyshortcuts={shortcutAria(shortcutKeys('search', bindings))}
+          title={t('searchChats')}
+          aria-haspopup="dialog"
+          aria-expanded={searchOpen}
+          onClick={search}
+        >
+          <RailIcon name="search" />
+        </button>
+        {pinned.map(([view, label, glyph]) => (
+          <button
+            key={view}
+            aria-label={label}
+            title={label}
+            aria-current={active === view ? 'page' : undefined}
+            onClick={() => navigate(view)}
+          >
+            <NavigationIcon name={glyph} />
+          </button>
+        ))}
+        <button
+          aria-label={appText('moreFeatures')}
+          title={appText('moreFeatures')}
+          popoverTarget="web-more-pages"
+          data-current={moreActive || undefined}
+        >
+          <RailIcon name="more" />
+        </button>
+        <div id="web-more-pages" className="web-rail-popover" popover="auto">
+          <header>
+            <strong>{appText('moreFeatures')}</strong>
+            <small>{appText('pinFeatures')}</small>
+            <button
+              aria-label={commonText('close')}
+              popoverTarget="web-more-pages"
+              popoverTargetAction="hide"
+            >
+              <NavigationIcon name="rail-collapse" />
+            </button>
+          </header>
+          {entries.map(([view, label, glyph]) => {
+            const pinned = pins.includes(view);
+            const action = appText(pinned ? 'unpin' : 'pinToLeft');
+            return (
+              <div className="web-pin-row" key={view}>
+                <button
+                  popoverTarget="web-more-pages"
+                  popoverTargetAction="hide"
+                  aria-current={active === view ? 'page' : undefined}
+                  onClick={() => navigate(view)}
+                >
+                  <NavigationIcon name={glyph} />
+                  {label}
+                </button>
+                <button
+                  aria-pressed={pinned}
+                  aria-label={appText('pinAction', { action, label })}
+                  title={action}
+                  onClick={() => {
+                    const next = pinned ? pins.filter((key) => key !== view) : [...pins, view];
+                    setPins(next);
+                    try {
+                      localStorage.setItem('town-web:pins', next.join(','));
+                    } catch {
+                      /* Session only. */
+                    }
+                  }}
+                >
+                  <NavigationIcon name="rail-pin" />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            popoverTarget="web-more-pages"
+            popoverTargetAction="hide"
+            aria-current={active === 'discover' ? 'page' : undefined}
+            onClick={() => navigate('discover')}
+          >
+            <Icon name="discover" size={18} />
+            {t('discover')}
+          </button>
+        </div>
+      </div>
+      <button
+        className="web-options-trigger"
+        popoverTarget="web-settings-menu"
+        aria-label={appText('clientSettings')}
+        title={appText('clientSettings')}
+        aria-current={active === 'settings' ? 'page' : undefined}
+      >
+        <RailIcon name="settings" />
+      </button>
+      <div
+        id="web-settings-menu"
+        className="web-rail-popover options-menu"
+        popover="auto"
+        onToggle={(e) => {
+          if (e.newState === 'closed') setHelp(false);
+        }}
+      >
+        {help ? (
+          <>
+            <button
+              onClick={(event) => {
+                event.preventDefault();
+                setHelp(false);
+              }}
+            >
+              {appText('back')}
+            </button>
+            {about && (
+              <>
+                <button
+                  popoverTarget="web-settings-menu"
+                  popoverTargetAction="hide"
+                  onClick={() => about('being')}
+                >
+                  <Icon name="info" size={18} />
+                  {t('aboutBeing')}
+                </button>
+                <button
+                  popoverTarget="web-settings-menu"
+                  popoverTargetAction="hide"
+                  onClick={() => about('privacy')}
+                >
+                  <Glyph name="lucide-shield-check" />
+                  {appText('privacy')}
+                </button>
+              </>
+            )}
+            <button
+              popoverTarget="web-settings-menu"
+              popoverTargetAction="hide"
+              onClick={() => navigate('town')}
+            >
+              <Icon name="town" size={18} />
+              {t('town')}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              popoverTarget="web-settings-menu"
+              popoverTargetAction="hide"
+              aria-label={commonText('settings')}
+              aria-keyshortcuts={shortcutAria(shortcutKeys('settings', bindings))}
+              onClick={() => navigate('settings')}
+            >
+              <Glyph name="menu-settings" />
+              {commonText('settings')}
+              <kbd>{shortcutKeys('settings', bindings).slice(0, 1).map(shortcutLabel)}</kbd>
+            </button>
+            <button
+              onClick={(event) => {
+                event.preventDefault();
+                setHelp(true);
+              }}
+            >
+              <Glyph name="menu-help" />
+              {appText('chatAndHelp')}
+              <Glyph name="chat-chevron-right" />
+            </button>
+            <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={signOut}>
+              <Glyph name="menu-sign-out" />
+              {appText('signOut')}
+            </button>
+          </>
+        )}
+      </div>
+    </nav>
+  );
+}
+export function MobileNavigation({
   active,
   navigate,
-  mobile = false,
 }: {
   active: string;
   navigate(view: string): void;
-  mobile?: boolean;
 }) {
   return (
-    <nav
-      className={mobile ? 'ios-tabbar' : 'ios-navigation'}
-      aria-label={mobile ? t('bottomNavigation') : t('mainNavigation')}
-    >
+    <nav className="ios-tabbar" aria-label={t('bottomNavigation')}>
       {tabs().map((tab) => (
         <button
           key={tab.view}
@@ -235,186 +459,6 @@ export function DiscoverHome({ navigate }: { navigate(view: string): void }) {
             <Icon name="chevron" size={17} />
           </button>
         ))}
-      </div>
-    </div>
-  );
-}
-export function SettingsPage({
-  installation,
-  name,
-  townName,
-  connected,
-  theme,
-  setTheme,
-  readingSize,
-  setReadingSize,
-  connect,
-  openHome,
-  pair,
-  logo,
-}: {
-  installation: InstallController;
-  name?: string;
-  townName?: string;
-  connected: boolean;
-  theme: 'light' | 'dark';
-  setTheme(value: 'light' | 'dark'): void;
-  readingSize: number;
-  setReadingSize(value: number): void;
-  connect(): void;
-  openHome(): void;
-  pair(): void;
-  logo: string;
-}) {
-  const { locales, preference } = useLocale();
-  return (
-    <div className="ios-content ios-settings-page">
-      <div className="ios-profile">
-        <div className="ios-profile-avatar">
-          <img src={logo} alt="" />
-        </div>
-        <div>
-          <h2>{name || t('yourBeing')}</h2>
-          <p>{connected ? t('connectedHint') : t('connectToGetStarted')}</p>
-        </div>
-      </div>
-      <div className="ios-section-heading">
-        <h2>{t('connection')}</h2>
-      </div>
-      <div className="ios-group">
-        <button className="ios-list-row" onClick={connect}>
-          <span className="ios-icon-tile blue">
-            <Icon name="chat" />
-          </span>
-          <span className="ios-row-copy">
-            <strong>{t('beingChat')}</strong>
-            <small>{name || t('connectYourLoom')}</small>
-          </span>
-          <span className="ios-row-value">
-            {connected ? commonText('connected') : commonText('disconnected')}
-          </span>
-          <Icon name="chevron" size={16} />
-        </button>
-        <button className="ios-list-row" onClick={openHome}>
-          <span className="ios-icon-tile blue">
-            <Icon name="grid" />
-          </span>
-          <span className="ios-row-copy">
-            <strong>Being Home</strong>
-            <small>
-              {t('homeApps')} · {t('cloudComputer')}
-            </small>
-          </span>
-          <Icon name="chevron" size={16} />
-        </button>
-        <button className="ios-list-row" onClick={pair}>
-          <span className="ios-icon-tile green">
-            <Icon name="town" />
-          </span>
-          <span className="ios-row-copy">
-            <strong>{t('townIdentity')}</strong>
-            <small>{townName || t('connectToTown')}</small>
-          </span>
-          <Icon name="chevron" size={16} />
-        </button>
-      </div>
-      <div className="ios-section-heading">
-        <h2>{t('appearanceReading')}</h2>
-      </div>
-      <div className="ios-group">
-        <div className="ios-preference-row">
-          <span className="ios-icon-tile green">
-            <Icon name="settings" />
-          </span>
-          <label htmlFor="web-language">{t('displayLanguage')}</label>
-          <select
-            id="web-language"
-            value={preference ?? 'system'}
-            onChange={(event) => {
-              try {
-                saveLanguage(event.target.value);
-              } catch {
-                window.alert(t('languageSaveFailed'));
-              }
-            }}
-          >
-            <option value="system">{t('followSystem')}</option>
-            {preference && !locales.some(({ id }) => id === preference) && (
-              <option value={preference} disabled>
-                {t('languageUnavailable', { id: preference })}
-              </option>
-            )}
-            {locales.map(({ id, tag, label }) => (
-              <option key={id} lang={tag ?? id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="ios-preference-row">
-          <span className="ios-icon-tile purple">
-            <Icon name="sun" />
-          </span>
-          <strong>{t('appearance')}</strong>
-          <SegmentedTabs
-            choice
-            label={t('theme')}
-            value={theme}
-            onChange={setTheme}
-            options={[
-              {
-                value: 'light',
-                label: (
-                  <>
-                    <Icon name="sun" size={16} />
-                    {t('light')}
-                  </>
-                ),
-              },
-              {
-                value: 'dark',
-                label: (
-                  <>
-                    <Icon name="moon" size={16} />
-                    {t('dark')}
-                  </>
-                ),
-              },
-            ]}
-          />
-        </div>
-        <div className="ios-preference-row">
-          <span className="ios-icon-tile orange">
-            <Icon name="type" />
-          </span>
-          <label htmlFor="ios-reading-size">{t('readingSize')}</label>
-          <select
-            id="ios-reading-size"
-            value={readingSize}
-            onChange={(event) => setReadingSize(Number(event.target.value))}
-          >
-            {[
-              [14, t('small')],
-              [16, t('default')],
-              [18, t('large')],
-              [20, t('extraLarge')],
-            ].map(([value, label]) => (
-              <option value={value} key={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="ios-reading-preview" style={{ fontSize: readingSize }}>
-          {t('slowDownAndGiveEachThought')}
-        </div>
-      </div>
-      <InstallApp controller={installation} />
-      <div className="ios-about">
-        <img src={logo} alt="" />
-        <strong>Beings Town</strong>
-        <span>{t('keepYourConversationsAndIdeasWithin')}</span>
-        <small>{t('webAppForDesktopAndMobile')}</small>
       </div>
     </div>
   );

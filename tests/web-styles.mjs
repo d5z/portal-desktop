@@ -114,8 +114,11 @@ try {
     await page.setViewportSize({ width, height: 900 });
     const navigation = page.getByRole('navigation', { name: width > 760 ? '主导航' : '底部导航', exact: true });
     for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark']]) {
+      if (width > 760) await navigation.getByRole('button', { name: '客户端设置' }).click();
       await navigation.getByRole('button', { name: '设置', exact: true }).click();
-      await page.getByRole('radiogroup', { name: '外观主题' }).getByRole('radio', { name: label, exact: true }).click();
+      await page.locator('#theme-toggle').selectOption(theme);
+      assert.equal(await page.locator('#theme-toggle option:checked').textContent(), label);
+      await page.locator('#close-client-settings').click();
       await navigation.getByRole('button', { name: '对话', exact: true }).click();
       await frame.locator(`html[data-theme="${theme}"]`).waitFor();
       await frame.getByRole('textbox', { name: '消息输入框' }).fill('保留编辑器布局');
@@ -206,6 +209,7 @@ try {
   await pairing.locator('header [aria-label="连接 Town"]').click({timeout:8000});
   const pairingStatus = pairing.locator('#town-auth-state');
   await pairingStatus.filter({hasText:'尚未配对。'}).waitFor({timeout:8000});
+  await page.locator('#settings-tab-general').click();
   const language = page.locator('#web-language');
   await language.selectOption('zh');
   assert.equal(await language.inputValue(), 'zh');
@@ -225,7 +229,7 @@ try {
   assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
   assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'test-results/language-web-en.png' });
-  await page.getByRole('navigation', { name: 'Bottom navigation' }).getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.locator('#close-client-settings').click();
   await frame.getByRole('textbox', { name: 'Message input', exact: true }).waitFor({ timeout: 8000 });
   assert.equal(await frame.locator('html').getAttribute('lang'), 'en-US');
   assert.equal(await original.evaluate(el => el.isConnected && el.editor.getMarkdown().trim()), 'language draft');

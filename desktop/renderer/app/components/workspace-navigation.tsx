@@ -1,6 +1,7 @@
+import { RailIcon } from '../../shared/icons/rail';
 import type { ToolApprovalView } from '../../../shared/security';
 import { BeingOrb } from './being-orb';
-import { localized } from '../../../shared/i18n';
+import { beingTabs, destinations } from './workspace-options';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
@@ -41,31 +42,6 @@ function beingMonogram(name: string, id: string) {
   const initial = initials.segment(name)[Symbol.iterator]().next().value?.segment;
   return { initial, palette };
 }
-
-const beingTabs = localized(
-  () =>
-    [
-      ['profile', t('details')],
-      ['library', t('library')],
-      ['computer', t('computer')],
-    ] as const,
-);
-
-const destinations = localized(
-  () =>
-    [
-      ['bonfire', commonText('bonfire'), 'rail-bonfire'],
-      ['firesides', commonText('fireside'), 'rail-firesides'],
-      ['mail', commonText('directMessages'), 'rail-mail'],
-      ['seeds', t('seedGarden'), 'rail-seeds'],
-      ['embers', commonText('bookshelf'), 'rail-embers'],
-      ['scrolls', commonText('scrolls'), 'rail-scrolls'],
-      ['kits', t('toolLibrary'), 'rail-kits'],
-      ['announcements', commonText('announcements'), 'rail-announcements'],
-      ['contacts', commonText('contacts'), 'rail-contacts'],
-      ['town', t('townSquare'), 'rail-town'],
-    ] as const,
-);
 
 function RailButton({
   label,
@@ -280,11 +256,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       active={app.view === 'chat'}
                       onClick={() => void app.returnToMainChat()}
                     >
-                      <span
-                        className="rail-glyph"
-                        aria-hidden="true"
-                        data-navigation-icon="rail-chat"
-                      />
+                      <RailIcon name="chat" />
                     </RailButton>
                   );
                 if (key === 'work')
@@ -297,11 +269,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       active={app.view === 'work'}
                       onClick={() => app.openWork()}
                     >
-                      <span
-                        className="rail-glyph"
-                        aria-hidden="true"
-                        data-navigation-icon="rail-work"
-                      />
+                      <RailIcon name="work" />
                     </RailButton>
                   );
                 if (key === 'search')
@@ -317,11 +285,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       disabled={!app.chatSource}
                       onClick={() => app.openSearch()}
                     >
-                      <span
-                        className="rail-glyph"
-                        aria-hidden="true"
-                        data-navigation-icon="rail-search"
-                      />
+                      <RailIcon name="search" />
                     </RailButton>
                   );
                 const entry = entries.find((entry) => entry.key === key)!;
@@ -360,7 +324,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
               {moreOpen ? (
                 <NavigationIcon name="rail-collapse" />
               ) : (
-                <span className="rail-glyph" aria-hidden="true" data-navigation-icon="rail-more" />
+                <RailIcon name="more" />
               )}
             </RailButton>
           </div>

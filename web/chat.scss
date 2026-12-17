@@ -1,3 +1,4 @@
+@use '../desktop/renderer/app/styles/previews';
 @use './styles/chat-model-settings';
 
 html,
@@ -33,5 +34,58 @@ body {
   }
   #settings-panel .model-targets {
     flex-wrap: wrap;
+  }
+}
+
+dialog.web-file-dialog {
+  width: min(940px, 96vw);
+  height: min(860px, 92dvh);
+  padding: 0;
+  background: var(--dialogue-canvas);
+  color: var(--dialogue-ink);
+  border: 1px solid var(--dialogue-edge);
+  border-radius: 18px;
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  > header {
+    display: flex;
+    gap: 12px;
+    padding: 12px 16px;
+    align-items: center;
+    border-bottom: 1px solid var(--dialogue-edge);
+    strong {
+      flex: 1;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    button {
+      min-height: 36px;
+      min-width: 36px;
+      color: inherit;
+      border-radius: 10px;
+      &:hover {
+        background: var(--dialogue-inset);
+      }
+      &:last-child {
+        font-size: 22px;
+      }
+    }
+  }
+  .client-file-viewer {
+    width: 100%;
+    flex: 1;
+    border: none;
+    > iframe {
+      flex: 1;
+      width: 100%;
+      border: 0;
+    }
+    > :is([role='alert'], [role='status']) {
+      margin: auto;
+      padding: 20px;
+    }
   }
 }

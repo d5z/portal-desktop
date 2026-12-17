@@ -104,7 +104,7 @@ export function ChatFlow({
     const tail = visibleItems[end]?.id;
     previous.current = { scope, tail };
     if (
-      !state.desktop ||
+      (!state.desktop && !rows.view.mobileWeb) ||
       !reader.scrollLock.current ||
       !last ||
       last.scope !== scope ||
@@ -159,7 +159,7 @@ export function ChatFlow({
       );
       stagger = Math.min(160, stagger + 55);
     }
-  }, [scope, state, visibleItems, messageElements, reader.scrollLock]);
+  }, [scope, state, rows.view.mobileWeb, visibleItems, messageElements, reader.scrollLock]);
   return (
     <>
       <div

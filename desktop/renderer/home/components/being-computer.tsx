@@ -13,25 +13,7 @@ import { createPortal } from 'react-dom';
 import { SplitChatToggle } from '../../shared/components/split-chat-toggle';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import type { HomeAPI, HomeAction, HomeState } from '../../../shared/home/api';
-function ComputerPresence({ loading = false }: { loading?: boolean }) {
-  return (
-    <svg
-      className="being-computer-presence"
-      data-loading={loading || undefined}
-      viewBox="0 0 48 48"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="7" y="9" width="34" height="26" rx="7" />
-      <path d="M18 41h12m-6-6v6" />
-      <path className="being-computer-eyes" d="M19 20v5m10-5v5" strokeWidth="3" />
-    </svg>
-  );
-}
+import { ComputerPresence } from './computer-presence';
 function ComputerLoading({ label }: { label: string }) {
   return (
     <span className="being-computer-preview-placeholder" role="status">

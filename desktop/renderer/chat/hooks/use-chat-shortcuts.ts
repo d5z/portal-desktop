@@ -7,6 +7,7 @@ export function useChatShortcuts(
   addToChat: (text: string) => void,
 ) {
   useKeyboard((event) => {
+    if (document.querySelector('dialog[open]')) return;
     dispatchShortcuts(event, {
       ...(parent === window
         ? {}
@@ -27,7 +28,6 @@ export function useChatShortcuts(
       quote: () => {
         if (
           !selectedText ||
-          document.querySelector('dialog[open]') ||
           (event.target instanceof Element &&
             event.target.closest('input, textarea, select, [contenteditable]'))
         )

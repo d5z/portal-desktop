@@ -368,7 +368,7 @@
 }
 
 .intelligent-ui .iui-segments-quiet > button[aria-pressed='true'] {
-  background: var(--bg-soft);
+  background: light-dark(var(--bg-soft), var(--segment-dark-fill));
   color: var(--text);
   font-weight: 600;
 }

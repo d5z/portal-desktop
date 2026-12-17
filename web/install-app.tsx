@@ -27,35 +27,32 @@ export function InstallApp({ controller }: { controller: InstallController }) {
         : [t('openInChromeOrEdge'), t('installFromAddressBar'), t('installedHint')];
   return (
     <>
-      <div className="ios-section-heading">
-        <h2>{t('quickAccess')}</h2>
-      </div>
-      <div className="ios-group">
-        <button
-          className="ios-list-row"
-          onClick={() => void install()}
-          disabled={state.installed || state.busy}
-        >
-          <span className="ios-icon-tile">
-            <Icon name="install" />
-          </span>
-          <span className="ios-row-copy">
-            <strong>{state.installed ? t('installedOnThisDevice') : title}</strong>
-            <small>
-              {state.installed
-                ? t('installedLocation')
-                : state.busy
-                  ? t('confirmInYourBrowser')
-                  : t('quickAccessHint')}
-            </small>
-          </span>
-          {state.installed ? (
-            <span className="ios-row-value">{t('installed')}</span>
-          ) : (
-            <Icon name="chevron" size={16} />
-          )}
-        </button>
-      </div>
+      <section className="settings-group general-settings-group">
+        <h3>{t('quickAccess')}</h3>
+        <div className="settings-section-card">
+          <button
+            className="settings-page-link"
+            onClick={() => void install()}
+            disabled={state.installed || state.busy}
+          >
+            <span className="ios-row-copy">
+              <strong>{state.installed ? t('installedOnThisDevice') : title}</strong>
+              <small>
+                {state.installed
+                  ? t('installedLocation')
+                  : state.busy
+                    ? t('confirmInYourBrowser')
+                    : t('quickAccessHint')}
+              </small>
+            </span>
+            {state.installed ? (
+              <span className="ios-row-value">{t('installed')}</span>
+            ) : (
+              <Icon name="chevron" size={16} />
+            )}
+          </button>
+        </div>
+      </section>
       {notice && !state.installed && (
         <p className="web-install-notice" role="status">
           {notice}

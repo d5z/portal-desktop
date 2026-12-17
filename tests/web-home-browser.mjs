@@ -72,6 +72,16 @@ async function run(browser) {
                               accounts: [{ id: 'acc', usable: true, installation_ids: ['inst'] }],
                             },
                           };
+      if (path.endsWith('/kit-installations')) {
+        assert.equal(u.searchParams.get('limit'), '50');
+        json = {
+          items: [{ id: 'inst', desired_state: 'enabled', root_release_id: release }],
+          next_after: null,
+        };
+      }
+      if (path.endsWith('/files')) {
+        json = { entries: [{ type: 'file', name: 'file.txt', path: 'file.txt', size: 4 }] };
+      }
       return route.fulfill({
         json,
         headers: {
@@ -143,43 +153,55 @@ async function run(browser) {
     await w.waitForURL(url);
     await w.close();
     await p.bringToFront();
+    const dock = p.locator('.web-home-docked');
+    await dock.waitFor();
+    const before = await p.locator('.web-main').boundingBox();
+    await p.locator('.web-home-trigger').click();
+    await dock.waitFor({ state: 'hidden' });
+    assert((await p.locator('.web-main').boundingBox()).width > before.width);
     await p.locator('.web-home-trigger').click();
     installed = true;
-    await p.locator('.home-app-row button').click();
+    await dock.locator('.being-avatar').waitFor();
+    const tabs = dock.getByRole('tab');
+    assert.equal(await tabs.count(), 3);
+    await tabs.nth(1).click();
+    await dock.locator('#web-home-content').getByRole('tab').nth(1).click();
+    await dock.getByText('file.txt').first().waitFor();
+    await tabs.first().click();
+    await dock.locator('.web-being-group').last().getByRole('button').first().click();
+    await p.locator('.connector-card').filter({ hasText: kit.name }).click();
     const sw = p.getByRole('switch', { name: 'make_task' });
     await sw.click();
     await p.keyboard.press('Escape');
     assert.equal(writes, 0);
     await sw.click();
-    await p.locator('dialog dialog .primary').click();
+    await p.locator('dialog[open] .primary').click();
     await p.locator('[role=switch][aria-checked=true]').waitFor();
     assert.equal(writes, 1);
-    await p.locator('.home-sections button').nth(1).click();
-    await p.locator('.web-computer button.primary:enabled').waitFor();
+    await p.keyboard.press('Escape');
+    await tabs.nth(2).click();
+    await p.locator('.being-computer button.being-computer-primary:enabled').waitFor();
     const popup = p.waitForEvent('popup');
-    await p.locator('.web-computer button.primary').click();
+    await p.locator('.being-computer button.being-computer-primary').click();
     let win = await popup;
     await win.waitForURL('**/desktop/connect?ticket=demo');
     await win.close();
     await p.bringToFront();
-    await p.keyboard.press('Escape');
-    await p.locator('dialog[open]').waitFor({ state: 'hidden' });
+    await dock.locator('.dialog-heading .close').click();
+    await dock.waitFor({ state: 'hidden' });
     for (const width of [1260, 390, 320]) {
       await p.setViewportSize({ width, height: 760 });
       await p.waitForTimeout(250);
       await f.locator('#input').click();
       await p.keyboard.type('Hello');
-      const metrics = await f
-        .locator('#input')
-        .evaluate((e) => ({
-          value: e.innerText || e.value,
-          focus: e === document.activeElement,
-          overflow: document.documentElement.scrollWidth - innerWidth,
-          box: e.getBoundingClientRect().width,
-          card:
-            document.querySelector('.chat-connector-card').getBoundingClientRect().right -
-            innerWidth,
-        }));
+      const metrics = await f.locator('#input').evaluate((e) => ({
+        value: e.innerText || e.value,
+        focus: e === document.activeElement,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        box: e.getBoundingClientRect().width,
+        card:
+          document.querySelector('.chat-connector-card').getBoundingClientRect().right - innerWidth,
+      }));
       assert(
         metrics.value.includes('Hello') &&
           metrics.focus &&
@@ -190,8 +212,8 @@ async function run(browser) {
     }
     bad = true;
     await p.locator('.web-home-trigger').click();
-    await p.locator('.web-home [role=status]').filter({ hasText: /Being/ }).first().waitFor();
-    assert.equal(await p.locator('.home-app-row').count(), 0);
+    await p.locator('.web-home .web-catalog-error').filter({ hasText: /Being/ }).first().waitFor();
+    assert.equal(await p.locator('.connector-card').count(), 0);
     assert.deepEqual(errors, []);
     console.log('PASS', browser.name());
   } finally {

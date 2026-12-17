@@ -3,7 +3,7 @@ import { MAX_CHAT_HISTORY_LIMIT, validChatHistoryLimit } from '../../../shared/c
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { SettingsItem } from '../../shared/components/settings-surface';
-import type { AppModel } from '../models/app';
+import type { ThemeControls } from './appearance-theme';
 import { AppearanceTheme } from './appearance-theme';
 
 export function AppearanceSettings({
@@ -11,9 +11,18 @@ export function AppearanceSettings({
   active,
   onDefineTheme,
 }: {
-  app: AppModel;
+  app: ThemeControls & {
+    readingSize: number;
+    setReadingSize(size: number): void;
+    showReasoning: boolean;
+    setShowReasoning(show: boolean): void;
+    chatHistoryLimit: number;
+    setChatHistoryLimit(limit: number): void;
+    sceneCreationEnabled?: boolean;
+    setSceneCreationEnabled?(enabled: boolean): void;
+  };
   active: boolean;
-  onDefineTheme: () => void;
+  onDefineTheme?: () => void;
 }) {
   const [draft, setDraft] = useState<string>();
   const historyLimit = draft ?? String(app.chatHistoryLimit);
@@ -123,22 +132,24 @@ export function AppearanceSettings({
             </button>
           </SettingsItem>
         </form>
-        <SettingsItem
-          label={t('allowNewChats')}
-          htmlFor="enable-scene-creation"
-          descriptionId="scene-creation-help"
-          description={t('showNewChatAtTheTop')}
-        >
-          <input
-            id="enable-scene-creation"
-            type="checkbox"
-            role="switch"
-            aria-label={t('allowNewChats')}
-            aria-describedby="scene-creation-help"
-            checked={app.sceneCreationEnabled}
-            onChange={(event) => app.setSceneCreationEnabled(event.target.checked)}
-          />
-        </SettingsItem>
+        {app.setSceneCreationEnabled && (
+          <SettingsItem
+            label={t('allowNewChats')}
+            htmlFor="enable-scene-creation"
+            descriptionId="scene-creation-help"
+            description={t('showNewChatAtTheTop')}
+          >
+            <input
+              id="enable-scene-creation"
+              type="checkbox"
+              role="switch"
+              aria-label={t('allowNewChats')}
+              aria-describedby="scene-creation-help"
+              checked={app.sceneCreationEnabled}
+              onChange={(event) => app.setSceneCreationEnabled?.(event.target.checked)}
+            />
+          </SettingsItem>
+        )}
       </div>
     </section>
   );

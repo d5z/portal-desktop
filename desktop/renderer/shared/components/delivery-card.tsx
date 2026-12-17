@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { BeingFile } from '../../../shared/files/being';
 import { MAX_HOME_PREVIEW } from '../../../shared/home/api';
 import { t } from '../locales/common';
 import { formatBytes } from '../lib/format-bytes';
 import { FileName } from './file-name';
-import { BeingFileCover, useDeliveryFile, useDeliveryViewport } from './being-file-cover';
+import {
+  HomeFilePreview,
+  BeingFileCover,
+  useDeliveryFile,
+  useDeliveryViewport,
+} from './being-file-cover';
 import { ChatActionMenu } from './chat-action-menu';
 import { DeliveryAudio } from './delivery-audio';
 import { deliveryGlyph } from '../lib/delivery-glyph';
@@ -22,6 +27,7 @@ export function DeliveryCard({
   file: BeingFile;
   open: (path: string, action?: 'preview' | 'download' | 'reveal') => void;
 }) {
+  const browser = useContext(HomeFilePreview)?.browser;
   const ext = showDirectory ? 'folder' : file.name.split('.').pop()?.toLowerCase() || '';
   const large = (file.size ?? 0) > MAX_HOME_PREVIEW;
   const audio = /^(mp3|wav|m4a|ogg|flac|aac|opus)$/.test(ext);
@@ -131,9 +137,11 @@ export function DeliveryCard({
           <button type="button" role="menuitem" onClick={() => open(file.path, 'download')}>
             {t('downloadOriginal')}
           </button>
-          <button type="button" role="menuitem" onClick={() => open(file.path, 'reveal')}>
-            {t('deliveryReveal')}
-          </button>
+          {!browser && (
+            <button type="button" role="menuitem" onClick={() => open(file.path, 'reveal')}>
+              {t('deliveryReveal')}
+            </button>
+          )}
         </ChatActionMenu>
       )}
     </div>

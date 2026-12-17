@@ -1,0 +1,100 @@
+.being-computer {
+  margin: 8px 0 0;
+}
+
+.being-computer-screen,
+.being-computer-live-preview {
+  aspect-ratio: 16 / 9;
+}
+
+.being-computer-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: min-content;
+  padding: 16px;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  text-align: center;
+}
+
+.being-computer-screen svg {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 0;
+  fill: none;
+  stroke: var(--secondary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.being-computer-screen strong {
+  font-size: var(--font-sm);
+  font-weight: 400;
+  color: var(--secondary);
+}
+
+.being-computer-screen p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
+}
+
+.being-computer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  margin-top: 8px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.being-computer-screen .being-computer-primary {
+  border-radius: var(--radius-large);
+  background: var(--text);
+  color: var(--bg);
+  margin-top: 4px;
+  min-height: 34px;
+  padding: 7px 16px;
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+/* A quiet pulse marks real waiting; the viewport keeps its dimensions throughout. */
+.being-computer-presence {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  color: var(--secondary);
+
+  &[data-loading='true'] {
+    animation: computer-breathe 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes computer-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

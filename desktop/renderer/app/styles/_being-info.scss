@@ -90,10 +90,6 @@
 #being-info .being-tabs {
   align-self: center;
   width: min(240px, 100%);
-
-  > button {
-    flex-basis: 0;
-  }
 }
 
 #being-info .being-info-content {

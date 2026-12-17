@@ -8,7 +8,7 @@ import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import type { HomeLibrary } from '../models/home-library';
 
 export function useWorkspaceDeletion(
-  api: HomeAPI,
+  api: Pick<HomeAPI, 'connectorResources'>,
   store: HomeLibrary,
   active: boolean,
   home?: HomeState,

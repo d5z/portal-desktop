@@ -1,11 +1,10 @@
 import { t } from '../locales/home';
-import { workspacePath } from '../../shared/files/being';
+import { workspacePath, workspaceListing } from '../../shared/files/being';
 import { open, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import {
   MAX_HOME_PREVIEW,
   homePreviewTooLarge,
-  type HomeFileEntry,
   type HomeFileList,
   type HomeFilePreview,
 } from '../../shared/home/api';
@@ -13,29 +12,6 @@ import type { HomeClient } from './client';
 import type { HomeService } from './service';
 
 export { workspacePath } from '../../shared/files/being';
-function listing(raw: HomeFileList, directory: string): HomeFileList {
-  if (!raw || !Array.isArray(raw.entries)) throw new Error(t('listFailed'));
-  const seen = new Set<string>();
-  return {
-    entries: raw.entries.map((entry): HomeFileEntry => {
-      const file = workspacePath(entry?.path);
-      if (
-        !entry ||
-        typeof entry.name !== 'string' ||
-        !entry.name ||
-        entry.name.includes('/') ||
-        file !== (directory ? directory + '/' : '') + entry.name ||
-        seen.has(file) ||
-        !['file', 'directory'].includes(entry.type) ||
-        !Number.isSafeInteger(entry.size) ||
-        entry.size < 0
-      )
-        throw new Error(t('invalidList'));
-      seen.add(file);
-      return { name: entry.name, path: file, type: entry.type, size: entry.size };
-    }),
-  };
-}
 const contentPath = (file: string) => '/v1/me/files/content?' + new URLSearchParams({ path: file });
 interface FileDialogs {
   reveal?(path: string): void;
@@ -56,7 +32,7 @@ export class HomeFiles {
       '/v1/me/files' + (directory ? '?' + new URLSearchParams({ path: directory }) : ''),
     );
     check();
-    return listing(result, directory);
+    return workspaceListing(result, directory, t);
   }
   async preview(value: unknown): Promise<HomeFilePreview> {
     const file = workspacePath(value),

@@ -25,7 +25,7 @@ export class PrivacyError extends Error {
   }
 }
 export async function privacyRequest(
-  api: HomeAPI,
+  api: Pick<HomeAPI, 'connectorResources'>,
   context: string,
   action: PrivacyAction,
   input: object = {},

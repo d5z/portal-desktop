@@ -4,7 +4,7 @@ import { MAX_HOME_PREVIEW, type HomeFilesAPI } from '../../../shared/home/api';
 type Receipt = Pick<BeingFile, 'path' | 'size' | 'sha256'>;
 
 // Scope both the queue and immutable receipts to the active Home identity.
-export function deliveryPreview(files: HomeFilesAPI) {
+export function deliveryPreview(files: Pick<HomeFilesAPI, 'preview'>, cacheReceipts = true) {
   const cached = new Map<string, Blob>();
   const pending = new Map<string, { promise: Promise<Blob>; readers: Set<AbortSignal> }>();
   const queue: (() => void)[] = [];
@@ -19,7 +19,7 @@ export function deliveryPreview(files: HomeFilesAPI) {
       const { bytes } = await files.preview(file.path);
       if (!readers.size || bytes.byteLength > MAX_HOME_PREVIEW) throw new Error('unavailable');
       const blob = new Blob([new Uint8Array(bytes)]);
-      if (file.sha256) {
+      if (cacheReceipts && file.sha256) {
         used += blob.size;
         while (cached.size && (used > 24 * 1024 * 1024 || cached.size >= 48)) {
           const oldest = cached.keys().next().value!;

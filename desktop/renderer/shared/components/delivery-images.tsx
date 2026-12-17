@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { BeingFile } from '../../../shared/files/being';
 import { ImageViewer } from './image-viewer';
-import { useDeliveryFile, useDeliveryURL, useDeliveryViewport } from './being-file-cover';
+import {
+  HomeFilePreview,
+  useDeliveryFile,
+  useDeliveryURL,
+  useDeliveryViewport,
+} from './being-file-cover';
 import { t } from '../locales/common';
 import { formatBytes } from '../lib/format-bytes';
 import download from '../assets/delivery/download.svg';
@@ -48,6 +53,7 @@ export function DeliveryImages({
   files: BeingFile[];
   open: (path: string, action: 'download' | 'reveal') => void;
 }) {
+  const browser = useContext(HomeFilePreview)?.browser;
   const [index, select] = useState<number>();
   const current = files[index ?? 0];
   const { blob, error, retry } = useDeliveryFile(current, index !== undefined);
@@ -101,14 +107,16 @@ export function DeliveryImages({
               >
                 <img src={download} alt="" />
               </button>
-              <button
-                type="button"
-                title={t('deliveryReveal')}
-                aria-label={t('deliveryReveal')}
-                onClick={() => open(current.path, 'reveal')}
-              >
-                <img src={finder} alt="" />
-              </button>
+              {!browser && (
+                <button
+                  type="button"
+                  title={t('deliveryReveal')}
+                  aria-label={t('deliveryReveal')}
+                  onClick={() => open(current.path, 'reveal')}
+                >
+                  <img src={finder} alt="" />
+                </button>
+              )}
             </>
           }
           navigation={

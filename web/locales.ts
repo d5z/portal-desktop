@@ -1,6 +1,8 @@
 import { translator } from '../desktop/shared/i18n';
 
 export const messages = {
+  morePages: { en: 'More', zh: '更多' },
+  homeDetails: { en: 'Details', zh: '详情' },
   homeApps: { en: 'Apps', zh: '应用' },
   cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
   homeMismatch: {
@@ -8,8 +10,8 @@ export const messages = {
     zh: '请确认 Home 与当前对话连接的是同一个 Being。',
   },
   homeUnavailable: {
-    en: 'Open Being Home to sign in or manage access. If your browser cannot use the Home session here, continue in Home.',
-    zh: '请打开 Being Home 登录或管理授权。若浏览器无法在此访问 Home 会话，请在 Home 中继续。',
+    en: 'Unable to load Being Home data. Please try again.',
+    zh: '暂时无法读取 Being Home 数据，请稍后重试。',
   },
   openHome: { en: 'Open Being Home', zh: '打开 Being Home' },
   closeHome: { en: 'Close Being Home', zh: '关闭 Being Home' },
@@ -246,6 +248,7 @@ export const messages = {
     en: 'Select a result to open the conversation.',
     zh: '选择结果可查看原对话。',
   },
+  noMatchingSettings: { en: 'No matching settings', zh: '没有匹配的设置' },
   noMatchingMessages: { en: 'No matching messages', zh: '没有匹配的对话内容' },
   tryOtherWordsFromTheMessage: {
     en: 'Try other words from the message.',

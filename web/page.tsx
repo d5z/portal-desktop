@@ -1,3 +1,11 @@
+import { defaultThemes } from '../desktop/shared/theme';
+import { BeingOrb } from '../desktop/renderer/app/components/being-orb';
+import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
+import { t as appText } from '../desktop/renderer/locales/app';
+import { WebSettings } from './settings';
+import { useWebAppearance } from './appearance';
+import { useShortcutBindings } from '../desktop/renderer/shared/shortcuts';
+import { dispatchShortcuts, useKeyboard } from '../desktop/renderer/shared/shortcuts';
 import { localized } from '../desktop/shared/i18n';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import { t } from './locales';
@@ -17,6 +25,7 @@ import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
 import { createTownAPI } from './town-api';
 import {
+  CONNECTION_KEY,
   saveConnection,
   parseWebConnection,
   readConnection,
@@ -31,11 +40,11 @@ import { isChatSceneActivityMap } from '../desktop/shared/chat/activity';
 import {
   tabs,
   primaryTab,
-  TabNavigation,
+  WebRail,
+  MobileNavigation,
   ChatWelcome,
   TownHome,
   DiscoverHome,
-  SettingsPage,
 } from './screens';
 import logo from '../resources/branding/logo.png';
 import logoWhite from '../resources/branding/logo-white.png';
@@ -65,19 +74,100 @@ const readRoute = () => {
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
   };
 };
+const wideWorkspace = window.matchMedia('(min-width: 1024px)');
+
 export function WebApp({ installation }: { installation: InstallController }) {
   useLocale();
   const [connection, setConnection] = useState(readConnection);
-  const [route, setRoute] = useState(readRoute);
-  const [settings, setSettings] = useState(false);
+  const [login, setLogin] = useState(false);
+  const [toast, setToast] = useState('');
+  const appearance = useWebAppearance(setToast);
+  useEffect(() => installWebViewport(), []);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== CONNECTION_KEY && event.key !== null) return;
+      if (!readConnection()) {
+        setConnection(null);
+        setLogin(false);
+        setToast('');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  if (!connection)
+    return (
+      <>
+        <div className="web-login">
+          <ChatWelcome
+            connect={() => setLogin(true)}
+            logo={appearance.colorScheme === 'dark' ? logoWhite : logo}
+          />
+        </div>
+        <ConnectionDialog
+          open={login}
+          close={() => setLogin(false)}
+          save={(value) => {
+            setLogin(false);
+            location.hash = 'chat';
+            setConnection(value);
+          }}
+        />
+      </>
+    );
+  return (
+    <Workspace
+      installation={installation}
+      connection={connection}
+      setConnection={setConnection}
+      appearance={appearance}
+      toast={toast}
+      setToast={setToast}
+    />
+  );
+}
+
+function Workspace({
+  installation,
+  connection,
+  setConnection,
+  appearance,
+  toast,
+  setToast,
+}: {
+  installation: InstallController;
+  connection: WebConnection;
+  setConnection(value: WebConnection | null): void;
+  appearance: ReturnType<typeof useWebAppearance>;
+  toast: string;
+  setToast(value: string): void;
+}) {
+  const [settingsTab, setSettingsTab] = useState('general');
+  const [{ route, settingsOpen }, setLocation] = useState(() => {
+    const page = readRoute();
+    const settingsOpen = page.view === 'settings';
+    return { route: settingsOpen ? { view: 'chat', id: undefined } : page, settingsOpen };
+  });
   const [showHome, setShowHome] = useState(false);
+  const [wide, setWide] = useState(wideWorkspace.matches);
+  const [collapsed, setCollapsed] = useState(false);
+  const homeTrigger = useRef<HTMLButtonElement>(null);
+  const docked = wide && route.view === 'chat';
+  const panelOpen = docked && !collapsed;
+  useEffect(() => {
+    const resize = () => {
+      setWide(wideWorkspace.matches);
+      setShowHome(false);
+    };
+    wideWorkspace.addEventListener('change', resize);
+    return () => wideWorkspace.removeEventListener('change', resize);
+  }, []);
   const [pairPrompt, setPairPrompt] = useState<string>();
   useEffect(() => {
     void loadTownConnection()
       .then((value) => setPairPrompt(pairingPrompt(value)))
       .catch(() => {});
   }, []);
-  const [toast, setToast] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [chatActions, setChatActions] = useState(false);
   const [refreshId, setRefreshId] = useState('');
@@ -92,31 +182,29 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const sceneStatuses = useRef<ChatSceneStatuses>(null);
   const [sceneError, setSceneError] = useState('');
   const [chatSource, setChatSource] = useState('');
+  const [wake, setWake] = useState<boolean>();
+  const [wakeBusy, setWakeBusy] = useState(false);
   const [chatPanel, setChatPanel] = useState<string | null>(null);
   const [sceneSwitching, setSceneSwitching] = useState(false);
   const sourceConnection = useRef<WebConnection | null>(null);
   const sceneRef = useRef<WebScenes | undefined>(undefined);
   const revisionRef = useRef('');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try {
-      return localStorage.getItem('town-web:theme') === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
-  const [readingSize, setReadingSize] = useState(() => {
-    try {
-      const size = Number(localStorage.getItem('town-web:reading'));
-      return [14, 16, 18, 20].includes(size) ? size : 16;
-    } catch {
-      return 16;
-    }
-  });
+  const {
+    colorScheme: theme,
+    setTheme,
+    desktopPalette,
+    readingSize,
+    chatHistoryLimit,
+    showReasoning,
+  } = appearance;
+  const palette = desktopPalette === defaultThemes[theme] ? undefined : desktopPalette;
+  const bindings = useShortcutBindings();
+  const initialHistoryLimit = useEffectEvent(() => chatHistoryLimit);
+  const toggleWake = () => {
+    setWakeBusy(true);
+    post({ type: 'beings:sbs-toggle' });
+  };
   const frame = useRef<HTMLIFrameElement>(null);
-  const appearanceRef = useRef({ theme, readingSize });
-  appearanceRef.current = { theme, readingSize };
-  const connectionRef = useRef(connection);
-  connectionRef.current = connection;
   const notify = (message: unknown) =>
     setToast(message instanceof Error ? message.message : String(message));
   const navigate = (view: string, id?: string) => {
@@ -166,6 +254,15 @@ export function WebApp({ installation }: { installation: InstallController }) {
     setSceneGroup(next);
     selectScene(next, historySeq);
   };
+  const openSearch = () => setSearchOpen(true);
+  useKeyboard((event) => {
+    if (document.querySelector('dialog[open], :popover-open')) return;
+    dispatchShortcuts(event, {
+      chat: () => navigateTab('chat'),
+      settings: () => navigate('settings'),
+      search: openSearch,
+    });
+  });
   const navigateTab = (view: string) => {
     const group = sceneRef.current;
     if (view === 'chat' && group && group.active !== group.scenes[0].scene_id)
@@ -184,10 +281,11 @@ export function WebApp({ installation }: { installation: InstallController }) {
     sceneRef.current = undefined;
     revisionRef.current = '';
     setSceneError('');
+    setWake(undefined);
+    setWakeBusy(false);
     setChatPanel(null);
     setSceneSwitching(false);
     sourceConnection.current = connection;
-    if (!connection) return;
     try {
       const group = loadScenes(connection.endpoint);
       sceneStatuses.current = new ChatSceneStatuses();
@@ -196,7 +294,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
       revisionRef.current = crypto.randomUUID();
       const scene = group.scenes.find((item) => item.scene_id === group.active)!;
       setChatSource(
-        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: '1', scene_scope: group.scope, revision: revisionRef.current })}`,
+        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: '1', scene_scope: group.scope, revision: revisionRef.current })}`,
       );
     } catch (error) {
       setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));
@@ -211,10 +309,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
       navigate,
       scenes,
       () => {
-        if (!connectionRef.current) {
-          setSettings(true);
-          return;
-        }
         const reference = scenes.reference;
         if (!reference?.selection) return;
         navigate('chat');
@@ -231,16 +325,22 @@ export function WebApp({ installation }: { installation: InstallController }) {
       },
       post,
       () => {},
-      () => Boolean(connectionRef.current),
+      () => true,
     );
     town.supportsLocalKits = false;
     return { transport, town, scenes };
   });
   const town = useModel(resources.town);
-  useEffect(() => installWebViewport(), []);
   useEffect(() => {
     const stop = town.start();
-    const change = () => setRoute(readRoute());
+    const change = () => {
+      const page = readRoute();
+      setLocation((previous) =>
+        page.view === 'settings'
+          ? { route: previous.route, settingsOpen: true }
+          : { route: page, settingsOpen: false },
+      );
+    };
     window.addEventListener('hashchange', change);
     return () => {
       stop();
@@ -249,37 +349,41 @@ export function WebApp({ installation }: { installation: InstallController }) {
     };
   }, [resources, town]);
   useEffect(() => {
-    resources.scenes.configure(connection?.name || '', connection?.endpoint || '');
+    resources.scenes.configure(connection.name, connection.endpoint);
   }, [resources, connection]);
   useEffect(() => {
     const view =
       route.view === 'directory'
         ? 'town'
-        : ['town', 'discover', 'settings'].includes(route.view)
+        : ['town', 'discover'].includes(route.view)
           ? 'chat'
           : route.view;
     resources.scenes.enter(view as Parameters<SceneStore['enter']>[0]);
     town.show(view, route.id);
     town.changed();
   }, [route, resources, town]);
+  const sendPreferences = () => {
+    post({ type: 'beings:appearance', theme, palette });
+    post({ type: 'beings:reading', size: readingSize });
+    post({ type: 'beings:history-limit', limit: chatHistoryLimit });
+    post({ type: 'beings:reasoning-display', show: showReasoning });
+    post({ type: 'beings:shortcut-bindings', bindings });
+  };
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('town-web:theme', theme);
-    } catch {
-      /* Theme still works. */
-    }
-    post({ type: 'beings:appearance', theme });
-  }, [theme]);
+    post({ type: 'beings:appearance', theme, palette });
+  }, [theme, palette]);
   useEffect(() => {
-    document.documentElement.style.setProperty('--reading-size', readingSize + 'px');
-    try {
-      localStorage.setItem('town-web:reading', String(readingSize));
-    } catch {
-      /* In-memory preference. */
-    }
     post({ type: 'beings:reading', size: readingSize });
   }, [readingSize]);
+  useEffect(() => {
+    post({ type: 'beings:history-limit', limit: chatHistoryLimit });
+  }, [chatHistoryLimit]);
+  useEffect(() => {
+    post({ type: 'beings:reasoning-display', show: showReasoning });
+  }, [showReasoning]);
+  useEffect(() => {
+    post({ type: 'beings:shortcut-bindings', bindings });
+  }, [bindings]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 4500);
@@ -328,11 +432,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
             sceneIds,
           });
       }
-      post({ type: 'beings:appearance', theme: appearanceRef.current.theme });
-      post({
-        type: 'beings:reading',
-        size: appearanceRef.current.readingSize,
-      });
+      sendPreferences();
     }
     if (
       data.type === 'beings:being-name' &&
@@ -347,8 +447,16 @@ export function WebApp({ installation }: { installation: InstallController }) {
       ['online', 'connecting', 'reconnecting', 'degraded', 'offline'].includes(data.state)
     )
       setStatus(data.state);
+    if (
+      data.type === 'beings:sbs-state' &&
+      (typeof data.enabled === 'boolean' || data.known === false)
+    ) {
+      setWake(data.known === false ? undefined : data.enabled);
+      setWakeBusy(false);
+    }
     if (data.type === 'beings:open-settings') navigate('settings');
-    if (data.type === 'beings:chat-search') setSearchOpen(true);
+    if (data.type === 'beings:chat-search') openSearch();
+    if (data.type === 'beings:home-chat') navigateTab('chat');
     if (
       data.type === 'beings:search-index' &&
       data.query === search &&
@@ -388,6 +496,32 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const activeTab = primaryTab(route.view);
   const home = tabs().some((tab) => tab.view === route.view);
   const themedLogo = theme === 'dark' ? logoWhite : logo;
+  const connectionLabel =
+    status === 'offline'
+      ? t('notConnected')
+      : status === 'online'
+        ? commonText('connected')
+        : t('connecting');
+  const currentScene = sceneGroup?.scenes.find((scene) => scene.scene_id === sceneGroup.active);
+  const currentTitle =
+    sceneGroup?.generatedMainTitle && currentScene === sceneGroup.scenes[0]
+      ? sharedText('mainChat')
+      : currentScene?.scene_meta.scene_label;
+  const openSettings = (tab: string) => {
+    setSettingsTab(tab);
+    navigate('settings');
+  };
+  const signOut = () => {
+    try {
+      saveConnection(null);
+    } catch (error) {
+      notify(error);
+      return;
+    }
+    setToast('');
+    location.hash = 'chat';
+    setConnection(null);
+  };
   const searchTerm = search.trim().toLocaleLowerCase();
   return (
     <div
@@ -395,37 +529,20 @@ export function WebApp({ installation }: { installation: InstallController }) {
       data-view={route.view}
       data-chat-panel={route.view === 'chat' ? chatPanel : undefined}
     >
-      <aside className="ios-sidebar">
-        <a className="ios-brand" href="#chat" onClick={() => navigateTab('chat')}>
-          <img src={themedLogo} alt="" />
-          <span>Beings Town</span>
-        </a>
-        <TabNavigation active={activeTab} navigate={navigateTab} />
-
-        <button
-          className="ios-sidebar-profile"
-          aria-label={t('beingConnectionSettings')}
-          onClick={() => setSettings(true)}
-        >
-          <span className="ios-sidebar-avatar">
-            <img src={themedLogo} alt="" />
-          </span>
-          <span>
-            <strong>{connection?.name || t('yourBeing')}</strong>
-            <small>
-              <span className={`web-dot ${connection && status === 'online' ? 'online' : ''}`} />
-              {connection
-                ? status === 'online'
-                  ? commonText('connected')
-                  : t('connecting')
-                : t('notConnected')}
-            </small>
-          </span>
-          <Icon name="chevron" size={16} />
-        </button>
-      </aside>
+      <WebRail
+        active={route.view}
+        signOut={signOut}
+        about={(action) => {
+          navigate('chat');
+          post({ type: 'beings:chat-action', action });
+        }}
+        name={displayName || connection.name || 'Being'}
+        navigate={navigateTab}
+        searchOpen={searchOpen}
+        search={openSearch}
+      />
       <main className="web-main">
-        <header className={`ios-header${route.view === 'chat' && connection ? ' compact' : ''}`}>
+        <header className={`ios-header${route.view === 'chat' ? ' compact' : ''}`}>
           <div>
             {!home && (
               <button
@@ -441,32 +558,17 @@ export function WebApp({ installation }: { installation: InstallController }) {
               </button>
             )}
             <div>
-              <h1>{route.view === 'chat' ? displayName || connection?.name || 'Being' : title}</h1>
-              {route.view === 'chat' && connection && (
+              <h1>{route.view === 'chat' ? displayName || connection.name || 'Being' : title}</h1>
+              {route.view === 'chat' && (
                 <small className="web-connection-state">
                   <span className={`web-dot ${status === 'online' ? 'online' : ''}`} />
-                  {status === 'online'
-                    ? commonText('connected')
-                    : status === 'offline'
-                      ? t('notConnected')
-                      : t('connecting')}
+                  {connectionLabel}
                 </small>
               )}
             </div>
           </div>
           <div className="ios-header-actions">
             {route.view === 'chat' && (
-              <button
-                className="web-home-trigger"
-                aria-label="Being Home"
-                title="Being Home"
-                onClick={() => setShowHome(true)}
-              >
-                <Icon name="grid" size={18} />
-                <span>Being Home</span>
-              </button>
-            )}
-            {route.view === 'chat' && connection && (
               <button
                 className="ios-round-button web-chat-refresh"
                 aria-label={refreshId ? t('refreshingChat') : t('refreshChat')}
@@ -475,10 +577,22 @@ export function WebApp({ installation }: { installation: InstallController }) {
                 disabled={Boolean(refreshId) || sceneSwitching || !chatSource}
                 onClick={refreshChat}
               >
-                <Icon name="refresh" size={21} />
+                <Glyph name="refresh" />
               </button>
             )}
-            {route.view === 'chat' && connection && (
+            {route.view === 'chat' && (
+              <button
+                ref={homeTrigger}
+                aria-expanded={docked ? panelOpen : showHome}
+                className="web-home-trigger"
+                aria-label="Being Home"
+                title="Being Home"
+                onClick={() => (docked ? setCollapsed(!collapsed) : setShowHome(true))}
+              >
+                <Glyph name="person" />
+              </button>
+            )}
+            {route.view === 'chat' && (
               <button
                 className="ios-round-button ios-mobile-chat-menu"
                 aria-label={t('moreChatActions')}
@@ -490,11 +604,11 @@ export function WebApp({ installation }: { installation: InstallController }) {
             {route.view === 'chat' ? (
               <button
                 className="ios-header-avatar"
-                aria-label={t('beingConnectionSettings')}
-                onClick={() => setSettings(true)}
+                aria-label={commonText('settings')}
+                onClick={() => openSettings('general')}
               >
                 <img src={themedLogo} alt="" />
-                <span className={`web-dot ${connection && status === 'online' ? 'online' : ''}`} />
+                <span className={`web-dot ${status === 'online' ? 'online' : ''}`} />
               </button>
             ) : route.view === 'town' ? (
               <button
@@ -521,7 +635,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
           hidden={route.view !== 'chat'}
           aria-label={t('beingChat')}
         >
-          {connection && sceneGroup && sceneGroup.scenes.length > 1 && (
+          {sceneGroup && sceneGroup.scenes.length > 1 && (
             <div className="web-scene-toolbar">
               <ChatHistoryPicker
                 sessions={sceneGroup.scenes}
@@ -538,45 +652,17 @@ export function WebApp({ installation }: { installation: InstallController }) {
               {sceneError}
             </p>
           )}
-          {connection && (
-            <div className="web-chat-tools">
-              <button
-                onClick={() => {
-                  setSearchOpen(true);
-                }}
-              >
-                <Icon name="search" size={17} />
-                {t('searchChats')}
-              </button>
-              <button onClick={() => post({ type: 'beings:chat-action', action: 'model' })}>
-                <Icon name="sliders" size={17} />
-                {commonText('modelSettings')}
-              </button>
-              <button onClick={() => post({ type: 'beings:chat-action', action: 'being' })}>
-                <Icon name="info" size={17} />
-                {t('aboutBeing')}
-              </button>
-            </div>
-          )}
-          {connection ? (
-            sourceConnection.current === connection &&
-            chatSource && (
-              <iframe
-                inert={sceneSwitching}
-                key={connection.endpoint + connection.token + connection.relaySecret}
-                ref={frame}
-                src={chatSource}
-                title={t('beingChat')}
-                referrerPolicy="no-referrer"
-                sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-                onLoad={() => {
-                  post({ type: 'beings:appearance', theme });
-                  post({ type: 'beings:reading', size: readingSize });
-                }}
-              />
-            )
-          ) : (
-            <ChatWelcome connect={() => setSettings(true)} logo={themedLogo} />
+          {sourceConnection.current === connection && chatSource && (
+            <iframe
+              inert={sceneSwitching}
+              key={connection.endpoint + connection.token + connection.relaySecret}
+              ref={frame}
+              src={chatSource}
+              title={t('beingChat')}
+              referrerPolicy="no-referrer"
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
+              onLoad={sendPreferences}
+            />
           )}
         </section>
         <section className="ios-scroll-page" hidden={route.view === 'chat'}>
@@ -588,22 +674,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
             />
           )}
           {route.view === 'discover' && <DiscoverHome navigate={navigate} />}
-          {route.view === 'settings' && (
-            <SettingsPage
-              installation={installation}
-              name={connection?.name}
-              townName={town.live?.display || town.live?.beingId}
-              connected={Boolean(connection)}
-              theme={theme}
-              setTheme={setTheme}
-              readingSize={readingSize}
-              setReadingSize={setReadingSize}
-              connect={() => setSettings(true)}
-              openHome={() => setShowHome(true)}
-              pair={() => void town.pairing.show()}
-              logo={themedLogo}
-            />
-          )}
           <div className="web-town" hidden={home}>
             <div className="ios-detail-description">
               {route.view === 'kits'
@@ -613,10 +683,91 @@ export function WebApp({ installation }: { installation: InstallController }) {
             <Town model={town} />
           </div>
         </section>
-        <TabNavigation active={activeTab} navigate={navigateTab} mobile />
+        <MobileNavigation active={activeTab} navigate={navigateTab} />
       </main>
-      <TownAuth model={town} pairPrompt={pairPrompt} />
-      {showHome && <HomePanel connection={connection} close={() => setShowHome(false)} />}
+      {panelOpen && (
+        <HomePanel
+          connection={connection}
+          close={() => {
+            setCollapsed(true);
+            homeTrigger.current?.focus();
+          }}
+          profile={
+            <BeingOrb
+              key={sceneGroup?.active}
+              name={displayName || connection.name || 'Being'}
+              palette="default"
+              connection={connectionLabel}
+              online={status === 'online'}
+              pending={false}
+              visible
+              activity={sceneGroup && sceneActivity?.[sceneGroup.active]}
+            />
+          }
+          details={
+            <>
+              <h3>{appText('currentStatus')}</h3>
+              <div className="web-being-group">
+                <div>
+                  <Glyph name="lucide-message-circle" />
+                  {appText('currentChat')}
+                  <span title={currentTitle}>{currentTitle || '—'}</span>
+                </div>
+                <button
+                  role="switch"
+                  aria-label={appText('autonomousWake')}
+                  aria-checked={wake === true}
+                  disabled={wake === undefined || wakeBusy || status !== 'online'}
+                  onClick={toggleWake}
+                >
+                  <Glyph name="lucide-sun" />
+                  {appText('autonomousWake')}
+                  <span>
+                    {appText(wakeBusy || wake === undefined ? 'pendingSync' : wake ? 'on' : 'off')}
+                  </span>
+                  <i aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          }
+          openApps={() => openSettings('apps')}
+          actions={
+            <>
+              <button onClick={() => openSettings('models')}>
+                <Glyph name="lucide-layers" />
+                {commonText('modelSettings')}
+                <Glyph name="chat-chevron-right" />
+              </button>
+              <button onClick={() => post({ type: 'beings:chat-action', action: 'privacy' })}>
+                <Glyph name="lucide-shield-check" />
+                {appText('privacy')}
+                <Glyph name="chat-chevron-right" />
+              </button>
+            </>
+          }
+        />
+      )}
+      {settingsOpen && (
+        <WebSettings
+          close={() => navigate(route.view, route.id)}
+          installation={installation}
+          connection={connection}
+          town={town}
+          pairPrompt={pairPrompt}
+          selected={settingsTab}
+          select={setSettingsTab}
+          appearance={appearance}
+          wake={wake}
+          wakeDisabled={wakeBusy || status !== 'online'}
+          toggleWake={toggleWake}
+        />
+      )}
+      {!(settingsOpen && settingsTab === 'town') && (
+        <TownAuth model={town} pairPrompt={pairPrompt} />
+      )}
+      {showHome && !docked && (
+        <HomePanel connection={connection} close={() => setShowHome(false)} />
+      )}
       <TownComposer model={town} />
       <Dialog
         open={chatActions}
@@ -646,7 +797,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
           <button
             onClick={() => {
               setChatActions(false);
-              post({ type: 'beings:chat-action', action: 'model' });
+              openSettings('models');
             }}
           >
             <Icon name="sliders" />
@@ -716,18 +867,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
           </div>
         </div>
       </Dialog>
-      <ConnectionDialog
-        open={settings}
-        connection={connection}
-        close={() => setSettings(false)}
-        save={(value) => {
-          setConnection(value);
-          setEntries([]);
-          setStatus('connecting');
-          setSettings(false);
-          if (value) navigate('chat');
-        }}
-      />
       {toast && (
         <div className="web-toast" role="status">
           {toast}
@@ -739,14 +878,12 @@ export function WebApp({ installation }: { installation: InstallController }) {
 
 function ConnectionDialog({
   open,
-  connection,
   close,
   save,
 }: {
   open: boolean;
-  connection: WebConnection | null;
   close(): void;
-  save(value: WebConnection | null): void;
+  save(value: WebConnection): void;
 }) {
   const [link, setLink] = useState(''),
     [error, setError] = useState(''),
@@ -815,12 +952,6 @@ function ConnectionDialog({
         <div className="dialog-body">
           <h3>{t('connectYourBeing')}</h3>
           <p className="field-help">{t('pasteTheFullLoomLinkIncluding')}</p>
-          {connection && (
-            <p className="web-current">
-              {t('currentBeing')}
-              {connection.name}
-            </p>
-          )}
           <label htmlFor="web-link">{t('loomLink')}</label>
           <input
             id="web-link"
@@ -840,27 +971,6 @@ function ConnectionDialog({
           )}
         </div>
         <div className="dialog-footer">
-          {connection && (
-            <button
-              type="button"
-              className="text-button"
-              disabled={busy}
-              onClick={() => {
-                try {
-                  saveConnection(null);
-                  save(null);
-                } catch (reason) {
-                  setError(
-                    reason instanceof Error
-                      ? reason.message
-                      : t('couldntClearTheConnectionTryAgain'),
-                  );
-                }
-              }}
-            >
-              {t('disconnectBeing')}
-            </button>
-          )}
           <button className="primary" disabled={busy || !link.trim()}>
             {busy ? t('verifying') : t('connectBeing')}
           </button>

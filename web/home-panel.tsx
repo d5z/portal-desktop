@@ -1,12 +1,18 @@
+import {
+  ConnectorCatalog,
+  ConnectorSearch,
+} from '../desktop/renderer/connectors/components/connector-catalog';
+import { t as homeText } from '../desktop/renderer/locales/home';
+import { beingTabs } from '../desktop/renderer/app/components/workspace-options';
+import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-tabs';
+import { t as appText } from '../desktop/renderer/locales/app';
+import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { AppTools } from './app-tools';
 import { t as common } from '../desktop/renderer/shared/locales/common';
-import { useEffect, useState, useRef } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
-import {
-  HOME_BASE_URL,
-  type HomeConnectorCatalogItem,
-  type HomeConnectorCatalogPage,
-} from '../desktop/shared/home/api';
+import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
+import { ComputerPresence } from '../desktop/renderer/home/components/computer-presence';
 import { hasRemoteRuntime } from '../desktop/renderer/connectors/models/catalog';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Icon } from '../desktop/renderer/shared/icons/web';
@@ -22,19 +28,44 @@ import {
 } from './home';
 import { t } from './locales';
 
+const WebLibrary = lazy(() => import('./library'));
+
 export function HomePanel({
   connection,
   close,
+  profile,
+  details,
+  actions,
+  openApps,
+  embedded = false,
 }: {
-  connection: WebConnection | null;
+  profile?: ReactNode;
+  actions?: ReactNode;
+  openApps?(): void;
+  embedded?: boolean;
+  details?: ReactNode;
+  connection: WebConnection;
   close: () => void;
 }) {
-  const [section, setSection] = useState<'apps' | 'computer'>('apps');
+  const [section, setSection] = useState<'profile' | 'library' | 'apps' | 'computer'>(
+    details ? 'profile' : 'apps',
+  );
+  const needsHome = section === 'computer';
   const [refresh, setRefresh] = useState(0);
   const [me, setMe] = useState<HomeIdentity>();
   const [error, setError] = useState('');
+  const [backward, setBackward] = useState(false);
+  const selectSection = (next: typeof section) => {
+    const order = ['profile', 'apps', 'library', 'computer'];
+    setBackward(order.indexOf(next) < order.indexOf(section));
+    if (next === 'profile' || next === 'library') {
+      setMe(undefined);
+      setError('');
+    }
+    setSection(next);
+  };
   useEffect(() => {
-    if (!connection) return;
+    if (!needsHome) return;
     const controller = new AbortController();
     setMe(undefined);
     setError('');
@@ -47,132 +78,244 @@ export function HomePanel({
           setError(e.message === t('homeMismatch') ? e.message : t('homeUnavailable'));
       });
     return () => controller.abort();
-  }, [connection, refresh]);
-  return (
-    <Dialog open onClose={close} aria-labelledby="web-home-title" className="web-home">
-      <div className="dialog-heading">
-        <h2 id="web-home-title">Being Home</h2>
-        <button className="close" aria-label={t('closeHome')} onClick={close} />
-      </div>
-      <div className="dialog-body">
-        <div className="home-sections">
-          {(['apps', 'computer'] as const).map((id) => (
-            <button key={id} aria-pressed={id === section} onClick={() => setSection(id)}>
-              {t(id === 'apps' ? 'homeApps' : 'cloudComputer')}
-            </button>
-          ))}
-          <button
-            title={t('refreshHome')}
-            aria-label={t('refreshHome')}
-            onClick={() => setRefresh((n) => n + 1)}
-          >
-            <Icon name="refresh" size={17} />
-          </button>
+  }, [connection, refresh, needsHome]);
+  const refreshButton = (
+    <button
+      className="home-refresh"
+      title={t('refreshHome')}
+      aria-label={t('refreshHome')}
+      onClick={() => setRefresh((n) => n + 1)}
+    >
+      <Icon name="refresh" size={17} />
+    </button>
+  );
+  const content = (
+    <>
+      {!embedded && (
+        <div className="dialog-heading">
+          <h2 id="web-home-title">Being Home</h2>
+          {details && needsHome && refreshButton}
+          <button className="close" aria-label={t('closeHome')} onClick={close} />
         </div>
-        {!connection ? (
-          <p>{t('connectYourBeingInTheWeb')}</p>
-        ) : error ? (
-          <p role="status">{error}</p>
-        ) : !me?.being ? (
-          <p role="status">{t('connecting')}</p>
-        ) : section === 'apps' ? (
-          <Apps connection={connection} account={me.user.id} profile={me.being.id} />
-        ) : me.computer_enabled ? (
-          <Computer profile={me.being.id} account={me.user.id} connection={connection} />
+      )}
+      <div className="dialog-body">
+        {details ? (
+          <>
+            {profile}
+            <SegmentedTabs
+              className="being-tabs"
+              label={appText('beingInfoSections')}
+              value={section === 'apps' ? 'profile' : section}
+              onChange={selectSection}
+              options={beingTabs().map(([value, label]) => ({
+                value,
+                label,
+                id: 'web-tab-' + value,
+                controls: 'web-home-content',
+              }))}
+            />
+          </>
         ) : (
-          <p>{t('noComputer')}</p>
+          !embedded && (
+            <div className="home-sections">
+              <SegmentedTabs
+                label={appText('beingInfoSections')}
+                choice
+                value={section === 'profile' ? 'apps' : section}
+                onChange={selectSection}
+                options={[
+                  { value: 'apps', label: t('homeApps') },
+                  { value: 'library', label: appText('library') },
+                  { value: 'computer', label: t('cloudComputer') },
+                ]}
+              />
+              {needsHome && refreshButton}
+            </div>
+          )
         )}
+        <div
+          className="web-home-content"
+          id={details ? 'web-home-content' : undefined}
+          data-backward={backward}
+          key={section}
+          role={details ? 'tabpanel' : undefined}
+          aria-labelledby={
+            details ? 'web-tab-' + (section === 'apps' ? 'profile' : section) : undefined
+          }
+          tabIndex={details ? 0 : undefined}
+        >
+          {section === 'profile' ? (
+            <div className="web-being-details">
+              {details}
+              <h3>{appText('configure')}</h3>
+              <div className="web-being-group">
+                <button onClick={openApps}>
+                  <Glyph name="lucide-layout-grid" />
+                  {appText('appSettings')}
+                  <Glyph name="chat-chevron-right" />
+                </button>
+                {actions}
+              </div>
+            </div>
+          ) : section === 'library' ? (
+            <Suspense fallback={<p role="status">{t('connecting')}</p>}>
+              <WebLibrary connection={connection} onConnect={() => selectSection('computer')} />
+            </Suspense>
+          ) : section === 'apps' ? (
+            <Apps connection={connection} />
+          ) : me?.being && me.computer_enabled ? (
+            <Computer profile={me.being.id} account={me.user.id} connection={connection} />
+          ) : (
+            <ComputerScreen
+              name={connection.name}
+              loading={!error && !me}
+              status={error || (me ? t('noComputer') : t('connecting'))}
+            >
+              {error && (
+                <button className="being-computer-primary" onClick={() => setRefresh((n) => n + 1)}>
+                  {common('retry')}
+                </button>
+              )}
+            </ComputerScreen>
+          )}
+        </div>
       </div>
-      <div className="dialog-footer">
-        <a href={HOME_BASE_URL} target="_blank" rel="noreferrer">
-          {t('openHome')} ↗
-        </a>
-      </div>
+    </>
+  );
+  if (embedded) return <div className="web-home-inline">{content}</div>;
+  return details ? (
+    <aside className="web-home web-home-docked" aria-labelledby="web-home-title">
+      {content}
+    </aside>
+  ) : (
+    <Dialog open onClose={close} aria-labelledby="web-home-title" className="web-home">
+      {content}
     </Dialog>
   );
 }
 
-function Apps(scope: { connection: WebConnection; account: string; profile: string }) {
+function Apps({ connection }: { connection: WebConnection }) {
   const [selected, setSelected] = useState<HomeConnectorCatalogItem>();
   const [query, setQuery] = useState('');
-  const [after, setAfter] = useState<string>();
-  const [page, setPage] = useState<HomeConnectorCatalogPage>();
-  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [page, setPage] = useState<
+    { account: string; profile: string } & Awaited<ReturnType<typeof catalog>>
+  >();
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
-    setError(false);
+    setError('');
+    setPage(undefined);
     const timer = setTimeout(
-      () => {
-        void catalog(controller.signal, query, after)
-          .then((result) => {
-            if (controller.signal.aborted) return;
-            if (!result.enabled || !Array.isArray(result.items)) throw Error();
-            setPage((previous) => ({
-              ...result,
-              items: [
-                ...(after ? (previous?.items ?? []) : []),
-                ...result.items.filter(hasRemoteRuntime),
-              ],
-            }));
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) setError(true);
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setLoading(false);
-          });
+      async () => {
+        try {
+          const me = await identity(connection, signal);
+          const result = await catalog(signal, query);
+          if (!signal.aborted) setPage({ ...result, account: me.user.id, profile: me.being!.id });
+        } catch (e) {
+          if (!signal.aborted)
+            setError(
+              e instanceof Error && e.message === t('homeMismatch')
+                ? e.message
+                : homeText('couldntLoadTheAppCatalog'),
+            );
+        } finally {
+          if (!signal.aborted) setLoading(false);
+        }
       },
-      query && !after ? 250 : 0,
+      query ? 250 : 0,
     );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, after]);
-  if (selected)
-    return <AppTools kit={selected} scope={scope} back={() => setSelected(undefined)} />;
-  return (
-    <>
-      <input
-        type="search"
-        placeholder={t('searchApps')}
-        aria-label={t('searchApps')}
-        value={query}
-        onChange={(e) => {
-          setPage(undefined);
-          setAfter(undefined);
-          setQuery(e.target.value);
-        }}
+  }, [query, revision, connection]);
+  if (selected && page)
+    return (
+      <AppTools
+        kit={selected}
+        scope={{ connection, account: page.account, profile: page.profile }}
+        back={() => setSelected(undefined)}
       />
-      {page?.items.map((kit) => (
-        <div className="home-app-row" key={kit.release_id}>
-          <div>
-            <strong>{kit.name}</strong>
-            <p>{kit.description}</p>
-          </div>
-          {kit.installation_ids.length > 0 && kit.availability === 'listed' ? (
-            <button onClick={() => setSelected(kit)}>{common('tools')} ›</button>
-          ) : kit.availability === 'listed' ? (
-            <a href={installURL(kit.release_id)} target="_blank" rel="noreferrer">
-              {t('connectApp')} ↗
-            </a>
-          ) : (
-            <span>{kit.unavailable_reason}</span>
-          )}
+    );
+  const connect = (kit: HomeConnectorCatalogItem) => {
+    window.open(installURL(kit.release_id), '_blank', 'noopener,noreferrer');
+  };
+  const load = () => setRevision((value) => value + 1);
+  return (
+    <div className="connector-settings">
+      <div className="connector-toolbar">
+        <ConnectorSearch query={query} setQuery={setQuery} load={load} catalogLoading={loading} />
+      </div>
+      {loading && <p role="status">{homeText('loadingGroup')}</p>}
+      {error && (
+        <div className="web-catalog-error" role="alert">
+          <span>{error}</span>
+          <button className="secondary" onClick={load}>
+            {common('retry')}
+          </button>
         </div>
-      ))}
-      {loading ? (
-        <p role="status">{t('connecting')}</p>
-      ) : error ? (
-        <p role="alert">{t('homeUnavailable')}</p>
-      ) : page?.next_after ? (
-        <button onClick={() => setAfter(page.next_after!)}>{t('moreApps')}</button>
-      ) : !page?.items.length ? (
-        <p>{t('noApps')}</p>
-      ) : null}
-    </>
+      )}
+      {page && (
+        <ConnectorCatalog
+          catalog={page.kits.items
+            .filter(hasRemoteRuntime)
+            .map((kit) => ({ ...kit, local_install: null }))}
+          installations={page.installations}
+          catalogQuery={query}
+          catalogEnabled={!!page.kits.enabled}
+          runtimeFilter="all"
+          showEmpty
+          localKits={[]}
+          localKitsReady={false}
+          preparingSourceId={undefined}
+          prepareBusy={false}
+          onClear={() => setQuery('')}
+          onOpen={(kit) =>
+            kit.installation_ids.some((id) =>
+              page.installations.some((item) => item.id === id && item.desired_state !== 'removed'),
+            )
+              ? setSelected(kit)
+              : connect(kit)
+          }
+          onConnect={connect}
+          onInstallLocal={connect}
+        />
+      )}
+    </div>
+  );
+}
+
+function ComputerScreen({
+  name,
+  loading,
+  status,
+  children,
+  controls,
+  running,
+}: {
+  name: string;
+  loading: boolean;
+  status: string;
+  children?: ReactNode;
+  controls?: ReactNode;
+  running?: boolean;
+}) {
+  return (
+    <figure className="being-computer" aria-busy={loading}>
+      <div className="being-computer-screen" data-connection={running ? 'running' : 'sleeping'}>
+        <ComputerPresence loading={loading} />
+        <strong role="status">{status}</strong>
+        {children}
+      </div>
+      <figcaption className="being-computer-footer">
+        <span>{homeText('screenForBeing', { name })}</span>
+        {controls}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -213,7 +356,10 @@ function Computer({
           }
         }
         const next = await computerStatus(profile, signal);
-        if (!disposed) setData(next);
+        if (!disposed) {
+          setData(next);
+          setError((previous) => (previous === t('homeUnavailable') ? '' : previous));
+        }
       } catch {
         if (!disposed) setError(t('homeUnavailable'));
       }
@@ -273,40 +419,48 @@ function Computer({
     !data ||
     !!(data.computer && !['running', 'stopped', 'error'].includes(data.computer.status));
   return (
-    <section className="web-computer">
-      <h3>{t('cloudComputer')}</h3>
-      <p role="status">
-        {pending
+    <ComputerScreen
+      name={connection.name}
+      running={running}
+      loading={busy || !!pending || (!data && !error)}
+      status={
+        pending || busy
           ? t('connecting')
           : data?.ready
             ? t('computerReady')
             : !data || running
-              ? t('connecting')
-              : (data.computer?.status ?? t('computerOff'))}
-      </p>
-      {error && <p role="alert">{error}</p>}
+              ? error || t('connecting')
+              : t('computerOff')
+      }
+      controls={
+        running &&
+        !stop && (
+          <button disabled={blocked} onClick={() => setStop(true)}>
+            {t('stopComputer')}
+          </button>
+        )
+      }
+    >
+      {data && error && <p role="alert">{error}</p>}
       {stop ? (
         <>
           <p>{t('stopWarning')}</p>
-          <button onClick={() => setStop(false)}>{t('keepRunning')}</button>
-          <button onClick={() => void act('stop')}>{t('stopComputer')}</button>
+          <div>
+            <button onClick={() => setStop(false)}>{t('keepRunning')}</button>
+            <button onClick={() => void act('stop')}>{t('stopComputer')}</button>
+          </div>
         </>
       ) : (
-        <>
+        data && (
           <button
-            className="primary"
-            disabled={blocked || (running && !data?.ready)}
+            className="primary being-computer-primary"
+            disabled={blocked || (running && !data.ready)}
             onClick={() => void act(running ? 'open' : 'ensure')}
           >
             {t(running ? 'openComputer' : 'wakeComputer')}
           </button>
-          {running && (
-            <button disabled={blocked} onClick={() => setStop(true)}>
-              {t('stopComputer')}
-            </button>
-          )}
-        </>
+        )
       )}
-    </section>
+    </ComputerScreen>
   );
 }

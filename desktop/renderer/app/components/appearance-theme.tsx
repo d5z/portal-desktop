@@ -63,12 +63,30 @@ const macFonts = [
 const windowsCodeFonts = ['Cascadia Mono', 'Consolas', 'Courier New'];
 const macCodeFonts = ['SF Mono', 'Menlo', 'Monaco', 'Courier New'];
 
+export type ThemeControls = Pick<
+  AppModel,
+  | 'colorScheme'
+  | 'themePreferences'
+  | 'desktopPalette'
+  | 'themeSaving'
+  | 'changeDesktopTheme'
+  | 'editDesktopTheme'
+  | 'toast'
+  | 'toastError'
+> & {
+  api: Pick<AppModel['api'], 'platform' | 'exportDesktopTheme'> & {
+    desktopTheme?: AppModel['api']['desktopTheme'] | true;
+  };
+  chatSource?: string;
+  chatLoading?: boolean;
+  setTheme?: AppModel['setTheme'];
+};
 export function AppearanceTheme({
   app,
   onDefineTheme,
 }: {
-  app: AppModel;
-  onDefineTheme: () => void;
+  app: ThemeControls;
+  onDefineTheme?: () => void;
 }) {
   const variant = app.colorScheme;
   const preferences = app.themePreferences;
@@ -151,7 +169,7 @@ export function AppearanceTheme({
               <Icon name="chat-upload" aria-hidden="true" />
             </button>
           )}
-          {app.api.desktopTheme && (
+          {app.api.desktopTheme && onDefineTheme && (
             <button
               type="button"
               className="button"
@@ -174,7 +192,7 @@ export function AppearanceTheme({
               if (isThemeMode(next)) {
                 if (app.api.desktopTheme)
                   void app.changeDesktopTheme({ mode: next, preset: 'portal' });
-                else if (next !== 'system') void app.setTheme(next);
+                else if (next !== 'system') void app.setTheme?.(next);
               } else if (next === 'custom') {
                 const savedVariant =
                   preferences.customVariant ??

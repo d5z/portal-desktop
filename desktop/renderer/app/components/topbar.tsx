@@ -1,3 +1,4 @@
+import { RailIcon } from '../../shared/icons/rail';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import {
@@ -239,11 +240,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                 toggle(!expanded);
               }}
             >
-              <span
-                className="rail-glyph"
-                aria-hidden="true"
-                data-navigation-icon="rail-settings"
-              />
+              <RailIcon name="settings" />
             </summary>
             <AnimatePresence>
               {expanded && (

@@ -1,5 +1,5 @@
 import { t } from '../locales/common';
-import { HOME_ORIGIN, HOME_PATH_PREFIX } from '../home/api';
+import { HOME_ORIGIN, HOME_PATH_PREFIX, type HomeFileEntry, type HomeFileList } from '../home/api';
 
 /** Public delivery metadata. Credentials are never part of this protocol. */
 export interface BeingFile {
@@ -23,6 +23,34 @@ export function workspacePath(value: unknown, root = false): string {
   )
     throw new Error(t('relativePathRequired'));
   return value;
+}
+
+export function workspaceListing(
+  raw: HomeFileList,
+  directory: string,
+  message: (key: 'listFailed' | 'invalidList') => string,
+): HomeFileList {
+  if (!raw || !Array.isArray(raw.entries)) throw new Error(message('listFailed'));
+  const seen = new Set<string>();
+  return {
+    entries: raw.entries.map((entry): HomeFileEntry => {
+      const file = workspacePath(entry?.path);
+      if (
+        !entry ||
+        typeof entry.name !== 'string' ||
+        !entry.name ||
+        entry.name.includes('/') ||
+        file !== (directory ? directory + '/' : '') + entry.name ||
+        seen.has(file) ||
+        !['file', 'directory'].includes(entry.type) ||
+        !Number.isSafeInteger(entry.size) ||
+        entry.size < 0
+      )
+        throw new Error(message('invalidList'));
+      seen.add(file);
+      return { name: entry.name, path: file, type: entry.type, size: entry.size };
+    }),
+  };
 }
 
 /** null means an ordinary URL; an empty reference is a malformed private-file URL. */

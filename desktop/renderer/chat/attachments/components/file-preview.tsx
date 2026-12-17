@@ -26,7 +26,8 @@ export function AttachmentFilePreview({
   endpoint: string;
 }) {
   const host = useContext(ChatHostContext);
-  const previews = useContext(HomeFilePreview);
+  const source = useContext(HomeFilePreview);
+  const previews = source?.browser ? undefined : source;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const retryRemote = useRef(false);

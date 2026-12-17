@@ -12,20 +12,3 @@
   flex: 1;
   min-height: 0;
 }
-
-.web-chat-tools {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 24px 6px;
-  gap: 8px;
-}
-
-.web-chat-tools button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  font-size: var(--font-xs);
-  border-radius: var(--radius-xs);
-  color: var(--secondary);
-}

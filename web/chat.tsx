@@ -1,4 +1,5 @@
 import './language';
+import { WebFilePreviews } from './file-previews';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import { useEffect } from 'react';
 import { ConnectorCardRenderer } from '../desktop/renderer/chat/components/connector-card';
@@ -40,7 +41,9 @@ function WebChat() {
     <WebConnectorSession connection={connection}>
       <ConnectorCardRenderer.Provider value={WebConnectorCard}>
         <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
-          <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />
+          <WebFilePreviews connection={connection}>
+            <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />
+          </WebFilePreviews>
         </GenerationQueryContext.Provider>
       </ConnectorCardRenderer.Provider>
     </WebConnectorSession>

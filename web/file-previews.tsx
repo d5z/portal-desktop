@@ -1,0 +1,125 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { HOME_BASE_URL, type HomeFilePreview as FileData } from '../desktop/shared/home/api';
+import {
+  HomeFileContent,
+  OfficeCover,
+} from '../desktop/renderer/home/components/home-file-preview';
+import {
+  HomeFilePreview,
+  staticDocument,
+} from '../desktop/renderer/shared/components/being-file-cover';
+import { HomeFileAction } from '../desktop/renderer/shared/components/being-files';
+import { ChatOverlayRoot } from '../desktop/renderer/shared/components/chat-host';
+import { Dialog } from '../desktop/renderer/shared/components/dialog';
+import { deliveryPreview } from '../desktop/renderer/shared/services/delivery-preview';
+import { t as common } from '../desktop/renderer/shared/locales/common';
+import type { WebConnection } from './connection';
+import { readFile } from './home';
+import { t } from './locales';
+
+export function WebFilePreviews({
+  connection,
+  children,
+}: {
+  connection: WebConnection;
+  children: ReactNode;
+}) {
+  const [opened, setOpened] = useState<{ path: string; file?: FileData; error?: string }>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const previews = useMemo(() => {
+    const queue = deliveryPreview(
+      {
+        preview: (path) => readFile(connection, path, AbortSignal.timeout(30000)),
+      },
+      false,
+    );
+    return {
+      ...queue,
+      browser: true,
+      OfficeCover,
+      scope: connection.endpoint,
+      identityKey: connection.name,
+      showDirectory: () => window.open(HOME_BASE_URL, '_blank', 'noopener,noreferrer'),
+    };
+  }, [connection]);
+  async function open(path: string, action = 'preview') {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setOpened({ path });
+    try {
+      const blob = await previews.load({ path }, controller.signal);
+      const name = path.split('/').pop()!;
+      if (controller.signal.aborted) return;
+      if (action === 'download') {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        setOpened(undefined);
+      } else {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (!controller.signal.aborted) setOpened({ path, file: { path, name, bytes } });
+      }
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setOpened({ path, error: error instanceof Error ? error.message : t('homeUnavailable') });
+    }
+  }
+  const close = () => {
+    request.current?.abort();
+    setOpened(undefined);
+  };
+  return (
+    <>
+      <ChatOverlayRoot.Provider value={document.getElementById('root')}>
+        <HomeFilePreview.Provider value={previews}>
+          <HomeFileAction.Provider value={open}>{children}</HomeFileAction.Provider>
+        </HomeFilePreview.Provider>
+      </ChatOverlayRoot.Provider>
+      {opened && (
+        <Dialog
+          open
+          onClose={close}
+          className="web-file-dialog"
+          aria-labelledby="web-preview-title"
+        >
+          <header>
+            <strong id="web-preview-title">{opened.path.split('/').pop()}</strong>
+            {opened.file && (
+              <button onClick={() => void open(opened.path, 'download')}>
+                {common('downloadOriginal')}
+              </button>
+            )}
+            <button onClick={close} aria-label={common('close')}>
+              ×
+            </button>
+          </header>
+          <div className="client-file-viewer">
+            {opened.error ? (
+              <div role="alert">
+                <p>{opened.error}</p>
+                <a href={HOME_BASE_URL} target="_blank" rel="noreferrer">
+                  {t('openHome')} ↗
+                </a>
+              </div>
+            ) : !opened.file ? (
+              <p role="status">{t('connecting')}</p>
+            ) : /\.html?$/i.test(opened.file.name) ? (
+              <iframe
+                sandbox=""
+                referrerPolicy="no-referrer"
+                title={opened.file.name}
+                srcDoc={staticDocument(new TextDecoder().decode(opened.file.bytes), false, true)}
+              />
+            ) : (
+              <HomeFileContent file={opened.file} source={false} />
+            )}
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}

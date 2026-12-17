@@ -1,4 +1,10 @@
-import type { DesktopTheme, ThemeFonts } from '../../shared/theme';
+import { presentColorScheme } from './color-scheme';
+import {
+  defaultThemes,
+  type DesktopTheme,
+  type ThemeFonts,
+  type ThemeVariant,
+} from '../../shared/theme';
 
 const fallbackUI =
   "system-ui, 'Microsoft YaHei UI', 'PingFang SC', 'Being Noto Sans SC', sans-serif";
@@ -69,4 +75,12 @@ export function applyDesktopTheme(
     if (theme && value) root.style.setProperty(key, value);
     else root.style.removeProperty(key);
   }
+}
+
+export function applyPortalTheme(variant: ThemeVariant, palette = defaultThemes[variant]) {
+  const root = document.documentElement;
+  presentColorScheme(variant);
+  root.toggleAttribute('data-portal-light', palette === defaultThemes.light);
+  root.toggleAttribute('data-portal-dark', palette === defaultThemes.dark);
+  applyDesktopTheme(palette, root);
 }

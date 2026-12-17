@@ -44,42 +44,6 @@ body[data-view='chat'] {
     }
     .being-tabs {
       width: 100%;
-      background: var(--dialogue-inset);
-    }
-    .being-tabs > button[aria-selected='true'] {
-      background: var(--dialogue-card);
-    }
-    @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-      .being-tabs {
-        position: relative;
-        isolation: isolate;
-        --segments-inset: 3px;
-        --segments-gap: 2px;
-        &::before {
-          content: '';
-          position: absolute;
-          inset: 3px auto 3px 3px;
-          width: calc((100% - 10px) / 3);
-          border-radius: var(--radius-compact);
-          background: var(--dialogue-card);
-          box-shadow: var(--segment-shadow);
-          transition: translate 240ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        &:has(#being-library-tab[aria-selected='true'])::before {
-          translate: calc(100% + 2px);
-        }
-        &:has(#being-computer-tab[aria-selected='true'])::before {
-          translate: calc(200% + 4px);
-        }
-        > button {
-          position: relative;
-          transition: color 160ms ease-out;
-          &[aria-selected='true'] {
-            background: transparent;
-            box-shadow: none;
-          }
-        }
-      }
     }
     .being-info-content {
       overflow-x: hidden;

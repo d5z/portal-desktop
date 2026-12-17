@@ -1,0 +1,71 @@
+@use '../../desktop/renderer/shared/styles/model-settings';
+@use '../../desktop/renderer/app/styles/settings/options';
+@use '../../desktop/renderer/app/styles/settings/connectors';
+@use '../../desktop/renderer/app/styles/settings/connector-surface';
+@use '../../desktop/renderer/connectors/styles/settings' as connector-settings;
+@use '../../desktop/renderer/app/styles/settings/appearance';
+@use '../../desktop/renderer/app/styles/settings/general';
+@use '../../desktop/renderer/app/styles/settings/shortcuts';
+@use '../../desktop/renderer/app/styles/settings/surface-base';
+@use '../../desktop/renderer/app/styles/settings/dialog-layout';
+@use '../../desktop/renderer/app/styles/settings/dialog-content';
+@use '../../desktop/renderer/app/styles/settings/responsive';
+@use '../../desktop/renderer/app/styles/settings/frame';
+@use '../../desktop/renderer/app/styles/settings/services';
+@use '../../desktop/renderer/app/styles/settings/portal';
+@use '../../desktop/renderer/app/styles/settings/controls';
+@use '../../desktop/renderer/app/styles/settings/navigation';
+
+#client-settings-dialog {
+  padding: 0;
+  color: var(--text);
+  .client-settings-content {
+    height: 100%;
+    width: 100%;
+    min-height: 0;
+    flex: 1;
+  }
+  .settings-tabs {
+    overflow-y: auto;
+  }
+  .settings-inline-body {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  .town-connection-state {
+    padding: 12px 16px;
+    margin-top: 16px;
+  }
+  .web-home-inline .dialog-body {
+    padding: 0;
+    overflow: visible;
+  }
+  #settings-panel {
+    width: 100%;
+  }
+  @media (max-width: 720px) {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    .settings-tabs {
+      flex-direction: row;
+      overflow-y: hidden;
+    }
+    .settings-item {
+      flex-wrap: wrap;
+    }
+    .settings-item-control,
+    .desktop-theme-toolbar {
+      max-width: 100%;
+      min-width: 0;
+    }
+    .desktop-theme-toolbar {
+      width: auto;
+      flex-wrap: wrap;
+    }
+  }
+}

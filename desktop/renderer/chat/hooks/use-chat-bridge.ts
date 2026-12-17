@@ -1,3 +1,4 @@
+import { applyPortalTheme } from '../../shared/desktop-theme';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { t } from '../../locales/chat';
 import { useFloatingComposer } from '../components/floating-composer';
@@ -61,7 +62,10 @@ export function useChatBridge(
           setPanel((current) => (current === value ? null : value));
           setPanelReturnsToSettings(Boolean(value && returnToSettings));
         },
-        theme: setTheme,
+        theme: (value, palette) => {
+          if (mobileWeb) applyPortalTheme(value, palette);
+          else setTheme(value);
+        },
         reading: setReadingSize,
         topInset: setTopInset,
         reasoning: (show) => {
@@ -163,8 +167,9 @@ export function useChatBridge(
     if (mobileWeb) bridge.send({ type: 'beings:chat-panel', panel });
   }, [bridge, mobileWeb, panel]);
   useEffect(() => {
-    if (!state.host) document.documentElement.dataset.theme = theme;
-  }, [theme, state]);
+    if (mobileWeb) applyPortalTheme(theme);
+    else if (!state.host) document.documentElement.dataset.theme = theme;
+  }, [theme, state, mobileWeb]);
   useEffect(() => {
     if (!state.host) document.title = state.name;
   }, [state.name, state]);

@@ -1,5 +1,5 @@
 import { useLocale } from '../../shared/hooks/use-locale';
-import { localized } from '../../../shared/i18n';
+import { baseSettingsTabs } from './settings-tabs';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -35,31 +35,6 @@ import { NotificationSettings } from './notification-settings';
 import { PortalSettings } from './portal-settings';
 import { ShortcutSettings } from './shortcut-settings';
 
-const baseSettingsTabs = localized(() => [
-  { id: 'portal', label: 'Portal', group: 'connection', icon: 'settings-portal' as const },
-  { id: 'town', label: 'Town', group: 'connection', icon: 'settings-town' as const },
-  {
-    id: 'work-agents',
-    label: t('executors'),
-    group: 'connection',
-    icon: 'lucide-sliders-horizontal' as const,
-  },
-  { id: 'models', label: t('models'), group: 'workspace', icon: 'settings-models' as const },
-  {
-    id: 'appearance',
-    label: t('appearanceReading'),
-    group: 'workspace',
-    icon: 'settings-appearance' as const,
-  },
-  {
-    id: 'shortcuts',
-    label: t('keyboardShortcuts'),
-    group: 'workspace',
-    icon: 'keyboard-20' as const,
-  },
-  { id: 'general', label: t('general'), group: 'workspace', icon: 'menu-settings' as const },
-  { id: 'apps', label: t('apps'), group: 'extensions', icon: 'web-grid' as const },
-]);
 export const ClientSettings = memo(function ClientSettings({ model }: { model: AppModel }) {
   useLocale();
 

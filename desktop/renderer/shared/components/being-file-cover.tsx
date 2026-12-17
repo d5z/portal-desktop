@@ -18,6 +18,7 @@ import styles from './being-files.module.scss';
 export const HomeFilePreview = createContext<
   | (ReturnType<typeof deliveryPreview> & {
       showDirectory: (path: string) => void;
+      browser?: boolean;
       identityKey: string;
       scope: string;
       OfficeCover: ComponentType<{
@@ -88,13 +89,13 @@ export function useDeliveryViewport<T extends HTMLElement>() {
   return { ref, visible };
 }
 
-function staticDocument(text: string, markdown: boolean) {
+export function staticDocument(text: string, markdown: boolean, scrollable = false) {
   const template = document.createElement('template');
   template.innerHTML = markdown ? marked.parse(text, { async: false }) : text;
   template.content
     .querySelectorAll('script,iframe,object,embed,base,link,meta,template,noscript')
     .forEach((node) => node.remove());
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html{overflow:hidden;color-scheme:light;background:white}body{font:16px/1.5 system-ui;margin:20px}*{animation:none!important;transition:none!important}</style>${template.innerHTML}`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html{overflow:${scrollable ? 'auto' : 'hidden'};color-scheme:light;background:white}body{font:16px/1.5 system-ui;margin:20px}*{animation:none!important;transition:none!important}</style>${template.innerHTML}`;
 }
 
 function TextCover({

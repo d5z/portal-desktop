@@ -20,11 +20,6 @@
   border-radius: var(--radius-lg);
 }
 
-.web-chat-refresh {
-  min-width: 44px;
-  min-height: 44px;
-}
-
 .web-chat-refresh[aria-busy='true'] svg {
   animation: web-refresh-spin 1s linear infinite;
 }

@@ -1,19 +1,21 @@
+@use '../../desktop/renderer/shared/styles/dialogue-palette';
 @use '../../desktop/renderer/shared/styles/chat-palette';
 
 :root {
+  @include dialogue-palette.colors;
   --ios-blue: var(--chat-link);
-  --ios-bg: var(--workspace-panel);
-  --ios-card: var(--neutral-raised);
-  --ios-label: var(--neutral-text);
+  --ios-bg: var(--dialogue-canvas);
+  --ios-card: var(--dialogue-card);
+  --ios-label: var(--dialogue-ink);
   --ios-secondary: var(--neutral-secondary);
-  --ios-separator: var(--neutral-border);
+  --ios-separator: var(--dialogue-edge);
   --ios-soft-blue: color-mix(in srgb, var(--chat-link) 10%, transparent);
   --bg: var(--ios-bg);
   --text: var(--ios-label);
   --secondary: var(--neutral-secondary);
   --muted: var(--neutral-tertiary);
   --line: var(--ios-separator);
-  --surface: var(--neutral-inset);
+  --surface: var(--dialogue-inset);
   --control: var(--ios-card);
   --hover: var(--neutral-card);
   --accent: var(--chat-action);

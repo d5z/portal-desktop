@@ -18,10 +18,7 @@ export class TownPairing {
   token = '';
   private auth?: Pick<Awaited<ReturnType<TownAPI['townAuth']>>, 'warning' | 'display'>;
   private notice?:
-    | 'automaticPairingCanceledBeingMayStill'
-    | 'enterAPairingCodeManually'
-    | 'deviceUnpaired'
-    | 'connectedToTown';
+    'automaticPairingCanceledBeingMayStill' | 'enterAPairingCodeManually' | 'deviceUnpaired';
   private failure?: { message: string } | 'enterTownCredentials' | 'cancelPairingFailed';
 
   get status() {
@@ -35,9 +32,8 @@ export class TownPairing {
       live?.phase === 'connected'
         ? t('townConnected')
         : (live && liveStatusText(live)) || t('credentialsPending');
-    return this.auth.display
-      ? t('pairingSavedDisplay', { display: this.auth.display }) + ' ' + connection
-      : connection;
+    const display = live?.display || this.auth.display;
+    return display ? t('pairingSavedDisplay', { display }) + ' ' + connection : connection;
   }
 
   get error() {
@@ -65,7 +61,7 @@ export class TownPairing {
     this.busy = this.loading = this.open = false;
     this.token = this.pairCode = '';
   }
-  async show() {
+  async show(summary = false) {
     this.onOpen();
     if (this.open) return;
     const revision = ++this.revision;
@@ -87,6 +83,7 @@ export class TownPairing {
       this.chatBeing = state.chatBeing || '';
       this.manual = !this.chatBeing;
       this.configured = state.configured;
+      if (summary && state.configured) this.open = false;
       this.auth = { display: state.display, warning: state.warning };
     } catch (error) {
       if (revision === this.revision) {
@@ -111,7 +108,6 @@ export class TownPairing {
       return false;
     }
     if (revision !== this.revision) return false;
-    if (!this.open) return true;
     this.autoPairId = undefined;
     ++this.revision;
     this.busy = false;
@@ -131,10 +127,12 @@ export class TownPairing {
   }
   private complete(clear: boolean) {
     this.configured = !clear;
-    this.notice = clear ? 'deviceUnpaired' : 'connectedToTown';
+    this.notice = clear ? 'deviceUnpaired' : undefined;
+    this.auth = {};
     this.token = this.pairCode = '';
     this.open = this.busy = false;
     this.autoPairId = undefined;
+    this.changed();
     return this.onPaired(clear);
   }
   async autoPair() {

@@ -28,6 +28,11 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+.web-login {
+  height: var(--web-viewport-height, 100dvh);
+  color: var(--text);
+}
+
 .web-app {
   position: fixed;
   top: var(--web-viewport-offset, 0);

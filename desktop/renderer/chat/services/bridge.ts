@@ -243,7 +243,7 @@ export function createChatBridge(state: ChatState) {
       floatingComposer?(name: string | null): void;
       floatingComposerPlacement?(placement: FloatingComposerPlacement): void;
       panel(value: ChatPanel, returnToSettings?: boolean): void;
-      theme(value: 'light' | 'dark'): void;
+      theme(value: 'light' | 'dark', palette?: ReturnType<typeof normalizeDesktopTheme>): void;
       reading(value: number): void;
       topInset?(value: number): void;
       reasoning?(show: boolean): void;
@@ -564,13 +564,13 @@ export function createChatBridge(state: ChatState) {
         case 'beings:shortcut-bindings':
           if (!state.host) receiveShortcutBindings(data.bindings);
           return;
-        case 'beings:appearance':
+        case 'beings:appearance': {
           if (data.toastHost === true) {
             state.toastHosted = true;
             state.changed();
           }
+          const palette = normalizeDesktopTheme(data.palette);
           if ('palette' in data) {
-            const palette = normalizeDesktopTheme(data.palette);
             if (!state.host) applyDesktopTheme(palette);
             state.desktopThemeContext =
               palette && (data.theme === 'light' || data.theme === 'dark')
@@ -582,8 +582,9 @@ export function createChatBridge(state: ChatState) {
                   }
                 : undefined;
           }
-          if (data.theme === 'light' || data.theme === 'dark') ui.theme(data.theme);
+          if (data.theme === 'light' || data.theme === 'dark') ui.theme(data.theme, palette);
           return;
+        }
         case 'beings:reasoning-display':
           if (typeof data.show === 'boolean') ui.reasoning?.(data.show);
           return;
