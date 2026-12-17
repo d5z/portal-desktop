@@ -40,6 +40,8 @@ Choose **Settings → General → Display language** for English, Simplified Chi
 | Tools | Manage apps, Kits and plugins and review their access |
 | Settings | Choose a model, appearance, permissions and background behavior, check for updates and export diagnostics |
 
+When you send a local file in the main desktop chat, Heart receives its verified absolute path so your Being can locate the original. The path can include your system username and folder names. Editing the original requires an explicit request and local write access.
+
 ## Build a plugin
 
 - Follow the [first plugin walkthrough](DEVELOPER-API-SDK.md#快速开始) to put text into a conversation draft with a manifest and an HTML page.

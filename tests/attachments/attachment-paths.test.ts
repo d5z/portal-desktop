@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,39 @@ const connection = parseConnection('https://echo.beings.town/alice/?token=fixtur
 const scene = { scene_id: 'room', scene_meta: { client: 'test', scene_label: 'Room' } };
 const client_ref = 'msg_' + 'a'.repeat(64);
 const guide = attachmentContextHeading + '\n附件："稿件.txt"\n云端解析结果';
+
+it('publishes the original path only after its binding is saved and allows retry', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'town-binding-'));
+  try {
+    const manager = new AttachmentDownloads(
+      root,
+      async () => undefined,
+      async () => '',
+    );
+    const file = path.join(root, 'notes.txt');
+    await writeFile(file, 'notes');
+    const token = (await manager.registerSource(file))!;
+    const checksum = createHash('sha256').update('notes').digest('hex');
+    const bind = () =>
+      manager.bindSource(token, connection.endpoint, 'att_notes', checksum, 'room');
+    const paths = () =>
+      manager.sourcePaths(
+        connection.endpoint,
+        'room',
+        [{ id: 'att_notes', token }],
+        new AbortController().signal,
+      );
+    const blocked = path.join(root, 'attachment-downloads.json.tmp');
+    await mkdir(blocked);
+    await expect(bind()).rejects.toThrow();
+    expect(await paths()).toEqual({});
+    await rm(blocked, { recursive: true });
+    await bind();
+    expect(await paths()).toEqual({ 1: file });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('sends only the verified originals for this upload and room, preserving positions after restart', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-original-'));
@@ -225,4 +259,29 @@ it('pages oversized path lists intact before the parsed text', async () => {
   const page = JSON.parse(proxy.sceneContext(connection.endpoint, scene.scene_id, id));
   expect(page.text).toContain(JSON.stringify(paths));
   expect(page.text.endsWith(guide)).toBe(true);
+});
+
+it('budgets the Portal preamble together with inline paths and parser text', async () => {
+  const proxy = new ChatProxy(
+    () => connection,
+    async (_, init) => Response.json(JSON.parse(String(init?.body))),
+    scene,
+    undefined,
+    true,
+  );
+  const file = '/Users/local/Documents/稿件.txt';
+  proxy.attachmentSources = { bindSource: async () => {}, sourcePaths: async () => ({ 1: file }) };
+  const text = guide.padEnd(760, '字');
+  const response = await proxy.handle(
+    new Request('beings://chat/api/chat/stream', {
+      method: 'POST',
+      body: JSON.stringify({ message: '修改原件', scene_meta: { client_ref, guide: text } }),
+    }),
+  );
+  const meta = (await response.json()).scene_meta;
+  expect(fitsInlineGuide(meta.guide)).toBe(true);
+  expect(meta.guide).toContain('Portal');
+  expect(meta.guide).toContain(file);
+  const id = /"id":"([^"]+)"/.exec(meta.guide)![1];
+  expect(JSON.parse(proxy.sceneContext(connection.endpoint, scene.scene_id, id)).text).toBe(text);
 });

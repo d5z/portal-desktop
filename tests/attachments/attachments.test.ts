@@ -13,6 +13,21 @@ const json = Response.json;
 const headers = {'X-Portal-Being-Endpoint':connection.endpoint,'X-Portal-Scene-Id':'room','Idempotency-Key':'stable-key'};
 afterEach(() => {vi.unstubAllEnvs();});
 describe('attachment main-process boundary', () => {
+  it('preserves parser errors and no-content responses at the network boundary', async () => {
+    const error = 'parser unavailable\n';
+    const proxy = new ChatProxy(() => connection, async () =>
+      new Response(error, {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}}), scene);
+    const request = () => new Request('beings://chat/api/media-jobs/job_one', {headers});
+    const response = await proxy.handle(request());
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(await response.text()).toBe(error);
+    const empty = new ChatProxy(() => connection, async () => new Response(null, {status: 204}), scene);
+    const result = await empty.handle(request());
+    expect(result.status).toBe(204);
+    expect(result.body).toBeNull();
+    expect(result.headers.has('Content-Type')).toBe(false);
+  });
   it('hashes and uploads bytes without forwarding Heart credentials to OSS', async () => {
     const calls: {url:string; init:RequestInit}[] = [];
     const fetcher = vi.fn(async (url: any, init: any) => {

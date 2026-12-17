@@ -52,12 +52,13 @@ export class AttachmentDownloads {
     await this.ready;
     const file = this.sources.get(token);
     if (file && file.sha256 === checksum) {
-      this.settings.files[JSON.stringify([endpoint, id, null])] = {
-        ...file,
-        sourceToken: token,
-        sourceScene: scene,
-      };
-      await this.persist();
+      await this.persist((settings) => {
+        settings.files[JSON.stringify([endpoint, id, null])] = {
+          ...file,
+          sourceToken: token,
+          sourceScene: scene,
+        };
+      });
       this.sources.delete(token);
     }
   }
@@ -81,14 +82,17 @@ export class AttachmentDownloads {
     }
     return paths;
   }
-  private persist() {
+  private persist(change: (settings: DownloadSettings) => void) {
     this.saving = this.saving
       .catch(() => {})
       .then(async () => {
+        const settings = { ...this.settings, files: { ...this.settings.files } };
+        change(settings);
         await mkdir(this.profile, { recursive: true });
         const file = path.join(this.profile, 'attachment-downloads.json');
-        await writeFile(file + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
+        await writeFile(file + '.tmp', JSON.stringify(settings), { mode: 0o600 });
         await rename(file + '.tmp', file);
+        this.settings = settings;
       });
     return this.saving;
   }
@@ -117,8 +121,9 @@ export class AttachmentDownloads {
     });
     const selected = await this.choosing;
     if (selected) {
-      this.settings.directory = selected;
-      await this.persist();
+      await this.persist((settings) => {
+        settings.directory = selected;
+      });
     }
     return selected;
   }
@@ -219,8 +224,9 @@ export class AttachmentDownloads {
                 throw new Error(t('downloadedFileFailedVerification'));
               signal.throwIfAborted();
               await rename(temporary, destination);
-              this.settings.files[key] = saved;
-              await this.persist();
+              await this.persist((settings) => {
+                settings.files[key] = saved;
+              });
               emit({ type: 'complete', downloaded: true });
             } catch {
               emit({

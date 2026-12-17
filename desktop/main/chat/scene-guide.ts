@@ -44,15 +44,14 @@ export class SceneGuides {
     let page: string | undefined;
     // Keep large parsed files and selections local. Do not slice JSON or turn a
     // partial set of instructions into an apparently complete one.
-    if (!fitsInlineGuide([originals, context, sourceHint].filter(Boolean).join('\n'))) {
+    const guide = (details: string) =>
+      [base, originals, details, sourceHint].filter(Boolean).join('\n');
+    if (!fitsInlineGuide(guide(context))) {
       let subject = clientRef?.startsWith('msg_') ? '附件解析资料' : '本轮详细资料';
       const notice = (id: string) =>
         `${subject}（${context.length} 字符）可通过 portal_client {"capability":"scene","operation":"scene.context","id":"${id}"} 分页读取。`;
       const newId = randomUUID();
-      if (
-        originals &&
-        !fitsInlineGuide([originals, notice(newId), sourceHint].filter(Boolean).join('\n'))
-      ) {
+      if (originals && !fitsInlineGuide(guide(notice(newId)))) {
         subject = '附件本地原件路径及解析资料';
         context = originals + '\n' + context;
         originals = '';
@@ -70,7 +69,7 @@ export class SceneGuides {
     const room = this.rooms.get(key) ?? new GuideDelivery('');
     this.rooms.set(key, room);
     // History must retain the Work reference even when client_ref names an attachment.
-    const pending = room.prepare([base, originals, context, sourceHint].filter(Boolean).join('\n'));
+    const pending = room.prepare(guide(context));
     return {
       scene_meta: {
         client,

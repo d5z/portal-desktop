@@ -138,15 +138,30 @@ try {
   const failures = [];
   for (const width of [1100, 375, 320]) {
     await page.setViewportSize({ width, height: 1800 });
-    const sizes = await page
+    const cards = await page
       .locator('.message-push-bubble .image-generation-grid')
-      .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().width)));
-    assert.equal(sizes.length, 5);
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const bubble = node.closest('.message-push-bubble');
+          const style = getComputedStyle(bubble);
+          return {
+            grid: node.clientWidth,
+            bubble: bubble.clientWidth,
+            available:
+              bubble.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          };
+        }),
+      );
+    assert.equal(cards.length, 5);
+    // A desktop generation occupies a 300px bubble, including its two 18px insets.
+    const sizes = cards.map((card) => card.grid);
     if (
-      Math.min(...sizes) < (width > 400 ? 280 : 100) ||
+      cards.some((card) => Math.abs(card.available - card.grid) > 1) ||
+      (width > 400 && cards.slice(0, 4).some((card) => card.bubble !== 300)) ||
+      Math.min(...sizes) < (width > 400 ? 300 - 2 * 18 : 100) ||
       Math.max(...sizes.slice(0, 4)) - Math.min(...sizes.slice(0, 4)) > 1
     )
-      failures.push({ width, sizes });
+      failures.push({ width, cards });
     const range = page.locator('.audio-waveform input');
     const seek = await range.boundingBox();
     if (!seek || seek.width < 44 || seek.height < 44) failures.push({ width, seek });

@@ -746,7 +746,10 @@ export function createSceneOutbox(
     dispose() {
       disposed = true;
       clearTimeout(drainTimer);
-      for (const queued of [...sendQueue]) detachQueued(queued);
+      for (const queued of [...sendQueue]) {
+        queued.controller.abort();
+        detachQueued(queued);
+      }
       state.queued = 0;
       if (!dispatching) closeQueueStore();
     },

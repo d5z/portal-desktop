@@ -67,7 +67,7 @@ export class ChatProxy {
     { key: string; digest: string; reference?: string } | undefined
   >();
   private lastWorkSource?: {
-    endpoint: string;
+    key: string;
     reference: string;
     source: { sceneId: string; seq: number };
   };
@@ -110,28 +110,26 @@ export class ChatProxy {
     signal: AbortSignal,
   ) {
     const connection = this.getConnection();
-    if (connection?.endpoint !== endpoint) return;
+    if (signal.aborted || connection?.endpoint !== endpoint) return;
     if (reference !== undefined && !/^(?:[0-9a-f]{24}|[0-9a-f-]{36})$/.test(reference)) return;
     const key = sceneKey(connection, sceneId);
     const turn = this.activeChatTurn(key);
     if (!reference && !turn) return;
     const cached = this.lastWorkSource;
-    if (
-      reference &&
-      cached?.endpoint === endpoint &&
-      cached.reference === reference &&
-      cached.source.sceneId === sceneId
-    )
-      return cached.source;
+    if (reference && cached?.key === key && cached.reference === reference) return cached.source;
     const history = upstreamRequest(new Request('beings://chat/api/history?limit=100'), connection);
     const marker =
       reference && (reference.length === 24 ? ' → ' + reference : sourcePrefix + reference);
+    const controller = new AbortController();
+    const lookup = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(2500)]);
+    this.requests.add(controller);
     try {
       const response = await this.fetchUpstream(history.url, {
         headers: history.headers,
         redirect: 'error',
         credentials: 'omit',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+        cache: 'no-store',
+        signal: lookup,
       });
       if (!response.ok) return;
       const data = (await response.json()) as {
@@ -143,6 +141,8 @@ export class ChatProxy {
           scene_meta?: { client_ref?: string; guide?: string };
         }[];
       };
+      const current = this.getConnection();
+      if (lookup.aborted || !current || sceneKey(current, sceneId) !== key) return;
       const users = data.messages?.filter(
         (row) =>
           row.role === 'user' &&
@@ -166,7 +166,7 @@ export class ChatProxy {
         : undefined;
       if (matches?.length === 1 && reference) {
         const source = { sceneId, seq: matches[0].seq };
-        if (reference.length === 36) this.lastWorkSource = { endpoint, reference, source };
+        if (reference.length === 36) this.lastWorkSource = { key, reference, source };
         return source;
       }
       // Without a verified marker, link only a unique match for the same live user turn.
@@ -177,6 +177,8 @@ export class ChatProxy {
         return { sceneId, seq: exact[0].seq };
     } catch {
       /* The task can still keep its conversation when history is unavailable. */
+    } finally {
+      this.requests.delete(controller);
     }
   }
   async handle(request: Request): Promise<Response> {

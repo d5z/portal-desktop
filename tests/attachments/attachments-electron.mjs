@@ -61,7 +61,15 @@ try {
         if(p.endsWith('/parsed')){const att=p.split('/')[3];return Response.json({attachment_id:att,parse_result_id:'result_'+att,complete:true,total_segments:1,segments:[{text:'合成测试解析内容',location:{page:1}}],next_cursor:null,artifacts:[]});}
         if(p.endsWith('/content')){const f=files.find(f=>f.id===p.split('/')[3]);return Response.json({filename:f.filename,mime:f.mime,size:f.size,checksum:f.sha256,download:{url:'https://fixture.oss-cn-shanghai.aliyuncs.com/'+f.id,method:'GET',headers:{}}});}
         if(p==='/api/attachment-messages'&&init.method!=='POST')return Response.json({messages:created&&delivery!=='accepted'?[view()]:[],next_cursor:null});
-        if(p.startsWith('/api/attachment-messages')){created=true;if(init.method==='POST'){const b=JSON.parse(init.body);if(b.delivery_status)delivery=b.delivery_status;}return Response.json(view());}
+        if(p.startsWith('/api/attachment-messages')){
+          created=true;
+          if(init.method==='POST'){
+            const b=JSON.parse(init.body);
+            if(p==='/api/attachment-messages')globalThis.fixture.uploadOrder=b.attachment_ids.map(id=>files.find(f=>f.id===id).filename);
+            if(b.delivery_status)delivery=b.delivery_status;
+          }
+          return Response.json(view());
+        }
         if(p.endsWith('/api/history'))return Response.json({messages:history});
         if(p.endsWith('/api/stream/active'))return textStream ? Response.json({stream_id:'probe',scene_id:'room',origin:'human',finished:false,next_seq:liveEvents.length+1,events:liveEvents}) : new Response(null,{status:204});
         if(p.endsWith('/api/chat/stream')){
@@ -105,8 +113,8 @@ try {
   await page.locator('#input').fill('请分析附件');await page.locator('#send-btn').click();
   const pending = page.getByRole('list',{name:/待发送消息/});
   const pendingRow = pending.getByRole('listitem',{name:/请分析附件/});
-  const progress = pendingRow.getByRole('button',{name:/预览第 1 条待发消息/}).locator('.composer-queue-status');
-  await progress.getByText(/上传中|上传 \d+%|确认中/).waitFor();
+  const progress = pendingRow.getByRole('status');
+  await progress.filter({hasText:/上传中|上传 \d+%|确认中/}).waitFor();
   assert.equal(await pendingRow.locator('.composer-queue-drag-handle').count(),0);
   assert.deepEqual(await pendingRow.locator('.composer-queue-row-actions button').evaluateAll(buttons =>
     buttons.map(button=>button.getAttribute('aria-label'))),['取消排队：请分析附件']);
@@ -123,7 +131,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 20));
     }
   });
-  await progress.getByText('解析 1/1',{exact:true}).waitFor();
+  await progress.filter({hasText:/^解析 1\/1$/}).waitFor();
   await page.reload();
   await pending.getByRole('button',{name:/预览第 1 条待发消息/}).waitFor();
   assert.equal(await page.locator('.message.user').count(),0);
@@ -146,6 +154,8 @@ try {
   const sent=await application.evaluate(()=>globalThis.fixture.sends[0]);
   assert.equal(sent.attachments,undefined);
   assert.equal(sent.message,'请分析附件');
+  assert.deepEqual(await application.evaluate(()=>globalThis.fixture.uploadOrder),['sample.txt','pixel.png']);
+  assert.match(sent.scene_meta.guide,/sample\.txt"（第 1 个附件）/);
   assert.match(sent.scene_meta.guide,/合成测试解析内容/);
   assert.match(sent.scene_meta.guide,/"2":null/);
   assert.doesNotMatch(sent.scene_meta.guide,/pixel.png|FIXTURE_PARSE_FAILED/);
@@ -156,7 +166,7 @@ try {
   await page.locator('.attachment-card-host').nth(1).scrollIntoViewIfNeeded();
   await page.getByRole('button',{name:'预览 pixel.png',exact:true}).waitFor();
   const names=await page.locator('.attachment-card-host > section').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
-  assert.deepEqual(names,['sample.txt','pixel.png']);
+  assert.deepEqual(names,['pixel.png','sample.txt'],'Desktop groups photos above file rows');
   await page.waitForFunction(()=>document.querySelector('.attachment-image-thumbnail img')?.naturalWidth > 0);
   const fileCard = page.getByRole('region', { name: 'sample.txt' });
   const fileMenuTrigger = fileCard.getByRole('button', { name: 'sample.txt 文件操作' });

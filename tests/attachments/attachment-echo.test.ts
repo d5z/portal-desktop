@@ -166,6 +166,19 @@ describe('desktop attachment queue and echo',()=>{
     const uploads=requests.filter(p=>p==='/api/attachments').length, parses=requests.filter(p=>p.endsWith('/parse')).length;
     jobState='succeeded';current=await start();try{await vi.advanceTimersByTimeAsync(0);expect(posts).toHaveLength(1);expect(requests.filter(p=>p==='/api/attachments')).toHaveLength(uploads);expect(requests.filter(p=>p.endsWith('/parse'))).toHaveLength(parses);}finally{current.runtime.dispose();}
   });
+  it('stops polling when the runtime closes between parser requests', async () => {
+    jobState = 'running';
+    const {runtime} = await start();
+    await runtime.send('原始问题', [file()]);
+    await vi.advanceTimersByTimeAsync(0);
+    const polls = () => requests.filter(path => path === '/api/media-jobs/job_one').length;
+    expect(polls()).toBe(1);
+    runtime.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(polls()).toBe(1);
+    expect(posts).toHaveLength(0);
+    expect([...rows.values()][0].files[0].jobId).toBe('job_one');
+  });
   it('stops an in-flight upload through the same composer action',async()=>{
     const original=globalThis.fetch;let aborted=false;
     vi.stubGlobal('fetch',vi.fn((input:string,init:RequestInit={})=>{

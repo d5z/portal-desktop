@@ -237,11 +237,18 @@ export async function handleAttachment(
     body,
     request.headers.get('Idempotency-Key') || undefined,
   );
-  if (!local.pathname.endsWith('/content') || !response.ok)
-    return new Response(await bounded(response, 4 * 1024 * 1024), {
-      status: response.status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  if (!local.pathname.endsWith('/content') || !response.ok) {
+    const headers = new Headers({
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     });
+    const type = response.headers.get('Content-Type');
+    if (type) headers.set('Content-Type', type);
+    return new Response(response.body ? await bounded(response, 4 * 1024 * 1024) : null, {
+      status: response.status,
+      headers,
+    });
+  }
   const metadata = await json(response);
   if (
     !Number.isSafeInteger(metadata.size) ||
