@@ -1,7 +1,16 @@
 import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  type ComponentType,
+  type ComponentProps,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   chatConnectorOperation,
   connectorToolIdentity,
@@ -83,7 +92,7 @@ export function ConnectorRecord({
   bridge,
 }: {
   record: ChatConnectorRecord;
-  bridge?: ChatBridge;
+  bridge?: Pick<ChatBridge, 'connectorIcons'>;
 }) {
   const [catalog, setCatalog] = useState<{ iconURL?: string; description?: string }>();
   useEffect(() => {
@@ -175,7 +184,10 @@ export function ConnectorCard({
   onRecord,
 }: {
   entries: CardEntry[];
-  bridge: ChatBridge;
+  bridge: Pick<
+    ChatBridge,
+    'connectorCard' | 'enableConnectorBatch' | 'subscribeConnectorCards' | 'connectorIcons'
+  >;
   cancelled: boolean;
   onCancel: () => void;
   onContinue?: () => void;
@@ -614,3 +626,7 @@ export function ConnectorCard({
     </ConnectorRow>
   );
 }
+
+export const ConnectorCardRenderer = createContext<ComponentType<
+  ComponentProps<typeof ConnectorCard>
+> | null>(null);

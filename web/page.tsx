@@ -6,6 +6,7 @@ import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { installWebViewport } from './viewport';
+import { HomePanel } from './home-panel';
 import { Town } from '../desktop/renderer/town/page';
 import { TownModel } from '../desktop/renderer/town/models/town';
 import { definitions } from '../desktop/renderer/town/models/views';
@@ -69,6 +70,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const [connection, setConnection] = useState(readConnection);
   const [route, setRoute] = useState(readRoute);
   const [settings, setSettings] = useState(false);
+  const [showHome, setShowHome] = useState(false);
   const [pairPrompt, setPairPrompt] = useState<string>();
   useEffect(() => {
     void loadTownConnection()
@@ -84,6 +86,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const [search, setSearch] = useState('');
   const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState('connecting');
+  const [displayName, setDisplayName] = useState('');
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
   const [sceneActivity, setSceneActivity] = useState<ChatSceneStatuses['current']>();
   const sceneStatuses = useRef<ChatSceneStatuses>(null);
@@ -170,6 +173,9 @@ export function WebApp({ installation }: { installation: InstallController }) {
     navigate(view);
   };
   useEffect(() => {
+    setShowHome(false);
+    setDisplayName('');
+    setStatus('connecting');
     setChatSource('');
     setRefreshId('');
     setSceneGroup(undefined);
@@ -328,6 +334,12 @@ export function WebApp({ installation }: { installation: InstallController }) {
         size: appearanceRef.current.readingSize,
       });
     }
+    if (
+      data.type === 'beings:being-name' &&
+      typeof data.name === 'string' &&
+      data.name.length <= 128
+    )
+      setDisplayName(data.name.trim());
     if (data.type === 'beings:open-place' && typeof data.view === 'string')
       navigate(data.view, typeof data.id === 'string' ? data.id : undefined);
     if (
@@ -378,7 +390,11 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const themedLogo = theme === 'dark' ? logoWhite : logo;
   const searchTerm = search.trim().toLocaleLowerCase();
   return (
-    <div className="web-app" data-chat-panel={route.view === 'chat' ? chatPanel : undefined}>
+    <div
+      className="web-app"
+      data-view={route.view}
+      data-chat-panel={route.view === 'chat' ? chatPanel : undefined}
+    >
       <aside className="ios-sidebar">
         <a className="ios-brand" href="#chat" onClick={() => navigateTab('chat')}>
           <img src={themedLogo} alt="" />
@@ -386,7 +402,11 @@ export function WebApp({ installation }: { installation: InstallController }) {
         </a>
         <TabNavigation active={activeTab} navigate={navigateTab} />
 
-        <button className="ios-sidebar-profile" onClick={() => navigate('settings')}>
+        <button
+          className="ios-sidebar-profile"
+          aria-label={t('beingConnectionSettings')}
+          onClick={() => setSettings(true)}
+        >
           <span className="ios-sidebar-avatar">
             <img src={themedLogo} alt="" />
           </span>
@@ -421,10 +441,31 @@ export function WebApp({ installation }: { installation: InstallController }) {
               </button>
             )}
             <div>
-              <h1>{title}</h1>
+              <h1>{route.view === 'chat' ? displayName || connection?.name || 'Being' : title}</h1>
+              {route.view === 'chat' && connection && (
+                <small className="web-connection-state">
+                  <span className={`web-dot ${status === 'online' ? 'online' : ''}`} />
+                  {status === 'online'
+                    ? commonText('connected')
+                    : status === 'offline'
+                      ? t('notConnected')
+                      : t('connecting')}
+                </small>
+              )}
             </div>
           </div>
           <div className="ios-header-actions">
+            {route.view === 'chat' && (
+              <button
+                className="web-home-trigger"
+                aria-label="Being Home"
+                title="Being Home"
+                onClick={() => setShowHome(true)}
+              >
+                <Icon name="grid" size={18} />
+                <span>Being Home</span>
+              </button>
+            )}
             {route.view === 'chat' && connection && (
               <button
                 className="ios-round-button web-chat-refresh"
@@ -535,7 +576,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
               />
             )
           ) : (
-            <ChatWelcome connect={() => setSettings(true)} navigate={navigate} logo={themedLogo} />
+            <ChatWelcome connect={() => setSettings(true)} logo={themedLogo} />
           )}
         </section>
         <section className="ios-scroll-page" hidden={route.view === 'chat'}>
@@ -558,6 +599,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
               readingSize={readingSize}
               setReadingSize={setReadingSize}
               connect={() => setSettings(true)}
+              openHome={() => setShowHome(true)}
               pair={() => void town.pairing.show()}
               logo={themedLogo}
             />
@@ -574,6 +616,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
         <TabNavigation active={activeTab} navigate={navigateTab} mobile />
       </main>
       <TownAuth model={town} pairPrompt={pairPrompt} />
+      {showHome && <HomePanel connection={connection} close={() => setShowHome(false)} />}
       <TownComposer model={town} />
       <Dialog
         open={chatActions}

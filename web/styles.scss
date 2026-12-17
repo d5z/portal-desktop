@@ -15,9 +15,10 @@
 @use './styles/navigation';
 @use './styles/pages';
 @use './styles/chat';
-@use './styles/welcome';
+@use '../desktop/renderer/shared/styles/welcome';
 @use './styles/preferences';
 @use './styles/town' as web-town;
 @use './styles/scenes';
 @use './styles/responsive';
 @use './styles/install';
+@use './styles/workspace';

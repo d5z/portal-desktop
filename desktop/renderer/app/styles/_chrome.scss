@@ -1,3 +1,5 @@
+@use '../../shared/styles/welcome';
+
 .topbar {
   height: 54px;
   flex-shrink: 0;
@@ -64,110 +66,6 @@
   height: 100%;
   display: block;
   background: var(--workspace-panel);
-}
-
-#welcome {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 24px clamp(20px, 7%, 64px) clamp(24px, 8vh, 80px);
-  overflow: auto;
-}
-
-.welcome-intro {
-  text-align: center;
-}
-
-.welcome-logo {
-  display: inline-block;
-  width: 88px;
-  height: 88px;
-  object-fit: contain;
-  margin-bottom: 24px;
-  vertical-align: middle;
-}
-
-.welcome-intro h1 {
-  font:
-    600 clamp(26px, 4.5vw, 40px) / 1.25 'Songti SC',
-    'Noto Serif CJK SC',
-    Georgia,
-    serif;
-  margin-bottom: 12px;
-}
-
-.welcome-intro p {
-  max-width: 32em;
-  color: var(--secondary);
-  line-height: var(--lh-reading);
-  text-wrap: pretty;
-  margin-bottom: 24px;
-}
-
-.welcome-connect {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 44px;
-  gap: 12px;
-  border-radius: var(--radius-md);
-  padding: 10px 16px;
-  color: var(--button-text);
-  font-size: var(--font-ui);
-  font-weight: 550;
-  background: var(--accent);
-}
-
-.welcome-connect:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 86%, var(--bg));
-}
-
-.welcome-login .welcome-intro h1 {
-  font: 650 clamp(24px, 4vw, 29px) / 1.25 var(--font-sans);
-  margin-bottom: 14px;
-}
-
-.welcome-login .welcome-intro p {
-  font-size: 14px;
-  margin-bottom: 32px;
-}
-
-.welcome-connect.welcome-login-button {
-  width: min(100%, 188px);
-  min-height: 50px;
-  justify-content: space-between;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 8px 18px;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 14px;
-  font-weight: 400;
-}
-
-.welcome-connect.welcome-login-button:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.welcome-connect-arrow {
-  display: grid;
-  place-items: center;
-  flex: 0 0 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--text);
-  color: var(--workspace-panel);
-}
-
-@media (max-height: 440px) {
-  .welcome-logo {
-    width: 52px;
-    height: 52px;
-    margin-bottom: 12px;
-  }
 }
 
 .welcome-shortcuts {

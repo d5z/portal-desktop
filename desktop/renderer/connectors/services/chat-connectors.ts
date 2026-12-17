@@ -23,19 +23,27 @@ import {
 } from '../../../shared/home/api';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import type { AppModel } from '../../app/models/app';
+import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
+
+export type BrowserConnectorClient = Pick<AppModel, 'chatReauthorizationIntents'> & {
+  resources: ConnectorResources;
+  connection: { endpoint: string; being: string };
+};
+type ConnectorClient = AppModel | BrowserConnectorClient;
 
 const devConfirmations = new WeakMap<
-  AppModel,
+  ConnectorClient,
   Map<string, NonNullable<ChatConnectorCardState['toolBinding']>>
 >();
 
 const iconCatalogs = new WeakMap<
-  AppModel,
+  ConnectorClient,
   { scope: string; entries: Promise<ChatConnectorIconEntry[]> }
 >();
-const pendingCardReads = new WeakMap<AppModel, Map<string, Promise<unknown>>>();
+const pendingCardReads = new WeakMap<ConnectorClient, Map<string, Promise<unknown>>>();
 
-export async function chatConnectorIcons(app: AppModel): Promise<ChatConnectorIconEntry[]> {
+export async function chatConnectorIcons(app: ConnectorClient): Promise<ChatConnectorIconEntry[]> {
+  if ('resources' in app) return [];
   const home = app.api.home;
   const catalog = home?.connectors;
   if (!catalog) return [];
@@ -68,6 +76,13 @@ export async function chatConnectorIcons(app: AppModel): Promise<ChatConnectorIc
   return entries;
 }
 
+export function reauthorizationKey(
+  context: ConnectorContext,
+  action: ChatConnectorReauthorization,
+) {
+  return JSON.stringify([context.session, context.endpoint, context.account, action.reference]);
+}
+
 export function matchesReauthorizationIntent(
   state: HomeConnectorEnableState,
   id: string,
@@ -81,12 +96,14 @@ export function matchesReauthorizationIntent(
   );
 }
 
-async function chatConnectorHome(app: AppModel, current: () => boolean) {
-  const access = app.api.home?.connectorResources;
-  const settings = app.snapshot?.settings;
-  const home = app.homeState;
-  if (!access || (!settings?.hasToken && home?.desktopAccess !== 'home')) return null;
-  const resources = homeConnectorResources(access);
+async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
+  const browser = 'resources' in app;
+  const settings = browser ? app.connection : app.snapshot?.settings;
+  const home = browser ? undefined : app.homeState;
+  const access = browser ? undefined : app.api.home?.connectorResources;
+  if (!browser && !app.snapshot?.settings?.hasToken && home?.desktopAccess !== 'home') return null;
+  const resources = browser ? app.resources : access && homeConnectorResources(access);
+  if (!resources) return null;
   const context = await resources.context();
   const homeChat = home?.desktopAccess === 'home';
   if (
@@ -119,7 +136,7 @@ async function chatConnectorHome(app: AppModel, current: () => boolean) {
 }
 
 export async function runChatConnectorAction(
-  app: AppModel,
+  app: ConnectorClient,
   action: ChatConnectorAction,
   operation: ChatConnectorOperation,
   current: () => boolean,
@@ -130,7 +147,7 @@ export async function runChatConnectorAction(
 }
 
 async function resolveChatConnectorAction(
-  app: AppModel,
+  app: ConnectorClient,
   action: ChatConnectorAction,
   operation: ChatConnectorOperation,
   current: () => boolean,
@@ -166,12 +183,7 @@ async function resolveChatConnectorAction(
       )
         return null;
       const reauthorizationCard = { ...card, accountName: account.display_name || undefined };
-      const key = JSON.stringify([
-        context.session,
-        context.endpoint,
-        context.account,
-        action.reference,
-      ]);
+      const key = reauthorizationKey(context, action);
       const intent = app.chatReauthorizationIntents.get(key);
       if (intent) {
         const state = await get<HomeConnectorEnableState>(
@@ -185,7 +197,7 @@ async function resolveChatConnectorAction(
       }
       if (Date.parse(action.expires_at) <= Date.now())
         return { ...reauthorizationCard, status: 'expired' };
-      if (operation === 'reauthorize' && current()) {
+      if ('openAppSettings' in app && operation === 'reauthorize' && current()) {
         app.openAppSettings(
           { ...detail.app, icon_url: iconURL ?? null },
           { action, context, detail: detail.connector, key },
@@ -215,7 +227,7 @@ async function resolveChatConnectorAction(
       !detail.connector.accounts.some((account) => account.usable)
     )
       return null;
-    if (operation === 'connect' && current()) {
+    if ('openAppSettings' in app && operation === 'connect' && current()) {
       app.openAppSettings({ ...detail.app, icon_url: iconURL ?? null });
       return { ...card, status: 'connecting' };
     }
@@ -394,7 +406,7 @@ async function resolveChatConnectorAction(
 
 /** One Home transaction for the selected tools of one installation and account. */
 export async function enableChatConnectorBatch(
-  app: AppModel,
+  app: ConnectorClient,
   items: ChatConnectorBatchItem[],
   current: () => boolean,
 ): Promise<ChatConnectorBatchResult> {

@@ -1,0 +1,223 @@
+.web-home-trigger,
+.home-sections {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.web-home-trigger {
+  font-size: var(--font-sm);
+  padding: 10px;
+  border-radius: var(--radius-md);
+}
+.web-home {
+  width: min(580px, calc(100vw - 24px));
+  max-height: min(740px, 90dvh);
+  color: var(--text);
+  background: var(--control);
+  .dialog-body {
+    min-height: 210px;
+    overflow: auto;
+  }
+  .dialog-body > p,
+  .web-computer p,
+  .home-app-row p {
+    line-height: 1.6;
+    color: var(--secondary);
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+  }
+  .dialog-body button {
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    font-size: var(--font-sm);
+  }
+  a {
+    color: var(--chat-link);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  input {
+    width: 100%;
+  }
+}
+.home-sections {
+  margin-bottom: 18px;
+  button[aria-pressed='true'] {
+    background: var(--surface);
+    font-weight: 600;
+  }
+  button:last-child {
+    margin-inline-start: auto;
+    display: grid;
+    place-items: center;
+  }
+}
+.home-app-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--font-sm);
+  > div {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  p {
+    font-size: var(--font-xs);
+  }
+}
+.web-home .home-app-row button[role='switch'] {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  width: 42px;
+  min-height: 24px;
+  background: var(--neutral-tertiary);
+  border-radius: 99px;
+  &::after {
+    content: '';
+    width: 18px;
+    height: 18px;
+    background: white;
+    border-radius: 50%;
+  }
+  &[aria-checked='true'] {
+    justify-content: flex-end;
+    background: var(--chat-action);
+  }
+  &:disabled {
+    opacity: 0.55;
+  }
+}
+.web-computer {
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+.web-computer .primary {
+  background: var(--chat-action);
+  color: white;
+}
+@media (hover: hover) {
+  .web-home-trigger:hover,
+  .home-sections button:hover,
+  .web-chat-tools button:hover {
+    background: var(--surface);
+  }
+  .web-computer .primary:hover:not(:disabled) {
+    background: var(--chat-action-hover);
+  }
+}
+@media (min-width: 761px) {
+  .web-app {
+    background: var(--neutral-inset);
+    padding: 8px 8px 8px 0;
+  }
+  .web-main {
+    border: 1px solid var(--workspace-panel-border);
+    border-radius: 20px;
+  }
+  .ios-sidebar {
+    width: 76px;
+    padding: 10px 12px;
+    align-items: center;
+    background: transparent;
+    border: 0;
+  }
+  .ios-brand,
+  .ios-sidebar-profile {
+    padding: 0;
+    border: none;
+  }
+  .ios-brand span,
+  .ios-navigation span,
+  .ios-sidebar-profile > :not(:first-child) {
+    display: none;
+  }
+  .ios-brand img,
+  .ios-sidebar-avatar {
+    width: 46px;
+    height: 46px;
+    padding: 7px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--control);
+  }
+  .ios-navigation button {
+    padding: 12px;
+    justify-content: center;
+  }
+  .ios-header {
+    min-height: 64px;
+    padding: 10px 22px;
+  }
+  [data-view='chat'] .ios-header {
+    position: relative;
+    border: 0;
+    justify-content: flex-end;
+    > div:first-child {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100% - 530px);
+      text-align: center;
+    }
+    .ios-header-avatar {
+      display: none;
+    }
+    h1 {
+      font-size: var(--font-ui);
+    }
+  }
+  .web-chat-tools {
+    justify-content: center;
+    padding: 0 12px 4px;
+  }
+}
+@media (max-width: 760px) {
+  .web-home-trigger {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+  .web-home-trigger span {
+    display: none;
+  }
+  .ios-header-actions {
+    gap: 2px;
+  }
+  .ios-header {
+    padding-inline: 12px;
+    min-height: 60px;
+  }
+  .ios-header .web-connection-state {
+    justify-content: flex-start;
+  }
+  #welcome {
+    justify-content: safe center;
+  }
+  .web-home input {
+    font-size: 16px;
+  }
+}
+.web-connection-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: var(--font-xs);
+  color: var(--secondary);
+}
+.ios-header h1 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ios-header > div:first-child > div {
+  min-width: 0;
+}
