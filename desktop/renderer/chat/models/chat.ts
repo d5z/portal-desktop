@@ -5,6 +5,7 @@ import {
   readIntelligentUIPreference,
   saveIntelligentUIPreference,
 } from '../../shared/intelligent-ui/context';
+import type { WorkPlanDraft } from '../../shared/models/work-plan-draft';
 import { Store } from '../../shared/models/store';
 import { BeingModel } from './being-model';
 import { appendComposerDraft } from './composer-commands';
@@ -151,6 +152,7 @@ export class ChatState extends ChatEnvironment {
   set historyEpoch(epoch: string | null) {
     if (this.epoch === epoch) return;
     this.epoch = epoch;
+    this.workPlanDrafts = new Map();
     this.uiSnapshotStore = new UISnapshotStore();
     this.intelligentUISnapshots = {};
   }
@@ -177,6 +179,7 @@ export class ChatState extends ChatEnvironment {
     if (this.intelligentUIForMessage && scene === (this.currentScene.sceneId || 'global'))
       this.frameChanged();
   }
+  workPlanDrafts = new Map<string, WorkPlanDraft>();
   workSplits?: {
     sceneId: string;
     progress: import('../../../shared/work/split').WorkSceneProgress | null;

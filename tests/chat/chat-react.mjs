@@ -216,6 +216,7 @@ try {
   await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing-narrow.png'});
   assert(await plan.evaluate(el=>el.scrollWidth===el.clientWidth));
   await plan.screenshot({path:'test-results/work-plan-goal-brief-narrow.png'});
+  await frame.locator('.chat-index-tick').nth(7).click();
   const push = frame.locator('.message-push-bubble').filter({has:submittedPlan});
   await push.getByText('主动推送',{exact:true}).waitFor();
   await submittedPlan.getByRole('button',{name:'编辑原草案'}).click();
@@ -307,6 +308,11 @@ try {
   await plan.locator('..').screenshot({animations:'disabled',path:'test-results/work-plan-conversation.png'});
   await plan.getByLabel('预期结果').fill('交付可离线浏览的产品官网。');
   await briefMode.click();
+  await plan.getByText('交付可离线浏览的产品官网。',{exact:true}).waitFor();
+  // Scrolling a plan out of the virtual window must not discard edits or answers.
+  await frame.locator('.chat-index-tick').first().click();
+  await plan.waitFor({state:'detached'});
+  await frame.locator('.chat-index-tick').nth(9).click();
   await plan.getByText('交付可离线浏览的产品官网。',{exact:true}).waitFor();
   assert.equal(await plan.getByRole('textbox').count(),0);
   await detailsMode.click();

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { initializeLocale } from '../../desktop/shared/i18n';
 import { ChatState } from '../../desktop/renderer/chat/models/chat';
 import { composerUITarget } from '../../desktop/renderer/chat/models/composer-ui-target';
+import { WorkPlanDraft } from '../../desktop/renderer/shared/models/work-plan-draft';
 
 afterEach(() => {
   initializeLocale('zh');
@@ -15,6 +16,26 @@ function fixture() {
   state.draft = '保留我的草稿';
   return state;
 }
+
+it('retains only edited plans and isolates a late submission from replacement history', () => {
+  const state = fixture();
+  const key = state.intelligentUIStorageKey('profile', 'room', 12);
+  const draft = new WorkPlanDraft(
+    { kind: 'goal', title: 'Report', summary: '', questions: [], steps: [] },
+    true,
+    state.workPlanDrafts,
+    key,
+  );
+  expect(state.workPlanDrafts.size).toBe(0);
+  draft.update({ title: 'Edited report', pending: 'create' });
+  expect(state.workPlanDrafts.get(key)?.fields.title).toBe('Edited report');
+  expect(state.workPlanDrafts.has(state.intelligentUIStorageKey('profile', 'other', 12))).toBe(
+    false,
+  );
+  state.historyEpoch = 'replacement';
+  draft.update({ pending: undefined, receipt: 'sent' });
+  expect(state.workPlanDrafts.size).toBe(0);
+});
 
 const table = (guests: number) =>
   JSON.stringify({

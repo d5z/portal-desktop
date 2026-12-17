@@ -704,6 +704,7 @@ export function ChatMessages({
                         text={item.role === 'being' ? text : item.text}
                         messageId={item.id}
                         planReceipts={planReceipts.get(item.id)}
+                        planDrafts={state.workPlanDrafts}
                         subagentModels={canWriteWorkPlan ? progress?.subagentModels : undefined}
                         planProgress={
                           item.role === 'user' &&
