@@ -1016,7 +1016,12 @@ it('keeps shared prerequisites independent of hierarchy, manual launch and autom
     await network.collectResults();
     expect(briefs).toHaveLength(0);
     await command('update', { item_id: a.id, stage: 'review' });
-    expect(workAcceptanceEffects((await network.snapshot()).items!).get(a.id)?.map(row => row.id)).toEqual([x.id]);
+    const preview = async () => workAcceptanceEffects((await network.snapshot()).items!).get(a.id)?.map(row => row.id);
+    expect(await preview()).toEqual([x.id]);
+    await command('automate', { item_id: x.id, wakeup: { ...wakeup, kind: 'at', at: Date.now() + 60_000 } });
+    expect(await preview()).toBeUndefined();
+    await command('automate', { item_id: x.id, wakeup: { ...wakeup, kind: 'ready' } });
+    expect(await preview()).toEqual([x.id]);
     await command('update', { item_id: a.id, stage: 'done' });
     await network.collectResults();
     await network.collectResults();
@@ -2155,4 +2160,66 @@ it('tracks one finished conversation once, without launching or accepting a deli
     expect(saved.results?.entries).toMatchObject([{workItemId:id,summary:'三份访谈'}]);
     expect(fetcher).not.toHaveBeenCalled();
   }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+it('only awaits a result for a tracked conversation when its turn can still be collected', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-track-history-')));
+  const endpoint = 'fixture';
+  const tasks: SceneTask[] = [
+    { id: 'sub_history', sceneId: 'room', status: 'done', brief: 'Imported', createdAt: 1, endedAt: 2 },
+    { id: 'sub_current', sceneId: 'room', status: 'done', brief: 'Current', createdAt: 4, endedAt: 5 },
+  ];
+  try {
+    const store = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    await store.update(endpoint, data => { data.since = 3; });
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }), vi.fn<typeof fetch>());
+    network.readTasks = async () => ({ endpoint, tasks });
+    for (const task of tasks) {
+      const response = await network.handle(new Request(`beings://desktop/api/work/sessions/${task.id}/track`, {
+        method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: task.id, turnId: '' }),
+      }));
+      expect(response.status).toBe(200);
+    }
+    const summaries = JSON.parse(await network.context('read-items {"scope":"scene"}', undefined, 'room')).entries;
+    expect(summaries).toMatchObject([
+      { stage: 'in_progress', latest_run: { id: 'sub_current' }, attention: { kind: 'check_delivery' }, delivery: { status: 'pending' } },
+      { stage: 'todo', latest_run: { id: 'sub_history' }, attention: null, delivery: { status: 'none' } },
+    ]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['codex', 'deepseek'])('never promotes a previous local result after a %s session continued outside Work', async executor => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-track-native-')));
+  const endpoint = 'fixture';
+  const id = 'agent_' + executor + '_direct';
+  const task = { id, executor, nativeId: 'direct', sceneId: 'room', status: 'done' as const, createdAt: 1, brief: 'First' };
+  let latest = id + ':first';
+  const read = vi.fn(async () => ({ taskId: id, steps: [], turns: [{ task: { ...task, id: latest }, steps: [] }] }));
+  try {
+    const store = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    await store.update(endpoint, data => {
+      data.nativeSessionIds = [id];
+      data.results.push({ taskId: id, id: latest, executor, at: 2, status: 'done', title: task.brief, sceneId: 'room', summary: 'Original receipt' });
+    });
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }), vi.fn<typeof fetch>());
+    network.readTasks = async () => ({ endpoint, tasks: [] });
+    network.bridge = new AgentBridge([{
+      id: executor, name: executor, status: async () => ({ id: executor, name: executor, available: true }),
+      list: async () => ({ projects: [], tasks: [{ ...task, latestTurnId: executor === 'codex' ? latest : undefined }] }),
+      read, start: async () => '', send: async () => {}, cancel: async () => {}, close: () => {},
+    }]);
+    const track = (turnId: string) => network.handle(new Request(`beings://desktop/api/work/sessions/${id}/track`, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId: id, turnId }),
+    }));
+    const previous = (await network.snapshot()).tasks[0].latestTurnId;
+    latest = id + ':second';
+    if (previous) expect((await track(previous)).status).toBe(409);
+    expect((await track(previous ? latest : '')).status).toBe(200);
+    const saved = await network.snapshot();
+    expect(saved.items).toMatchObject([{ stage: 'todo', runIds: [id] }]);
+    expect(saved.results?.entries[0].workItemId).toBeUndefined();
+    if (previous) expect(read).not.toHaveBeenCalled();
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

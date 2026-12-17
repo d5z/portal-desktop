@@ -107,7 +107,8 @@ export function workReadTask(
   const accepted = workAcceptedDelivery(item);
   const delivery = accepted ?? workLatestDelivery(item);
   const inputs = workInputs(item, active ? runId : (delivery?.taskId ?? runId), items);
-  const collecting = latestStatus === 'done' && !recorded && !!session;
+  const collecting =
+    item.stage === 'in_progress' && latestStatus === 'done' && !recorded && !!session;
   const pendingDelivery =
     collecting || (latestStatus === 'done' && !delivery && item.stage === 'review');
   const question = item.questions?.find((question) => question.status === 'open');

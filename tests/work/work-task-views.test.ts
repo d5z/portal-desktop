@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { attentionGoals, goalWork } from '../../desktop/renderer/work/models/goal-view';
-import { projectSessions } from '../../desktop/renderer/work/models/session-history';
+import { projectSessions, sessionDiscussion } from '../../desktop/renderer/work/models/session-history';
 import { workThreads, workTaskList } from '../../desktop/shared/work/view';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { deliveryText } from '../../desktop/renderer/work/hooks/use-delivery-summary';
@@ -15,6 +15,68 @@ const row = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
   dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
 const projects = [{ id: 'p', name: '活动', directory: '', createdAt: 1, goalId: 'g' }];
+it('includes the original task, failed follow-up and reason in a request for help', () => {
+  const failed = {
+    id: 'sub_follow', sceneId: 'main', createdAt: 2, status: 'failed' as const, error: 'File is locked',
+  };
+  const item = row('work_' + crypto.randomUUID(), { runIds: ['sub_first'], runRoots: { sub_follow: 'sub_first' } });
+  const draft = sessionDiscussion('Follow-up', failed, [item]);
+  expect(draft).toContain('beings://work/' + item.id + '#read');
+  expect(draft).toContain('beings://work/sub_follow#read');
+  expect(draft).toContain(failed.error);
+  expect(sessionDiscussion('Direct session', failed, [])).toContain(failed.error);
+});
+
+it('reports tracking errors only in the view that requested tracking', async () => {
+  const work = new WorkModel();
+  work.configure('being');
+  const latest = { id: 'sub_first', sceneId: 'main', createdAt: 1, status: 'done' as const };
+  vi.stubGlobal('fetch', async () => Response.json({ error: 'Turn changed' }, { status: 409 }));
+  work.openProjectPanel('sessions');
+  await expect(work.trackSession(latest.id, latest)).rejects.toThrow('Turn changed');
+  const pending = work.trackSession(latest.id, latest);
+  work.openGoals('goal_other');
+  await pending;
+  expect(work.panel).toBe('goals');
+});
+
+it.each(['stay', 'switch', 'revisit'])('respects subsequent navigation while tracking a session (%s)', async (action) => {
+  const work = new WorkModel();
+  work.configure('being');
+  const latest = { id: 'sub_follow', parentTaskId: 'sub_first', sceneId: 'main', createdAt: 2, status: 'done' as const };
+  const item = row('work_tracked', { runIds: ['sub_first'] });
+  const snapshot = {
+    endpoint: 'being',
+    tasks: [{ ...latest, id: 'sub_first', parentTaskId: undefined, createdAt: 1 }, latest],
+  };
+  work.snapshot = snapshot;
+  work.openProjectPanel('sessions');
+  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') return Response.json({ id: item.id });
+    return Response.json({ ...snapshot, items: [item] });
+  });
+  vi.stubGlobal('fetch', fetch);
+  const pending = work.trackSession('sub_first', latest);
+  const [url, init] = fetch.mock.calls[0];
+  expect(url).toBe('beings://desktop/api/work/sessions/sub_first/track');
+  expect(JSON.parse(String(init.body))).toEqual({ taskId: latest.id, turnId: '' });
+  if (action === 'switch') work.openGoals('goal_other');
+  if (action === 'revisit') {
+    work.configure('another');
+    work.configure('being');
+    work.openProjectPanel('sessions');
+  }
+  await pending;
+  if (action === 'revisit') {
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(work.panel).toBe('sessions');
+  } else {
+    expect(work.snapshot?.items).toEqual([item]);
+    if (action === 'stay') expect(work.itemId).toBe(item.id);
+    else expect(work.panel).toBe('goals');
+  }
+});
+
 it('groups distinct execution sessions by current project, folding follow-ups and excluding hidden history', () => {
   const base = { sceneId: 'main', createdAt: 1, projectId: 'old', status: 'done' as const };
   const threads = workThreads([

@@ -272,7 +272,7 @@ export class WorkModel extends Store {
   get viewKey() {
     if (this.views.draft) return 'view-draft';
     if (this.importing) return 'imports';
-    if (this.creating) return 'new-session';
+    if (this.creating) return this.newDraftKey();
     if (this.selectedId)
       return JSON.stringify(['session', this.selected?.id || this.selectedId, this.resultTurnId]);
     if (this.itemId) return 'task:' + this.itemId;
@@ -458,6 +458,23 @@ export class WorkModel extends Store {
         this.importLoading = false;
         this.changed();
       }
+    }
+  }
+  async trackSession(id: string, latest: SceneTask) {
+    const history = this.history;
+    const view = this.viewKey;
+    const atOrigin = () => history === this.history && view === this.viewKey;
+    try {
+      const result = await this.workRequest<{ id: string }>(
+        'sessions/' + encodeURIComponent(id) + '/track',
+        'POST',
+        { taskId: latest.id, turnId: latest.latestTurnId ?? '' },
+      );
+      if (history !== this.history) return;
+      await this.refresh({ changed: true });
+      if (atOrigin()) this.openTask(result.id);
+    } catch (error) {
+      if (atOrigin()) throw error;
     }
   }
   async openNativeSession(taskId: string) {

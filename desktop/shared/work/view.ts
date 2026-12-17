@@ -35,7 +35,8 @@ export const beingTaskActions = localized(
       },
       blocked: {
         label: t('askBeingToInvestigate'),
-        draft: (task: string) => t('investigateBlockerDraft', { task }),
+        draft: (task: string, reason?: string, note?: string) =>
+          [t('investigateBlockerDraft', { task }), reason, note].filter(Boolean).join('\n'),
       },
       done: {
         label: t('askBeingToSummarizeTheDelivery'),

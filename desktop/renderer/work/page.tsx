@@ -235,6 +235,7 @@ export function Work({ app }: { app: AppModel }) {
                   ? undefined
                   : { kind: 'stage', value: item.stage },
               ),
+              kind === 'blocked' ? item.reason : undefined,
             ),
             item.sourceSceneId,
           ),

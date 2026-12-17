@@ -239,7 +239,7 @@ export function WorkGoalDetail({
           {!!goal.acceptanceCriteria.length && (
             <section className={detail.criteria} aria-label={t('acceptanceCriteria')}>
               <h3>{t('acceptanceCriteria')}</h3>
-              <WorkDescription label={t('acceptanceCriteria')} limit={112} work={work}>
+              <WorkDescription label={t('acceptanceCriteria')} limit={144} work={work}>
                 <WorkCriteriaList
                   label={t('acceptanceCriteria')}
                   values={goal.acceptanceCriteria}

@@ -123,9 +123,7 @@ function Decision({
       if (action === 'discuss') {
         const id = request.itemId || request.taskId;
         const task = id ? workDraftLink(request.title, id) : request.title;
-        const draft = [beingTaskActions().blocked.draft(task), request.reason, note.trim()]
-          .filter(Boolean)
-          .join('\n');
+        const draft = beingTaskActions().blocked.draft(task, request.reason, note.trim());
         await app.draftWorkMessage(draft, request.sceneId);
         close();
         return;

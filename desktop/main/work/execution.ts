@@ -80,12 +80,13 @@ function workerReceipt(
   if (receipt?.[1] === 'WORK_PROGRESS') return 'progress';
   if (receipt?.[1] === 'WORK_NEEDS_INPUT') return 'input';
   if (receipt?.[1] === 'WORK_DELIVERED' && result.summary) return 'delivery';
-  // Legacy first turns have no baseline for comparing files or interpreting plain text.
-  if (!previous) return receipt && !result.files?.length ? 'input' : 'delivery';
+  // Legacy first turns may deliver plain text. A blocker reply still requires a receipt
+  // even if the executor has not delivered the first version yet.
+  if (!previous && !requireReceipt) return receipt && !result.files?.length ? 'input' : 'delivery';
 
   let hasNewFile = false;
   for (const file of result.files ?? []) {
-    const old = previous.files?.find((entry) => entry.source === file.source);
+    const old = previous?.files?.find((entry) => entry.source === file.source);
     if (!old) hasNewFile = true;
     else if (old.sha256 !== file.sha256) return 'delivery';
   }
@@ -115,7 +116,8 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, request?
       const previous = workLatestDelivery(item);
       const requireReceipt =
         (request?.includes('WORK_DELIVERED') && request.includes('WORK_NEEDS_INPUT')) ||
-        workRunQuestions(item).some((question) => question.resume?.taskId === result.taskId);
+        (!!previous &&
+          workRunQuestions(item).some((question) => question.resume?.taskId === result.taskId));
       const outcome = workerReceipt(previous, result, requireReceipt);
       if (outcome === 'input') run.needsInput = true;
       else if (outcome === 'progress') run.progressOnly = true;

@@ -3,8 +3,30 @@ import {
   type SceneTask,
   type SubagentTaskDetail,
 } from '../../../shared/subagent/tasks';
-import type { WorkItem } from '../../../shared/work/domain';
-import { workThreads } from '../../../shared/work/view';
+import { workRunOwner, type WorkItem } from '../../../shared/work/domain';
+import {
+  beingTaskActions,
+  workSessionStages,
+  workStatus,
+  workThreads,
+} from '../../../shared/work/view';
+import { t } from '../../locales/work';
+import { workDraftLink } from '../../shared/lib/navigation';
+
+export function sessionDiscussion(title: string, run: SceneTask, items: WorkItem[]) {
+  const reference = workDraftLink(title, run.id);
+  if (workSessionStages[run.status] !== 'blocked') return t('sessionDraft', { reference });
+  const owner = workRunOwner(items, run.id);
+  const reason =
+    run.error ||
+    (owner?.executions?.at(-1)?.taskId === run.id && owner.reason) ||
+    workStatus[run.status];
+  return beingTaskActions().blocked.draft(
+    owner ? workDraftLink(owner.title, owner.id) : reference,
+    reason,
+    owner && reference,
+  );
+}
 
 export type ProjectSession = { id: string; title: string; run: SceneTask; number?: number };
 

@@ -163,7 +163,9 @@ const server=createServer(async(req,res)=>{
     }
     if (taskBrief.startsWith('生成可筛选的开放日 HTML 议程')) {
       assert.equal(input.workdir,goalDirectory);
-      assert.equal(taskBrief,'生成可筛选的开放日 HTML 议程\n验收：'+agendaCriterion);
+      const lines = taskBrief.split('\n');
+      assert.deepEqual(lines.slice(0, -1), ['生成可筛选的开放日 HTML 议程', '验收：'+agendaCriterion]);
+      assert.match(lines.at(-1), /WORK_NEEDS_INPUT.*WORK_PROGRESS.*Markdown/);
       const html=path.join(goalDirectory,'agenda.html');
       await writeFile(html, `<!doctype html><meta charset="utf-8"><h1>开放日议程</h1>
         <label for="category">分类</label><select id="category" onchange="document.querySelector('section').hidden=this.value==='talk'">
@@ -1115,7 +1117,7 @@ workTest: try {
       output: '请提供目录标题。我没有修改任何文件。' });
     const prompt = page.getByRole('dialog').filter({hasText:'请提供目录标题'});
     await prompt.getByRole('radio', { name: '补充信息并继续' }).waitFor();
-    const confirm = prompt.getByRole('button', { name: '确定', exact: true });
+    const confirm = prompt.getByRole('button', { name: '补充信息并继续', exact: true });
     const replyBox = prompt.getByLabel('答复执行器', { exact: true });
     await replyBox.fill('   ');
     assert(await confirm.isDisabled());

@@ -177,6 +177,13 @@ it('does not create an initial delivery when a worker asks for input', () => {
   expect(item.executions).toHaveLength(1);
   expect(workReviewExecution(item)).toBeUndefined();
   expect(workReadTask(item,new Map(),data.blockers?.[0])).toMatchObject({stage:'blocked',delivery:{status:'none'}});
+  const clarification: WorkResult = { id: 'sub_clarify', taskId: 'sub_clarify', executor: 'internal',
+    at: 3, status: 'done', title: item.title, sceneId: 'room', summary: 'Which timezone?' };
+  recordWorkExecution(item, clarification, 'March. WORK_DELIVERED / WORK_NEEDS_INPUT');
+  applyWorkOutcome(data, clarification, item);
+  expect(clarification.needsInput).toBe(true);
+  expect(item.stage).toBe('blocked');
+  expect(workLatestDelivery(item)).toBeUndefined();
   const delivered:WorkResult={id:'sub_next',taskId:'sub_next',executor:'internal',at:3,status:'done',title:item.title,sceneId:'room',summary:'三月报告\nWORK_DELIVERED'};
   recordWorkExecution(item,delivered);
   applyWorkOutcome(data,delivered,item);

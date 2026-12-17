@@ -147,6 +147,7 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     }, { goal, fullCriterion });
     const criteria = goalDetail.getByRole('region', { name: '验收条件', exact: true });
     await criteria.getByText('第一次到场的访客能自行走完整个流程，无需额外询问。', { exact: false }).waitFor();
+    await criteria.getByText('暂无相同标准的分项审核记录', { exact: true }).waitFor();
     assert.equal(await criteria.getByRole('button').count(), 0);
     await goalHistory.click();
     await goalVersions.getByText('独立找到签到点。', { exact: true }).waitFor();

@@ -37,14 +37,27 @@ export async function sessionRequest(
   if (action === 'track') {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers });
     const input = await request.json().catch(() => null);
+    const native = id.startsWith('agent_');
+    if (native) ctx.host.bridge?.invalidate();
     const snapshot = await workSnapshot(ctx);
     const { endpoint } = snapshot;
+    if (endpoint !== runtime.endpoint || ctx.current().endpoint !== endpoint)
+      throw new AgentError(t('beingChanged'), 409);
     const thread = workThreads(snapshot.tasks).find((row) => row.id === id);
     const latest = thread?.tasks.at(-1);
     if (!thread || !latest) throw new AgentError(t('runSessionNotFound'), 404);
+    let resultId = native ? latest.latestTurnId : latest.id;
+    if (native && !resultId) {
+      // Some executors only identify individual turns in the session history.
+      const { results } = await ctx.items.read(endpoint);
+      if (results.some((row) => row.taskId === id && !row.workItemId)) {
+        const turn = (await taskDetail(ctx, latest, endpoint, results)).turns?.at(-1)?.task;
+        if (turn && turn.status !== 'done') throw new AgentError(t('runStatusChanged'), 409);
+        resultId = turn?.id;
+      }
+    }
     const receipt = await ctx.items.update(runtime.endpoint, (data) => {
-      if (endpoint !== runtime.endpoint || ctx.current().endpoint !== endpoint)
-        throw new AgentError(t('beingChanged'), 409);
+      if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
       const existing = data.items.find((item) => item.runIds.includes(id));
       if (existing) return { id: existing.id };
       const row = workTaskList(data, [thread], true).find((row) => row.id === id);
@@ -66,15 +79,8 @@ export async function sessionRequest(
         data.removedProjects?.some((project) => project.id === row.projectId)
       )
         throw new AgentError(t('runStatusChanged'), 409);
-      const result = data.results
-        .filter((run) => run.taskId === latest.id)
-        .sort((a, b) => b.at - a.at)[0];
-      if (
-        result &&
-        (result.workItemId ||
-          result.status !== 'done' ||
-          (latest.latestTurnId && latest.latestTurnId !== result.id))
-      )
+      const result = data.results.find((run) => run.taskId === latest.id && run.id === resultId);
+      if (result && (result.workItemId || result.status !== 'done'))
         throw new AgentError(t('runStatusChanged'), 409);
       // Imported histories may have no local delivery. Keep the conversation without inventing a result.
       const item = newWorkItem(

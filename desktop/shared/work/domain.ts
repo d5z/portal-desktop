@@ -551,7 +551,7 @@ export function workAcceptanceEffects(items: WorkItem[]) {
     const rule = item.wakeup;
     if (
       rule?.status !== 'armed' ||
-      rule.kind === 'at' ||
+      (rule.kind === 'at' && rule.at > Date.now()) ||
       (item.stage !== 'todo' && item.stage !== 'blocked') ||
       workRunQuestions(item).length
     )

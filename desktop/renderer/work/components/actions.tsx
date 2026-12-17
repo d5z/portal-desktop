@@ -30,6 +30,7 @@ import { workDraftLink } from '../../shared/lib/navigation';
 import { WorkButton } from './controls';
 import popoverStyles from './picker.module.scss';
 import { WorkProjectEditor } from '../projects/project-editor';
+import { sessionDiscussion } from '../models/session-history';
 import { canCompleteTask, revealWorkTaskSection } from '../tasks/task-document';
 import type { WorkTaskMenuAction } from '../tasks/task-row';
 import styles from '../work.module.scss';
@@ -425,18 +426,9 @@ export function useWorkActions(
       {
         label: t('trackSession'),
         icon: 'task',
-        run: () =>
-          void app.run(async () => {
-            if (endpoint !== work.endpoint) return;
-            const result = await work.workRequest<{ id: string }>(
-              'sessions/' + encodeURIComponent(id) + '/track',
-              'POST',
-              { taskId: latest.id, turnId: latest.latestTurnId ?? '' },
-            );
-            if (endpoint !== work.endpoint) return;
-            await work.refresh({ changed: true });
-            if (endpoint === work.endpoint) work.openTask(result.id);
-          }),
+        run: () => {
+          if (endpoint === work.endpoint) void app.run(() => work.trackSession(id, latest));
+        },
       },
     ];
   }
@@ -518,15 +510,8 @@ export function useWorkActions(
             : t('createTaskDraft'),
       ),
     );
-  const discussSession = (title: string, run: SceneTask) => {
-    const reference = workDraftLink(title, run.id);
-    return app.draftWorkMessage(
-      workSessionStages[run.status] === 'blocked'
-        ? beingTaskActions().blocked.draft(reference)
-        : t('sessionDraft', { reference }),
-      run.sceneId,
-    );
-  };
+  const discussSession = (title: string, run: SceneTask) =>
+    app.draftWorkMessage(sessionDiscussion(title, run, work.snapshot?.items ?? []), run.sceneId);
   const discussItem = (item: WorkItem) => {
     const { stage } = item;
     const { draft } = beingTaskActions()[stage];
@@ -552,7 +537,7 @@ export function useWorkActions(
       );
     }
     return app.draftWorkMessage(
-      draft(workDraftLink(item.title, item.id, { kind: 'stage', value: stage })),
+      draft(workDraftLink(item.title, item.id, { kind: 'stage', value: stage }), item.reason),
       origin,
     );
   };
