@@ -1,5 +1,6 @@
 import { t } from '../locales/app';
 import type { BrowserWindow } from 'electron';
+import { cancelConfirmations } from './confirmation';
 
 const presentations = new WeakMap<BrowserWindow, WindowPresentation>();
 
@@ -46,8 +47,11 @@ class WindowPresentation {
     const leaving = this.leaveFullScreen();
     if (leaving) await leaving;
     if (this.window.isDestroyed()) return;
-    if (this.intent === 'hide') this.window.hide();
-    else if (this.intent === 'show') this.show();
+    if (this.intent === 'hide') {
+      this.window.hide();
+      // On macOS a close can hide the window without emitting a hide event.
+      cancelConfirmations(this.window);
+    } else if (this.intent === 'show') this.show();
   }
 
   async prepareForQuit() {

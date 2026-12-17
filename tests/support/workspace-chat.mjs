@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { waitForChatReady } from './desktop.mjs';
+import { openNavigation, waitForChatReady } from './desktop.mjs';
 
 export async function runWorkspaceChat(app, page, output, url) {
   const chat = page.locator('#chat-view');
@@ -45,7 +45,7 @@ export async function runWorkspaceChat(app, page, output, url) {
   );
   const input = chat.locator('#input');
   await input.fill('未发送的草稿');
-  await page.getByRole('button', { name: '篝火', exact: true }).click();
+  await openNavigation(page, '篝火');
   await page.evaluate((url) => window.beings.openBrowser(url), url);
   await page.locator('#browser-title').filter({ hasText: 'Workspace browser' }).waitFor();
   await chat.waitFor({ state: 'hidden' });

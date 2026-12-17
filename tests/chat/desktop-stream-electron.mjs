@@ -331,11 +331,14 @@ try {
   third.event('thinking', { text: '核对中' });
   await live.waitFor();
   await input.fill('补充内容');
-  await panel.locator('#send-btn[data-action=steer]').waitFor();
-  assert.equal(await send.getAttribute('aria-label'), '引导');
+  // Desktop queues follow-ups and keeps Stop available beside the draft.
+  await panel.locator('#send-btn[data-action=queue]').waitFor();
+  assert.equal(await send.getAttribute('aria-label'), '排队');
+  await panel.getByRole('button', { name: '停止处理', exact: true }).waitFor();
   await input.press('ControlOrMeta+a');
   await input.press('Backspace');
   await panel.locator('#input[data-empty=true]').waitFor();
+  await stop.waitFor();
   await panel.getByRole('button', { name: '停止处理', exact: true }).click();
   await stop.waitFor({ state: 'hidden' });
   await live.waitFor({ state: 'hidden' });
