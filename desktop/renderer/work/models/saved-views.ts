@@ -416,10 +416,8 @@ export class TaskViews {
   }
 
   private readonly taskGroupExpansion = new Map<string, boolean>();
-  groupOpen(grouping: string, id: string, fallback: boolean) {
-    return (
-      this.taskGroupExpansion.get(JSON.stringify([this.taskViewKey, grouping, id])) ?? fallback
-    );
+  groupOpen(grouping: string, id: string) {
+    return this.taskGroupExpansion.get(JSON.stringify([this.taskViewKey, grouping, id])) ?? true;
   }
   setGroupOpen(grouping: string, id: string, open: boolean) {
     this.taskGroupExpansion.set(JSON.stringify([this.taskViewKey, grouping, id]), open);

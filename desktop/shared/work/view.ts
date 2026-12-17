@@ -2,7 +2,13 @@ import { localizedLabels, localized } from '../i18n';
 import { t } from '../locales/work';
 import type { SceneTask } from '../subagent/tasks';
 import type { WorkSnapshot } from './types';
-import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction } from './prompts';
+import {
+  workInputReceipt,
+  legacyWorkInputReceipt,
+  legacyWorkPlanPrompt,
+  workContinuationContext,
+  workDeliveryInstruction,
+} from './prompts';
 import {
   workTitleFromMessage,
   type WorkGoal,
@@ -61,6 +67,12 @@ export function workTurnRequest(
 ) {
   if (!request || !item) return request;
   if (firstRunId && item.runIds.includes(firstRunId)) {
+    for (const receipt of [workInputReceipt, legacyWorkInputReceipt]) {
+      if (request.endsWith('\n' + receipt)) {
+        request = request.slice(0, -receipt.length - 1);
+        break;
+      }
+    }
     const version = item.runPlans?.[firstRunId];
     const plan =
       item.planHistory?.find((row) => row.version === version) ||

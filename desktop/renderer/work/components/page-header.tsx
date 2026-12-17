@@ -16,6 +16,7 @@ import { unassignedProject } from '../hooks/use-task-lists';
 import { sessionFilters } from '../sessions/session-list';
 import { SessionMenu } from '../sessions/session-menu';
 import { WorkIconButton } from './controls';
+import { WorkCreateMenu } from './create-menu';
 import type { useWorkActions } from './actions';
 import { auxiliaryViewLabels, type useWorkSidebar, type useSidebarLayout } from './sidebar';
 
@@ -66,7 +67,6 @@ export function WorkPageHeader({
     fullTask,
     collectionHeading,
     taskOverview,
-    closePeek,
     collapsePeek,
   } = view;
   const {
@@ -139,15 +139,11 @@ export function WorkPageHeader({
   const paneTitle = activeView?.name || (peeking ? collectionTitle : pageTitle());
   const sessionListMenu = overview
     ? workActions.menuProps(t('runHistoryActions'), t('runHistory'), () => [
-        ...(!project?.goalId
-          ? [
-              {
-                label: t('newRunSession'),
-                icon: 'add' as const,
-                run: () => work.startNew(project?.id ?? ''),
-              },
-            ]
-          : []),
+        {
+          label: t('newRunSession'),
+          icon: 'add' as const,
+          run: () => work.startNew(project?.id ?? ''),
+        },
         {
           label: work.views.pinned.includes('sessions')
             ? t('unpinSessions', { sessions: auxiliaryViewLabels().sessions })
@@ -318,9 +314,9 @@ export function WorkPageHeader({
                     />
                     <WorkIconButton
                       icon="add"
-                      label={t('newTask')}
+                      label={t('newWork')}
                       aria-haspopup="dialog"
-                      onClick={sidebarControls.createTask}
+                      popoverTarget="work-create"
                     />
                   </>
                 )}
@@ -468,6 +464,14 @@ export function WorkPageHeader({
             </div>
           ))}
         <div className={styles.headerActions}>
+          {projectPage && (
+            <WorkIconButton
+              icon="add"
+              label={t('projectCreateTask')}
+              aria-haspopup="dialog"
+              popoverTarget="work-project-create"
+            />
+          )}
           {fullTask && previewOrigin && (
             <WorkIconButton
               icon="panel-left"
@@ -493,13 +497,19 @@ export function WorkPageHeader({
             }}
             icon="rail-chat"
           />
-          <WorkIconButton
-            icon="close"
-            label={fullTask ? t('closeTaskDetails') : t('closeWork')}
-            onClick={fullTask ? closePeek : app.closePlace}
-          />
+          <WorkIconButton icon="close" label={t('closeWork')} onClick={app.closePlace} />
         </div>
       </header>
+      {projectPage && (
+        <WorkCreateMenu
+          key={projectPage.id}
+          mode="project"
+          app={app}
+          project={projectPage}
+          delegate={workActions.delegate}
+          navigate={navigateSidebar}
+        />
+      )}
       {projectPage && pageTools}
       {endpoint && (
         <WorkPopover

@@ -141,6 +141,8 @@ try {
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
   await step('work-callback-questions', process.execPath, ['tests/work/work-electron.mjs', '--work-callback-questions']);
+  await step('workspace-chat', process.execPath, ['tests/work/work-electron.mjs', '--workspace-chat']);
+  await step('message-layout', process.execPath, ['tests/work/work-electron.mjs', '--message-layout']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
   await step('work-layout', process.execPath, ['tests/work/work-electron.mjs', '--work-layout']);
   await step('work-languages', process.execPath, ['tests/work/work-electron.mjs', '--work-i18n']);

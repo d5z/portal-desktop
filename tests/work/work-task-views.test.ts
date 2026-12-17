@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { attentionGoals, goalWork } from '../../desktop/renderer/work/models/goal-view';
+import { projectSessions } from '../../desktop/renderer/work/models/session-history';
+import { workThreads, workTaskList } from '../../desktop/shared/work/view';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { deliveryText } from '../../desktop/renderer/work/hooks/use-delivery-summary';
 import { createElement } from 'react';
@@ -13,6 +15,29 @@ const row = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
   dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
 const projects = [{ id: 'p', name: '活动', directory: '', createdAt: 1, goalId: 'g' }];
+it('groups distinct execution sessions by current project, folding follow-ups and excluding hidden history', () => {
+  const base = { sceneId: 'main', createdAt: 1, projectId: 'old', status: 'done' as const };
+  const threads = workThreads([
+    { ...base, id: 'sub_first' },
+    { ...base, id: 'sub_second', createdAt: 2 },
+    { ...base, id: 'sub_follow', parentTaskId: 'sub_first', createdAt: 3, status: 'running' },
+    { ...base, id: 'agent_codex_free', executor: 'codex', brief: 'Review' },
+    { ...base, id: 'sub_hidden' },
+    { ...base, id: 'sub_removed' },
+  ]);
+  const entries = workTaskList({
+    items: [row('moved', { projectId: 'new', runIds: ['sub_first', 'sub_second'] }), row('no-run')],
+    hiddenProjectSessionIds: ['sub_hidden'], removedItemRunIds: ['sub_removed'],
+  }, threads, true);
+  const groups = projectSessions(threads, entries);
+  expect(groups.get('new')).toMatchObject([
+    { id: 'sub_first', title: 'moved', number: 1, run: { status: 'running', id: 'sub_follow' } },
+    { id: 'sub_second', title: 'moved', number: 2 },
+  ]);
+  expect(groups.get('old')).toMatchObject([{ id: 'agent_codex_free', title: 'Review' }]);
+  expect(groups.has('unassigned')).toBe(false);
+});
+
 it('surfaces descendant actions in parent goals without adding direct links or counting progress twice', () => {
   const parent = row('parent', { projectId: 'p', goalIds: ['support', 'g'] });
   const child = row('child', { projectId: 'p', parentId: parent.id });
@@ -23,7 +48,7 @@ it('surfaces descendant actions in parent goals without adding direct links or c
   expect(child.goalIds).toBeUndefined();
 });
 
-const defaultTaskDisplay = { ...defaultTaskView.display, showCancelled: true, nested: true };
+const defaultTaskDisplay = { ...defaultTaskView.display, nested: true };
 const matchWorkTasks = (rows: WorkItem[], scopedProjects: typeof projects, projectId: string, search: string, filters: TaskFilters, now?: Date) =>
   matchTaskView(rows.filter(row => !projectId || (row.projectId || 'unassigned') === projectId),
     { ...defaultTaskView, search, filters: { ...filters, projectId: filters.projectId?.map(id => id || 'unassigned') } }, scopedProjects, now);
@@ -58,7 +83,8 @@ it('owns draft navigation, group expansion and pinned task views per Being', () 
   work.views.togglePinnedView('sessions');
   work.views.start('new');
   work.views.updateDraft({ name: 'Review' });
-  work.views.setGroupOpen('priority', 'high', true);
+  work.views.setGroupOpen('priority', 'high', false);
+  expect(work.views.groupOpen('priority', 'high')).toBe(false);
   expect(work.views.deferNavigation(leave)).toBe(true);
   work.configure('second');
   expect(work.views.draft).toBeUndefined();
@@ -68,7 +94,7 @@ it('owns draft navigation, group expansion and pinned task views per Being', () 
   expect(work.panel).toBe('items');
   expect(work.views.pinned).toEqual(['sessions']);
   expect(work.views.draft?.definition.name).toBe('Review');
-  expect(work.views.groupOpen('priority', 'high', false)).toBe(false);
+  expect(work.views.groupOpen('priority', 'high')).toBe(true);
   expect(work.views.cancelDraft()).toBe(true);
   expect(work.panel).toBe('goals');
   expect(work.goalId).toBe('origin');
@@ -203,11 +229,16 @@ it('only saves an exact intersection of saved and temporary conditions', () => {
     { dueDate: ['2026-12-11', '2026-12-12'] })).toEqual({ dueDate: ['2026-12-11'] });
 });
 
-it('shows explicitly requested archived tasks using either filter layer', () => {
-  expect(taskStageVisible('done', defaultTaskView.display)).toBe(false);
-  expect(taskStageVisible('done', defaultTaskView.display, { lifecycle: ['done'] })).toBe(true);
-  expect(taskStageVisible('cancelled', defaultTaskView.display, {}, { stage: ['cancelled'] })).toBe(true);
-  expect(taskStageVisible('cancelled', defaultTaskView.display, { lifecycle: ['done'] })).toBe(false);
+it('shows finished tasks by default and respects explicit display choices and filters', () => {
+  expect(taskStageVisible('done', defaultTaskView.display)).toBe(true);
+  expect(taskStageVisible('cancelled', defaultTaskView.display)).toBe(true);
+  const settings = { ...defaultTaskView, display: { ...defaultTaskView.display, showDone: false, showCancelled: false } };
+  const [saved] = readSavedTaskViews([{ name: '进行中的任务', projectId: 'p', settings }]);
+  const display = saved.settings.display;
+  expect(taskStageVisible('done', display)).toBe(false);
+  expect(taskStageVisible('done', display, { lifecycle: ['done'] })).toBe(true);
+  expect(taskStageVisible('cancelled', display, {}, { stage: ['cancelled'] })).toBe(true);
+  expect(taskStageVisible('cancelled', display, { lifecycle: ['done'] })).toBe(false);
 });
 
 it('orders creation timestamps chronologically and preserves labels starting with @', () => {

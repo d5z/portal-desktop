@@ -217,6 +217,7 @@ export function WorkTaskPreview({
                 {task.unresolvedChecks} {t('returnedOrUnverifiedReviewInWork')}
               </p>
             )}
+            {task.upstreamChanged && <p className={styles.previewHint}>{t('upstreamChanged')}</p>}
             {outdated && <p className={styles.previewHint}>{t('deliveryChanged')}</p>}
             {!review &&
               !inspect &&
@@ -282,7 +283,11 @@ export function WorkTaskPreview({
       <footer className={styles.previewActions}>
         {review && openDelivery && !outdated ? (
           <button
-            className={styles.previewButton}
+            className={
+              task.upstreamChanged && !message
+                ? `${styles.previewButton} ${styles.previewPrimary}`
+                : styles.previewButton
+            }
             type="button"
             disabled={sending}
             onClick={() => openDelivery(result.id)}
@@ -317,7 +322,7 @@ export function WorkTaskPreview({
             {t('viewPrerequisite')}
           </button>
         )}
-        {!message && review && !outdated && (
+        {!message && review && !outdated && !task.upstreamChanged && (
           <button
             className={`${styles.previewButton} ${styles.previewPrimary}`}
             type="button"

@@ -71,7 +71,8 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
 
   const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
   if (!(await sidebar.isVisible())) await button('展开事项侧栏').click();
-  await sidebar.getByRole('button', { name: '新建任务', exact: true }).click();
+  await sidebar.getByRole('button', { name: '新建事项', exact: true }).click();
+  await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
   const editor = page.getByRole('dialog', { name: '新建任务', exact: true });
   await editor.getByLabel('标题', { exact: true }).fill('汇总选模结果');
   const executor = editor.getByLabel('执行器', { exact: true });

@@ -235,6 +235,7 @@ export function createComposerDraft(
         state.visibleWorkCommand,
         state.desktopThemeContext,
         sendOptions.themeDraftPrompt ?? state.composer.themeDraftPrompt,
+        state.workSplits?.sceneId === sceneId && !!state.workSplits?.progress?.targets.length,
       );
       if ((!state.desktop || state.params.has('home_session')) && !fitsInlineGuide(guide)) {
         addMessage('system', t('guideTooLong'));

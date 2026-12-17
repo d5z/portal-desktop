@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { applyWorkOutcome, recordWorkExecution, setContinuedRun } from '../../desktop/main/work/execution';
 import type { WorkData } from '../../desktop/main/work/items';
 import { workReadTask } from '../../desktop/main/work/reads';
-import { workLatestDelivery, workReviewExecution, type WorkItem, type WorkResult } from '../../desktop/shared/work/domain';
+import { workGoalEvidence, workLatestDelivery, workReviewExecution, type WorkItem, type WorkResult } from '../../desktop/shared/work/domain';
 
 it.each(['pass', 'revise', 'waiting', 'manual'] as const)('keeps the original delivery through a continued review (%s)', verdict => {
   const item: WorkItem = {
@@ -163,4 +163,51 @@ it.each([
   expect(result.deliveryVersion).toBe(needsInput ? undefined : 2);
   expect(result.summary).not.toMatch(/WORK_NEEDS_INPUT|WORK_DELIVERED/);
   if (needsInput) expect(result.files).toBeUndefined();
+});
+
+it('does not create an initial delivery when a worker asks for input', () => {
+  const item:WorkItem={id:'work_ask',title:'Report',stage:'in_progress',projectId:'',executor:'internal',
+    description:'',priority:'none',dueDate:'',labels:[],parentId:'',createdAt:1,updatedAt:1,notes:[],artifacts:[],runIds:['sub_first']};
+  const ask:WorkResult={id:'sub_first',taskId:'sub_first',executor:'internal',at:2,status:'done',title:item.title,sceneId:'room',summary:'哪一个月？\nWORK_NEEDS_INPUT'};
+  const data:WorkData={items:[item],results:[ask],pending:[],since:1};
+  recordWorkExecution(item,ask);
+  recordWorkExecution(item,ask);
+  applyWorkOutcome(data,ask,item);
+  expect(ask).toMatchObject({needsInput:true,summary:'哪一个月？'});
+  expect(item.executions).toHaveLength(1);
+  expect(workReviewExecution(item)).toBeUndefined();
+  expect(workReadTask(item,new Map(),data.blockers?.[0])).toMatchObject({stage:'blocked',delivery:{status:'none'}});
+  const delivered:WorkResult={id:'sub_next',taskId:'sub_next',executor:'internal',at:3,status:'done',title:item.title,sceneId:'room',summary:'三月报告\nWORK_DELIVERED'};
+  recordWorkExecution(item,delivered);
+  applyWorkOutcome(data,delivered,item);
+  expect(delivered).toMatchObject({summary:'三月报告',deliveryVersion:1});
+  expect(data.blockers).toEqual([]);
+  const report:WorkResult={id:'sub_progress',taskId:'sub_progress',executor:'internal',at:4,status:'done',title:item.title,sceneId:'room',summary:'汇总了一半。\nWORK_PROGRESS'};
+  item.activeRun={taskId:report.taskId};
+  recordWorkExecution(item,report);
+  recordWorkExecution(item,report);
+  applyWorkOutcome(data,report,item);
+  expect(report).toMatchObject({progressOnly:true,summary:'汇总了一半。'});
+  expect(report.deliveryVersion).toBeUndefined();
+  expect(workReviewExecution(item)?.resultId).toBe(delivered.id);
+  expect(workReadTask(item,new Map(),data.blockers?.[0])).toMatchObject({stage:'blocked',latest_run:{progress_only:true},delivery:{version:1}});
+  expect(data.blockers?.[0].reason).toContain('汇总了一半。');
+});
+
+it('links criterion evidence to the reviewed plan and goal without applying acceptance to another goal', () => {
+  const goal = { id: 'goal_a', title: '审查', version: 1, status: 'active' as const, outcome: '', history: [],
+    createdAt: 1, updatedAt: 1, acceptanceCriteria: ['三份原文', '原文可访问'] };
+  const item: WorkItem = {
+    id: 'work_1', title: '清单', projectId: 'project', executor: 'internal', stage: 'done', priority: 'none',
+    description: '', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: ['sub_input'], artifacts: [], notes: [],
+    planHistory: [{ version: 1, at: 1, title: '清单', description: '', source: 'user', acceptanceCriteria: ['三份原文'] }],
+    acceptedResultId: 'v1', acceptedPlanVersion: 1,
+    executions: [{ resultId: 'v1', taskId: 'sub_input', at: 2, status: 'done', executor: 'internal', deliveryVersion: 1,
+      goalRevision: { goalId: goal.id, version: 1 }, reviews: [{index: 0, verdict: 'pass', evidence: '三条引用'}] }],
+  };
+  expect(workGoalEvidence(goal,[item],[item])).toMatchObject([[{resultId:'v1',status:'confirmed'}],[]]);
+  expect(workGoalEvidence({...goal, version:2},[item],[item])[0][0].status).toBe('stale');
+  expect(workGoalEvidence({...goal, id:'goal_b'},[item],[item])[0][0].status).toBe('pending');
+  item.stage='review';
+  expect(workGoalEvidence(goal,[item],[item])[0][0].status).toBe('pending');
 });

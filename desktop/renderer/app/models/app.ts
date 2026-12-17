@@ -611,15 +611,10 @@ export class AppModel extends Store {
       this.town.groveKind = 'plugin';
       this.town.pluginKind = 'town';
     }
-    const scene = this.snapshot?.chatScene?.scene_id;
-    if (view === 'chat' && scene && this.chatSceneActivity[scene] === 'done') {
-      this.readSceneReplies.add(scene);
-      delete this.chatSceneActivity[scene];
-    }
-    // Revealing chat must not replace the independently open right-hand page.
     if (view === 'chat') {
-      this.chatSplitOpen = true;
-      this.changed();
+      // An exclusive side panel leaves only the main pane available for chat.
+      if (this.dismissSidePanel && this.view !== 'chat') this.closePlace();
+      else this.revealChat();
       return;
     }
     this.view = view;
@@ -969,6 +964,15 @@ export class AppModel extends Store {
     this.settingsForwardRoute = '';
     this.changed();
   };
+  private revealChat() {
+    const scene = this.snapshot?.chatScene?.scene_id;
+    if (scene && this.chatSceneActivity[scene] === 'done') {
+      this.readSceneReplies.add(scene);
+      delete this.chatSceneActivity[scene];
+    }
+    this.chatSplitOpen = true;
+    this.changed();
+  }
   closePlace = () => {
     if (this.view === 'work' && this.work.views.deferNavigation(this.closePlace)) return;
     this.settingsRoute = '';
@@ -976,7 +980,7 @@ export class AppModel extends Store {
     this.view = 'chat';
     this.workspace.enter('chat');
     this.town.show('chat');
-    this.navigate('chat');
+    this.revealChat();
   };
   returnFromPlace = () => {
     if (this.settingsRoute === 'portal') this.returnToClientSettings();

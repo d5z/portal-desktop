@@ -3,7 +3,7 @@ import type { WorkGoal, WorkItem, WorkPlanFields, WorkStage } from './domain';
 import type { WorkProject } from './types';
 
 export const workCommandHint =
-  '用 portal_work 处理事项，goal.plan 起草可编辑方案。按交付和验收要求拆分，开工需明确授权。';
+  '用 portal_work 处理事项，查本对话进展用 task.list 传 scope:"scene"，查待处理用 task.attention，goal.plan 起草可编辑方案。按交付和验收要求拆分，开工需明确授权。';
 export const workPageHint = '用户和你正并排查看事项。';
 export const workDispatchReply =
   '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。queued 表示等待空位，会自动启动，无需重新派发。任务在后台执行。默认由 Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。notifyBeing 为 false 的任务不发送完成通知，勿承诺主动汇报。';
@@ -12,7 +12,7 @@ export const workPromptStages: Record<WorkStage, string> = {
   backlog: '待规划',
   todo: '待办',
   in_progress: '进行中',
-  review: '待审核',
+  review: '待验收',
   blocked: '已阻塞',
   done: '已完成',
   cancelled: '已取消',
@@ -36,6 +36,10 @@ export function workPageScope(
     .join('；');
 }
 
+export const legacyWorkInputReceipt =
+  '需要用户补充才能继续时，说明缺少的信息并在末行写 WORK_NEEDS_INPUT。本轮仅汇报进度、尚未交付时末行写 WORK_PROGRESS。交付文件请提供 Markdown 链接。';
+export const workInputReceipt =
+  '需要用户补充才能继续时，只写需要用户回答的简短问题，末行写 WORK_NEEDS_INPUT。本轮仅汇报进度、尚未交付时末行写 WORK_PROGRESS。交付文件请提供 Markdown 链接。';
 export const workDeliveryInstruction =
   '在最终回复中，用 Markdown 文件链接列出本轮实际交付的文件。路径含空格或括号时用尖括号包裹；引用其他任务的文件时只写文件名。';
 export const workContinuationContext = '\n\n当前任务要求（仅作本轮工作背景）\n';

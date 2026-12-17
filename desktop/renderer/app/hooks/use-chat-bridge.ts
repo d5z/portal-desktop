@@ -22,7 +22,7 @@ import { ChatHost } from '../../shared/services/chat-host';
 export function createChatHost(app: AppModel, source: string) {
   return new ChatHost(source, {
     ready() {
-      if (app.chatSource === source && app.chatLoading) app.frameLoaded();
+      if (app.chatSource === source) app.frameLoaded();
     },
     openExamples(fromFloatingComposer) {
       if (app.chatSource !== source) return;
@@ -435,7 +435,7 @@ export function useChatBridge(
           finish(failure.message);
         };
         if (message.kind === 'accept') {
-          if (!task?.result || task.result.id !== message.resultId) {
+          if (!task?.result || task.result.id !== message.resultId || task.upstreamChanged) {
             finish(t('theDeliveryChangedCheckTheLatest'));
             return;
           }

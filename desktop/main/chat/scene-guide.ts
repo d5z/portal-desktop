@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
-import { GuideDelivery, inlineGuideLimit } from '../../shared/chat/guide';
+import { GuideDelivery, fitsInlineGuide } from '../../shared/chat/guide';
 import { portalGuide } from '../../shared/chat/portal-context';
 import type { Connection } from './connection';
 
@@ -31,28 +31,46 @@ export class SceneGuides {
     context: string,
     clientRef: string | undefined,
     sourceHint: string,
+    paths?: Record<number, string | null>,
   ) {
     const { client, scene_label } = scene.scene_meta;
     const base = portal ? portalGuide(scene) : '';
+    let originals =
+      paths && Object.keys(paths).length
+        ? `附件本地原件路径（按附件顺序从 1 编号）：${JSON.stringify(paths)}。仅在用户明确要求修改原件时写入，修改前核对当前文件。`
+        : '';
+    if (paths && Object.values(paths).includes(null))
+      originals += '标为 null 的附件没有可用的本地路径或解析内容，请告知用户。';
     let page: string | undefined;
     // Keep large parsed files and selections local. Do not slice JSON or turn a
     // partial set of instructions into an apparently complete one.
-    if (context.length + sourceHint.length + (sourceHint ? 1 : 0) > inlineGuideLimit) {
+    if (!fitsInlineGuide([originals, context, sourceHint].filter(Boolean).join('\n'))) {
+      let subject = clientRef?.startsWith('msg_') ? '附件解析资料' : '本轮详细资料';
+      const notice = (id: string) =>
+        `${subject}（${context.length} 字符）可通过 portal_client {"capability":"scene","operation":"scene.context","id":"${id}"} 分页读取。`;
+      const newId = randomUUID();
+      if (
+        originals &&
+        !fitsInlineGuide([originals, notice(newId), sourceHint].filter(Boolean).join('\n'))
+      ) {
+        subject = '附件本地原件路径及解析资料';
+        context = originals + '\n' + context;
+        originals = '';
+      }
       const previous = [...this.pages].find(
         ([, entry]) => entry.accepted && entry.key === key && entry.text === context,
       );
-      const id = previous?.[0] ?? randomUUID();
+      const id = previous?.[0] ?? newId;
       if (previous) this.pages.delete(id);
       else page = id;
       this.pages.set(id, previous?.[1] ?? { key, text: context, accepted: false });
       if (this.pages.size > 32) this.pages.delete(this.pages.keys().next().value!);
-      const subject = clientRef?.startsWith('msg_') ? '附件解析资料' : '本轮详细资料';
-      context = `${subject}（${context.length} 字符）可通过 portal_client {"capability":"scene","operation":"scene.context","id":"${id}"} 分页读取。`;
+      context = notice(id);
     }
     const room = this.rooms.get(key) ?? new GuideDelivery('');
     this.rooms.set(key, room);
     // History must retain the Work reference even when client_ref names an attachment.
-    const pending = room.prepare([base, context, sourceHint].filter(Boolean).join('\n'));
+    const pending = room.prepare([base, originals, context, sourceHint].filter(Boolean).join('\n'));
     return {
       scene_meta: {
         client,

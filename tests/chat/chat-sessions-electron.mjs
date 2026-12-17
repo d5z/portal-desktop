@@ -845,7 +845,7 @@ review: try {
   },checkId);
   assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
   await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
-  await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
+  await dock.getByRole('status').filter({hasText:'待验收'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
   await dock.getByRole('button',{name:'审核交付'}).click();
   // Virtualized rows and index ticks can change on reflow. Check actual sends.
@@ -923,7 +923,7 @@ review: try {
     await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'todo'}));
   },extraTask);
   await dock.getByRole('button',{name:'在事项中打开「制作首页」'}).waitFor();
-  await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
+  await dock.getByRole('status').filter({hasText:'待验收'}).waitFor();
   await application.evaluate(async (_,scene)=>{
     const {work,homeTask}=globalThis.fixture;
     const fields={title:'废弃的首页方案',projectId:homeTask.projectId};

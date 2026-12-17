@@ -6,6 +6,8 @@ import { useId, useState, type ComponentProps } from 'react';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import {
   workCompletion,
+  workGoalEvidence,
+  workVerdicts,
   workNeedsAttention,
   workProjectProgress,
   workStages,
@@ -86,6 +88,7 @@ export function WorkGoalDetail({
     directTasks,
     progress: completion,
   } = goalWork(goal.id, work.projects, allItems);
+  const evidence = workGoalEvidence(goal, goalTasks, allItems);
   const list = work.views.layout === 'list';
   const stage = work.goalTaskStages.get(work.goalId);
   const boardDisplay = { ...work.views.current.display, showDone: true, showCancelled: true };
@@ -240,6 +243,28 @@ export function WorkGoalDetail({
                 <WorkCriteriaList
                   label={t('acceptanceCriteria')}
                   values={goal.acceptanceCriteria}
+                  evidence={(index) =>
+                    evidence[index].length ? (
+                      evidence[index].map((check) => (
+                        <WorkButton
+                          key={check.itemId + ':' + check.index}
+                          compact
+                          variant="secondary"
+                          onClick={() => work.openDelivery(check.itemId, check.resultId)}
+                        >
+                          {titles.get(check.itemId)} · v{check.deliveryVersion} ·{' '}
+                          {workVerdicts[check.verdict]} ·{' '}
+                          {check.status === 'confirmed'
+                            ? t('goalEvidenceConfirmed')
+                            : check.status === 'stale'
+                              ? t('goalEvidenceStale')
+                              : t('goalEvidencePending')}
+                        </WorkButton>
+                      ))
+                    ) : (
+                      <small className={styles.hint}>{t('goalEvidenceMissing')}</small>
+                    )
+                  }
                 />
               </WorkDescription>
             </section>

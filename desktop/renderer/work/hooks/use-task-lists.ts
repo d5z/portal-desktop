@@ -4,6 +4,7 @@ import { matchTaskView, taskProjectId } from '../models/task-view';
 import { useMemo } from 'react';
 import type { WorkItem } from '../../../shared/work/domain';
 import { workTaskList } from '../../../shared/work/view';
+import { projectSessions } from '../models/session-history';
 import type { WorkModel } from '../models/work';
 
 export const unassignedProject: WorkProject = {
@@ -73,14 +74,13 @@ export function useTaskLists(work: WorkModel) {
     [allThreads, work.projectId, scopedSessionItem],
   );
   const unassignedName = unassignedProject.name;
-  const projectGroups = useMemo(
-    () =>
-      groupProjectTasks(
-        [{ ...unassignedProject, name: unassignedName }, ...work.projects],
-        projectEntries,
-      ),
-    [unassignedName, work.projects, projectEntries],
-  );
+  const projectGroups = useMemo(() => {
+    const groups = projectSessions(allThreads, projectEntries);
+    return [{ ...unassignedProject, name: unassignedName }, ...work.projects].map((project) => ({
+      ...project,
+      sessions: groups.get(project.id) ?? [],
+    }));
+  }, [unassignedName, work.projects, projectEntries, allThreads]);
   const goalProjects = useMemo(
     () => (goalDetails ? groupProjectTasks(work.projects, work.snapshot?.items || []) : []),
     [goalDetails, work.projects, work.snapshot?.items],

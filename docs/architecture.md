@@ -49,7 +49,11 @@ flowchart TD
 
 [交互示例](../desktop/renderer/chat/ui-examples-main.tsx)使用独立入口 `beings://chat/ui-examples.html`，按需加载。桌面主对话不加载聊天文档。Web 通过 `conversation.html` 承载独立会话，并传入示例组件。仅[测试工具](../tests/support/standalone-chat.mjs)临时生成旧聊天文档。
 
-普通短消息按内容收宽。[智能 UI 和工作方案](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss)从消息行获得可用宽度，操作区空间不足时换行。智能 UI 使用容器查询，不能靠标题撑开外层气泡。改动消息包装时，分别检查[生成中的表单](../tests/intelligent-ui/intelligent-ui-chat.mjs)、[主动推送和音频](../tests/attachments/chat-media-layout.mjs)、[工作卡片](../tests/chat/work-card-flow.mjs)及 [Web 历史回放](../tests/web-styles.mjs)。
+在桌面端点击「会话」时，普通分屏保留当前页面。若内置浏览器占用了右侧面板，会话在左侧打开，网页保持原状。Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog.tsx)在整个窗口居中。弹窗期间暂时隐藏浏览器的原生视图，关闭后恢复。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --workspace-chat` 验证这两种分屏。
+
+默认的气泡布局按内容收窄短消息。桌面壳直接将布局偏好绑定到聊天容器和事项会话，选择后立即重排已显示的消息。Web 单独保存偏好，通过 `beings:reading` 的可选 `layout` 字段同步到聊天帧。切换到[对话流](../desktop/renderer/chat/styles/_flow-layout.scss)时，回复使用消息区的可用宽度，输入框保持原宽。任务文档和成果预览保留原排版。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --message-layout` 验证布局切换和重载恢复。
+
+[智能 UI 和工作方案](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss)从消息行获得可用宽度，操作区空间不足时换行。智能 UI 使用容器查询，不能靠标题撑开外层气泡。改动消息包装时，分别检查[生成中的表单](../tests/intelligent-ui/intelligent-ui-chat.mjs)、[主动推送和音频](../tests/attachments/chat-media-layout.mjs)、[工作卡片](../tests/chat/work-card-flow.mjs)及 [Web 历史回放](../tests/web-styles.mjs)。
 
 智能 UI 生成时先展示可用内容，完成后再显示“带入草稿”。有可见的专用继续按钮时，保留该按钮。展开和查看源码不切换引用对象。输入框从[当前界面快照](../desktop/renderer/chat/models/composer-ui-target.ts)选取最多三项可见值，优先展示与默认值不同的内容。组件树留在本地。发送时只引用所选界面的标识、版本、标题和当前取值。取消引用保留草稿，用户确认发送后才提交。桌面与 Web 从交互示例返回时都保留已有草稿。
 
@@ -97,6 +101,8 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [发送状态](../desktop/shared/chat/guide.ts)按房间记录服务已接收的说明。内容相同就省略，临时说明结束后恢复桌面基础说明，Web 和 Home 用空串清除。页面重新加载后，首条普通消息也会显式清除上次的临时说明。桌面[主进程](../desktop/main/chat/proxy.ts)核对房间和客户端身份。附件消息 ID 或事项来源标识走 `scene_meta.client_ref`，历史缓存只提取附件 ID。两者同时存在时，附件占用 `client_ref`，事项来源标识保留在 `guide` 正文中，长资料分页后仍可从历史定位原消息。桌面单轮说明超过 900 个 UTF-16 单元时，[本机内存](../desktop/main/chat/scene-guide.ts)保留最近 32 份长资料。Being 可通过 Portal 的 `portal_client` 调用 `scene.context`，按返回的 `next_id` 续读，每页最多 8,000 个单元。引用仅限原账号、Being 和房间，断开后失效。Web 和 Home 没有本机分页通道，超限会保留草稿并提示缩短。
 
+桌面主对话发送附件时，[主进程](../desktop/main/chat/downloads.ts)核对上传时登记的原件、账号、Being、房间和文件校验值。上传成功并建立附件消息后，客户端等待解析接口回复，不设解析时限。服务端仍在排队、重试或解析时继续轮询，刷新后复用已保存的任务。用户可以手动取消。解析成功的附件在 Heart 的 `scene_meta.guide` 中带上解析资料和本地绝对路径，解析失败或结果不完整的附件只带本地路径。多附件沿用原顺序编号，整条消息只发送一次。路径可能包含系统用户名和目录名。剪贴板中没有原件的图片、已变更或无法核实的文件不带路径。如果也没有解析资料，用 `null` 标记对应序号，消息照常发送。取消发送、上传失败和投递状态不明仍按原发件箱规则处理。长资料分页时优先在说明中保留路径，路径列表过长时移至分页资料开头。路径用于定位，修改原件仍需用户明确要求和本机写入权限。附件网关及对象存储不会收到本地路径。
+
 [输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
 
 参考 [DeepSeek Harness 的流式回复处理](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts)，客户端按会话跟踪提交顺序，迟到的旧回执不能覆盖已受理的新消息。插话返回 202 时继续读取原来的流。插话开启新流时，旧轮次结束等待并保留已有进度。
@@ -137,6 +143,12 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 ### 从编辑任务到验收
 
+[事项查询](../desktop/main/work/queries/tasks.ts)为对话进度和 `task.list` 的 `scope="scene"` 共用关联范围。默认查询和 `task.attention` 聚焦待处理，`scope="all"` 可跨当前 Being 的对话查询。主进程优先在同一对话的用户消息中核实 `sourceRef` 或确认方案的 `splitRef`。自然语言委托没有回传标识时，只有同一账号、Being 和对话恰有一轮发送仍在进行，且最近 100 条历史中该轮原文摘要唯一匹配最新一条用户消息，才记录其序号。请求释放时清除临时摘要。创建时核实的消息保存在 `chatSource`，后续按对话和消息序号去重写入 `chatUpdates`。原来只记录了来源对话时，后续补充不会覆盖原始来源。显式引用优先。标题和时间只能帮助显示旧消息。
+
+[任务摘要](../desktop/main/work/reads.ts)区分执行状态、派发状态和交付。未确认的派发用原请求核对。`WORK_NEEDS_INPUT` 和 `WORK_PROGRESS` 在首轮和返工都只生成执行记录，分别表示缺少输入和仅汇报进度。阻塞问题重复提交同一答案可读回原记录。`pending_resume` 表示仍在等待续跑，写入同一会话的续跑回执后才设置 `resumedTaskId`。Being 审核先记录发送回执，再用 `delivery.review-start` 核对场景、交付和计划版本，记录接手时间。验收单独校验。
+
+[会话纳入跟踪](../desktop/main/work/routes/sessions.ts)通过 `POST /api/work/sessions/:id/track` 核对末轮身份并在同一事务绑定任务与现有结果。派发时把已验收的前置交付 ID、交付版本和计划版本写入启动记录，交付详情的 `input` 行指向原版，可用 `delivery.get` 分页读取原文和文件。旧记录缺少引用时不推算。目标与 `goal.get` 共用 `criterionEvidence` 的计算规则，按标准原文匹配审核记录，再核对任务验收、计划、目标版本和前置变化。匹配不触发结项。
+
 [目标表单](../desktop/renderer/work/goals/goal-editor.tsx)是[任务编排](../desktop/renderer/work/plan/editor.tsx)的唯一入口。「完成编排」只更新目标草稿。保存带编排的目标时，桌面端通过 `POST /api/work/items/plan` 提交目标字段和[改动的步骤](../desktop/shared/work/plan.ts)。[主进程](../desktop/main/work/routes/plan.ts)复用目标写入逻辑，核对目标版本、项目、归属、任务更新时间和可编辑状态，在最终依赖图上检查循环。任一步失败，目标和步骤一起回滚。派发前先等已进入写入队列的修改完成，再检查任务是否变化。
 
 [任务执行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)管理单项规则和通知。[项目设置](../desktop/renderer/work/projects/automation.tsx)只修改当前项目的默认值。[执行器连接](../desktop/renderer/work/sessions/agent-settings.tsx)管理连接与权限。编排通过执行器描述选择分工，保留原任务的工作区、通知和同一执行器的模型。模板只复制内容、分工和依赖，生成新 ID，默认手动启动、人工验收。对话方案卡只在消息内编辑。
@@ -145,7 +157,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 在[任务小窗](../desktop/renderer/chat/components/work-task-preview.tsx)点“继续讨论”会把任务引用和补充内容追加到当前草稿，保留已有附件，等用户发送。开工前用 `task.ask` 提问时省略 `blocking`，收到答复后再调用 `run.start`。已有执行需要等待用户决定时，在本轮执行所属的对话中使用 `blocking: true`，答复后通过原会话继续。`run.send` 复用原执行的对话。客户端用当前对话核对阻塞问题的答复，向 Pi 转发时去掉 `scene_id`。
 
-[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待审核页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
+[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待验收页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
 
 “要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
 
@@ -207,6 +219,8 @@ Chat keeps the user’s text in `message` and routes the room through `scene_id`
 
 Desktop keeps the last 32 turn guides over 900 UTF-16 units [in memory](../desktop/main/chat/scene-guide.ts). The same account, Being and room can read them through Portal using `portal_client` with `scene.context` and `next_id` for subsequent pages. Disconnecting clears these references. Web and Home preserve the draft and ask the user to shorten oversized context.
 
+For desktop attachments the [main process](../desktop/main/chat/downloads.ts) checks the registered upload source, account, Being, room and file checksum. After upload and message creation, the client waits for the parser to respond without a client-side deadline. It polls pending, retrying and running jobs, resumes saved jobs after reload and lets the user cancel. Heart receives absolute paths keyed by attachment position in `scene_meta.guide`, plus parsed content for each successful job. Failed or incomplete parses contribute only the path. Paths can include the local username and folder names. Clipboard images without a source, changed files and unverified files omit the path. When both sources are unavailable, the client marks the position with `null` and still sends. Cancellation, failed uploads and uncertain delivery retain their existing outbox behavior. Paths stay inline when the parse is paged unless the path list itself needs paging, in which case it precedes the parse. Editing the original still requires an explicit user request and local write access. The attachment gateway and object storage do not receive these paths.
+
 [Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The composer, pending attachments and send destination switch scenes together while history reads advance the shared cursor in order. Attachments and the outbox share an account scope. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
 
 Following the [DeepSeek Harness stream handler](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts), Town tracks submission order per session so a late acknowledgement cannot overwrite a newer accepted message. A follow-up accepted with HTTP 202 continues on the existing stream. A replacement stream ends the previous wait and preserves the progress recorded for that turn.
@@ -215,7 +229,11 @@ After a disconnect, replay resumes at the last read cursor. If the server restar
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
-Short messages size to their content. [Intelligent UI and Work plans](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss) take their width from the message row, with actions wrapping when space runs out. Container queries prevent a form heading from sizing its parent bubble. When changing reply wrappers, check [streaming forms](../tests/intelligent-ui/intelligent-ui-chat.mjs), [proactive images and audio](../tests/attachments/chat-media-layout.mjs), [Work cards](../tests/chat/work-card-flow.mjs) and [Web history](../tests/web-styles.mjs).
+Opening Chat on desktop keeps the current page in a normal split. When the built-in browser occupies the right pane, Chat replaces the left page and preserves the browser session. Being info uses a [native modal](../desktop/renderer/shared/components/dialog.tsx) centered in the window. The shell hides the native browser view until the modal closes. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --workspace-chat` to check both arrangements.
+
+Short messages size to their content in the default Bubbles layout. The desktop shell binds the selected layout directly to the chat container and Work sessions so visible messages reflow immediately. Web saves its own preference and sends the optional `layout` field with `beings:reading` to the chat frame. [Flow](../desktop/renderer/chat/styles/_flow-layout.scss) gives replies the available transcript width and keeps the composer at its original width. Task documents and result previews keep their own layouts. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --message-layout` to check switching and persistence.
+
+[Intelligent UI and Work plans](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss) take their width from the message row, with actions wrapping when space runs out. Container queries prevent a form heading from sizing its parent bubble. When changing reply wrappers, check [streaming forms](../tests/intelligent-ui/intelligent-ui-chat.mjs), [proactive images and audio](../tests/attachments/chat-media-layout.mjs), [Work cards](../tests/chat/work-card-flow.mjs) and [Web history](../tests/web-styles.mjs).
 
 Intelligent UI shows available content as it streams. A completed reply offers Add to draft unless it already has a visible follow-up action. Expanding a different interface or viewing its source keeps the current draft target. The composer [summarizes the selected snapshot](../desktop/renderer/chat/models/composer-ui-target.ts) with up to three visible values, prioritizing changes from the defaults. The component tree stays local. A follow-up includes only the selected surface ID, revision, title and current values. Removing the reference preserves the draft. Continuing from examples on desktop and Web also preserves existing text. Only an explicit send submits the message.
 
@@ -248,6 +266,10 @@ The [desktop dialog](../desktop/renderer/app/components/permissions.tsx) handles
 [ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Collapsing the dialog or hiding the window leaves the request pending without a deadline. Quitting or switching connections cancels it.
 
 ### Work and delivery review
+
+Scene progress and `task.list` with `scope="scene"` share the same task selection. The default lists decisions, and `scope="all"` spans the current Being. Verified message references preserve the first source and deduplicate subsequent links by scene and sequence. An unconfirmed dispatch requires checking the original request. Neither `WORK_NEEDS_INPUT` nor `WORK_PROGRESS` creates a delivery, including on the first turn. Identical answers are idempotent. The continuation receipt records the resumed session. A Being reviewer acknowledges the assigned scene, result and plan with `delivery.review-start`. Acceptance remains a separate operation.
+
+`POST /api/work/sessions/:id/track` binds a finished session and any recorded result once without dispatching. Launch records retain accepted prerequisite versions. Follow the `input` rows of `delivery.get` to the original results. The goal view and `goal.get` match identical criterion text and check the review, acceptance, plan, goal revision and upstream versions. These links support manual closure.
 
 Only the [goal form](../desktop/renderer/work/goals/goal-editor.tsx) opens the [plan editor](../desktop/renderer/work/plan/editor.tsx). Finishing a plan updates the goal draft. Saving the goal sends its fields and [changed steps](../desktop/shared/work/plan.ts) to `POST /api/work/items/plan`. The [main process](../desktop/main/work/routes/plan.ts) checks the goal version, membership, project, task timestamps and launch state in one ledger transaction. A cycle or a conflict rolls back the goal and steps together. Dispatch waits for earlier writes and checks the task again.
 

@@ -1,8 +1,12 @@
+import type { WorkProject } from '../../../shared/work/types';
 import { t } from '../../locales/work';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import {
+  workAwaitingContinuation,
+  beingReviewState,
   workDispatchStatus,
   workPrerequisites,
+  workInputs,
   workReviewing,
   workCompletion,
   workPendingDependency,
@@ -125,6 +129,41 @@ export async function taskReadStatuses(
   );
 }
 
+function sceneWork(data: WorkData, projects: WorkProject[], scene: string | null) {
+  const records = workSplitViews(
+    data.splits?.filter((record) => record.sceneId === scene),
+    data.items,
+    data.goals,
+  );
+  const linked = new Set(records.flatMap((record) => record.targets.map((target) => target.id)));
+  const goalIds = new Set(
+    data.goals
+      ?.filter(
+        (goal) =>
+          goal.sourceSceneId === scene ||
+          goal.chatUpdates?.some((source) => source.sceneId === scene) ||
+          linked.has(goal.id),
+      )
+      .map((goal) => goal.id),
+  );
+  const goalProjects = new Set(
+    projects
+      .filter((project) => project.goalId && goalIds.has(project.goalId))
+      .map((project) => project.id),
+  );
+  const scoped = [...data.items, ...(data.goals || [])].filter(
+    (row) =>
+      row.sourceSceneId === scene ||
+      row.chatUpdates?.some((source) => source.sceneId === scene) ||
+      linked.has(row.id) ||
+      ('projectId' in row &&
+        (goalProjects.has(row.projectId) || row.goalIds?.some((id) => goalIds.has(id)))) ||
+      ('launches' in row && row.launches?.some((run) => run.sceneId === scene)) ||
+      ('dispatch' in row && row.dispatch?.sceneId === scene),
+  );
+  return { records, scoped };
+}
+
 export async function taskReadPage(
   ctx: WorkState,
   request: Request,
@@ -134,23 +173,46 @@ export async function taskReadPage(
 ) {
   const scope = query.get('scope');
   const scene = request.headers.get('X-Work-Scene');
-  if (scope !== null && scope !== 'all') throw new AgentError(t('scopeValue'), 400);
+  if (scope !== null && scope !== 'all' && scope !== 'scene')
+    throw new AgentError(t('scopeValue'), 400);
   if (!scene && scope !== 'all') throw new AgentError(t('scopeRequired'), 400);
   const data = await ctx.items.read(endpoint);
   const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
-  const tasks = await taskReadStatuses(ctx, endpoint, data.items, data.results);
-  const items = data.items.filter(
-    (item) =>
-      scope === 'all' ||
-      item.sourceSceneId === scene ||
-      item.launches?.at(-1)?.sceneId === scene ||
-      blockers.get(item.id)?.sceneId === scene ||
-      item.runIds.some((run) => tasks.get(run)?.sceneId === scene),
-  );
-  const rank = { answer_question: 0, inspect_blocker: 1, check_delivery: 2, review_delivery: 3 };
+  const scoped =
+    scope === 'scene'
+      ? sceneWork(data, await ctx.projects.list(endpoint), scene).scoped.filter(
+          (row): row is WorkItem => 'stage' in row,
+        )
+      : data.items;
+  const tasks = await taskReadStatuses(ctx, endpoint, scoped, data.results);
+  if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+  const items = scope
+    ? scoped
+    : data.items.filter(
+        (item) =>
+          item.sourceSceneId === scene ||
+          item.chatUpdates?.some((source) => source.sceneId === scene) ||
+          item.launches?.at(-1)?.sceneId === scene ||
+          blockers.get(item.id)?.sceneId === scene ||
+          item.runIds.some((run) => tasks.get(run)?.sceneId === scene),
+      );
+  const rank = {
+    answer_question: 0,
+    check_dispatch: 1,
+    inspect_blocker: 1,
+    check_delivery: 2,
+    review_delivery: 3,
+  };
   const rows = items
-    .map((item) => workReadTask(item, tasks, blockers.get(item.id)))
-    .filter((row) => (!attentionOnly && scope === 'all') || row.attention)
+    .map((item) =>
+      workReadTask(
+        withCurrentLaunch(ctx, endpoint, item),
+        tasks,
+        blockers.get(item.id),
+        data.items,
+      ),
+    )
+    .filter((row) => (!attentionOnly && scope !== null) || row.attention)
     .sort(
       (a, b) =>
         (a.attention ? rank[a.attention.kind] : 4) - (b.attention ? rank[b.attention.kind] : 4) ||
@@ -172,22 +234,7 @@ export async function sceneProgress(
   const byProject = new Map(projects.map((row) => [row.id, row]));
   const taskNames = new Map(data.items.map((row) => [row.id, row.title]));
   const childrenByParent = workChildrenByParent(data.items);
-  const records = workSplitViews(
-    data.splits?.filter((record) => record.sceneId === scene),
-    data.items,
-    data.goals,
-  );
-  const linked = new Set(records.flatMap((record) => record.targets.map((target) => target.id)));
-  const goalIds = new Set(
-    data.goals
-      ?.filter((goal) => goal.sourceSceneId === scene || linked.has(goal.id))
-      .map((goal) => goal.id),
-  );
-  const goalProjects = new Set(
-    projects
-      .filter((project) => project.goalId && goalIds.has(project.goalId))
-      .map((project) => project.id),
-  );
+  const { records, scoped } = sceneWork(data, projects, scene);
   const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
   const reviews = new Map(
     data.items
@@ -195,13 +242,13 @@ export async function sceneProgress(
         (item) =>
           item.stage === 'review' ||
           item.stage === 'done' ||
-          (item.stage === 'blocked' && item.executions?.at(-1)?.needsInput),
+          (item.stage === 'blocked' && workAwaitingContinuation(item.executions?.at(-1))),
       )
       .map((item) => [item.id, workReviewExecution(item)]),
   );
   const latest = new Map<string, WorkResult>();
   for (const result of data.results) {
-    if (!result.workItemId) continue;
+    if (!result.workItemId || workAwaitingContinuation(result)) continue;
     const review = reviews.get(result.workItemId);
     if (review && result.id !== review.resultId) continue;
     const previous = latest.get(result.workItemId);
@@ -212,15 +259,6 @@ export async function sceneProgress(
     )
       latest.set(result.workItemId, result);
   }
-  const scoped = [...data.items, ...(data.goals || [])].filter(
-    (row) =>
-      row.sourceSceneId === scene ||
-      linked.has(row.id) ||
-      ('projectId' in row &&
-        (goalProjects.has(row.projectId) || row.goalIds?.some((id) => goalIds.has(id)))) ||
-      ('launches' in row && row.launches?.some((run) => run.sceneId === scene)) ||
-      ('dispatch' in row && row.dispatch?.sceneId === scene),
-  );
   const active = scoped.filter((row): row is WorkItem => 'stage' in row && !!row.activeRun);
   const runStatuses = await taskReadStatuses(ctx, endpoint, active, data.results).catch(
     () => new Map<string, SceneTask>(),
@@ -247,6 +285,7 @@ export async function sceneProgress(
               row.handoff?.executor ||
               (!row.projectHandoffDisabled ? project?.rules?.handoff?.executor : undefined),
             reviewing: workReviewing(row),
+            beingReview: beingReviewState(row),
           }
         : undefined;
     const progress =
@@ -271,6 +310,7 @@ export async function sceneProgress(
       launchReferences,
       sourceSceneId: row.sourceSceneId,
       chatSource: row.chatSource,
+      chatUpdates: row.chatUpdates?.filter((source) => source.sceneId === scene),
       projectId: project?.id,
       project: project?.name,
       goalId: 'projectId' in row ? project?.goalId || '' : undefined,
@@ -284,6 +324,10 @@ export async function sceneProgress(
       criteria: row.acceptanceCriteria,
       currentPlanVersion,
       deliveryPlanVersion: delivery && (delivery.planVersion ?? 1),
+      upstreamChanged:
+        delivery && 'stage' in row
+          ? workInputs(row, delivery.taskId, data.items).some((input) => input.changed)
+          : undefined,
       unresolvedChecks: delivery?.reviews?.filter((check) => check.verdict !== 'pass').length,
       decision: blockers.get(row.id),
       questions: 'questions' in row ? row.questions : undefined,

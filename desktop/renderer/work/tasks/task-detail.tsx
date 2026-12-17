@@ -17,6 +17,7 @@ import {
   workStages,
   type WorkItem,
 } from '../../../shared/work/domain';
+import { inputQuestion } from '../components/input-question';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
@@ -181,6 +182,7 @@ export function WorkTaskDetail({
     });
   }
 
+  const latestUpdate = item.chatUpdates?.at(-1);
   const taskProperties = (
     <WorkTaskProperties
       item={item}
@@ -203,6 +205,15 @@ export function WorkTaskDetail({
       trailing={
         <>
           {item.latestCallback && <BeingReceipt latest state={item.latestCallback} />}
+          {latestUpdate && (
+            <button
+              type="button"
+              className={detailStyles.textAction}
+              onClick={() => openSource(latestUpdate.sceneId, latestUpdate.seq)}
+            >
+              {t('viewLatestUpdate')}
+            </button>
+          )}
           {(item.chatSource || item.sourceSceneId) && (
             <button
               type="button"
@@ -231,7 +242,9 @@ export function WorkTaskDetail({
   const blocked =
     taskAttention &&
     (item.reason !== undefined || (item.stage === 'blocked' && !runQuestions.length));
-  const attentionReason = item.reason || attentionById.get(item.id)?.reason;
+  const reason = item.reason || attentionById.get(item.id)?.reason;
+  const attentionReason =
+    reason && executions.at(-1)?.needsInput ? (inputQuestion(reason) ?? reason) : reason;
   const automaticReview = workReviewing(item);
   const renderQuestion = (question: NonNullable<WorkItem['questions']>[number]) => (
     <WorkQuestionCard

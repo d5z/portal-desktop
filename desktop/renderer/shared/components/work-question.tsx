@@ -54,11 +54,13 @@ export function WorkQuestionCard({
         <small>
           {question.status !== 'answered'
             ? t('blockedResumeHint')
-            : question.resume.callback?.delivered
-              ? t('beingNotified')
-              : question.resume.callback?.retryAt
-                ? t('waitingToNotifyBeingAgain')
-                : question.resume.callback?.error || t('waitingToNotifyBeing')}
+            : question.resume.resumedTaskId
+              ? t('originalRunResumed')
+              : question.resume.callback?.delivered
+                ? t('beingNotified')
+                : question.resume.callback?.retryAt
+                  ? t('waitingToNotifyBeingAgain')
+                  : question.resume.callback?.error || t('waitingToNotifyBeing')}
         </small>
       )}
       {question.status === 'answered' ? (

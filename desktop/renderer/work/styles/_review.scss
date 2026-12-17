@@ -379,10 +379,7 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--muted) transparent;
-
-  .sidebarItem[draggable='true']:active {
-    cursor: grabbing;
-  }
+  overflow-anchor: none;
 }
 .sidebarRow {
   display: grid;

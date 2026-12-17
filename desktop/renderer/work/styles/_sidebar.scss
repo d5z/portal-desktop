@@ -270,30 +270,47 @@
   min-height: var(--work-control-height);
   color: var(--secondary);
 }
+.projects > header > .sectionHeading {
+  flex: 1;
+  padding: 0;
+}
+.projectToggle {
+  display: flex;
+  width: 100%;
+  min-height: var(--work-nav-row);
+  align-items: center;
+  gap: var(--space-xs);
+  padding-inline: var(--work-nav-inset);
+  color: inherit;
+  font: inherit;
+
+  &:hover {
+    color: var(--text);
+  }
+}
+.projectTree[hidden] {
+  display: none;
+}
+@media (hover: hover) {
+  .projects > header:not(:hover, :has(:focus-visible, :popover-open)) {
+    .projectToggle > svg,
+    .projectHeadingActions > .buttonFace {
+      opacity: 0;
+    }
+  }
+}
 .projectHeadingActions {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-xs);
 }
-.work :is(.projectHeadingActions, .savedSidebar > header) > .buttonFace[data-icon-only],
-.work .projectSort {
+.work :is(.projectHeadingActions, .savedSidebar > header) > .buttonFace[data-icon-only] {
   width: 24px;
   height: 24px;
   min-width: 24px;
   min-height: 24px;
   color: var(--secondary);
-}
-.work .projectSort {
-  display: grid;
-  place-items: center;
-  border-radius: var(--work-control-radius);
-}
-@media (hover: hover) {
-  .projects > header:not(:hover, :focus-within) .projectSort:not([aria-expanded='true']) {
-    opacity: 0;
-    pointer-events: none;
-  }
 }
 @container work-sidebar (height < 520px) {
   .sidebarContent {
@@ -310,8 +327,47 @@
     overflow: visible;
   }
 }
-.projectGroup + .projectGroup {
-  margin-top: 1px;
+.sortableProject,
+.projectGroup {
+  min-width: 0;
+  border-radius: var(--work-nav-radius);
+
+  &[data-reordering] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none !important;
+  }
+}
+.projectGroup {
+  &:has([aria-current]) {
+    background: var(--navigation-hover);
+
+    > .sidebarRow:has(> .sidebarItem[aria-current='page']):not(:active) {
+      background: transparent;
+      box-shadow: none;
+    }
+  }
+}
+.projectOverlay {
+  pointer-events: none;
+  border-radius: var(--work-nav-radius);
+  background: var(--navigation-selected);
+  box-shadow: var(--work-popover-shadow);
+
+  .sidebarRow:has(> .sidebarItem[aria-current='page']) {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+.projectTree:has([data-reordering]) {
+  cursor: grabbing;
+  user-select: none;
+
+  > * {
+    pointer-events: none;
+  }
 }
 .overviewDirectory {
   display: flex;
@@ -355,19 +411,9 @@
     color: light-dark(#007d6d, #53cfb6);
     scale: 1.12;
   }
-  &[data-executor='codex'] img {
-    scale: 1.32;
-  }
   &[data-executor='deepseek'] img {
     scale: 0.9;
   }
-}
-.executorDark,
-:global(:root[data-theme='dark']) .executorLight {
-  display: none;
-}
-:global(:root[data-theme='dark']) .executorDark {
-  display: block;
 }
 .executorTitle {
   min-width: 0;

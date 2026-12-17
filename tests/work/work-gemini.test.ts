@@ -1,3 +1,4 @@
+import { workInputReceipt } from '../../desktop/shared/work/prompts';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,7 @@ it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replay
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-antigravity-')));
   const cli = path.join(directory, 'agy');
   const endpoint = 'fixture';
-  const initialPrompt = '任务：ACP task';
+  const initialPrompt = '任务：ACP task\n' + workInputReceipt;
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
   const adapter = new GeminiAdapter(path.join(directory, 'sessions'), '', undefined, [directory, path.dirname(process.execPath)]);
   adapter.permissionMode = () => 'full-access';

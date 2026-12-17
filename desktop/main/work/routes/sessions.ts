@@ -3,8 +3,11 @@ import { rootTaskId } from '../queries/tasks';
 import { pluginWorkHistory, pluginWorkSession } from '../plugin-views';
 import path from 'node:path';
 import { resolveExecutionDirectory } from '../projects';
-import { managedNativeSessions, nativeSourceScenes } from '../items';
-import { AgentError } from '../../agent-bridge/protocol';
+import { randomUUID } from 'node:crypto';
+import { workTaskList, workThreads } from '../../../shared/work/view';
+import { recordWorkExecution, applyWorkOutcome } from '../execution';
+import { managedNativeSessions, nativeSourceScenes, newWorkItem } from '../items';
+import { AgentError, agentTaskId } from '../../agent-bridge/protocol';
 import { workRunLogPage } from '../reads';
 import { workSnapshot, taskDetail } from '../queries/snapshot';
 import { resultStatus } from '../runs/lifecycle';
@@ -31,6 +34,82 @@ export async function sessionRequest(
   session: RegExpExecArray,
 ): Promise<Response> {
   const [, id, action] = session;
+  if (action === 'track') {
+    if (request.method !== 'POST') return new Response(null, { status: 405, headers });
+    const input = await request.json().catch(() => null);
+    const snapshot = await workSnapshot(ctx);
+    const { endpoint } = snapshot;
+    const thread = workThreads(snapshot.tasks).find((row) => row.id === id);
+    const latest = thread?.tasks.at(-1);
+    if (!thread || !latest) throw new AgentError(t('runSessionNotFound'), 404);
+    const receipt = await ctx.items.update(runtime.endpoint, (data) => {
+      if (endpoint !== runtime.endpoint || ctx.current().endpoint !== endpoint)
+        throw new AgentError(t('beingChanged'), 409);
+      const existing = data.items.find((item) => item.runIds.includes(id));
+      if (existing) return { id: existing.id };
+      const row = workTaskList(data, [thread], true).find((row) => row.id === id);
+      if (
+        !row ||
+        latest.status !== 'done' ||
+        input?.taskId !== latest.id ||
+        (latest.latestTurnId ?? '') !== input.turnId ||
+        data.pending.some((pending) => pending.taskId === id) ||
+        data.items.some((owner) => {
+          const launch = owner.launches?.at(-1);
+          const recovery = launch?.recovery;
+          return (
+            (launch?.status === 'starting' || launch?.status === 'unconfirmed') &&
+            recovery?.nativeId &&
+            agentTaskId(recovery.executor, recovery.nativeId) === id
+          );
+        }) ||
+        data.removedProjects?.some((project) => project.id === row.projectId)
+      )
+        throw new AgentError(t('runStatusChanged'), 409);
+      const result = data.results
+        .filter((run) => run.taskId === latest.id)
+        .sort((a, b) => b.at - a.at)[0];
+      if (
+        result &&
+        (result.workItemId ||
+          result.status !== 'done' ||
+          (latest.latestTurnId && latest.latestTurnId !== result.id))
+      )
+        throw new AgentError(t('runStatusChanged'), 409);
+      // Imported histories may have no local delivery. Keep the conversation without inventing a result.
+      const item = newWorkItem(
+        'work_' + randomUUID(),
+        {
+          title: row.title,
+          description: Buffer.byteLength(row.description) <= 15000 ? row.description : '',
+          projectId: row.projectId,
+          executor: row.executor,
+          stage: 'todo',
+          priority: 'none',
+          labels: [],
+          dueDate: '',
+          parentId: '',
+        },
+        Date.now(),
+        'user',
+        row.sourceSceneId,
+      );
+      item.runIds = [id];
+      const collecting =
+        !result && latest.id.startsWith('sub_') && latest.endedAt && latest.endedAt >= data.since;
+      if (result || collecting) item.activeRun = { taskId: latest.id };
+      if (collecting) item.stage = 'in_progress';
+      if (latest.id !== id) item.runRoots = { [latest.id]: id };
+      if (result) {
+        result.planVersion = 1;
+        recordWorkExecution(item, result);
+        applyWorkOutcome(data, result, item);
+      }
+      data.items.unshift(item);
+      return { id: item.id };
+    });
+    return Response.json(receipt, { headers });
+  }
   if (action === 'open') {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers });
     const { endpoint, tasks } = await workSnapshot(ctx);

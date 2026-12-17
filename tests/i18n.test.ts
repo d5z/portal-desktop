@@ -457,23 +457,3 @@ test('client copy lives in feature catalogs', () => {
   }
   expect(errors).toEqual([]);
 });
-
-test('the standalone Work example has bilingual messages for its document and controls', () => {
-  const html = readFileSync('plugins/work-example/index.html', 'utf8');
-  const keys = new Set<string>();
-  const outside = html.replace(/^\s*(\w+): (\{"en": .+\}),$/gm, (_, key, pair) => {
-    const { en, zh } = JSON.parse(pair);
-    expect(en?.trim()).toBeTruthy();
-    expect(zh?.trim()).toBeTruthy();
-    expect(placeholders(en)).toEqual(placeholders(zh));
-    expect(han.test(en)).toBe(false);
-    keys.add(key);
-    return '';
-  });
-  expect(han.test(outside)).toBe(false);
-  for (const match of outside.matchAll(
-    /(?:data-i18n(?:-aria-label|-placeholder)?=|\bt\()["'](\w+)["']/g,
-  )) {
-    expect(keys.has(match[1]), match[1]).toBe(true);
-  }
-});

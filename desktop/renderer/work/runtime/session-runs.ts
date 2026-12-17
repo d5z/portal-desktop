@@ -29,16 +29,15 @@ export class SessionRuns {
     this.modelDrafts.clear();
   }
   get sessionModel() {
-    const selected = this.work.selected;
-    if (!selected) return;
-    return this.modelDrafts.has(selected.id)
-      ? this.modelDrafts.get(selected.id)
-      : selected.tasks.at(-1)?.modelSelection;
+    const key = this.draftKey;
+    return this.modelDrafts.has(key)
+      ? this.modelDrafts.get(key)
+      : this.work.selected?.tasks.at(-1)?.modelSelection;
   }
   readonly selectSessionModel = (model: WorkModelSelection | null) => {
-    const selected = this.work.selected;
-    if (!selected || this.work.sending) return;
-    this.modelDrafts.set(selected.id, model);
+    const key = this.draftKey;
+    if (!key || this.work.sending) return;
+    this.modelDrafts.set(key, model);
     this.work.changed();
   };
   private beginSubmission() {
@@ -67,13 +66,15 @@ export class SessionRuns {
     }
     if (tasks.some((task) => task.id === this.pendingTask?.id)) this.pendingTask = undefined;
   }
-  private get attachmentKey() {
-    return this.work.creating
-      ? `new:${this.work.newProjectId}:${this.work.executor}`
-      : this.work.selected?.id || '';
+  private get draftKey() {
+    return this.work.creating ? this.work.newDraftKey() : this.work.selected?.id || '';
+  }
+  hasNewDraft(projectId: string, executor: string) {
+    const key = this.work.newDraftKey(projectId, executor);
+    return !!(this.work.drafts[key]?.trim() || this.attachmentDrafts[key]?.length);
   }
   get draftAttachments(): readonly File[] {
-    return this.attachmentDrafts[this.attachmentKey] || [];
+    return this.attachmentDrafts[this.draftKey] || [];
   }
   appendReworkDraft(threadId: string, message: string) {
     const draft = this.work.drafts[threadId] || '';
@@ -93,11 +94,11 @@ export class SessionRuns {
     if (!this.work.attachmentMode) throw new Error(t('executorAttachmentsUnsupported'));
     const attachments = [...this.draftAttachments, ...files];
     checkWorkFiles(this.work.attachmentMode, attachments);
-    this.attachmentDrafts[this.attachmentKey] = attachments;
+    this.attachmentDrafts[this.draftKey] = attachments;
     this.work.changed();
   }
   removeDraftAttachment(index: number) {
-    this.attachmentDrafts[this.attachmentKey] = this.draftAttachments.filter(
+    this.attachmentDrafts[this.draftKey] = this.draftAttachments.filter(
       (_, position) => position !== index,
     );
     this.work.changed();
@@ -110,8 +111,8 @@ export class SessionRuns {
     const draft = this.work.newDraft;
     const message = draft.trim();
     const files = this.draftAttachments;
-    const attachmentKey = this.attachmentKey;
-    const model = this.work.newModel;
+    const draftKey = this.draftKey;
+    const model = this.sessionModel;
     if (this.work.sending || !this.work.ready || (!message && !files.length) || !sceneId) return;
     if (files.length && !this.work.attachmentMode) throw new Error(t('attachmentsUnavailable'));
     const executor = this.work.executor;
@@ -123,7 +124,7 @@ export class SessionRuns {
     const submission = this.beginSubmission();
     try {
       const directory =
-        project?.directory || (await prepareDirectory?.(endpoint, sceneId, executor));
+        project?.directory || (await prepareDirectory?.(endpoint, sceneId, executor, project?.id));
       if (submission !== this.submission) return;
       if (directory === undefined) throw new Error(t('defaultFolderFailed'));
       const receipt = await workSessionTransport(executor, endpoint, sceneId).start(
@@ -147,11 +148,10 @@ export class SessionRuns {
           status: 'queued',
           createdAt: Date.now(),
         };
-      if (this.work.newDraft === draft) this.work.newDraft = '';
-      if (this.attachmentDrafts[attachmentKey] === files)
-        delete this.attachmentDrafts[attachmentKey];
+      if (this.work.drafts[draftKey] === draft) delete this.work.drafts[draftKey];
+      this.modelDrafts.delete(draftKey);
+      if (this.attachmentDrafts[draftKey] === files) delete this.attachmentDrafts[draftKey];
       if (stillCreating()) {
-        this.work.newModel = null;
         this.work.creating = false;
         this.work.projectId = project?.id || 'unassigned';
         this.work.filter = 'all';

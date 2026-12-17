@@ -7,7 +7,6 @@ import {
   parsePluginIcon,
 } from '../../shared/plugins/icon';
 import { PluginAgentStore } from './agent-store';
-import { bundledPluginDisplay } from './bundled';
 import { agentKeys, agentObject, agentText } from '../../shared/plugins/agent';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
@@ -176,8 +175,6 @@ export class PluginRegistry {
     for (const name of entries.filter((n) => n.endsWith('.json')).sort()) {
       try {
         const { html: _, ...plugin } = await this.package(name.slice(0, -5));
-        if (plugin.source.kind === 'bundled')
-          plugin.manifest = bundledPluginDisplay(plugin.manifest);
         result.plugins.push(plugin);
       } catch {
         result.problems.push(t('unreadableInstall', { name }));
@@ -186,7 +183,7 @@ export class PluginRegistry {
     for (const id of this.bundled.keys()) {
       try {
         const bundle = await this.officialPlugin(id);
-        if (bundle) (result.official ??= []).push(bundledPluginDisplay(bundle.manifest));
+        if (bundle) (result.official ??= []).push(bundle.manifest);
       } catch (error) {
         result.problems.push(t('unreadableOfficial', { id, message: (error as Error).message }));
       }

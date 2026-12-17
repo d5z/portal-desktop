@@ -239,9 +239,11 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     read: async id => ({ taskId: `agent_codex_${id}`, steps: [] }),
     start: async (_dir, id) => { add(id); return id; },
     native: async (request, lifecycle) => {
-      add('work-ui', (await request.json()).cwd);
-      await lifecycle.created('work-ui');
-      return Response.json({ thread: { id: 'work-ui' } });
+      const { cwd } = await request.json();
+      const id = path.basename(cwd).startsWith('proj_') ? 'project-chat' : 'work-ui';
+      add(id, cwd);
+      await lifecycle.created(id);
+      return Response.json({ thread: { id } });
     },
     send: async () => {}, cancel: async () => {}, close: () => {},
   }]);
@@ -265,8 +267,8 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     expect((await network.snapshot()).importedTaskIds).toEqual(['agent_codex_manual']);
     const submit = (brief: string) => network.context('start ' + JSON.stringify({ executor: 'codex', workdir: directory, brief }), undefined, 'scene-main');
     const nativeDirectory = await network.prepareSessionDirectory(endpoint, 'scene-main', 'codex');
-    const nativeStart = () => network.native(new Request('beings://codex/thread/start', {
-      method: 'POST', headers: { 'X-Being-Endpoint': endpoint }, body: JSON.stringify({ cwd: nativeDirectory }),
+    const nativeStart = (cwd = nativeDirectory) => network.native(new Request('beings://codex/thread/start', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint }, body: JSON.stringify({ cwd }),
     }));
     const [first, second, ui, selection] = await Promise.all([
       submit('being-one'), submit('being-two'),
@@ -277,12 +279,17 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     expect(JSON.parse(second).task_id).toBe('agent_codex_being-two');
     expect(ui.status).toBe(200);
     expect(selection.status, await selection.clone().text()).toBe(200);
+    const project = await (await request(network, 'subagent/projects', { name: 'Project chat' })).json();
+    const projectDir = await network.prepareSessionDirectory(endpoint, 'scene-main', 'codex', project.id);
+    expect((await nativeStart(projectDir)).status).toBe(200);
     const restarted = open();
-    const managed = ['agent_codex_linked', 'agent_codex_being-one', 'agent_codex_being-two', 'agent_codex_work-ui'];
+    expect(await restarted.prepareSessionDirectory(endpoint, 'scene-main', 'codex', project.id)).toBe(projectDir);
+    const managed = ['agent_codex_linked', 'agent_codex_being-one', 'agent_codex_being-two', 'agent_codex_work-ui', 'agent_codex_project-chat'];
     const snapshot = await restarted.snapshot();
     expect(snapshot.tasks.map(task => task.id)).toEqual(expect.arrayContaining(managed));
     expect(snapshot.importedTaskIds).toEqual([]);
     expect(snapshot.tasks.find(task => task.id === 'agent_codex_work-ui')).toMatchObject({ workdir: nativeDirectory, projectId: undefined });
+    expect(snapshot.tasks.find(task => task.id === 'agent_codex_project-chat')).toMatchObject({ workdir: projectDir, projectId: project.id });
     const catalog = await (await request(restarted, 'work/imports')).json();
     expect(catalog.taskIds).toEqual([]);
     expect(catalog.tasks.map((task: SceneTask) => task.id)).toEqual(['agent_codex_manual']);
@@ -292,6 +299,8 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     expect((await restarted.snapshot()).tasks.map(task => task.id)).toEqual(['sub_root']);
     expect((await request(restarted, 'subagent/tasks/agent_codex_being-one')).status).toBe(404);
     expect((await nativeStart()).status).toBe(403);
+    expect((await nativeStart(projectDir)).status).toBe(403);
+    await expect(restarted.prepareSessionDirectory(endpoint, 'scene-main', 'codex', project.id)).rejects.toMatchObject({ status: 409 });
     expect((await request(restarted, 'work/imports', { projectIds: [], taskIds: ['agent_codex_work-ui'] })).status).toBe(400);
     expect((await request(restarted, 'subagent/tasks/agent_codex_work-ui')).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }

@@ -77,7 +77,7 @@ export function WorkConversation({
   const attachmentInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const followBottom = useRef(true);
-  const conversationKey = work.creating ? 'new-session' : selected?.id;
+  const conversationKey = work.creating ? work.newDraftKey() : selected?.id;
   const viewKey = work.viewKey;
   const historyAnchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const focusedResult = useRef('');
@@ -196,7 +196,7 @@ export function WorkConversation({
                 <span>{syncing ? t('statusUnconfirmed') : workStatus[latest.status]}</span>
               </span>
             )}
-            {!conversationItem && <small>{t('standaloneSession')}</small>}
+            {!conversationItem && !currentProject && <small>{t('standaloneSession')}</small>}
             {work.awaitingStop && <span role="status">{t('waitingForStopConfirmation')}</span>}
             <div className={styles.sessionControls} role="group" aria-label={t('sessionActions')}>
               {conversationItem && (
@@ -355,7 +355,13 @@ export function WorkConversation({
         </div>
       )}
       <div className={styles.composerDock}>
-        {work.creating && <h2 className={styles.newConversation}>{t('startANewConversation')}</h2>}
+        {work.creating && (
+          <h2 className={styles.newConversation}>
+            {work.currentAgent
+              ? t('chatWithAgent', { name: work.currentAgent.name })
+              : t('startANewConversation')}
+          </h2>
+        )}
         <div className={styles.composerFrame}>
           <div className={styles.composerContext}>
             {(currentProject || work.creating) && (
@@ -364,12 +370,17 @@ export function WorkConversation({
             {work.creating ? (
               <select
                 aria-label={t('sessionProject')}
-                value={currentProject?.id || ''}
+                value={work.newProjectId}
                 disabled={work.sending}
                 onChange={(event) => work.selectDraftProject(event.target.value)}
               >
                 <option value="">{t('standaloneSession')}</option>
-                {work.draftProjects.map((item) => (
+                {work.newProjectId && !currentProject && (
+                  <option disabled value={work.newProjectId}>
+                    {t('projectNotSynced')}
+                  </option>
+                )}
+                {work.projects.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>
@@ -476,7 +487,6 @@ export function WorkConversation({
                       disabled={work.sending}
                       onChange={(event) => {
                         work.executor = event.target.value;
-                        work.newModel = null;
                         work.changed();
                       }}
                     >
@@ -497,12 +507,9 @@ export function WorkConversation({
                       key={endpoint + ':' + work.executor}
                       endpoint={endpoint}
                       executor={work.executor}
-                      value={work.newModel}
+                      value={work.runs.sessionModel}
                       disabled={work.sending}
-                      onChange={(model) => {
-                        work.newModel = model;
-                        work.changed();
-                      }}
+                      onChange={work.runs.selectSessionModel}
                     />
                   )}
                 </div>
@@ -622,7 +629,9 @@ export function WorkConversation({
 
         {!work.ready && (
           <p className={styles.hint}>
-            {work.currentAgent?.message || t('executorIsNotReady')}
+            {work.creating && work.newProjectId && !currentProject
+              ? t('projectNotSynced')
+              : work.currentAgent?.message || t('executorIsNotReady')}
             {work.currentExecutor === 'internal' && (
               <button type="button" onClick={() => app.openSubagentSettings()}>
                 {t('viewSettings')}

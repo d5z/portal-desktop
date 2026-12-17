@@ -785,6 +785,14 @@ export const messages = {
     en: 'returned or unverified. Review in Work.',
     zh: '项退回或未核实，可在事项中复核。',
   },
+  modelRateLimited: {
+    en: 'The model service is rate limited (429). Try again later.',
+    zh: '模型服务暂时限流（429），请稍后重试。',
+  },
+  upstreamChanged: {
+    en: 'A prerequisite delivery or its acceptance changed. Review the impact in Work.',
+    zh: '前置交付或验收状态已变化，请在事项中复核本次交付。',
+  },
   deliveryChanged: {
     en: 'Task requirements changed. Review this delivery in Work.',
     zh: '任务要求已更新，请在事项中复核本次交付。',

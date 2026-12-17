@@ -676,7 +676,7 @@ try {
   assert.equal(patches.at(-1).rollback, 'true');
   assert.equal(oauthRequests, 0, 'Unsupported account authorization must never be requested');
   await frame.getByRole('button', { name: '关闭模型设置' }).click();
-  await post({ type: 'beings:chat-action', action: 'being' }); await frame.locator('#soul-card.active').waitFor();
+  await post({ type: 'beings:chat-action', action: 'being' }); await frame.locator('#soul-card:modal').waitFor();
   assert.match(await frame.locator('#soul-stats').innerText(), /7/);
   await frame.getByRole('button', { name: '关闭 Being 信息' }).click();
   await post({ type: 'beings:chat-action', action: 'privacy' }); await frame.locator('#privacy-panel.active').waitFor(); await frame.getByRole('button', { name: '关闭隐私说明' }).click();

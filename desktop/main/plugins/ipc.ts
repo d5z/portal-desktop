@@ -16,7 +16,6 @@ import {
   type InstalledPlugin,
 } from '../../shared/plugins/manifest';
 import { PluginInstallConflict, type PluginRegistry, readPlugin } from './registry';
-import { bundledPluginDisplay } from './bundled';
 
 async function reviewPlugin(
   window: BrowserWindow,
@@ -90,8 +89,7 @@ export async function installOfficialPlugin(
       return Response.json({ error: t('alreadyCurrent') }, { status: 409 });
     const window = getWindow();
     if (!window) return Response.json({ error: t('mainWindowRequired') }, { status: 503 });
-    const review = { ...bundle, manifest: bundledPluginDisplay(bundle.manifest) };
-    if (!(await reviewPlugin(window, review, t('bundledPlugin'), previous)))
+    if (!(await reviewPlugin(window, bundle, t('bundledPlugin'), previous)))
       return Response.json({ installed: false });
     await registry.install(bundle, { kind: 'bundled' }, previous?.sha256 ?? null);
     if (previous) closeWindows?.(id);

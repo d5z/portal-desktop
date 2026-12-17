@@ -168,6 +168,14 @@
     gap: var(--space-xs);
   }
 
+  .header[data-project-page] {
+    --work-control-height: 24px;
+
+    .headerActions {
+      gap: 0;
+    }
+  }
+
   .header > .compactTools {
     padding-inline-end: 0;
 

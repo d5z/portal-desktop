@@ -1,6 +1,7 @@
 import { t } from '../../../shared/locales/attachments';
 import { uploadAttachment, type UploadProgress } from './transfer';
 import type { Attachment } from '../../models/chat';
+import type { AttachmentContext } from '../../../../shared/chat/guide';
 import {
   attachmentContextHeading,
   attachmentJSON,
@@ -11,6 +12,7 @@ import {
   type AttachmentMessage,
   type AttachmentRequest,
 } from './messages';
+
 export interface AttachmentTransfer {
   messageId?: string;
   delivery?: 'pending' | 'sending' | 'accepted' | 'unknown' | 'failed' | 'cancelled';
@@ -96,7 +98,7 @@ export async function prepareAttachments(input: {
   save: () => Promise<void>;
   show: (view: AttachmentMessage) => void;
   progress?: (file: Attachment, value: UploadProgress) => void;
-}) {
+}): Promise<AttachmentContext> {
   const { files, request, signal, transfer, save, show } = input;
   const views = new AttachmentMessages(request);
   for (const file of files) {
@@ -149,95 +151,102 @@ export async function prepareAttachments(input: {
   if (['accepted', 'sending', 'unknown', 'cancelled'].includes(view.delivery_status))
     throw new Error(t('duplicateSend'));
   for (const file of files) {
-    if (!file.jobId) {
+    signal.throwIfAborted();
+    if (file.jobId) continue;
+    const part = view.parts.find(
+      (p) => p.type === 'attachment' && p.attachment_id === file.attachmentId,
+    );
+    if (part?.type === 'attachment' && part.job_id) file.jobId = part.job_id;
+    else {
+      const job = await attachmentJSON(request, `/api/attachments/${file.attachmentId}/parse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options: {}, force: false }),
+      }).catch(() => undefined);
+      if (!attachmentRecord(job) || !validId(job.job_id) || job.attachment_id !== file.attachmentId)
+        continue;
+      file.jobId = job.job_id;
+    }
+    await save();
+  }
+  signal.throwIfAborted();
+  const jobs = files.flatMap((file) =>
+    file.jobId ? [{ attachment_id: file.attachmentId, job_id: file.jobId }] : [],
+  );
+  if (jobs.length || view.delivery_status !== 'pending') {
+    view = await views.update(view.message_id, {
+      ...(jobs.length && { jobs }),
+      delivery_status: 'pending',
+    });
+    show(view);
+  }
+
+  // Wait for all jobs and keep their original file order.
+  const results = await Promise.all(
+    files.map(async (file) => {
       const part = view.parts.find(
         (p) => p.type === 'attachment' && p.attachment_id === file.attachmentId,
       );
-      if (!file.forceParse && part?.type === 'attachment' && part.job_id) file.jobId = part.job_id;
-      else {
-        const force = file.forceParse === true;
-        if (force) {
-          file.forceParse = false;
-          await save();
-        }
-        const job = await attachmentJSON(request, `/api/attachments/${file.attachmentId}/parse`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ options: {}, force }),
-        });
+      let parsed;
+      while (file.jobId && !signal.aborted) {
+        const job = await attachmentJSON(request, `/api/media-jobs/${file.jobId}`).catch(
+          () => undefined,
+        );
         if (
           !attachmentRecord(job) ||
-          !validId(job.job_id) ||
-          job.attachment_id !== file.attachmentId
+          job.attachment_id !== file.attachmentId ||
+          job.job_id !== file.jobId
         )
-          throw new Error(t('invalidParsingJob'));
-        file.jobId = job.job_id;
-        file.forceParse = false;
+          break;
+        if (job.status === 'succeeded') {
+          if (typeof job.result_id === 'string' && job.result_id) {
+            parsed = await readParsed(
+              request,
+              file.attachmentId!,
+              job.result_id,
+              Math.floor(100000 / files.length),
+            ).catch(() => undefined);
+            if (parsed && part?.type === 'attachment') part.parse_result_id = job.result_id;
+          }
+          break;
+        }
+        if (job.status !== 'pending' && job.status !== 'retry' && job.status !== 'running') break;
+        if (part?.type === 'attachment') {
+          part.progress = attachmentProgressData(job.progress) ? job.progress : undefined;
+          part.parse_status = 'parsing';
+          show({ ...view });
+        }
+        await delay(signal);
       }
-      await save();
-    }
-  }
-  view = await views.update(view.message_id, {
-    jobs: files.map((f) => ({ attachment_id: f.attachmentId, job_id: f.jobId })),
-    delivery_status: 'pending',
-  });
-  show(view);
-  const contexts: string[] = [];
-  for (const file of files) {
-    for (;;) {
-      signal.throwIfAborted();
-      const job = await attachmentJSON(request, `/api/media-jobs/${file.jobId}`);
-      if (
-        !attachmentRecord(job) ||
-        job.attachment_id !== file.attachmentId ||
-        job.job_id !== file.jobId
-      )
-        throw new Error(t('parsingJobMismatch'));
-      const part = view.parts.find(
-        (p) => p.type === 'attachment' && p.attachment_id === file.attachmentId,
-      );
-      if (part?.type === 'attachment') {
-        part.progress = attachmentProgressData(job.progress) ? job.progress : undefined;
-        part.parse_status =
-          job.status === 'succeeded' ? 'ready' : job.status === 'failed' ? 'failed' : 'parsing';
-        part.parse_result_id = typeof job.result_id === 'string' ? job.result_id : undefined;
+      if (!signal.aborted && part?.type === 'attachment') {
+        part.parse_status = parsed ? 'ready' : 'failed';
         show({ ...view });
       }
-      if (job.status === 'failed') {
-        file.parseFailed = true;
-        await save();
-        throw new Error(
-          t('unableToParseNameValue', {
-            name: file.name,
-            value: (typeof job.error_code === 'string' && job.error_code) || 'FAILED',
-          }),
-        );
-      }
-      if (job.status === 'succeeded') {
-        if (typeof job.result_id !== 'string' || !job.result_id)
-          throw new Error(t('missingParseResultVersion'));
-        file.resultId = job.result_id;
-        await save();
-        const parsed = await readParsed(
-          request,
-          file.attachmentId!,
-          file.resultId!,
-          Math.floor(100000 / files.length),
-        );
-        // i18n-ignore: Serialized attachment context must match the history parser.
-        contexts.push(
-          `附件：${JSON.stringify(file.name)}\n${parsed.truncated ? '以下为节选，非全文；完整内容可在附件详情下载。' : '以下为完整解析内容。'}\n${parsed.text}`,
-        );
-        break;
-      }
-      if (job.status !== 'pending' && job.status !== 'retry' && job.status !== 'running')
-        throw new Error(t('unknownParsingStatus'));
-      await delay(signal);
+      return parsed;
+    }),
+  );
+  signal.throwIfAborted();
+  const contexts: string[] = [];
+  const sources: AttachmentContext['attachment_sources'] = [];
+  for (const [index, file] of files.entries()) {
+    const parsed = results[index];
+    sources.push({
+      id: file.attachmentId!,
+      token: file.sourceToken,
+      ...(!parsed && { localOnly: true }),
+    });
+    if (parsed) {
+      // i18n-ignore: Serialized attachment context must match the history parser.
+      const heading = `附件：${JSON.stringify(file.name)}${files.length > 1 ? `（第 ${index + 1} 个附件）` : ''}`;
+      // i18n-ignore: Cloud excerpts must be distinguished from the complete original.
+      contexts.push(
+        `${heading}\n${parsed.truncated ? '以下为节选，非全文；完整内容可在附件详情下载。' : '以下为完整解析内容。'}\n${parsed.text}`,
+      );
     }
   }
-  show(await views.get(view.message_id, true));
   return {
     client_ref: view.message_id,
-    guide: `${attachmentContextHeading}\n${contexts.join('\n\n')}`,
+    attachment_sources: sources,
+    guide: contexts.length ? `${attachmentContextHeading}\n${contexts.join('\n\n')}` : '',
   };
 }

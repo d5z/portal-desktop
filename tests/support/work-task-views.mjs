@@ -16,7 +16,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   const contentToolbar = page.getByRole('group', { name: '当前页面工具栏', exact: true });
   const titleBar = page.locator('header').filter({ has: page.locator('#view-title') });
   const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
-  const createTask = sidebar.getByRole('button', { name: '新建任务', exact: true });
+  const createTask = sidebar.getByRole('button', { name: '新建事项', exact: true });
   const savedList = sidebar.getByRole('navigation', { name: '视图', exact: true });
   const list = page.getByRole('region', { name: '任务列表', exact: true });
   const board = page.getByRole('region', { name: '任务看板', exact: true });
@@ -55,7 +55,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   await toolbar.waitFor();
   assert.equal(await toolbar.getByRole('button').count(), 2);
   assert.equal(await page.locator('button[data-work-button][aria-label="搜索"]').count(), 1);
-  assert.equal(await page.getByRole('button', { name: /新建任务$/ }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: /新建事项$/ }).count(), 1);
   assert.equal(await page.getByRole('button', { name: '新建目标', exact: true }).count(), 0);
   assert.deepEqual((await fixed.getByRole('button').allTextContents()).map(text => text.trim()), ['待你处理', '全部任务', '目标', '成果']);
   assert.deepEqual(await projectTree.locator('[data-work-tree-project]').evaluateAll(rows => rows.map(row => row.dataset.workTreeProject)), ['unassigned']);
@@ -112,6 +112,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   assert.equal(filterBox.y + filterBox.height / 2, tabsBox.y + tabsBox.height / 2);
   await capture('00-task-create-entry');
   await createTask.click();
+  await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
   assert(await create.getByRole('button', { name: '创建任务' }).isDisabled());
   await capture('00-task-create-form');
   const stage = create.getByRole('button', { name: '状态', exact: true });
@@ -375,7 +376,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   await dateEditor.waitFor({ state: 'hidden' });
   await page.setViewportSize({ width: 460, height: 640 });
   assert.equal(await page.locator('button[data-work-button][aria-label="搜索"]').count(), 1);
-  assert.equal(await page.getByRole('button', { name: /新建任务$/ }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: /新建事项$/ }).count(), 1);
   assert(await list.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
   assert((await page.locator('#view-title').boundingBox()).width >= 45);
   const dateText = property(list, appointment.id, 'dueDate').locator('span');
@@ -468,8 +469,8 @@ export async function runWorkTaskViews({ page, reopen }) {
   await blockedRow.getByRole('button', { name: '任务阶段', exact: true }).waitFor();
   assert.equal(await blockedRow.getByRole('button', { name: '任务阶段', exact: true }).getAttribute('data-value'), 'blocked');
   assert.equal(await blockedRow.locator('[data-signal]').count(), 0, 'Stage grouping already identifies a blocked task.');
-  assert.equal(await task(list, child.id).count(), 0);
-  assert.equal(await task(list, first.id).count(), 0);
+  await task(list, child.id).waitFor();
+  await task(list, first.id).waitFor();
   await capture('04-list-with-attention');
   if (await search.isVisible()) await sidebar.getByRole('button', { name: '搜索', exact: true }).click();
   await capture('content-toolbar-project');
@@ -590,7 +591,8 @@ export async function runWorkTaskViews({ page, reopen }) {
   assert.equal(await property(board, appointment.id, 'labels').count(), 1);
   await display.getByRole('button', { name: '标签', exact: true }).click();
   const showCompleted = display.getByRole('switch', { name: '已完成任务', exact: true });
-  assert.equal(await showCompleted.isChecked(), false);
+  assert.equal(await showCompleted.isChecked(), true);
+  await showCompleted.uncheck();
   await showCompleted.press('Space');
   assert.equal(await showCompleted.isChecked(), true);
   await page.waitForFunction(element => {
@@ -850,10 +852,16 @@ export async function runWorkTaskViews({ page, reopen }) {
     work.selectProject(project.id);
   });
   const hiddenTasks = restarted.getByText('已隐藏 1 项已完成任务', { exact: true });
-  await hiddenTasks.waitFor();
+  await restarted.getByRole('region', { name: '任务列表', exact: true }).getByText('发布网站首页', { exact: true }).waitFor();
+  assert.equal(await hiddenTasks.count(), 0);
+  await restarted.screenshot({ path: path.join(output, 'project-all-tasks.png'), animations: 'disabled' });
   const restore = restarted.getByRole('button', { name: '显示任务', exact: true });
   const displayMenu = restarted.getByRole('dialog', { name: '显示设置', exact: true });
   await restarted.setViewportSize({ width: 1170, height: 720 });
+  await restarted.getByRole('button', { name: '显示', exact: true }).click();
+  await displayMenu.getByRole('switch', { name: '已完成任务', exact: true }).uncheck();
+  await restarted.keyboard.press('Escape');
+  await hiddenTasks.waitFor();
   await restarted.mouse.move(35, 460);
   await restarted.screenshot({ path: path.join(output, 'project-hidden-tasks.png'), animations: 'disabled' });
   for (const name of ['看板', '列表']) {
@@ -868,6 +876,6 @@ export async function runWorkTaskViews({ page, reopen }) {
   }
   await restore.click();
   await restarted.getByRole('region', { name: '任务列表', exact: true }).getByText('发布网站首页', { exact: true }).waitFor();
-  assert.equal(await restarted.evaluate(() => window.workApp.work.views.current.display.showCancelled), false);
+  assert.equal(await restarted.evaluate(() => window.workApp.work.views.current.display.showCancelled), true);
   console.log('PASS task layout, filters, saved view lifecycle, draft persistence, exact conditions, ordering, and deletion');
 }

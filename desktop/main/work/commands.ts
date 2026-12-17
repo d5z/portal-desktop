@@ -31,14 +31,14 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     path: '/api/work/items',
     view: 'summary',
     query: ['scope', 'cursor'],
-    args: 'scope? (all), cursor?',
+    args: 'scope? (scene | all), cursor?',
   },
   'read-attention': {
     method: 'GET',
     path: '/api/work/attention',
     view: 'summary',
     query: ['scope', 'cursor'],
-    args: 'scope? (all scenes), cursor?',
+    args: 'scope? (scene | all), cursor?',
   },
   'read-runs': {
     method: 'GET',
@@ -68,6 +68,11 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     query: ['cursor'],
     args: 'item_id, cursor?',
   },
+  'review-start': {
+    method: 'POST',
+    path: '/api/work/items/:item_id/review-start',
+    args: 'item_id, resultId, expectedVersion',
+  },
   'read-delivery': {
     method: 'GET',
     path: '/api/work/results/:result_id',
@@ -83,7 +88,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   update: {
     method: 'PATCH',
     path: '/api/work/items/:item_id',
-    args: 'changed WorkItemFields; notifyBeing? (boolean, applies to subsequent runs), projectId?, expectedProjectId? (empty for unassigned); goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), expectedVersion?',
+    args: 'changed WorkItemFields; notifyBeing? (boolean, applies to subsequent runs), projectId?, expectedProjectId? (empty for unassigned); goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), expectedVersion?, sourceRef?',
   },
   'link-goal': {
     method: 'PATCH',
@@ -194,7 +199,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   'update-goal': {
     method: 'PATCH',
     path: '/api/work/goals/:goal_id',
-    args: 'changed goal fields (title, outcome, acceptanceCriteria or status), expectedVersion?',
+    args: 'changed goal fields (title, outcome, acceptanceCriteria or status), expectedVersion?, sourceRef?',
   },
   'delete-goal': {
     method: 'DELETE',
@@ -427,6 +432,7 @@ const workCliGroups = localized(
           list: ['read-deliveries --input?', t('deliveryListHelp')],
           'for-task': ['read-item-deliveries <item_id>', t('deliveryForTaskHelp')],
           get: ['read-delivery <result_id>', t('deliveryGetHelp'), { id: t('deliveryIdExample') }],
+          'review-start': ['review-start --input', t('reviewStartHelp')],
           'review-criterion': [
             'review-criterion --input',
             t('reviewCriterionHelp'),

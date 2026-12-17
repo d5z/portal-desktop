@@ -1,6 +1,7 @@
 import { t } from '../locales/work';
 import { randomUUID } from 'node:crypto';
 import {
+  workAwaitingContinuation,
   workLatestDelivery,
   workRunRoot,
   workRunQuestions,
@@ -43,6 +44,16 @@ export function isReviewRun(item: WorkItem, taskId: string) {
 
 export function setContinuedRun(item: WorkItem, active: NonNullable<WorkItem['activeRun']>) {
   const root = workRunRoot(item, active.taskId);
+  for (const question of workRunQuestions(item)) {
+    const resume = question.resume;
+    if (
+      question.status === 'answered' &&
+      resume &&
+      root &&
+      workRunRoot(item, resume.taskId) === root
+    )
+      resume.resumedTaskId = active.taskId;
+  }
   if (item.handoff?.runId && workRunRoot(item, item.handoff.runId) === root)
     item.handoff.runId = active.taskId;
   if (item.workflow?.reviewTaskId && workRunRoot(item, item.workflow.reviewTaskId) === root)
@@ -56,28 +67,33 @@ const noFileEdits =
 const asksForDetails =
   /^(?:请(?:先|再|您|你)?(?:补充|提供|明确|说明|告诉我|指出)|(?:please|could you|can you) (?:clarify|specify|provide)\b|(?:具体|需要|要|是|哪|怎么|如何|what|which|where)[^\n。！!]*[?？]$)/i;
 
-function reworkNeedsInput(
-  previous: WorkExecutionVersion,
+function workerReceipt(
+  previous: WorkExecutionVersion | undefined,
   result: WorkResult,
   requireReceipt: boolean,
 ) {
   const summary = result.summary.trim();
-  const receipt = /(?:^|\n)[ \t]*`?(WORK_NEEDS_INPUT|WORK_DELIVERED)`?$/.exec(summary);
+  const receipt = /(?:^|\n)[ \t]*`?(WORK_NEEDS_INPUT|WORK_DELIVERED|WORK_PROGRESS)`?$/.exec(
+    summary,
+  );
   if (receipt) result.summary = summary.slice(0, receipt.index).trimEnd();
-  if (receipt?.[1] === 'WORK_NEEDS_INPUT') return true;
-  if (receipt?.[1] === 'WORK_DELIVERED' && result.summary) return false;
+  if (receipt?.[1] === 'WORK_PROGRESS') return 'progress';
+  if (receipt?.[1] === 'WORK_NEEDS_INPUT') return 'input';
+  if (receipt?.[1] === 'WORK_DELIVERED' && result.summary) return 'delivery';
+  // Legacy first turns have no baseline for comparing files or interpreting plain text.
+  if (!previous) return receipt && !result.files?.length ? 'input' : 'delivery';
 
   let hasNewFile = false;
   for (const file of result.files ?? []) {
     const old = previous.files?.find((entry) => entry.source === file.source);
     if (!old) hasNewFile = true;
-    else if (old.sha256 !== file.sha256) return false;
+    else if (old.sha256 !== file.sha256) return 'delivery';
   }
   // A link to a different file may just illustrate the executor's question.
-  if (noFileEdits.test(summary) || asksForDetails.test(summary)) return true;
-  if (result.files?.length) return !hasNewFile;
+  if (noFileEdits.test(summary) || asksForDetails.test(summary)) return 'input';
+  if (result.files?.length) return hasNewFile ? 'delivery' : 'input';
   // Ordinary follow-ups can still deliver a revised text without a protocol marker.
-  return requireReceipt || !result.summary.trim();
+  return requireReceipt || !result.summary.trim() ? 'input' : 'delivery';
 }
 
 export function recordWorkExecution(item: WorkItem, result: WorkResult, request?: string) {
@@ -100,7 +116,9 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, request?
       const requireReceipt =
         (request?.includes('WORK_DELIVERED') && request.includes('WORK_NEEDS_INPUT')) ||
         workRunQuestions(item).some((question) => question.resume?.taskId === result.taskId);
-      if (previous && reworkNeedsInput(previous, result, requireReceipt)) run.needsInput = true;
+      const outcome = workerReceipt(previous, result, requireReceipt);
+      if (outcome === 'input') run.needsInput = true;
+      else if (outcome === 'progress') run.progressOnly = true;
       else run.deliveryVersion = (previous?.deliveryVersion ?? 0) + 1;
     }
     executions.push(run);
@@ -108,8 +126,9 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, request?
     run.planVersion ??= result.planVersion;
     run.goalRevision ??= result.goalRevision;
   }
-  if (run.needsInput) {
-    result.needsInput = true;
+  if (workAwaitingContinuation(run)) {
+    if (run.needsInput) result.needsInput = true;
+    else result.progressOnly = true;
     delete result.files;
   } else if (run.deliveryVersion) {
     if (result.files?.length) run.files = result.files;
@@ -136,7 +155,7 @@ export function applyWorkOutcome(
     result?.status === 'done' && !!item && workRunQuestions(item).length > 0;
   let stage: WorkStage = !result
     ? 'in_progress'
-    : result.status === 'done' && !result.needsInput && !waitingForContinuation
+    : result.status === 'done' && !workAwaitingContinuation(result) && !waitingForContinuation
       ? 'review'
       : result.status === 'cancelled'
         ? 'cancelled'
@@ -197,9 +216,11 @@ export function applyWorkOutcome(
       title: item?.title || result.title,
       executor: retryWorker?.executor || result.executor,
       sceneId: result.sceneId,
-      reason: result.needsInput
-        ? t('reworkNeedsInput', { message: result.summary.trim() }).trim()
-        : result.summary || fallback[result.status as keyof typeof fallback],
+      reason: result.progressOnly
+        ? t('progressOnly', { message: result.summary.trim() }).trim()
+        : result.needsInput
+          ? t('reworkNeedsInput', { message: result.summary.trim() }).trim()
+          : result.summary || fallback[result.status as keyof typeof fallback],
       needsInput: result.needsInput,
     });
   }

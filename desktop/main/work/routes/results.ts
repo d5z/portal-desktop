@@ -1,3 +1,4 @@
+import { workInputs } from '../../../shared/work/domain';
 import { t } from '../../locales/work';
 import { pluginWorkResult } from '../plugin-views';
 import { AgentError } from '../../agent-bridge/protocol';
@@ -47,14 +48,18 @@ export async function resultRequest(
     }
     if (view === 'detail') {
       const meta = workReadDelivery(result);
+      const owner = data.items.find((item) => item.id === result.workItemId);
+      const inputs = owner ? workInputs(owner, result.taskId, data.items) : [];
       const rows = [
         { ...meta, field: 'delivery', goal_revision: result.goalRevision },
+        ...inputs.map((input) => ({ ...input, field: 'input', id: 'input:' + input.itemId })),
         ...workReadText('summary', 'summary', result.summary),
         ...(result.files || []).map((file, index) => ({
           id: `file:${index}`,
           field: 'file',
           name: workReadExcerpt(file.name, 180),
           bytes: file.bytes,
+          sha256: file.sha256,
           path: file.path,
           source: file.source,
           url: `beings://desktop/api/work/results/${encodeURIComponent(result.id)}/files/${index}`,

@@ -1,11 +1,6 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  workExample: { en: 'Work example', zh: '事项示例' },
-  workExampleDescription: {
-    en: 'Manage tasks, review deliverables and import conversations with the Grove SDK. When enabled, this plugin takes over the Work view.',
-    zh: '用 Grove SDK 管理事项、验收交付并导入会话。启用时接管客户端事项入口。',
-  },
   connectBeing: { en: 'Connect a Being first.', zh: '请先连接 Being。' },
   agentFileInvalid: {
     en: 'The plugin collaboration file is invalid or too large.',

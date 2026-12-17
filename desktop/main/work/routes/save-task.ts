@@ -38,7 +38,7 @@ export async function saveTask(
   const scene = request.headers.get('X-Work-Scene');
   const ref = input.sourceRef ?? input.splitRef;
   const chatSource =
-    scene && typeof ref === 'string'
+    scene && (ref === undefined || typeof ref === 'string')
       ? await ctx.host.resolveChatSource?.(endpoint, scene, ref, request.signal)
       : undefined;
   const snapshot =

@@ -3,6 +3,7 @@ import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tas
 import type { WorkProject } from '../../../shared/work/types';
 import {
   workDependencyIds,
+  workGoalEvidence,
   workGoalProgress,
   workGoalTasks,
   workProjectProgress,
@@ -146,12 +147,12 @@ export async function goalRequest(
     const allProjects = await ctx.projects.list(endpoint, data);
     const projects = allProjects.filter((project) => project.goalId === id);
     const rules = new Map(allProjects.map((project) => [project.id, project.rules]));
-    const tasks = workGoalTasks(data.items, id, projects).map((item) =>
-      workTaskSummary(item, rules.get(item.projectId)),
-    );
+    const linked = workGoalTasks(data.items, id, projects);
+    const tasks = linked.map((item) => workTaskSummary(item, rules.get(item.projectId)));
     return Response.json(
       {
         ...goal,
+        criterionEvidence: workGoalEvidence(goal, linked, data.items),
         splits: data.splits?.filter((row) => row.targetIds.includes(goal.id)),
         work_url: `beings://work/${id}`,
         tasks,
@@ -199,7 +200,7 @@ export async function goalRequest(
   const sceneId = request.headers.get('X-Work-Scene');
   const ref = body?.sourceRef ?? body?.splitRef;
   const chatSource =
-    sceneId && typeof ref === 'string'
+    sceneId && (ref === undefined || typeof ref === 'string')
       ? await ctx.host.resolveChatSource?.(endpoint, sceneId, ref, request.signal)
       : undefined;
   const goal = await ctx.items

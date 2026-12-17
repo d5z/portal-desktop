@@ -7,7 +7,7 @@
 | 在独立应用中与 Being 对话 | [Heart API](#heart-api) | Loom 连接地址与 token |
 | 读取小镇内容、收发消息或发布资源 | [Town API](#town-api) | 公开读取可匿名，其余操作按身份授权 |
 | 添加客户端页面、命令、设置或侧栏 | [Grove 插件 SDK](#grove-插件-sdk) | 使用客户端当前连接，无需管理 token |
-| 为事项增加视图、接收问题和审核交付 | [事项 API](#读取事项) · [可运行的示例](plugins/work-example) | 按功能声明读取、写入和执行权限 |
+| 为事项增加视图、接收问题和审核交付 | [事项 API](#读取事项) · [类型定义](plugins/sdk/work.d.ts) | 按功能声明读取、写入和执行权限 |
 | 使用 Cordis 插件 | [DSH 兼容层](plugins/DSH-COMPATIBILITY.md) | 按宿主支持的服务与生命周期开发 |
 
 当前客户端支持 Plugin API v1 和 Grove SDK 1.11.0。完整类型见 [index.d.ts](plugins/sdk/index.d.ts) 和 [work.d.ts](plugins/sdk/work.d.ts)。首次开发可以直接从[创建一个插件](#快速开始)开始。
@@ -526,11 +526,9 @@ await showTasks();
 
 宿主的 DevTools Network 会显示 `beings://desktop/api/work/{goals,items,attention,results}?view=overview`。业务 HTTP 失败会带回 `status`、`contentType` 和原始 `body`。事项权限仅含列表读取与订阅，按当前 Being 隔离。
 
-[事项示例](plugins/work-example) 随客户端分发。在「工具库 → Plugin → 官方插件」选择「事项示例」，然后安装或更新。已导入的旧版按插件 ID 匹配，直接更新会保留启停状态、显示位置、图标及私有存储。
-
 ### 写入和执行事项
 
-在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。示例插件使用已经登记且关联文件夹的事项项目。目录选择和执行器连接由客户端宿主处理。
+在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。目录选择和执行器连接由客户端宿主处理。
 
 | SDK 方法 | DevTools Network 中的资源 | 用法 |
 | --- | --- | --- |
@@ -545,11 +543,11 @@ await showTasks();
 
 依赖前置任务信息的插件请将 `minSdkVersion` 设为 `1.11.0`。通过 `work.items.get(id)` 读取 `dependsOn` 列表。若任务设置了全部前置任务验收后自动启动，`dependencyWakeupStatus` 会返回规则状态。原有 `wakeup.kind` 仍只含 `task_done`、`children_done` 和 `at`，旧插件无需新增分支。
 
-表中路径使用 `beings://desktop`，插件查询和写入回执使用 `view=overview`。派发正文使用 `request_id`，宿主补充当前对话的 `scene_id`。验收时保留用户打开交付时读到的 `planVersion`。若请求返回 409，重新展示最新交付与要求，供用户再次核对。示例插件通过 `work.onChange()` 更新界面，已保存的规则和已提交的运行由宿主跟进。
+表中路径使用 `beings://desktop`，插件查询和写入回执使用 `view=overview`。派发正文使用 `request_id`，宿主补充当前对话的 `scene_id`。验收时保留用户打开交付时读到的 `planVersion`。若请求返回 409，重新展示最新交付与要求，供用户再次核对。插件可通过 `work.onChange()` 更新界面，已保存的规则和已提交的运行由宿主跟进。
 
 页面根元素自动设置 `data-theme="light"` 或 `"dark"`，可直接用于 CSS；图表等组件可用 `onTheme` 响应变化。页面关闭时清理订阅，保存操作应在关闭前完成。
 
-如果插件没有在 `<html>` 上声明 `lang`，宿主会在插件脚本运行前写入当前语言标签，并在客户端切换语言时更新它。插件可用 `document.documentElement.lang` 格式化日期，按 `data-grove-locales` 中以空格分隔的语言 ID 顺序查找自己的译文。例如 `ja zh en` 表示依次尝试日语、中文和英语。插件可用 `MutationObserver` 监听这两个属性并自行更新文案，无需重新加载页面。参见 [事项示例](plugins/work-example/index.html)。已声明 `lang` 的插件自行管理语言，宿主保留其设置。
+如果插件没有在 `<html>` 上声明 `lang`，宿主会在插件脚本运行前写入当前语言标签，并在客户端切换语言时更新它。插件可用 `document.documentElement.lang` 格式化日期，按 `data-grove-locales` 中以空格分隔的语言 ID 顺序查找自己的译文。例如 `ja zh en` 表示依次尝试日语、中文和英语。插件可用 `MutationObserver` 监听这两个属性并自行更新文案，无需重新加载页面。已声明 `lang` 的插件自行管理语言，宿主保留其设置。
 
 ### 任务问答与回执
 

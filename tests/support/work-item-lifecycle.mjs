@@ -187,10 +187,11 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
   const currentNav = sidebar.locator('[aria-current="page"]');
   const createDialog = page.getByRole('dialog', { name: '新建任务', exact: true });
-  const createTask = sidebar.getByRole('button', { name: '新建任务', exact: true });
+  const createTask = sidebar.getByRole('button', { name: '新建事项', exact: true });
   const createLabels = createDialog.getByRole('dialog', { name: '标签', exact: true });
   const labelSearch = createLabels.getByRole('combobox', { name: '搜索或创建标签', exact: true });
   await createTask.click();
+  await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
   await createDialog.getByLabel('标题', { exact: true }).fill('第一份交接清单');
   await createDialog.getByRole('button', { name: '标签', exact: true }).click();
   await labelSearch.fill('现场');
@@ -213,6 +214,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   }
   await createDialog.waitFor({ state: 'hidden' });
   await createTask.click();
+  await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
   await createDialog.getByLabel('标题', { exact: true }).fill('第二份交接清单');
   await createDialog.getByRole('textbox', { name: '描述', exact: true }).fill('核对第二批交付');
   await createDialog.getByRole('button', { name: '标签', exact: true }).click();
@@ -306,10 +308,11 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await back();
   await heading(parent.title).waitFor();
   const childEditor = page.getByRole('dialog', { name: '新建任务', exact: true });
-  const newTask = page.getByRole('complementary', { name: '事项导航', exact: true }).getByRole('button', { name: '新建任务', exact: true });
+  const newTask = page.getByRole('complementary', { name: '事项导航', exact: true }).getByRole('button', { name: '新建事项', exact: true });
   assert.equal(await children.getByRole('button', { name: '添加子任务', exact: true }).count(), 0);
   for (const title of ['打印签到标牌', '准备志愿者名单']) {
     await newTask.click();
+    await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
     const projectField = childEditor.getByRole('button', { name: '项目', exact: true });
     if (!(await projectField.textContent()).includes(project.name)) {
       await projectField.click();

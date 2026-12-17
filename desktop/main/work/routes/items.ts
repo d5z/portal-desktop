@@ -8,6 +8,8 @@ import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import { localFileReference } from '../../../shared/files/local';
 import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town/identity';
 import {
+  workAwaitingContinuation,
+  beingReviewState,
   workLatestDelivery,
   workReviewExecution,
   workRunScene,
@@ -260,7 +262,15 @@ export async function itemRequest(
       }
       const question = owner.questions?.find((row) => row.id === input.id);
       if (!question) throw new AgentError(t('questionNotFound'), 404);
-      if (question.status === 'answered') throw new AgentError(t('alreadyAnswered'), 409);
+      if (question.status === 'answered') {
+        if (
+          input.action === 'answer' &&
+          typeof input.answer === 'string' &&
+          input.answer.trim() === question.answer
+        )
+          return question;
+        throw new AgentError(t('alreadyAnswered'), 409);
+      }
       if (input.action === 'defer') question.status = 'deferred';
       else if (input.action === 'reopen') question.status = 'open';
       else if (
@@ -279,6 +289,28 @@ export async function itemRequest(
       headers,
       status: input.id === undefined ? 201 : 200,
     });
+  }
+  if (action === 'review-start') {
+    const scene = request.headers.get('X-Work-Scene');
+    const receipt = await ctx.items.update(endpoint, (state) => {
+      const owner = state.items.find((row) => row.id === id);
+      const callback = owner?.handoff?.callback;
+      if (
+        !owner ||
+        !scene ||
+        owner.handoff?.sceneId !== scene ||
+        !callback?.delivered ||
+        owner.stage !== 'review' ||
+        !ctx.host.sceneIds().includes(scene) ||
+        !beingReviewState(owner) ||
+        callback.resultId !== input?.resultId ||
+        (owner.planHistory?.at(-1)?.version ?? 1) !== input.expectedVersion
+      )
+        throw new AgentError(t('deliveryStatusChanged'), 409);
+      if (!callback.startedAt) owner.updatedAt = callback.startedAt = Date.now();
+      return { resultId: callback.resultId, startedAt: callback.startedAt };
+    });
+    return Response.json(receipt, { headers });
   }
   if (action === 'criteria') {
     const review = await ctx.items.update(endpoint, (state) => {
@@ -458,7 +490,7 @@ export async function itemRequest(
         value = file;
         if (
           lastResult?.status === 'done' &&
-          !lastResult.needsInput &&
+          !workAwaitingContinuation(lastResult) &&
           !lastResult.files?.some((saved) => saved.source === file)
         )
           archive = await archiveWorkDelivery(

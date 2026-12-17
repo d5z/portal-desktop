@@ -78,12 +78,6 @@ export function createSceneOutbox(
   function offerAttachmentRetry({ saved, entry }: QueuedSend) {
     entry.message.retryLabel = t('retryAttachmentProcessing');
     entry.message.retry = async () => {
-      for (const file of saved.files)
-        if (file.parseFailed) {
-          file.jobId = undefined;
-          file.forceParse = true;
-          file.parseFailed = false;
-        }
       saved.phase = 'queued';
       saved.error = undefined;
       await queueStore.write(saved);

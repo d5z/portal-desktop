@@ -65,7 +65,12 @@ describe('desktop attachment queue and echo',()=>{
   });
 
   it('lets ordinary messages pass a failed attachment while keeping it retryable',async()=>{
-    jobState='failed';const {state,runtime}=await start();try {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', (input:string,init:RequestInit={}) =>
+      new URL(input).pathname === '/api/attachments'
+        ? Promise.resolve(Response.json({error:'Upload failed'},{status:503}))
+        : original(input,init));
+    const {state,runtime}=await start();try {
       await runtime.send('bad attachment',[file()]);await vi.advanceTimersByTimeAsync(4000);
       const failed=state.items.find((m:any)=>m.retry) as any;
       expect(failed).toBeDefined();expect(state.attachmentPending).toBe(false);
@@ -207,18 +212,105 @@ describe('desktop attachment queue and echo',()=>{
     }finally{runtime.dispose();}
   });
   it('lets a user retry a definitive rejected send using the same files and parse jobs',async()=>{
-    sendStatus=400;const {state,runtime}=await start();try {await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(0);
+    sendStatus=400;const {state,runtime}=await start();try {await runtime.send('原始问题',[{...file(),sourceToken:'local-ref'}]);await vi.advanceTimersByTimeAsync(0);
       expect(posts).toHaveLength(1);expect(delivery).toBe('failed');
       const item=state.items.find((m:any)=>m.retry) as any;expect(item).toBeDefined();sendStatus=202;await item.retry();await vi.advanceTimersByTimeAsync(0);
       expect(posts).toHaveLength(2);expect(delivery).toBe('accepted');expect(parseForces).toEqual([false]);
+      for (const post of posts)
+        expect(post.scene_meta.attachment_sources).toEqual([{id:'att_one',token:'local-ref'}]);
     }finally{runtime.dispose();}
   });
-  it('requires a manual action to force a failed parse',async()=>{
-    jobState='failed';const {state,runtime}=await start();try {await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(4000);
-      expect(posts).toHaveLength(0);expect(parseForces).toEqual([false]);
-      const item=state.items.find((m:any)=>m.retry) as any;expect(item).toBeDefined();jobState='succeeded';await item.retry();await vi.advanceTimersByTimeAsync(0);
-      expect(posts).toHaveLength(1);expect(parseForces).toEqual([false,true]);
-    }finally{runtime.dispose();}
+  it('waits through reloads and sends the completed parse even after several minutes', async () => {
+    jobState = 'running';
+    let current = await start();
+    try {
+      await current.runtime.send('请修改', [{ ...file(), sourceToken: 'local-ref' }]);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(posts).toHaveLength(0);
+      current.runtime.dispose();
+      current = await start();
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(posts).toHaveLength(0);
+      expect(current.state.attachmentPending).toBe(true);
+      jobState = 'succeeded';
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].scene_meta.guide).toContain('解析资料');
+      expect(posts[0].scene_meta.attachment_sources).toEqual([{id:'att_one',token:'local-ref'}]);
+      expect(delivery).toBe('accepted');
+      expect(rows.size).toBe(0);
+    } finally { current.runtime.dispose(); }
+  });
+
+  it.each(['/parse','/media-jobs/job_one','/parsed'])('waits for %s until the user cancels', async route => {
+    vi.spyOn(AbortSignal,'timeout').mockImplementation(ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    const original = globalThis.fetch;
+    let aborted = false;
+    vi.stubGlobal('fetch', (input:string, init: RequestInit = {}) => {
+      if (!new URL(input).pathname.endsWith(route)) return original(input,init);
+      return new Promise<Response>((_,reject) => {
+        init.signal!.addEventListener('abort', () => {
+          aborted = true;
+          reject(init.signal!.reason);
+        }, { once: true });
+      });
+    });
+    const {runtime}=await start();
+    try {
+      await runtime.send('请修改',[{...file(),sourceToken:'local-ref'}]);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(posts).toHaveLength(0);
+      expect(aborted).toBe(false);
+      await runtime.stopCurrentTurn();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(aborted).toBe(true);
+      expect(posts).toHaveLength(0);
+      expect(delivery).toBe('cancelled');
+      expect(rows.size).toBe(0);
+    } finally {runtime.dispose();}
+  });
+  it('waits for the job, then sends once with the source and no parse on failure',async()=>{
+    jobState='running';
+    const {state,runtime}=await start();
+    try {
+      await runtime.send('修改原件',[{...file(),sourceToken:'local-ref'}]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(0);
+      jobState='failed';
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({message:'修改原件',scene_meta:{
+        client_ref:id,guide:'',attachment_sources:[{id:'att_one',token:'local-ref',localOnly:true}],
+      }});
+      expect(posts[0].attachments).toBeUndefined();
+      expect(parseForces).toEqual([false]);
+      expect(requests.some(path=>path.endsWith('/parsed'))).toBe(false);
+      expect(rows.size).toBe(0);
+      expect(delivery).toBe('accepted');
+      expect(state.items.some((m:any)=>m.retry)).toBe(false);
+    } finally {runtime.dispose();}
+  });
+  it.each(['/parse','/media-jobs/job_one','/parsed'])('sends an attachment-only message when %s fails',async route=>{
+    const original=globalThis.fetch;
+    vi.stubGlobal('fetch', (input:string,init:RequestInit={}) =>
+      new URL(input).pathname.endsWith(route)
+        ? Promise.resolve(Response.json({error:'parser unavailable'},{status:503}))
+        : original(input,init));
+    const {runtime}=await start();
+    try {
+      await runtime.send('',[file()]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({message:'',scene_meta:{
+        client_ref:id,guide:'',attachment_sources:[{id:'att_one',localOnly:true}],
+      }});
+      expect(rows.size).toBe(0);
+      expect(delivery).toBe('accepted');
+    } finally {runtime.dispose();}
   });
   it.each([['原始问题',true],['',true],['',false]] as const)('merges the attachment echo for "%s" with metadata=%s',async(text,hasMeta)=>{
     const {state,runtime}=await start();try{await runtime.send(text,[file()]);await vi.advanceTimersByTimeAsync(0);

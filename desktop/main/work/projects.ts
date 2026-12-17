@@ -106,7 +106,7 @@ export class WorkProjects {
     return (
       workDirectoryKey(path.dirname(directory)) ===
         workDirectoryKey(this.executionProfile(endpoint)) &&
-      /^(?:work|session)_[0-9a-f-]{36}$/.test(path.basename(directory))
+      /^(?:work|session|proj)_[0-9a-f-]{36}$/.test(path.basename(directory))
     );
   }
   async allocateExecutionDirectory(endpoint: string, id = 'session_' + randomUUID()) {

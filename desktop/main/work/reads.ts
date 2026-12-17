@@ -2,7 +2,11 @@ import { t } from '../locales/work';
 import { AgentError } from '../agent-bridge/protocol';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import {
-  workReviewing,
+  beingReviewState,
+  workItemSignal,
+  workInputs,
+  workDispatchStatus,
+  workRunQuestions,
   workAcceptedDelivery,
   workLatestDelivery,
   type WorkBlocker,
@@ -78,20 +82,31 @@ export function workReadLog(steps: SubagentStep[]) {
   });
 }
 
-export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, blocker?: WorkBlocker) {
+export function workReadTask(
+  item: WorkItem,
+  tasks: Map<string, SceneTask>,
+  blocker?: WorkBlocker,
+  items: WorkItem[] = [item],
+) {
   const execution = item.executions?.at(-1);
   const runId = item.activeRun?.taskId || item.runIds.at(-1) || execution?.taskId;
   const session = runId ? tasks.get(runId) : undefined;
   const recorded = execution?.taskId === runId ? execution : undefined;
   const active = item.stage === 'in_progress' && item.activeRun;
-  const queued = item.launches?.at(-1)?.status === 'queued';
-  const latestStatus = queued
-    ? 'queued'
+  const dispatch = workDispatchStatus(item);
+  const queued = dispatch === 'queued';
+  const signal = workItemSignal(blocker ? { ...item, reason: blocker.reason } : item, items);
+  const review = beingReviewState(item);
+  const answered = workRunQuestions(item).find((q) => q.status === 'answered');
+  const awaitingDispatch = dispatch && dispatch !== 'failed';
+  const latestStatus = awaitingDispatch
+    ? dispatch
     : active
       ? session?.status || 'submitted'
       : recorded?.status || session?.status || (runId ? 'unknown' : 'not_started');
   const accepted = workAcceptedDelivery(item);
   const delivery = accepted ?? workLatestDelivery(item);
+  const inputs = workInputs(item, active ? runId : (delivery?.taskId ?? runId), items);
   const collecting = latestStatus === 'done' && !recorded && !!session;
   const pendingDelivery =
     collecting || (latestStatus === 'done' && !delivery && item.stage === 'review');
@@ -106,24 +121,53 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
             id: question.id,
             reason: workReadExcerpt(question.prompt, 200),
           }
-        : blocker || item.stage === 'blocked'
+        : signal?.kind === 'check'
           ? {
-              kind: 'inspect_blocker' as const,
-              id: blocker?.id,
-              reason: workReadExcerpt(blocker?.reason || session?.error, 200),
+              kind: 'check_dispatch' as const,
+              id: item.launches?.at(-1)?.id,
+              reason: workReadExcerpt(signal.detail, 200),
             }
-          : workReviewing(item)
-            ? null
-            : item.stage === 'review' && delivery
-              ? { kind: 'review_delivery' as const, id: delivery.resultId }
-              : pendingDelivery
-                ? { kind: 'check_delivery' as const, id: runId }
-                : null;
+          : blocker || item.stage === 'blocked'
+            ? {
+                kind: 'inspect_blocker' as const,
+                id: blocker?.id,
+                reason: workReadExcerpt(blocker?.reason || session?.error, 200),
+              }
+            : signal?.kind === 'reviewing'
+              ? null
+              : item.stage === 'review' && delivery
+                ? { kind: 'review_delivery' as const, id: delivery.resultId }
+                : pendingDelivery
+                  ? { kind: 'check_delivery' as const, id: runId }
+                  : null;
   return {
     id: item.id,
     title: workReadExcerpt(item.title, 120),
     goal: workReadExcerpt(item.goal || item.description, 180),
     stage: item.stage,
+    dispatch,
+    inputs: inputs.length
+      ? { count: inputs.length, changed: inputs.filter((input) => input.changed).length }
+      : undefined,
+    signal: signal && { ...signal, detail: workReadExcerpt(signal.detail, 200) },
+    being_review: review && {
+      status: review,
+      ...(review !== 'pending' && {
+        delivered_at: item.handoff?.callback?.deliveredAt,
+        started_at: item.handoff?.callback?.startedAt,
+      }),
+    },
+    pending_resume: answered && {
+      question_id: answered.id,
+      run_id: answered.resume?.taskId,
+      notification: answered.resume?.callback?.delivered
+        ? 'sent'
+        : answered.resume?.callback?.error
+          ? 'failed'
+          : 'pending',
+    },
+    source: item.chatSource,
+    latest_update: item.chatUpdates?.at(-1),
     project_id: item.projectId,
     depends_on: item.dependsOn,
     parent_id: item.parentId || undefined,
@@ -141,12 +185,14 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
         .map((group) => ({ request_id: group.id, count: group.runs.length })),
     }),
     latest_run: {
-      id: queued ? undefined : runId,
+      id: awaitingDispatch ? undefined : runId,
+      progress_only: !awaitingDispatch && !active ? recorded?.progressOnly : undefined,
+      needs_input: !awaitingDispatch && !active ? recorded?.needsInput : undefined,
       status: latestStatus,
       executor: queued
         ? 'internal'
         : session?.executor || recorded?.executor || item.executor || undefined,
-      ...(recorded && !active && { result_id: recorded.resultId }),
+      ...(recorded && !active && !dispatch && { result_id: recorded.resultId }),
     },
     delivery: delivery
       ? {
@@ -167,6 +213,8 @@ export function workReadDelivery(result: WorkResult) {
     run_id: result.taskId,
     item_id: result.workItemId,
     status: result.status,
+    needs_input: result.needsInput,
+    progress_only: result.progressOnly,
     at: result.at,
     version: result.deliveryVersion,
     plan_version: result.planVersion,

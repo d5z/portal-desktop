@@ -49,12 +49,14 @@ export function useWorkActions(
   app: AppModel,
   navigation: ReturnType<typeof useSidebarLayout>,
   {
+    focusComposer,
     collectionHeading,
     peeking,
     clearPeek,
     rowRuns,
     openProjectSettings,
   }: {
+    focusComposer(): void;
     collectionHeading: boolean;
     peeking: boolean;
     clearPeek(): void;
@@ -410,39 +412,82 @@ export function useWorkActions(
       );
       return rows;
     });
-  const sessionMenuProps = (id: string, title: string) =>
-    menuProps(t('sessionActions'), title, () => {
-      const run = rowRuns.get(id);
-      const actions: WorkMenuAction[] = [
-        {
-          label: t('openRunHistory'),
-          icon: 'open',
-          run: () => navigateSidebar(() => work.select(id)),
-        },
-      ];
-      if (run && workSessionStages[run.status] === 'blocked')
-        actions.push({
-          label: beingTaskActions().blocked.label,
-          icon: 'conversation',
-          run: () => void app.run(() => discussSession(title, run)),
-        });
-      actions.push(
-        {
-          label: t('copyLink'),
-          icon: 'copy',
-          run: () => copy(`beings://work/${id}`, t('sessionLink')),
-        },
-        { label: t('copySessionId'), icon: 'copy', run: () => copy(id, t('sessionId')) },
-      );
-      if (work.snapshot?.importedTaskIds?.includes(id))
-        actions.push({
-          label: t('deleteTask'),
-          icon: 'delete',
-          danger: true,
-          run: () => confirmDelete('importedTask', id, title),
-        });
-      return actions;
-    });
+  function trackAction(id: string): WorkMenuAction[] {
+    const latest = rowRuns.get(id);
+    if (
+      latest?.status !== 'done' ||
+      work.snapshot?.items?.some((item) => item.runIds.includes(id)) ||
+      work.snapshot?.removedItemRunIds?.includes(id) ||
+      work.snapshot?.hiddenProjectSessionIds?.includes(id)
+    )
+      return [];
+    return [
+      {
+        label: t('trackSession'),
+        icon: 'task',
+        run: () =>
+          void app.run(async () => {
+            if (endpoint !== work.endpoint) return;
+            const result = await work.workRequest<{ id: string }>(
+              'sessions/' + encodeURIComponent(id) + '/track',
+              'POST',
+              { taskId: latest.id, turnId: latest.latestTurnId ?? '' },
+            );
+            if (endpoint !== work.endpoint) return;
+            await work.refresh({ changed: true });
+            if (endpoint === work.endpoint) work.openTask(result.id);
+          }),
+      },
+    ];
+  }
+  const sessionMenuProps = (id: string, title: string, fromProject = false) =>
+    menuProps(
+      t('sessionActions'),
+      title,
+      () => {
+        const run = rowRuns.get(id);
+        const executor = run?.executor || 'internal';
+        const agent =
+          fromProject && run && work.canExecute(executor)
+            ? work.agents.find((entry) => entry.id === executor)
+            : undefined;
+        const actions: WorkMenuAction[] = [
+          {
+            label: agent ? t('resumeAgentChat', { name: agent.name }) : t('openRunHistory'),
+            icon: agent ? 'conversation' : 'open',
+            run: () => {
+              const alreadyOpen = work.selected?.id === id;
+              navigateSidebar(() => work.select(id));
+              if (agent && alreadyOpen) focusComposer();
+            },
+          },
+        ];
+        actions.push(...trackAction(id));
+        if (run && workSessionStages[run.status] === 'blocked')
+          actions.push({
+            label: beingTaskActions().blocked.label,
+            icon: 'conversation',
+            run: () => void app.run(() => discussSession(title, run)),
+          });
+        actions.push(
+          {
+            label: t('copyLink'),
+            icon: 'copy',
+            run: () => copy(`beings://work/${id}`, t('sessionLink')),
+          },
+          { label: t('copySessionId'), icon: 'copy', run: () => copy(id, t('sessionId')) },
+        );
+        if (work.snapshot?.importedTaskIds?.includes(id))
+          actions.push({
+            label: t('deleteTask'),
+            icon: 'delete',
+            danger: true,
+            run: () => confirmDelete('importedTask', id, title),
+          });
+        return actions;
+      },
+      'session:' + id,
+    );
 
   async function deleteEntry() {
     if (!deleting || deleting.endpoint !== endpoint || deleteBusy) return;
@@ -664,6 +709,7 @@ export function useWorkActions(
     goalMenuProps,
     taskMenuProps,
     sessionMenuProps,
+    trackAction,
     openMenuId: contextMenuOpen ? contextMenu?.menuId : undefined,
     dialogs,
     confirmDelete,

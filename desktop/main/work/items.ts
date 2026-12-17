@@ -76,12 +76,21 @@ export interface WorkData {
 }
 
 export function linkWorkChatSource(
-  target: Pick<WorkItem, 'sourceSceneId' | 'chatSource'>,
+  target: Pick<WorkItem, 'sourceSceneId' | 'chatSource' | 'chatUpdates'>,
   source: WorkItem['chatSource'],
 ) {
-  if (!source || (target.sourceSceneId && target.sourceSceneId !== source.sceneId)) return;
-  target.chatSource ??= source;
-  target.sourceSceneId ??= target.chatSource.sceneId;
+  if (!source) return;
+  // A later update cannot stand in for a missing original message.
+  if (!target.chatSource && !target.sourceSceneId) {
+    target.chatSource = source;
+    target.sourceSceneId = source.sceneId;
+    return;
+  }
+  const matches = (row: NonNullable<WorkItem['chatSource']>) =>
+    row.seq === source.seq && row.sceneId === source.sceneId;
+  if ((target.chatSource && matches(target.chatSource)) || target.chatUpdates?.some(matches))
+    return;
+  (target.chatUpdates ??= []).push(source);
 }
 
 export function managedNativeSessions(data: WorkData) {

@@ -170,8 +170,8 @@ it('appends Work updates to an existing draft and leaves sending to the composer
   f.state.currentScene.sceneId = 'main';
   f.state.draft = '我写好的内容';
   f.state.files = [{ draftId: 1, name: 'note.txt', type: 'text/plain', base64: 'bm90ZQ==', size: 4 }];
-  f.send({ sceneId: 'main', reference: false, append: true, text: '请同步任务当前的待审核状态。' });
-  expect(f.state.draft).toBe('我写好的内容\n\n请同步任务当前的待审核状态。');
+  f.send({ sceneId: 'main', reference: false, append: true, text: '请同步任务当前的待验收状态。' });
+  expect(f.state.draft).toBe('我写好的内容\n\n请同步任务当前的待验收状态。');
   expect(f.state.files).toHaveLength(1);
   expect(f.results()[0]).toMatchObject({ ok: true, appended: true });
   f.send({ type: 'beings:work-dispatch' });

@@ -64,7 +64,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`goal.get id=${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`project.get id=${project}`, `projectId 固定为 ${project}`, 'task.create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],
-    [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：待审核`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
+    [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：待验收`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
   ] as const;
   for (const [visible, instructions] of inputs) {
     const request = composerGuide(visible, false, undefined, undefined, 'desktop-scene');

@@ -171,13 +171,6 @@ export function WorkGoalList({
         aria-expanded={displayOpen}
         popoverTarget={displayId}
       />
-      <WorkIconButton
-        icon="add"
-        compact
-        label={t('newGoal')}
-        aria-haspopup="dialog"
-        onClick={() => work.createGoal()}
-      />
     </div>
   );
 

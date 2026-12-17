@@ -114,19 +114,22 @@ export function SystemStatusRow({
   const networkFailure = item.notice === 'network';
   const timeout = item.notice === 'timeout';
   const stopPending = item.notice === 'stop' && !!item.retry;
-  const title = rejected
-    ? t('sendFailed')
-    : networkFailure && warning
-      ? t('networkErrorDeliveryUnconfirmed')
-      : timeout
-        ? t('noNewReplyYet')
-        : stopPending
-          ? t('stopRequestUnconfirmed')
-          : text || t('conversationError');
+  const rateLimited = warning && /^LLM API error 429\b/.test(text);
+  const title = rateLimited
+    ? t('modelRateLimited')
+    : rejected
+      ? t('sendFailed')
+      : networkFailure && warning
+        ? t('networkErrorDeliveryUnconfirmed')
+        : timeout
+          ? t('noNewReplyYet')
+          : stopPending
+            ? t('stopRequestUnconfirmed')
+            : text || t('conversationError');
   const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
-    : (rejected || networkFailure || timeout) && text !== title
+    : (rateLimited || rejected || networkFailure || timeout) && text !== title
       ? text
       : undefined;
   const retry = item.retry && {

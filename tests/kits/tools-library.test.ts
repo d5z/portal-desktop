@@ -5,7 +5,7 @@ import os from 'node:os';
 import { LocalApps } from '../../desktop/main/app/local-apps';
 import { toolEntries } from '../../desktop/renderer/town/models/tool-library';
 import { parsePluginManifest, pluginUpgradeAvailable, type InstalledPlugin } from '../../desktop/shared/plugins/manifest';
-import officialWork from '../../plugins/work-example/desktop.plugin.json';
+import board from '../support/plugin-manifest.json';
 import type { LocalKit } from '../../desktop/shared/host/tools';
 const temporary: string[] = [];
 afterEach(async () => { for (const folder of temporary.splice(0)) await rm(folder, { recursive: true, force: true }); });
@@ -42,9 +42,9 @@ it('matches a sideloaded plugin only when Grove supplies its explicit plugin ID'
   expect(entries[0].remote).toBe(remote[0]);
   expect(entries[1].remote).toBe(remote[1]);
 });
-it('keeps the bundled Work entry at the same key through import and update', () => {
-  const release = parsePluginManifest(officialWork);
-  const catalog = [{ id: 'work', kind: 'plugin', plugin_id: release.id, name: release.name }];
+it('keeps a bundled plugin at the same key through import and update', () => {
+  const release = parsePluginManifest(board);
+  const catalog = [{ id: 'board', kind: 'plugin', plugin_id: release.id, name: release.name }];
   const [available] = toolEntries(catalog, [], [], [], [release]);
   expect(available).toMatchObject({ key: `plugin:${release.id}`, local: false, official: release });
   expect(toolEntries(catalog, [], [], [], [release])).toHaveLength(1);

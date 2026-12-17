@@ -1,3 +1,4 @@
+import { workInputReceipt } from '../../desktop/shared/work/prompts';
 import { expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -218,8 +219,8 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(starts).toHaveLength(2);
     expect(starts.find(start => start.executor === 'codex')?.directory).toBe(directories[1]);
     expect(starts.find(start => start.executor === 'deepseek')?.directory).toBe(directories[1]);
-    expect(starts.find(start => start.executor === 'codex')?.message).toBe('任务：生成欢迎页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n验收：筛选可用');
-    expect(starts.find(start => start.executor === 'deepseek')?.message).toBe(`任务：生成说明页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n${extraInstruction}`);
+    expect(starts.find(start => start.executor === 'codex')?.message).toBe('任务：生成欢迎页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n验收：筛选可用\n' + workInputReceipt);
+    expect(starts.find(start => start.executor === 'deepseek')?.message).toBe(`任务：生成说明页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n${extraInstruction}\n${workInputReceipt}`);
     expect(['codex', 'deepseek'].map(executor => starts.find(start => start.executor === executor)?.modelSelection)).toEqual(models);
     // A delayed batch can refer to children the user has already closed on the board.
     const closed = await Promise.all(['done', 'cancelled'].map(async stage => {

@@ -1,6 +1,10 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  prerequisiteChanged: {
+    en: 'A prerequisite delivery changed. Check its version before starting.',
+    zh: '前置交付已变化，请核对版本后再启动。',
+  },
   planChanged: {
     en: 'The plan changed or a step started. Reload before editing.',
     zh: '编排已变化或步骤已启动，请重新加载后再编辑。',
@@ -151,13 +155,17 @@ export const messages = {
     en: 'Delete a project after client confirmation. Keep tasks, sessions, and files by default. Set deleteTasks:true only if the user explicitly asks to delete its tasks too.',
     zh: '经客户端确认后删除项目，默认保留任务、会话和文件。用户明确要求一并删除任务时才传 deleteTasks:true。',
   },
+  reviewStartHelp: {
+    en: 'Acknowledge a Being review in its assigned conversation before checking the current delivery. This does not accept it.',
+    zh: '在指定的 Being 审核对话中确认接手当前交付的核验。接手后仍需单独提交验收结论。',
+  },
   taskHelp: {
     en: 'Start with a task summary or attention list to manage tasks, requirements, and decisions.',
     zh: '从任务摘要或待处理列表开始，管理待办、要求和决策。',
   },
   listTasksHelp: {
-    en: 'Page through tasks needing attention in the current conversation. Pass scope:"all" for all tasks belonging to this Being.',
-    zh: '分页列出当前对话需处理的任务摘要。显式传 scope:"all" 可查看当前 Being 的全部任务。',
+    en: 'Page through tasks needing attention in the current conversation. Use scope:"scene" for all progress here, or scope:"all" for this Being. Check dispatch before retrying.',
+    zh: '分页列出当前对话需处理的任务摘要。查本对话完整进度传 scope:"scene"，查当前 Being 全部任务传 scope:"all"。重试前核对 dispatch。',
   },
   getTaskHelp: {
     en: 'Start with a task ID to read status, linked goals, project, executor, latest run, and delivery. Use section:"requirements" for acceptance criteria, section:"children" for paginated child summaries, or section:"subtasks" for a full summary.',
@@ -300,7 +308,7 @@ export const messages = {
   deliveryIdExample: { en: '<delivery ID>', zh: '<交付 ID>' },
   reviewCriterionHelp: {
     en: 'Record or update a criterion verdict for a delivery awaiting review. Use id and plan_version from delivery.for-task as resultId and planVersion. Find acceptanceCriteria in task.detail’s planHistory for that version and provide a zero-based index. Set verdict to pass, fail, or unverified and give specific evidence. Read back via executions[].reviews in task.detail.',
-    zh: '在待审核交付上保存或更新一条验收结论。用 delivery.for-task 返回的交付 id 和 plan_version 填 resultId、planVersion。用 task.detail 的 planHistory 找到该版本的 acceptanceCriteria，按从 0 开始的下标填写 index。verdict 取 pass（通过）、fail（退回）或 unverified（未核实），evidence 填具体核对依据。可在 task.detail 的 executions[].reviews 中读回。',
+    zh: '在待验收交付上保存或更新一条验收结论。用 delivery.for-task 返回的交付 id 和 plan_version 填 resultId、planVersion。用 task.detail 的 planHistory 找到该版本的 acceptanceCriteria，按从 0 开始的下标填写 index。verdict 取 pass（通过）、fail（退回）或 unverified（未核实），evidence 填具体核对依据。可在 task.detail 的 executions[].reviews 中读回。',
   },
   reviewEvidenceExample: {
     en: 'Opened this version of README.md and verified the delivery list and checks.',
@@ -809,7 +817,7 @@ export const messages = {
     en: 'The requirements changed. Check them again before accepting.',
     zh: '任务要求已更新，请重新核对后验收。',
   },
-  noLongerInReview: { en: 'The task is no longer in review.', zh: '任务已离开待审核状态。' },
+  noLongerInReview: { en: 'The task is no longer in review.', zh: '任务已离开待验收状态。' },
   deliveryVersionMismatch: {
     en: 'The delivery used a different requirements version. Check the current requirements and provide the delivery’s deliveryPlanVersion.',
     zh: '交付依据的要求与验收版本不同，请核对当前要求，并提供交付的 deliveryPlanVersion。',
@@ -1209,6 +1217,10 @@ export const messages = {
   },
 
   // Automation, blockers and callbacks
+  progressOnly: {
+    en: 'Progress report only. The turn ended without a delivery. Continue in the same session when ready.\n\n{message}',
+    zh: '本轮只汇报了进度，尚未交付。可在原会话中继续。\n\n{message}',
+  },
   reworkNeedsInput: {
     en: 'No new delivery. Please provide more details to continue.\n\n{message}',
     zh: '本轮没有新交付，请补充信息后继续。\n\n{message}',
@@ -1347,7 +1359,7 @@ export const messages = {
     en: 'The Being connection changed. Reload Work.',
     zh: 'Being 连接已变化，请重新读取事项。',
   },
-  scopeValue: { en: 'The only supported scope value is all.', zh: 'scope 仅支持 all。' },
+  scopeValue: { en: 'Use scene or all for scope.', zh: 'scope 支持 scene 或 all。' },
   scopeRequired: {
     en: 'Read in the current conversation or explicitly pass scope=all.',
     zh: '请在当前对话读取，或明确传入 scope=all。',

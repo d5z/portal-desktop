@@ -209,6 +209,27 @@ export function currentWorkContext(
         .concat(replyIds);
     }
     if (message.role !== 'user') continue;
+    const addressed = composerWorkReferences(message.text).find((ref) =>
+      progress.targets.some((task) => task.id === ref.id),
+    );
+    // Explicit references take priority over historical links and title matches.
+    if (addressed) {
+      reference = addressed.id;
+      messageId = message.id;
+      break;
+    }
+    if (message.historySeq) {
+      const linked = progress.targets.filter((target) =>
+        target.chatUpdates?.some(
+          (source) => source.sceneId === sceneId && source.seq === message.historySeq,
+        ),
+      );
+      if (linked.length === 1) {
+        reference = linked[0].id;
+        messageId = message.id;
+        break;
+      }
+    }
     // An additional round can name an existing goal while Being chooses every task title.
     if (message.createdAt !== undefined) {
       const requestedAt = message.createdAt;
@@ -241,14 +262,10 @@ export function currentWorkContext(
     const created = replyIds
       .map((id) => progress.targets.find((target) => target.id === id))
       .find((target) => target && target.createdAt >= requestedAt);
-    const addressed = composerWorkReferences(message.text).find((ref) =>
-      progress.targets.some((task) => task.id === ref.id),
-    );
-    reference = created?.id ?? addressed?.id;
+    reference = created?.id;
     // A reply can link just the first task of a goal created by this same request.
     const source = created?.chatSource;
     if (
-      !addressed &&
       created &&
       source &&
       source.sceneId === sceneId &&

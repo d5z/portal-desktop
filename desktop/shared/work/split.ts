@@ -1,6 +1,7 @@
 import type { SceneTask } from '../subagent/tasks';
 import {
   workTaskSignal,
+  type beingReviewState,
   type WorkCompletion,
   type WorkFileReference,
   type WorkGoal,
@@ -43,6 +44,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   goalIds?: string[];
   sourceSceneId?: string;
   chatSource?: WorkItem['chatSource'];
+  chatUpdates?: WorkItem['chatUpdates'];
   projectId?: string;
   project?: string;
   parent?: string;
@@ -55,6 +57,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
     relatedIds?: string[];
     reviewer?: string;
     reviewing: boolean;
+    beingReview?: ReturnType<typeof beingReviewState>;
   };
   launchReferences?: { taskId: string; requestId: string }[];
   dispatch?: 'pending' | 'queued' | 'starting' | 'unconfirmed' | 'failed';
@@ -62,6 +65,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   criteria?: string[];
   currentPlanVersion?: number;
   deliveryPlanVersion?: number;
+  upstreamChanged?: boolean;
   unresolvedChecks?: number;
   decision?: string;
   questions?: WorkItem['questions'];
@@ -80,6 +84,7 @@ export function workOverviewSignal(task: WorkTaskOverview) {
     task.questions?.find((q) => q.status === 'open')?.prompt,
     task.decision,
     task.waitingFor,
+    task.execution?.beingReview,
   );
 }
 

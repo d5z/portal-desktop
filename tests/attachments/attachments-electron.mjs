@@ -32,14 +32,14 @@ try {
       });
       await new Promise(resolve=>objectServer.listen(0,'127.0.0.1',resolve));objectServer.unref();
       const objectOrigin='http://127.0.0.1:'+objectServer.address().port;
-      let delivery='pending', created=false, done=false, failed=false;
-      globalThis.fixture={sends,history,files,downloads,prepared:()=>created,fail:()=>failed=true,finish:()=>{failed=false;done=true;},
+      let delivery='pending', created=false, done=false;
+      globalThis.fixture={sends,history,files,downloads,prepared:()=>created,finish:()=>{done=true;},
         streaming:()=>!!textStream, completeImage:()=>{generationComplete=true;},
         event:(event,data)=>{liveEvents.push({seq:liveEvents.length+1,event,data});textStream.enqueue(new TextEncoder().encode('event: '+event+'\\ndata: '+JSON.stringify(data)+'\\n\\n'));},
         end:()=>{textStream.close();textStream=undefined;}};
       session.defaultSession.on('will-download', (_event, item) => { item.setSavePath(${JSON.stringify(directory)} + '/download-' + item.getFilename()); item.once('done', (_event, state) => downloads.push(state)); });
       const view=()=>({version:1,message_id:id,channel:'portal',scene_id:'room',created_at:Math.floor(Date.now()/1000),delivery_status:delivery,
-        parts:[{type:'text',text:'请分析附件'},...files.map(f=>({type:'attachment',attachment_id:f.id,name:f.filename,mime:f.mime,size:f.size,parse_status:done?'ready':'parsing',job_id:'job_'+f.id,parse_result_id:done?'result_'+f.id:null,progress:{stage:done?'complete':'assembling',completed:1,total:1}}))]});
+        parts:[{type:'text',text:'请分析附件'},...files.map(f=>({type:'attachment',attachment_id:f.id,name:f.filename,mime:f.mime,size:f.size,parse_status:done?(f.id==='att_2'?'failed':'ready'):'parsing',job_id:'job_'+f.id,parse_result_id:done&&f.id!=='att_2'?'result_'+f.id:null,progress:{stage:done?'complete':'assembling',completed:1,total:1}}))]});
       const proxy=new ChatProxy(()=>connection,async(url,init={})=>{
         const u=new URL(url), p=u.pathname;
         if(p==='/api/being-service/v1/generations/gen_unavailable')
@@ -57,7 +57,7 @@ try {
         }
         if(p.endsWith('/complete'))return Response.json({attachment_id:p.split('/')[3],status:'ready'});
         if(p.endsWith('/parse'))return Response.json({job_id:'job_'+p.split('/')[3],attachment_id:p.split('/')[3],status:'pending'});
-        if(p.startsWith('/api/media-jobs/')){const job=p.split('/').at(-1),att=job.slice(4);return Response.json({job_id:job,attachment_id:att,status:failed?'failed':done?'succeeded':'running',error_code:failed?'FIXTURE_PARSE_FAILED':undefined,result_id:done?'result_'+att:null,progress:{stage:'assembling',completed:1,total:1}});}
+        if(p.startsWith('/api/media-jobs/')){const job=p.split('/').at(-1),att=job.slice(4),failed=done&&att==='att_2';return Response.json({job_id:job,attachment_id:att,status:failed?'failed':done?'succeeded':'running',error_code:failed?'FIXTURE_PARSE_FAILED':undefined,result_id:done&&!failed?'result_'+att:null,progress:{stage:'assembling',completed:1,total:1}});}
         if(p.endsWith('/parsed')){const att=p.split('/')[3];return Response.json({attachment_id:att,parse_result_id:'result_'+att,complete:true,total_segments:1,segments:[{text:'合成测试解析内容',location:{page:1}}],next_cursor:null,artifacts:[]});}
         if(p.endsWith('/content')){const f=files.find(f=>f.id===p.split('/')[3]);return Response.json({filename:f.filename,mime:f.mime,size:f.size,checksum:f.sha256,download:{url:'https://fixture.oss-cn-shanghai.aliyuncs.com/'+f.id,method:'GET',headers:{}}});}
         if(p==='/api/attachment-messages'&&init.method!=='POST')return Response.json({messages:created&&delivery!=='accepted'?[view()]:[],next_cursor:null});
@@ -128,14 +128,8 @@ try {
   await pending.getByRole('button',{name:/预览第 1 条待发消息/}).waitFor();
   assert.equal(await page.locator('.message.user').count(),0);
   assert.equal(await application.evaluate(()=>globalThis.fixture.files.length),2,'restart reuses uploaded files');
-  await application.evaluate(()=>globalThis.fixture.fail());
-  const retry = pendingRow.getByRole('button',{name:'重试附件处理',exact:true});
-  await retry.waitFor();
-  assert.equal(await pendingRow.locator('.composer-queue-drag-handle').count(),0);
-  assert.deepEqual(await pendingRow.locator('.composer-queue-row-actions button').evaluateAll(buttons =>
-    buttons.map(button=>button.getAttribute('aria-label'))),['重试附件处理','取消排队：请分析附件']);
+  assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),0);
   await application.evaluate(()=>globalThis.fixture.finish());
-  await retry.click();
   await page.locator('.attachment-cancel').waitFor({state:'detached'});
   await page.locator('.attachment-file-main').first().waitFor();
   await pending.waitFor({state:'hidden'});
@@ -149,7 +143,12 @@ try {
     }
   });
   assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),1);
-  assert.equal(await application.evaluate(()=>globalThis.fixture.sends[0].attachments),undefined);
+  const sent=await application.evaluate(()=>globalThis.fixture.sends[0]);
+  assert.equal(sent.attachments,undefined);
+  assert.equal(sent.message,'请分析附件');
+  assert.match(sent.scene_meta.guide,/合成测试解析内容/);
+  assert.match(sent.scene_meta.guide,/"2":null/);
+  assert.doesNotMatch(sent.scene_meta.guide,/pixel.png|FIXTURE_PARSE_FAILED/);
   await page.reload();
   await page.locator('.attachment-cancel').waitFor({state:'detached'});
   await page.locator('.attachment-file-main').first().waitFor();

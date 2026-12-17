@@ -59,18 +59,23 @@ export async function answerBlocker(
           )
             throw new AgentError(t('blockerStatusChanged'), 409);
         }
-        const rework =
-          data.results.filter((result) => result.taskId === row.taskId).at(-1)?.status === 'done';
-        const message = row.needsInput
-          ? note.trim() + '\n\n' + workText('reworkReceipt')
-          : [
-              // i18n-ignore: Retry instruction sent to the original executor.
-              rework ? '请根据审核意见返工：\n' + row.reason : note.trim() && '请重试上一轮任务。',
-              // i18n-ignore: Part of the same executor instruction.
-              note.trim() && '补充说明：' + note.trim(),
-            ]
-              .filter(Boolean)
-              .join('\n\n');
+        const previous = data.results.findLast((result) => result.taskId === row.taskId);
+        const rework = previous?.status === 'done';
+        // i18n-ignore: Continue after a progress-only receipt in the original session.
+        const message = previous?.progressOnly
+          ? [note.trim() || '请继续原任务。', workText('reworkReceipt')].join('\n\n')
+          : row.needsInput
+            ? note.trim() + '\n\n' + workText('reworkReceipt')
+            : [
+                // i18n-ignore: Retry instruction sent to the original executor.
+                rework
+                  ? '请根据审核意见返工：\n' + row.reason
+                  : note.trim() && '请重试上一轮任务。',
+                // i18n-ignore: Part of the same executor instruction.
+                note.trim() && '补充说明：' + note.trim(),
+              ]
+                .filter(Boolean)
+                .join('\n\n');
         response = await ctx.host.handle(
           new Request(
             `beings://desktop/api/subagent/tasks/${row.taskId}/${message ? 'messages' : 'retry'}`,

@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { waitForPluginResult } from './plugin-fixture.mjs';
 
 export async function runWorkPluginJourney({ page, callWork, tasks, details, received, network, output, projectDirectory }) {
   const { project } = await callWork('cli project add --input', { directory: projectDirectory });
   const goalTitle = '社区活动资料';
   const primaryTitle = '生成活动清单';
   const followerTitle = '生成交接说明';
-  const form = page.frameLocator('iframe.plugin-frame').getByRole('dialog');
-  const plugin = page.frameLocator('iframe.plugin-frame');
-  const nav = plugin.getByRole('navigation', { name: '事项页面' });
-  const entry = id => plugin.locator(`[data-entry="${id}"]`);
+  const plugin = page.frameLocator('iframe.plugin-frame').locator('input');
   const currentTask = id => callWork('cli task detail ' + id);
   const resource = (id, operation) => '/api/work/items/' + id + '/' + operation;
   const observe = async (method, pathname, action) => {
@@ -28,53 +26,45 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
 
   await page.evaluate(async () => {
     await window.workApp.plugins.refresh();
-    window.workApp.plugins.open('beings.work-example', 'main');
+    window.workApp.plugins.open('test.board', 'main');
   });
-  await plugin.getByRole('button', { name: '新建目标' }).click();
-  await form.getByLabel('标题').fill(goalTitle);
-  await form.getByLabel('预期结果').fill('发布清单与交接说明');
-  await form.getByLabel('验收条件，每行一条').fill('可离线打开');
-  const createGoal = await observe('POST', '/api/work/goals', () => form.getByRole('button', { name: '创建', exact: true }).click());
+  const createGoal = await observe('POST', '/api/work/goals', () => plugin.evaluate((_, title) =>
+    grove.work.goals.create({ title, outcome: '发布清单与交接说明', acceptanceCriteria: ['可离线打开'] }), goalTitle));
   assert.equal(createGoal.status(), 201);
   assert.deepEqual(createGoal.request().postDataJSON(), {
     title: goalTitle, outcome: '发布清单与交接说明', acceptanceCriteria: ['可离线打开'], status: 'active',
   });
   const goal = await createGoal.json();
   assert.equal(goal.version, 1);
-  await entry(goal.id).locator('summary').click();
-  await entry(goal.id).getByRole('button', { name: '关联项目' }).click();
-  await form.getByLabel('已登记项目').selectOption(project.id);
-  const linked = await observe('PATCH', '/api/subagent/projects/' + project.id, () => form.getByRole('button', { name: '保存', exact: true }).click());
+  const linked = await observe('PATCH', '/api/subagent/projects/' + project.id, () =>
+    plugin.evaluate((_, { id, goalId }) => grove.work.projects.linkGoal(id, { goalId }), { id: project.id, goalId: goal.id }));
   assert.equal(linked.status(), 200);
   assert.deepEqual(linked.request().postDataJSON(), { goalId: goal.id });
   assert.deepEqual(await linked.json(), { id: project.id, goalId: goal.id });
   assert((await callWork('goal ' + goal.id)).projects.some(row => row.id === project.id));
 
-  await nav.getByRole('button', { name: '全部任务' }).click();
   const createTask = async (title, description, projectId) => {
-    await plugin.getByRole('button', { name: '新建任务' }).click();
-    await form.getByLabel('标题').fill(title);
-    await form.getByLabel('任务说明').fill(description);
-    if (projectId) await form.getByLabel('已登记项目').selectOption(projectId);
-    const response = await observe('POST', '/api/work/items', () => form.getByRole('button', { name: '创建', exact: true }).click());
+    const response = await observe('POST', '/api/work/items', () => plugin.evaluate((_, input) =>
+      grove.work.items.create(input), { title, description, projectId, executor: 'internal', acceptanceCriteria: [] }));
     assert.equal(response.status(), 201);
     assert.deepEqual(response.request().postDataJSON(), { title, description, projectId, executor: 'internal', acceptanceCriteria: [] });
     return response.json();
   };
   const primary = await createTask(primaryTitle, '整理活动清单', project.id);
   const follower = await createTask(followerTitle, '编写交接说明', '');
-  await entry(follower.id).locator('summary').click();
-  await entry(follower.id).getByRole('button', { name: '分配到项目' }).click();
-  await form.getByLabel('已登记项目').selectOption(project.id);
-  const assigned = await observe('PATCH', '/api/work/items/' + follower.id, () => form.getByRole('button', { name: '保存', exact: true }).click());
+  const assigned = await observe('PATCH', '/api/work/items/' + follower.id, () =>
+    plugin.evaluate(async (_, { id, projectId }) => {
+      const task = await grove.work.items.get(id);
+      await grove.work.items.update(id, { projectId, expectedVersion: task.planVersion, expectedProjectId: task.projectId });
+    }, { id: follower.id, projectId: project.id }));
   assert.equal(assigned.status(), 200);
   assert.deepEqual(assigned.request().postDataJSON(), { projectId: project.id, expectedVersion: 1, expectedProjectId: '' });
   assert.equal((await currentTask(follower.id)).projectId, project.id);
-  await entry(follower.id).getByRole('button', { name: '设置前置任务' }).click();
-  await form.getByLabel('前置任务').selectOption(primary.id);
   const instruction = '按已验收的清单编写交接说明';
-  await form.getByLabel('唤醒时的执行指令').fill(instruction);
-  const automation = await observe('POST', resource(follower.id, 'automation'), () => form.getByRole('button', { name: '保存', exact: true }).click());
+  const automation = await observe('POST', resource(follower.id, 'automation'), () =>
+    plugin.evaluate((_, { id, itemId, instruction }) => grove.work.automation.setWakeup(id, {
+      kind: 'task_done', itemId, executor: 'internal', instruction,
+    }), { id: follower.id, itemId: primary.id, instruction }));
   assert.equal(automation.status(), 200);
   assert.deepEqual(automation.request().postDataJSON(), {
     scene_id: 'scene-main', wakeup: { kind: 'task_done', itemId: primary.id, executor: 'internal', instruction },
@@ -86,12 +76,15 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   }, { id: primary.id, before: follower.id }));
   assert.equal(cycle.status(), 409);
   assert.match((await cycle.json()).error, /生成活动清单 → 生成交接说明 → 生成活动清单/);
-  const premature = await observe('POST', resource(follower.id, 'runs'), () => entry(follower.id).getByRole('button', { name: '派发任务' }).click());
+  const startRun = id => observe('POST', resource(id, 'runs'), () => plugin.evaluate(async (_, id) => {
+    try { await grove.work.runs.start(id, { requestId: crypto.randomUUID() }); }
+    catch (error) { if (error.status !== 409) throw error; }
+  }, id));
+  const premature = await startRun(follower.id);
   assert.equal(premature.status(), 409);
   assert.match((await premature.json()).error, /等待.*验收完成/);
 
-  await entry(primary.id).locator('summary').click();
-  const first = await observe('POST', resource(primary.id, 'runs'), () => entry(primary.id).getByRole('button', { name: '派发任务' }).click());
+  const first = await startRun(primary.id);
   const firstRun = (await first.json()).task_id;
   assert.equal(first.status(), 200);
   const launch = first.request().postDataJSON();
@@ -99,32 +92,37 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.deepEqual(launch, { request_id: launch.request_id, scene_id: 'scene-main' });
   assert.equal(first.request().headers().authorization, undefined);
   assert.equal((await currentTask(primary.id)).runIds[0], firstRun);
-  const lookup = await observe('GET', resource(primary.id, 'dispatch'), () => entry(primary.id).getByRole('button', { name: '检查派发回执' }).click());
+  const lookup = await observe('GET', resource(primary.id, 'dispatch'), () =>
+    plugin.evaluate((_, { id, request }) => grove.work.runs.status(id, request), { id: primary.id, request: launch.request_id }));
   assert.equal(new URL(lookup.url()).searchParams.get('request_id'), launch.request_id);
   assert.equal((await lookup.json()).task_id, firstRun);
 
   await finish(firstRun, 'first.html', '活动清单首版');
-  await nav.getByRole('button', { name: '工作结果' }).click();
-  await entry(firstRun).locator('summary').click();
-  await entry(firstRun).getByRole('button', { name: '核对交付' }).click();
-  await entry(firstRun).getByText('核对任务要求 v1', { exact: false }).waitFor();
+  const readTask = () => plugin.evaluate((_, id) => grove.work.items.get(id), primary.id);
+  const accept = (resultId, expectedVersion) => observe('POST', resource(primary.id, 'acceptance'), () =>
+    plugin.evaluate(async (_, { id, resultId, expectedVersion }) => {
+      try { await grove.work.deliveries.accept(id, { resultId, expectedVersion }); }
+      catch (error) { if (error.status !== 409) throw error; }
+    }, { id: primary.id, resultId, expectedVersion }));
+  await waitForPluginResult(page, firstRun);
+  const initial = await readTask();
+  assert.equal(initial.delivery.resultId, firstRun);
+  assert.equal(initial.planVersion, 1);
   await callWork('update', { item_id: primary.id, expectedVersion: 1, specification: '增加紧急联系人' });
-  const stale = await observe('POST', resource(primary.id, 'acceptance'), () => entry(firstRun).getByRole('button', { name: '验收通过' }).click());
+  const stale = await accept(firstRun, initial.planVersion);
   assert.deepEqual(stale.request().postDataJSON(), { resultId: firstRun, expectedVersion: 1 });
   assert.equal(stale.status(), 409);
   assert.equal(stale.headers()['content-type'], 'application/json');
   const staleBody = { error: '任务要求已更新，请重新核对后验收。' };
   assert.equal(await stale.text(), JSON.stringify(staleBody));
-  await plugin.getByRole('alert').getByText(staleBody.error).waitFor();
-  await entry(firstRun).getByRole('button', { name: '验收通过' }).waitFor({ state: 'hidden' });
   assert.deepEqual((await currentTask(follower.id)).runIds, []);
 
   const secondRun = (await callWork('cli run start --input', { item_id: primary.id, request_id: 'second-version' })).task_id;
   await finish(secondRun, 'second.html', '活动清单第二版');
-  await entry(secondRun).locator('summary').click();
-  await entry(secondRun).getByText('归档文件：second.html', { exact: true }).waitFor();
-  await entry(secondRun).getByRole('button', { name: '核对交付' }).click();
-  await entry(secondRun).getByText('核对任务要求 v2', { exact: false }).waitFor();
+  const result = await waitForPluginResult(page, secondRun);
+  assert.equal(result.files[0].name, 'second.html');
+  const revised = await readTask();
+  assert.equal(revised.planVersion, 2);
   const archived = await callWork('cli delivery get ' + secondRun);
   assert.equal(archived.next_cursor, null);
   const delivery = archived.entries.find(row => row.field === 'delivery');
@@ -133,7 +131,7 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.deepEqual(archived.entries.filter(row => row.field === 'file').map(file => file.name), ['second.html']);
   const staleResultBody = { error: '交付结果已变化，请查看最新结果再验收。' };
   const staleResult = await observe('POST', resource(primary.id, 'acceptance'), async () => {
-    const failure = await plugin.locator('body').evaluate(async (_element, { id, resultId }) => {
+    const failure = await plugin.evaluate(async (_element, { id, resultId }) => {
       try { await grove.work.deliveries.accept(id, { resultId, expectedVersion: 2 }); }
       catch ({ status, contentType, body }) { return { status, contentType, body }; }
     }, { id: primary.id, resultId: firstRun });
@@ -141,17 +139,15 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   });
   assert.equal(staleResult.status(), 409);
   assert.deepEqual(await staleResult.json(), staleResultBody);
-  const accepted = await observe('POST', resource(primary.id, 'acceptance'), () => entry(secondRun).getByRole('button', { name: '验收通过' }).click());
+  const accepted = await accept(secondRun, revised.planVersion);
   assert.equal(accepted.status(), 200);
   assert.deepEqual(accepted.request().postDataJSON(), { resultId: secondRun, expectedVersion: 2 });
   assert.deepEqual(await accepted.json(), { id: primary.id, stage: 'done', resultId: secondRun, acceptedDeliveryVersion: 2 });
-  await entry(secondRun).getByText('已验收交付 v2', { exact: true }).waitFor();
-  await entry(firstRun).locator('summary').click();
-  await page.screenshot({ path: path.join(output, 'work-plugin-journey.png'), animations: 'disabled' });
+  assert.equal((await readTask()).acceptedDeliveryVersion, 2);
 
   const enable = enabled => page.evaluate(async value => {
     const model = window.workApp.plugins;
-    await model.act(() => model.api.setEnabled('beings.work-example', value));
+    await model.act(() => model.api.setEnabled('test.board', value));
   }, enabled);
   await enable(false);
   await page.getByRole('button', { name: '事项', exact: true }).click();
@@ -223,8 +219,10 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
     [primaryTitle, 'done'], [followerTitle, 'done'],
   ]);
   await enable(true);
-  await page.evaluate(() => window.workApp.plugins.open('beings.work-example', 'main'));
-  await entry(goal.id).getByText('2 / 2 项已完成', { exact: false }).waitFor();
+  await page.evaluate(() => window.workApp.plugins.open('test.board', 'main'));
+  const goals = await plugin.evaluate(() => grove.work.goals.list());
+  const progress = goals.find(row => row.id === goal.id).progress;
+  assert.deepEqual([progress.completed, progress.denominator], [2, 2]);
   assert(network.some(row => row.url.includes(resource(primary.id, 'acceptance')) && row.status === 409 && row.mimeType === 'application/json'));
   assert(network.some(row => row.url.includes(resource(primary.id, 'runs')) && row.status === 200 && row.mimeType === 'application/json'));
   console.log('PASS: Grove, native Work and @work share two delivery versions, reject stale acceptance and wake the dependent exactly once.');

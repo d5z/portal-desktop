@@ -371,7 +371,7 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
   const order = () => inbox.locator('[data-work-item]').evaluateAll(rows => rows.map(button => button.dataset.workItem));
   const questions = inbox.getByRole('radio', { name: '待答复', exact: true });
   const filters = inbox.getByRole('radiogroup', { name: '筛选待处理事项' });
-  assert.deepEqual(await filters.getByRole('radio').allTextContents(), ['全部', '待答复', '待审核', '已阻塞', '已暂缓']);
+  assert.deepEqual(await filters.getByRole('radio').allTextContents(), ['全部', '待答复', '待验收', '已阻塞', '已暂缓']);
   const filterWidth = (await filters.boundingBox()).width;
   await filters.getByRole('radio', { name: '已暂缓', exact: true }).click();
   await inbox.getByText('当前没有已暂缓的事项').waitFor();
@@ -403,14 +403,14 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
     assert(await detail.getByRole('button', { name: '提交答复' }).isDisabled());
     assert.equal(await detail.getByText('任务已结束 · 未答复', { exact: true }).count(), 0);
     await capture('06-offline-draft');
-    await filters.getByRole('radio', { name: '待审核', exact: true }).click();
+    await filters.getByRole('radio', { name: '待验收', exact: true }).click();
     await inbox.getByText('当前离线，暂无法确认待处理事项', { exact: true }).waitFor();
-    assert.equal(await inbox.getByText('当前没有待审核的事项', { exact: true }).count(), 0);
+    assert.equal(await inbox.getByText('当前没有待验收的事项', { exact: true }).count(), 0);
   } finally {
     await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await network.detach();
   }
-  await inbox.getByText('当前没有待审核的事项', { exact: true }).waitFor();
+  await inbox.getByText('当前没有待验收的事项', { exact: true }).waitFor();
   await questions.click();
   await row(second).click();
   assert.equal(await answerB.inputValue(), '周五 16:00，无障碍入口。');

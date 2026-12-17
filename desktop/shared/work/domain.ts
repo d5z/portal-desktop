@@ -116,6 +116,7 @@ export interface WorkQuestion {
     taskId: string;
     submittedAt?: number;
     callback?: WorkCallbackReceipt;
+    resumedTaskId?: string;
   };
 }
 
@@ -133,6 +134,7 @@ export interface WorkCriterionReview {
 export interface WorkGoal extends WorkGoalFields {
   sourceSceneId?: string;
   chatSource?: WorkChatSource;
+  chatUpdates?: WorkChatSource[];
   id: string;
   version: number;
   createdAt: number;
@@ -204,6 +206,7 @@ export interface WorkExecutionVersion {
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
   needsInput?: true;
+  progressOnly?: true;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
   reviews?: WorkCriterionReview[];
@@ -294,6 +297,7 @@ export interface WorkItem extends WorkItemFields {
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
   chatSource?: WorkChatSource;
+  chatUpdates?: WorkChatSource[];
   id: string;
   createdAt: number;
   updatedAt: number;
@@ -326,7 +330,7 @@ export interface WorkItem extends WorkItemFields {
   handoff?: WorkRule & {
     kind: 'review';
     requireHumanAcceptance?: boolean;
-    callback?: WorkCallbackReceipt & { resultId: string };
+    callback?: WorkCallbackReceipt & { resultId: string; deliveredAt?: number; startedAt?: number };
   };
   projectHandoffDisabled?: boolean;
   workflow?: {
@@ -377,7 +381,13 @@ export function workRunScene(
   return launch?.recovery?.sourceSceneId || launch?.sceneId || item.sourceSceneId;
 }
 
-/** Review reports and requests for input are executions without a delivery version. */
+export function workAwaitingContinuation(
+  run?: Pick<WorkExecutionVersion, 'needsInput' | 'progressOnly'>,
+) {
+  return !!(run?.needsInput || run?.progressOnly);
+}
+
+/** Review reports, progress and requests for input are separate from delivery versions. */
 export function workLatestDelivery(item: Pick<WorkItem, 'executions'> | undefined) {
   return item?.executions?.findLast((run) => run.deliveryVersion);
 }
@@ -396,6 +406,7 @@ export function workReviewExecution(item: WorkItem | undefined) {
   if (accepted) return accepted;
   const latest = item?.executions?.at(-1);
   // A report or a request for input leaves the previous delivery intact.
+  if (workAwaitingContinuation(latest)) return workLatestDelivery(item);
   if (latest?.status === 'done' && !latest.deliveryVersion)
     return workLatestDelivery(item) ?? latest;
   return latest;
@@ -438,6 +449,15 @@ export function workReviewing(item: ReviewState) {
   );
 }
 
+export function beingReviewState(item: ReviewState) {
+  const rule = item.handoff;
+  if (rule?.executor !== 'being' || !workReviewing(item)) return;
+  const receipt = rule.callback;
+  if (!receipt?.delivered || receipt.resultId !== workLatestDelivery(item)?.resultId)
+    return 'pending' as const;
+  return receipt.startedAt ? ('started' as const) : ('sent' as const);
+}
+
 export function workNeedsAttention(
   item: ReviewState & Pick<WorkItem, 'questions' | 'reason' | 'launches'> & { reviewing?: boolean },
   includeDeferred = false,
@@ -470,6 +490,7 @@ export function workTaskSignal(
   question?: string,
   reason?: string,
   waiting?: string,
+  beingReview?: ReturnType<typeof beingReviewState>,
 ) {
   if (stage === 'done' || stage === 'cancelled') return;
   if (dispatch === 'queued' && !waiting)
@@ -494,7 +515,16 @@ export function workTaskSignal(
       detail: reason,
     } as const;
   if (reviewing)
-    return { kind: 'reviewing', label: t('automaticReviewInProgress'), detail: undefined } as const;
+    return {
+      kind: 'reviewing',
+      label:
+        beingReview === 'sent'
+          ? t('awaitingBeingReview')
+          : beingReview === 'pending'
+            ? t('sendingBeingReview')
+            : t('automaticReviewInProgress'),
+      detail: undefined,
+    } as const;
   if (stage === 'review')
     return { kind: 'review', label: t('inReview'), detail: undefined } as const;
   if (waiting)
@@ -510,13 +540,53 @@ export function workItemSignal(item: WorkItem, items: WorkItem[], attention?: Wo
       ?.prompt,
     item.reason ?? attention?.reason,
     workPendingDependency(item, items),
+    beingReviewState(item),
   );
 }
 
+// A preview only. Actual dispatch still checks capacity, blockers and the saved rule.
+export function workAcceptanceEffects(items: WorkItem[]) {
+  const effects = new Map<string, WorkItem[]>();
+  for (const item of items) {
+    const rule = item.wakeup;
+    if (
+      rule?.status !== 'armed' ||
+      rule.kind === 'at' ||
+      (item.stage !== 'todo' && item.stage !== 'blocked') ||
+      workRunQuestions(item).length
+    )
+      continue;
+    const inputs = workPrerequisites(item, items);
+    const waiting = inputs.filter((row) => row.stage !== 'done');
+    if (
+      waiting.length !== 1 ||
+      waiting[0].stage !== 'review' ||
+      workDependencyIds(item).some((id) => !inputs.some((row) => row.id === id)) ||
+      (rule.kind === 'children_done' && !inputs.some((row) => row.parentId === item.id))
+    )
+      continue;
+    const id = waiting[0].id;
+    const tasks = effects.get(id);
+    if (tasks) tasks.push(item);
+    else effects.set(id, [item]);
+  }
+  return effects;
+}
+
+export function workAcceptanceNotice(id: string, items: WorkItem[]) {
+  const next = workAcceptanceEffects(items).get(id);
+  return next && t('afterAcceptance', { titles: next.map((row) => row.title).join(listSeparator) });
+}
+
 export function workAttentionItems(items: WorkItem[]) {
+  const effects = workAcceptanceEffects(items);
+  const priority = (item: WorkItem) =>
+    item.questions?.some((q) => q.status === 'open')
+      ? Infinity
+      : (effects.get(item.id)?.length ?? 0);
   return items
     .filter((item) => workNeedsAttention(item, true))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .sort((a, b) => priority(b) - priority(a) || b.updatedAt - a.updatedAt);
 }
 
 // Older single-task rules carry their dependency on the wakeup itself.
@@ -562,6 +632,7 @@ export function workQuestionMatchesRun(
   resume: NonNullable<WorkQuestion['resume']>,
 ) {
   return (
+    !resume.resumedTaskId &&
     (item.activeRun?.taskId || item.runIds.at(-1)) === resume.taskId &&
     item.activeRun?.submittedAt === resume.submittedAt
   );
@@ -579,7 +650,67 @@ export function workBlockingQuestion(item: WorkItem) {
   return workRunQuestions(item).find((question) => question.status !== 'answered');
 }
 
+export interface WorkInputVersion {
+  itemId: string;
+  title: string;
+  resultId: string;
+  deliveryVersion: number;
+  planVersion?: number;
+}
+
+export function workInputs(item: WorkItem, taskId: string | undefined, items: WorkItem[]) {
+  const root = workRunRoot(item, taskId);
+  if (!root) return [];
+  const inputs = item.launches?.findLast((row) => row.taskId === root)?.recovery?.inputs;
+  return (inputs ?? []).map((input) => ({ ...input, changed: workInputChanged(input, items) }));
+}
+
+export function workInputChanged(input: WorkInputVersion, items: WorkItem[]) {
+  const upstream = items.find((row) => row.id === input.itemId);
+  const accepted = workAcceptedDelivery(upstream);
+  return (
+    accepted?.resultId !== input.resultId ||
+    (upstream?.acceptedPlanVersion ?? accepted?.planVersion) !== input.planVersion
+  );
+}
+
+// Only a recorded review of the same requirement provides evidence. Direct goal links
+// without a matching execution revision still require confirmation for this goal.
+export function workGoalEvidence(goal: WorkGoal, tasks: WorkItem[], items: WorkItem[]) {
+  const checks = tasks.flatMap((item) => {
+    const run = workAcceptedDelivery(item) ?? workLatestDelivery(item);
+    if (!run?.reviews?.length || item.stage === 'cancelled') return [];
+    const version = run.planVersion ?? 1;
+    const plan = item.planHistory?.find((row) => row.version === version);
+    const stale =
+      (item.planHistory?.at(-1)?.version ?? 1) !== version ||
+      (run.goalRevision?.goalId === goal.id && run.goalRevision.version !== goal.version) ||
+      workInputs(item, run.taskId, items).some((input) => input.changed);
+    const confirmed =
+      item.stage === 'done' &&
+      workAcceptedDelivery(item) === run &&
+      run.goalRevision?.goalId === goal.id;
+    return run.reviews.map((review) => ({
+      criterion: plan?.acceptanceCriteria?.[review.index],
+      itemId: item.id,
+      resultId: run.resultId,
+      deliveryVersion: run.deliveryVersion,
+      verdict: review.verdict,
+      index: review.index,
+      status: stale
+        ? ('stale' as const)
+        : confirmed && review.verdict === 'pass'
+          ? ('confirmed' as const)
+          : ('pending' as const),
+    }));
+  });
+  return goal.acceptanceCriteria.map((value) =>
+    checks.filter((check) => check.criterion === value).map(({ criterion, ...match }) => match),
+  );
+}
+
 interface WorkLaunchRecovery {
+  inputs?: WorkInputVersion[];
   key: string;
   executor: string;
   submittedAt: number;
@@ -776,6 +907,7 @@ export interface WorkResult {
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
   needsInput?: true;
+  progressOnly?: true;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
 }

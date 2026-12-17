@@ -28,6 +28,8 @@
 
 ## 其他功能
 
+在**设置 → 外观与阅读 → 消息布局**中选择「对话流」，聊天和事项会话的回复就会铺满可用宽度，方便查看代码、图表和长报告。默认使用「气泡」。切换时会保留草稿。
+
 在**设置 → 通用 → 界面语言**中可选择简体中文、English 或跟随系统。保存后立即生效，无需重启。默认按系统偏好顺序选择支持的语言，均不匹配时使用英文。
 
 | 入口 | 用途 |
@@ -42,7 +44,7 @@
 
 - 从[第一个插件](DEVELOPER-API-SDK.md#快速开始)开始，用清单和一个 HTML 页面将文字放入对话草稿。
 - 在[Grove SDK 指南](DEVELOPER-API-SDK.md#grove-插件-sdk)查找页面、命令、权限与事件。使用 [TypeScript 类型包](plugins/sdk/README.md)核对方法签名。
-- 参考[事项示例](plugins/work-example)和[任务问答与回执](DEVELOPER-API-SDK.md#任务问答与回执)，实现从目标、派发到交付验收的协作。
+- 参考[事项 API](plugins/sdk/work.d.ts)和[任务问答与回执](DEVELOPER-API-SDK.md#任务问答与回执)，实现从目标、派发到交付验收的协作。
 - 移植 Cordis 插件前，先查看 [DSH 宿主支持的服务与限制](plugins/DSH-COMPATIBILITY.md)。
 
 ## Agent 任务环境

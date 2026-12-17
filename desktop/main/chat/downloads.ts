@@ -9,6 +9,8 @@ interface SavedFile {
   sha256: string;
   size: number;
   source?: boolean;
+  sourceToken?: string;
+  sourceScene?: string;
 }
 interface DownloadSettings {
   directory?: string;
@@ -46,14 +48,38 @@ export class AttachmentDownloads {
     this.sources.set(token, { path: filename, size, sha256: hash.digest('hex'), source: true });
     return token;
   }
-  async bindSource(token: string, endpoint: string, id: string, checksum: string) {
+  async bindSource(token: string, endpoint: string, id: string, checksum: string, scene: string) {
     await this.ready;
     const file = this.sources.get(token);
     if (file && file.sha256 === checksum) {
-      this.settings.files[JSON.stringify([endpoint, id, null])] = file;
+      this.settings.files[JSON.stringify([endpoint, id, null])] = {
+        ...file,
+        sourceToken: token,
+        sourceScene: scene,
+      };
       await this.persist();
       this.sources.delete(token);
     }
+  }
+  async sourcePaths(endpoint: string, scene: string, refs: unknown, signal: AbortSignal) {
+    const paths: Record<number, string | null> = {};
+    if (!Array.isArray(refs) || refs.length > 100) return paths;
+    await this.ready;
+    for (const [index, ref] of refs.entries()) {
+      signal.throwIfAborted();
+      if (typeof ref?.id !== 'string') continue;
+      if (ref.localOnly === true) paths[index + 1] = null;
+      if (typeof ref.token !== 'string') continue;
+      const file = this.settings.files[JSON.stringify([endpoint, ref.id, null])];
+      if (
+        file?.source &&
+        file.sourceScene === scene &&
+        file.sourceToken === ref.token &&
+        (await this.verified(file, signal))
+      )
+        paths[index + 1] = file.path;
+    }
+    return paths;
   }
   private persist() {
     this.saving = this.saving
@@ -66,12 +92,12 @@ export class AttachmentDownloads {
       });
     return this.saving;
   }
-  private async verified(file?: SavedFile) {
+  private async verified(file?: SavedFile, signal?: AbortSignal) {
     if (!file) return false;
     try {
       const hash = createHash('sha256');
       let size = 0;
-      for await (const chunk of createReadStream(file.path)) {
+      for await (const chunk of createReadStream(file.path, { signal })) {
         hash.update(chunk);
         size += chunk.length;
       }

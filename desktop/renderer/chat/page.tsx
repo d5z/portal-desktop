@@ -304,7 +304,7 @@ export function ChatView({
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') {
                         setSelection(null);
-                        if (panel) close();
+                        if (panel && panel !== 'being') close();
                       }
                     }}
                     {...dropHandlers}

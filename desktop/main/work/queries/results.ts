@@ -1,4 +1,5 @@
 import {
+  workAwaitingContinuation,
   workReviewExecution,
   type WorkItem,
   type WorkResult,
@@ -46,7 +47,7 @@ export function portalCallbackState(
     result.id === results.find((row) => row.taskId === result.taskId)?.id;
   const beingReview =
     owner &&
-    !result.needsInput &&
+    !workAwaitingContinuation(result) &&
     handoff?.executor === 'being' &&
     result.status !== 'cancelled' &&
     (handoff.callback?.resultId === result.id ||
@@ -62,7 +63,7 @@ export function portalCallbackState(
     !receipt &&
     result.taskId === workflow.workerTaskId &&
     result.status === 'done' &&
-    !result.needsInput &&
+    !workAwaitingContinuation(result) &&
     !workflow.reviewError &&
     !results.some((row) => row.taskId === workflow.reviewTaskId);
   const error = receipt?.error ?? result.delivery?.error;
@@ -92,5 +93,7 @@ export function reviewDelivery(item: WorkItem, results: WorkResult[]) {
   const execution = workReviewExecution(item);
   return execution
     ? results.find((result) => result.workItemId === item.id && result.id === execution.resultId)
-    : latestItemResult(results, item.id);
+    : workAwaitingContinuation(item.executions?.at(-1))
+      ? undefined
+      : latestItemResult(results, item.id);
 }

@@ -22,7 +22,6 @@ import type {
   WorkGoal,
   WorkItem,
   WorkItemFields,
-  WorkModelSelection,
   WorkStage,
 } from '../../../shared/work/domain';
 import { SessionHistory } from './session-history';
@@ -50,7 +49,8 @@ type WorkViewState = Pick<
   | 'deliveryResultId'
   | 'projectOverview'
   | 'sessionItemScope'
->;
+> &
+  Partial<Pick<WorkModel, 'newProjectId' | 'executor'>>;
 export type WorkAncestor = { kind: 'goal' | 'project' | 'task'; id: string; title: string };
 export type TaskDetailSection = 'task-workflow';
 
@@ -96,7 +96,6 @@ export class WorkModel extends Store {
   endpoint = '';
   snapshot?: Omit<WorkSnapshot, 'projects'> & { projects?: WorkProject[] };
   executor = 'internal';
-  newModel: WorkModelSelection | null = null;
   connectionNotice = '';
   details: SubagentTaskDetail[] = [];
   selectedId = '';
@@ -140,7 +139,15 @@ export class WorkModel extends Store {
   projectId = '';
   creating = false;
   newProjectId = '';
-  newDraft = '';
+  newDraftKey(projectId = this.newProjectId, executor = this.executor) {
+    return `new:${projectId}:${executor}`;
+  }
+  get newDraft() {
+    return this.drafts[this.newDraftKey()] || '';
+  }
+  set newDraft(value: string) {
+    this.drafts[this.newDraftKey()] = value;
+  }
   drafts: Record<string, string> = {};
   loading = false;
   refreshingSession = false;
@@ -190,11 +197,8 @@ export class WorkModel extends Store {
   get currentAgent() {
     return this.agents.find((agent) => agent.id === this.currentExecutor);
   }
-  get draftProjects() {
-    return this.projects.filter((project) => !project.goalId);
-  }
   get draftProject() {
-    return this.draftProjects.find((project) => project.id === this.newProjectId);
+    return this.projects.find((project) => project.id === this.newProjectId);
   }
   get attachmentMode() {
     const capabilities = this.currentAgent?.capabilities;
@@ -203,7 +207,10 @@ export class WorkModel extends Store {
     return capabilities?.attachments;
   }
   get ready() {
-    return this.canExecute(this.currentExecutor);
+    return (
+      !(this.creating && this.newProjectId && !this.draftProject) &&
+      this.canExecute(this.currentExecutor)
+    );
   }
   get conversation() {
     return this.history.conversation(this.selected?.tasks, this.details);
@@ -296,7 +303,8 @@ export class WorkModel extends Store {
     );
   }
   get sidebarLocation(): Pick<WorkViewState, 'panel' | 'projectId' | 'activeSavedTaskView'> {
-    if (!this.itemId && !this.selectedId && !this.sessionItemScope) return this;
+    if (!this.itemId && !this.sessionItemScope && (!this.selectedId || this.panel === 'sessions'))
+      return this;
     return (
       this.viewHistory.findLast(
         (view) => !view.itemId && !view.selectedId && !view.sessionItemScope && !view.creating,
@@ -357,6 +365,7 @@ export class WorkModel extends Store {
       sessionItemScope: this.sessionItemScope,
       attentionStage: this.attentionStage,
       creating: this.creating,
+      ...(this.creating && { newProjectId: this.newProjectId, executor: this.executor }),
       itemEditor: this.itemEditor,
       activeSavedTaskView: this.activeSavedTaskView,
       ...origin,
@@ -428,8 +437,7 @@ export class WorkModel extends Store {
     this.detailLoading = false;
     this.creating = false;
     this.newProjectId = '';
-    this.newDraft = '';
-    this.newModel = null;
+    this.executor = 'internal';
     this.changed();
   }
   async openImports() {
@@ -641,8 +649,7 @@ export class WorkModel extends Store {
     }
     if (endpoint !== this.endpoint) return;
     await this.refresh({ changed: true });
-    if (!id && endpoint === this.endpoint && this.panel === 'goals' && !this.goalId)
-      this.openGoals(goal.id);
+    if (!id && endpoint === this.endpoint) this.openGoals(goal.id);
   }
   async linkProject(projectId: string, goalId: string, expectedGoalId?: string) {
     const endpoint = this.endpoint;
@@ -665,9 +672,8 @@ export class WorkModel extends Store {
     if (endpoint !== this.endpoint) return;
     await this.refresh({ changed: true });
     if (endpoint === this.endpoint && !goalId) {
-      if (this.creating) {
-        if (project.directory) this.selectDraftProject(project.id);
-      } else this.selectProject(project.id);
+      if (this.creating) this.selectDraftProject(project.id);
+      else this.selectProject(project.id);
     }
   }
   async attachProjectDirectory(api: Pick<DesktopAPI, 'choose'>, projectId: string) {
@@ -861,12 +867,16 @@ export class WorkModel extends Store {
     if (kind === 'item' && this.itemId === id) this.openPanel('items');
     await this.refresh({ changed: true });
   }
-  startNew(projectId = this.project?.id) {
-    this.rememberView();
-    this.showPanel('sessions');
-    this.creating = true;
-    const projects = this.draftProjects;
-    this.selectDraftProject(projects.find((project) => project.id === projectId)?.id || '');
+  startNew(projectId = this.project?.id, executor = this.executor) {
+    if (this.sending || this.views.deferNavigation(() => this.startNew(projectId, executor)))
+      return;
+    if (!this.creating || this.importing) {
+      this.rememberView();
+      this.showPanel('sessions');
+      this.creating = true;
+    }
+    this.executor = executor;
+    this.selectDraftProject(projectId || '');
   }
   selectDraftProject(projectId: string) {
     this.newProjectId = projectId;

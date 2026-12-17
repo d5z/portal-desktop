@@ -536,8 +536,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       errorLog,
     });
     registerConfirmationIpc(handle, () => lifecycle.window);
-    handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
-      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor),
+    handle('beings:work-session-directory', (endpoint, sceneId, executor, projectId) =>
+      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor, projectId),
     );
     handle('beings:floating-composer', (enabled: unknown) => {
       if (typeof enabled !== 'boolean') throw new Error(t('invalidFloatingInputSettings'));

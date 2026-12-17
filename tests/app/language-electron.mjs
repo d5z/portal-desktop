@@ -1,5 +1,6 @@
 // Exercise the installed shell, native menus, settings persistence and inline chat view.
 import assert from 'node:assert/strict';
+import { selectPluginFixture } from '../support/plugin-fixture.mjs';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -70,10 +71,8 @@ try {
     await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-chat-' + language + '.png' });
     if (language === 'en' || language === 'zh') {
       const review = page.getByRole('dialog', { name: english ? 'Install client plugin' : '安装客户端插件' });
-      const request = page.evaluate(async () => {
-        const response = await fetch('beings://desktop/api/plugins/beings.work-example', { method: 'POST' });
-        return { status: response.status, body: await response.json() };
-      });
+      await selectPluginFixture(app, profile);
+      const request = page.evaluate(() => window.beings.plugins.importLocal());
       await review.waitFor();
       const cancel = review.getByRole('button', { name: english ? 'Cancel' : '取消', exact: true });
       assert.equal(await cancel.evaluate(el => el === document.activeElement), true);
@@ -82,7 +81,7 @@ try {
       await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-confirmation-' + language + '.png' });
       await page.keyboard.press('Escape');
       await review.waitFor({ state: 'hidden' });
-      assert.deepEqual(await request, { status: 200, body: { installed: false } });
+      assert.equal(await request, undefined);
     }
     const input = frame.locator('#input');
     const draft = '未发送草稿 – ' + language;

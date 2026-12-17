@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import type { WorkSnapshot } from '../../../shared/work/types';
 import {
+  workAwaitingContinuation,
   workDirectoryKey,
   workReviewExecution,
   type WorkRecentArtifact,
@@ -220,7 +221,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     );
     const latestByItem = new Map<string, WorkResult>();
     for (const result of data.results) {
-      if (result.status !== 'done') continue;
+      if (result.status !== 'done' || workAwaitingContinuation(result)) continue;
       const itemId = result.workItemId || owners.get(rootTaskId(result.taskId, runs));
       if (itemId && (latestByItem.get(itemId)?.at ?? -Infinity) < result.at)
         latestByItem.set(itemId, result);
@@ -309,7 +310,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       ...task,
       sceneId: task.sceneId || associated.get(task.id) || '',
       projectId: ctx.projects.isManagedDirectory(task.workdir || '')
-        ? undefined
+        ? ctx.projects.ownsExecutionDirectory(snapshot.endpoint, task.workdir!)
+          ? resolvedProjectIds.get(path.basename(task.workdir!))
+          : undefined
         : (task.projectId && resolvedProjectIds.get(task.projectId)) ||
           (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined),
     })),

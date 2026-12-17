@@ -1,4 +1,5 @@
 import { isActiveStream } from './recovery';
+import { attachmentRequestSignal } from '../../../shared/files/attachments';
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
@@ -104,11 +105,12 @@ export function createSceneRuntime(
       return globalThis.fetch('beings://chat' + path, {
         ...init,
         headers,
-        signal: AbortSignal.any([
+        signal: attachmentRequestSignal(
+          path,
+          init.method ?? 'GET',
           signal,
           attachmentLifetime.signal,
-          AbortSignal.timeout(path.startsWith('/api/attachments?') ? 330000 : 60000),
-        ]),
+        ),
       });
     };
   }

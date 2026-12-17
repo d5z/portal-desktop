@@ -1,4 +1,4 @@
-import { GuideDelivery } from '../../../shared/chat/guide';
+import { GuideDelivery, type AttachmentContext } from '../../../shared/chat/guide';
 import type { createStreamScheduler } from './scheduler';
 import { messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -144,11 +144,18 @@ export function createChatTransport(
     ? params.get('chat_cache_scope') || params.get('history_scope') || ''
     : params.get('history_scope') || API_URL;
 
-  function browserScenePayload(scene = state.currentScene, guide = '', clientRef?: string) {
-    const meta = { ...(guide && { guide }), ...(clientRef && { client_ref: clientRef }) };
+  function browserScenePayload(
+    scene = state.currentScene,
+    guide = '',
+    attachment?: AttachmentContext,
+  ) {
+    const meta = { ...(guide && { guide }) };
     if (homeChat) return { scene_meta: meta };
     // Desktop's trusted proxy supplies its persisted scene and client version.
-    if (state.desktop) return guide || clientRef ? { scene_meta: meta } : {};
+    if (state.desktop) {
+      if (attachment) return { scene_meta: { ...attachment, guide } };
+      return guide ? { scene_meta: meta } : {};
+    }
     // loom-local b113faa: display names are not identities. Older servers may
     // only return a name; retain that fallback and explicit browser room IDs.
     const identity = [state.soul.being_id, state.soul.id, state.name].find(

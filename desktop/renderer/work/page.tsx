@@ -1,3 +1,4 @@
+import { WorkCreateMenu } from './components/create-menu';
 import { WorkSessionList } from './sessions/session-list';
 import { useWorkActions } from './components/actions';
 import { useSidebarLayout, useWorkSidebar } from './components/sidebar';
@@ -136,7 +137,9 @@ export function Work({ app }: { app: AppModel }) {
   const workError = work.error || work.syncError || navigationError;
   const hasSnapshot = !!work.snapshot;
   const awaitingFirstRead = !!endpoint && !hasSnapshot && !workError && !attentionQueue.offline;
+  const composerRef = useRef<ComposerHandle>(null);
   const workActions = useWorkActions(app, navigation, {
+    focusComposer: () => composerRef.current?.focus(),
     collectionHeading,
     peeking,
     rowRuns,
@@ -152,7 +155,6 @@ export function Work({ app }: { app: AppModel }) {
     openProjectEditor,
   });
 
-  const composerRef = useRef<ComposerHandle>(null);
   const scroll = useWorkScroll(work, peeking);
   const sceneId = app.snapshot?.chatScene?.scene_id || '';
   useWorkContext(app, view, {
@@ -495,7 +497,7 @@ export function Work({ app }: { app: AppModel }) {
             sidebarOpen &&
             !event.defaultPrevented &&
             !(event.target as Element).closest('dialog[open]') &&
-            !event.currentTarget.querySelector(':popover-open')
+            !event.currentTarget.querySelector(':popover-open, [data-reordering]')
           ) {
             event.preventDefault();
             dismissSidebar();
@@ -517,6 +519,17 @@ export function Work({ app }: { app: AppModel }) {
         </div>
         {work.goalEditor && (
           <WorkGoalEditor key={endpoint + work.goalEditor.id} work={work} sceneId={sceneId} />
+        )}
+        {endpoint && (
+          <WorkCreateMenu
+            key={'create:' + endpoint}
+            mode="all"
+            app={app}
+            project={view.contextProject}
+            goalId={goalView ? work.goalId : ''}
+            newProject={openProjectEditor}
+            navigate={navigateSidebar}
+          />
         )}
         {sidebarControls.viewDialogs}
         {stopConfirm?.endpoint === endpoint && (

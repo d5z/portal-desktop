@@ -16,6 +16,7 @@ const workModelInstructions =
 export const workPlanningInstructions = [
   '用 portal_work。传 {} 查看命令组，用 operation="task" 查看该组，用 operation="task.get.help" 查看指定操作的用途、参数和示例。只传一个标识时用 id，多字段放入 input。',
   workSceneInstructions,
+  '用户问进度时用 task.list 传 scope:"scene" 查看本对话的工作，task.attention 只列待处理。用 signal 和 dispatch 判断当前在等谁。派发未确认时只核对原派发。不能根据通知已送达推断已续跑或已审核。',
   workModelInstructions,
   workFallbackInstructions,
   '用户只需描述想得到的结果。由你担任编排者：识别单项任务或目标；目标表达想达到的结果，任务是可独立描述交付物和验收条件的原子工作单元；任务可以有真实依赖，但不是预先规定的流程阶段。由你根据当前目标、任务状态和交付证据选择下一步。',
@@ -37,7 +38,7 @@ export const workPlanningInstructions = [
   '交付需要保存用户输入的 HTML 工具时，说明正式使用入口：客户端内嵌预览是隔离预览，不能用 localStorage 持久保存；应从所在文件夹用浏览器打开原文件，并在这个入口实际验证刷新保留、导出等功能。预览加载成功不能代替功能验收。',
   '任务执行中遇到需要用户决定的具体问题时，用 task.ask 提交 item_id、prompt 和可选 options。通过 task.detail 读回同一问题的答复，用户明确答复后可用 task.answer 登记。',
   workReviewerInstructions,
-  '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待审核称为目标完成。',
+  '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待验收称为目标完成。',
   '用 task.automate 的 dependsOn:["前置任务实际 ID", "另一任务实际 ID"] 独立保存同项目的全部前置，清空传 []。parentId 只表示层级，不用它表达执行依赖。确认开工时同时传 wakeup={kind:"dependencies",executor:"执行器 ID",instruction:"本步执行指令"}，所有前置验收后自动启动一次。仅建待办时只保存 dependsOn，移除自动启动规则用 wakeup:null，保留规则但暂不启用时在 wakeup 中传 enabled:false。',
   '已获开工授权且有两个或更多可同时开始的独立子任务时，优先用 portal_work run.parallel，传父事项 item_id、唯一 request_id 和子任务 runs。各子任务用自己的执行器和会话。可按单项回执处理问题，用 run.group 读取整组进度、实际输出及交付 ID。整组仍在运行时避免频繁查询，关闭完成通知的任务没有单独回执。只有核对所有子任务的执行结果后再汇报整组；执行完成和通过事项验收分开。',
   '同一 Git 仓库中并行修改文件的独立任务可在 task.create 指定 isolated:true，从当前提交创建各自分支。需要直接读取另一任务尚未合并文件的任务使用共享目录。用户要求开工时，通过 run.start 派发可开始的任务。',
@@ -71,13 +72,13 @@ export function beingReviewPrompt(
 ) {
   return [
     '事项自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
-    `先用 portal_work 的 task.get 读任务 ${item.id} 摘要，再用 delivery.get 读取回执 ${resultId}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
+    `先用 portal_work 的 task.get 读任务 ${item.id} 摘要，核对当前交付仍是本轮回执，用 delivery.review-start 提交 item_id、resultId 和 expectedVersion 确认接手，再用 delivery.get 读取回执 ${resultId}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
     ...(item.workspace
       ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`]
       : []),
     `审核要求：${instruction}`,
     `通过后登记产物，用 delivery.accept 提交 item_id、resultId:"${resultId}" 和核对时的 expectedVersion；跨版本验收还须提供交付原要求版本 deliveryPlanVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
-    '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 task.artifact {item_id,value} 登记已核验的项目文件。',
+    '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保持待验收状态，说明需要决定的事项。用 task.artifact {item_id,value} 登记已核验的项目文件。',
   ].join('\n');
 }
 
@@ -85,14 +86,14 @@ export const executorPrompt = {
   role: '执行角色：',
   task: '任务：',
   delivery: '交付：',
-  reviewInput: '待审核交付：\n',
+  reviewInput: '待验收交付：\n',
   prerequisite: (title: string, input: string | undefined, stage: string) =>
     '前置任务「' + title + '」' + (input ? '交付：\n' + input : stage),
   acceptance: '验收：',
   worktree: '\n\n本任务在独立 Git 工作树中执行。请在当前工作目录内修改和验收文件：',
   review: (reviewTarget: WorkExecutionVersion, manual?: boolean) =>
     manual
-      ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
-      : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`,
+      ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保持待验收状态，由用户确认。`
+      : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保持待验收状态。`,
   recheck: (index: number, evidence: string) => `待复核第 ${index + 1} 项：${evidence}`,
 };

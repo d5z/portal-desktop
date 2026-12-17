@@ -437,6 +437,7 @@ export const messages = {
     en: 'Blocked · Answer to notify Being to resume',
     zh: '阻塞问题 · 答复后通知 Being 继续原执行',
   },
+  originalRunResumed: { en: 'Original session resumed', zh: '原会话已续跑' },
   beingNotified: { en: 'Being notified', zh: '已通知 Being' },
   waitingToNotifyBeingAgain: { en: 'Waiting to notify Being again', zh: '等待重试通知 Being' },
   waitingToNotifyBeing: { en: 'Waiting to notify Being', zh: '等待通知 Being' },

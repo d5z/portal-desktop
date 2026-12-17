@@ -567,3 +567,15 @@ it.each([false, true])('tracks a directly created goal when its reply links just
     [task,{...goal,chatSource:{sceneId:'main',seq:2}}], [...progress.targets,{...goal,id:'goal_b'}],
   ]) expect(currentWorkContext({records:[],targets}, messages, 'main')?.id).toBe(task.id);
 });
+
+it('uses a verified follow-up after a rename and lets an explicit reference override it', () => {
+  const update = { sceneId:'main', seq:27 };
+  const task = { id:'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279', title:'访谈', stage:'in_progress', createdAt:1 } as const;
+  const renamed = { ...task, id:'work_b', title:'三月清单', chatUpdates:[update] };
+  const progress = {records:[], targets:[task,renamed]};
+  const request = { kind:'message', role:'user', id:'update', sceneId:'main', historySeq:27, createdAt:100,
+    timestamp:'', label:'', streaming:false, consecutive:false, text:'换成三月。' } as const;
+  expect(currentWorkContext(progress,[request],'main')?.id).toBe(renamed.id);
+  expect(currentWorkContext(progress,[{...request,text:'继续 [@访谈](beings://work/'+task.id+'#continue)'}],'main')?.id).toBe(task.id);
+  expect(currentWorkContext(progress,[{...request,sceneId:'other'}],'other')?.id).not.toBe(renamed.id);
+});

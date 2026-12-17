@@ -16,7 +16,7 @@ try {
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await mkdir('test-results',{recursive:true});
  const unobstructed=async()=>{
-  assert.equal(await frame.locator(':modal,#drop-zone.active,#soul-card.active').count(),0);
+  assert.equal(await frame.locator(':modal,#drop-zone.active').count(),0);
   assert.equal(await frame.locator('#app').evaluate(n=>n.inert),false);
   await frame.locator('#input').click();
   assert.equal(await frame.locator('#input').evaluate(n=>n===document.activeElement),true,'Composer remains reachable after dismissing other UI');

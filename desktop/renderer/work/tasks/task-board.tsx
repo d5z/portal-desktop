@@ -417,14 +417,11 @@ export function WorkTaskGroups({
       >
         {visible.map((group, groupIndex) => {
           const canCollapse = !board && grouped;
-          const defaultOpen =
-            (group.stage !== 'done' && group.stage !== 'cancelled') ||
-            group.rows.some((item) => !byId.has(item.id));
           const expanded =
             !canCollapse ||
             (filtering
               ? !collapsedMatches.has(group.id)
-              : work.views.groupOpen(grouping, group.id, defaultOpen));
+              : work.views.groupOpen(grouping, group.id));
           const toggle = () => {
             if (!filtering) {
               work.views.setGroupOpen(grouping, group.id, !expanded);

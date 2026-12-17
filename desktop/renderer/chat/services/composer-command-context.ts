@@ -14,7 +14,7 @@ const workPlanningGuide =
 const workDelegation = '派发只写要做什么、交付什么、怎么验收。';
 const workLaunchInstructions = '开工后报告派发回执；未确认时查 run.status，重试沿用原请求。';
 const workResumeInstructions =
-  '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。操作后用 task.get 读回状态。';
+  '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id 并传 question_id。操作后用 task.get 读回状态。';
 const workStageInstructions = {
   backlog: () =>
     '根据当前任务说明梳理目标、规格和可验证的验收标准。列出需要我确认的空白，并给出建议。保持原任务内容和状态，等我确认后再修改。',
@@ -70,7 +70,7 @@ function scopedWorkInstructions(text: string, sceneId?: string) {
       }
       case 'accept':
         instructions.push(
-          `用户已验收任务 ${id} 的交付回执 ${reference.value}。先用 task.get id=${id} 核对待审核状态、交付 ID 和 plan_version，必要时用 delivery.get 核对证据。若用户核对的要求版本已变更，请提示重新核对。仍为这次交付和同一要求版本才用 delivery.accept 提交 item_id、resultId:${JSON.stringify(reference.value)} 和 expectedVersion（用户核对的版本），读回结果再报告。`,
+          `用户已验收任务 ${id} 的交付回执 ${reference.value}。先用 task.get id=${id} 核对待验收状态、交付 ID 和 plan_version，必要时用 delivery.get 核对证据。若用户核对的要求版本已变更，请提示重新核对。仍为这次交付和同一要求版本才用 delivery.accept 提交 item_id、resultId:${JSON.stringify(reference.value)} 和 expectedVersion（用户核对的版本），读回结果再报告。`,
         );
         break;
       case 'continue':
@@ -148,6 +148,7 @@ export function composerGuide(
   visibleWorkCommand = '',
   theme?: BeingThemeProposal,
   themeDraftPrompt?: string,
+  sceneHasWork = false,
 ): string {
   const { commands } = parseComposerCommands(text);
   const context: string[] = [];
@@ -178,6 +179,19 @@ export function composerGuide(
     context.push(
       `${workPageHint}仅在问到当前页面时用 portal_work ${visibleWorkCommand} 只读查询。`,
     );
+  if (
+    sceneHasWork &&
+    !commands.length &&
+    !scopedWork.length &&
+    !dispatch &&
+    !visibleWorkCommand &&
+    !action &&
+    !theme
+  ) {
+    context.push(
+      '本对话有关联事项。仅在用户追问进度或跟进原工作时，用 portal_work task.list 传 scope:"scene" 核对。查询只读，补充要求沿用原任务，指向不明先询问。仅对明确答复的待答问题用 task.answer。pending_resume 仍在等待续跑，收到原执行的续跑回执才报告已继续。',
+    );
+  }
   if (dispatch)
     context.push(
       `事项接管。portal_work task.get id=${dispatch.itemId}，run.executors 核对执行器，沿用指定或项目默认。run.start input=${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, executor: '<执行器 ID>' })}。仅确认拒绝时 run.decline，同一派发参数加 error。超时查 run.status，重试沿用 dispatch_id。queued 自动排队。收到回执即报告状态和任务链接，结束本轮。`,

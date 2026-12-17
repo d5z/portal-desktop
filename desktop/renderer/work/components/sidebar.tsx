@@ -392,12 +392,6 @@ export function useWorkSidebar(
       .catch(app.toastError);
   }
   const addView = () => navigateSidebar(() => work.views.start('new'));
-  const createTask = () =>
-    navigateSidebar(() =>
-      work.items.createItem(
-        goalView && work.goalId ? { projectId: '', goalIds: [work.goalId] } : undefined,
-      ),
-    );
   const sidebar = endpoint && (
     <WorkspaceDrawer
       as="aside"
@@ -425,9 +419,9 @@ export function useWorkSidebar(
               <WorkIconButton
                 icon="add"
                 compact
-                label={t('newTask')}
+                label={t('newWork')}
                 aria-haspopup="dialog"
-                onClick={createTask}
+                popoverTarget="work-create"
               />
             </div>
           )}
@@ -680,8 +674,11 @@ export function useWorkSidebar(
           key={endpoint}
           endpoint={endpoint}
           projects={projectGroups}
-          activeProjectId={activeProjectId}
-          openProjectMenu={openMenuId}
+          activeProjectId={work.creating ? work.newProjectId || 'unassigned' : activeProjectId}
+          openMenuId={openMenuId}
+          selectedSessionId={sidebarLocation && work.selected?.id}
+          selectSession={(id) => navigateSidebar(() => work.select(id))}
+          sessionMenu={(id, title) => sessionMenuProps(id, title, true)}
           visible={sidebarOpen}
           query={searchValue}
           items={work.snapshot?.items || []}
@@ -851,7 +848,6 @@ export function useWorkSidebar(
     sidebar,
     viewDialogs,
     addView,
-    createTask,
     savedViewMenu,
     searchResult,
     clearSearchResult,

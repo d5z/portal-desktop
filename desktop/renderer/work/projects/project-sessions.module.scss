@@ -1,0 +1,123 @@
+.sessions {
+  min-width: 0;
+  margin-inline: var(--work-nav-icon) var(--space-xs);
+  padding-block-end: var(--space-xs);
+
+  [data-executor] {
+    --work-executor-size: 14px;
+  }
+}
+
+.summary,
+.session {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--work-nav-radius);
+  color: var(--secondary);
+  text-align: start;
+  font-size: var(--font-xs);
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--text);
+    background: var(--navigation-hover);
+  }
+}
+
+.summary {
+  > svg {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  > span:last-of-type {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: var(--work-nav-radius);
+
+  > .more {
+    grid-area: 1 / 2;
+    z-index: 1;
+    color: var(--secondary);
+  }
+}
+
+.session {
+  grid-area: 1 / 1 / 2 / -1;
+  min-height: 28px;
+  gap: var(--space-xs);
+  padding-inline: 6px;
+  font-size: var(--font-sm);
+
+  > svg {
+    flex: none;
+  }
+
+  &[aria-current='true'] {
+    background: var(--navigation-selected);
+    box-shadow: var(--selection-shadow);
+    color: var(--text);
+  }
+
+  time {
+    flex: none;
+    min-width: 26px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+}
+
+.title {
+  flex: 1;
+}
+
+.model {
+  max-width: 24%;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
+.title,
+.model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  .session:not(:has(time)) {
+    padding-inline-end: var(--work-control-height);
+  }
+
+  .row:not(:hover, :focus-within) > .more:not([aria-expanded='true']) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.row:is(:hover, :focus-within, :has([aria-expanded='true'])) time {
+  visibility: hidden;
+}
+
+@media (hover: none) {
+  .session {
+    grid-area: 1 / 1;
+
+    time {
+      display: none;
+    }
+  }
+}

@@ -29,9 +29,6 @@ export interface Attachment {
   uploadKey?: string;
   attachmentId?: string;
   jobId?: string;
-  resultId?: string;
-  parseFailed?: boolean;
-  forceParse?: boolean;
 }
 export type PendingAttachment = Attachment & { draftId: number };
 export interface Message extends MessageScene {

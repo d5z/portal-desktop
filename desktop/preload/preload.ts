@@ -326,8 +326,8 @@ const api: DesktopAPI = {
   },
   toolApprovalPending: () => invoke('beings:tool-approval-pending'),
   answerToolApproval: (id, allowed) => invoke('beings:tool-approval-answer', id, allowed),
-  prepareWorkSessionDirectory: (endpoint, sceneId, executor) =>
-    invoke('beings:work-session-directory', endpoint, sceneId, executor),
+  prepareWorkSessionDirectory: (endpoint, sceneId, executor, projectId) =>
+    invoke('beings:work-session-directory', endpoint, sceneId, executor, projectId),
   onWorkChanged: subscribe('beings:work-changed'),
   onChatSessionsChanged: subscribe('beings:chat-sessions-changed'),
   onWorkBlockersChanged: subscribe('beings:work-blockers-changed'),

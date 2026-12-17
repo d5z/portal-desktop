@@ -3,7 +3,31 @@ import {
   type SceneTask,
   type SubagentTaskDetail,
 } from '../../../shared/subagent/tasks';
+import type { WorkItem } from '../../../shared/work/domain';
 import { workThreads } from '../../../shared/work/view';
+
+export type ProjectSession = { id: string; title: string; run: SceneTask; number?: number };
+
+export function projectSessions(threads: ReturnType<typeof workThreads>, entries: WorkItem[]) {
+  // The project task list already resolves moved tasks and excludes hidden or removed sessions.
+  const owners = new Map<string, { item: WorkItem; number?: number }>();
+  for (const item of entries) {
+    item.runIds.forEach((id, index) =>
+      owners.set(id, { item, number: item.runIds.length > 1 ? index + 1 : undefined }),
+    );
+  }
+  const groups = new Map<string, ProjectSession[]>();
+  for (const thread of threads) {
+    const owner = owners.get(thread.id);
+    if (!owner) continue;
+    const { item, number } = owner;
+    const projectId = item.projectId || 'unassigned';
+    const sessions = groups.get(projectId) ?? [];
+    sessions.push({ id: thread.id, title: item.title, run: thread.tasks.at(-1)!, number });
+    groups.set(projectId, sessions);
+  }
+  return groups;
+}
 
 /** One Being's session history. WorkModel owns selection and decides which reads can commit. */
 export class SessionHistory {

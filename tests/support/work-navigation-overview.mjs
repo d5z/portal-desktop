@@ -77,9 +77,11 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
   await nav.getByRole('button', { name: '目标', exact: true }).click();
   if (!baseline) {
     const goalTools = page.getByRole('group', { name: '目标视图工具栏', exact: true });
-    assert.equal(await goalTools.getByRole('button').count(), 3);
-    assert.equal(await goalTools.getByRole('button', { name: '搜索目标', exact: true }).count(), 0);
-    await goalTools.getByRole('button', { name: '新建目标', exact: true }).click();
+    await goalTools.getByRole('button', { name: '筛选目标状态', exact: true }).waitFor();
+    await goalTools.getByRole('button', { name: '目标显示选项', exact: true }).waitFor();
+    assert.equal(await goalTools.getByRole('button').count(), 2);
+    await sidebar.getByRole('button', { name: '新建事项', exact: true }).click();
+    await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建目标', exact: true }).click();
     const newGoal = page.getByRole('dialog', { name: '新建目标', exact: true });
     await newGoal.getByRole('button', { name: '取消', exact: true }).click();
     await newGoal.waitFor({ state: 'hidden' });
@@ -208,7 +210,8 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await page.keyboard.press('Escape');
     const taskTools = page.getByRole('group', { name: '任务视图工具栏', exact: true });
     assert.equal(await taskTools.getByRole('button').count(), 2);
-    await sidebar.getByRole('button', { name: '新建任务', exact: true }).click();
+    await sidebar.getByRole('button', { name: '新建事项', exact: true }).click();
+    await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
     const unassignedEditor = page.getByRole('dialog', { name: '新建任务', exact: true });
     await unassignedEditor.getByRole('button', { name: '项目', exact: true }).getByText('未分配项目', { exact: true }).waitFor();
     await unassignedEditor.getByRole('button', { name: '取消', exact: true }).click();
@@ -218,10 +221,6 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await taskRow.waitFor();
     await sessionRow.waitFor();
     const completedRow = list.locator(`[data-work-item="${completedUnassigned.id}"]`);
-    assert.equal(await completedRow.count(), 0);
-    await taskTools.getByRole('button', { name: '显示', exact: true }).click();
-    await page.getByRole('dialog', { name: '显示设置' }).getByRole('switch', { name: '已完成任务', exact: true }).check();
-    await page.keyboard.press('Escape');
     await completedRow.waitFor();
     assert.equal(await list.locator(`[data-work-item="${linkedTask.id}"]`).count(), 0);
     assert.equal(await tree.locator('[data-work-tree-item], [data-work-tree-project][aria-expanded]').count(), 0);
@@ -441,7 +440,8 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await tabs.getByRole('button', { name: '任务', exact: true }).click();
     await page.getByRole('button', { name: '手动新建任务' }).click();
   } else {
-    await sidebar.getByRole('button', { name: '新建任务', exact: true }).click();
+    await sidebar.getByRole('button', { name: '新建事项', exact: true }).click();
+    await page.getByRole('dialog', { name: '新建事项' }).getByRole('button', { name: '新建任务', exact: true }).click();
   }
   const editor = page.getByRole('dialog', { name: '新建任务', exact: true });
   if (!baseline) await editor.getByRole('button', { name: '项目', exact: true }).getByText(longName, { exact: true }).waitFor();
@@ -542,36 +542,93 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     assert.deepEqual(await projectOrder(), order);
     await capture('many-projects-resized');
 
-    const sort = sidebar.getByRole('button', { name: '项目排序', exact: true });
     const projectHeading = sidebar.getByRole('heading', { name: '项目', exact: true });
+    const displayButton = sidebar.getByRole('button', { name: '项目显示设置', exact: true });
+    const displayPopup = page.getByRole('dialog', { name: '项目显示设置', exact: true });
+    const sort = displayPopup.getByRole('button', { name: '项目排序', exact: true });
     const sortChoices = page.getByRole('listbox', { name: '项目排序', exact: true });
     const chooseSort = async value => {
       await projectHeading.hover();
+      await displayButton.click();
       await sort.click();
       await sortChoices.locator(`[data-value="${value}"]`).click();
       await sortChoices.waitFor({ state: 'hidden' });
+      await page.keyboard.press('Escape');
+      await displayPopup.waitFor({ state: 'hidden' });
     };
     await page.mouse.move(850, 400);
-    assert.equal(await sort.evaluate(button => getComputedStyle(button).opacity), '0');
+    assert.equal(await displayButton.evaluate(button => getComputedStyle(button).opacity), '0');
     await projectHeading.hover();
-    assert.equal(await sort.evaluate(button => getComputedStyle(button).opacity), '1');
+    assert.equal(await displayButton.evaluate(button => getComputedStyle(button).opacity), '1');
+    await displayButton.click();
     await sort.click();
     await sortChoices.getByRole('option', { name: '手动排序', exact: true, selected: true }).waitFor();
     await capture('project-sort-menu');
     await page.keyboard.press('Escape');
+    await sortChoices.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await displayPopup.waitFor({ state: 'hidden' });
 
     await tree.evaluate(element => { element.scrollTop = 0; });
     const rows = tree.locator('[data-work-tree-project]');
-    assert.equal(await rows.first().evaluate(row => row.draggable), false);
-    await rows.nth(2).dragTo(rows.nth(1), { targetPosition: { x: 28, y: 4 } });
+    assert.equal(await rows.first().getAttribute('aria-describedby'), null);
+    const dragProject = async (from, toY) => {
+      await sidebar.locator('[inert] [data-work-tree-project]').waitFor({ state: 'detached' });
+      await tree.evaluate(list => Promise.allSettled(list.getAnimations({ subtree: true }).filter(animation => animation.transitionProperty === 'transform').map(animation => animation.finished)));
+      const start = await rows.nth(from).boundingBox();
+      const x = start.x + 28;
+      await page.mouse.move(x, start.y + 16);
+      await page.mouse.down();
+      await page.mouse.move(x, toY, { steps: 14 });
+      await tree.locator('[data-reordering]').waitFor();
+      assert.equal(await tree.locator('[data-reordering] [data-work-tree-project]').getAttribute('data-work-tree-project'), await rows.nth(from).getAttribute('data-work-tree-project'));
+    };
+    const firstProject = await rows.nth(1).boundingBox();
+    const secondProject = await rows.nth(2).boundingBox();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await dragProject(2, firstProject.y + 8);
+    const displaced = rows.nth(1).locator('../..');
+    await page.waitForFunction(el => el.getBoundingClientRect().top > el.parentElement.getBoundingClientRect().top + 54, await displaced.elementHandle());
+    assert.notEqual(await displaced.evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+    assert.deepEqual(await projectOrder(), order);
+    await capture('project-reordering');
+    await page.mouse.up();
     manualProjectOrder = [order[0], order[2], order[1], ...order.slice(3)];
     assert.deepEqual(await projectOrder(), manualProjectOrder);
+    await sidebar.locator('[inert] [data-work-tree-project]').waitFor({ state: 'detached' });
     await assertSelected(empty.name);
     await page.mouse.move(850, 400);
     await capture('project-order-manual');
 
+    await dragProject(1, secondProject.y + 24);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await tree.locator('[data-reordering]').waitFor({ state: 'detached' });
+    assert.deepEqual(await projectOrder(), manualProjectOrder);
+    await dragProject(1, secondProject.y + 24);
+    await page.waitForFunction(el => el.getBoundingClientRect().top < el.parentElement.getBoundingClientRect().top + 54, await rows.nth(2).locator('../..').elementHandle());
+    await capture('project-reorder-down');
+    await page.mouse.up();
+    assert.deepEqual(await projectOrder(), order);
+    await sidebar.locator('[inert] [data-work-tree-project]').waitFor({ state: 'detached' });
+    await rows.nth(2).press('Space');
+    await tree.locator('[data-reordering]').waitFor();
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(el => el.getBoundingClientRect().top > el.parentElement.getBoundingClientRect().top + 54, await displaced.elementHandle());
+    await page.keyboard.press('Space');
+    assert.deepEqual(await projectOrder(), manualProjectOrder);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const bounds = await tree.boundingBox();
+    await dragProject(2, bounds.y + bounds.height - 3);
+    assert.equal(await displaced.evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+    await page.waitForFunction(el => el.scrollTop > 35, await tree.elementHandle());
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await projectOrder(), manualProjectOrder);
+
     await chooseSort('created');
-    assert.equal(await rows.nth(1).evaluate(row => row.draggable), false);
+    assert.equal(await rows.nth(1).getAttribute('aria-describedby'), null);
     const dateOrder = await projectOrder();
     const dates = await page.evaluate(() => Object.fromEntries(window.workApp.work.projects.map(project => [project.id, project.createdAt])));
     assert.equal(dateOrder[0], 'unassigned');
@@ -582,6 +639,15 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     const names = (await rows.allTextContents()).slice(1);
     const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
     assert.deepEqual(names, [...names].sort(collator.compare));
+    const toggle = projectHeading.getByRole('button');
+    await toggle.click();
+    await tree.waitFor({ state: 'hidden' });
+    await searchButton.click();
+    await sidebar.getByRole('searchbox', { name: '搜索事项' }).fill(empty.name);
+    await sidebar.getByRole('navigation', { name: '事项搜索结果' }).getByRole('button', { name: empty.name, exact: true }).waitFor();
+    await searchButton.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await tree.isVisible(), false);
   }
   await page.evaluate(() => window.workApp.setTheme('dark'));
   await page.locator('html[data-theme="dark"]').waitFor({ state: 'attached' });
@@ -609,13 +675,18 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     assert.equal(await restarted.evaluate(() => window.workApp.work.views.saved.find(view => view.name === '旧版视图')?.settings.search), '打印');
     const restartedSidebar = restarted.getByRole('complementary', { name: '事项导航', exact: true });
     const restartedProjects = restartedSidebar.getByRole('navigation', { name: '项目列表', exact: true }).locator('[data-work-tree-project]');
+    const restartedToggle = restartedSidebar.getByRole('heading', { name: '项目', exact: true }).getByRole('button');
+    assert.equal(await restartedToggle.getAttribute('aria-expanded'), 'false');
+    await restartedToggle.press('Enter');
     await restartedProjects.nth(2).waitFor();
     const reloadedOrder = () => restartedProjects.evaluateAll(rows => rows.map(row => row.dataset.workTreeProject));
     assert.deepEqual(await reloadedOrder(), namedProjectOrder);
-    const restartedSort = restartedSidebar.getByRole('button', { name: '项目排序', exact: true });
+    await restartedSidebar.getByRole('button', { name: '项目显示设置', exact: true }).press('Enter');
+    const restartedSort = restarted.getByRole('dialog', { name: '项目显示设置', exact: true }).getByRole('button', { name: '项目排序', exact: true });
     await restartedSort.focus();
     await restartedSort.press('Enter');
     await restarted.getByRole('listbox', { name: '项目排序', exact: true }).getByRole('option', { name: /手动排序/ }).click();
+    await restarted.keyboard.press('Escape');
     assert.deepEqual(await reloadedOrder(), manualProjectOrder);
     const favorites = restartedSidebar.getByRole('navigation', { name: '视图', exact: true });
     await favorites.getByRole('button', { name: '旧版视图', exact: true }).waitFor();

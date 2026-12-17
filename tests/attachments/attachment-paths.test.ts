@@ -1,0 +1,228 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { parseConnection } from '../../desktop/main/chat/connection';
+import { AttachmentDownloads } from '../../desktop/main/chat/downloads';
+import { ChatProxy } from '../../desktop/main/chat/proxy';
+import { prepareAttachments } from '../../desktop/renderer/chat/attachments/services/attachments';
+import { attachmentContextHeading, fitsInlineGuide } from '../../desktop/shared/chat/guide';
+
+const connection = parseConnection('https://echo.beings.town/alice/?token=fixture');
+const scene = { scene_id: 'room', scene_meta: { client: 'test', scene_label: 'Room' } };
+const client_ref = 'msg_' + 'a'.repeat(64);
+const guide = attachmentContextHeading + '\n附件："稿件.txt"\n云端解析结果';
+
+it('sends only the verified originals for this upload and room, preserving positions after restart', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'town-original-'));
+  const downloads = () =>
+    new AttachmentDownloads(
+      root,
+      async () => undefined,
+      async () => '',
+    );
+  const manager = downloads();
+  let active = { ...connection, homeAccountId: 'alice' };
+  let room = scene;
+  let id = '';
+  const proxy = new ChatProxy(
+    () => active,
+    async (url, init) => {
+      const body = String(init?.body);
+      if (String(url).includes('/chat/stream')) return Response.json(JSON.parse(body));
+      expect(body).not.toContain(root);
+      expect(new Headers(init?.headers).has('X-Portal-Attachment-Source')).toBe(false);
+      return Response.json(
+        String(url).includes('/uploads')
+          ? { attachment: { attachment_id: id } }
+          : { attachment_id: id, status: 'ready' },
+      );
+    },
+    () => room,
+  );
+  proxy.attachmentSources = manager;
+  const post = async (route: string, body: string, headers: Record<string, string> = {}) => {
+    const response = await proxy.handle(
+      new Request('beings://chat/api/' + route, {
+        method: 'POST',
+        headers: {
+          'X-Portal-Being-Endpoint': active.endpoint,
+          'X-Portal-Scene-Id': room.scene_id,
+          ...headers,
+        },
+        body,
+      }),
+    );
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const upload = async (name: string) => {
+    const folder = path.join(root, name);
+    await mkdir(folder);
+    const file = path.join(folder, '稿件.txt');
+    await writeFile(file, name);
+    const token = await manager.registerSource(file);
+    id = 'att_' + name;
+    await post('attachments?filename=' + encodeURIComponent('稿件.txt'), name, {
+      'X-Portal-Attachment-Source': token!,
+      'Idempotency-Key': id,
+    });
+    return { file, ref: { id, token } };
+  };
+  try {
+    const first = await upload('one');
+    const second = await upload('two');
+    proxy.attachmentSources = downloads();
+    const send = (text: string) =>
+      post(
+        'chat/stream',
+        JSON.stringify({
+          message: '修改第二份稿件',
+          scene_meta: {
+            client_ref,
+            guide: text,
+            attachment_sources: [
+              { id: 'clipboard' },
+              second.ref,
+              first.ref,
+              { ...first.ref, token: second.ref.token },
+            ],
+          },
+        }),
+      );
+    const body = await send(guide);
+    expect(body.message).toBe('修改第二份稿件');
+    expect(body.scene_meta.client_ref).toBe(client_ref);
+    expect(body.scene_meta.guide).toContain(JSON.stringify({ 2: second.file, 3: first.file }));
+    expect(body.scene_meta.guide).toContain(guide);
+    expect(body.scene_meta).not.toHaveProperty('attachment_sources');
+    expect(JSON.stringify(body)).not.toContain(first.ref.token);
+
+    let stallFirst = false;
+    const sendParsed = async (secondSucceeds: boolean) => {
+      const files = [first, second].map(({ ref }) => ({
+        name: '稿件.txt',
+        type: 'text/plain',
+        size: 3,
+        base64: '',
+        uploadKey: ref.id,
+        attachmentId: ref.id,
+        sourceToken: ref.token!,
+        jobId: 'job_' + ref.id,
+      }));
+      const context = await prepareAttachments({
+        files,
+        key: 'retry',
+        text: '请修改',
+        sceneId: room.scene_id,
+        transfer: { messageId: client_ref },
+        signal: new AbortController().signal,
+        save: async () => {},
+        show: () => {},
+        request: async (route) => {
+          if (route.includes('/media-jobs/')) {
+            const job_id = route.split('/').at(-1)!;
+            const attachment_id = job_id.slice(4);
+            const success = secondSucceeds && attachment_id === second.ref.id;
+            return Response.json({
+              job_id,
+              attachment_id,
+              status: success ? 'succeeded' : stallFirst ? 'running' : 'failed',
+              result_id: 'result',
+              error_code: 'PRIVATE_FAILURE',
+            });
+          }
+          if (route.includes('/parsed')) {
+            expect(route).toContain(second.ref.id);
+            return Response.json({
+              attachment_id: second.ref.id,
+              parse_result_id: 'result',
+              complete: true,
+              total_segments: 1,
+              segments: [{ text: '第二份正文' }],
+            });
+          }
+          return Response.json({
+            version: 1,
+            message_id: client_ref,
+            channel: 'portal',
+            scene_id: room.scene_id,
+            created_at: 1,
+            delivery_status: 'pending',
+            parts: [],
+          });
+        },
+      });
+      const sent = await post(
+        'chat/stream',
+        JSON.stringify({ message: '请修改', scene_meta: context }),
+      );
+      expect(sent.message).toBe('请修改');
+      expect(sent.scene_meta.client_ref).toBe(client_ref);
+      expect(sent.scene_meta.guide).toContain(JSON.stringify({ 1: first.file, 2: second.file }));
+      expect(JSON.stringify(sent)).not.toContain('PRIVATE_FAILURE');
+      return sent.scene_meta.guide;
+    };
+    const mixed = await sendParsed(true);
+    expect(mixed).toContain('第 2 个附件');
+    expect(mixed).toContain('第二份正文');
+    const localOnly = await sendParsed(false);
+    expect(localOnly).not.toContain(attachmentContextHeading);
+    expect(localOnly).not.toContain('第二份正文');
+
+    vi.useFakeTimers();
+    try {
+      stallFirst = true;
+      const pending = sendParsed(true);
+      await vi.advanceTimersByTimeAsync(180_000);
+      stallFirst = false;
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await pending).toBe(mixed);
+    } finally {
+      vi.useRealTimers();
+    }
+    await writeFile(first.file, 'edited');
+    const long = guide.repeat(100);
+    const paged = (await send(long)).scene_meta.guide;
+    expect(paged).toContain(second.file);
+    expect(paged).not.toContain(first.file);
+    const page = /"id":"([^"]+)"/.exec(paged)![1];
+    expect(JSON.parse(proxy.sceneContext(active.endpoint, room.scene_id, page)).text).toBe(long);
+
+    room = { ...scene, scene_id: 'other' };
+    expect((await send(guide)).scene_meta.guide).toBe(guide);
+    room = scene;
+    active = { ...active, homeAccountId: 'bob' };
+    expect((await send(guide)).scene_meta.guide).toBe(guide);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('pages oversized path lists intact before the parsed text', async () => {
+  const proxy = new ChatProxy(
+    () => connection,
+    async (_, init) => Response.json(JSON.parse(String(init?.body))),
+    scene,
+  );
+  const paths = Object.fromEntries(
+    Array.from({ length: 30 }, (_, i) => [
+      i + 1,
+      '/Users/local/Documents/目录 ' + i + '/年度报告.pdf',
+    ]),
+  );
+  proxy.attachmentSources = { bindSource: async () => {}, sourcePaths: async () => paths };
+  const response = await proxy.handle(
+    new Request('beings://chat/api/chat/stream', {
+      method: 'POST',
+      body: JSON.stringify({ message: '', scene_meta: { client_ref, guide } }),
+    }),
+  );
+  const meta = (await response.json()).scene_meta;
+  expect(fitsInlineGuide(meta.guide)).toBe(true);
+  expect(meta.guide).toContain('附件本地原件路径');
+  const id = /"id":"([^"]+)"/.exec(meta.guide)![1];
+  const page = JSON.parse(proxy.sceneContext(connection.endpoint, scene.scene_id, id));
+  expect(page.text).toContain(JSON.stringify(paths));
+  expect(page.text.endsWith(guide)).toBe(true);
+});
