@@ -68,7 +68,13 @@ export function MessageHoverRow({
     [actionTarget, menu, registerExtraActions],
   );
   const hasExtraActions = extraActionGroups > 0;
-  const { context, refs } = useFloating({ open: hovered, onOpenChange: setHovered });
+  const { context, refs } = useFloating({
+    open: hovered,
+    onOpenChange: setHovered,
+    // CSS lays out this inline bar. Keep the hover corridor without computing
+    // unused floating coordinates every time a row enters the viewport.
+    whileElementsMounted: () => () => {},
+  });
   const hover = useHover(context, {
     enabled: desktop,
     mouseOnly: true,

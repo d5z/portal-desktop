@@ -58,6 +58,7 @@ interface HistoryOwner {
     scene: MessageScene,
     message: Message | null,
     aliases: string[],
+    requestMessageId?: string,
   ): void;
   registerPersistedGroup(fragments: SpeechFragment[], persisted: PersistedSpeech): void;
   bindPersisted(message: Message, seq: number): void;
@@ -335,8 +336,8 @@ export function createHistoryReconciler(
         cacheHistory([row], cursor());
     } else if (existing) {
       applyHistoryIdentity(message, existing);
-      message.persistedText = existing.text;
-      if (!message.streaming) {
+      if (!existing.archived) message.persistedText = existing.text;
+      if (!message.streaming && !existing.archived) {
         message.text = existing.text;
         if (message.role === 'user') options.onUserTextChanged(message);
       }
@@ -361,6 +362,7 @@ export function createHistoryReconciler(
     message.historyContentError =
       row.role !== 'user' && !row.content.trim() && !message.text.trim();
     if (row.content.trim()) {
+      message.archived = false;
       message.persistedText = visibleMessageText(row.role, row.content);
       if (!message.streaming && message.text !== message.persistedText) {
         message.text = message.persistedText;
@@ -371,10 +373,40 @@ export function createHistoryReconciler(
     return true;
   }
 
-  function historyEchoFor(role: string, texts: string[], message: Message) {
-    // A previous reply may have identical text. Only a row added after this
-    // live fragment can be its history echo; never steal an older reply's row.
+  function historyEchoFor(
+    role: string,
+    texts: string[],
+    message: Message,
+    requestMessageId?: string,
+  ) {
+    // Normally an echo follows the live bubble. Legacy servers can expose
+    // the final row even before the first delta. Only accept an earlier row
+    // if it directly follows this confirmed request in the same room.
     const localIndex = state.items.indexOf(message);
+    if (role === 'being' && requestMessageId && !message.interim && !message.proactive) {
+      const request = state.items.find((item) => item.id === requestMessageId);
+      if (
+        request?.kind === 'message' &&
+        request.historySeq &&
+        request.sceneId === message.sceneId
+      ) {
+        const seq = request.historySeq + 1;
+        const earlier = state.items.find(
+          (item, index): item is Message =>
+            index < localIndex &&
+            item.kind === 'message' &&
+            item.role === 'being' &&
+            item.historySeq === seq &&
+            item.sceneId === message.sceneId &&
+            !item.replyId &&
+            !item.interim &&
+            !item.proactive &&
+            !item.persistedStreamId &&
+            texts.includes(normalizeEcho(item.text, role)),
+        );
+        if (earlier) return earlier;
+      }
+    }
     const candidates = state.items.filter(
       (item, index): item is Message =>
         index > localIndex &&
@@ -400,9 +432,11 @@ export function createHistoryReconciler(
     scene: MessageScene = state.activeScene,
     localMessage: Message | null = null,
     aliases: string[] = [],
+    requestMessageId?: string,
   ): void {
     const owner = options.historyOwner?.();
-    if (owner) return owner.noteLocalEcho(role, text, scene, localMessage, aliases);
+    if (owner)
+      return owner.noteLocalEcho(role, text, scene, localMessage, aliases, requestMessageId);
     if (localMessage?.historySeq) return;
     const t = normalizeEcho(text, role);
     if (!t && !localMessage?.attachmentOnly) return;
@@ -420,7 +454,7 @@ export function createHistoryReconciler(
     // History can win the race against message_stop. In that order the normal
     // history -> local echo matcher has not been registered yet, so reconcile
     // the already-rendered persisted row back into the live bubble here.
-    const history = historyEchoFor(role, texts, message);
+    const history = historyEchoFor(role, texts, message, requestMessageId);
     if (history) {
       applyHistoryIdentity(message, history);
       moveMessageReferences(new Set([history.id]), message.id);

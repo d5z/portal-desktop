@@ -1,12 +1,13 @@
 import { localized, localeTag } from '../../../shared/i18n';
 /** A quiet time label after an idle gap or at a local calendar-day boundary. */
 export function startsTimeGroup(current?: number, previous?: number) {
-  if (current === undefined || !Number.isFinite(new Date(current).getTime())) return false;
-  if (previous === undefined || !Number.isFinite(new Date(previous).getTime())) return true;
-  return (
-    Math.abs(current - previous) >= 5 * 60 * 1000 ||
-    new Date(current).toDateString() !== new Date(previous).toDateString()
-  );
+  if (current === undefined) return false;
+  const date = new Date(current);
+  if (!Number.isFinite(date.getTime())) return false;
+  if (current === previous) return false;
+  if (previous === undefined || Math.abs(current - previous) >= 5 * 60 * 1000) return true;
+  // Two nearby timestamps only need their local calendar days, not formatted strings.
+  return date.getDate() !== new Date(previous).getDate();
 }
 const timelineTimeFormat = localized(
   () =>

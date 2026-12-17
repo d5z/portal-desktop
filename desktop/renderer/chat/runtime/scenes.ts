@@ -642,7 +642,7 @@ export function createSceneRuntime(
     importLegacyHistory: () => owner.runtime.importLegacyHistory(),
     historySearchCache: () => owner.runtime.historySearchCache(),
     revealHistory: (rows) => owner.runtime.revealHistory(rows),
-    loadOlderHistory: (before) => owner.runtime.loadOlderHistory(before),
+    loadOlderHistory: (...args) => owner.runtime.loadOlderHistory(...args),
     loadHistoryTarget: (...args) => owner.runtime.loadHistoryTarget(...args),
     rememberConnectorRecord: (...args) => owner.runtime.rememberConnectorRecord(...args),
   };

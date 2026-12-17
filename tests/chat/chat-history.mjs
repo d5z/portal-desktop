@@ -61,21 +61,28 @@ async function open(suffix = '') {
   await page.goto(origin + '/chat.html?revision=' + Math.random() + suffix);
   await page.waitForFunction(() => performance.getEntriesByName('loom:ready').length > 0);
 }
-// Cached history is complete, while the transcript initially mounts one page.
-// Exercise the real upward paging path before asserting old rows are visible.
-async function revealAll(count) {
+// Visit every row in the real scrollport, including pages restored from IndexedDB.
+// Off-screen rows are expected to unmount, so count distinct sequence numbers.
+async function readHistory(count) {
   await page.locator('.chat-scene-loading').waitFor({ state: 'detached' });
-  const messages = page.locator('#messages .message');
-  let mounted = await messages.count();
-  assert.ok(mounted > 0 && mounted <= count);
-  while (mounted < count) {
-    await page.locator('#messages').hover();
-    await page.mouse.wheel(0, -100000);
-    await page.waitForFunction(before => document.querySelectorAll('#messages .message').length > before, mounted);
-    await page.locator('.history-page-loading').waitFor({ state: 'detached' });
-    mounted = await messages.count();
-  }
-  assert.equal(mounted, count);
+  await page.locator('#messages .message').first().waitFor();
+  const rows = await page.locator('#messages').evaluate(async (el,count)=>{
+    const seen=new Map();
+    const settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    el.scrollTop=el.scrollHeight;
+    await settle();
+    for(let step=0;step<count+20;step++){
+      const nodes=el.querySelectorAll('.message[data-history-seq]');
+      if(nodes.length>40) throw new Error('Unbounded history DOM: '+nodes.length);
+      for(const node of nodes) seen.set(node.dataset.historySeq,node.innerText);
+      if(seen.size>=count) break;
+      el.scrollTop-=el.clientHeight;
+      await settle();
+    }
+    return [...seen];
+  },count);
+  assert.equal(rows.length,count,'Every history row must remain reachable');
+  return new Map(rows);
 }
 async function cached() {
   return page.evaluate(name => new Promise((resolve, reject) => {
@@ -129,14 +136,15 @@ try {
   await open('&name=Willow');
   await waitCache(100);
   assert.equal((await cached()).version, 2);
-  assert.equal(await page.locator('#messages .message').count(), 40, 'Initial rendering stays bounded');
-  await revealAll(100);
+  assert.ok(await page.locator('#messages .message').count() <= 40, 'Initial rendering stays bounded');
+  await readHistory(100);
   await page.getByText('历史 3', { exact: true }).waitFor(); // A different scene remains visible.
   await page.locator('#input').fill('本地记录验证'); await page.locator('#send-btn').click();
   await page.getByText('已持久化的流式回复', { exact: true }).waitFor();
   const initial = await waitCache(102);
   assert.equal(sent[0].scene_id, 'loom-willow-id', 'Standalone browsers use the Being identity rather than its display name');
-  assert.deepEqual(sent[0].scene_meta, { client: 'loom/1.8.2', scene_label: 'Loom' });
+  // The first ordinary web turn clears a previous temporary guide after reload.
+  assert.deepEqual(sent[0].scene_meta, { client: 'loom/1.8.2', scene_label: 'Loom', guide: '' });
   assert.equal(JSON.stringify(initial).includes('must-not-be-cached'), false);
   assert.equal(JSON.stringify(initial).includes('not-history-fields'), false);
   assert.ok(initial.messages.some(m => m.scene_id === 'town-mail'));
@@ -146,14 +154,14 @@ try {
   // Switching views uses one all-scene cache/cursor and preserves the draft while rendering pages on demand.
   await open('&name=Willow&scene_id=loom-Willow&scene_label=Loom');
   assert.equal(await page.getByRole('checkbox', { name: '显示全部对话上下文', exact: true }).isChecked(), false);
-  await revealAll(67);
+  await readHistory(67);
   assert.equal(await page.getByText('历史 3', { exact: true }).count(), 0);
   await page.locator('#input').fill('切换时保留草稿');
   await page.locator('#messages').evaluate(el => { el.scrollTop = 120; });
   await page.waitForFunction(() => document.querySelector('#messages').scrollTop === 120);
   const queryCount = queries.length;
   await page.getByRole('checkbox', { name: '显示全部对话上下文', exact: true }).check();
-  await revealAll(102);
+  await readHistory(102);
   assert.equal(await page.getByText('历史 3', { exact: true }).count(), 1);
   assert.ok(await page.locator('.message-scene').getByText('town-mail', { exact: true }).count());
   const otherSceneMessage = page.locator('.message').filter({ has: page.getByText('历史 3', { exact: true }) });
@@ -180,7 +188,7 @@ try {
   await page.mouse.move(0, 0);
   assert.equal(await otherSceneLabel.evaluate(label => getComputedStyle(label).opacity), '1');
   await page.getByRole('checkbox', { name: '显示全部对话上下文', exact: true }).uncheck();
-  await revealAll(67);
+  await readHistory(67);
   assert.ok(queries.slice(queryCount).every(after => after === '102'), 'Scope refreshes retain the global history cursor');
   assert.equal((await cached()).messages.length, 102);
   await page.screenshot({ path: 'test-results/chat-scenes-current.png' });
@@ -188,8 +196,8 @@ try {
 
   // Close the browser process, then restart against the same profile offline.
   offline = true; await launch(); await open('&name=ChangedDisplayName&theme=dark');
-  await revealAll(102);
-  assert.equal(await page.getByText('已持久化的流式回复', { exact: true }).count(), 1);
+  const offlineRows=await readHistory(102);
+  assert.ok(offlineRows.get('102').includes('已持久化的流式回复'));
   await page.getByText('历史 3', { exact: true }).waitFor();
 
   // A gap larger than one page must not skip the earliest missed messages.
@@ -197,13 +205,13 @@ try {
   for (let i = 1; i <= 250; i++) append('being', `离线期间 ${i}`, i % 2 ? 'town-mail' : 'loom-Willow');
   queries.length = 0; await open(); await waitCache(352);
   assert.ok(queries.includes('102') && queries.includes('202') && queries.includes('302'));
-  await revealAll(352);
-  assert.equal(await page.getByText('离线期间 1', { exact: true }).count(), 1);
-  assert.equal(await page.getByText('离线期间 250', { exact: true }).count(), 1);
+  const recovered=await readHistory(352);
+  assert.ok(recovered.get('103').includes('离线期间 1'));
+  assert.ok(recovered.get('352').includes('离线期间 250'));
 
   // Latest-window responses must retain and display every cached row.
   history = history.slice(-5); await open();
-  await revealAll(352);
+  await readHistory(352);
   assert.equal(await page.getByText('历史 1', { exact: true }).count(), 1);
   assert.equal((await cached()).messages.length, 352);
   // The client reader shares IDB but does not require a mounted chat UI.
@@ -280,27 +288,26 @@ try {
   history = []; seq = 0;
   for (let i = 1; i <= 450; i++) append('being', `可配置历史 ${i}`, 'configurable-room');
   await open('&history_limit=50');
-  await revealAll(50);
   await waitCache(50);
   queries.length = 0;
   await open('&history_limit=500');
-  await revealAll(450);
+  await readHistory(450);
   await waitCache(450);
   assert.ok(queries.includes('450'), 'Larger initial pages preserve the incremental cursor');
   await open('&history_limit=500');
-  await revealAll(450);
+  await readHistory(450);
   history = history.slice(-5);
   // The network page preference must never truncate a cached scene, even offline.
   offline = true;
   await open('&history_limit=1&scene_id=configurable-room&scene_strict=1');
-  await revealAll(450);
+  await readHistory(450);
   assert.equal(await page.getByText('可配置历史 1', { exact: true }).count(), 1);
   offline = false;
   append('being', '缓存后的新消息', 'configurable-room');
   await open('&history_limit=1&scene_id=configurable-room&scene_strict=1');
   await waitCache(451);
-  await revealAll(451);
-  assert.equal(await page.getByText('缓存后的新消息', { exact: true }).count(), 1);
+  const refreshed=await readHistory(451);
+  assert.ok(refreshed.get('451').includes('缓存后的新消息'));
   history = history.slice(-5);
 
   // Failed writes leave no advanced cursor; rendering still uses the network.

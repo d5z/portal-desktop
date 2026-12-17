@@ -11,7 +11,12 @@ import StatusMark from './react-bits/status-mark/StatusMark';
 import { Icon } from '../icons/icon';
 import { LocalFileLink } from './local-file-link';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ActivityEntry, ReplyWaitDiagnostics, Run } from '../models/chat-activity';
+import type {
+  ActivityDetail,
+  ActivityEntry,
+  ReplyWaitDiagnostics,
+  Run,
+} from '../models/chat-activity';
 import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
 import { ChatStatusRow } from './chat-status-row';
 const duration = (seconds: number) =>
@@ -29,6 +34,27 @@ function ActivityStep({
   initiallyOpen?: boolean;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
+  const read = entry.readDetail;
+  const [loaded, setLoaded] = useState<{ read: typeof read; value?: ActivityDetail }>();
+  useEffect(() => {
+    if (!open || !read) {
+      setLoaded(undefined);
+      return;
+    }
+    let active = true;
+    void read().then(
+      (value) => {
+        if (active) setLoaded({ read, value });
+      },
+      () => {
+        if (active) setLoaded({ read });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [open, read]);
+  const payload = read && loaded?.read === read ? loaded.value : entry;
   const thought = entry.type === 'think';
   const title = thought
     ? t('thinking')
@@ -36,7 +62,7 @@ function ActivityStep({
       ? entry.name || entry.label || commonText('tool')
       : entry.label || entry.name || commonText('tool');
   const detail = thought
-    ? (entry.text || entry.preview || t('waitingForReasoningFromServer')).slice(0, 20000)
+    ? (payload?.text || entry.preview || t('waitingForReasoningFromServer')).slice(0, 20000)
     : '';
   const summary = thought ? entry.preview || entry.text || '' : entry.arg || entry.result || '';
   const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
@@ -91,7 +117,9 @@ function ActivityStep({
       </summary>
       {open && (
         <div className="run-entry-detail">
-          {thought ? (
+          {!payload ? (
+            <p role="status">{t('detailUnavailable')}</p>
+          ) : thought ? (
             <>
               <p>{detail}</p>
               {entry.duration ? <small>{duration(entry.duration)}</small> : null}
@@ -101,7 +129,7 @@ function ActivityStep({
               {(entry.arg || entry.result) && (
                 <p>{[entry.arg, entry.result].filter(Boolean).join('\n')}</p>
               )}
-              {entry.nextAction && <p role="note">{entry.nextAction}</p>}
+              {payload.nextAction && <p role="note">{payload.nextAction}</p>}
               {(entry.exitCode !== undefined ||
                 entry.durationMs !== undefined ||
                 entry.totalOutputBytes !== undefined) && (
@@ -133,16 +161,16 @@ function ActivityStep({
                   )}
                 </dl>
               )}
-              {entry.inputDetail && (
+              {payload.inputDetail && (
                 <>
                   <h5>{t('arguments')}</h5>
-                  <pre>{entry.inputDetail}</pre>
+                  <pre>{payload.inputDetail}</pre>
                 </>
               )}
-              {entry.resultDetail && (
+              {payload.resultDetail && (
                 <>
                   <h5>{entry.error ? t('errorDetails') : t('result')}</h5>
-                  <pre>{entry.resultDetail}</pre>
+                  <pre>{payload.resultDetail}</pre>
                 </>
               )}
               {entry.outputTruncated && <p role="note">{t('outputTruncated')}</p>}

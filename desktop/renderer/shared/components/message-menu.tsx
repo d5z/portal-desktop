@@ -25,7 +25,7 @@ export type MessageInfo = {
   time?: number;
   fallbackTime?: string;
   hasExtraActions?: boolean;
-  conversationJSON?: () => string;
+  conversationJSON?: () => string | Promise<string>;
 };
 export function useMessageMenu(copy: (text: string) => Promise<void>, scope: string) {
   const [context, setContext] = useState<
@@ -47,7 +47,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
   const menu = useRef<HTMLDivElement>(null),
     revision = useRef(0),
     current = useRef(context);
-  const retryCopy = useRef<string | (() => string)>('');
+  const retryCopy = useRef<string | (() => string | Promise<string>)>('');
   const [closing, setClosing] = useState(false);
   const [attachmentTarget, setAttachmentTarget] = useState<HTMLDivElement | null>(null);
   current.current = context;
@@ -265,14 +265,14 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
     const timer = setTimeout(() => setNotice(null), 2200);
     return () => clearTimeout(timer);
   }, [notice]);
-  const copyValue = async (value: string | (() => string)) => {
+  const copyValue = async (value: string | (() => string | Promise<string>)) => {
     if (busy) return;
     const request = revision.current;
     setBusy(true);
     setError('');
     retryCopy.current = value;
     try {
-      await copy(typeof value === 'string' ? value : value());
+      await copy(typeof value === 'string' ? value : await value());
       if (request === revision.current) {
         setBusy(false);
         setNotice({ text: t('copied'), portal: current.current?.portal || document.body });

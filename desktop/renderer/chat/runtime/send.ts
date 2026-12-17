@@ -322,9 +322,6 @@ export function createMessageSender(
     admitted = request;
     if (!isManualRetry) options.prepareMessage(msg);
     turn.context = options.transitionNotice(sendingScene, sendOptions);
-    // Retire the previous writer before the POST. A history reset during
-    // admission must not treat its final bubble as part of the new reply.
-    transcript.resetReply();
     turn.streamId = turn.lastStreamId = null;
     turn.lastServerError = undefined;
     turn.settled = false;
@@ -339,6 +336,7 @@ export function createMessageSender(
     const localMessage = isManualRetry
       ? sendOptions.queuedMessage
       : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
+    transcript.resetReply(localMessage?.id);
     turn.pendingReply = {
       baseline: replyBaseline,
       submittedAt,

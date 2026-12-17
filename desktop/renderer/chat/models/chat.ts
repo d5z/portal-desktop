@@ -53,6 +53,8 @@ export interface Message extends MessageScene {
   timestamp: string;
   createdAt?: number;
   historySeq?: number;
+  // The canonical body is in HistoryCache. Keep identity and the index label.
+  archived?: boolean;
   historyContentError?: boolean;
   persistedFrom?: 'final' | 'act_talk' | 'partial';
   persistedStreamId?: string;
@@ -324,7 +326,7 @@ export interface ChatRuntime {
     seq: number,
     record: import('../../../shared/chat/connectors').ChatConnectorRecord,
   ): void;
-  loadOlderHistory(before?: number): Promise<number>;
+  loadOlderHistory(before?: number, signal?: AbortSignal): Promise<number | null>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   legacyHistoryAvailable(): Promise<boolean>;
   importLegacyHistory(): Promise<void>;

@@ -64,6 +64,18 @@ flowchart TD
 | `ui-plugin-manager` | [管理页](../desktop/renderer/plugins/dsh/plugin-manager.tsx) · [详情](../desktop/renderer/plugins/dsh/plugin-detail.tsx) · [安装](../desktop/renderer/plugins/dsh/plugin-installer.tsx) | 管理页协调操作和离开确认，安装弹窗管理来源输入，详情页展示插件能力与配置。 |
 | `ui-goal`、`ui-plan` | [目标](../desktop/renderer/work/goals) · [快照同步](../desktop/renderer/work/runtime/snapshot-sync.ts) · [执行会话](../desktop/renderer/work/runtime/session-runs.ts) | 视图持有局部选择，事项实例按 Being 管理快照、执行与草稿，旧请求不能覆盖当前选择。 |
 
+[聊天历史窗口](../desktop/renderer/chat/hooks/use-history-window.ts)参考 [DeepSeek Harness 的滚动控制](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/ui-chat/src/client/chat/use-chat-scroll.ts)，将读取历史与挂载消息分开。启动时沿用最近历史条数设置。跟随底部时，时间线从最近 40 个条目开始。向上滚动到距顶约一屏半时，自动扩展 40 个条目。先使用内存和 IndexedDB 中的记录，缓存用完后以 `after` 和 `limit` 补取更早的记录，保持正向同步游标不变。切换会话或点击回到底部会取消正在进行的历史补取。
+
+[消息列表](../desktop/renderer/chat/components/messages.tsx)使用 [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer) 按消息 ID 测量行高，只挂载可见行和上下各 5 行缓冲。向前插入时由虚拟列表保持位置，图片加载和换行由[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)保持可见段落。提问索引也使用固定行高的虚拟列表，只解析可见问题和上下各 4 条缓冲内的 Markdown 标题。提问索引和搜索先定位虚拟行，挂载后再对齐气泡。运行 `node tests/chat/chat-history-window.mjs` 验证双向滚动、自动加载和阅读位置，运行 `node tests/chat/chat-render-performance.mjs` 验证流式更新。
+
+[正文缓存](../desktop/renderer/chat/hooks/use-transcript-memory.ts)保留时间线最近 40 项及挂载范围上下各 12 至 19 项内的消息。预取边界每 8 项移动一次，正文读回与移出合并成一次更新。只有 IndexedDB 已提交的正文才能移出内存。[历史索引](../desktop/renderer/chat/history/transcript-window.ts)在跟随底部时保留最近两页（80 项），提问预览最多保留 240 个字符。阅读历史时保留起始页、最新两页及预取范围两侧各 64 项，移出窗口时一并释放消息序号和旧行高。向任一方向接近已释放的区间时，从 IndexedDB 补读最多 40 项。滚动接近旧消息时按序号读回，切换历史版本后丢弃过期结果。发送中、等待重试及尚未可靠写入的消息保留原文。搜索逐页扫描，最多保留 200 条命中摘要，跳转时再取正文和上下文。旧服务可能在首个流式片段前返回已保存的回答。流写入方保留本次提问 ID 到回复结束，按会话、相邻历史序号和完整文本核对提前到达的回答，避免重复显示。
+
+[工具活动](../desktop/renderer/chat/models/tool-activity.ts)复制截短的摘要和详情，避免字符串切片引用整份输出。时间线末尾 6 项以外的已完成运行把参数、结果和思考详情写到[临时数据库](../desktop/renderer/chat/history/activity-details.ts)。已绑定历史序号的工具摘要与单步详情分开加密，使用同一事务写入。消息离开正文窗口时释放已写入的摘要及读取函数，滚回时按消息序号恢复摘要，并将其关联到当前气泡。密钥只留在当前渲染实例中，关闭实例时释放数据库连接并删除临时库。写入失败则保留内存原文。展开单步时读取该步，收起或卸载时释放。复制 JSON 只读取所选轮次的详情。
+
+[Markdown 输入框](../desktop/renderer/shared/components/markdown-editor.tsx)区分用户主动删除和外部清空草稿。后者重置 ProseMirror 的编辑历史，并把可编辑根节点短暂移出后放回原位，释放 Chromium 原生撤销记录对旧文本和换行元素的引用。沿用编辑器实例并恢复原有焦点。当前草稿中的删除仍可撤销。
+
+运行 `node tests/chat/chat-payload-memory.mjs` 验证索引释放、双向回读、工具摘要恢复、单步展开和写入失败恢复。
+
 [流解码](../desktop/renderer/chat/runtime/sse.ts)为每个响应创建独立的 `eventsource-parser`，处理跨分块的 UTF-8 与换行符。[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责游标和重放。主进程的 [Portal 后台服务](../desktop/main/portal/background.ts)管理启停与回滚，[注册记录](../desktop/main/portal/service-record.ts)、[状态读取](../desktop/main/portal/service-status.ts)、[历史清理](../desktop/main/portal/service-history.ts)和 [Windows 服务命令](../desktop/main/portal/windows-service.ts)各自独立。
 
 Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后台脚本](../desktop/main/portal/runner.ts)在每次启动引擎前清除上一次的 `.portal-ready.json`。这样，轮询不会打开即将被替换的旧文件。客户端只接受 PID 和本次启动随机值都匹配的就绪记录。启动检查期间退出由当前启动流程处理，已经运行的引擎退出后才由守护程序安排重启。Home 自动启动失败后保留当前 Being 的失败记录，用户可在 Portal 设置中手动重试。手动重试成功、回滚恢复原引擎成功或退出登录时，清除对应的启动失败记录。

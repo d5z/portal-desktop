@@ -101,8 +101,10 @@ function jsonObject(text: string): Payload {
 
 function bounded(text: string): string {
   if (text.length <= DETAIL_LIMIT) return text;
-  // Retain the final error as well as the beginning of a large output.
-  return text.slice(0, DETAIL_LIMIT / 2) + t('truncated') + text.slice(-DETAIL_LIMIT / 2);
+  // V8 slices can keep the entire tool payload alive through a saved activity.
+  return structuredClone(
+    text.slice(0, DETAIL_LIMIT / 2) + t('truncated') + text.slice(-DETAIL_LIMIT / 2),
+  );
 }
 function contentText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -130,7 +132,7 @@ const toolLabels = localized((): Record<string, string> => ({
 }));
 
 function preview(text: string, limit: number) {
-  return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+  return text.length > limit ? structuredClone(text.slice(0, limit - 1) + '…') : text;
 }
 
 function toolArgument(raw: unknown): string {

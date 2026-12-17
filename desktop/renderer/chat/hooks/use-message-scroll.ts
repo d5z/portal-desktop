@@ -1,8 +1,8 @@
+import type { Virtualizer } from '@tanstack/react-virtual';
 import useEventListener from 'ahooks/es/useEventListener';
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   type MouseEvent,
   type RefObject,
@@ -18,7 +18,11 @@ export function useMessageScroll(
   container: RefObject<HTMLDivElement | null>,
   elements: RefObject<Map<string, HTMLDivElement>>,
   composer: RefObject<HTMLDivElement | null>,
+  scrollLock: RefObject<boolean>,
 ) {
+  const viewport = useRef<Virtualizer<HTMLDivElement, HTMLDivElement, string> | null>(null);
+  const pending = useRef<{ id: string; show: (node: HTMLDivElement) => void } | null>(null);
+  const remaining = useRef(0);
   const ordered = useRef<HTMLDivElement[]>([]);
   const snapshot = useRef({ away: false, count: 0 }),
     listeners = useRef(new Set<() => void>());
@@ -44,7 +48,8 @@ export function useMessageScroll(
       el.scrollHeight - el.scrollTop - el.clientHeight > 2 &&
       (el.lastElementChild?.getBoundingClientRect().bottom ?? 0) > bottom + 2;
     const count = away
-      ? ordered.current.length -
+      ? remaining.current +
+        ordered.current.length -
         firstAfter(
           ordered.current.length,
           bottom + 2,
@@ -55,8 +60,7 @@ export function useMessageScroll(
     snapshot.current = { away, count };
     listeners.current.forEach((listener) => listener());
   }, [container, composer]);
-  const scrollLock = useRef(true),
-    observedTop = useRef<number | null>(null),
+  const observedTop = useRef<number | null>(null),
     frame = useRef(0);
   const touchY = useRef(0);
   const reading = useRef<{
@@ -108,12 +112,11 @@ export function useMessageScroll(
       node && offset < el.clientHeight
         ? { node, offset, scrollTop: el.scrollTop, width: el.clientWidth }
         : null;
-  }, [container]);
-  const currentItems = useRef(items);
-  currentItems.current = items;
+  }, [container, scrollLock]);
   const releaseAnchor = useCallback(() => {
     // Explicit navigation replaces both the reading position and any pending
     // programmatic scroll event, before its highlight/history render commits.
+    pending.current = null;
     reading.current = null;
     observedTop.current = null;
   }, []);
@@ -155,7 +158,7 @@ export function useMessageScroll(
       remember();
       publish();
     },
-    [container, remember, publish],
+    [container, remember, publish, scrollLock],
   );
   const schedule = useCallback(() => {
     if (!frame.current)
@@ -164,15 +167,42 @@ export function useMessageScroll(
         layout();
       });
   }, [layout]);
-  // Draft/status renders do not need another synchronous geometry scan.
-  const structure = items.map((item) => item.id).join('\u0000');
-  useLayoutEffect(() => {
-    ordered.current = currentItems.current.flatMap((item) => {
+  function navigate(id: string, show: (node: HTMLDivElement) => void) {
+    releaseAnchor();
+    scrollLock.current = false;
+    const node = elements.current.get(id);
+    if (node) {
+      show(node);
+      return true;
+    }
+    const index = items.findIndex((item) => item.id === id);
+    if (index < 0) return false;
+    pending.current = { id, show };
+    const offset = viewport.current?.getOffsetForIndex(index, 'start');
+    if (offset && container.current) container.current.scrollTop = offset[0];
+    return true;
+  }
+  function commitRange(start: number, end: number, prepended: boolean) {
+    // The virtualizer has already shifted scrollTop for the new prefix.
+    if (prepended && reading.current && container.current)
+      reading.current.scrollTop = container.current.scrollTop;
+    remaining.current = 0;
+    for (let i = end; i < items.length; i++) if (items[i].kind === 'message') remaining.current++;
+    ordered.current = items.slice(start, end).flatMap((item) => {
       const node = item.kind === 'message' ? elements.current.get(item.id) : undefined;
       return node ? [node] : [];
     });
-    layout();
-  }, [structure, layout, elements]);
+    const target = pending.current && elements.current.get(pending.current.id);
+    if (target && pending.current) {
+      const { show } = pending.current;
+      pending.current = null;
+      show(target);
+    }
+    // Preserve a surviving anchor before the next scroll event. On large
+    // jumps the old node is gone, so measure the new range once per frame.
+    if (prepended || target || scrollLock.current || reading.current?.node.isConnected) layout();
+    else schedule();
+  }
   useEffect(() => {
     const el = container.current;
     if (!el) return;
@@ -223,6 +253,10 @@ export function useMessageScroll(
     { target: container },
   );
   return {
+    container,
+    viewport,
+    commitRange,
+    navigate,
     scrollLock,
     releaseAnchor,
     subscribe,

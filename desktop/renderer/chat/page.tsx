@@ -19,7 +19,6 @@ import { useMessageSelection } from './hooks/use-message-selection';
 import { useChatShortcuts } from './hooks/use-chat-shortcuts';
 import { LocalFileAction, requestLocalFilePreview } from '../shared/components/local-file-link';
 import { useHistoryNavigation } from './hooks/use-history-navigation';
-import { hasAttachmentMessage, originalMessageText } from './components/message-content';
 import { SurfaceContext } from '../shared/intelligent-ui/surface-view';
 import { SurfaceTimeline } from '../shared/intelligent-ui/surfaces';
 import type { IntelligentUIExamples, UIExampleId } from './components/intelligent-ui-examples';
@@ -134,7 +133,8 @@ export function ChatView({
     return () => clearTimeout(timer);
   }, [state.banner, toastHosted]);
   const { viewport, narrow, nativeTouch } = useChatViewport(mobileWeb, !!state.host);
-  const flow = useChatFlow(view);
+  const scrollLock = useRef(true);
+  const flow = useChatFlow(view, scrollLock.current);
   const { workState, progress, timelineItems, historyWindow, groupedMessages } = flow;
   const statuses = runLabels();
   const workRows = useMemo(
@@ -178,9 +178,9 @@ export function ChatView({
   );
   const surfaceContext = useMemo(() => ({ blocks: surfaceBlocks }), [surfaceBlocks]);
   const currentSceneName = sceneName(state.currentScene, state.currentScene, state.sceneNames);
-  const layout = useChatLayout(visibleItems);
+  const layout = useChatLayout(visibleTimeline, scrollLock);
   const { chatApp, messages, composer, composerArea, messageElements, reader } = layout;
-  const { scrollLock, releaseAnchor } = reader;
+  const { releaseAnchor } = reader;
   const bindings = useShortcutBindings();
   const quoteKeys = shortcutKeys('quote', bindings);
   const { dragging, dropHandlers } = useFileDrop(
@@ -438,15 +438,10 @@ export function ChatView({
                       )}
                       {!toastHosted && <Toast message={connectionNotice} />}
                       <ChatIndex
-                        items={visibleTimeline.map((item) =>
-                          item.kind === 'message' && hasAttachmentMessage(item)
-                            ? { ...item, text: originalMessageText(item) || t('attachmentMessage') }
-                            : item,
-                        )}
+                        items={visibleTimeline}
                         container={messages}
                         elements={messageElements}
-                        scrollLock={scrollLock}
-                        clearAnchor={releaseAnchor}
+                        reader={reader}
                         highlight={setHighlighted}
                       />
                       <ComposerDock

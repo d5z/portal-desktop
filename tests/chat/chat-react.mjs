@@ -172,7 +172,7 @@ try {
   const frame = page.frameLocator('#chat');
   const child = () => page.frames().find(frame => frame.url().includes('/chat.html'));
   const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage({revision:'fixture', ...data}, location.origin), data);
-  await frame.locator('.message.user').nth(11).waitFor();
+  await frame.locator('[data-history-seq="23"]').waitFor();
   const deliveredFile = frame.getByRole('button', {name:'预览文件：文件交付链路测试',exact:true});
   await deliveredFile.waitFor();
   const deliveryMessage = deliveredFile.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " message ")][1]');
@@ -186,6 +186,7 @@ try {
 
   const plan = frame.getByRole('region',{name:'Being 工作计划'});
   const submittedPlan = frame.getByRole('region',{name:'已提交的方案'});
+  await frame.locator('.chat-index-tick').nth(8).click();
   await submittedPlan.getByRole('heading',{name:'河岸开放日手册'}).waitFor();
   assert.equal(await submittedPlan.getByRole('button',{name:/创建/}).count(),0);
   await frame.getByText('先确认交付范围。',{exact:true}).waitFor();
@@ -564,13 +565,17 @@ try {
     await frame.locator('#input').press(`${modifier}+Shift+P`);
     await page.waitForFunction(() => window.received.some(item => item.type === 'beings:plugin-commands'));
   }
-  assert.equal(await frame.locator('#messages .message').count(), 25);
+  await frame.locator('.chat-index-tick').first().click();
+  await frame.locator('[data-history-seq="1"]').waitFor();
+  assert.equal(await frame.locator('[data-history-seq="25"]').count(),0);
   const messageFor = text => frame.getByText(text, { exact: true }).locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " message ")][1]');
   assert.equal(await frame.locator('.message .meta time').count(),0,'Bubble metadata no longer repeats timestamps');
   assert.ok(await frame.locator('.message-time-divider').count()>=2,'Calendar gaps retain timeline labels');
   await messageFor('历史问题 1').locator('.message-bubble-body').click({button:'right'});
   assert.match(await frame.locator('[role="menu"][aria-label="消息操作"] time').getAttribute('title'),/2024/,'Full time stays available in the message menu');
   await page.keyboard.press('Escape');
+  await frame.locator('#chat-jump-latest').click();
+  await frame.locator('[data-history-seq="25"]').waitFor();
   assert.equal(await frame.locator('#messages img').count(), 0);
   assert.equal(await frame.locator('#messages a[href^="javascript:"]').count(), 0);
   assert.ok(await frame.locator('.hljs-keyword').count());
@@ -739,13 +744,13 @@ try {
   const toolReply = frame.locator('.message.being').filter({ hasText: 'React 回复完成' });
   assert.equal(await toolReply.count(), 1, 'Tool-separated speech belongs in one bubble');
   assert.match(await toolReply.innerText(), /开始回复。/);
-  const repliesBeforeContinuation = await frame.locator('.message.being:not(.thinking-indicator)').count();
   await pasteDraft('continuation'); await frame.locator('#send-btn').click();
   await page.waitForFunction(() => window.received.some(item => item.type === 'beings:scene-result' && item.ok));
-  await frame.locator('.message.being:not(.thinking-indicator)').nth(repliesBeforeContinuation + 1).waitFor();
+  await frame.locator('.message.being').last().getByText('React 回复完成',{exact:true}).waitFor();
   await frame.locator('.run-activity.running').waitFor({ state: 'hidden' });
   const continuationReplies = await frame.locator('.message.being:not(.thinking-indicator)').allTextContents();
-  assert.equal(continuationReplies.length, repliesBeforeContinuation + 2,
+  assert.ok(continuationReplies.at(-2).includes('开始回复。') && !continuationReplies.at(-2).includes('React 回复完成') &&
+    continuationReplies.at(-1).includes('React 回复完成') && !continuationReplies.at(-1).includes('开始回复。'),
     `A reply boundary must split continuation bubbles: ${JSON.stringify(continuationReplies.slice(-4))}`);
   await post({type:'beings:reasoning-display',show:false});
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
@@ -960,7 +965,7 @@ try {
   await input.fill('activity summary layout');
   await frame.locator('#send-btn').click();
   const failedTurn = frame.locator('.message.user').filter({hasText:'activity summary layout'});
-  const failedRun = failedTurn.locator('xpath=following-sibling::div[@class="chat-run"][1]').locator('.run-activity[data-outcome="done"]');
+  const failedRun = failedTurn.locator('xpath=../following-sibling::div[1]/div[@class="chat-run"]').locator('.run-activity[data-outcome="done"]');
   const activitySummary = failedRun.locator(':scope > summary');
   assert.match(await activitySummary.innerText(), /^用时 .+秒$/);
 
@@ -998,6 +1003,7 @@ try {
   await selectedMessage.locator('.message-action-space').hover();
   await selectedMessage.getByRole('button', {name:'更多消息操作', exact:true}).click();
   await frame.getByRole('menuitem', {name:'复制对话流 JSON', exact:true}).press('Enter');
+  await child().waitForFunction(() => !!window.copiedConversation);
   const exported = await child().evaluate(() => JSON.parse(window.copiedConversation));
   assert.equal(exported.version, 1);
   assert.deepEqual(exported.timeline.filter(item => item.role === 'user').map(item => item.text), ['activity summary layout']);
@@ -1015,6 +1021,9 @@ try {
   assert.equal(await input.evaluate(el=>el.editor.getMarkdown()), '/work 保留主对话草稿\n\n' + goalDraft);
   assert(!requests.some(request => request.message.includes(goalDraft)));
 
+  // The plan is now outside the mounted rows. Return to its question.
+  const websiteQuestion = frame.getByRole('button',{name:/跳转到提问 .*产品官网.*安排任务/});
+  await websiteQuestion.click();
   // The desktop publishes verified models for this scene. Confirm through the card
   // and inspect the actual stream request, independently of the composer's draft.
   await post({
@@ -1051,6 +1060,8 @@ try {
     [{ provider: 'profile-review', model: 'review-v2' }],
   );
   assert.match(confirmation.message, /按这个方案开工/);
+  await frame.locator('#send-btn.stop').waitFor({state:'hidden'});
+  await websiteQuestion.click();
   await submittedPlan.getByRole('heading', { name: '搭建产品官网' }).waitFor();
   assert.equal(requests.length, beforePlan + 1);
   assert.equal(await input.evaluate(el => el.editor.getMarkdown()), '/work 保留主对话草稿\n\n' + goalDraft);

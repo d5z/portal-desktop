@@ -5,7 +5,7 @@ const MAX_ENTRIES = 50;
 
 function reasoningPreview(text = '') {
   const trimmed = text.trim();
-  return trimmed.length > 100 ? trimmed.slice(0, 99) + '…' : trimmed;
+  return trimmed.length > 100 ? structuredClone(trimmed.slice(0, 99) + '…') : trimmed;
 }
 
 // One live log per scene. Published entries belong to the transcript and

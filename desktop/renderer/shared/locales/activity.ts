@@ -2,6 +2,10 @@ import { translator } from '../../../shared/i18n';
 
 export const messages = {
   inProgress: { en: 'In progress', zh: '进行中' },
+  detailUnavailable: {
+    en: 'Could not load this step. Reopen to retry.',
+    zh: '此步骤加载失败，请重新展开重试。',
+  },
   runFailed: { en: 'Run failed', zh: '执行失败' },
   stopped: { en: 'Stopped', zh: '已停止' },
   reasoningDetails: { en: 'Reasoning details', zh: '思考过程' },

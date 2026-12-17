@@ -1,4 +1,5 @@
-import type { ComponentProps } from 'react';
+import { useEffect, useRef, type ComponentProps } from 'react';
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
 import { ChatMessages, type ChatViewProps } from './messages';
@@ -10,7 +11,7 @@ import { useHistoryWindow } from '../hooks/use-history-window';
 import { groupVisibleMessages, replyBubbles, placeReplyActivity } from '../models/reply-bubbles';
 
 // Navigation, the visible rows and the turn index share one history window per session.
-export function useChatFlow({ state, runtime }: ChatViewProps) {
+export function useChatFlow({ state, runtime }: ChatViewProps, following: boolean) {
   const workState =
     state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits : undefined;
   const progress = workState?.progress;
@@ -30,7 +31,8 @@ export function useChatFlow({ state, runtime }: ChatViewProps) {
   const historyWindow = useHistoryWindow(
     state.historyLoading ? [] : placeReplyActivity(timelineItems),
     JSON.stringify([state.historyScope, state.currentScene.sceneId, state.showSbsMessages]),
-    (before) => runtime.loadOlderHistory(before),
+    following,
+    runtime.loadOlderHistory,
   );
   const groupedMessages = groupVisibleMessages(historyWindow.items);
   return { workState, progress, timelineItems, historyWindow, groupedMessages };
@@ -64,6 +66,22 @@ export function ChatFlow({
   ...rows
 }: ChatFlowProps) {
   const { state, runtime } = rows.view;
+  const preloadFrame = useRef(0);
+  const preload = useMemoizedFn(() => {
+    const el = container.current;
+    if (
+      el &&
+      !reader.scrollLock.current &&
+      !state.historyLoading &&
+      historyWindow.hasMore &&
+      // A jump first seeks an estimated offset, then aligns the mounted bubble.
+      // Only prepend once the virtualizer has observed that final position.
+      Math.abs((reader.viewport.current?.scrollOffset ?? 0) - el.scrollTop) < 1 &&
+      el.scrollTop < Math.max(800, el.clientHeight * 1.5)
+    )
+      void historyWindow.more();
+  });
+  useEffect(() => () => cancelAnimationFrame(preloadFrame.current), []);
   const { visibleItems } = groupedMessages;
   return (
     <>
@@ -74,20 +92,21 @@ export function ChatFlow({
         aria-label={t('conversationMessages')}
         aria-busy={state.historyLoading || state.historyRefreshing}
         onClickCapture={reader.onClickCapture}
-        onWheel={reader.onWheel}
+        onWheel={(event) => {
+          reader.onWheel(event);
+          if (event.deltaY < 0 && event.currentTarget.scrollTop === 0) preload();
+        }}
         onTouchStart={reader.onTouchStart}
         onTouchMove={reader.onTouchMove}
-        onScroll={(event) => {
+        onScroll={() => {
           reader.onScroll();
           clearSelection();
-          const { scrollTop, clientHeight } = event.currentTarget;
-          if (
-            !state.historyLoading &&
-            scrollTop < Math.max(800, clientHeight * 1.5) &&
-            !reader.scrollLock.current &&
-            historyWindow.hasMore
-          )
-            void historyWindow.more();
+          // Record the new virtual range before anchoring a prepended page.
+          if (!preloadFrame.current && !reader.scrollLock.current)
+            preloadFrame.current = requestAnimationFrame(() => {
+              preloadFrame.current = 0;
+              preload();
+            });
         }}
       >
         {state.historyLoading && <SceneLoading sceneName={currentSceneName} />}

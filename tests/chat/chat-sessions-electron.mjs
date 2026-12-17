@@ -848,7 +848,8 @@ review: try {
   await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
   await dock.getByRole('button',{name:'审核交付'}).click();
-  const beforeAcceptance=await chat.locator('.message.user').count();
+  // Virtualized rows and index ticks can change on reflow. Check actual sends.
+  const beforeAcceptance=await application.evaluate(() => globalThis.fixture.requests.length);
   const accept=page.waitForResponse(response=>response.request().method()==='POST' && response.url()===`beings://desktop/api/work/items/${checkId}/acceptance`);
   await peek.getByRole('button',{name:'验收通过',exact:true}).click();
   const acknowledgement=await accept;
@@ -856,7 +857,7 @@ review: try {
   assert.deepEqual(acknowledgement.request().postDataJSON(),{resultId:'layout:result',expectedVersion:1});
   assert.equal((await acknowledgement.json()).stage,'done');
   await peek.waitFor({state:'hidden'});
-  assert.equal(await chat.locator('.message.user').count(),beforeAcceptance);
+  assert.equal(await application.evaluate(() => globalThis.fixture.requests.length),beforeAcceptance);
   assert((await compose.innerText()).includes('保留我的下一条草稿'));
   await dock.getByRole('button',{name:'任务进度，1 项待办'}).click();
   await detail.getByText('1/2 已完成',{exact:true}).waitFor();
@@ -958,7 +959,7 @@ review: try {
   await split.getByText('查看方案详情与选择').waitFor();
   assert.equal(await dock.count(),0);
   const submitted = planReceipt;
-  const messageCount = await chat.locator('.message.user').count();
+  const messageCount = await application.evaluate(() => globalThis.fixture.requests.length);
   await submitted.getByRole('button',{name:'编辑原草案'}).click();
   const reopened = chat.getByRole('region',{name:'Being 工作计划'}).filter({has:page.getByRole('button',{name:'返回提交记录'})});
   const goalName = reopened.getByLabel('目标名称');
@@ -966,7 +967,7 @@ review: try {
   await goalName.fill('可预览的产品官网');
   await reopened.getByRole('button',{name:'返回提交记录'}).click();
   await submitted.getByRole('heading',{name:'产品官网交付'}).waitFor();
-  assert.equal(await chat.locator('.message.user').count(),messageCount);
+  assert.equal(await application.evaluate(() => globalThis.fixture.requests.length),messageCount);
   await submitted.getByRole('button',{name:'编辑原草案'}).click();
   assert.equal(await goalName.inputValue(),'可预览的产品官网');
   await reopened.getByRole('button',{name:'返回提交记录'}).click();
