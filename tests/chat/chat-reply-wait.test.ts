@@ -57,6 +57,96 @@ async function fixture(initial: 'live' | 'queued' | 'empty' | Promise<Response> 
   };
 }
 
+const cutoff = '工具循环已断开：portal_work 用同样参数失败了 4 次。这一轮之后不再执行工具，请直接回应。';
+
+it('ends an unanswered Work loop cutoff on EOF and reconciles a late answer on refresh', async () => {
+  const f = await fixture();
+  try {
+    f.emit('tool_use', {id:'g', name:'portal_work', input:{operation:'goal.create'}});
+    f.emit('tool_result', {tool_use_id:'g', is_error:true, content:cutoff});
+    f.emit('reasoning', {text:'checking'});
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(100);
+    const run = f.runs()[0];
+    expect(run).toMatchObject({status:'error', outcome:'error', replyConfirmed:false, waitingForReply:false});
+    expect(f.state.sendWillQueue).toBe(false);
+    for (const showDetails of [true,false]) {
+      const html = renderToStaticMarkup(createElement(ChatActivity,{run,showDetails}));
+      expect(html).toContain('事项工具连续失败');
+      expect(html).toContain('避免重复派发');
+      expect(html).not.toContain('最终回复待确认');
+    }
+    const scene_id='desktop-test';
+    const messages = [{seq:1,role:'user',content:'long task',scene_id}];
+    f.setHistory(async()=>Response.json({messages}));
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(run.status).toBe('error');
+    messages.push({seq:2,role:'being',content:'No task created',scene_id});
+    await f.runtime.refreshHistory();
+    expect(run).toMatchObject({status:'done', replyConfirmed:true, hint:''});
+    expect(f.fetcher.mock.calls.filter(([url])=>new URL(url).pathname==='/api/chat/stream')).toHaveLength(1);
+  } finally { f.close(); }
+});
+
+it('keeps a Work cutoff when an earlier concurrent call finishes afterwards', async () => {
+  const f = await fixture();
+  try {
+    f.emit('tool_use', { id: 'list', name: 'portal_work', input: { operation: 'task.list' } });
+    f.emit('tool_use', { id: 'create', name: 'portal_work', input: { operation: 'goal.create' } });
+    f.emit('tool_result', { tool_use_id: 'create', is_error: true, content: cutoff });
+    f.emit('tool_result', { tool_use_id: 'list', content: '[]' });
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.runs()[0]).toMatchObject({ status: 'error', waitingForReply: false });
+    expect(f.state.sendWillQueue).toBe(false);
+  } finally { f.close(); }
+});
+
+it('does not assign an earlier tool cutoff to a newly queued input on the same stream', async () => {
+  const f = await fixture();
+  try {
+    f.emit('tool_use', {id:'previous',name:'portal_work'});
+    await vi.advanceTimersByTimeAsync(30);
+    await f.runtime.send('next request', null, {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(30);
+    f.emit('tool_result',{tool_use_id:'previous',is_error:true,content:cutoff});
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(f.runs().at(-1)).toMatchObject({status:'waiting',waitingForReply:true});
+  } finally { f.close(); }
+});
+
+it('allows a final explanation following the loop cutoff and a message boundary', async () => {
+  const f = await fixture();
+  try {
+    f.emit('tool_use', {id:'g', name:'portal_work'});
+    f.emit('tool_result', {tool_use_id:'g', is_error:true, content:cutoff});
+    f.emit('message_stop');
+    await vi.advanceTimersByTimeAsync(30);
+    expect(f.runs()[0].status).toBe('waiting');
+    f.emit('content_block_delta', {delta:{text:'Missing title'}});
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(30);
+    expect(f.runs()[0]).toMatchObject({status:'done', replyConfirmed:true});
+  } finally { f.close(); }
+});
+
+it.each([
+  ['portal_work',true,'invalid_parameter'],
+  ['portal_work',false,cutoff],
+  ['read_file',true,cutoff],
+] as const)('does not infer a cutoff from a normal result of %s',async(name,is_error,content)=>{
+  const f=await fixture();
+  try {
+    f.emit('tool_use',{id:'g',name});
+    f.emit('tool_result',{tool_use_id:'g',is_error,content});
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(30);
+    expect(f.runs()[0].status).toBe('waiting');
+  } finally { f.close(); }
+});
+
 it.each(['interrupted', 'superseded'])('ends an empty SSE wait when history confirms the breath was %s', async reason => {
   const f = await fixture('empty');
   try {

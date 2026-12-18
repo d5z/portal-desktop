@@ -213,6 +213,14 @@ export const messages = {
   thinkingStatus: { en: 'Thinking…', zh: '思考中' },
   stopped: { en: 'Stopped', zh: '已停止' },
   runInterrupted: { en: 'Run interrupted', zh: '运行中断' },
+  workLoopStopped: {
+    en: 'Work calls stopped after repeated failures',
+    zh: '事项工具连续失败，已停止调用',
+  },
+  checkWorkReceipts: {
+    en: 'No final reply was received. Check Work for existing tasks and run receipts before retrying.',
+    zh: '未收到最终回复。请先在事项中核对已创建的任务和启动回执，避免重复派发。',
+  },
   processed: { en: 'Processed', zh: '已处理' },
   ended: { en: 'Ended', zh: '已结束' },
   messageReceived: { en: 'Message received', zh: '消息已接收' },

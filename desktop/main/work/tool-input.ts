@@ -49,6 +49,8 @@ function violationMessage(error: ErrorObject, field: string, operation: string, 
     return toolInputs.create.properties.modelSelection.description;
   if (field.startsWith('modelSelection')) return t('invalidExecutorModel') + ' ' + error.message;
   if (operation === 'project.rename' && field === 'name') return t('provideANewProjectName');
+  if (operation === 'goal.create' && field === 'title' && keyword !== 'maxLength')
+    return t('goalTitleRequired');
   if (field === 'deleteTasks' || field === 'deleteProjects') return t('invalidCascadeOption');
   switch (keyword) {
     case 'additionalProperties':

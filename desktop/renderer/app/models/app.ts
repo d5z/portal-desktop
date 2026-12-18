@@ -622,6 +622,28 @@ export class AppModel extends Store {
     this.town.show(view, id);
     this.changed();
   };
+  refreshChat = () => {
+    if (!this.snapshot || !this.chatSource || this.chatLoading) return;
+    // Remounting loses live readers and local failure receipts for every room.
+    if (
+      Object.values(this.chatSceneActivity).some((status) =>
+        [
+          'thinking',
+          'working',
+          'replying',
+          'queued',
+          'waiting',
+          'reconnecting',
+          'error',
+          'timeout',
+        ].includes(status),
+      )
+    ) {
+      this.post({ type: 'beings:chat-refresh', id: crypto.randomUUID() });
+      return;
+    }
+    this.applySnapshot(this.snapshot, true);
+  };
   applySnapshot(next: Snapshot, reload = false) {
     const hasToken = !this.homeOnly && next.settings.hasToken;
     if (this.homeOnly)

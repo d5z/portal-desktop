@@ -581,7 +581,7 @@ function DetailedChatActivity({
               className={settledSummary && showDuration ? 'run-label run-elapsed' : 'run-label'}
               title={settledSummary ? summary : run.hint || run.arg || summary}
             >
-              {settledSummary || showTrace || replyWait
+              {settledSummary || showTrace || replyWait || status === 'error'
                 ? summary
                 : run.end
                   ? t('reasoningDetails')
@@ -691,6 +691,11 @@ function DetailedChatActivity({
           )}
         </div>
       </details>
+      {status === 'error' && !superseded && !repeatError && showHint && (!open || !showTrace) && (
+        <p role="alert" className="run-hint run-wait-summary">
+          {run.hint}
+        </p>
+      )}
       {replyWait && !open && (
         <p role="status" className="run-hint run-wait-summary">
           {waitSummary}

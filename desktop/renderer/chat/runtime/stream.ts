@@ -474,7 +474,20 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       // A duplicate must not reopen the run, reset its wait or split a reply.
       if (type === 'tool_use' && !activityLog.startTool(data, `tool-${options.nextId()}`))
         return false;
-      if (type === 'tool_result' && !activityLog.finishTool(data)) return false;
+      if (type === 'tool_result') {
+        const entry = activityLog.finishTool(data);
+        if (!entry) return false;
+        // An earlier parallel call may finish after the cutoff. Only a final
+        // reply can resolve it for this request.
+        if (
+          turn.pendingReply &&
+          entry.name === 'portal_work' &&
+          (entry.ts ?? 0) >= turn.pendingReply.submittedAt &&
+          entry.error &&
+          /^工具循环已断开[：:]\s*portal_work\b/.test(entry.resultDetail?.trim() || '')
+        )
+          turn.pendingReply.workLoopStopped = true;
+      }
       turn.lastServerError = undefined;
       turn.replayTransportOnly = false;
       turn.autonomousHandedOff = false;

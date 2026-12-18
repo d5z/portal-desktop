@@ -156,9 +156,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
           label={t('refreshBeingChat')}
           disabled={!app.chatSource || app.chatLoading}
           aria-busy={app.chatLoading}
-          onClick={() => {
-            if (app.snapshot) app.applySnapshot(app.snapshot, true);
-          }}
+          onClick={app.refreshChat}
         >
           <Icon name="refresh" />
         </IconButton>

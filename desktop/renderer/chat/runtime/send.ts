@@ -162,7 +162,7 @@ export function createMessageSender(
     if (!spliceMsg && !files.length && !sendOptions.attachmentContext) return;
     const request = ++submission;
     const previousRun = turn.pendingReply && turn.run;
-    turn.timedOutReply = null;
+    turn.unresolvedReply = null;
     options.prepareMessage(spliceMsg);
     const localMessage = ensureUserMessage(
       sendOptions.queuedMessage,
@@ -324,7 +324,7 @@ export function createMessageSender(
     turn.lastServerError = undefined;
     turn.settled = false;
     resetLiveProgress();
-    turn.timedOutReply = null;
+    turn.unresolvedReply = null;
     turn.autonomous = false;
     turn.autonomousOrigin = undefined;
     turn.proactiveReplay = false;

@@ -113,7 +113,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
-工具返回错误标记时，活动视图只将工具图标和名称标黄。调用总数包含这些工具，展开后可查看原始返回结果。
+普通工具错误只标黄该次调用，展开可查看原始结果。Heart 对已匹配的 `portal_work` 调用明确返回工具循环中断时，当前轮次仍允许 Being 给出最终说明。若流结束时没有回复，客户端显示调用中断并提示先核对事项回执，释放发送队列。单次工具失败、阶段结束或单独的 SSE 结束都不能证明派发失败。桌面有活动轮次、错误或超时时，刷新按钮使用当前会话协调器同步历史，保留现场。迟到的最终回复可以更新同一轮的状态，刷新不会重发请求。
 
 [历史同步](../desktop/renderer/chat/history/sync.ts)在旧服务上先读取最近一页，立即合并原游标及之前的缺失记录，再从原游标补拉。补拉失败时保留原游标和已补回的记录。`history_epoch` 改变时移除旧版已结束的流式回复，清空各场景的表单选择和单次编辑意图，保留在途回复、待发消息和文字草稿。表单和消息块的存储键按版本隔离。未提供版本的服务沿用原键。
 
@@ -175,7 +175,7 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 普通对话和 `/work` 共用 `portal_work`。用 `{}` 查目录，`{"operation":"task"}` 查分组，`{"operation":"task.create.help"}` 查单项。帮助调用允许空对象，不能带业务参数。[分组索引](../desktop/main/work/commands.ts)仅展示操作名、简述和必填字段。单项帮助返回完整的 `inputSchema`、`toolExample` 和适用的审批、分页与场景说明。每项的 [JSON Schema](../desktop/main/work/tool-schemas.ts) 描述内层 `input`。客户端用 [Ajv](../desktop/main/work/tool-input.ts) 在审批和派发前按同一份定义校验，拒绝未知字段，不自动转换类型。日期允许空字符串清除，`maxUtf8Bytes` 按 UTF-8 字节计。执行端仍核对权限、资源归属、模型可用性和版本。字段错误返回 `invalid_parameter`，按 `field`（如 `runs[1].item_id`）、`expected`、`allowed` 和 `suggested_call` 改正。创建和修改任务时，`project_id`、`parent_id`、`goal_ids` 分别映射到 `projectId`、`parentId`、`goalIds`。同一字段的两种写法值不一致时拒绝写入。
 
-普通 `/work` 会在本轮附带[常用调用示例](../desktop/shared/work/tool-examples.ts)，与单项帮助共用参数结构。引用具体任务时按引用意图提供说明。确认方案时为主进程返回的 `splitRef` 留出空间。进度浮窗按来源对话、消息序号和创建时间归组，展示同一请求直接登记的多条待办。
+普通 `/work` 会在本轮附带[常用调用示例](../desktop/shared/work/tool-examples.ts)，与单项帮助共用参数结构。Portal 在工具目录中声明 `input.title`，创建目标和任务时必填。查询列表的 `scope` 不能传给创建操作。缺少目标标题时，客户端拒绝写入并提示修正参数、保留原请求 ID，帮助入口为 `goal.create.help`。引用具体任务时按引用意图提供说明。确认方案时为主进程返回的 `splitRef` 留出空间。进度浮窗按来源对话、消息序号和创建时间归组，展示同一请求直接登记的多条待办。
 
 所有操作均可使用 `input`，无参数时可省略或传 `{}`。只需一个资源标识时仍可传顶层 `id`。仅支持字符串的调用方可传 `input_json`。三者互斥。若 Being 的 `act` 批量调用将 `input` 序列化为文本，Portal 仅对 Work 解码一层，结果必须是 JSON 对象，仍沿用原操作的参数检查和权限。下列查询中的 `work_…` 需替换为实际任务 ID。
 

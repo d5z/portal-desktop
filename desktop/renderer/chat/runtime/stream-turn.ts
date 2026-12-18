@@ -10,6 +10,7 @@ type PendingReply = {
   diagnostics: ReplyWaitDiagnostics;
   waitDeadline?: number;
   interrupted?: boolean;
+  workLoopStopped?: boolean;
   idleSince?: number;
   idleObservedAt?: number;
   terminalObservedAt?: number;
@@ -20,8 +21,8 @@ type PendingReply = {
 export class StreamTurn {
   run: Run | null = null;
   pendingReply: PendingReply | null = null;
-  // A local timeout releases the queue without discarding a possible late answer.
-  timedOutReply: { reply: PendingReply; run: Run } | null = null;
+  // A timeout or a tool loop cutoff releases the queue without discarding a late answer.
+  unresolvedReply: { reply: PendingReply; run: Run } | null = null;
   settled = false;
   stopped = false;
   context = '';

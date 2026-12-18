@@ -283,6 +283,8 @@ try {
   assert.match(catalogTool.inputSchema.properties.operation.description, /group\.action\.help/);
   assert(!Object.hasOwn(catalogTool.inputSchema.properties, 'capability'));
   const workFields = catalogTool.inputSchema.properties.input.properties;
+  assert.match(workFields.title.description, /goal\.create/);
+  assert.match(catalogTool.description, /goal\.create input \{title,request_id\}/);
   assert.deepEqual([...workFields.scope.enum].sort(), ['all', 'scene']);
   assert.match(catalogTool.description, /task\.update input \{item_id,goal\}/);
   assert.match(workFields.scope.description, /task\.list/);
@@ -342,7 +344,9 @@ try {
   assert.equal(listExample.input.scope, 'scene');
   const sendHelp = resultValue(await rpc('portal_work', { operation: 'run.send.help', input_json: '{}' }, 'scene-b'));
   // Keep the small discovery surface consistent with operation-specific Desktop help.
-  const detailFields = Object.assign({}, ...[listHelp, getHelp, sendHelp].map(h => h.actions[0].inputSchema.properties));
+  const goalHelp = resultValue(await rpc('portal_work', { operation: 'goal.create.help' }, 'scene-b'));
+  assert.deepEqual(goalHelp.actions[0].inputSchema.required, ['title']);
+  const detailFields = Object.assign({}, ...[listHelp, getHelp, sendHelp, goalHelp].map(h => h.actions[0].inputSchema.properties));
   for (const [name, {description, ...shape}] of Object.entries(workFields)) {
     const {description: detail, ...expected} = detailFields[name];
     assert.deepEqual(shape, expected, name);
@@ -459,7 +463,11 @@ try {
   assert.equal((await operation('goal.update', { goal_id: manual.id, status: 'done', expectedVersion: changedGoal.version })).status, 'done');
   assert.equal((await operation('goal.update', { goal_id: manual.id, status: 'active', expectedVersion: changedGoal.version })).status, 'active');
 
-  const beingGoal = await operation('goal.create', { title: 'Being 创建的目标' });
+  const goalRequest = 'client-goal-1';
+  await failed('goal.create', { request_id: goalRequest, scope: 'scene' }, /input\.title.*scope.*request_id.*goal\.create\.help/);
+  const goalInput = { title: 'Being 创建的目标', request_id: goalRequest };
+  const beingGoal = await operation('goal.create', goalInput);
+  assert.equal(resultValue(await rpc('portal_work', {operation: 'goal.create', input_json: JSON.stringify(goalInput)}, 'scene-b')).id, beingGoal.id);
   assert.equal(beingGoal.sourceSceneId, 'scene-b');
   const records = await application.evaluate(async (_electron, endpoint) => (await globalThis.fixture.work.handle(new Request('beings://desktop/api/work/goals', {
     headers: { 'X-Being-Endpoint': endpoint },

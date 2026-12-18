@@ -104,8 +104,8 @@ export const messages = {
     zh: '读取指定目标的预期成果、验收条件、项目和去重后的关联任务。',
   },
   createGoalHelp: {
-    en: 'Create a goal. Only the title is required. Goals start as active.',
-    zh: '创建目标。只需标题，默认进行中。',
+    en: 'Create an active goal. Supply the actual goal title in input.title. Omit scope and use a unique request_id.',
+    zh: '创建目标，默认进行中。input.title 必填，使用实际目标标题。省略 scope，每个目标使用独立 request_id。',
   },
   goalExample: { en: 'Organize delivery materials', zh: '整理交付资料' },
   updateGoalHelp: {
@@ -532,6 +532,10 @@ export const messages = {
   workPageLimit: {
     en: 'Use an integer from 1 to {max} for limit.',
     zh: 'limit 须为 1 到 {max} 的整数。',
+  },
+  goalTitleRequired: {
+    en: 'goal.create requires a nonempty input.title. Use the actual goal title, omit scope and keep the original request_id. Check goal.create.help before retrying.',
+    zh: 'goal.create 缺少有效的 input.title。填入实际目标标题，移除 scope，保留原 request_id。先查 goal.create.help 再修正参数。',
   },
   workInputConflict: {
     en: 'Conflicting values for {key} and {alias}. Supply one value.',
