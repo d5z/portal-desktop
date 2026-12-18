@@ -9,6 +9,10 @@ export const messages = {
     zh: '资源状态已变化，请刷新并重新确认。',
     en: 'Resources changed. Refresh and confirm again.',
   },
+  receiptUnsaved: {
+    zh: 'Home 已受理，回执暂未保存到本机。请刷新重试保存，无需重复提交。',
+    en: 'Home accepted the request. Refresh to retry saving the receipt locally. No need to submit again.',
+  },
   unknown: {
     zh: '结果尚未确认，请先刷新查看状态。',
     en: 'Result unknown. Refresh to check the current state first.',

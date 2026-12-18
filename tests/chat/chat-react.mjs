@@ -216,6 +216,7 @@ try {
   await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing-narrow.png'});
   assert(await plan.evaluate(el=>el.scrollWidth===el.clientWidth));
   await plan.screenshot({path:'test-results/work-plan-goal-brief-narrow.png'});
+  await frame.locator('.chat-index-tick').nth(7).click();
   const push = frame.locator('.message-push-bubble').filter({has:submittedPlan});
   await push.getByText('主动推送',{exact:true}).waitFor();
   await submittedPlan.getByRole('button',{name:'编辑原草案'}).click();
@@ -307,6 +308,11 @@ try {
   await plan.locator('..').screenshot({animations:'disabled',path:'test-results/work-plan-conversation.png'});
   await plan.getByLabel('预期结果').fill('交付可离线浏览的产品官网。');
   await briefMode.click();
+  await plan.getByText('交付可离线浏览的产品官网。',{exact:true}).waitFor();
+  // Scrolling a plan out of the virtual window must not discard edits or answers.
+  await frame.locator('.chat-index-tick').first().click();
+  await plan.waitFor({state:'detached'});
+  await frame.locator('.chat-index-tick').nth(9).click();
   await plan.getByText('交付可离线浏览的产品官网。',{exact:true}).waitFor();
   assert.equal(await plan.getByRole('textbox').count(),0);
   await detailsMode.click();
@@ -676,7 +682,7 @@ try {
   assert.equal(patches.at(-1).rollback, 'true');
   assert.equal(oauthRequests, 0, 'Unsupported account authorization must never be requested');
   await frame.getByRole('button', { name: '关闭模型设置' }).click();
-  await post({ type: 'beings:chat-action', action: 'being' }); await frame.locator('#soul-card.active').waitFor();
+  await post({ type: 'beings:chat-action', action: 'being' }); await frame.locator('#soul-card:modal').waitFor();
   assert.match(await frame.locator('#soul-stats').innerText(), /7/);
   await frame.getByRole('button', { name: '关闭 Being 信息' }).click();
   await post({ type: 'beings:chat-action', action: 'privacy' }); await frame.locator('#privacy-panel.active').waitFor(); await frame.getByRole('button', { name: '关闭隐私说明' }).click();
@@ -746,7 +752,8 @@ try {
   assert.match(await toolReply.innerText(), /开始回复。/);
   await pasteDraft('continuation'); await frame.locator('#send-btn').click();
   await page.waitForFunction(() => window.received.some(item => item.type === 'beings:scene-result' && item.ok));
-  await frame.locator('.message.being').last().getByText('React 回复完成',{exact:true}).waitFor();
+  await frame.locator('.message.user').filter({ hasText: 'continuation' }).waitFor();
+  await frame.locator('.message.being').filter({ hasText: 'React 回复完成' }).filter({ hasNotText: '开始回复。' }).last().waitFor();
   await frame.locator('.run-activity.running').waitFor({ state: 'hidden' });
   const continuationReplies = await frame.locator('.message.being:not(.thinking-indicator)').allTextContents();
   assert.ok(continuationReplies.at(-2).includes('开始回复。') && !continuationReplies.at(-2).includes('React 回复完成') &&
@@ -970,24 +977,27 @@ try {
   assert.match(await activitySummary.innerText(), /^用时 .+秒$/);
 
   await activitySummary.click();
-  await failedRun.getByText('调用失败', {exact:true}).waitFor();
-  await failedRun.locator('.run-metrics').getByText('1 次失败', {exact:true}).waitFor();
+  assert.equal(await failedRun.locator('.run-metrics').innerText(), '3 次工具调用');
+  assert.doesNotMatch(await failedRun.innerText(), /调用失败|次失败/);
   assert.equal(await failedRun.getByText('结果未确认').count(), 0);
   const toolEntries = failedRun.locator('.run-entry[data-tool]');
   assert.equal(await toolEntries.count(), 3);
+  assert.equal(await toolEntries.nth(1).locator('small, .run-tool-mark').count(), 0);
   assert.equal(await toolEntries.last().locator('small, .run-tool-mark').count(), 0);
   for (const [theme, amber] of [['light', 'rgb(143, 97, 15)'], ['dark', 'rgb(233, 182, 107)']]) {
     await post({type:'beings:appearance',theme});
     await child().waitForFunction(value => document.documentElement.dataset.theme === value, theme);
-    const colors = await failedRun.locator('.run-entry-icon.error, .run-failures').evaluateAll(elements =>
+    const colors = await toolEntries.locator('.run-entry-icon, .run-entry-title').evaluateAll(elements =>
       elements.map(element => getComputedStyle(element).color));
-    assert.deepEqual(colors, [amber, amber, amber], `Tool call failure uses amber throughout the ${theme} details`);
+    assert.deepEqual(colors.map(color => color === amber), [false, false, true, true, false, false],
+      `Only the flagged tool icon and name use amber in ${theme} mode`);
   }
 
   await post({type:'beings:reasoning-display',show:false});
   await failedRun.locator('.run-entry-title').getByText('read_file', {exact:true}).waitFor();
   await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
   assert.equal(await failedRun.locator('.run-entry').count(), 1);
+  assert.equal(await failedRun.locator('.run-tool-details h5').last().innerText(), '返回结果');
   await input.fill('follow up after failed tool');
   await frame.locator('#send-btn').click();
   await waitUntil(() => history.some(row => row.content === 'follow up after failed tool' && history.some(reply => reply.seq === row.seq + 1 && reply.role === 'being')), 'Follow-up reply is persisted');

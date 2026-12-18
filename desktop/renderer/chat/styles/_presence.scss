@@ -1,44 +1,26 @@
 /* Soul card */
 #soul-card {
-  display: none;
   position: fixed;
   inset: 0;
-  z-index: 200;
-  background: var(--scrim-modal);
-  align-items: center;
-  justify-content: center;
-}
-
-#soul-card.active {
-  display: flex;
-}
-
-#soul-card .card {
+  margin: auto;
+  width: min(380px, 100% - 32px);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
   background: var(--bg-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  padding: var(--space-2xl);
-  max-width: 380px;
-  width: min(90vw, 380px);
+  padding: var(--space-2xl) min(5%, var(--space-2xl));
   text-align: center;
-  position: relative;
-  animation: card-in 0.3s ease;
   box-shadow: var(--shadow-modal);
 }
 
-@keyframes card-in {
-  from {
-    opacity: 0;
-    transform: scale(0.95);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+#soul-card::backdrop {
+  background: var(--scrim-modal);
 }
 
-#soul-card .card .btn-close {
+#soul-card .btn-close {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -68,7 +50,7 @@
 
 #soul-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
   gap: 8px;
   margin: 0 0 18px;
 }

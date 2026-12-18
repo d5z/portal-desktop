@@ -90,6 +90,7 @@ async function run() {
   await page.getByRole('radio', { name: 'Plugin', exact: true }).click();
   await page.getByRole('tab', { name: '官方插件', exact: true }).click();
   await page.getByRole('searchbox', { name: '搜索 Town 插件' }).fill('事项示例');
+  await page.locator('#plugin-library-town .catalog-list').getByText('没有匹配的插件').waitFor();
   await page.getByRole('button', { name: '导入插件目录' }).click();
   if (quickstart) {
     const confirmation = page.getByRole('dialog', { name: '安装客户端插件' });

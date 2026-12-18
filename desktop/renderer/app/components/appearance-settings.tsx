@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { MAX_CHAT_HISTORY_LIMIT, validChatHistoryLimit } from '../../../shared/chat/history';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
+import { ChatLayoutChoice, ChatLayoutSample } from '../../shared/components/chat-layout-choice';
 import { SettingsItem } from '../../shared/components/settings-surface';
+import type { ChatLayout } from '../../shared/lib/chat-layout';
 import type { ThemeControls } from './appearance-theme';
 import { AppearanceTheme } from './appearance-theme';
 
@@ -12,6 +14,8 @@ export function AppearanceSettings({
   onDefineTheme,
 }: {
   app: ThemeControls & {
+    chatLayout: ChatLayout;
+    setChatLayout(layout: ChatLayout): void;
     readingSize: number;
     setReadingSize(size: number): void;
     showReasoning: boolean;
@@ -57,14 +61,9 @@ export function AppearanceSettings({
           />
           <div className="reading-sample" aria-label={t('readingSizePreview')}>
             <span>{commonText('preview')}</span>
-            <p
-              style={{
-                fontSize: app.readingSize,
-                fontFamily: 'var(--theme-font-content, var(--font-sans))',
-              }}
-            >
+            <ChatLayoutSample layout={app.chatLayout} size={app.readingSize}>
               {t('startWithASmallIdeaToday')}
-            </p>
+            </ChatLayoutSample>
           </div>
           <div className="reading-setting-footer">
             <p id="reading-size-help">{t('appliesToChatAndTownContent')}</p>
@@ -76,6 +75,12 @@ export function AppearanceSettings({
       </div>
       <h3>{t('readingAndChat')}</h3>
       <div className="settings-section-card">
+        <SettingsItem label={commonText('messageLayout')} description={t('flowLayoutDescription')}>
+          <ChatLayoutChoice
+            value={app.chatLayout}
+            onChange={(layout) => app.setChatLayout(layout)}
+          />
+        </SettingsItem>
         <SettingsItem
           label={t('showReasoning')}
           htmlFor="show-reasoning"

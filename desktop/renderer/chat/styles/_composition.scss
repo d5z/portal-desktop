@@ -568,7 +568,7 @@
 
 .chat-refresh-overlay {
   position: sticky;
-  top: 12px;
+  top: var(--chat-status-top, var(--space-md));
   height: 0;
   z-index: 20;
   display: flex;

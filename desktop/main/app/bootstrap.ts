@@ -27,7 +27,7 @@ import path from 'node:path';
 import { openAsBlob } from 'node:fs';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import { createDesktopChat } from '../chat/desktop';
-import { createDesktopCommands } from '../chat/desktop-commands';
+import { createDesktopCommands } from './desktop-commands';
 import { AttachmentDownloads } from '../chat/downloads';
 import { registerChatIpc } from '../chat/ipc';
 import { type ChatProxy } from '../chat/proxy';
@@ -448,7 +448,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
       chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
       approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
-      workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
+      checkWorkdir: (endpoint, args) => workNetwork.checkWorkdir(endpoint, args),
+      workContext: (id, signal, sceneId, input) => workNetwork.context(id, signal, sceneId, input),
       homeWeb: (args, signal) => homeWeb(args, signal),
       directory,
       store,
@@ -537,8 +538,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       errorLog,
     });
     registerConfirmationIpc(handle, () => lifecycle.window);
-    handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
-      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor),
+    handle('beings:work-session-directory', (endpoint, sceneId, executor, projectId) =>
+      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor, projectId),
     );
     handle('beings:floating-composer', (enabled: unknown) => {
       if (typeof enabled !== 'boolean') throw new Error(t('invalidFloatingInputSettings'));
@@ -583,6 +584,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         closePluginSessions();
         dshPlugins?.clearModel();
         if (store.connection && !store.connection.homeAccountId) refreshPluginModel();
+        commands.invalidateCalls();
         approvalDialogs.cancel('settings-change');
         townLive.restart();
         if (!store.connectionAllowed) {
@@ -666,6 +668,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       isQuitting: () => lifecycle.quitting,
       beforeSave: () => {
         cancelTownPairing?.();
+        commands.invalidateCalls();
         approvalDialogs.cancel('settings-change');
       },
       prepareConnection: async (input) => {

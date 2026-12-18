@@ -174,7 +174,7 @@ describe('library request ownership', () => {
     expect(model.previewLoading).toBe(false);
     expect(model.selected?.path).toBe(entry.path);
     await model.download(entry.path);
-    expect(api.download).toHaveBeenCalledWith(entry.path);
+    expect(api.download).toHaveBeenCalledWith(entry.path, false);
   });
   it('discards late previews after close and all results after a Being reset', async () => {
     const { api, model } = modelFixture(); let finish!: (data: any) => void;

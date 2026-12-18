@@ -1,0 +1,32 @@
+.panel {
+  --work-popover-height: 400px;
+
+  p {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-md);
+    margin: 0;
+    padding: 4px 8px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: 18px;
+    white-space: nowrap;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  > section,
+  > footer {
+    margin-block-start: 4px;
+    padding-block-start: 4px;
+    border-block-start: 1px solid var(--work-divider);
+  }
+
+  > button,
+  footer > button {
+    min-height: 32px;
+  }
+}

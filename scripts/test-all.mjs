@@ -91,6 +91,7 @@ try {
   await step('chat-history-recovery', process.execPath, ['tests/chat/chat-history-recovery.mjs']);
   await step('chat-history-empty', process.execPath, ['tests/chat/chat-history-empty.mjs']);
   await step('chat-history-window', process.execPath, ['tests/chat/chat-history-window.mjs']);
+  await step('chat-payload-memory', process.execPath, ['tests/chat/chat-payload-memory.mjs']);
   await step('chat-history-target', process.execPath, ['tests/chat/chat-history-target.mjs']);
   await step('chat-scene-loading', process.execPath, ['tests/chat/chat-scene-loading.mjs']);
   await step('chat-streaming-text', process.execPath, ['tests/chat/chat-streaming-text.mjs']);
@@ -140,6 +141,8 @@ try {
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
   await step('work-callback-questions', process.execPath, ['tests/work/work-electron.mjs', '--work-callback-questions']);
+  await step('workspace-chat', process.execPath, ['tests/work/work-electron.mjs', '--workspace-chat']);
+  await step('message-layout', process.execPath, ['tests/work/work-electron.mjs', '--message-layout']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
   await step('work-layout', process.execPath, ['tests/work/work-electron.mjs', '--work-layout']);
   await step('work-languages', process.execPath, ['tests/work/work-electron.mjs', '--work-i18n']);

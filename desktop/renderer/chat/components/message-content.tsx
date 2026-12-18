@@ -63,6 +63,7 @@ export function hasAttachmentMessage(message: Message) {
 }
 type AttachmentMessageProps = {
   message: Message;
+  onLoaded?: (message: Message, views: AttachmentMessage[]) => void;
   processing?: ReturnType<typeof attachmentProcessing>;
 };
 
@@ -132,6 +133,7 @@ export function originalMessageText(message: Message) {
 }
 export function AttachmentMessageContent({
   message,
+  onLoaded,
   processing = attachmentProcessing(message),
   endpoint = message.attachmentEndpoint || '',
   cacheScope = endpoint,
@@ -144,6 +146,7 @@ export function AttachmentMessageContent({
       {ready ? (
         <LoadedAttachmentMessage
           message={message}
+          onLoaded={onLoaded}
           processing={processing}
           endpoint={endpoint}
           cacheScope={cacheScope}
@@ -158,6 +161,7 @@ export function AttachmentMessageContent({
 }
 function LoadedAttachmentMessage({
   message,
+  onLoaded,
   processing,
   endpoint,
   cacheScope,
@@ -194,7 +198,9 @@ function LoadedAttachmentMessage({
     setError('');
     void Promise.all(ids.split(',').map((id) => service.get(id)))
       .then((views) => {
-        if (active) setFetched({ key: JSON.stringify([endpoint, ids]), views });
+        if (!active) return;
+        setFetched({ key: JSON.stringify([endpoint, ids]), views });
+        onLoaded?.(message, views);
       })
       .catch(() => {
         if (active) setError(t('unableToLoadAttachmentMessage'));
@@ -202,7 +208,7 @@ function LoadedAttachmentMessage({
     return () => {
       active = false;
     };
-  }, [ids, endpoint, hasViews, attempt, service]);
+  }, [ids, endpoint, hasViews, attempt, service, message, onLoaded]);
   const cached = ids
     ? ids
         .split(',')
@@ -313,8 +319,7 @@ function LoadedAttachmentMessage({
                     <span className="attachment-file-label">
                       <FileName name={file.name} />
                       <small>
-                        {failed ? p?.error || t('sendFailed') : status}
-                        {status || failed ? ' · ' : ''}
+                        {status && `${status} · `}
                         {formatBytes(file.size)}
                       </small>
                     </span>

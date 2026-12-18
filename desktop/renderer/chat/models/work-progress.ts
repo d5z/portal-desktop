@@ -103,7 +103,9 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
     state?.kind === 'check'
       ? 'unknown'
       : state?.kind === 'reviewing'
-        ? 'running'
+        ? execution?.beingReview === 'sent' || execution?.beingReview === 'pending'
+          ? 'waiting'
+          : 'running'
         : state?.kind === 'waiting' || state?.kind === 'starting'
           ? 'waiting'
           : state || failed

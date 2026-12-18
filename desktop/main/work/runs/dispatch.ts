@@ -1,5 +1,5 @@
 import { executorPrompt } from '../prompts';
-import { workPromptStages } from '../../../shared/work/prompts';
+import { workInputReceipt, workPromptStages } from '../../../shared/work/prompts';
 import { t } from '../../locales/work';
 import { t as sharedText } from '../../../shared/locales/work';
 import { rootTaskId } from '../queries/tasks';
@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import {
   workAcceptedDelivery,
+  workInputChanged,
   workPrerequisites,
   workBlockingQuestion,
   workFailure,
@@ -15,6 +16,7 @@ import {
   workLatestDelivery,
   workTitleFromMessage,
   type WorkGoalRevision,
+  type WorkInputVersion,
   type WorkItem,
   type WorkLaunch,
   type WorkProjectRules,
@@ -25,7 +27,7 @@ import { resolveExecutionDirectory } from '../projects';
 import type { PendingWorkResult } from '../items';
 import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { queueBlocker, recordWorkExecution } from '../execution';
-import { workSnapshot } from '../queries/snapshot';
+import { dispatchSnapshot } from '../queries/snapshot';
 import {
   applyRunOutcome,
   requireCollectedRun,
@@ -63,8 +65,12 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
   const replacement =
     original?.fallback &&
     launches.find((row, position) => position > index && row.replaces === original.id);
-  const launch = replacement || original;
   const active = ctx.startingItems.get(endpoint + ':' + item.id);
+  // Preflight owns this request before the first durable launch record exists.
+  const saved = replacement || original;
+  const preparing =
+    active && (!lookup || active === lookup) && (active !== saved?.id || saved.status === 'failed');
+  const launch = preparing ? undefined : saved;
   const existing =
     (!launch && !lookup) ||
     (!replacement &&
@@ -78,19 +84,20 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
     !!launch?.fallback?.reason &&
     item.stage !== 'done' &&
     item.stage !== 'cancelled';
-  const status = switching
-    ? 'starting'
-    : launch?.status === 'starting' && active !== launch.id
-      ? 'unconfirmed'
-      : existing
-        ? 'started'
-        : launch?.status || 'not_started';
+  const status =
+    preparing || switching
+      ? 'starting'
+      : launch?.status === 'starting' && active !== launch.id
+        ? 'unconfirmed'
+        : existing
+          ? 'started'
+          : launch?.status || 'not_started';
   return {
     work_id: item.id,
-    request_id: launch?.id,
+    request_id: preparing ? active : launch?.id,
     status,
     stage: item.stage,
-    task_id: switching ? undefined : taskId,
+    task_id: preparing || switching ? undefined : taskId,
     error: launch?.error,
     executor:
       launch?.recovery?.executor ??
@@ -145,14 +152,15 @@ export async function startItem(
     status.status === 'unconfirmed'
   )
     return Response.json(status, { status: status.status === 'started' ? 200 : 202, headers });
+  if (status.status === 'failed')
+    current = (await ctx.items.read(endpoint)).items.find((row) => row.id === id);
+  if (!current) throw new AgentError(t('workItemNotFound'), 404);
+  // Another caller may have reserved the same launch while this one read the ledger.
   if (ctx.startingItems.get(key) === launchId)
     return Response.json(
       { ...status, status: 'starting', request_id: launchId },
       { status: 202, headers },
     );
-  if (status.status === 'failed')
-    current = (await ctx.items.read(endpoint)).items.find((row) => row.id === id);
-  if (!current) throw new AgentError(t('workItemNotFound'), 404);
   if (ctx.startingItems.has(key)) throw new AgentError(t('theTaskIsStarting'), 409);
   if (latest?.status === 'queued' && !selection?.queueKey)
     throw new AgentError(t('queuedNotice'), 409);
@@ -195,7 +203,13 @@ export async function startItem(
     const latestState = await ctx.items.readAfterWrites(endpoint);
     if (latestState.items.find((row) => row.id === id)?.updatedAt !== current.updatedAt)
       throw new AgentError(t('planChanged'), 409);
-    const snapshot = await workSnapshot(ctx);
+    const snapshot = await dispatchSnapshot(
+      ctx,
+      endpoint,
+      current,
+      selectedExecutor,
+      selection?.fallbackExecutor,
+    );
     const runtime = ctx.current();
     const selected = snapshot.endpoint === endpoint && runtime.endpoint === endpoint;
     if (selection?.queueKey && (!selected || !snapshot.subagentReady))
@@ -205,6 +219,15 @@ export async function startItem(
     if (previousRun) await requireCollectedRun(ctx, endpoint, previousRun);
     const roots = new Set(current.runIds);
     const byId = new Map(snapshot.tasks.map((task) => [task.id, task]));
+    if (
+      current.runIds.some((runId) => {
+        const task = byId.get(runId);
+        return task
+          ? task.status === 'unknown'
+          : !latestState.results.some((row) => row.taskId === runId);
+      })
+    )
+      throw new AgentError(t('waitForPreviousTurn'), 409);
     const busy = snapshot.tasks.some(
       (task) => isActiveTaskStatus(task.status) && roots.has(rootTaskId(task.id, byId)),
     );
@@ -298,9 +321,19 @@ export async function startItem(
         : automatic || !previousRun
           ? workPrerequisites(current, data.items)
           : [];
+    const versions: WorkInputVersion[] = [];
+    const fullInputs = new Map<number, string>();
     for (const row of upstream) {
       const review = automatic?.key === 'handoff';
       const delivery = review ? reviewTarget : workAcceptedDelivery(row);
+      if (!review && delivery?.deliveryVersion)
+        versions.push({
+          itemId: row.id,
+          title: row.title,
+          resultId: delivery.resultId,
+          deliveryVersion: delivery.deliveryVersion,
+          planVersion: row.acceptedPlanVersion ?? delivery.planVersion,
+        });
       const taskId = row.activeRun?.taskId || row.runIds.at(-1);
       const outcome = delivery
         ? data.results.find((result) => result.id === delivery.resultId)
@@ -308,11 +341,20 @@ export async function startItem(
       const files = (delivery?.files || outcome?.files)?.map((file) =>
         review ? file.source : file.path,
       );
-      const input = files?.length
-        ? files.join('\n')
-        : outcome?.summary.slice(review ? -1400 : -300);
-      if (review) add(input, executorPrompt.reviewInput);
-      else add(executorPrompt.prerequisite(row.title, input, workPromptStages[row.stage]));
+      const text = files?.length ? files.join('\n') : outcome?.summary;
+      const limit = review ? 1400 : 300;
+      const excerpt =
+        !files?.length && text && text.length > limit ? '…' + text.slice(-limit) : text;
+      const section = sections.length;
+      if (review) add(excerpt, executorPrompt.reviewInput);
+      else add(executorPrompt.prerequisite(row.title, excerpt, workPromptStages[row.stage]));
+      if (sections.length > section && text && text !== excerpt)
+        fullInputs.set(
+          section,
+          review
+            ? executorPrompt.reviewInput + text
+            : executorPrompt.prerequisite(row.title, text, workPromptStages[row.stage]),
+        );
     }
     if (reviewTarget)
       add(executorPrompt.review(reviewTarget, current.handoff?.requireHumanAcceptance));
@@ -357,6 +399,22 @@ export async function startItem(
       if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= workDispatchBytes)
         brief += '\n' + input;
     }
+    if (!reviewTarget) {
+      const receipt = '\n' + workInputReceipt;
+      if (Buffer.byteLength(brief + receipt) <= workDispatchBytes) brief += receipt;
+    }
+    // Expand excerpts only after reserving the task, decisions, workspace and receipt instructions.
+    if (fullInputs.size) {
+      const suffix = brief.slice(sections.join('\n').length);
+      let remaining = workDispatchBytes - Buffer.byteLength(brief);
+      for (const [index, text] of fullInputs) {
+        const extra = Buffer.byteLength(text) - Buffer.byteLength(sections[index]);
+        if (extra > remaining) continue;
+        sections[index] = text;
+        remaining -= extra;
+      }
+      brief = sections.join('\n') + suffix;
+    }
     const sourceSceneId =
       current.sourceSceneId && ctx.host.sceneIds().includes(current.sourceSceneId)
         ? current.sourceSceneId
@@ -368,6 +426,7 @@ export async function startItem(
       submittedAt: Date.now(),
       planVersion,
       goalRevision,
+      inputs: versions.length ? versions : undefined,
       promptHash: createHash('sha256').update(brief).digest('hex'),
       instruction: selection?.instruction,
       workflowReview: reviewDefault,
@@ -734,6 +793,12 @@ async function saveLaunch(
   return ctx.items.update(endpoint, (state) => {
     const item = state.items.find((row) => row.id === id);
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
+    if (
+      launch.status === 'starting' &&
+      !launch.recovery?.nativeId &&
+      launch.recovery?.inputs?.some((input) => workInputChanged(input, state.items))
+    )
+      throw new AgentError(t('prerequisiteChanged'), 409);
     if (startRule) {
       const rule = item[startRule];
       if (

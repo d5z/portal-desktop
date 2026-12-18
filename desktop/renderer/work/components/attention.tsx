@@ -6,7 +6,11 @@ import { t as commonText } from '../../shared/locales/common';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DesktopAPI } from '../../../shared/types';
-import { workNeedsAttention, type WorkAttentionEntry } from '../../../shared/work/domain';
+import {
+  workAcceptanceNotice,
+  workNeedsAttention,
+  type WorkAttentionEntry,
+} from '../../../shared/work/domain';
 import { localFileReference } from '../../../shared/files/local';
 import { FileTypeIcon } from '../../shared/components/file-type-icon';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -154,6 +158,8 @@ export function WorkAttention({
   const linkedGoals = task && attentionGoals(work.snapshot?.items ?? [], work.projects)(task);
   const goals = linkedGoals && work.goals.filter((goal) => linkedGoals.has(goal.id));
   const resultId = kinds.includes('review') ? current?.latestResultId : undefined;
+  const impact =
+    resultId && current && workAcceptanceNotice(current.id, work.snapshot?.items ?? []);
   const { result, summary, notice } = useDeliverySummary(work, resultId);
   const files = task?.executions?.find((run) => run.resultId === resultId)?.files ?? result?.files;
   const body = deliveryText(summary, files, 'body');
@@ -305,6 +311,7 @@ export function WorkAttention({
             ))}
           </ul>
         )}
+        {impact && <p>{impact}</p>}
         {notice && <p role="status">{notice}</p>}
         {filePath ? (
           <details className={styles.file}>

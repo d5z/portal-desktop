@@ -1,3 +1,5 @@
+import { portalGuide } from '../../desktop/shared/chat/portal-context';
+import { fitsInlineGuide } from '../../desktop/shared/chat/guide';
 import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { composerCommandQuery, insertComposerCommand, matchingComposerCommands, parseComposerCommands } from '../../desktop/renderer/chat/models/composer-commands';
@@ -64,7 +66,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`goal.get id=${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`project.get id=${project}`, `projectId 固定为 ${project}`, 'task.create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],
-    [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：待审核`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
+    [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：待验收`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
   ] as const;
   for (const [visible, instructions] of inputs) {
     const request = composerGuide(visible, false, undefined, undefined, 'desktop-scene');
@@ -131,6 +133,31 @@ it('exposes Work and its client operations through slash commands without leakin
   const scoped = composerGuide(text, false, undefined, undefined, 'desktop-work-scene');
   expect(scoped).toBe(request);
   expect(scoped).not.toContain(text);
+});
+
+it('keeps the actionable /work examples inline and out of ordinary messages', () => {
+  const guide = composerGuide('/work 这两项进展如何？', false);
+  const portal = portalGuide({
+    scene_id: 'room',
+    scene_meta: { client: 'desktop', scene_label: 'Room', portal_name: '测'.repeat(128), portal_status: 'running' },
+  });
+  expect(fitsInlineGuide(portal + '\n' + guide)).toBe(true);
+  expect(guide).toContain('latest_run.id');
+  for (const operation of ['task.create.help', 'task.create-status', 'run.status', 'run.request-status'])
+    expect(guide).toContain(operation);
+  const examples = guide.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+  expect(examples.map(example => example.operation)).toEqual([
+    'task.list', 'task.get', 'task.create', 'task.update', 'run.start', 'run.send',
+  ]);
+  expect(composerGuide('这两项进展如何？', false)).not.toContain('task.create.help');
+});
+
+it('leaves room for the confirmed plan references without generic /work examples', () => {
+  const message = '/work 我已确认以下目标方案，请按此创建：河岸手册\n【纳入的步骤】\n制作日程\n【执行方式】\n仅登记';
+  const guide = composerGuide(message, false);
+  expect(guide).toContain('portal_work');
+  expect(guide).not.toContain('task.create.help');
+  expect(guide).not.toContain('run.send');
 });
 
 it('recognizes only explicit leading slash commands, including aliases and combinations', () => {

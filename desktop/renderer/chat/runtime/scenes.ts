@@ -1,15 +1,18 @@
 import { attachmentFetch, hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { isActiveStream } from './recovery';
+import { attachmentRequestSignal } from '../../../shared/files/attachments';
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import { attachmentTimeline } from '../attachments/services/timeline';
 import {
   AttachmentMessages,
+  type AttachmentMessage,
   attachmentMessageReader,
   releaseAttachmentMessageReader,
   messageReferences,
 } from '../attachments/services/messages';
+import { createTranscriptMemory } from '../history/transcript-memory';
 import { createSceneOutbox } from './outbox';
 import type { SceneSession } from './types';
 import {
@@ -81,7 +84,6 @@ export function createSceneRuntime(
       // needs to appear without a focus change or manual refresh.
       await owner.runtime.reconcileHistory({ preserve: true });
       for (const session of sessions.values()) session.runtime.settleHistoryReply();
-      publish();
     } catch {
       /* A failed observation must not clear valid work. Retry below. */
     } finally {
@@ -105,11 +107,12 @@ export function createSceneRuntime(
       return attachmentFetch(attachmentEndpoint, path, {
         ...init,
         headers,
-        signal: AbortSignal.any([
+        signal: attachmentRequestSignal(
+          path,
+          init.method ?? 'GET',
           signal,
           attachmentLifetime.signal,
-          AbortSignal.timeout(path.startsWith('/api/attachments?') ? 330000 : 60000),
-        ]),
+        ),
       });
     };
   }
@@ -119,7 +122,7 @@ export function createSceneRuntime(
   // History can replace a row or reconcile an echo in place. Key parsed footers
   // by the bubble, invalidating only user text that actually changed.
   const references = new WeakMap<Message, string[]>();
-  let indexedItems: ChatItem[] | undefined,
+  let indexedItems: WeakRef<ChatItem[]> | undefined,
     indexedLength = 0;
   function onUserTextChanged(message: Message) {
     references.delete(message);
@@ -132,22 +135,28 @@ export function createSceneRuntime(
     references.set(message, ids);
     return ids;
   }
+  function applyViews(item: Message, views: AttachmentMessage[]) {
+    item.attachmentViews = views;
+    item.attachmentEndpoint = attachmentEndpoint;
+    if (views[0].channel !== 'portal') item.label = views[0].channel;
+    if (!item.sceneId) {
+      item.sceneId = views[0].scene_id;
+      item.sceneLabel = views[0].scene_label;
+    }
+  }
+  const isTransferring = (view: AttachmentMessage) =>
+    !['failed', 'cancelled'].includes(view.delivery_status) &&
+    view.parts.some(
+      (part) =>
+        part.type === 'attachment' &&
+        ['receiving', 'uploaded', 'parsing'].includes(part.parse_status),
+    );
   const externallyActive = () =>
-    state.items
-      .flatMap((item) =>
-        item.kind === 'message' && !item.queued && item.sceneId === state.currentScene.sceneId
-          ? item.attachmentViews || []
-          : [],
-      )
-      .filter(
-        (view) =>
-          !['failed', 'cancelled'].includes(view.delivery_status) &&
-          view.parts.some(
-            (part) =>
-              part.type === 'attachment' &&
-              ['receiving', 'uploaded', 'parsing'].includes(part.parse_status),
-          ),
-      );
+    state.items.flatMap((item) =>
+      item.kind === 'message' && !item.queued && item.sceneId === state.currentScene.sceneId
+        ? item.attachmentViews?.filter(isTransferring) || []
+        : [],
+    );
   async function syncAttachmentViews(discover = false) {
     if (!gatewayAttachments || disposed) return;
     if (attachmentSyncing) {
@@ -190,19 +199,40 @@ export function createSceneRuntime(
           });
       }
       state.items = attachmentTimeline(state.items);
-      // Resolve accepted rows by stable history references, independently of pending.
-      for (const item of [...state.items]) {
+      // The viewport reads settled history. Only the latest question, pending
+      // deliveries and live transfers need reconciliation without a mounted row.
+      const latest = state.items.findLast(
+        (item) =>
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          !item.queued &&
+          inCurrentScene(item, state.currentScene),
+      );
+      const pendingViews = new Map(pending.map((view) => [view.message_id, view]));
+      const confirmed = new Set<string>();
+      for (const item of state.items) {
         if (item.kind !== 'message' || item.role !== 'user') continue;
         const ids = attachmentIds(item);
         const wanted = ids.length ? ids : item.attachmentViews?.map((v) => v.message_id) || [];
         if (!wanted.length) continue;
+        const current = item.attachmentViews;
+        if (item !== latest && !current?.length && !wanted.some((id) => pendingViews.has(id)))
+          continue;
+        if (
+          current?.length === wanted.length &&
+          current.every(
+            (view, index) =>
+              view.delivery_status === 'accepted' &&
+              view.message_id === wanted[index] &&
+              !refreshIds.has(view.message_id) &&
+              !pendingViews.has(view.message_id),
+          )
+        ) {
+          if (item.historySeq) for (const id of ids) confirmed.add(id);
+          continue;
+        }
         const views = await Promise.all(
-          wanted.map((id) =>
-            messageViews.get(
-              id,
-              !pending.some((view) => view.message_id === id) && refreshIds.has(id),
-            ),
-          ),
+          wanted.map((id) => pendingViews.get(id) ?? messageViews.get(id, refreshIds.has(id))),
         ).catch(() => null);
         if (!views || references.get(item) !== ids) continue;
         if (disposed) return;
@@ -222,29 +252,24 @@ export function createSceneRuntime(
                 view.message_id,
                 { delivery_status: 'accepted' },
               );
-              messageViews.cache.set(view.message_id, views[index]);
+              messageViews.remember(views[index]);
             } catch {
               /* History is retained even if the status update is unavailable. */
             }
           }
-        item.attachmentViews = views;
-        item.attachmentEndpoint = attachmentEndpoint;
-        if (views[0]?.channel !== 'portal') item.label = views[0].channel;
-        if (!item.sceneId && views[0]) {
-          item.sceneId = views[0].scene_id;
-          item.sceneLabel = views[0].scene_label;
-        }
-        if (item.historySeq) {
-          state.items = state.items.filter(
-            (other) =>
-              other === item ||
-              other.kind !== 'message' ||
-              other.historySeq ||
-              other.queued ||
-              !other.attachmentViews?.some((v) => ids.includes(v.message_id)),
-          );
-        }
+        if (disposed) return;
+        if (references.get(item) !== ids || !state.items.includes(item)) continue;
+        applyViews(item, views);
+        if (item.historySeq) for (const id of ids) confirmed.add(id);
       }
+      if (confirmed.size)
+        state.items = state.items.filter(
+          (item) =>
+            item.kind !== 'message' ||
+            item.historySeq ||
+            item.queued ||
+            !item.attachmentViews?.some((view) => confirmed.has(view.message_id)),
+        );
 
       await outbox.reconcile('attachments');
       publish();
@@ -340,12 +365,13 @@ export function createSceneRuntime(
     if (
       gatewayAttachments &&
       outbox.ready &&
-      (indexedItems !== state.items || indexedLength !== state.items.length)
+      (indexedItems?.deref() !== state.items || indexedLength !== state.items.length)
     ) {
-      indexedItems = state.items = attachmentTimeline(state.items);
-      indexedLength = indexedItems.length;
+      state.items = attachmentTimeline(state.items);
+      indexedItems = new WeakRef(state.items);
+      indexedLength = state.items.length;
       let added = false;
-      for (const item of indexedItems) {
+      for (const item of state.items) {
         if (item.kind !== 'message' || item.role !== 'user' || references.has(item)) continue;
         if (attachmentIds(item).length) added = true;
       }
@@ -510,8 +536,26 @@ export function createSceneRuntime(
     return session;
   }
   owner = selected = sessionFor(state.currentScene);
+  // The first stream owns shared storage, but its scene proxy keeps its own display settings.
+  const transcript = createTranscriptMemory(state, owner.runtime);
   let selection = Promise.resolve();
   return {
+    attachmentViewsLoaded(item, views) {
+      if (
+        disposed ||
+        !desktopAttachments ||
+        !state.items.includes(item) ||
+        item.attachmentViews?.length
+      )
+        return;
+      const ids = attachmentIds(item);
+      if (ids.length !== views.length || views.some((view, i) => view.message_id !== ids[i]))
+        return;
+      applyViews(item, views);
+      publish();
+      if (views.some((view) => view.delivery_status !== 'accepted' || isTransferring(view)))
+        void syncAttachmentViews();
+    },
     updateSceneTasks(tasks, subagentReady = state.subagentReady) {
       state.subagentReady = subagentReady === true;
       state.sceneTasks = tasks;
@@ -586,6 +630,7 @@ export function createSceneRuntime(
     },
     dispose() {
       disposed = true;
+      transcript.dispose();
       attachmentLifetime.abort();
       releaseAttachmentMessageReader(cacheScope, messageViews);
       clearTimeout(attachmentPoll);
@@ -600,6 +645,9 @@ export function createSceneRuntime(
       state.historyRefreshing = true;
       state.changed();
       try {
+        if (state.historyScope === 'current')
+          await owner.runtime.restoreSceneHistory(state.currentScene);
+        if (disposed) return;
         await owner.runtime.refreshHistory();
         if (!disposed)
           for (const session of sessions.values()) session.runtime.settleHistoryReply();
@@ -644,7 +692,8 @@ export function createSceneRuntime(
     importLegacyHistory: () => owner.runtime.importLegacyHistory(),
     historySearchCache: () => owner.runtime.historySearchCache(),
     revealHistory: (rows) => owner.runtime.revealHistory(rows),
-    loadOlderHistory: (...args) => owner.runtime.loadOlderHistory(...args),
+    observeTranscript: transcript.observeTranscript,
+    loadOlderHistory: transcript.loadOlderHistory,
     loadHistoryTarget: (...args) => owner.runtime.loadHistoryTarget(...args),
     rememberConnectorRecord: (...args) => owner.runtime.rememberConnectorRecord(...args),
   };

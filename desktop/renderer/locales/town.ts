@@ -696,7 +696,6 @@ export const messages = {
     en: 'Requesting pairing from {authChatBeing}. Allow up to 90 seconds…',
     zh: '正在向 {authChatBeing} 申请配对，等待回复，最多 90 秒…',
   },
-  connectedToTown: { en: 'Connected to Town.', zh: '已连接 Town。' },
   enterAPairingCodeManually: {
     en: 'Enter a pairing code manually.',
     zh: '可手动获取并输入配对码。',

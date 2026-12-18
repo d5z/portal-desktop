@@ -1,5 +1,6 @@
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import type { StreamContext, StreamOptions } from './types';
+import type { AttachmentContext } from '../../../shared/chat/guide';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
 import { parseComposerCommands } from '../models/composer-commands';
@@ -12,7 +13,7 @@ import type { createHistorySync } from '../history/sync';
 
 type StreamSendOptions = ChatSendOptions & {
   guide?: string;
-  attachmentContext?: { client_ref: string; guide: string };
+  attachmentContext?: AttachmentContext;
   queuedMessage?: Message;
   isManualRetry?: boolean;
   attachmentDelivery?(status: 'sending' | 'accepted' | 'failed' | 'unknown'): Promise<void>;
@@ -204,11 +205,7 @@ export function createMessageSender(
         body: JSON.stringify({
           message: spliceMsg,
           session_id: turn.sessionId,
-          ...browserScenePayload(
-            state.currentScene,
-            guide,
-            sendOptions.attachmentContext?.client_ref,
-          ),
+          ...browserScenePayload(state.currentScene, guide, sendOptions.attachmentContext),
           ...(files.length
             ? {
                 attachments: files.map((f) => ({
@@ -389,7 +386,7 @@ export function createMessageSender(
       attachments?: { media_type: string; data: string }[];
     } = {
       message: msg,
-      ...browserScenePayload(sendingScene, guide, sendOptions.attachmentContext?.client_ref),
+      ...browserScenePayload(sendingScene, guide, sendOptions.attachmentContext),
     };
     if (turn.sessionId) body.session_id = turn.sessionId;
     if (filesToSend.length) {

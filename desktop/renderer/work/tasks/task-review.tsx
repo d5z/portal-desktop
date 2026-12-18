@@ -1,6 +1,12 @@
 import { t } from '../../locales/work';
 import { useMemo, type ReactNode } from 'react';
-import type { WorkItem, WorkExecutionVersion } from '../../../shared/work/domain';
+import {
+  beingReviewState,
+  workInputs,
+  workAcceptanceNotice,
+  type WorkItem,
+  type WorkExecutionVersion,
+} from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
@@ -46,6 +52,9 @@ export function WorkTaskReview({
   const deliveryThread = work.threads.find((thread) =>
     thread.tasks.some((task) => task.id === run.taskId),
   );
+  const beingReview = beingReviewState(item);
+  const inputs = workInputs(item, run.taskId, work.snapshot?.items ?? []);
+  const impact = pending && workAcceptanceNotice(item.id, work.snapshot?.items ?? []);
   const currentPlan = item.planHistory?.at(-1);
   const changedPlan =
     pending && currentPlan && currentPlan.version !== (run.planVersion ?? 1)
@@ -136,6 +145,29 @@ export function WorkTaskReview({
             </details>
           )}
         </WorkDeliveryRow>
+        {!!inputs.length && (
+          <section aria-label={t('usedDeliveries')}>
+            <h4>{t('usedDeliveries')}</h4>
+            {inputs.map((input) => (
+              <div key={input.itemId}>
+                {work.snapshot?.items?.some((row) => row.id === input.itemId) ? (
+                  <WorkButton onClick={() => work.openDelivery(input.itemId, input.resultId)}>
+                    {input.title} · v{input.deliveryVersion}
+                  </WorkButton>
+                ) : (
+                  <span>
+                    {input.title} · v{input.deliveryVersion}
+                  </span>
+                )}
+                {input.changed && (
+                  <p role="status" className={styles.hint}>
+                    {t('upstreamChanged')}
+                  </p>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
         {changedPlan && (
           <section aria-label={t('currentAcceptanceRequirements')}>
             <h4>
@@ -155,9 +187,14 @@ export function WorkTaskReview({
             />
           </section>
         )}
+        {impact && <p className={styles.hint}>{impact}</p>}
         {automaticReview && run === currentDelivery && (
           <p className={styles.hint} role="status">
-            {t('automaticReviewHint')}
+            {beingReview === 'sent'
+              ? t('waitingForBeingToStart')
+              : beingReview === 'pending'
+                ? t('verificationRequestPending')
+                : t('automaticReviewHint')}
           </p>
         )}
         <WorkDeliveryChecks

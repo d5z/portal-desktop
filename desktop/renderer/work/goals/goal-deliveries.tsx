@@ -6,7 +6,13 @@ import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkIcon } from '../../shared/icons/work-icon';
-import { workVerdicts, type WorkItem, type WorkTaskDelivery } from '../../../shared/work/domain';
+import {
+  workInputs,
+  workReviewExecution,
+  workVerdicts,
+  type WorkItem,
+  type WorkTaskDelivery,
+} from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
 import { WorkMaterialLink } from '../components/artifacts';
 import styles from '../work.module.scss';
@@ -134,7 +140,14 @@ export function GoalDeliveries({
             <details {...work.disclosure('goal-delivery:' + item.id)}>
               <summary title={item.title}>
                 <WorkIcon name="file" width="16" height="16" />
-                <span>{item.title}</span>
+                <span>
+                  {item.title}
+                  {workInputs(
+                    item,
+                    workReviewExecution(item)?.taskId,
+                    work.snapshot?.items ?? [],
+                  ).some((input) => input.changed) && <small> · {t('upstreamChanged')}</small>}
+                </span>
                 <WorkIcon name="chevron-right" width="14" height="14" />
               </summary>
               <GoalTaskDelivery

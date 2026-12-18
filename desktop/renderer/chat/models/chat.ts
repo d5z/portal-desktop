@@ -5,6 +5,7 @@ import {
   readIntelligentUIPreference,
   saveIntelligentUIPreference,
 } from '../../shared/intelligent-ui/context';
+import type { WorkPlanDraft } from '../../shared/models/work-plan-draft';
 import { Store } from '../../shared/models/store';
 import { BeingModel } from './being-model';
 import { appendComposerDraft } from './composer-commands';
@@ -29,9 +30,6 @@ export interface Attachment {
   uploadKey?: string;
   attachmentId?: string;
   jobId?: string;
-  resultId?: string;
-  parseFailed?: boolean;
-  forceParse?: boolean;
 }
 export type PendingAttachment = Attachment & { draftId: number };
 export interface Message extends MessageScene {
@@ -154,6 +152,7 @@ export class ChatState extends ChatEnvironment {
   set historyEpoch(epoch: string | null) {
     if (this.epoch === epoch) return;
     this.epoch = epoch;
+    this.workPlanDrafts = new Map();
     this.uiSnapshotStore = new UISnapshotStore();
     this.intelligentUISnapshots = {};
   }
@@ -180,6 +179,7 @@ export class ChatState extends ChatEnvironment {
     if (this.intelligentUIForMessage && scene === (this.currentScene.sceneId || 'global'))
       this.frameChanged();
   }
+  workPlanDrafts = new Map<string, WorkPlanDraft>();
   workSplits?: {
     sceneId: string;
     progress: import('../../../shared/work/split').WorkSceneProgress | null;
@@ -308,6 +308,7 @@ export interface ChatSendOptions {
 }
 
 export interface ChatRuntime {
+  attachmentViewsLoaded(message: Message, views: NonNullable<Message['attachmentViews']>): void;
   updateSceneTasks(
     tasks: import('../../../shared/subagent/tasks').SceneTask[],
     subagentReady?: boolean,
@@ -328,6 +329,7 @@ export interface ChatRuntime {
     seq: number,
     record: import('../../../shared/chat/connectors').ChatConnectorRecord,
   ): void;
+  observeTranscript(ids: string[], following: () => boolean): () => void;
   loadOlderHistory(before?: number, signal?: AbortSignal): Promise<number | null>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   legacyHistoryAvailable(): Promise<boolean>;

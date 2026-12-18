@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-const { outputFiles } = await build({ entryPoints: ['desktop/renderer/chat/history/history-cache.ts'], bundle: true, write: false, format: 'iife', globalName: 'HistoryCacheModule', platform: 'browser' });
+const { outputFiles } = await build({ stdin: {
+  resolveDir: process.cwd(),
+  contents: `export * from './desktop/renderer/chat/history/history-cache';
+    export {readHistoryPage} from './desktop/renderer/chat/history/pagination';`,
+}, bundle: true, write: false, format: 'iife', globalName: 'HistoryCacheModule', platform: 'browser' });
 const server = createServer((request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Isolated cache test</title>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let browser;
@@ -59,6 +63,34 @@ try {
     [1, 'updated question', 'old', 'Known room', '2026-10-01T00:00:00Z'],
     [2, 'updated reply', 'old', 'Known room', '2026-10-01T00:00:00Z'],
   ]);
+  const repaired = await page.evaluate(async () => {
+    const { HistoryCache, readHistoryPage } = HistoryCacheModule;
+    const cache = new HistoryCache(location.origin + '/disconnected', 'v1');
+    const rows = Array.from({length: 61}, (_, i) => ({
+      seq: i + 1, role: 'user', content: 'line ' + i, scene_id: i % 2 ? 'other' : 'room',
+    }));
+    await cache.write([...rows.slice(0, 5), ...rows.slice(40)], 61);
+    const queries = [];
+    const read = before => readHistoryPage(cache, before, {direction: 'prev'},
+      row => row.scene_id === 'room', () => true, async after => {
+        queries.push(after);
+        return rows.slice(after, after + 9);
+      });
+    const nearest = await read(61);
+    const missing = await read(nearest[0].seq);
+    const offline = await read(41);
+    const {lastSeq} = await cache.read(1);
+    cache.close();
+    return {
+      nearest: nearest.map(row => row.seq), missing: missing.map(row => row.seq),
+      offline: offline.map(row => row.seq), queries, lastSeq,
+    };
+  });
+  const odds = (first, count) => Array.from({length: count}, (_, i) => first + i * 2);
+  assert.deepEqual(repaired, {
+    nearest: odds(41, 10), missing: odds(7, 17), offline: odds(1, 20),
+    queries: [5, 14, 23, 32], lastSeq: 61,
+  });
   const migration = await page.evaluate(async () => {
     const { HistoryCache, historyCacheDatabaseName } = HistoryCacheModule;
     const endpoint = location.origin + '/legacy';

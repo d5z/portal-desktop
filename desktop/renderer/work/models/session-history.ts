@@ -3,7 +3,53 @@ import {
   type SceneTask,
   type SubagentTaskDetail,
 } from '../../../shared/subagent/tasks';
-import { workThreads } from '../../../shared/work/view';
+import { workRunOwner, type WorkItem } from '../../../shared/work/domain';
+import {
+  beingTaskActions,
+  workSessionStages,
+  workStatus,
+  workThreads,
+} from '../../../shared/work/view';
+import { t } from '../../locales/work';
+import { workDraftLink } from '../../shared/lib/navigation';
+
+export function sessionDiscussion(title: string, run: SceneTask, items: WorkItem[]) {
+  const reference = workDraftLink(title, run.id);
+  if (workSessionStages[run.status] !== 'blocked') return t('sessionDraft', { reference });
+  const owner = workRunOwner(items, run.id);
+  const reason =
+    run.error ||
+    (owner?.executions?.at(-1)?.taskId === run.id && owner.reason) ||
+    workStatus[run.status];
+  return beingTaskActions().blocked.draft(
+    owner ? workDraftLink(owner.title, owner.id) : reference,
+    reason,
+    owner && reference,
+  );
+}
+
+export type ProjectSession = { id: string; title: string; run: SceneTask; number?: number };
+
+export function projectSessions(threads: ReturnType<typeof workThreads>, entries: WorkItem[]) {
+  // The project task list already resolves moved tasks and excludes hidden or removed sessions.
+  const owners = new Map<string, { item: WorkItem; number?: number }>();
+  for (const item of entries) {
+    item.runIds.forEach((id, index) =>
+      owners.set(id, { item, number: item.runIds.length > 1 ? index + 1 : undefined }),
+    );
+  }
+  const groups = new Map<string, ProjectSession[]>();
+  for (const thread of threads) {
+    const owner = owners.get(thread.id);
+    if (!owner) continue;
+    const { item, number } = owner;
+    const projectId = item.projectId || 'unassigned';
+    const sessions = groups.get(projectId) ?? [];
+    sessions.push({ id: thread.id, title: item.title, run: thread.tasks.at(-1)!, number });
+    groups.set(projectId, sessions);
+  }
+  return groups;
+}
 
 /** One Being's session history. WorkModel owns selection and decides which reads can commit. */
 export class SessionHistory {

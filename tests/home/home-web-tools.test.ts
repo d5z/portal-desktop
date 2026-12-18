@@ -5,7 +5,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { ClientCommandServer } from '../../desktop/main/chat/client-server';
+import { ClientCommandServer } from '../../desktop/main/portal/client-server';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { HomeClient } from '../../desktop/main/home/client';
 import { HomeService } from '../../desktop/main/home/service';
@@ -88,7 +88,7 @@ it('discovers Home schemas and calls them over the authenticated native channel'
   const home = new HomeService(client, { open() {}, close() {} }, () => connection, () => {}, () => web.close());
   home.contextChanged();
   const key = path.join(directory, 'client.json');
-  const commands = new ClientCommandServer(key, () => connection.endpoint, (request, signal) => web.execute(request.args, signal));
+  const commands = new ClientCommandServer(key, () => connection.endpoint, {'home-web':(request, signal) => web.execute(request.args, signal)});
   try {
     await once(server, 'listening');
     fixture.socket = `ws://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;

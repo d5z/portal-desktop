@@ -4,7 +4,7 @@ import { WorkGraph } from '../work-graph';
 import { Icon } from '../../icons/icon';
 import styles from '../work-plan.module.scss';
 import { useId, type ReactNode } from 'react';
-import type { PlanStep, RowEditor } from './row-editor';
+import type { PlanStep, RowEditor } from '../../models/work-plan-draft';
 
 export function dependencyLabel(after: number[]) {
   return after.length

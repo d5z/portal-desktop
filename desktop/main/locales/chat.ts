@@ -294,18 +294,9 @@ export const messages = {
     en: 'Unknown conversation action. Use the scene capability of portal_client for help.',
     zh: '未知对话操作。请用 portal_client 的 scene 能力查看用法。',
   },
-  invalidConversationCommandArguments: {
-    en: 'Invalid conversation command arguments.',
-    zh: '无效的对话命令参数。',
-  },
   mainConversationRequired: {
     en: 'Return to the main chat to create, rename, or remove a conversation.',
     zh: '请回到主对话后创建、改名或移除对话。',
-  },
-  noArguments: { en: 'no arguments', zh: '无参数' },
-  sceneArguments: {
-    en: 'Call scene.{operation} with {value}.',
-    zh: '请使用 {value} 调用 scene.{operation}。',
   },
   conversationNotFoundOnThisDevice: {
     en: 'Conversation not found on this device.',
@@ -331,6 +322,7 @@ export const messages = {
     en: 'This operation is too long to display in full. Split it into smaller requests.',
     zh: '操作过长，无法完整展示审批内容，请拆分操作',
   },
+  executionDisabled: { en: 'Command execution is disabled.', zh: '命令执行已关闭。' },
   toolApproval: { en: 'Tool approval', zh: '工具操作审批' },
   allowToolToRunThisOperation: {
     en: 'Allow {tool} to run this operation once?',

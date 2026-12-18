@@ -9,6 +9,7 @@ import type { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { createTrustedHandler } from '../../desktop/main/app/ipc';
 import { DesktopLifecycle } from '../../desktop/main/app/lifecycle';
 import { MutationQueue } from '../../desktop/main/app/mutations';
+import { windowPresentation } from '../../desktop/main/app/window-presentation';
 import type { invoke } from '../../desktop/preload/ipc';
 import { initializeLocale, locale, localeRuntime, type LanguagePreference } from '../../desktop/shared/i18n';
 import type { DesktopAPI } from '../../desktop/shared/types';
@@ -126,6 +127,17 @@ describe('trusted desktop IPC', () => {
     vi.spyOn(owner, 'isVisible').mockReturnValue(false);
     expect((await showConfirmation(owner, prompt)).response).toBe(-1);
     expect(await invoke('beings:confirmation-pending')).toBeNull();
+  });
+
+  it('cancels an installation when closing hides the window without a native hide event', async () => {
+    const { handle, owner, invoke } = setup();
+    registerConfirmationIpc(handle, () => owner);
+    Object.assign(owner, { isResizable: () => true, isFullScreen: () => false, hide: vi.fn() });
+    const install = showConfirmation(owner, { title: 'Plugin', message: 'Install?', buttons: ['Cancel', 'Install'] });
+    await windowPresentation(owner).hide();
+    expect(owner.hide).toHaveBeenCalledOnce();
+    expect(await invoke('beings:confirmation-pending')).toBeNull();
+    expect((await install).response).toBe(-1);
   });
 
   it.each(['navigate', 'hide', 'closed', 'crash', 'shutdown'])('cancels all requests on %s', async reason => {

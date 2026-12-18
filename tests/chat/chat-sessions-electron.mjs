@@ -216,10 +216,12 @@ review: try {
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
   if (dockSpacing) {
+    const viewport = () => chat.locator('#messages').boundingBox();
+    const beforeDock = await viewport();
     const scene = await page.evaluate(async () => (await window.beings.snapshot()).chatScene.scene_id);
     await application.evaluate(async (_, { scene, directory }) => {
       const { work } = globalThis.fixture;
-      const call = async (name, fields) => JSON.parse(await work.context(name + ' ' + JSON.stringify(fields), undefined, scene));
+      const call = async (name, fields, target = scene) => JSON.parse(await work.context(name + ' ' + JSON.stringify(fields), undefined, target));
       const { project } = await call('add-project', { directory });
       const running = await call('create', { title: '整理本周用户研究', projectId: project.id, executor: 'internal' });
       await call('run', { item_id: running.id });
@@ -228,12 +230,17 @@ review: try {
         projectId: project.id,
       });
       await call('ask', { item_id: attention.id, prompt: '首版先验证哪个页面？', options: ['首页', '详情页'] });
+      const other = await call('create', { title: '跟进旧方案', projectId: project.id, executor: 'internal' }, 'feishu-shared');
+      await call('run', { item_id: other.id }, 'feishu-shared');
     }, { scene, directory });
     const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
     const toggle = dock.getByRole('button', { name: '任务进度，1 项需要你' });
     const detail = dock.getByRole('dialog', { name: '任务进度详情' });
+    await toggle.waitFor();
+    assert.deepEqual(await viewport(), beforeDock);
     await toggle.click();
     await detail.getByText('首版先验证哪个页面？').waitFor();
+    assert.deepEqual(await viewport(), beforeDock);
     const inspectRows = () => detail.evaluate(panel => {
       const bounds = element => element.getBoundingClientRect();
       const rows = Array.from(panel.querySelectorAll('article[data-phase]'), row => {
@@ -259,18 +266,62 @@ review: try {
     await detail.screenshot({ path: 'test-results/work/chat-progress-linear-spacing.png', animations: 'disabled' });
     await detail.getByRole('button', { name: '关闭浮窗' }).click();
     await detail.waitFor({ state: 'hidden' });
+    assert.deepEqual(await viewport(), beforeDock);
+    const start = await toggle.boundingBox();
+    const x = start.x + start.width / 2, y = start.y + start.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 180, y + 100, { steps: 5 });
+    await page.mouse.up();
+    const moved = await toggle.boundingBox();
+    assert(Math.abs(moved.x - start.x + 180) < 1 && Math.abs(moved.y - start.y - 100) < 1);
+    assert(await detail.isHidden(), 'Releasing a drag must not open the task panel');
+    assert.deepEqual(await viewport(), beforeDock);
+    const switchScene = id => page.evaluate(id => window.fixtureApp.changeChatSession('select', id), id);
+    await switchScene('feishu-shared');
+    const other = await dock.getByRole('button', { name: '任务进度，1 项进行中' }).boundingBox();
+    assert(Math.abs(other.y - moved.y) < 1 && Math.abs(other.x - moved.x) <= Math.abs(other.width - moved.width) + 1,
+      'Another conversation uses the dragged position even when the label width changes');
+    await switchScene(scene);
+    const restoredDock = await toggle.boundingBox();
+    assert(Math.abs(restoredDock.x - moved.x) < 1 && Math.abs(restoredDock.y - moved.y) < 1);
+    await toggle.press('ArrowLeft');
+    assert(Math.abs((await toggle.boundingBox()).x - moved.x + 24) < 1);
     await page.locator('#chat-frame').evaluate(frame => { frame.style.width = '320px'; });
     await toggle.click();
     assert.deepEqual(await inspectRows(), spacing);
     assert(await detail.evaluate(panel => {
       const popup = panel.getBoundingClientRect();
+      const frame = panel.closest('#chat-frame').getBoundingClientRect();
+      const trigger = panel.previousElementSibling.getBoundingClientRect();
       const rowTitle = panel.querySelector('[data-phase="attention"] button > span');
-      return popup.left >= 0 && popup.right <= innerWidth && panel.scrollWidth <= panel.clientWidth &&
+      return trigger.left >= frame.left && trigger.right <= frame.right && popup.top >= trigger.bottom &&
+        popup.left >= frame.left && popup.right <= frame.right && panel.scrollWidth <= panel.clientWidth &&
         rowTitle.scrollWidth > rowTitle.clientWidth;
     }));
     await detail.screenshot({ path: 'test-results/work/chat-progress-linear-spacing-narrow.png', animations: 'disabled' });
+    const narrow = await toggle.boundingBox();
+    await page.mouse.move(narrow.x + 20, narrow.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(beforeDock.x + 1, beforeDock.y + beforeDock.height - 1, { steps: 5 });
+    await page.mouse.up();
+    const bottom = await toggle.boundingBox();
+    const popup = await detail.boundingBox();
+    assert(bottom.x >= beforeDock.x && bottom.y > narrow.y && bottom.y + bottom.height <= (await chat.locator('#input-area').boundingBox()).y);
+    assert(popup && popup.y + popup.height <= bottom.y, 'The open panel follows the trigger above the lower edge');
     assert.deepEqual(errors, []);
-    console.log('PASS chat task dock measured spacing, close/reopen, button alignment and narrow title truncation');
+    await application.close();
+    application = await electron.launch({ args: [path.join(directory, 'main.cjs')], env: { ...process.env } });
+    const restarted = await application.firstWindow();
+    await restarted.emulateMedia({ reducedMotion: 'reduce' });
+    await waitForChatReady(restarted);
+    const restoredToggle = restarted.getByRole('button', { name: '任务进度，1 项需要你' });
+    const restored = await restoredToggle.boundingBox();
+    assert(Math.abs(restored.x - bottom.x) < 1 && Math.abs(restored.y - bottom.y) < 1, 'The lower-left position survives a restart into a wider pane');
+    await restoredToggle.click();
+    const restoredPanel = await restarted.getByRole('dialog', { name: '任务进度详情' }).boundingBox();
+    assert(restoredPanel.y + restoredPanel.height <= restored.y);
+    console.log('PASS task dock drag, keyboard movement, narrow layout and position across conversations and restart');
     break review;
   }
   if (budgetReview) {
@@ -606,9 +657,19 @@ review: try {
   await proposal.getByRole('button',{name:/单页/}).click();
   await proposal.getByRole('button',{name:'完成范围选择'}).click();
   await proposal.getByLabel('纳入任务 3 制作下载页').uncheck();
-  const progressResponse=page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200);
   await proposal.getByRole('button',{name:'返回简要',exact:true}).click();
-  await proposal.getByRole('button',{name:'创建目标',exact:true}).click();
+  // Let the virtual list measure the collapsed card before the next click can
+  // scroll it into view. The reader must still be looking at this proposal.
+  assert(await proposal.evaluate(async card => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const viewport = document.querySelector('#messages').getBoundingClientRect();
+    const bounds = card.getBoundingClientRect();
+    return card.isConnected && bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+  }), 'Collapsing a goal draft must keep the proposal in view');
+  const [progressResponse] = await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200),
+    proposal.getByRole('button',{name:'创建目标',exact:true}).click(),
+  ]);
   const planReceipt=chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'产品官网交付'});
   await planReceipt.getByRole('status').filter({hasText:'已发给 Being'}).waitFor();
   assert(await planReceipt.getByRole('region',{name:'范围选择'}).isHidden());
@@ -616,7 +677,7 @@ review: try {
   await planReceipt.getByRole('button',{name:'编辑原草案'}).click();
   assert(await proposal.getByRole('button',{name:'返回提交记录',exact:true}).isVisible());
   assert(!(await proposal.getByLabel('纳入任务 3 制作下载页').isChecked()));
-  assert(Array.isArray((await (await progressResponse).json()).records));
+  assert(Array.isArray((await progressResponse.json()).records));
   const split=chat.getByRole('region',{name:'方案确认记录'});
   const dock=chat.getByRole('complementary',{name:'正在跟进的任务'});
   const toggle=dock.getByRole('button',{name:/^任务进度，/});
@@ -624,7 +685,13 @@ review: try {
   await dock.getByRole('button',{name:'任务进度，2 项待办'}).waitFor();
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   assert(await detail.isHidden());
-  assert(await dock.evaluate(el=>el.getBoundingClientRect().bottom <= document.querySelector('#messages').getBoundingClientRect().top+1));
+  assert(await dock.evaluate(el=>{
+    const hint=el.getBoundingClientRect();
+    const messages=document.querySelector('#messages').getBoundingClientRect();
+    const app=el.closest('#app').getBoundingClientRect();
+    return Math.abs(messages.top-app.top)<1 && hint.top>=messages.top && hint.bottom<=messages.bottom &&
+      hint.left>messages.left+messages.width/2 && messages.right-hint.right>=0 && messages.right-hint.right<24;
+  }));
   await toggle.focus();
   await toggle.press('Enter');
   await detail.waitFor();
@@ -845,7 +912,7 @@ review: try {
   },checkId);
   assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
   await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
-  await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
+  await dock.getByRole('status').filter({hasText:'待验收'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
   await dock.getByRole('button',{name:'审核交付'}).click();
   // Virtualized rows and index ticks can change on reflow. Check actual sends.
@@ -923,7 +990,7 @@ review: try {
     await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'todo'}));
   },extraTask);
   await dock.getByRole('button',{name:'在事项中打开「制作首页」'}).waitFor();
-  await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
+  await dock.getByRole('status').filter({hasText:'待验收'}).waitFor();
   await application.evaluate(async (_,scene)=>{
     const {work,homeTask}=globalThis.fixture;
     const fields={title:'废弃的首页方案',projectId:homeTask.projectId};

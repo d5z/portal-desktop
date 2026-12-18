@@ -1,3 +1,5 @@
+import { inputQuestion } from './input-question';
+import local from './blocker-dialog.module.scss';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import * as RadioGroup from '@radix-ui/react-radio-group';
@@ -75,6 +77,22 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
   ) : null;
 }
 
+function InputReason({ reason }: { reason: string }) {
+  const question = inputQuestion(reason);
+  if (!question) {
+    return <p className={local.reason}>{reason}</p>;
+  }
+  return (
+    <>
+      <p className={local.reason}>{question}</p>
+      <details className={local.details}>
+        <summary>{t('runDetails')}</summary>
+        <p>{reason}</p>
+      </details>
+    </>
+  );
+}
+
 function Decision({
   app,
   request,
@@ -105,9 +123,7 @@ function Decision({
       if (action === 'discuss') {
         const id = request.itemId || request.taskId;
         const task = id ? workDraftLink(request.title, id) : request.title;
-        const draft = [beingTaskActions().blocked.draft(task), request.reason, note.trim()]
-          .filter(Boolean)
-          .join('\n');
+        const draft = beingTaskActions().blocked.draft(task, request.reason, note.trim());
         await app.draftWorkMessage(draft, request.sceneId);
         close();
         return;
@@ -159,7 +175,7 @@ function Decision({
       <div className={styles.body}>
         <div className={styles.blockReason}>
           <div>
-            <strong>{t('reasonForBlocker')}</strong>
+            <strong>{request.needsInput ? t('requestedDetails') : t('reasonForBlocker')}</strong>
             <button
               type="button"
               disabled={busy}
@@ -169,7 +185,7 @@ function Decision({
               {beingTaskActions().blocked.label}
             </button>
           </div>
-          <p>{request.reason}</p>
+          {request.needsInput ? <InputReason reason={request.reason} /> : <p>{request.reason}</p>}
         </div>
         {request.checkOnly ? (
           <p>{t('noRunResult')}</p>
@@ -248,7 +264,7 @@ function Decision({
             disabled={!choice || busy || (choice === 'retry' && request.needsInput && !note.trim())}
             onClick={() => choice && void answer(choice)}
           >
-            {t('ok')}
+            {request.needsInput && choice === 'retry' ? t('provideDetailsAndContinue') : t('ok')}
           </button>
         )}
       </footer>

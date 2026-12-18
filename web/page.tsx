@@ -12,7 +12,7 @@ import { t } from './locales';
 import { t as sharedText } from '../desktop/shared/locales/common';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { installWebViewport } from './viewport';
 import { HomePanel } from './home-panel';
 import { Town } from '../desktop/renderer/town/page';
@@ -211,6 +211,7 @@ function Workspace({
     setTheme,
     desktopPalette,
     readingSize,
+    chatLayout,
     chatHistoryLimit,
     showReasoning,
   } = appearance;
@@ -246,10 +247,10 @@ function Workspace({
     if (!refreshId) return;
     const timer = setTimeout(() => {
       setRefreshId('');
-      notify(t('refreshTimedOutCheckYourConnection'));
+      setToast(t('refreshTimedOutCheckYourConnection'));
     }, 30000);
     return () => clearTimeout(timer);
-  }, [refreshId]);
+  }, [refreshId, setToast]);
   useEffect(() => {
     setEntries([]);
     if (searchOpen) post({ type: 'beings:search-request', query: search });
@@ -381,7 +382,7 @@ function Workspace({
   }, [route, resources, town]);
   const sendPreferences = () => {
     post({ type: 'beings:appearance', theme, palette });
-    post({ type: 'beings:reading', size: readingSize });
+    post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
     post({ type: 'beings:history-limit', limit: chatHistoryLimit });
     post({ type: 'beings:reasoning-display', show: showReasoning });
     post({ type: 'beings:shortcut-bindings', bindings });
@@ -389,9 +390,9 @@ function Workspace({
   useEffect(() => {
     post({ type: 'beings:appearance', theme, palette });
   }, [theme, palette]);
-  useEffect(() => {
-    post({ type: 'beings:reading', size: readingSize });
-  }, [readingSize]);
+  useLayoutEffect(() => {
+    post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
+  }, [readingSize, chatLayout]);
   useEffect(() => {
     post({ type: 'beings:history-limit', limit: chatHistoryLimit });
   }, [chatHistoryLimit]);
@@ -405,7 +406,7 @@ function Workspace({
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 4500);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, setToast]);
   const receive = useEffectEvent((event: MessageEvent) => {
     const data = event.data;
     if (

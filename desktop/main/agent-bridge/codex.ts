@@ -77,7 +77,7 @@ function codexTurnStatus(turn?: Turn, threadStatus?: string): SceneTask['status'
     }
     return 'interrupted';
   }
-  return 'done';
+  return turn?.status === 'completed' ? 'done' : 'unknown';
 }
 
 export function codexDetail(thread: Thread): SubagentTaskDetail {
@@ -633,81 +633,96 @@ export class CodexAdapter implements AgentAdapter {
       threads.push(...page.data);
       cursor = page.nextCursor;
     } while (cursor);
-    await Promise.all(
-      threads
-        .filter((thread) => selectedIds.has(thread.id) && !this.active.has(thread.id))
-        .map(async (thread) => {
-          const previous = this.summaries.get(thread.id);
-          if (
-            previous?.updatedAt === thread.updatedAt &&
-            previous.status !== 'running' &&
-            previous.status !== 'unknown'
-          )
-            return;
-          const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', {
-            threadId: thread.id,
-            limit: 1,
-            sortDirection: 'desc',
-            ...(this.projectAPI !== false && { itemsView: 'notLoaded' }),
-          });
-          const turn = page.data[0];
-          this.summaries.set(thread.id, {
-            updatedAt: thread.updatedAt,
-            status: codexTurnStatus(turn, thread.status.type),
-            turnId: turn?.id,
-          });
-        }),
+    const tasks = await Promise.all(
+      threads.map((thread) => {
+        const key = workDirectoryKey(thread.cwd);
+        let projectId = thread.projectId
+          ? directoryProject(
+              projects.filter((project) => project.nativeId === thread.projectId),
+              thread.cwd,
+            )?.id
+          : undefined;
+        projectId ??= directories.get(key)?.id;
+        if (!projectId && path.isAbsolute(thread.cwd)) {
+          projectId = codexDirectoryProjectId(thread.cwd);
+          const project = {
+            id: projectId,
+            executor: this.id,
+            name: path.basename(thread.cwd) || thread.cwd,
+            directory: thread.cwd,
+            createdAt: thread.createdAt * 1000,
+          };
+          directories.set(key, project);
+          projects.push(project);
+        }
+        return this.threadTask(thread, selectedIds.has(thread.id), projectId);
+      }),
     );
-    const tasks = threads.map<SceneTask>((thread) => {
-      const key = workDirectoryKey(thread.cwd);
-      let projectId = thread.projectId
-        ? directoryProject(
-            projects.filter((project) => project.nativeId === thread.projectId),
-            thread.cwd,
-          )?.id
-        : undefined;
-      projectId ??= directories.get(key)?.id;
-      if (!projectId && path.isAbsolute(thread.cwd)) {
-        projectId = codexDirectoryProjectId(thread.cwd);
-        const project = {
-          id: projectId,
-          executor: this.id,
-          name: path.basename(thread.cwd) || thread.cwd,
-          directory: thread.cwd,
-          createdAt: thread.createdAt * 1000,
-        };
-        directories.set(key, project);
-        projects.push(project);
-      }
-      const id = agentTaskId(this.id, thread.id);
-      const summary = this.summaries.get(thread.id);
-      const active =
-        this.active.get(thread.id)?.id ||
-        (summary?.status === 'running' ? summary.turnId : undefined);
-      const latest = active ?? summary?.turnId;
-      return {
-        id,
-        executor: this.id,
-        nativeId: thread.id,
-        session: thread.id,
-        projectId,
-        workdir: thread.cwd,
-        sceneId: '',
-        nativeOpen: { label: t('openInCodex') },
-        brief: thread.name || thread.preview || t('newCodexChat'),
-        createdAt: thread.updatedAt * 1000,
-        activeTurnId: active ? `${id}:${active}` : undefined,
-        runPolicy: this.active.get(thread.id)?.runPolicy,
-        latestTurnId: latest ? `${id}:${latest}` : undefined,
-        status:
-          this.active.has(thread.id) || thread.status.type === 'active'
-            ? 'running'
-            : thread.status.type === 'systemError'
-              ? 'failed'
-              : summary?.status || 'done',
-      };
-    });
     return { projects, tasks };
+  }
+  async selectedTasks(ids: Set<string>) {
+    await this.connectRPC();
+    const tasks = await Promise.allSettled(
+      [...ids].map(async (threadId) => {
+        const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId });
+        if (thread.id === threadId) return this.threadTask(thread, true);
+      }),
+    );
+    return tasks.flatMap((task) => (task.status === 'fulfilled' && task.value ? [task.value] : []));
+  }
+  private async threadTask(
+    thread: Thread,
+    selected: boolean,
+    projectId?: string,
+  ): Promise<SceneTask> {
+    const previous = this.summaries.get(thread.id);
+    if (
+      selected &&
+      !this.active.has(thread.id) &&
+      (previous?.updatedAt !== thread.updatedAt ||
+        previous.status === 'running' ||
+        previous.status === 'unknown')
+    ) {
+      const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', {
+        threadId: thread.id,
+        limit: 1,
+        sortDirection: 'desc',
+        ...(this.projectAPI !== false && { itemsView: 'notLoaded' }),
+      });
+      const turn = page.data[0];
+      this.summaries.set(thread.id, {
+        updatedAt: thread.updatedAt,
+        status: codexTurnStatus(turn, thread.status.type),
+        turnId: turn?.id,
+      });
+    }
+    const id = agentTaskId(this.id, thread.id);
+    const summary = this.summaries.get(thread.id);
+    const active =
+      this.active.get(thread.id)?.id ||
+      (summary?.status === 'running' ? summary.turnId : undefined);
+    const latest = active ?? summary?.turnId;
+    return {
+      id,
+      executor: this.id,
+      nativeId: thread.id,
+      session: thread.id,
+      projectId,
+      workdir: thread.cwd,
+      sceneId: '',
+      nativeOpen: { label: t('openInCodex') },
+      brief: thread.name || thread.preview || t('newCodexChat'),
+      createdAt: thread.updatedAt * 1000,
+      activeTurnId: active ? `${id}:${active}` : undefined,
+      runPolicy: this.active.get(thread.id)?.runPolicy,
+      latestTurnId: latest ? `${id}:${latest}` : undefined,
+      status:
+        this.active.has(thread.id) || thread.status.type === 'active'
+          ? 'running'
+          : thread.status.type === 'systemError'
+            ? 'failed'
+            : summary?.status || 'done',
+    };
   }
   async nativeSessionLaunch(threadId: string) {
     return { kind: 'codex' as const, threadId };

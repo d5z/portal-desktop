@@ -118,7 +118,7 @@ try {
     assert.match(response.headers()['content-type'], /^application\/json\b/);
     assert.equal(response.request().postData(), null);
     const wire = JSON.parse(body);
-    const tool = await call('portal_client', { capability: 'work', operation, ...args });
+    const tool = await call('portal_work', { operation, ...args });
     assert.equal(!!tool.result?.isError, status !== 200, JSON.stringify(tool));
     if (status === 200) assert.deepEqual(JSON.parse(tool.result.content[0].text), wire, operation);
     else assert.match(tool.result.content[0].text, new RegExp(wire.error));

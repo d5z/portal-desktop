@@ -1,8 +1,9 @@
 import { t } from '../locales/chat';
 import { llmMethods, llmPaths } from '../../shared/llm';
-import { randomUUID } from 'node:crypto';
-import { ATTACHMENT_TRANSFER_TIMEOUT_MS } from '../../shared/files/attachments';
+import { createHash, randomUUID } from 'node:crypto';
+import { attachmentRequestSignal } from '../../shared/files/attachments';
 import { attachmentRoute, handleAttachment, streamUpload } from './attachments';
+import type { AttachmentDownloads } from './downloads';
 import { handleImageGeneration, imageGenerationRoute } from './image-generations';
 import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
@@ -13,6 +14,7 @@ import { SceneGuides, sceneKey } from './scene-guide';
 
 // i18n-ignore: Work source marker stored in Heart history.
 const sourcePrefix = '事项消息标识 ';
+const messageDigest = (text: string) => createHash('sha256').update(text).digest('hex');
 
 export const chatRoutes: Record<string, readonly string[]> = {
   '/health': ['GET'],
@@ -58,16 +60,14 @@ export function upstreamRequest(request: Request, connection: Connection) {
 
 export class ChatProxy {
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
-  onAttachmentUploaded?: (
-    token: string,
-    endpoint: string,
-    id: string,
-    checksum: string,
-  ) => Promise<void>;
+  attachmentSources?: Pick<AttachmentDownloads, 'bindSource' | 'sourcePaths'>;
   private requests = new Set<AbortController>();
-  private chatSends = new Set<AbortController>();
+  private chatSends = new Map<
+    AbortController,
+    { key: string; digest: string; reference?: string } | undefined
+  >();
   private lastWorkSource?: {
-    endpoint: string;
+    key: string;
     reference: string;
     source: { sceneId: string; seq: number };
   };
@@ -97,25 +97,39 @@ export class ChatProxy {
     if (connection?.endpoint !== endpoint) throw new Error(t('sceneContextUnavailable'));
     return this.guides.read(sceneKey(connection, sceneId), id);
   }
-  async workChatSource(endpoint: string, sceneId: string, reference: string, signal: AbortSignal) {
+  private activeChatTurn(key: string) {
+    const turns = [...this.chatSends.entries()].filter(
+      ([controller, turn]) => !controller.signal.aborted && turn?.key === key,
+    );
+    return turns.length === 1 ? turns[0][1] : undefined;
+  }
+  async workChatSource(
+    endpoint: string,
+    sceneId: string,
+    reference: string | undefined,
+    signal: AbortSignal,
+  ) {
     const connection = this.getConnection();
-    if (connection?.endpoint !== endpoint || !/^(?:[0-9a-f]{24}|[0-9a-f-]{36})$/.test(reference))
-      return;
+    if (signal.aborted || connection?.endpoint !== endpoint) return;
+    if (reference !== undefined && !/^(?:[0-9a-f]{24}|[0-9a-f-]{36})$/.test(reference)) return;
+    const key = sceneKey(connection, sceneId);
+    const turn = this.activeChatTurn(key);
+    if (!reference && !turn) return;
     const cached = this.lastWorkSource;
-    if (
-      cached?.endpoint === endpoint &&
-      cached.reference === reference &&
-      cached.source.sceneId === sceneId
-    )
-      return cached.source;
+    if (reference && cached?.key === key && cached.reference === reference) return cached.source;
     const history = upstreamRequest(new Request('beings://chat/api/history?limit=100'), connection);
-    const marker = reference.length === 24 ? ' → ' + reference : sourcePrefix + reference;
+    const marker =
+      reference && (reference.length === 24 ? ' → ' + reference : sourcePrefix + reference);
+    const controller = new AbortController();
+    const lookup = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(2500)]);
+    this.requests.add(controller);
     try {
       const response = await this.fetchUpstream(history.url, {
         headers: history.headers,
         redirect: 'error',
         credentials: 'omit',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+        cache: 'no-store',
+        signal: lookup,
       });
       if (!response.ok) return;
       const data = (await response.json()) as {
@@ -127,28 +141,44 @@ export class ChatProxy {
           scene_meta?: { client_ref?: string; guide?: string };
         }[];
       };
-      const matches = data.messages?.filter(
+      const current = this.getConnection();
+      if (lookup.aborted || !current || sceneKey(current, sceneId) !== key) return;
+      const users = data.messages?.filter(
         (row) =>
           row.role === 'user' &&
           row.scene_id === sceneId &&
           Number.isSafeInteger(row.seq) &&
           row.seq > 0 &&
-          typeof row.content === 'string' &&
-          (row.scene_meta?.client_ref === reference ||
-            (typeof row.scene_meta?.guide === 'string' && row.scene_meta.guide.includes(marker)) ||
-            // i18n-ignore: Support work links created before scene_meta.guide.
-            row.content
-              .split('\n\n[客户端')
-              .slice(1)
-              .some((context) => context.includes(marker))),
+          typeof row.content === 'string',
       );
-      if (matches?.length === 1) {
+      const matches = marker
+        ? users?.filter(
+            (row) =>
+              row.scene_meta?.client_ref === reference ||
+              (typeof row.scene_meta?.guide === 'string' &&
+                row.scene_meta.guide.includes(marker)) ||
+              // i18n-ignore: Support work links created before scene_meta.guide.
+              row.content
+                .split('\n\n[客户端')
+                .slice(1)
+                .some((context) => context.includes(marker)),
+          )
+        : undefined;
+      if (matches?.length === 1 && reference) {
         const source = { sceneId, seq: matches[0].seq };
-        if (reference.length === 36) this.lastWorkSource = { endpoint, reference, source };
+        if (reference.length === 36) this.lastWorkSource = { key, reference, source };
         return source;
       }
+      // Without a verified marker, link only a unique match for the same live user turn.
+      if (!turn || !users || (reference && reference !== turn.reference) || matches?.length) return;
+      if (this.activeChatTurn(key) !== turn) return;
+      const exact = users.filter((row) => messageDigest(row.content) === turn.digest);
+      if (exact.length === 1 && users.every((row) => row.seq <= exact[0].seq))
+        return { sceneId, seq: exact[0].seq };
     } catch {
       /* The task can still keep its conversation when history is unavailable. */
+    } finally {
+      this.requests.delete(controller);
     }
   }
   async handle(request: Request): Promise<Response> {
@@ -189,16 +219,12 @@ export class ChatProxy {
         scene = this.resolveScene?.(requestedScene);
       const controller = new AbortController();
       this.requests.add(controller);
-      const signal = AbortSignal.any([
+      const signal = attachmentRequestSignal(
+        local.pathname,
+        request.method,
         controller.signal,
         request.signal,
-        AbortSignal.timeout(
-          (request.method === 'POST' && local.pathname === '/api/attachments') ||
-            local.pathname.endsWith('/content')
-            ? ATTACHMENT_TRANSFER_TIMEOUT_MS
-            : 60000,
-        ),
-      ]);
+      );
       if (
         request.method === 'POST' &&
         local.pathname === '/api/attachments' &&
@@ -212,7 +238,7 @@ export class ChatProxy {
           signal,
           () => controller.abort(),
           () => this.requests.delete(controller),
-          this.onAttachmentUploaded,
+          this.attachmentSources,
         );
       }
       try {
@@ -223,7 +249,7 @@ export class ChatProxy {
           this.fetchUpstream,
           signal,
           undefined,
-          this.onAttachmentUploaded,
+          this.attachmentSources,
         );
         if (!response.body) {
           this.requests.delete(controller);
@@ -276,7 +302,7 @@ export class ChatProxy {
       return Response.json({ error: t('conversationChangedRetryInTheOriginal') }, { status: 409 });
     const controller = new AbortController();
     this.requests.add(controller);
-    if (isChatSend) this.chatSends.add(controller);
+    if (isChatSend) this.chatSends.set(controller, undefined);
     const abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     if (request.signal.aborted) abort();
@@ -348,7 +374,7 @@ export class ChatProxy {
           cleanup();
           return Response.json({ error: t('invalidChatRequest') }, { status: 400 });
         }
-        // Only per-turn guide text and an attachment handle can cross this boundary.
+        // Resolve local references here. Never forward handles or accept paths from the page.
         // The main process owns the client, room, Portal and work source identities.
         const meta = message.scene_meta;
         let context: string = meta?.guide ?? '';
@@ -356,6 +382,16 @@ export class ChatProxy {
           typeof meta?.client_ref === 'string' && attachmentMessageId.test(meta.client_ref)
             ? meta.client_ref
             : undefined;
+        const key = sceneKey(connection, scene.scene_id);
+        const paths = clientRef
+          ? await this.attachmentSources?.sourcePaths(
+              connection.endpoint,
+              key,
+              meta.attachment_sources,
+              controller.signal,
+            )
+          : undefined;
+        controller.signal.throwIfAborted();
         const splits = this.onWorkSplit ? submittedWorkSplits(message.message) : [];
         if (splits.length) {
           const refs = [];
@@ -372,20 +408,23 @@ export class ChatProxy {
           instructions === workCommandHint ||
           (instructions.startsWith(workPageHint) &&
             (!instructions.includes('\n') || instructions.endsWith('\n' + workCommandHint)));
+        const reference =
+          !plainWork && /\bportal_work\b/.test(instructions) ? randomUUID() : undefined;
         let sourceHint = '';
-        if (!plainWork && /\bportal_work\b/.test(instructions)) {
-          const reference = randomUUID();
+        if (reference) {
           clientRef ??= reference;
           // i18n-ignore: Work source reference for this turn only.
           sourceHint = `${sourcePrefix}${reference}。创建或更新任务、目标时传 sourceRef。`;
         }
+        this.chatSends.set(controller, { key, digest: messageDigest(message.message), reference });
         guide = this.guides.prepare(
-          sceneKey(connection, scene.scene_id),
+          key,
           scene,
           this.notifyScenePortal,
           context,
           clientRef,
           sourceHint,
+          paths,
         );
         body = JSON.stringify({
           ...message,

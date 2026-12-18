@@ -90,9 +90,7 @@ export function createLocalRequestHandler(
     const url = new URL(services.shellURL?.() ?? 'beings://desktop/');
     return `${url.protocol}//${url.host}`;
   };
-  if (downloads)
-    proxy.onAttachmentUploaded = (token, endpoint, id, checksum) =>
-      downloads.bindSource(token, endpoint, id, checksum);
+  if (downloads) proxy.attachmentSources = downloads;
   return async (request: Request) => {
     const url = new URL(request.url);
     if (request.headers.has(pluginWorkAccessHeader)) {

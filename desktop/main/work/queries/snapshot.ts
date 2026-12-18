@@ -3,8 +3,10 @@ import path from 'node:path';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import type { WorkSnapshot } from '../../../shared/work/types';
 import {
+  workAwaitingContinuation,
   workDirectoryKey,
   workReviewExecution,
+  type WorkItem,
   type WorkRecentArtifact,
   type WorkResult,
 } from '../../../shared/work/domain';
@@ -13,12 +15,68 @@ import { linkedWorktreeCommonDir } from '../worktree';
 import { codexProjectAliases, namedWorkProject } from '../projects';
 import { directoryProject } from '../../agent-bridge/project-identity';
 import { managedNativeSessions, nativeSourceScenes } from '../items';
+import { AgentError } from '../../agent-bridge/protocol';
 import { mergeProjects } from '../../agent-bridge/registry';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
 import { rootTaskId, recordedTaskStatus, openBlockers, withCurrentLaunch } from './tasks';
 import { portalCallbackState, resultPage } from './results';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
+
+/** Only imported projects need the native session catalog and directory alias resolution. */
+export async function hasWorkProject(ctx: WorkState, endpoint: string, id: string) {
+  const local = await ctx.projects.list(endpoint);
+  if (ctx.current().endpoint !== endpoint) throw new AgentError(t('connectionChanged'), 409);
+  if (local.some((project) => project.id === id)) return true;
+  const snapshot = await workSnapshot(ctx);
+  if (ctx.current().endpoint !== endpoint || snapshot.endpoint !== endpoint)
+    throw new AgentError(t('connectionChanged'), 409);
+  return snapshot.projects.some((project) => project.id === id);
+}
+
+/** Local dispatch needs executor capabilities and the task's prior runs, never a session catalog. */
+export async function dispatchSnapshot(
+  ctx: WorkState,
+  endpoint: string,
+  item: WorkItem,
+  preferred: string,
+  fallback?: string,
+): Promise<WorkSnapshot> {
+  const data = await ctx.items.read(endpoint);
+  const projects = item.projectId ? await ctx.projects.list(endpoint, data) : [];
+  const project = projects.find((row) => row.id === item.projectId);
+  const executor = preferred || project?.rules?.executor;
+  if (item.projectId && !project) return workSnapshot(ctx);
+
+  const selected = new Set(executor ? [executor] : ctx.host.bridge?.executorIds());
+  if (fallback) selected.add(fallback);
+  const reviewer = item.handoff || (!item.projectHandoffDisabled && project?.rules?.handoff);
+  if (reviewer && reviewer.executor !== 'being' && project?.rules?.portalCallback)
+    selected.add(reviewer.executor);
+  const nativeIds = item.runIds.filter((id) => id.startsWith('agent_'));
+  const internal = !executor || selected.has('internal') || nativeIds.length !== item.runIds.length;
+  selected.delete('internal');
+  const runtime = ctx.current();
+  if (runtime.endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+  const [snapshot, native, agents, capability] = await Promise.all([
+    internal ? ctx.host.readTasks() : undefined,
+    nativeIds.length ? ctx.host.bridge?.selectedTasks(nativeIds, { strict: true }) : undefined,
+    Promise.all([...selected].map((id) => ctx.host.bridge?.descriptor(id))),
+    portalCapability(runtime).catch(() => undefined),
+  ]);
+  return {
+    endpoint: snapshot?.endpoint ?? endpoint,
+    projects,
+    goals: data.goals,
+    tasks: [...(snapshot?.tasks ?? []), ...(native ?? []).map(recordedTaskStatus(data.results))],
+    subagentReady: snapshot?.subagentReady,
+    portalWorkflowCallbacks: capability?.workflowCallbacks === true,
+    agents: [
+      { id: 'internal', name: t('builtInSubagent'), available: !!snapshot?.subagentReady },
+      ...agents.filter((agent) => agent !== undefined),
+    ],
+  };
+}
 
 export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const snapshot = await ctx.host.readTasks();
@@ -220,7 +278,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     );
     const latestByItem = new Map<string, WorkResult>();
     for (const result of data.results) {
-      if (result.status !== 'done') continue;
+      if (result.status !== 'done' || workAwaitingContinuation(result)) continue;
       const itemId = result.workItemId || owners.get(rootTaskId(result.taskId, runs));
       if (itemId && (latestByItem.get(itemId)?.at ?? -Infinity) < result.at)
         latestByItem.set(itemId, result);
@@ -309,7 +367,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       ...task,
       sceneId: task.sceneId || associated.get(task.id) || '',
       projectId: ctx.projects.isManagedDirectory(task.workdir || '')
-        ? undefined
+        ? ctx.projects.ownsExecutionDirectory(snapshot.endpoint, task.workdir!)
+          ? resolvedProjectIds.get(path.basename(task.workdir!))
+          : undefined
         : (task.projectId && resolvedProjectIds.get(task.projectId)) ||
           (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined),
     })),

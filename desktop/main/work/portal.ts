@@ -53,6 +53,11 @@ export async function portalRequest(
   const current = ctx.current();
   if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid)
     return Response.json({ error: t('portalChangedTryAgain') }, { status: 409, headers });
+  if (launch?.submission) {
+    await launch.submission.admit();
+    // The caller may have already received a pending receipt when Portal replies.
+    signal = AbortSignal.timeout(60_000);
+  }
   const binary = input instanceof ReadableStream;
   const request: RequestInit & { duplex?: 'half' } = {
     method: 'POST',

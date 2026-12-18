@@ -99,8 +99,9 @@ try {
   assert.equal(await exists(mcpMarker), false, 'Restricted startup must not run workspace MCP');
   const outside = path.join(temporary,'outside.txt');
   await writeFile(outside,'ordinary external file');
-  ok(await call('portal_file_read',{path:outside}));
-  assert.equal(approvals.length,0,'Ordinary reads do not ask');
+  failed(await call('portal_file_read',{path:outside}));
+  assert.equal(approvals.length,1,'External reads require consent');
+  approvals.length = 0;
   failed(await call('portal_file_write',{path:'inside.txt',content:'workspace write'}));
   assert.equal(await exists(path.join(workspace,'inside.txt')),false);
   allow = true;

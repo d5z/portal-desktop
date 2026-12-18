@@ -2,6 +2,8 @@ import { t } from '../locales/chat';
 import { createHash } from 'node:crypto';
 import { MAX_ATTACHMENT_BYTES, attachmentError } from '../../shared/files/attachments';
 import { stageAttachment } from './attachment-staging';
+import type { AttachmentDownloads } from './downloads';
+import { sceneKey } from './scene-guide';
 export { MAX_ATTACHMENT_BYTES } from '../../shared/files/attachments';
 import type { Connection } from './connection';
 import type { ChatScene } from '../../shared/chat/scenes';
@@ -82,7 +84,7 @@ export async function handleAttachment(
   fetcher: typeof fetch,
   signal: AbortSignal,
   progress?: (value: { phase: string; loaded: number; total: number }) => void,
-  uploadedSource?: (token: string, endpoint: string, id: string, checksum: string) => Promise<void>,
+  sources?: Pick<AttachmentDownloads, 'bindSource'>,
 ): Promise<Response> {
   if (connection.authMode === 'relay_header')
     return Response.json({ error: t('attachmentAuthRequired') }, { status: 409 });
@@ -201,11 +203,12 @@ export async function handleAttachment(
       );
       const source = request.headers.get('X-Portal-Attachment-Source');
       if (completed.ok && source)
-        await uploadedSource?.(
+        await sources?.bindSource(
           source,
           connection.endpoint,
           reservation.attachment.attachment_id,
           staged.sha256,
+          sceneKey(connection, scene!.scene_id),
         );
       return completed;
     } finally {
@@ -239,11 +242,18 @@ export async function handleAttachment(
     body,
     request.headers.get('Idempotency-Key') || undefined,
   );
-  if (!local.pathname.endsWith('/content') || !response.ok)
-    return new Response(await bounded(response, 4 * 1024 * 1024), {
-      status: response.status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  if (!local.pathname.endsWith('/content') || !response.ok) {
+    const headers = new Headers({
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     });
+    const type = response.headers.get('Content-Type');
+    if (type) headers.set('Content-Type', type);
+    return new Response(response.body ? await bounded(response, 4 * 1024 * 1024) : null, {
+      status: response.status,
+      headers,
+    });
+  }
   const metadata = await json(response);
   if (
     !Number.isSafeInteger(metadata.size) ||

@@ -1,14 +1,12 @@
 import { ChatApprovalSlot, type ApprovalReceipt } from '../../shared/components/chat-host';
 import {
   useCallback,
-  useEffect,
   useState,
   useContext,
   useLayoutEffect,
   useRef,
   type ComponentProps,
 } from 'react';
-import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
 import { ChatMessages, type ChatViewProps } from './messages';
@@ -39,7 +37,12 @@ export function useChatFlow({ state, runtime }: ChatViewProps, following: boolea
   );
   const historyWindow = useHistoryWindow(
     state.historyLoading ? [] : placeReplyActivity(timelineItems),
-    JSON.stringify([state.historyScope, state.currentScene.sceneId, state.showSbsMessages]),
+    JSON.stringify([
+      state.historyEpoch,
+      state.historyScope,
+      state.currentScene.sceneId,
+      state.showSbsMessages,
+    ]),
     following,
     runtime.loadOlderHistory,
   );
@@ -87,22 +90,6 @@ export function ChatFlow({
     },
     [approvalSlot],
   );
-  const preloadFrame = useRef(0);
-  const preload = useMemoizedFn(() => {
-    const el = container.current;
-    if (
-      el &&
-      !reader.scrollLock.current &&
-      !state.historyLoading &&
-      historyWindow.hasMore &&
-      // A jump first seeks an estimated offset, then aligns the mounted bubble.
-      // Only prepend once the virtualizer has observed that final position.
-      Math.abs((reader.viewport.current?.scrollOffset ?? 0) - el.scrollTop) < 1 &&
-      el.scrollTop < Math.max(800, el.clientHeight * 1.5)
-    )
-      void historyWindow.more();
-  });
-  useEffect(() => () => cancelAnimationFrame(preloadFrame.current), []);
   const { visibleItems } = groupedMessages;
   const scope = JSON.stringify([
     state.currentScene.sceneId,
@@ -186,23 +173,23 @@ export function ChatFlow({
         ref={container}
         tabIndex={0}
         aria-label={t('conversationMessages')}
-        aria-busy={state.historyLoading || state.historyRefreshing}
+        aria-busy={state.historyLoading || state.historyRefreshing || historyWindow.loading}
         onClickCapture={reader.onClickCapture}
         onWheel={(event) => {
           reader.onWheel(event);
-          if (event.deltaY < 0 && event.currentTarget.scrollTop === 0) preload();
+          if (
+            event.deltaY < 0 &&
+            event.currentTarget.scrollTop === 0 &&
+            historyWindow.hasMore &&
+            !state.historyLoading
+          )
+            void historyWindow.more();
         }}
         onTouchStart={reader.onTouchStart}
         onTouchMove={reader.onTouchMove}
         onScroll={() => {
           reader.onScroll();
           clearSelection();
-          // Record the new virtual range before anchoring a prepended page.
-          if (!preloadFrame.current && !reader.scrollLock.current)
-            preloadFrame.current = requestAnimationFrame(() => {
-              preloadFrame.current = 0;
-              preload();
-            });
         }}
       >
         {state.historyLoading && <SceneLoading sceneName={currentSceneName} />}
@@ -245,17 +232,9 @@ export function ChatFlow({
               )}
             </div>
           )}
-        <div className="history-page-control">
-          {historyWindow.loading && (
-            <div className="history-page-loading" role="status">
-              <span aria-hidden="true" />
-              {t('loadingOlderMessages')}
-            </div>
-          )}
-        </div>
-
         <ChatMessages
           {...rows}
+          history={historyWindow}
           timelineItems={timelineItems}
           messages={groupedMessages}
           receipts={receipts}

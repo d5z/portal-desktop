@@ -109,8 +109,8 @@ const legacyDisplay: TaskDisplay = {
   layout: 'list',
   group: 'auto',
   sort: 'manual',
-  showDone: false,
-  showCancelled: false,
+  showDone: true,
+  showCancelled: true,
   fields: {},
 };
 export const defaultGoalTaskView: TaskViewState = {
@@ -199,8 +199,6 @@ export function readSavedTaskViews(value: unknown): SavedTaskView[] {
           filters,
           display: {
             ...legacyDisplay,
-            showDone: true,
-            showCancelled: true,
             layout: view.layout === 'board' ? 'board' : 'list',
           },
         },

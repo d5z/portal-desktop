@@ -3,8 +3,6 @@ import { translator } from '../../shared/i18n';
 export const messages = {
   nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
   readNow: { en: 'Read now', zh: '现在就看' },
-  morePictures: { en: 'Show {count} more images', zh: '展开其余 {count} 张图片' },
-  moreAttachments: { en: 'Show {count} more files', zh: '展开其余 {count} 个文件' },
   workReplyInstructions: {
     en: 'Reply briefly in English with linked task titles and the English status names shown in the panel.',
     zh: '用任务标题链接和简短中文回复，状态用面板里的中文名称。',
@@ -152,7 +150,6 @@ export const messages = {
   queuedMessagePreview: { en: 'Queued message preview', zh: '待发消息预览' },
   queuedAttachments: { en: 'Queued attachments', zh: '待发附件' },
   processingAttachments: { en: 'Processing attachments', zh: '正在处理附件' },
-  sending: { en: 'Sending', zh: '正在发送' },
   confirming: { en: 'Confirming', zh: '确认中' },
   uploadingValue: { en: 'Uploading {value}%', zh: '上传 {value}%' },
   uploading: { en: 'Uploading', zh: '上传中' },
@@ -788,6 +785,14 @@ export const messages = {
     en: 'returned or unverified. Review in Work.',
     zh: '项退回或未核实，可在事项中复核。',
   },
+  modelRateLimited: {
+    en: 'The model service is rate limited (429). Try again later.',
+    zh: '模型服务暂时限流（429），请稍后重试。',
+  },
+  upstreamChanged: {
+    en: 'A prerequisite delivery or its acceptance changed. Review the impact in Work.',
+    zh: '前置交付或验收状态已变化，请在事项中复核本次交付。',
+  },
   deliveryChanged: {
     en: 'Task requirements changed. Review this delivery in Work.',
     zh: '任务要求已更新，请在事项中复核本次交付。',
@@ -924,6 +929,10 @@ export const messages = {
   addToChat: { en: 'Add to chat', zh: '添加到聊天' },
   referenceTruncated: { en: '\n[Reference truncated]', zh: '\n[引用已截取]' },
   progressLabel: { en: 'Task progress, {status}', zh: '任务进度，{status}' },
+  moveTaskProgress: {
+    en: 'Drag or use the arrow keys to move the task progress window.',
+    zh: '拖动或用方向键移动事项小窗。',
+  },
   inProgressCount: { en: '{count} in progress', zh: '{count} 项进行中' },
   tasksCompleted: { en: '{count} completed', zh: '{count} 项已完成' },
   imagesGenerated: { en: 'Generated {count} / {total}', zh: '已生成 {count} / {total} 张' },

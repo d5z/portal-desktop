@@ -2,6 +2,7 @@
 
 :root[data-chat-host='desktop'] {
   @include dialogue-palette.colors;
+
   --chat-canvas: var(--dialogue-canvas);
   --chat-ink: var(--dialogue-ink);
   --chat-action: var(--dialogue-primary);
@@ -10,54 +11,41 @@
   #app {
     --chat-prompt-width: 720px;
   }
+
   --chat-content-width: 720px;
   --chat-reply: var(--dialogue-card);
   --chat-reply-surface: var(--dialogue-card);
   --chat-being-bubble: var(--dialogue-card);
-  --chat-sent: var(--dialogue-primary);
   --chat-sent-foreground: var(--dialogue-on-primary);
   --chat-blue-inset: color-mix(in srgb, var(--chat-sent), var(--chat-sent-foreground) 12%);
-  --chat-composer-primary-surface: var(--chat-sent);
-  --chat-composer-primary-foreground: var(--chat-sent-foreground);
   --chat-text-bubble-radius: 20px;
   --chat-text-bubble-max-width: 78%;
   --chat-bubble-padding-inline: 18px;
   --chat-bubble-padding-block: 14px;
   --chat-message-line-height: 1.64;
-  --chat-turn-gap: 18px;
-  --chat-prompt-radius: 28px;
-  --chat-prompt-inset: 11.5px;
-  --chat-prompt-control-size: 36px;
-  --chat-prompt-attachment-height: 44px;
-  --chat-prompt-attachment-radius: 10px;
-  --chat-sent-file-surface: var(--chat-blue-inset);
-  --chat-attachment-width: 300px;
-  --chat-image-max-height: 320px;
-  --chat-file-width: 300px;
-  --chat-attachment-gap: 6px;
-  --chat-file-height: 58px;
-  --chat-file-radius: 16px;
-  --chat-file-name-max-width: 184px;
-  --chat-file-surface: var(--dialogue-card);
-  --chat-menu-surface: var(--dialogue-card);
-  --chat-menu-radius: 18px;
 
   #messages
-    .message.being
-    .message-bubble-body
-    .content:not([data-inline-delivery], [data-delivered-files-only], .attachment-message) {
+    :where(.message.being .message-bubble-body)
+    .content:not(
+      [data-inline-delivery],
+      [data-delivered-files-only],
+      .attachment-message,
+      .message-push-bubble *
+    ) {
     box-shadow: var(--dialogue-shadow);
   }
   #messages .message.user .message-bubble-body {
     .content:not(.attachment-message, .attachment-fallback, .attachment-deferred) {
       color: var(--chat-sent-foreground);
     }
+
     --chat-bubble-padding-block: 10px;
     --chat-bubble-padding-inline: 16px;
   }
 
   #app #composer-dock #input-area {
     --chat-prompt-border-width: 1.5px;
+
     border: var(--chat-prompt-border-width) solid transparent;
     background:
       linear-gradient(var(--dialogue-card), var(--dialogue-card)) padding-box,
@@ -69,6 +57,7 @@
     @media (prefers-reduced-motion: no-preference) {
       animation: portal-rim 7s ease-in-out infinite alternate;
     }
+
     box-shadow:
       0 18px 44px light-dark(#00000017, #0004),
       0 2px 4px #0000000a;
@@ -216,6 +205,9 @@
     animation: delivery-delay 400ms step-end;
   }
 
+  #messages .message .content p > [data-slot='file-card'] {
+    --file-card-margin: var(--space-sm);
+  }
   #messages .message [data-slot='file-card']:not([data-layout='list']) {
     background: var(--dialogue-card);
     box-shadow: var(--dialogue-shadow);
@@ -252,7 +244,7 @@
       }
       .attachment-file-icon {
         color: var(--file-color, var(--chat-ink));
-        background: color-mix(in srgb, currentColor 10%, transparent);
+        background: color-mix(in srgb, currentcolor 10%, transparent);
       }
       &:has(.file-excerpt) {
         display: grid;
@@ -270,6 +262,7 @@
     }
     .attachment-local-cover {
       --paper-edge: var(--dialogue-edge);
+
       position: relative;
       > button {
         position: absolute;
@@ -298,15 +291,15 @@
       position: relative;
       width: min(300px, 100%);
       .attachment-file-icon {
-        img {
-          border-radius: 9px;
-          background: white;
-          outline: 1px solid #e4e4e9;
-          outline-offset: -1px;
-        }
         width: 34px;
         height: 40px;
         background: none;
+      }
+      .attachment-file-icon img {
+        border-radius: 9px;
+        background: white;
+        outline: 1px solid #e4e4e9;
+        outline-offset: -1px;
       }
       .attachment-file-row > button {
         margin-inline-start: auto;
@@ -367,9 +360,7 @@
         color: #e8edf4;
       }
     }
-    --chat-attachment-gap: 6px;
-    --chat-file-height: 64px;
-    --chat-file-radius: 14px;
+
     width: min(300px, 100%);
     > div {
       gap: 6px;
@@ -384,13 +375,13 @@
         background: none;
         width: 34px;
         height: 40px;
-        img {
-          width: 100%;
-          height: 100%;
-          border-radius: 9px;
-          outline: 1px solid #e4e4e9;
-          outline-offset: -1px;
-        }
+      }
+      .attachment-file-icon:has(img) img {
+        width: 100%;
+        height: 100%;
+        border-radius: 9px;
+        outline: 1px solid #e4e4e9;
+        outline-offset: -1px;
       }
       &[data-compact] {
         box-shadow: inset 0 0 0 1px var(--dialogue-edge);
@@ -513,7 +504,7 @@
   }
 }
 @keyframes dialogue-card-in {
-  from {
+  0% {
     opacity: 0;
     translate: 0 14px;
     scale: 0.94;
@@ -521,7 +512,7 @@
   72% {
     scale: 1.008;
   }
-  to {
+  100% {
     opacity: 1;
     translate: 0 0;
     scale: 1;
@@ -532,6 +523,7 @@
   &:empty {
     display: none;
   }
+
   margin-inline: auto;
   width: min(100%, var(--chat-content-width));
   min-width: 0;
@@ -548,6 +540,7 @@
   &:empty {
     display: none;
   }
+
   width: min(100%, var(--chat-content-width));
   margin-inline: auto;
   .composer-queue-wrap {
@@ -609,9 +602,9 @@
         color: var(--chat-ink);
         font-weight: 500;
         font-size: var(--font-caption);
-        svg {
-          display: none;
-        }
+      }
+      .composer-queue-steer svg {
+        display: none;
       }
     }
     &[data-working] {
@@ -621,6 +614,7 @@
       animation: delayed-send 400ms step-end forwards;
     }
   }
+
   container-type: inline-size;
 }
 @keyframes delayed-send {
@@ -643,10 +637,12 @@
     .delivered-copy:not(:empty) {
       max-width: 100%;
       box-sizing: border-box;
-      border-radius: var(--chat-text-bubble-radius);
-      background: var(--chat-being-bubble);
-      padding: var(--chat-bubble-padding-block) var(--chat-bubble-padding-inline);
-      box-shadow: var(--dialogue-shadow);
+      &:not(.message-push-bubble *) {
+        border-radius: var(--chat-text-bubble-radius);
+        background: var(--chat-being-bubble);
+        padding: var(--chat-bubble-padding-block) var(--chat-bubble-padding-inline);
+        box-shadow: var(--dialogue-shadow);
+      }
     }
   }
   .content > [data-slot='delivered-files'][data-inline] {
@@ -661,6 +657,7 @@
       &[data-compact] {
         background: var(--dialogue-card);
       }
+
       box-shadow: inset 0 0 0 1px var(--paper-edge);
       [data-slot='file-card-open'] > img:first-child {
         width: 34px;

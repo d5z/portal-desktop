@@ -9,6 +9,8 @@ interface SavedFile {
   sha256: string;
   size: number;
   source?: boolean;
+  sourceToken?: string;
+  sourceScene?: string;
 }
 interface DownloadSettings {
   directory?: string;
@@ -46,32 +48,60 @@ export class AttachmentDownloads {
     this.sources.set(token, { path: filename, size, sha256: hash.digest('hex'), source: true });
     return token;
   }
-  async bindSource(token: string, endpoint: string, id: string, checksum: string) {
+  async bindSource(token: string, endpoint: string, id: string, checksum: string, scene: string) {
     await this.ready;
     const file = this.sources.get(token);
     if (file && file.sha256 === checksum) {
-      this.settings.files[JSON.stringify([endpoint, id, null])] = file;
-      await this.persist();
+      await this.persist((settings) => {
+        settings.files[JSON.stringify([endpoint, id, null])] = {
+          ...file,
+          sourceToken: token,
+          sourceScene: scene,
+        };
+      });
       this.sources.delete(token);
     }
   }
-  private persist() {
+  async sourcePaths(endpoint: string, scene: string, refs: unknown, signal: AbortSignal) {
+    const paths: Record<number, string | null> = {};
+    if (!Array.isArray(refs) || refs.length > 100) return paths;
+    await this.ready;
+    for (const [index, ref] of refs.entries()) {
+      signal.throwIfAborted();
+      if (typeof ref?.id !== 'string') continue;
+      if (ref.localOnly === true) paths[index + 1] = null;
+      if (typeof ref.token !== 'string') continue;
+      const file = this.settings.files[JSON.stringify([endpoint, ref.id, null])];
+      if (
+        file?.source &&
+        file.sourceScene === scene &&
+        file.sourceToken === ref.token &&
+        (await this.verified(file, signal))
+      )
+        paths[index + 1] = file.path;
+    }
+    return paths;
+  }
+  private persist(change: (settings: DownloadSettings) => void) {
     this.saving = this.saving
       .catch(() => {})
       .then(async () => {
+        const settings = { ...this.settings, files: { ...this.settings.files } };
+        change(settings);
         await mkdir(this.profile, { recursive: true });
         const file = path.join(this.profile, 'attachment-downloads.json');
-        await writeFile(file + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
+        await writeFile(file + '.tmp', JSON.stringify(settings), { mode: 0o600 });
         await rename(file + '.tmp', file);
+        this.settings = settings;
       });
     return this.saving;
   }
-  private async verified(file?: SavedFile) {
+  private async verified(file?: SavedFile, signal?: AbortSignal) {
     if (!file) return false;
     try {
       const hash = createHash('sha256');
       let size = 0;
-      for await (const chunk of createReadStream(file.path)) {
+      for await (const chunk of createReadStream(file.path, { signal })) {
         hash.update(chunk);
         size += chunk.length;
       }
@@ -91,8 +121,9 @@ export class AttachmentDownloads {
     });
     const selected = await this.choosing;
     if (selected) {
-      this.settings.directory = selected;
-      await this.persist();
+      await this.persist((settings) => {
+        settings.directory = selected;
+      });
     }
     return selected;
   }
@@ -193,8 +224,9 @@ export class AttachmentDownloads {
                 throw new Error(t('downloadedFileFailedVerification'));
               signal.throwIfAborted();
               await rename(temporary, destination);
-              this.settings.files[key] = saved;
-              await this.persist();
+              await this.persist((settings) => {
+                settings.files[key] = saved;
+              });
               emit({ type: 'complete', downloaded: true });
             } catch {
               emit({

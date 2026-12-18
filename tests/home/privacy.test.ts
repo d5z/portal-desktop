@@ -201,3 +201,93 @@ describe('Home privacy', () => {
     await expect(home.fileAccess()).resolves.toBeTypeOf('function');
   });
 });
+
+it('preserves Home acceptance when local persistence of the receipt fails', async () => {
+  const { request, client, home } = fixture();
+  await home.refresh();
+  const read = client.request.getMockImplementation()!;
+  const progress = {
+    id,
+    action: 'close_filesystem',
+    phase: 'drain',
+    status: 'pending',
+    error_code: null,
+  };
+  const accepted = Response.json(progress, {
+    status: 202,
+    headers: { Location: '/v1/me' },
+  });
+  vi.spyOn(client as unknown as HomeClient, 'request').mockImplementation(async (path) =>
+    path === '/v1/me/filesystem/close' ? accepted : read(path),
+  );
+  client.saveResource.mockRejectedValue(new Error('local write failure'));
+  const response = await request('filesystem/close', 'POST', {
+    confirmed: true,
+    revision,
+    current_password: 'fixture',
+  });
+  await home.refresh();
+  expect(home.state).toMatchObject({ resourceProgress: progress, resourceUnsaved: true });
+  client.saveResource.mockImplementation(async (resource) => {
+    client.resource = resource;
+  });
+  await home.refresh();
+  expect(home.state.resourceUnsaved).toBe(false);
+  expect(client.resource).toEqual({ profile: 'profile', progress });
+  expect(client.request.mock.calls.filter(([url]) => url.endsWith('/close'))).toHaveLength(1);
+  expect(response.status).toBe(202);
+  expect(response.headers.get('Location')).toBe('/v1/me');
+  expect(await response.json()).toEqual(progress);
+});
+
+it('does not report a local write failure for an operation discovered through Home', async () => {
+  const { client, home, lifecycle } = fixture();
+  lifecycle.operation = {
+    id,
+    action: 'close_filesystem',
+    status: 'pending',
+    phase: 'drain',
+    error_code: null,
+  };
+  expect(await home.refresh()).toMatchObject({
+    resourceProgress: lifecycle.operation,
+    resourceUnsaved: false,
+  });
+  expect(client.saveResource).not.toHaveBeenCalled();
+});
+
+it('does not retry an older receipt over a newer one being written', async () => {
+  const { client, home } = fixture();
+  await home.refresh();
+  const previous = {
+    profile: 'profile',
+    progress: {
+      id,
+      action: 'close_filesystem' as const,
+      status: 'pending',
+      phase: 'drain',
+      error_code: null,
+    },
+  };
+  const latest = {
+    profile: 'profile',
+    progress: { ...previous.progress, id: revision, action: 'reopen_filesystem' as const },
+  };
+  client.saveResource.mockRejectedValueOnce(new Error('local write failure'));
+  await home.saveReceipt(previous);
+  let finish!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  client.saveResource.mockImplementation((resource) => {
+    client.resource = resource;
+    return resource === latest ? writing : Promise.resolve();
+  });
+  const accepted = home.saveReceipt(latest);
+  const state = await home.refresh();
+  finish();
+  await accepted;
+  expect(client.resource).toBe(latest);
+  expect(state.resourceProgress?.id).toBe(revision);
+  expect(client.saveResource).toHaveBeenCalledTimes(2);
+});

@@ -16,6 +16,7 @@ import {
 import { createPortal } from 'react-dom';
 import { marked } from 'marked';
 import {
+  workAwaitingContinuation,
   workLatestDelivery,
   workReviewExecution,
   workReviewing,
@@ -127,7 +128,8 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
   const rows = [...entries.values()].sort(compareWorkResults).flatMap((entry) => {
     const execution = executions.get(entry.id);
     const status = entry.result?.status ?? execution?.run.status;
-    if (entry.result?.needsInput || (status && status !== 'done')) return [];
+    if (workAwaitingContinuation(entry.result ?? execution?.run) || (status && status !== 'done'))
+      return [];
     const source = sessions.get(entry.taskId);
     const root = source?.tasks.find((row) => row.id === source.id);
     const owner =

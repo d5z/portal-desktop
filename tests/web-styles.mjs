@@ -24,7 +24,10 @@ try {
     { seq: 6, role: 'being', from: 'final', proactive: true, content: '主动推送', scene_id: 'web-pending' },
     ...Array.from({length:99}, (_, index) => ({ seq: index + 7, role: 'user', content: '另一条对话', scene_id: 'other' })),
     { seq: 106, role: 'being', scene_id: 'web-main', content: '```intelligent-ui\n' + JSON.stringify({
-      version: 1, title: '食谱', state: {}, body: [{ id: 'intro', type: 'hero', label: '今天的减脂食谱' }],
+      version: 1, title: '食谱', state: {}, body: [
+        { id: 'intro', type: 'hero', label: '今天的减脂食谱' },
+        { id: 'trend', type: 'chart', variant: 'line', label: '每日摄入量', columns: ['日期', '热量'], rows: [['周一', 1800], ['周二', 2000]] },
+      ],
     }) + '\n```' },
     { seq: 107, role: 'user', content: '网页样式检查', scene_id: 'web-main', at: '2026-10-01T08:00:00Z' },
     { seq: 108, role: 'being', content: '主题、布局与 **输入框** 都应正常。\n\n'.repeat(30) + '最后一段仍可见。', scene_id: 'web-main', at: '2026-10-01T08:00:01Z' },
@@ -81,6 +84,8 @@ try {
   assert.equal(await picker.inputValue(),'web-main');
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
   // The wide preview stays open while the user adds a requirement to the draft.
+  const home = page.locator('.web-home-trigger');
+  if (await home.getAttribute('aria-expanded') === 'true') await home.click();
   const draft = frame.getByRole('textbox', { name: '消息输入框' });
   await draft.fill('/ui');
   await frame.getByRole('option', { name: '查看交互示例', exact: true }).click();
@@ -116,11 +121,33 @@ try {
     for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark']]) {
       if (width > 760) await navigation.getByRole('button', { name: '客户端设置' }).click();
       await navigation.getByRole('button', { name: '设置', exact: true }).click();
+      await page.locator('#settings-tab-appearance').click();
       await page.locator('#theme-toggle').selectOption(theme);
       assert.equal(await page.locator('#theme-toggle option:checked').textContent(), label);
+      const layout = theme === 'dark' ? 'flow' : 'bubble';
+      await page.getByRole('radiogroup', { name: '消息布局' })
+        .getByRole('radio', { name: layout === 'flow' ? '对话流' : '气泡' }).click();
+      await frame.locator(`[data-chat-layout="${layout}"]`).waitFor({ state: 'attached' });
+      assert.equal(await page.locator('.reading-sample p').evaluate(el =>
+        getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'), layout === 'flow');
       await page.locator('#close-client-settings').click();
       await navigation.getByRole('button', { name: '对话', exact: true }).click();
-      await frame.locator(`html[data-theme="${theme}"]`).waitFor();
+      await frame.locator(`html[data-theme="${theme}"] [data-chat-layout="${layout}"]`).waitFor();
+      if (layout === 'flow') {
+        assert.equal(await draft.evaluate(el => el.editor.getMarkdown()), '保留编辑器布局');
+        // Center the question so the chart above it and the long reply below it are both mounted.
+        await frame.getByText('网页样式检查', { exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await frame.locator('.iui-chart svg').waitFor();
+        assert(await frame.locator('#messages').evaluate(el => {
+          const style = getComputedStyle(el);
+          const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const answer = [...el.querySelectorAll('.message.being .content')].at(-1);
+          const chart = el.querySelector('.iui-chart svg');
+          return chart.clientWidth >= available - 60 && Math.abs(chart.clientHeight - chart.clientWidth * 230 / 600) < 2 &&
+            Math.abs(answer.clientWidth - available) < 2 && el.scrollWidth <= el.clientWidth + 1 &&
+            getComputedStyle(answer).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(answer).boxShadow === 'none';
+        }), 'Flow replies fill the chat frame without horizontal overflow');
+      }
       await frame.getByRole('textbox', { name: '消息输入框' }).fill('保留编辑器布局');
       assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
       assert.equal(await page.locator('.web-app').evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
@@ -194,6 +221,7 @@ try {
   }
   historyOffline = true;
   await page.reload();
+  await frame.locator('[data-chat-layout="flow"] #messages').waitFor();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
   await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
   assert.equal(await picker.locator('option[value="web-old"]').textContent(),'web-old');
@@ -216,7 +244,7 @@ try {
   await language.selectOption('system');
   assert.equal(await language.inputValue(), 'system');
   await language.selectOption('en');
-  await page.getByLabel('Display language', { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole('combobox', { name: 'Display language', exact: true }).waitFor({ timeout: 8000 });
   // A queued notification from another tab may arrive after this tab saved English.
   await page.evaluate(() => {
     window.dispatchEvent(new StorageEvent('storage', {

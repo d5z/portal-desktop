@@ -104,7 +104,7 @@ pnpm run build:chat
 STARMAP_PLUGIN_DIR="$STARMAP/dist" node tests/plugins/plugins-electron.mjs --packaged
 ```
 
-带 `--quickstart` 的测试直接使用 SDK 文档示例。多窗口测试另需构建上述 Starmap 示例，设置 `STARMAP_PLUGIN_DIR` 为其 `dist` 绝对路径并去掉 `--quickstart`。这里的 `--packaged` 使用生产渲染资源。验证实际安装包中的官方插件请先打包，再运行 `node tests/work/work-plugin-install-electron.mjs`。
+带 `--quickstart` 的测试直接使用 SDK 文档示例。多窗口测试另需构建上述 Starmap 示例，设置 `STARMAP_PLUGIN_DIR` 为其 `dist` 绝对路径并去掉 `--quickstart`。这里的 `--packaged` 使用生产渲染资源。先打包，再运行 `node tests/work/work-plugin-install-electron.mjs`，验证安装包不含事项示例、旧官方安装请求返回 404，且已有安装仍可管理。
 
 ### CI and releases / 持续集成与发布
 

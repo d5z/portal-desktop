@@ -37,6 +37,7 @@ export function SessionMenu({
         icon: nativeSession.nativeOpen.target ? 'conversation' : 'open',
         run: () => void app.run(() => work.openNativeSession(nativeSession.id)),
       });
+    if (!conversationItem) actions.push(...workActions.trackAction(selected.id));
     if (!selectedItem && conversationItem) {
       actions.push({
         label: t('openParentTask'),

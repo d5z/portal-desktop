@@ -48,6 +48,7 @@
 .delivery,
 .generating {
   --paper-edge: var(--dialogue-edge);
+
   position: relative;
   box-sizing: border-box;
   border-radius: 14px;
@@ -58,7 +59,6 @@
   width: min(300px, 100%);
   min-width: 0;
   text-align: left;
-  line-height: normal;
   font: 13px/18px var(--font-sans);
   button {
     cursor: pointer;
@@ -268,10 +268,10 @@
     color: #97979b;
     width: 23px;
   }
-  :global(.hljs-keyword) {
+  [class~='hljs-keyword'] {
     color: #d1b1ff;
   }
-  :global(.hljs-string) {
+  [class~='hljs-string'] {
     color: #b9ddae;
   }
 }
@@ -375,7 +375,7 @@
     > span {
       width: 13px;
       height: 13px;
-      background: currentColor;
+      background: currentcolor;
       mask: url('../assets/delivery/play.svg') center / contain no-repeat;
     }
   }
@@ -411,7 +411,7 @@
     background: var(--muted);
   }
   i[data-played='true'] {
-    background: currentColor;
+    background: currentcolor;
   }
   input {
     position: absolute;

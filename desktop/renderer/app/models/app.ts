@@ -21,6 +21,8 @@ import { beingModelRequest } from '../../shared/services/being-model';
 import type { DesktopAPI, Snapshot, SaveSettings } from '../../../shared/types';
 import type { ClientStartup, NotificationSettings } from '../../../shared/host/system';
 import type { ChatSceneActivity } from '../../../shared/chat/activity';
+import { readChatLayout, type ChatLayout } from '../../shared/lib/chat-layout';
+import { t as commonText } from '../../shared/locales/common';
 import { Store, errorText } from '../../shared/models/store';
 import { ChatSceneStatuses } from '../../shared/models/chat-scene-statuses';
 import { renderedColorScheme } from '../../shared/color-scheme';
@@ -381,6 +383,7 @@ export class AppModel extends Store {
   searchLoading = false;
   searchError = '';
   readingSize = 16;
+  chatLayout = readChatLayout('beings:chat-layout');
   chatTopInset = 0;
   showReasoning = false;
   sceneCreationEnabled = false;
@@ -612,15 +615,10 @@ export class AppModel extends Store {
       this.town.groveKind = 'plugin';
       this.town.pluginKind = 'town';
     }
-    const scene = this.snapshot?.chatScene?.scene_id;
-    if (view === 'chat' && scene && this.chatSceneActivity[scene] === 'done') {
-      this.readSceneReplies.add(scene);
-      delete this.chatSceneActivity[scene];
-    }
-    // Revealing chat must not replace the independently open right-hand page.
     if (view === 'chat') {
-      this.chatSplitOpen = true;
-      this.changed();
+      // An exclusive side panel leaves only the main pane available for chat.
+      if (this.dismissSidePanel && this.view !== 'chat') this.closePlace();
+      else this.revealChat();
       return;
     }
     this.view = view;
@@ -680,7 +678,12 @@ export class AppModel extends Store {
       this.searchError = '';
     }
     if (hasChat && replaceConversation) {
-      if (!sameChat) this.chatHistoryScope = 'all';
+      const mainSceneId = next.chatSessions?.[0]?.scene_id;
+      if (!sameChat)
+        this.chatHistoryScope =
+          mainSceneId && next.chatScene && next.chatScene.scene_id !== mainSceneId
+            ? 'current'
+            : 'all';
       this.connection = 'connecting';
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       if (homeScope && !hasToken) {
@@ -690,7 +693,7 @@ export class AppModel extends Store {
         if (cacheScope !== next.settings.endpoint)
           this.chatSource += `&chat_cache_scope=${encodeURIComponent(cacheScope)}`;
         if (next.chatScene)
-          this.chatSource += `&main_scene_id=${encodeURIComponent(next.chatSessions?.[0]?.scene_id || next.chatScene.scene_id)}&scene_id=${encodeURIComponent(next.chatScene.scene_id)}&scene_label=${encodeURIComponent(next.chatScene.scene_meta.scene_label)}`;
+          this.chatSource += `&main_scene_id=${encodeURIComponent(mainSceneId || next.chatScene.scene_id)}&scene_id=${encodeURIComponent(next.chatScene.scene_id)}&scene_label=${encodeURIComponent(next.chatScene.scene_meta.scene_label)}`;
       }
     }
     if (!hasChat) {
@@ -702,6 +705,12 @@ export class AppModel extends Store {
     this.changed();
   }
   frameLoaded() {
+    // A remounted conversation starts from the original host URL. The user may
+    // have switched rooms since then without replacing the host.
+    if (!this.chatLoading) {
+      this.sessions.postCurrentSession();
+      return;
+    }
     this.chatLoading = false;
     this.search = '';
     this.searchEntries = [];
@@ -780,6 +789,16 @@ export class AppModel extends Store {
   }
   toggleTheme() {
     return this.setTheme(this.colorScheme === 'light' ? 'dark' : 'light');
+  }
+  setChatLayout(layout: ChatLayout) {
+    try {
+      localStorage.setItem('beings:chat-layout', layout);
+    } catch {
+      this.toast(commonText('messageLayoutSaveFailed'));
+      return;
+    }
+    this.chatLayout = layout;
+    this.changed();
   }
   setShowReasoning(show: boolean) {
     try {
@@ -949,6 +968,15 @@ export class AppModel extends Store {
     this.settingsForwardRoute = '';
     this.changed();
   };
+  private revealChat() {
+    const scene = this.snapshot?.chatScene?.scene_id;
+    if (scene && this.chatSceneActivity[scene] === 'done') {
+      this.readSceneReplies.add(scene);
+      delete this.chatSceneActivity[scene];
+    }
+    this.chatSplitOpen = true;
+    this.changed();
+  }
   closePlace = () => {
     if (this.view === 'work' && this.work.views.deferNavigation(this.closePlace)) return;
     this.settingsRoute = '';
@@ -956,7 +984,7 @@ export class AppModel extends Store {
     this.view = 'chat';
     this.workspace.enter('chat');
     this.town.show('chat');
-    this.navigate('chat');
+    this.revealChat();
   };
   returnFromPlace = () => {
     if (this.settingsRoute === 'portal') this.returnToClientSettings();

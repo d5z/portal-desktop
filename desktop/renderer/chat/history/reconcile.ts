@@ -588,6 +588,7 @@ export function createHistoryReconciler(
         );
         if (matching.length) {
           const item = matching[0];
+          localEchoes = localEchoes.filter((echo) => !matching.includes(echo.message));
           item.text = body;
           item.queued = false;
           options.onUserTextChanged(item);
@@ -660,6 +661,10 @@ export function createHistoryReconciler(
     return true;
   }
   function insertCachedHistory(cached: HistoryMessage[]) {
+    if (!cached.length) return;
+    // Normalization sorts and deduplicates the page. With no live rows to
+    // reconcile, scanning the growing timeline for each insertion is quadratic.
+    const initial = !state.items.length && !pendingPersistedGroups.size && !localEchoes.length;
     const present = new Set(
       state.items.flatMap((item) =>
         item.kind !== 'run' && item.historySeq ? [item.historySeq] : [],
@@ -675,9 +680,10 @@ export function createHistoryReconciler(
         continue;
       }
       const identity = historyIdentity(message);
-      if (marker && mergeContinuationMarker(message.content, identity)) continue;
+      if (!initial && marker && mergeContinuationMarker(message.content, identity)) continue;
       const role = message.role === 'user' ? 'user' : 'being';
       if (
+        !initial &&
         !marker &&
         (mergePersistedHistory(message) ||
           consumeLocalEcho(role, message.content, messageScene(message), identity))
@@ -710,18 +716,20 @@ export function createHistoryReconciler(
             label: role === 'user' ? 'you' : state.name,
             consecutive: false,
           };
-      // Insert old records in sequence order without rebuilding live bubbles,
-      // moving their tool runs, or changing the current stream's grouping state.
-      const index = state.items.findIndex((existing) =>
-        existing.kind !== 'run' && existing.historySeq
-          ? existing.historySeq > message.seq
-          : existing.kind !== 'separator' &&
-            (!identity.createdAt ||
-              (existing.kind === 'run' ? existing.start : (existing.createdAt ?? Infinity)) >=
-                identity.createdAt),
-      );
-      state.items.splice(index < 0 ? state.items.length : index, 0, item);
-      orderHistoryItem(item);
+      if (initial) state.items.push(item);
+      else {
+        // Insert old records without moving live bubbles or their tool runs.
+        const index = state.items.findIndex((existing) =>
+          existing.kind !== 'run' && existing.historySeq
+            ? existing.historySeq > message.seq
+            : existing.kind !== 'separator' &&
+              (!identity.createdAt ||
+                (existing.kind === 'run' ? existing.start : (existing.createdAt ?? Infinity)) >=
+                  identity.createdAt),
+        );
+        state.items.splice(index < 0 ? state.items.length : index, 0, item);
+        orderHistoryItem(item);
+      }
       if ('stopMarker' in item && item.stopMarker) options.onStopMarker?.(item);
       options.restoredHistory?.add(item);
       present.add(message.seq);

@@ -15,7 +15,7 @@ export const messages = {
   backlog: { en: 'Backlog', zh: '待规划' },
   toDo: { en: 'To do', zh: '待办' },
   inProgress: { en: 'In progress', zh: '进行中' },
-  inReview: { en: 'In review', zh: '待审核' },
+  inReview: { en: 'In review', zh: '待验收' },
   blocked: { en: 'Blocked', zh: '已阻塞' },
   completed: { en: 'Completed', zh: '已完成' },
   cancelled: { en: 'Cancelled', zh: '已取消' },
@@ -55,6 +55,12 @@ export const messages = {
   starting: { en: 'Starting', zh: '正在启动' },
   scheduling: { en: 'Scheduling', zh: '正在安排' },
   runFailed: { en: 'Run failed', zh: '执行失败' },
+  afterAcceptance: {
+    en: 'Acceptance clears the last dependency for automatic start of {titles}.',
+    zh: '验收后，{titles} 将满足自动启动的前置条件。',
+  },
+  awaitingBeingReview: { en: 'Sent to Being · awaiting review', zh: '已送达，等待 Being 接手' },
+  sendingBeingReview: { en: 'Sending review request', zh: '等待发送审核请求' },
   automaticReviewInProgress: { en: 'Automatic review in progress', zh: '自动审核中' },
   waitingOnDependencies: { en: 'Waiting on dependencies', zh: '等待前置' },
   dependencyRemoved: {

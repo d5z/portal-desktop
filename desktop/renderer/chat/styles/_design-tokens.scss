@@ -14,21 +14,21 @@
   --chat-icon-primary: 18px;
   --chat-icon-target: 24px;
   --chat-attachment-menu-target: 28px;
-  --chat-attachment-width: 320px;
+  --chat-attachment-width: 300px;
   --chat-recorded-audio-width: 279px;
   --chat-attachment-gap: 6px;
   --chat-attachment-photo-height: 196px;
   --chat-media-card-surface: var(--chat-attachment-surface);
   --chat-sent-audio-surface: color-mix(in srgb, var(--chat-link) 9%, var(--chat-reply-surface));
-  --chat-file-width: 156px;
-  --chat-file-height: 48px;
-  --chat-file-name-max-width: 66px;
-  --chat-file-radius: var(--chat-bubble-radius);
-  --chat-file-surface: var(--chat-subtle-surface);
+  --chat-file-width: 300px;
+  --chat-file-height: 58px;
+  --chat-file-name-max-width: 184px;
+  --chat-file-radius: 16px;
+  --chat-file-surface: var(--dialogue-card);
   --chat-file-text: var(--chat-ink);
   --chat-file-meta: var(--chat-secondary);
   --chat-file-icon: var(--chat-secondary);
-  --chat-image-max-height: 360px;
+  --chat-image-max-height: 320px;
   --chat-image-grid-gap: var(--space-sm);
   --chat-image-grid-row-height: 104px;
   --chat-image-grid-min-column: 144px;
@@ -43,9 +43,9 @@
   --chat-queue-thumbnail-size: 24px;
   --chat-queue-preview-width: 432px;
   --chat-queue-max-height: 30dvh;
-  --chat-composer-primary-surface: var(--chat-action);
+  --chat-composer-primary-surface: var(--chat-sent);
   --chat-composer-primary-foreground: var(--chat-sent-foreground);
-  --chat-turn-gap: var(--space-xl);
+  --chat-turn-gap: 18px;
   --chat-message-group-gap: var(--space-lg);
   --chat-message-sequence-gap: var(--space-sm);
   --chat-run-copy-gap: var(--space-sm);
@@ -54,10 +54,10 @@
   --chat-time-divider-after: var(--space-lg);
   --chat-history-preview-width: 288px;
   --chat-prompt-shadow: inset 0 0 0 1px var(--chat-edge), var(--panel-shadow);
-  --chat-prompt-radius: var(--radius-xl);
-  --chat-prompt-inset: 8px;
+  --chat-prompt-radius: 28px;
+  --chat-prompt-inset: 11.5px;
   --chat-prompt-row-gap: var(--space-xs);
-  --chat-prompt-control-size: 34px;
+  --chat-prompt-control-size: 36px;
   --chat-prompt-control-gap: var(--space-xs);
   --chat-prompt-plus-ink-width: 12px;
   --chat-prompt-text-size: var(--font-ui);
@@ -69,10 +69,10 @@
       var(--chat-prompt-inline-text-inset)
   );
   --chat-prompt-expanded-text-inset: var(--space-xs);
-  --chat-prompt-attachment-radius: var(--radius-md);
+  --chat-prompt-attachment-radius: 10px;
   --chat-prompt-attachment-inner-padding: 10px;
   --chat-prompt-attachment-action-radius: var(--radius-compact);
-  --chat-prompt-attachment-height: 48px;
+  --chat-prompt-attachment-height: 44px;
   --chat-prompt-file-width: 184px;
   --chat-prompt-photo-width: 64px;
   --chat-prompt-attachment-label-gap: var(--space-sm);
@@ -80,6 +80,11 @@
   --chat-layer-inline-action: 1;
   --chat-layer-prompt: 4;
   --chat-layer-fixed-control: 15;
+
+  #messages .message .attachment-message {
+    --chat-file-height: 64px;
+    --chat-file-radius: 14px;
+  }
 
   .message.user {
     @include chat-file-card.sent-colors;

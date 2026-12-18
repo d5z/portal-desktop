@@ -27,11 +27,11 @@ async function until(condition){
  }
 }
 try{
- await build({stdin:{contents:['approval-dialogs','tool-approval','client-server'].map(name=>"export * from './desktop/main/chat/"+name+"'").join(';'),resolveDir:process.cwd()},bundle:true,platform:'node',outfile:entry});
+ await build({stdin:{contents:['chat/approval-dialogs','chat/tool-approval','portal/client-server'].map(name=>"export * from './desktop/main/"+name+"'").join(';'),resolveDir:process.cwd()},bundle:true,platform:'node',outfile:entry});
  const {default:{ApprovalDialogs,ToolApproval,ClientCommandServer}}=await import(pathToFileURL(entry));
  const dialogs=new ApprovalDialogs(()=>{});
  const approval=new ToolApproval(()=>'supervised',input=>dialogs.request(input));
- commands=new ClientCommandServer(profile,()=>endpoint,(request,signal)=>approval.request(request,signal));
+ commands=new ClientCommandServer(profile,()=>endpoint,{'security-approve':(request,signal)=>approval.request(request,signal)});
  await commands.start();
  server.on('connection',peer=>peer.on('message',bytes=>{
   const message=JSON.parse(bytes);
@@ -40,7 +40,7 @@ try{
   else if(message.id)replies.push(message);
  }));
  await writeFile(config,'name = "approval"\nworkspace = '+JSON.stringify(folder)+'\nkits_enabled = false\n[subagent]\nenabled = false\n');
- engine=spawn(path.resolve('resources',process.platform==='win32'?'heart-portal.exe':'heart-portal'),['--config',config,'--connect',endpoint+'/?token=test-approval','--permission-mode','supervised'],{
+ engine=spawn(process.env.PORTAL_SANDBOX_BINARY || path.resolve('resources',process.platform==='win32'?'heart-portal.exe':'heart-portal'),['--config',config,'--connect',endpoint+'/?token=test-approval','--permission-mode','supervised'],{
   cwd:folder,windowsHide:true,stdio:'ignore',env:{...process.env,HOME:folder,USERPROFILE:folder,HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_CLIENT_FILE:profile}
  });
  await until(()=>socket);

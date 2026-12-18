@@ -134,6 +134,7 @@ export function CloudData({ api }: { api: HomeAPI }) {
               </strong>
               <p>{[progress.phase, progress.error_code].filter(Boolean).join(' · ')}</p>
               <code>{progress.id}</code>
+              {state.resourceUnsaved && <p role="alert">{t('receiptUnsaved')}</p>}
             </section>
           )}
           <ResourceChoices

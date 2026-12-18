@@ -1,3 +1,5 @@
+import { ClientCapabilityRuntime } from '../../desktop/main/capabilities/runtime';
+import { pluginCapability } from '../../desktop/main/plugins/capability';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -19,7 +21,7 @@ async function fixture() {
   const registry = new PluginRegistry(path.join(root, 'registry'), { contextKey: () => endpoint, endpoint: () => endpoint, call: async () => ({ sceneId: 'scene-a' }) }, e => events.push(e));
   await registry.install(await readPlugin(source), { kind: 'local' });
   const session = await registry.open(manifest.id, 'main');
-  const command = (data: unknown) => registry.agentCommand(endpoint, JSON.stringify({ plugin: manifest.id, ...data as object }), 'scene-b').then(JSON.parse);
+  const command = (data: unknown) => registry.agentCommand(endpoint, { plugin: manifest.id, ...data as object }, 'scene-b').then(JSON.parse);
   const snapshot = () => registry.call(session.token, 'agent.snapshot') as Promise<PluginAgentSnapshot>;
   return { root, source, registry, session, command, snapshot, events, switchBeing: () => { endpoint = 'https://fixture.test/b'; } };
 }
@@ -75,7 +77,7 @@ describe('generic plugin agent SDK', () => {
     f.switchBeing();
     await expect(f.snapshot()).rejects.toThrow('切换');
     expect((await f.command({ op: 'list' })).records).toEqual([]);
-    await expect(f.registry.agentCommand('https://fixture.test/a', '', 'scene-a')).rejects.toThrow('切换');
+    await expect(f.registry.agentCommand('https://fixture.test/a', undefined, 'scene-a')).rejects.toThrow('切换');
   });
   it('revokes Being access on disable/remove while retaining durable data for reinstall', async () => {
     const f = await fixture();
@@ -88,11 +90,11 @@ describe('generic plugin agent SDK', () => {
     await f.registry.install(await readPlugin(f.source), { kind: 'local' });
     expect((await f.command({ op: 'list' })).records[0].data.title).toBe('Durable');
     const restarted = new PluginRegistry(path.join(f.root, 'registry'), { contextKey: () => 'a', endpoint: () => 'https://fixture.test/a', call: async () => ({}) });
-    expect(JSON.parse(await restarted.agentCommand('https://fixture.test/a', JSON.stringify({ plugin: manifest.id, op: 'list' }))).records[0].data.title).toBe('Durable');
+    expect(JSON.parse(await restarted.agentCommand('https://fixture.test/a', { plugin: manifest.id, op: 'list' })).records[0].data.title).toBe('Durable');
   });
   it('supports discovery, versioned preferences and a read-only contract', async () => {
     const f = await fixture();
-    const list = JSON.parse(await f.registry.agentCommand('https://fixture.test/a', ''));
+    const list = JSON.parse(await f.registry.agentCommand('https://fixture.test/a', undefined));
     expect(list.plugins[0].id).toBe(manifest.id);
     expect((await f.command({ op: 'describe' })).contract).toEqual(contract);
     await f.command({ op: 'configure', requestId: 'prefs', expectedRevision: 0, preferences: { guidance: 'One book at a time' }, note: 'User preference' });
@@ -104,4 +106,34 @@ describe('generic plugin agent SDK', () => {
     expect((await f.command({ op: 'list' })).preferences.guidance).toContain('One book');
     await expect(f.command({ op: 'create', requestId: 'denied', data: { title: 'Denied', status: 'new' } })).rejects.toThrow('权限');
   });
+});
+
+it('runs structured plugin calls and command aliases with the same permissions and receipts',async()=>{
+  const f=await fixture();
+  const effects:string[]=[];
+  const runtime=new ClientCapabilityRuntime([pluginCapability(f.registry)], async (_,plan)=>{effects.push(plan.effect)});
+  const context={caller:'heart' as const,endpoint:'https://fixture.test/a',generation:1,sceneId:'scene-b',signal:new AbortController().signal};
+  const base={capability:'plugins',supervised:true,allowExec:false};
+  const input={plugin:manifest.id,requestId:'id-1',data:{title:'A',status:'new'}};
+  const submit=()=>runtime.invoke({...base,operation:'plugins.create',input},context);
+  await expect(runtime.invoke({...base,operation:'plugins.list',input:{plugin:manifest.id,op:'create'}},context)).rejects.toThrow('invalid_parameter');
+  const first=JSON.parse(await submit());
+  const replay=JSON.parse(await runtime.invoke({...base,command:JSON.stringify({...input,op:'create'})},context));
+  expect(replay.record.id).toBe(first.record.id);
+  expect(replay.replayed).toBe(true);
+  expect(effects).toEqual(['write','write']);
+  const describe = async () => JSON.parse(await runtime.invoke({...base,operation:'plugins.describe',input:{plugin:manifest.id}},context));
+  const { operations } = await describe();
+  const records = JSON.parse(await runtime.invoke({...base,...operations.list},context));
+  expect(records.records[0].id).toBe(first.record.id);
+  const help = JSON.parse(await runtime.invoke({...base,...operations.update},context));
+  expect(help.actions[0].operation).toBe('plugins.update');
+  await f.registry.remove(manifest.id);
+  await writeFile(path.join(f.source, 'desktop.plugin.json'), JSON.stringify({ ...manifest, capabilities: ['agent.read'] }));
+  await f.registry.install(await readPlugin(f.source), {kind:'local'});
+  expect(Object.keys((await describe()).operations).sort()).toEqual(['get','list']);
+  await f.registry.remove(manifest.id);
+  const list=JSON.parse(await runtime.invoke({...base,operation:'plugins.available'},context));
+  expect(list.plugins).toEqual([]);
+  await expect(submit()).rejects.toThrow();
 });

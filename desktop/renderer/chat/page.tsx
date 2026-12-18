@@ -218,6 +218,7 @@ export function ChatView({
     setPanel,
     panelReturnsToSettings,
     readingSize,
+    chatLayout,
     topInset,
     showReasoning,
     close,
@@ -292,6 +293,7 @@ export function ChatView({
                   }
                 >
                   <div
+                    data-chat-layout={chatLayout}
                     className={`chat-root${!state.embedded ? ' standalone-chat' : ''}${showIntelligentUI ? ' has-ui-examples' : ''}`}
                     style={
                       {
@@ -304,7 +306,7 @@ export function ChatView({
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') {
                         setSelection(null);
-                        if (panel) close();
+                        if (panel && panel !== 'being') close();
                       }
                     }}
                     {...dropHandlers}

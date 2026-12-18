@@ -106,7 +106,7 @@ try {
   assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'true');
   await createSceneOption.waitFor({state:'attached'});
   assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建对话');
-  assert.equal(await scenePicker.innerText(),'日常对话');
+  assert.equal(await scenePicker.innerText(),'主对话');
   assert.equal(await sceneName.count(),0);
   await sceneCreation.uncheck();
   assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'false');
@@ -179,7 +179,7 @@ try {
   await scenePicker.click();
   await createSceneOption.click();
   await createScene.getByRole('button',{name:'取消'}).click();
-  assert.equal(await scenePicker.innerText(),'日常对话');
+  assert.equal(await scenePicker.innerText(),'主对话');
   await scenePicker.click();
   await createSceneOption.click();
   await createScene.getByRole('textbox',{name:'对话名称'}).fill('发布讨论');

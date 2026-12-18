@@ -4,6 +4,47 @@ import { resultPage } from '../../desktop/main/work/queries/results';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('keeps unsent text, attachments and model together for each project and agent', () => {
+  const work = new WorkModel();
+  work.configure('first');
+  const project = { id: 'project', name: 'Project', directory: '/project', createdAt: 1 };
+  work.snapshot = {
+    endpoint: 'first',
+    projects: [project, { ...project, id: 'planned', goalId: 'goal_one' }],
+    tasks: [],
+    agents: ['internal', 'codex'].map(id => ({
+      id, name: id, available: true, capabilities: { attachments: 'file', models: true },
+    })),
+  };
+  const file = new File(['note'], 'note.txt');
+  const model = { provider: 'profile', model: 'draft-model' };
+  work.startNew(project.id, 'codex');
+  work.newDraft = 'Review the note';
+  work.runs.addDraftAttachments([file]);
+  work.runs.selectSessionModel(model);
+  work.startNew(project.id, 'internal');
+  expect(work.newDraft).toBe('');
+  expect(work.runs.draftAttachments).toHaveLength(0);
+  expect(work.runs.sessionModel).toBeUndefined();
+  work.startNew('planned', 'codex');
+  expect(work.newProjectId).toBe('planned');
+  expect(work.newDraft).toBe('');
+  expect(work.runs.draftAttachments).toHaveLength(0);
+  expect(work.runs.sessionModel).toBeUndefined();
+  work.selectDraftProject(project.id);
+  work.openProjectPanel('sessions');
+  work.startNew('', 'internal');
+  work.back();
+  work.back();
+  expect(work.creating).toBe(true);
+  expect(work.executor).toBe('codex');
+  expect(work.newDraft).toBe('Review the note');
+  expect(work.runs.draftAttachments).toEqual([file]);
+  expect(work.runs.sessionModel).toEqual(model);
+  work.configure('second');
+  expect(work.runs.hasNewDraft(project.id, 'codex')).toBe(false);
+});
+
 it.each([200, 409])(
   'ignores executor connection feedback from the previous Being (%i)',
   async (status) => {

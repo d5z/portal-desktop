@@ -1,0 +1,14 @@
+.reason {
+  max-height: 24vh;
+  overflow-y: auto;
+}
+
+.details {
+  margin-top: 8px;
+
+  summary {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    cursor: pointer;
+  }
+}

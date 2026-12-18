@@ -25,6 +25,10 @@ export function setConfirmationsBlocked(window: BrowserWindow | null, block: boo
     return;
   }
   blocked.add(window);
+  cancelConfirmations(window);
+}
+
+export function cancelConfirmations(window: BrowserWindow) {
   pending.get(window)?.finish();
 }
 

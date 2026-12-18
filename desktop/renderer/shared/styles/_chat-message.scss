@@ -192,3 +192,17 @@
     }
   }
 }
+
+@mixin flow-reply {
+  --chat-bubble-padding-inline: 0px;
+  --chat-bubble-padding-block: 0px;
+
+  width: 100%;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}

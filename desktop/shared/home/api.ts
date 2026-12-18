@@ -93,6 +93,7 @@ export interface HomeState {
   enabled?: boolean;
   storageReady?: boolean;
   lifecycle?: import('./privacy').ResourceLifecycle | null;
+  resourceUnsaved?: boolean;
   resourceProgress?: import('./privacy').ResourceProgress;
   canWriteFiles?: boolean;
   browserReady?: boolean;

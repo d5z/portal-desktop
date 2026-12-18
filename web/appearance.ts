@@ -11,6 +11,8 @@ import {
   type ThemeVariant,
   type DesktopTheme,
 } from '../desktop/shared/theme';
+import { readChatLayout, type ChatLayout } from '../desktop/renderer/shared/lib/chat-layout';
+import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { applyPortalTheme } from '../desktop/renderer/shared/desktop-theme';
 import {
   CHAT_HISTORY_LIMIT_KEY,
@@ -53,6 +55,7 @@ export function useWebAppearance(notify: (text: string) => void) {
   const [systemDark, setSystemDark] = useState(
     () => matchMedia('(prefers-color-scheme: dark)').matches,
   );
+  const [chatLayout, setChatLayout] = useState(() => readChatLayout('town-web:chat-layout'));
   const [readingSize, setReadingSize] = useState(() => {
     const size = Number(read('town-web:reading'));
     return Number.isInteger(size) && size >= 13 && size <= 21 ? size : 16;
@@ -121,6 +124,16 @@ export function useWebAppearance(notify: (text: string) => void) {
     colorScheme,
     desktopPalette,
     themePreferences,
+    chatLayout,
+    setChatLayout(layout: ChatLayout) {
+      try {
+        localStorage.setItem('town-web:chat-layout', layout);
+      } catch {
+        notify(commonText('messageLayoutSaveFailed'));
+        return;
+      }
+      setChatLayout(layout);
+    },
     readingSize,
     setReadingSize,
     showReasoning,

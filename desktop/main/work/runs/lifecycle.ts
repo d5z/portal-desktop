@@ -1,6 +1,7 @@
 import { t } from '../../locales/work';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
 import {
+  workAwaitingContinuation,
   workDependencyWait,
   workPendingDependency,
   workQueuedLaunch,
@@ -174,6 +175,7 @@ export function eligibleRule(
   if (key === 'handoff')
     return (
       item.stage === 'review' &&
+      !workAwaitingContinuation(item.executions?.at(-1)) &&
       !workPendingDependency(item, rows) &&
       (!item.workflow ||
         item.workflow.callback ||

@@ -51,6 +51,22 @@ async function start(runtime: ReturnType<typeof createChatRuntime>) {
 }
 
 describe("scene history cache fallback", () => {
+  it('polls for new messages without reloading the same cached scene or invalidating settled rows', async () => {
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await start(runtime);
+      const revision = state.historyRevision;
+      const reads = vi.mocked(HistoryCache.prototype.readScene).mock.calls.length;
+      queries.length = 0;
+      await vi.advanceTimersByTimeAsync(21000);
+      expect(queries).toHaveLength(2);
+      expect(HistoryCache.prototype.readScene).toHaveBeenCalledTimes(reads);
+      expect(state.historyRevision).toBe(revision);
+      network = [{seq: 401, role: 'being', content: 'new reply', scene_id: 'old-room'}];
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(visible(state).at(-1)).toMatchObject({ text: 'new reply' });
+    } finally { runtime.dispose(); }
+  });
   it.each(["cache", "network"])("restores %s history without adding a trailing divider", async source => {
     vi.mocked(HistoryCache.prototype.read).mockResolvedValue(
       source === "cache" ? { messages: old, lastSeq: 3 } : null,
@@ -553,5 +569,178 @@ it('retains successful incremental pages when a later page fails, then resumes a
     fail = false;
     await runtime.refreshHistory();
     expect(visible(state).filter(item => item.kind === 'message').map(item => item.historySeq)).toEqual([1, 2, 401, 402]);
+  } finally { runtime.dispose(); }
+});
+
+it('fills an uncached interval before accepting an older disconnected cache hit', async () => {
+  const all = Array.from({ length: 100 }, (_, i) => ({
+    ...old[0],
+    seq: i + 1,
+    content: 'msg' + (i + 1),
+  }));
+  const cached = [...all.slice(0, 5), ...all.slice(40)];
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({
+    messages: cached.slice(-60),
+    lastSeq: 100,
+  });
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue(cached.slice(-60));
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockImplementation(
+    async (before, limit, include, window) =>
+      cached
+        .filter((row) => row.seq < before && row.seq > (window?.after ?? 0))
+        .reverse()
+        .filter((row) => !include || include(row))
+        .slice(0, limit)
+        .reverse(),
+  );
+  const state = new ChatState(),
+    runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    network = all;
+    const sequences = () =>
+      visible(state).flatMap((row) =>
+        row.kind === 'message' && row.historySeq ? [row.historySeq] : [],
+      );
+    unavailable = true;
+    expect(await runtime.loadOlderHistory(41)).toBeNull();
+    expect(sequences()[0]).toBe(41);
+    unavailable = false;
+    for (let i = 0; i < 3; i++) {
+      if (!(await runtime.loadOlderHistory(sequences()[0]))) break;
+    }
+    expect(sequences()).toEqual(all.map((row) => row.seq));
+    await runtime.refreshHistory();
+    expect(queries.at(-1)?.searchParams.get('after')).toBe('100');
+  } finally {
+    runtime.dispose();
+  }
+});
+
+it.each(['prev', 'next'])('repairs a visible search gap from the %s edge before eviction', async direction => {
+  const rows = Array.from({length: 7}, (_, i) => ({
+    ...old[0], seq: i + 1, content: 'row ' + (i + 1), scene_id: i % 2 ? 'other' : 'old-room',
+  }));
+  const edges = [rows[0], rows[6]];
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({messages: edges, lastSeq: 7});
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue(edges);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    network = rows;
+    const messages = () => visible(state).filter(item => item.kind === 'message');
+    const edge = messages()[direction === 'prev' ? 1 : 0];
+    const stop = runtime.observeTranscript([edge.id], () => false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(messages().map(row => row.historySeq)).toEqual([1, 3, 5, 7]);
+    expect(HistoryCache.prototype.write).toHaveBeenCalledWith(rows.slice(1, 6), 0);
+    stop();
+  } finally { runtime.dispose(); }
+});
+
+it.each(['scene', 'dispose', 'unmount', 'overlap'])('owns pending transcript reads across %s', async change => {
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  let finish!: (rows: HistoryMessage[]) => void;
+  const read = vi.spyOn(HistoryCache.prototype, 'readMessages').mockReturnValue(
+    new Promise(resolve => { finish = resolve; }),
+  );
+  try {
+    await start(runtime);
+    const message = visible(state).find(item => item.kind === 'message')!;
+    message.archived = true;
+    message.text = '';
+    const stop = runtime.observeTranscript([message.id], () => true);
+    if (change === 'scene') state.currentScene = {sceneId: 'another-room', strict: true};
+    if (change === 'dispose') runtime.dispose();
+    if (change === 'unmount') stop();
+    if (change === 'overlap') {
+      runtime.observeTranscript([message.id], () => true);
+      stop();
+    }
+    finish(old);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledOnce();
+    expect(message.text).toBe(change === 'overlap' ? old[0].content : '');
+    expect(message.archived).toBe(change !== 'overlap');
+  } finally { if (change !== 'dispose') runtime.dispose(); }
+});
+
+it('discards an older page superseded within the same scene', async () => {
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  let release!: (rows: HistoryMessage[]) => void;
+  const page = vi.spyOn(HistoryCache.prototype, 'readBefore')
+    .mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+    .mockResolvedValueOnce([]);
+  try {
+    await start(runtime);
+    const earlier = runtime.loadOlderHistory(81);
+    const latest = runtime.loadOlderHistory(1);
+    expect(await latest).toBe(0);
+    release([{...old[0], seq: 80}]);
+    expect(await earlier).toBeNull();
+    expect(page).toHaveBeenCalledTimes(2);
+    expect(visible(state).some(row => row.kind === 'message' && row.historySeq === 80)).toBe(false);
+  } finally { runtime.dispose(); }
+});
+
+it('keeps older history reachable across a full interval of absent sequences', async () => {
+  const latest = { ...old[0], seq: 121, content: 'latest' };
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({ messages: [latest], lastSeq: 121 });
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([latest]);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    network = [old[0], latest];
+    expect(await runtime.loadOlderHistory(121)).toBe(1);
+    expect(visible(state)[0]).toMatchObject({ historySeq: 1 });
+  } finally { runtime.dispose(); }
+});
+
+it('ignores an older page if a search changed its boundary in the same scene', async () => {
+  const latest = { ...old[0], seq: 81, content: 'latest' };
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({ messages: [latest], lastSeq: 81 });
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([latest]);
+  let finish!: (rows: HistoryMessage[]) => void;
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    const pending = runtime.loadOlderHistory(81);
+    runtime.revealHistory([old[0]]);
+    finish([{ ...old[1], seq: 80 }]);
+    expect(await pending).toBeNull();
+    expect(visible(state).filter(row => row.kind === 'message').map(row => row.historySeq)).toEqual([1,81]);
+  } finally { runtime.dispose(); }
+});
+
+it('stops scanning a sparse visible gap when the server has reached its far edge', async () => {
+  const edges = [old[0], { ...old[1], seq: 4002 }];
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({messages: edges, lastSeq: 4002});
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue(edges);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    network = edges;
+    queries.length = 0;
+    const stop = runtime.observeTranscript([visible(state)[0].id], () => false);
+    await vi.advanceTimersByTimeAsync(1);
+    stop();
+    expect(queries).toHaveLength(1);
+  } finally { runtime.dispose(); }
+});
+
+it.each([true, false])('paginates with shared replies %s in the selected scene, independently of the startup scene', async show => {
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+  try {
+    await start(runtime);
+    state.setShowSbsMessages(!show);
+    await runtime.selectScene({ sceneId: 'another-room', strict: true });
+    state.setShowSbsMessages(show);
+    network = [{ ...old[1], scene_id: undefined, seq: 40 }];
+    expect(await runtime.loadOlderHistory(41)).toBe(show ? 1 : 0);
   } finally { runtime.dispose(); }
 });

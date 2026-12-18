@@ -28,6 +28,8 @@ See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questi
 
 ## Other features
 
+Choose **Settings → Appearance & reading → Message layout → Flow** to give code, charts and long replies the full width of chats and Work sessions. The default is **Bubbles**. Switching layouts preserves your draft.
+
 Choose **Settings → General → Display language** for English, Simplified Chinese or the system preference. The new language takes effect immediately without restarting the desktop app. With no explicit preference, the app uses the first supported system language and falls back to English.
 
 | View | What you can do |
@@ -38,11 +40,13 @@ Choose **Settings → General → Display language** for English, Simplified Chi
 | Tools | Manage apps, Kits and plugins and review their access |
 | Settings | Choose a model, appearance, permissions and background behavior, check for updates and export diagnostics |
 
+When you send a local file in the main desktop chat, Heart receives its verified absolute path so your Being can locate the original. The path can include your system username and folder names. Editing the original requires an explicit request and local write access.
+
 ## Build a plugin
 
 - Follow the [first plugin walkthrough](DEVELOPER-API-SDK.md#快速开始) to put text into a conversation draft with a manifest and an HTML page.
 - See the [Grove SDK guide](DEVELOPER-API-SDK.md#grove-插件-sdk) for views, commands, permissions and events. Check the signatures in the [TypeScript package](plugins/sdk/README.md).
-- Explore the [Work example](plugins/work-example) and [task questions and receipts](DEVELOPER-API-SDK.md#任务问答与回执) for task execution and acceptance.
+- Explore the [Work API](plugins/sdk/work.d.ts) and [task questions and receipts](DEVELOPER-API-SDK.md#任务问答与回执) for task execution and acceptance.
 - For Cordis plugins, check the [DSH host support and limitations](plugins/DSH-COMPATIBILITY.md).
 
 ## Agent task environment

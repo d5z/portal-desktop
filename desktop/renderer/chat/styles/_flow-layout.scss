@@ -1,0 +1,34 @@
+@use '../../shared/styles/chat-message';
+
+:is(:root, .chat-root)[data-chat-layout='flow'] #messages {
+  --chat-text-bubble-max-width: 100%;
+
+  // Leave room for the turn index without limiting the transcript or resizing the composer.
+  padding-inline: max(48px, var(--chat-gutter, 0px)) var(--chat-gutter, 20px);
+
+  @media (max-width: 520px) {
+    padding-inline: var(--chat-inset-left) var(--chat-inset-right);
+  }
+
+  .message:is(.user, .being) .message-bubble-row {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .message.being
+    .message-bubble-body:not(:has(> .attachment-message-host, > .image-generation-answer)) {
+    flex: 1 1 100%;
+    max-width: 100%;
+    background: transparent;
+  }
+
+  .iui-chart svg {
+    max-height: none;
+  }
+
+  .message.being :is(.chat-message-body.content, .message-push-bubble) {
+    @include chat-message.flow-reply;
+  }
+}

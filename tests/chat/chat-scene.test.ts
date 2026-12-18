@@ -119,6 +119,23 @@ describe('multiple sessions for one Being', () => {
       initializeLocale(previous);
     }
   });
+  it('does not publish or persist a cancelled scene edit and permits the next edit', async () => {
+    const directory = await profile();
+    const main = await loadDesktopScene(directory, 'test');
+    const sessions = new ChatSessions(directory, main);
+    const original = await sessions.create('alice', 'Original');
+    const controller = new AbortController();
+    const pending = sessions.rename('alice', original.scene_id, 'Stale', controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(sessions.current('alice')).toEqual(original);
+    const restored = new ChatSessions(directory, main);
+    await restored.load();
+    expect(restored.list('alice')).toEqual([main, original]);
+    await sessions.rename('alice', original.scene_id, 'Current');
+    await restored.load();
+    expect(restored.list('alice')[1].scene_meta.scene_label).toBe('Current');
+  });
   it('keeps large desktop directories and rejects invalid edits without replacing the loaded scenes', async () => {
     const directory = await profile();
     const main = await loadDesktopScene(directory, 'test');

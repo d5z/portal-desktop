@@ -33,39 +33,31 @@
         margin-block: 0 var(--chat-time-divider-before);
       }
 
-      &:has(+ .chat-virtual-row > :is(.message.user, .message.being, .chat-run):first-child)
-        > :is(.message.user, .message.being, .chat-run):last-child,
-      > .chat-run:has(+ .message.being) {
-        margin-block-end: 0;
-      }
-
-      &:has(> .message.user:last-child)
-        + .chat-virtual-row
-        > :is(.message.being, .chat-run):first-child,
-      &:has(> :is(.message.being, .chat-run):last-child)
-        + .chat-virtual-row
-        > .message.user:first-child {
-        margin-block-start: var(--chat-turn-gap);
+      // Keep the gap on the preceding row. Mounting it must not increase
+      // the first buffered row's height and push it over the overscan limit.
+      &:has(+ .chat-virtual-row > :is(.message.being, .chat-run):first-child)
+        > .message.user:last-child,
+      &:has(+ .chat-virtual-row > .message.user:first-child)
+        > :is(.message.being, .chat-run):last-child {
+        margin-block-end: var(--chat-turn-gap);
       }
 
       @each $role in user, being {
-        &:has(> .message.#{$role}:last-child) + .chat-virtual-row > .message.#{$role}:first-child {
-          margin-block-start: var(--chat-message-group-gap);
+        &:has(+ .chat-virtual-row > .message.#{$role}:first-child) > .message.#{$role}:last-child {
+          margin-block-end: var(--chat-message-group-gap);
         }
 
-        &:has(> .message.#{$role}:last-child)
-          + .chat-virtual-row
-          > .message.#{$role}.consecutive:first-child {
-          margin-block-start: var(--chat-message-sequence-gap);
+        &:has(+ .chat-virtual-row > .message.#{$role}.consecutive:first-child)
+          > .message.#{$role}:last-child {
+          margin-block-end: var(--chat-message-sequence-gap);
         }
       }
 
-      &:has(> .chat-run:last-child)
-        + .chat-virtual-row
-        > :is(.message.being, .chat-run):first-child,
-      &:has(> .message.being:last-child) + .chat-virtual-row > .chat-run:first-child,
-      > .chat-run + .message.being {
-        margin-block-start: var(--chat-run-copy-gap);
+      &:has(+ .chat-virtual-row > :is(.message.being, .chat-run):first-child)
+        > .chat-run:last-child,
+      &:has(+ .chat-virtual-row > .chat-run:first-child) > .message.being:last-child,
+      > .chat-run:has(+ .message.being) {
+        margin-block-end: var(--chat-run-copy-gap);
       }
     }
 

@@ -1,0 +1,19 @@
+@use '../styles/chat-message';
+
+.sample {
+  @include chat-message.tokens;
+
+  margin: 0;
+  padding-block: var(--chat-bubble-padding-block);
+  font-family: var(--theme-font-content, var(--font-sans));
+  text-align: start;
+  overflow-wrap: anywhere;
+
+  &[data-layout='bubble'] {
+    width: fit-content;
+    max-width: var(--chat-text-bubble-max-width);
+    padding-inline: var(--chat-bubble-padding-inline);
+    border-radius: var(--chat-text-bubble-radius);
+    background: color-mix(in srgb, currentcolor 7%, transparent);
+  }
+}

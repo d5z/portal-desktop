@@ -4,11 +4,7 @@ import styles from '../work-plan.module.scss';
 import type { Step, Criterion } from '../../lib/work-plan-message';
 import { workModelGroup } from '../../../../shared/work/domain';
 import type { WorkModelGroup } from '../../../../shared/work/types';
-
-export type PlanStep = Step & { included: boolean };
-export type RowEditor =
-  | { kind: 'step'; index: number; value: Step }
-  | { kind: 'criterion'; index: number; value: Criterion };
+import type { PlanStep, RowEditor } from '../../models/work-plan-draft';
 
 export function planModelIssue(step: Step, groups?: WorkModelGroup[]) {
   const selection = step.modelSelection;

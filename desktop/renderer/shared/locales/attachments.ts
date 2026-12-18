@@ -140,14 +140,6 @@ export const messages = {
     en: 'This message was sent or is awaiting confirmation. It won’t be sent again automatically.',
     zh: '此附件消息已发送或发送状态待确认，不会自动重发',
   },
-  invalidParsingJob: { en: 'Invalid parsing job', zh: '无效解析任务' },
-  parsingJobMismatch: { en: 'Parsing job mismatch', zh: '解析任务不匹配' },
-  unableToParseNameValue: {
-    en: 'Unable to parse {name} ({value})',
-    zh: '附件解析失败：{name} ({value})',
-  },
-  missingParseResultVersion: { en: 'Missing parse result version', zh: '解析结果版本缺失' },
-  unknownParsingStatus: { en: 'Unknown parsing status', zh: '未知解析状态' },
   fileActionFailedTryAgain: { en: 'File action failed. Try again.', zh: '文件操作失败，请重试' },
   invalidAttachmentMessageId: { en: 'Invalid attachment message ID', zh: '无效的附件消息 ID' },
   invalidAttachmentMessageResponse: {

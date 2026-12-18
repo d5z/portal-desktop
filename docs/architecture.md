@@ -49,7 +49,11 @@ flowchart TD
 
 [交互示例](../desktop/renderer/chat/ui-examples-main.tsx)使用独立入口 `beings://chat/ui-examples.html`，按需加载。桌面主对话不加载聊天文档。Web 通过 `conversation.html` 承载独立会话，并传入示例组件。仅[测试工具](../tests/support/standalone-chat.mjs)临时生成旧聊天文档。
 
-普通短消息按内容收宽。[智能 UI 和工作方案](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss)从消息行获得可用宽度，操作区空间不足时换行。智能 UI 使用容器查询，不能靠标题撑开外层气泡。改动消息包装时，分别检查[生成中的表单](../tests/intelligent-ui/intelligent-ui-chat.mjs)、[主动推送和音频](../tests/attachments/chat-media-layout.mjs)、[工作卡片](../tests/chat/work-card-flow.mjs)及 [Web 历史回放](../tests/web-styles.mjs)。
+在桌面端点击「会话」时，普通分屏保留当前页面。若内置浏览器占用了右侧面板，会话在左侧打开，网页保持原状。Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog.tsx)在整个窗口居中。弹窗期间暂时隐藏浏览器的原生视图，关闭后恢复。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --workspace-chat` 验证这两种分屏。
+
+默认的气泡布局按内容收窄短消息。桌面壳直接将布局偏好绑定到聊天容器和事项会话，选择后立即重排已显示的消息。Web 单独保存偏好，通过 `beings:reading` 的可选 `layout` 字段同步到聊天帧。切换到[对话流](../desktop/renderer/chat/styles/_flow-layout.scss)时，回复使用消息区的可用宽度，输入框保持原宽。主动推送由外层气泡统一承载正文，段落中的文件卡片保留上下间距。任务文档和成果预览保留原排版。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --message-layout` 验证布局切换和重载恢复。
+
+[智能 UI 和工作方案](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss)从消息行获得可用宽度，操作区空间不足时换行。智能 UI 使用容器查询，不能靠标题撑开外层气泡。改动消息包装时，分别检查[生成中的表单](../tests/intelligent-ui/intelligent-ui-chat.mjs)、[主动推送和音频](../tests/attachments/chat-media-layout.mjs)、[工作卡片](../tests/chat/work-card-flow.mjs)及 [Web 历史回放](../tests/web-styles.mjs)。
 
 智能 UI 生成时先展示可用内容，完成后再显示“带入草稿”。有可见的专用继续按钮时，保留该按钮。展开和查看源码不切换引用对象。输入框从[当前界面快照](../desktop/renderer/chat/models/composer-ui-target.ts)选取最多三项可见值，优先展示与默认值不同的内容。组件树留在本地。发送时只引用所选界面的标识、版本、标题和当前取值。取消引用保留草稿，用户确认发送后才提交。桌面与 Web 从交互示例返回时都保留已有草稿。
 
@@ -64,11 +68,13 @@ flowchart TD
 | `ui-plugin-manager` | [管理页](../desktop/renderer/plugins/dsh/plugin-manager.tsx) · [详情](../desktop/renderer/plugins/dsh/plugin-detail.tsx) · [安装](../desktop/renderer/plugins/dsh/plugin-installer.tsx) | 管理页协调操作和离开确认，安装弹窗管理来源输入，详情页展示插件能力与配置。 |
 | `ui-goal`、`ui-plan` | [目标](../desktop/renderer/work/goals) · [快照同步](../desktop/renderer/work/runtime/snapshot-sync.ts) · [执行会话](../desktop/renderer/work/runtime/session-runs.ts) | 视图持有局部选择，事项实例按 Being 管理快照、执行与草稿，旧请求不能覆盖当前选择。 |
 
-[聊天历史窗口](../desktop/renderer/chat/hooks/use-history-window.ts)参考 [DeepSeek Harness 的滚动控制](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/ui-chat/src/client/chat/use-chat-scroll.ts)，将读取历史与挂载消息分开。启动时沿用最近历史条数设置。跟随底部时，时间线从最近 40 个条目开始。向上滚动到距顶约一屏半时，自动扩展 40 个条目。先使用内存和 IndexedDB 中的记录，缓存用完后以 `after` 和 `limit` 补取更早的记录，保持正向同步游标不变。切换会话或点击回到底部会取消正在进行的历史补取。
+[聊天历史窗口](../desktop/renderer/chat/hooks/use-history-window.ts)参考 [DeepSeek Harness 的滚动控制](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/ui-chat/src/client/chat/use-chat-scroll.ts)，将读取历史与挂载消息分开。启动时沿用最近历史条数设置。跟随底部时，时间线从最近 40 个条目开始。翻页沿用 [Orca 的顶部标记](https://github.com/stablyai/orca/blob/8764091be43f4747e8c67532a2e128d329e51476/src/renderer/src/components/native-chat/viewport/history/use-native-chat-older-history-autoload.ts)。离开底部后，`IntersectionObserver` 在距顶部 4000 像素内预取 40 项，首条消息变化时重新观察。预取只扩展历史，不扩大挂载范围。[历史分页](../desktop/renderer/chat/history/pagination.ts)按 IndexedDB 游标顺序检查全局序号，再筛选场景。缓存命中但中间有缺口时，先显示相邻记录，按 `after` 和 `limit` 分页补齐缺口。向前查找更早的消息时，遇到整段空序号会扩大查找范围。向后补读时按服务器返回的序号推进，到达缺口另一侧就停止。补读保留正向同步游标。切换会话或点击回到底部会取消正在进行的历史补取。
 
-[消息列表](../desktop/renderer/chat/components/messages.tsx)使用 [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer) 按消息 ID 测量行高，只挂载可见行和上下各 5 行缓冲。向前插入时由虚拟列表保持位置，图片加载和换行由[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)保持可见段落。提问索引也使用固定行高的虚拟列表，只解析可见问题和上下各 4 条缓冲内的 Markdown 标题。提问索引和搜索先定位虚拟行，挂载后再对齐气泡。运行 `node tests/chat/chat-history-window.mjs` 验证双向滚动、自动加载和阅读位置，运行 `node tests/chat/chat-render-performance.mjs` 验证流式更新。
+[消息列表](../desktop/renderer/chat/components/messages.tsx)使用 [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer) 按消息 ID [保留小数像素行高](https://github.com/stablyai/orca/blob/8764091be43f4747e8c67532a2e128d329e51476/src/renderer/src/components/native-chat/viewport/virtualization/use-native-chat-kept-row-sizes.ts)，挂载可见行，上下各预渲染最多 5 行。每侧在一个视口高度内按实测行高取舍，保留紧邻的一行，避免窗口缩放时多条屏外长回复一起重排。[消息间距](../desktop/renderer/chat/styles/desktop-messages/_viewport.scss)计入前一行的下边距，向上滚动时挂载上一条消息不会改变原首行的高度，避免缓冲区反复增减。插入或移除前面的消息时，虚拟列表只补偿这部分高度变化，保留同一帧的滚动输入。图片加载和换行由[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)保持可见段落。在虚拟列表选取候选行和按高度裁剪时都保留正在阅读的消息，直到长回复的实测高度与滚动位置同步。工作计划或提交记录切换视图前，先按当前滚动位置记录可见段落，避免卡片收起后跳回更早的消息。切换布局后重新测量挂载行，清除屏外旧行高。翻页和恢复正文时共用顶部加载提示，快速读取时不显示。提问索引也使用固定行高的虚拟列表，只解析可见问题和上下各 4 条缓冲内的 Markdown 标题。提问索引和搜索先定位虚拟行，挂载后再对齐气泡。运行 `node tests/chat/chat-history-window.mjs` 验证双向滚动、停滚后的位置稳定性、自动加载以及切换气泡和对话流布局时的阅读位置，运行 `node tests/chat/chat-render-performance.mjs` 验证流式更新。
 
-[正文缓存](../desktop/renderer/chat/hooks/use-transcript-memory.ts)保留时间线最近 40 项及挂载范围上下各 12 至 19 项内的消息。预取边界每 8 项移动一次，正文读回与移出合并成一次更新。只有 IndexedDB 已提交的正文才能移出内存。[历史索引](../desktop/renderer/chat/history/transcript-window.ts)在跟随底部时保留最近两页（80 项），提问预览最多保留 240 个字符。阅读历史时保留起始页、最新两页及预取范围两侧各 64 项，移出窗口时一并释放消息序号和旧行高。向任一方向接近已释放的区间时，从 IndexedDB 补读最多 40 项。滚动接近旧消息时按序号读回，切换历史版本后丢弃过期结果。发送中、等待重试及尚未可靠写入的消息保留原文。搜索逐页扫描，最多保留 200 条命中摘要，跳转时再取正文和上下文。旧服务可能在首个流式片段前返回已保存的回答。流写入方保留本次提问 ID 到回复结束，按会话、相邻历史序号和完整文本核对提前到达的回答，避免重复显示。
+[视口钩子](../desktop/renderer/chat/hooks/use-transcript-memory.ts)上报可见消息 ID 和跟随状态。[会话实例](../desktop/renderer/chat/history/transcript-memory.ts)管理翻页、正文和工具记录恢复、缓存提交订阅与内存清理。[场景协调器](../desktop/renderer/chat/runtime/scenes.ts)按选中房间的设置过滤共享回复。相邻窗口复用在途读取。插入前复核场景、显示范围、历史版本和首条消息。搜索改变翻页起点后，丢弃旧结果。参考 [Orca 的历史分页](https://github.com/stablyai/orca/blob/8764091be43f4747e8c67532a2e128d329e51476/src/renderer/src/components/native-chat/viewport/history/native-chat-pagination.ts)和 [DeepSeek Harness 的会话控制器](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/api/session-controller/src/client/sessions/session.ts)。
+
+正文缓存保留时间线最近 40 项及挂载范围上下各 12 至 19 项内的消息。预取边界每 8 项移动一次，正文读回与移出合并成一次更新。只有 IndexedDB 已提交的正文才能移出内存。场景加载期间暂停清理，等本地缓存与远端记录合并，再按当前场景的可见窗口取舍。[历史索引](../desktop/renderer/chat/history/transcript-window.ts)在跟随底部时保留最近两页（80 项），提问预览最多保留 240 个字符。阅读历史时保留起始页、最新两页及预取范围两侧各 64 项，移出窗口时一并释放消息序号和旧行高。接近已释放的区间时，按方向合并附近的序号缺口，从 IndexedDB 每个方向补读最多 40 项，跳过其他会话和已在内存中的记录。滑动换向时复用同一会话中仍在读取的消息。缓存最多保留 160 条跳过记录的会话 ID 和角色，避免反复扫描同一段。切换历史版本后丢弃过期结果。发送中、等待重试及尚未可靠写入的消息保留原文。搜索逐页扫描，最多保留 200 条命中摘要，跳转时再取正文和上下文。旧服务可能在首个流式片段前返回已保存的回答。流写入方保留本次提问 ID 到回复结束，按会话、相邻历史序号和完整文本核对提前到达的回答，避免重复显示。
 
 [工具活动](../desktop/renderer/chat/models/tool-activity.ts)复制截短的摘要和详情，避免字符串切片引用整份输出。时间线末尾 6 项以外的已完成运行把参数、结果和思考详情写到[临时数据库](../desktop/renderer/chat/history/activity-details.ts)。已绑定历史序号的工具摘要与单步详情分开加密，使用同一事务写入。消息离开正文窗口时释放已写入的摘要及读取函数，滚回时按消息序号恢复摘要，并将其关联到当前气泡。密钥只留在当前渲染实例中，关闭实例时释放数据库连接并删除临时库。写入失败则保留内存原文。展开单步时读取该步，收起或卸载时释放。复制 JSON 只读取所选轮次的详情。
 
@@ -84,7 +90,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 - **桌面 IPC**　[请求和事件](../desktop/shared/host/ipc.ts)约束[主进程注册](../desktop/main/app/ipc.ts)与 [preload 调用](../desktop/preload/ipc.ts)。普通请求复用 `DesktopAPI` 的参数和返回值，文件路径等转换单独声明。主进程核对发送窗口、来源和业务输入。[通知](../desktop/main/app/events.ts)只向页面暴露具名订阅，preload 剥离 Electron 事件。注册订阅的组件负责调用返回的取消函数。见[窗口隔离和清理测试](../tests/app/desktop-events.test.ts)。
 - **操作确认**　[主进程确认队列](../desktop/main/app/confirmation.ts)按窗口管理请求。[桌面壳](../desktop/renderer/app/components/desktop-confirmation.tsx)只展示队首，回答须匹配当前请求 ID。关闭插件会话只撤销它的请求。隐藏主窗口、重载或退出时取消队列，释放等待中的安装事务。页面内的确认复用[对话框](../desktop/renderer/shared/components/confirmation-dialog.tsx)，提交前核对当前账号和会话。见[队列测试](../tests/app/desktop-boundaries.test.ts)和[实机退出测试](../tests/app/client-lifecycle.mjs)。
-- **Home 云端数据管理**　[资料页](../desktop/renderer/home/components/cloud-data.tsx)按当前 Home 的 `lifecycle.allowed_actions` 和影响预览展示注销与重开。资料库的工作区菜单可以永久删除文件或目录，最近记录中的移除只影响本机历史。电脑菜单可清除云端 Chrome 资料。清理成功提示在 2.5 秒后消失，预约清理状态跟随云电脑状态更新。[写请求](../desktop/renderer/home/services/privacy.ts)按[方法表](../desktop/shared/home/privacy.ts)走 `beings://desktop/v1/me/…`。[主进程](../desktop/main/home/privacy.ts)检查会话、权限、字段和预览版本。202 受理后仅保存按 Home 档案隔离的任务回执，密码不进入持久化队列。[HomeService](../desktop/main/home/service.ts)通过电脑任务接口跟踪电脑注销和重开，文件系统任务按 `lifecycle.operation.id` 匹配。浏览器清理完成且就绪后才可接管。用 `node tests/home/privacy-electron.mjs` 验证隔离的模拟 Home 服务，真实清理联调只用可销毁的专用测试账号。
+- **Home 云端数据管理**　[资料页](../desktop/renderer/home/components/cloud-data.tsx)按当前 Home 的 `lifecycle.allowed_actions` 和影响预览展示注销与重开。资料库的工作区菜单可以永久删除文件或目录，最近记录中的移除只影响本机历史。电脑菜单可清除云端 Chrome 资料。清理成功提示在 2.5 秒后消失，预约清理状态跟随云电脑状态更新。[写请求](../desktop/renderer/home/services/privacy.ts)按[方法表](../desktop/shared/home/privacy.ts)走 `beings://desktop/v1/me/…`。[主进程](../desktop/main/home/privacy.ts)检查会话、权限、字段和预览版本。202 受理后仅保存按 Home 档案隔离的任务回执，密码不进入持久化队列。本机写入失败时仍转发原始 202、Location 和正文。当前会话保留回执并显示警告，刷新只重试保存当前回执，新回执接管后停止重试旧记录。[HomeService](../desktop/main/home/service.ts)通过电脑任务接口跟踪电脑注销和重开，文件系统任务按 `lifecycle.operation.id` 匹配。浏览器清理完成且就绪后才可接管。用 `node tests/home/privacy-electron.mjs` 验证隔离的模拟 Home 服务，真实清理联调只用可销毁的专用测试账号。
 - **Home 连接器**　[协议表](../desktop/shared/home/api.ts)声明 HTTP 方法、资源路径和允许的 JSON 字段。preload 直接构造 Home 的查询参数和请求正文。[主进程](../desktop/main/home/network.ts)处理预检和访问控制，[连接器](../desktop/main/home/connectors.ts)校验业务字段并通过 HomeClient 发出请求。Network 保留上游状态、内容类型和错误正文，界面单独处理冲突提示。打开授权页和领取本机访问凭据仍用 IPC。
 - **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat/scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。
 - **随包插件**　[打包清单](../desktop/main/plugins/bundled.ts)由 Forge 和插件宿主共用。安装请求只能按清单 ID 选择受信目录，宿主读取包后核对 manifest，再请求用户确认。见[多插件与身份错配测试](../tests/plugins/bundled-plugins.test.ts)。
@@ -95,7 +101,9 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 对话按 [Heart 更新说明](https://beings.town/changelog/1J9SutONGHoX6hHzGICkR)分开用户原话和场景信息。普通发送、插话、排队和重试都把原话放在 `message`，房间由 `scene_id` 标识。客户端直接用 `scene_meta.guide` 字符串传递 Portal、斜杠命令、事项、主题、智能 UI 和附件说明。该版日志把此字段列为即将加入，旧服务可能忽略。客户端只在读取历史时处理旧前后缀。
 
-[发送状态](../desktop/shared/chat/guide.ts)按房间记录服务已接收的说明。内容相同就省略，临时说明结束后恢复桌面基础说明，Web 和 Home 用空串清除。页面重新加载后，首条普通消息也会显式清除上次的临时说明。桌面[主进程](../desktop/main/chat/proxy.ts)核对房间和客户端身份。附件消息 ID 或事项来源标识走 `scene_meta.client_ref`，历史缓存只提取附件 ID。两者同时存在时，附件占用 `client_ref`，事项来源标识保留在 `guide` 正文中，长资料分页后仍可从历史定位原消息。桌面单轮说明超过 900 个 UTF-16 单元时，[本机内存](../desktop/main/chat/scene-guide.ts)保留最近 32 份长资料。Being 可通过 Portal 的 `portal_client` 调用 `scene.context`，按返回的 `next_id` 续读，每页最多 8,000 个单元。引用仅限原账号、Being 和房间，断开后失效。Web 和 Home 没有本机分页通道，超限会保留草稿并提示缩短。
+[发送状态](../desktop/shared/chat/guide.ts)按房间记录服务已接收的说明。内容相同就省略，临时说明结束后恢复桌面基础说明，Web 和 Home 用空串清除。页面重新加载后，首条普通消息也会显式清除上次的临时说明。桌面[主进程](../desktop/main/chat/proxy.ts)核对房间和客户端身份。附件消息 ID 或事项来源标识走 `scene_meta.client_ref`，历史缓存只提取附件 ID。两者同时存在时，附件占用 `client_ref`，事项来源标识保留在 `guide` 正文中，长资料分页后仍可从历史定位原消息。桌面单轮说明包含 Portal 提示和原件路径。合计超过 900 个 UTF-16 单元或 JSON 字符串编码后超过 3,400 字节时，[本机内存](../desktop/main/chat/scene-guide.ts)保留最近 32 份长资料。Being 可通过 Portal 的 `portal_client` 调用 `scene.context`，按返回的 `next_id` 续读，每页最多 8,000 个单元。引用仅限原账号、Being 和房间，断开后失效。Web 和 Home 没有本机分页通道，超限会保留草稿并提示缩短。
+
+桌面主对话发送附件时，[主进程](../desktop/main/chat/downloads.ts)核对上传时登记的原件、账号、Being、房间和文件校验值。上传成功并建立附件消息后，客户端等待解析接口回复，不设解析时限。服务端仍在排队、重试或解析时继续轮询，刷新后复用已保存的任务。用户可以手动取消。解析成功的附件在 Heart 的 `scene_meta.guide` 中带上解析资料和本地绝对路径，解析失败或结果不完整的附件只带本地路径。多附件沿用原顺序编号，整条消息只发送一次。路径可能包含系统用户名和目录名。剪贴板中没有原件的图片、已变更或无法核实的文件不带路径。如果也没有解析资料，用 `null` 标记对应序号，消息照常发送。取消发送、上传失败和投递状态不明仍按原发件箱规则处理。长资料分页时优先在说明中保留路径，路径列表过长时移至分页资料开头。路径用于定位，修改原件仍需用户明确要求和本机写入权限。附件网关及对象存储不会收到本地路径。
 
 [输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
 
@@ -105,11 +113,19 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
+工具返回错误标记时，活动视图只将工具图标和名称标黄。调用总数包含这些工具，展开后可查看原始返回结果。
+
 [历史同步](../desktop/renderer/chat/history/sync.ts)在旧服务上先读取最近一页，立即合并原游标及之前的缺失记录，再从原游标补拉。补拉失败时保留原游标和已补回的记录。`history_epoch` 改变时移除旧版已结束的流式回复，清空各场景的表单选择和单次编辑意图，保留在途回复、待发消息和文字草稿。表单和消息块的存储键按版本隔离。未提供版本的服务沿用原键。
 
 流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
 
 [队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
+
+[场景协调器](../desktop/renderer/chat/runtime/scenes.ts)在首次恢复、切换场景和手动刷新时读取场景缓存。空闲轮询只检查活动流和增量历史，空结果不重载旧正文。初次向空时间线插入历史时，直接追加已排序去重的记录。已有消息时仍按序号和本地回显合并。
+
+桌面端随消息挂载读取附件详情，后台只同步最新提问、待投递记录和进行中的传输。[附件读取器](../desktop/renderer/chat/attachments/services/messages.ts)按账号共享请求，最多缓存最近写入的 100 条详情。发送队列移除条目时释放上传文件引用和队列操作，失败待重试的条目保留文件。已挂载的图片预览在卸载时释放本地对象 URL。
+
+[任务监听器](../desktop/main/subagent/tasks.ts)关注 `ledger.json` 和 `task-*.jsonl`。任务目录尚未创建时只跟踪通往它的下一级目录，避免其他日志写入触发任务和事项刷新。
 
 以聊天工具回执为例。实时事件与重放事件进入同一个 `applySceneEvent`。流实例把 `tool_result` 交给 `RunActivity`，由 `completeToolActivity` 匹配调用标识。仍有并发工具未结束时，界面继续显示执行状态。回复结束只会结束思考记录，未收到结果的工具仍待确认。
 
@@ -135,17 +151,82 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 升级需同时构建 heart-portal 子模块与桌面端，旧 Portal 的 70 秒上限会提前断开。
 
+[本地能力审批](../desktop/main/capabilities/policy.ts)按已解析的操作区分发现、读取、写入、执行和删除。静态目录和帮助不访问用户数据。每次询问模式下，业务读取和普通写入按操作确认。已有专门确认的删除等操作由资源处理器展示一次影响范围。保留的用户命令和结构化调用都经过同一个能力运行时。连接切换时递增请求代次并取消等待，已提交的写入通过回执核对。来源会话由传输元数据指定，旧调用缺失元数据时只能引用已知会话。后台进程按来源会话隔离，Pi 工具桥另有自己的任务实例和工具白名单。
+
+文件工具在「每次询问」下先解析实际路径。工作区外读取、列目录、搜索和敏感文件读取都需单次授权。文件修改审批绑定目标、版本或新建条件，文本修改展示有限长度的前后对照。符号链接目标变化时重新确认，内容变化时返回 `file_conflict`。完整访问仍可显式传 `expected_sha256`。系统回收站仅通过桌面主进程处理普通文件，失败保留原件。
+
+### 客户端能力运行时
+
+Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能力，传 `{"operation":"/help"}` 还会列出 Portal 本机工具。传 `{"capability":"context"}` 查看操作，再用 `{"capability":"context","operation":"context.read.help"}` 查看参数和示例。目录每次从已认证的桌面连接读取，帮助不读取业务数据，也不代表获得授权。`tools` 指定各能力的工具入口，`services` 只描述客户端能力，`portal_services` 单独说明 Portal 原生工具和连接器。
+
+[主进程组装](../desktop/main/app/desktop-commands.ts)显式注册 Work、Scene、Context 和 Plugins。[能力运行时](../desktop/main/capabilities/runtime.ts)负责目录、校验、调用范围、审批调度和超时。新增能力时在领域目录用 `defineCapability` 声明方法、Schema、副作用和处理器，再在组装处注册。业务模块持有资源、确认、事务和回执。Work 使用专用适配器复用分组帮助、输入校验和业务处理器。插件操作仍受启用状态、manifest、记录版本和请求 ID 约束。
+
+[传输层](../desktop/main/portal/client-server.ts)校验认证、连接代次与请求结构，绑定来源会话，断连时取消等待。主对话的能力入口与私有审批、系统回收站、执行目录校验和任务专属 Home Web 通道分开。Portal 在工作区外启动子任务前，通过私有 `workdir-check` 发送解析后的路径。Work 按当前 Being 核对托管目录或已登记项目，校验失败时禁止启动。子任务使用独立的工具白名单。关闭 Shell 后仍能发现客户端能力，执行操作同时受 Portal 和桌面设置限制。异步操作可以返回[回执](../desktop/shared/capabilities/types.ts)，用 `request_id` 和 `suggested_call` 指引查询。写入超时后先查业务状态，运行时不会自动重放。
+
+审批等待不消耗执行超时。断开连接或切换 Being 时，运行时立即结束等待，忽略迟到的结果。资源处理器在提交前检查取消信号，已完成的提交由资源方保留。插件的 `plugins.describe` 返回当前权限允许的查询和操作帮助，示例可直接传给 `portal_client`。
+
+### Being 如何调用事项工具
+
+`portal_client {}` 在 `tools.work` 中指向 `portal_work`。Work 的结构化查询、帮助和执行只走 `portal_work`。传 `portal_client {"capability":"work"}` 会收到入口提示。保留用户命令别名。`heart-portal work` 和 `portal_work` 在审批前生成相同的操作名和结构化参数，共用操作 Schema。
+
+[本地连接文件](../desktop/main/portal/client-server.ts)保存端口、连接凭据和 `capabilityProtocol: 2`。Portal 和客户端一起升级。协议不匹配时调用失败，不降级到文本命令。关闭命令执行后仍可发现事项和会话工具，启动和续跑仍检查执行开关。完整参数、校验和回执由客户端按操作提供。[通道测试](../tests/chat/client-context-electron.mjs)核对目录中的字段约束和客户端帮助一致。
+
+给 `task.note` 和 `task.ask` 传 `request_id` 时，写入和请求回执在同一事务中保存。同一 Being 和来源会话内，原参数重试复用已有结果，改动参数需换新 ID。
+
+普通对话和 `/work` 共用 `portal_work`。用 `{}` 查目录，`{"operation":"task"}` 查分组，`{"operation":"task.create.help"}` 查单项。帮助调用允许空对象，不能带业务参数。[分组索引](../desktop/main/work/commands.ts)仅展示操作名、简述和必填字段。单项帮助返回完整的 `inputSchema`、`toolExample` 和适用的审批、分页与场景说明。每项的 [JSON Schema](../desktop/main/work/tool-schemas.ts) 描述内层 `input`。客户端用 [Ajv](../desktop/main/work/tool-input.ts) 在审批和派发前按同一份定义校验，拒绝未知字段，不自动转换类型。日期允许空字符串清除，`maxUtf8Bytes` 按 UTF-8 字节计。执行端仍核对权限、资源归属、模型可用性和版本。字段错误返回 `invalid_parameter`，按 `field`（如 `runs[1].item_id`）、`expected`、`allowed` 和 `suggested_call` 改正。创建和修改任务时，`project_id`、`parent_id`、`goal_ids` 分别映射到 `projectId`、`parentId`、`goalIds`。同一字段的两种写法值不一致时拒绝写入。
+
+普通 `/work` 会在本轮附带[常用调用示例](../desktop/shared/work/tool-examples.ts)，与单项帮助共用参数结构。引用具体任务时按引用意图提供说明。确认方案时为主进程返回的 `splitRef` 留出空间。进度浮窗按来源对话、消息序号和创建时间归组，展示同一请求直接登记的多条待办。
+
+所有操作均可使用 `input`，无参数时可省略或传 `{}`。只需一个资源标识时仍可传顶层 `id`。仅支持字符串的调用方可传 `input_json`。三者互斥。若 Being 的 `act` 批量调用将 `input` 序列化为文本，Portal 仅对 Work 解码一层，结果必须是 JSON 对象，仍沿用原操作的参数检查和权限。下列查询中的 `work_…` 需替换为实际任务 ID。
+
+```json
+{"operation":"task.list","input":{"scope":"scene","limit":2}}
+```
+
+```json
+{"operation":"task.get","input":{"item_id":"work_…","section":"requirements"}}
+```
+
+`task.list` 默认只列出当前对话需要处理的任务。默认查询为空时，`suggested_call` 提示用 `scope:"scene"` 查看对话进度。`scope:"all"` 跨当前 Being 的对话查询。`task.attention` 始终筛选待处理项。两者都接受整数 `limit`，范围 1–20，默认 20。[分页](../desktop/main/work/reads.ts)还受 8,192 字节限制。把 `next_cursor` 原样放进同一查询的 `cursor`，直到它为 `null`。分页读取任务详情时保留 `section`。
+
 ### 从编辑任务到验收
+
+参考 [Orca 的请求分发](https://github.com/stablyai/orca/blob/8764091be43f4747e8c67532a2e128d329e51476/src/main/runtime/rpc/dispatcher.ts)，[Work 请求管理](../desktop/main/work/requests.ts)统一处理任务创建、独立运行和续发的同键重试、参数冲突、取消和释放。预检期间断开会立即释放请求 ID。进入账本写入后，重试等待原操作完成。具体操作决定何时可独立完成并返回回执。[账本编辑](../desktop/main/work/runtime.ts)在串行事务内核对取消信号和当前 Being，已经提交给执行器的结果仍归原账本。
+
+`task.create` 只登记任务，执行由 `run.start` 单独派发。主进程按 Being、来源对话和 `request_id` [核对创建回执](../desktop/main/work/items.ts)。相同参数的重试复用在途请求或已保存的任务，改参冲突会被拒绝。新请求只校验选定的执行器、模型和项目，只有本地项目表未命中时才查询导入项目。写入前收到取消或发现 Being 切换就停止创建。写入开始后，任务和回执一起落盘，成功后才通知界面。
+
+带 `request_id` 的创建请求等待约 6 秒后，如果已进入写入阶段但还没收到确认，工具返回 `pending`。仍在校验的请求保留原超时和取消机制。收到 `pending` 或超时后在原对话调用 `task.create-status`，传入原 `request_id`。工具未携带对话时，沿用原 `scene_id` 或 `splitRef`。`created` 返回 `item_id`，`pending` 表示仍在处理，`unknown` 表示当前没有回执，可用原 ID 和原参数重试。`deleted` 表示原任务已删除，重试不会重新创建。
+
+已有任务用 `run.start` 传 `item_id` 派发。准备阶段也返回 `starting`。收到 `starting` 或 `unconfirmed` 时，按回执的 `suggested_call` 用 `run.status` 传 `item_id` 和原 `request_id` 核对该次派发。仅传任务 ID 查询最近一次派发。`queued` 表示已排队，会自动启动。原有的 `dispatch_id` 仍可用于派发，与 `request_id` 互斥。
+
+独立开会话用 `run.start-session`。续发用 `run.send`，`task_id` 取自 `task.get` 返回的 `latest_run.id`（`agent_…` 或 `sub_…`），新要求放入 `message`。每次新操作指定独立的 `request_id`，由 1–80 个英文字母、数字、下划线或连字符组成。同一次重试保持 ID、对话和参数一致。独立开会话和续发省略 ID 时客户端为本次调用生成一个，分别发起的无 ID 请求仍算两次操作。
+
+独立会话与续发在[提交前登记请求](../desktop/main/work/runs/requests.ts)，确认后保存执行标识。等待约 6 秒仍未收到最终回执时，只有请求意图已落盘且通过最后一次取消检查，工具才能返回 `pending`。预检期间仍受调用方超时限制。可用 `portal_work` 传 `{"operation":"run.request-status","input":{"operation":"run.send","request_id":"follow-up-1"}}`，开会话时把内层操作改为 `run.start-session`。查询只读，按 Being、来源对话、操作和请求 ID 隔离。
+
+| 状态 | 客户端已知事实 | 调用方操作 |
+| --- | --- | --- |
+| `pending` | 仍在准备、提交或保存回执 | 等待后再查 |
+| `submitted` | 已确认提交，返回 `task_id` 和可用的 `turn_id` | 沿用原执行，另查执行结果 |
+| `unconfirmed` | 有提交记录，进程中断或回执不完整 | 核实原生执行记录，不换 ID 重发 |
+| `unknown` | 这个范围内没有回执 | 先核对范围，再按原 ID 和参数重试 |
+
+摘要查询优先读本地任务和已收集的轮次，只向对应执行器核对必要的会话。实时状态读取最多等待约 2 秒，超时保留已知提交状态或标记未知。派发和续发要求核实的状态缺失时停止提交。导入项目仍需检查目录授权及别名。
+
+[事项查询](../desktop/main/work/queries/tasks.ts)为对话进度和 `task.list` 的 `scope="scene"` 共用关联范围。主进程优先在同一对话的用户消息中核实 `sourceRef` 或确认方案的 `splitRef`。自然语言委托没有回传标识时，只有同一账号、Being 和对话恰有一轮发送仍在进行，且最近 100 条历史中该轮原文摘要唯一匹配最新一条用户消息，才记录其序号。请求释放时清除临时摘要。创建时核实的消息保存在 `chatSource`，后续按对话和消息序号去重写入 `chatUpdates`。原来只记录了来源对话时，后续补充不会覆盖原始来源。显式引用优先。标题和时间只能帮助显示旧消息。
+
+[任务摘要](../desktop/main/work/reads.ts)区分执行状态、派发状态和交付。未确认的派发用原请求核对。`WORK_NEEDS_INPUT` 和 `WORK_PROGRESS` 在首轮和返工都只生成执行记录，分别表示缺少输入和仅汇报进度。阻塞问题重复提交同一答案可读回原记录。`pending_resume` 表示仍在等待续跑，写入同一会话的续跑回执后才设置 `resumedTaskId`。Being 审核先记录发送回执，再用 `delivery.review-start` 核对场景、交付和计划版本，记录接手时间。验收单独校验。
+
+[会话纳入跟踪](../desktop/main/work/routes/sessions.ts)通过 `POST /api/work/sessions/:id/track` 核对末轮身份，在同一事务内创建任务并只绑定该轮的本地交付。内置执行器尚在收集末轮结果时保留进行中状态。只有导入历史、没有可核对的本地交付时，任务保留为待办。派发时把已验收的前置交付 ID、交付版本和计划版本写入启动记录，交付详情的 `input` 行指向原版，可用 `delivery.get` 分页读取原文和文件。旧记录缺少引用时不推算。目标与 `goal.get` 共用 `criterionEvidence` 的计算规则，按标准原文匹配审核记录，再核对任务验收、计划、目标版本和前置变化。匹配不触发结项。
 
 [目标表单](../desktop/renderer/work/goals/goal-editor.tsx)是[任务编排](../desktop/renderer/work/plan/editor.tsx)的唯一入口。「完成编排」只更新目标草稿。保存带编排的目标时，桌面端通过 `POST /api/work/items/plan` 提交目标字段和[改动的步骤](../desktop/shared/work/plan.ts)。[主进程](../desktop/main/work/routes/plan.ts)复用目标写入逻辑，核对目标版本、项目、归属、任务更新时间和可编辑状态，在最终依赖图上检查循环。任一步失败，目标和步骤一起回滚。派发前先等已进入写入队列的修改完成，再检查任务是否变化。
 
-[任务执行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)管理单项规则和通知。[项目设置](../desktop/renderer/work/projects/automation.tsx)只修改当前项目的默认值。[执行器连接](../desktop/renderer/work/sessions/agent-settings.tsx)管理连接与权限。编排通过执行器描述选择分工，保留原任务的工作区、通知和同一执行器的模型。模板只复制内容、分工和依赖，生成新 ID，默认手动启动、人工验收。对话方案卡只在消息内编辑。
+[任务执行设置](../desktop/renderer/work/tasks/task-run-settings.tsx)管理单项规则和通知。[项目设置](../desktop/renderer/work/projects/automation.tsx)只修改当前项目的默认值。[执行器连接](../desktop/renderer/work/sessions/agent-settings.tsx)管理连接与权限。编排通过执行器描述选择分工，保留原任务的工作区、通知和同一执行器的模型。模板只复制内容、分工和依赖，生成新 ID，默认手动启动、人工验收。对话方案卡只在消息内编辑。[方案草稿](../desktop/renderer/shared/models/work-plan-draft.ts)在首次交互后由当前聊天实例按房间、消息和方案块暂存。消息滚出窗口后仍保留编辑和提交状态，历史版本变化时清空。
 
 任务的 `notifyBeing` 默认开启，只有显式 `false` 关闭完成通知。创建、修改和编排保存共用字段校验。派发和续跑按轮次确定是否发送，外部执行器将决定写入待收集记录，内置执行器通过 Portal 接收 `defer_callback`（包括续跑和重试，需配套构建 Portal）。独立的审核请求和阻塞答复不受影响。[任务快照](../desktop/main/work/queries/snapshot.ts)按最近一轮的结果 ID 读取[回执状态](../desktop/main/work/queries/results.ts)，和成果详情共用判定，不受分页或后续设置修改影响。
 
 在[任务小窗](../desktop/renderer/chat/components/work-task-preview.tsx)点“继续讨论”会把任务引用和补充内容追加到当前草稿，保留已有附件，等用户发送。开工前用 `task.ask` 提问时省略 `blocking`，收到答复后再调用 `run.start`。已有执行需要等待用户决定时，在本轮执行所属的对话中使用 `blocking: true`，答复后通过原会话继续。`run.send` 复用原执行的对话。客户端用当前对话核对阻塞问题的答复，向 Pi 转发时去掉 `scene_id`。
 
-[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待审核页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
+[交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待验收页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
 
 “要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
 
@@ -185,7 +266,7 @@ The [plugin manager](../desktop/renderer/plugins/dsh/plugin-manager.tsx) handles
 
 On Windows, the [foreground supervisor](../desktop/main/portal/supervisor.ts) and [background script](../desktop/main/portal/runner.ts) remove the previous `.portal-ready.json` before each launch so polling cannot hold the old file open during replacement. The client checks both the PID and the launch nonce. The foreground startup check handles early exits. The supervisor schedules restarts after that check succeeds. Home retains a failed launch record for the current Being. A successful manual retry, a rollback that restores the previous engine, or signing out clears the corresponding record.
 
-[Cloud data management](../desktop/renderer/home/components/cloud-data.tsx) uses Home's allowed actions and impact previews. Workspace deletion is permanent. Removing a recent entry only changes local history. The computer menu can reset cloud Chrome independently. The success notice disappears after 2.5 seconds. Scheduled cleanup remains visible until the computer reports a change. [Main](../desktop/main/home/privacy.ts) checks the active session, scopes and revision before submitting [allowed requests](../desktop/shared/home/privacy.ts). It saves the accepted task receipt per profile without retaining the password. Computer tasks use the operations endpoint, while file system tasks match the operation ID in the Home lifecycle. Run `node tests/home/privacy-electron.mjs` with the isolated Home fixture. Use only disposable accounts for live deletion tests.
+[Cloud data management](../desktop/renderer/home/components/cloud-data.tsx) uses Home's allowed actions and impact previews. Workspace deletion is permanent. Removing a recent entry only changes local history. The computer menu can reset cloud Chrome independently. The success notice disappears after 2.5 seconds. Scheduled cleanup remains visible until the computer reports a change. [Main](../desktop/main/home/privacy.ts) checks the active session, scopes and revision before submitting [allowed requests](../desktop/shared/home/privacy.ts). It saves the accepted task receipt per profile without retaining the password. If local storage fails, the client forwards the original 202, Location and body, keeps the receipt in the active session and shows a warning. Refresh retries only the local write for the latest receipt. Computer tasks use the operations endpoint, while file system tasks match the operation ID in the Home lifecycle. Run `node tests/home/privacy-electron.mjs` with the isolated Home fixture. Use only disposable accounts for live deletion tests.
 
 [Desktop IPC contracts](../desktop/shared/host/ipc.ts) connect [main handlers](../desktop/main/app/ipc.ts) and [preload calls](../desktop/preload/ipc.ts). Requests reuse `DesktopAPI` signatures unless preload converts the payload, such as a file to a path. Main checks the sender, origin and business inputs. Preload exposes named methods and strips Electron events from [notifications](../desktop/main/app/events.ts). The caller owns the unsubscribe function. [Home routes](../desktop/shared/home/api.ts) define the method, path and accepted JSON fields for both the client and [request dispatch](../desktop/main/home/network.ts). DevTools shows the Home query, request body and original response. Preload translates conflicts for the UI. Desktop and Web share [scene directory validation](../desktop/shared/chat/scenes.ts) while each keeps its storage and legacy ID rules. Forge and the plugin host read the same [list of bundled plugins](../desktop/main/plugins/bundled.ts).
 
@@ -205,7 +286,9 @@ The renderer shares [activity views](../desktop/renderer/shared/components/chat-
 
 Chat keeps the user’s text in `message` and routes the room through `scene_id`. The client sends a string in `scene_meta.guide`, announced as upcoming in the [Heart release notes](https://beings.town/changelog/1J9SutONGHoX6hHzGICkR). Older servers may ignore it. Each room [tracks accepted guides](../desktop/shared/chat/guide.ts). Unchanged guides are omitted. The next ordinary turn restores the desktop guide or clears the Web or Home guide. Web and Home also send an explicit empty guide on the first ordinary turn after reload. Attachments and Work use `scene_meta.client_ref`. When both are present, the attachment keeps that field and the Work reference stays inline in `guide` so history can resolve it even after paged context expires. Readers still support historical message envelopes.
 
-Desktop keeps the last 32 turn guides over 900 UTF-16 units [in memory](../desktop/main/chat/scene-guide.ts). The same account, Being and room can read them through Portal using `portal_client` with `scene.context` and `next_id` for subsequent pages. Disconnecting clears these references. Web and Home preserve the draft and ask the user to shorten oversized context.
+The desktop budget includes the Portal instructions and original file paths. If the guide exceeds 900 UTF-16 units or 3,400 bytes as a JSON string, the client pages the context and keeps the latest 32 entries [in memory](../desktop/main/chat/scene-guide.ts). The same account, Being and room can read them through Portal using `portal_client` with `scene.context` and `next_id` for subsequent pages. Disconnecting clears these references. Web and Home preserve the draft and ask the user to shorten oversized context.
+
+For desktop attachments the [main process](../desktop/main/chat/downloads.ts) checks the registered upload source, account, Being, room and file checksum. After upload and message creation, the client waits for the parser to respond without a client-side deadline. It polls pending, retrying and running jobs, resumes saved jobs after reload and lets the user cancel. Heart receives absolute paths keyed by attachment position in `scene_meta.guide`, plus parsed content for each successful job. Failed or incomplete parses contribute only the path. Paths can include the local username and folder names. Clipboard images without a source, changed files and unverified files omit the path. When both sources are unavailable, the client marks the position with `null` and still sends. Cancellation, failed uploads and uncertain delivery retain their existing outbox behavior. Paths stay inline when the parse is paged unless the path list itself needs paging, in which case it precedes the parse. Editing the original still requires an explicit user request and local write access. The attachment gateway and object storage do not receive these paths.
 
 [Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The composer, pending attachments and send destination switch scenes together while history reads advance the shared cursor in order. Attachments and the outbox share an account scope. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
 
@@ -215,7 +298,13 @@ After a disconnect, replay resumes at the last read cursor. If the server restar
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
-Short messages size to their content. [Intelligent UI and Work plans](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss) take their width from the message row, with actions wrapping when space runs out. Container queries prevent a form heading from sizing its parent bubble. When changing reply wrappers, check [streaming forms](../tests/intelligent-ui/intelligent-ui-chat.mjs), [proactive images and audio](../tests/attachments/chat-media-layout.mjs), [Work cards](../tests/chat/work-card-flow.mjs) and [Web history](../tests/web-styles.mjs).
+Opening Chat on desktop keeps the current page in a normal split. When the built-in browser occupies the right pane, Chat replaces the left page and preserves the browser session. Being info uses a [native modal](../desktop/renderer/shared/components/dialog.tsx) centered in the window. The shell hides the native browser view until the modal closes. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --workspace-chat` to check both arrangements.
+
+Short messages size to their content in the default Bubbles layout. The desktop shell binds the selected layout directly to the chat container and Work sessions so visible messages reflow immediately. Web saves its own preference and sends the optional `layout` field with `beings:reading` to the chat frame. [Flow](../desktop/renderer/chat/styles/_flow-layout.scss) gives replies the available transcript width and keeps the composer at its original width. A proactive message shares one outer bubble across its text blocks, with vertical spacing around inline file cards. Task documents and result previews keep their own layouts. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --message-layout` to check switching and persistence.
+
+[Row spacing](../desktop/renderer/chat/styles/desktop-messages/_viewport.scss) belongs to the bottom of the preceding row. This keeps the first buffered row at the same height when an earlier message mounts. Following [Orca’s virtual list](https://github.com/stablyai/orca/blob/8764091be43f4747e8c67532a2e128d329e51476/src/renderer/src/components/native-chat/viewport/virtualization/use-native-chat-transcript-window.ts), the transcript keeps fractional row heights and observes a top marker to prefetch older pages. The 4,000 px lead only affects data loading. The virtualizer retains the current message during reflow and preserves concurrent scroll input when a page enters or leaves the list. Changing layout clears old heights. Paging and cache reads share one loading indicator. When several conversations share a sequence, each direction scans nearby gaps together to find missing rows. Run `node tests/chat/chat-history-window.mjs` and `node tests/chat/chat-payload-memory.mjs` to check reading position, idle stability and paging across interleaved conversations.
+
+[Intelligent UI and Work plans](../desktop/renderer/chat/styles/intelligent-ui/_artifact.scss) take their width from the message row, with actions wrapping when space runs out. Container queries prevent a form heading from sizing its parent bubble. When changing reply wrappers, check [streaming forms](../tests/intelligent-ui/intelligent-ui-chat.mjs), [proactive images and audio](../tests/attachments/chat-media-layout.mjs), [Work cards](../tests/chat/work-card-flow.mjs) and [Web history](../tests/web-styles.mjs).
 
 Intelligent UI shows available content as it streams. A completed reply offers Add to draft unless it already has a visible follow-up action. Expanding a different interface or viewing its source keeps the current draft target. The composer [summarizes the selected snapshot](../desktop/renderer/chat/models/composer-ui-target.ts) with up to three visible values, prioritizing changes from the defaults. The component tree stays local. A follow-up includes only the selected surface ID, revision, title and current values. Removing the reference preserves the draft. Continuing from examples on desktop and Web also preserves existing text. Only an explicit send submits the message.
 
@@ -223,11 +312,21 @@ On first open, the desktop [storage migration](../desktop/renderer/chat/history/
 
 The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat component and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
 
+When a tool reports an error flag, the activity view highlights its icon and name in amber. The call still counts toward the total. Expand it to read the original result.
+
+The [session](../desktop/renderer/chat/history/transcript-memory.ts) owns pagination, body and activity restoration, subscriptions and eviction. React reports visible IDs and follow mode. The coordinator uses the selected room’s shared reply preference and discards an older page if search has moved its starting point. [Pagination](../desktop/renderer/chat/history/pagination.ts) checks sequence coverage before filtering by scene, repairs missing intervals without advancing the sync cursor and drops superseded reads.
+
 [History sync](../desktop/renderer/chat/history/sync.ts) fills holes at or below the cached cursor from the latest page on older servers. If the incremental request fails, the recovered rows and the cursor survive. A change in `history_epoch` retires completed streams and clears form selections and one-time edit requests across scenes. Live replies, queued messages and text drafts survive. Form and message block storage keys include the epoch when supplied.
 
 Live replies, replay, history and search share the [Being reply rules](../desktop/renderer/chat/models/being-reply.ts). When a reply begins with a closed `<thinking>` block followed by an answer on a new line, the UI shows only the answer. User input and stored history stay intact.
 
 The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) owns editing and focus. One [outbox](../desktop/renderer/chat/runtime/outbox.ts) per Being coordinates send order, attachment retries and cancellation across scenes. Its [store](../desktop/renderer/chat/runtime/queue.ts) persists unconfirmed messages. [Transport](../desktop/renderer/chat/runtime/transport.ts) prefetches history and the active stream. [Recovery](../desktop/renderer/chat/runtime/recovery.ts) classifies probes and replay events by scene. [History sync](../desktop/renderer/chat/history/sync.ts) manages pagination, cache and cursor ownership. [Local history](../desktop/renderer/chat/history/history-cache.ts) separates accounts and history epochs. With user confirmation, a legacy database contributes missing rows to a single account. Epoch changes restart sync from zero. Loading a search result leaves the sync cursor in place. [Reconciliation](../desktop/renderer/chat/history/reconcile.ts) matches local messages to persisted records.
+
+The [scene coordinator](../desktop/renderer/chat/runtime/scenes.ts) reads cached scene rows on initial restore, scene changes and manual refresh. Idle polls check active streams and incremental history without reloading archived bodies on empty responses. An empty timeline accepts sorted, deduplicated history directly. Existing timelines reconcile sequence numbers and local echoes.
+
+Desktop chat loads attachment details when rows mount. The coordinator also tracks the latest question, pending deliveries and active transfers. The [attachment reader](../desktop/renderer/chat/attachments/services/messages.ts) shares requests per account and caches the last 100 details written. Removing a queue entry releases file references and queue callbacks. Retryable entries keep their files. Mounted image previews release their local object URLs on unmount.
+
+The [task observer](../desktop/main/subagent/tasks.ts) watches `ledger.json` and `task-*.jsonl`. Until the task directory exists, it tracks the next directory on the path so unrelated log writes do not refresh tasks and work items.
 
 For a tool result, follow [stream events](../desktop/renderer/chat/runtime/stream.ts) through [run activity](../desktop/renderer/chat/models/run-activity.ts) to [call matching](../desktop/renderer/chat/models/tool-activity.ts). Each scene has its own live log. Renderers consume snapshots. A reply can end while a tool result is still outstanding.
 
@@ -247,7 +346,43 @@ The [desktop dialog](../desktop/renderer/app/components/permissions.tsx) handles
 
 [ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Collapsing the dialog or hiding the window leaves the request pending without a deadline. Quitting or switching connections cancels it.
 
+Supervised file tools ask before reading, listing or searching outside the resolved workspace and before reading sensitive files. File changes bind consent to the target and its reviewed revision or absence. The desktop displays bounded before/after text and sends regular files to the OS trash only after rechecking their identity. Background processes and file receipts are scoped to their originating conversation within the host.
+
+### Using Work from Being
+
+Ordinary chat and `/work` share `portal_work`. The general catalog points to this tool via `tools.work`. Calling Work through `portal_client` returns a routing error. The `heart-portal work` CLI and structured calls share validated operation names and inputs before approval. Plugin descriptions only advertise operations allowed by the installed manifest.
+
+The private `workdir-check` host command checks a resolved path against the current Being's managed folders and registered projects before starting a subagent outside the workspace. Connection changes stop waiting for approvals and interactive operations even if a handler cannot close its UI. Resource owners check for cancellation before committing and keep receipts for completed writes.
+
+The [local registration](../desktop/main/portal/client-server.ts) advertises a port, credential and `capabilityProtocol: 2`. Upgrade Portal and Desktop together. A mismatch fails without replay or a shell fallback. The [composition root](../desktop/main/app/desktop-commands.ts) registers domain capabilities. The [runtime](../desktop/main/capabilities/runtime.ts) serves a fresh catalog to `portal_client {}`, validates operation input and coordinates approval and cancellation. Use a capability name to list operations and append `.help` for schemas and examples. UI, private host commands and subagent tools retain separate access boundaries. Catalogs and static help need no approval. The [operation policy](../desktop/main/capabilities/policy.ts) checks execution settings and delegates destructive confirmations to the resource owner. Changing connections invalidates pending calls, including a reconnect to the same endpoint. Desktop owns [action schemas and validation](../desktop/main/work/tool-input.ts) and tracks receipts. The [bridge test](../tests/chat/client-context-electron.mjs) checks that the shared field constraints match the action help.
+
+Use `{}` for the catalog, `{"operation":"task"}` for actions and `{"operation":"task.create.help"}` for a single action. Help accepts an empty input object. The [group index](../desktop/main/work/commands.ts) lists operation names, summaries and required fields. Each action help returns a complete `toolExample` and an [inputSchema](../desktop/main/work/tool-schemas.ts) for the inner `input` object. Desktop validates against the same schema with Ajv before approval or dispatch. It rejects unknown keys without coercion. Empty dates clear due dates and `maxUtf8Bytes` counts UTF-8 bytes. Handlers still check permissions, ownership, models and versions. For `invalid_parameter`, inspect `field` (such as `runs[1].item_id`), `expected`, `allowed` and `suggested_call` before correcting the call. Task creation and updates accept `project_id`, `parent_id` and `goal_ids` as aliases for `projectId`, `parentId` and `goalIds`. Conflicting values fail before the write.
+
+A plain `/work` turn includes [common calls](../desktop/shared/work/tool-examples.ts) using the same argument shapes as operation help. Task references get guidance specific to the requested action. Confirmed plans leave room for the main process to supply `splitRef`. The progress panel groups to-dos created by one request using the source conversation, message sequence and creation window.
+
+Every action accepts `input`. Omit it or use `{}` for an action without arguments. A single resource ID can still use `id`. Supply only one of `id`, `input` and `input_json`. Flat callers can encode the object as `input_json`. If a Being `act` batch serializes `input` as text, Portal decodes one layer for Work only. The result must be an object and goes through the same validation and permissions.
+
+By default `task.list` shows tasks needing attention in this conversation. An empty default page suggests a scene query such as `{"operation":"task.list","input":{"scope":"scene","limit":2}}`. Use `scope:"all"` across the current Being. `task.attention` always filters to decisions. Both operations accept an integer `limit` from 1 to 20, defaulting to 20. [Pages](../desktop/main/work/reads.ts) also have an 8,192-byte budget. Reuse `next_cursor` as `cursor` on the same query until it is null. Keep the original `section` when paging through `task.get` details.
+
+`task.note` and `task.ask` accept a scoped `request_id`. The receipt is persisted in the same transaction as the note or question. Retry with the original arguments.
+
 ### Work and delivery review
+
+[Work requests](../desktop/main/work/requests.ts) share retry, conflict and cancellation handling for task creation, session starts and follow-ups. Cancellation during preflight releases the key. Once a ledger write begins, identical retries join it. [Request-owned edits](../desktop/main/work/runtime.ts) check cancellation and the active Being inside the ledger transaction. Receipts for submitted runs stay with the original ledger.
+
+`task.create` registers a task. Dispatch it separately with `run.start`. The [creation ledger](../desktop/main/work/items.ts) scopes each `request_id` to a Being and source conversation. Matching retries join a pending operation or reuse a saved task. Conflicting inputs are rejected. New requests validate the selected executor and model and consult the imported catalog only for projects missing from the local registry. Cancellation or a Being change before the write stops creation. Once the write starts, the task and receipt persist together before the UI is notified.
+
+After about six seconds, a keyed create can return `pending` once the write has started. Preflight checks still respect the original deadline and cancellation. After a pending reply or a timeout, call `task.create-status` in the original conversation with the original `request_id`. Reuse the original `scene_id` or `splitRef` if the transport omits the scene. Use the returned `item_id` for `created`, wait for `pending`, and retry with identical inputs and ID for `unknown` (no receipt). A `deleted` task stays deleted on retry.
+
+Dispatch with `run.start` and the Work `item_id`. A `starting` or `unconfirmed` receipt suggests `run.status` with the same `item_id` and `request_id`. Passing only the item ID checks the latest launch. A `queued` task starts automatically when capacity is available. Legacy launches can supply `dispatch_id` in place of `request_id`.
+
+For `run.send`, use the execution ID from `task.get`’s `latest_run.id` as `task_id` and put the follow-up in `message`. Supply a distinct `request_id` of 1–80 ASCII letters, digits, underscores or hyphens for each new operation. For `run.send` and `run.start-session` the [request ledger](../desktop/main/work/runs/requests.ts) records intent before submission and confirms the execution ID after acceptance. After about six seconds the tool can return a pending receipt once the intent is durable and the last cancellation check has passed. Preflight still observes the caller’s deadline. Omitting the ID generates a fresh one for each invocation.
+
+Use `run.request-status` with the original `operation` and `request_id` in the same Being and conversation. Wait on `pending`. A `submitted` receipt identifies the execution, which can still be running. Check native history for `unconfirmed` and avoid resubmission. For `unknown`, verify the scope and retry with the original ID and inputs. Summaries reuse collected turns and bound live status lookups to about two seconds per lookup. Writes that require current state stop if it cannot be verified. Imported projects still require directory and alias resolution.
+
+Scene progress and `task.list` with `scope="scene"` share the same task selection. Verified message references preserve the first source and deduplicate subsequent links by scene and sequence. An unconfirmed dispatch requires checking the original request. Neither `WORK_NEEDS_INPUT` nor `WORK_PROGRESS` creates a delivery, including on the first turn. Identical answers are idempotent. The continuation receipt records the resumed session. A Being reviewer acknowledges the assigned scene, result and plan with `delivery.review-start`. Acceptance remains a separate operation.
+
+`POST /api/work/sessions/:id/track` binds a finished session and any recorded result once without dispatching. Launch records retain accepted prerequisite versions. Follow the `input` rows of `delivery.get` to the original results. The goal view and `goal.get` match identical criterion text and check the review, acceptance, plan, goal revision and upstream versions. These links support manual closure.
 
 Only the [goal form](../desktop/renderer/work/goals/goal-editor.tsx) opens the [plan editor](../desktop/renderer/work/plan/editor.tsx). Finishing a plan updates the goal draft. Saving the goal sends its fields and [changed steps](../desktop/shared/work/plan.ts) to `POST /api/work/items/plan`. The [main process](../desktop/main/work/routes/plan.ts) checks the goal version, membership, project, task timestamps and launch state in one ledger transaction. A cycle or a conflict rolls back the goal and steps together. Dispatch waits for earlier writes and checks the task again.
 

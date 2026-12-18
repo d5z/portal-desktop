@@ -226,18 +226,22 @@ try {
           ),
       { progress, sceneId, revision },
     );
+    // Jump to each question so its virtualized answer is in the reading window.
+    const questions = frame.locator('.chat-index-tick');
+    await questions.first().click();
     const regular = await check('normal', ordinary);
     assert(regular.w < regular.row / 2);
-    const card = await check(
-      'connector',
-      frame.locator('.message-bubble-body:has(.chat-connector-card)'),
-    );
+    await questions.nth(1).click();
+    const reply = frame.locator('.message.being[data-history-seq="4"]');
+    await check('connector-message', reply.locator('.message-bubble-body'));
+    const card = await check('connector', connector);
     assert(
       card.height < page.viewportSize().height,
       'Connection controls should fit this viewport',
     );
     await connector.locator('[data-primary]').click();
     await page.waitForFunction(() => window.operations.includes('connect'));
+    await questions.last().click();
     const mixed = await check('mixed', plan.locator('..'));
     assert(mixed.w >= Math.min(620, mixed.row) - 1);
     assert.deepEqual(await plan.locator('..').locator(':scope > .content').allTextContents(), [
@@ -253,6 +257,7 @@ try {
     await plan.getByRole('button', { name: /2. 整理报告/ }).click();
     await check('step', plan.locator('form'));
     await plan.locator('form').getByRole('button', { name: '取消' }).click();
+    await questions.nth(2).click();
     await check('confirmation', confirmation);
     await confirmation.locator('summary').first().click();
     await confirmation.locator('time').waitFor();

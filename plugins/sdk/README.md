@@ -36,7 +36,7 @@ SDK 1.5 adds clickable HTTP(S) links and `grove.ui.openExternal()` (`external.op
 
 Package 1.6 adds the DSH compatibility types in [dsh.d.ts](dsh.d.ts), also exported from the package root. DSH services use a Cordis Context.
 
-Grove SDK 1.7 adds `grove.work` for reading the connected Being's goals, tasks, attention queue and paged results. Declare `work.read` and `minSdkVersion: "1.7.0"` in the manifest. Subscribe with `grove.work.onChange()`, then load the visible list again on each invalidation. See [the Work API types](work.d.ts) and the [Work example](https://github.com/d5z/portal-desktop/tree/main/plugins/work-example).
+Grove SDK 1.7 adds `grove.work` for reading the connected Being's goals, tasks, attention queue and paged results. Declare `work.read` and `minSdkVersion: "1.7.0"` in the manifest. Subscribe with `grove.work.onChange()`, then load the visible list again on each invalidation. See [the Work API types](work.d.ts).
 
 Grove SDK 1.8 adds `work.write` for creating and editing goals and tasks, linking registered projects and accepting a delivery. Declare `work.execute` to start a task and configure a dependency wake-up. Set `minSdkVersion: "1.8.0"` for these additions. Retain the original `requestId` to check an uncertain launch. When accepting a delivery, submit the result ID and task plan version that the user reviewed.
 

@@ -1,17 +1,37 @@
+.track {
+  position: absolute;
+  inset-block: calc(var(--chat-top-inset, 0px) + var(--space-sm))
+    calc(var(--chat-composer-clearance, 0px) + var(--space-sm));
+  inset-inline: var(--space-md);
+  min-height: 28px;
+  z-index: 5;
+  pointer-events: none;
+  anchor-name: --chat-work-area;
+
+  @container (max-width: 520px) {
+    + :global(#messages) {
+      --chat-status-top: var(--space-xl);
+    }
+  }
+}
+
 .dock {
   --work-stage-mark-size: 16px;
+  --dock-x: 100%;
+  --dock-y: 0%;
 
-  z-index: 5;
-  flex: 0 0 auto;
-  align-self: flex-end;
-  max-width: calc(100% - 2 * var(--space-md));
-  margin: calc(var(--chat-top-inset, 0px) + var(--space-sm)) var(--space-md) var(--space-xs);
+  position: absolute;
+  top: var(--dock-y);
+  left: var(--dock-x);
+  translate: calc(-1 * var(--dock-x)) calc(-1 * var(--dock-y));
+  width: max-content;
+  max-width: 100%;
+  pointer-events: auto;
+  border-radius: var(--radius-compact);
+  background: var(--bg);
+  box-shadow: var(--ui-floating-control-shadow), var(--control-shadow);
   color: var(--text);
   font-size: var(--font-sm);
-
-  + :global(#messages) {
-    --chat-top-inset: 0px;
-  }
 
   :is(button, summary) {
     border: 0;
@@ -38,7 +58,14 @@
     font-weight: 500;
     line-height: 18px;
     white-space: nowrap;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
     anchor-name: --chat-work-progress;
+
+    &:active {
+      cursor: grabbing;
+    }
 
     &:hover,
     &[aria-expanded='true'] {
@@ -63,17 +90,18 @@
 }
 
 .panel {
+  --panel-width: min(352px, calc(100cqi - 24px));
+
   position: fixed;
   inset: auto;
   position-anchor: --chat-work-progress;
-  position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-block;
-  position-try-order: most-height;
-  justify-self: end;
+  position-area: var(--dock-side, block-end) span-all;
+  left: max(anchor(--chat-work-area left), calc(anchor(right) - var(--panel-width)));
+  justify-self: start;
   box-sizing: border-box;
-  width: min(352px, calc(100cqi - 24px));
-  max-height: min(384px, calc(100dvh - 60px));
-  margin-block: var(--space-xs) var(--space-sm);
+  width: var(--panel-width);
+  max-height: min(384px, calc(100% - var(--space-md)));
+  margin: var(--space-xs) 0 var(--space-sm);
   padding: var(--space-xs);
   overflow: hidden;
   border: 1px solid var(--border);

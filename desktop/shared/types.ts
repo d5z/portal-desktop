@@ -66,6 +66,7 @@ export interface DesktopAPI
     endpoint: string,
     sceneId: string,
     executor: string,
+    projectId?: string,
   ): Promise<string>;
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
   onChatSessionsChanged?(callback: (endpoint: string, open: boolean) => void): () => void;

@@ -3,6 +3,17 @@ import {AttachmentMessages, attachmentContextHeading, attachmentMessageReader, r
 const id = 'msg_' + 'a'.repeat(64), other = 'msg_' + 'b'.repeat(64);
 const view = {version:1,message_id:id,channel:'portal',scene_id:'room',created_at:1,delivery_status:'pending',parts:[{type:'text',text:'original'}]};
 describe('attachment message identity', () => {
+  it('keeps the latest 100 views and fetches an evicted view on demand', async () => {
+    const ids = Array.from({length: 101}, (_, i) => 'msg_' + String(i).padStart(64, '0'));
+    const request = vi.fn(async (url: string) =>
+      Response.json({...view, message_id: url.split('/').at(-1), delivery_status: 'accepted'}));
+    const service = new AttachmentMessages(request);
+    for (const key of ids) await service.get(key);
+    await service.get(ids[100]);
+    expect(request).toHaveBeenCalledTimes(101);
+    await service.get(ids[0]);
+    expect(request).toHaveBeenCalledTimes(102);
+  });
   it('recognizes a standalone footer outside code and preserves order without duplicates', () => {
     expect(messageReferences(`${messageMarker(other)}\ntext\n[attachment-message:v1:${id},${other},${id}]\r\n`)).toEqual([id,other]);
     expect(messageReferences(`inline ${messageMarker(id)}`)).toEqual([]);

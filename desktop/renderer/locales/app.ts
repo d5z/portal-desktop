@@ -7,7 +7,6 @@ export const messages = {
   orbDone: { en: 'Done', zh: '完成' },
   orbError: { en: 'Error', zh: '出错' },
   orbWaiting: { en: 'Waiting for confirmation', zh: '等你确认' },
-  requestExpired: { en: 'Permission request expired', zh: '授权请求已过期' },
   requestAllowed: { en: 'Request approved', zh: '已允许本次请求' },
   requestDenied: { en: 'Request denied', zh: '已拒绝本次请求' },
   followSystem: { en: 'Follow system', zh: '跟随系统' },
@@ -240,6 +239,10 @@ export const messages = {
   },
   restoreDefaults: { en: 'Restore defaults', zh: '恢复默认' },
   readingAndChat: { en: 'Reading and chat', zh: '阅读与对话' },
+  flowLayoutDescription: {
+    en: 'Flow uses the full width for replies in chats and work sessions, giving code and charts more room.',
+    zh: '对话流让聊天和事项会话中的回复铺满可用宽度，方便阅读代码和图表。',
+  },
   showReasoning: { en: 'Show reasoning', zh: '显示思考链路' },
   showReasoningAndToolCallsReturned: {
     en: 'Show reasoning and tool calls returned by the server. When off, a typing indicator shows activity.',
@@ -347,8 +350,8 @@ export const messages = {
   },
   allowCommandExecution: { en: 'Allow command execution', zh: '允许命令执行' },
   permissionScope: {
-    en: 'Subject to computer access permissions below',
-    zh: '同时受下方电脑操作权限约束',
+    en: 'Controls shell commands and starting or continuing tasks. Work help and file tools have separate permissions.',
+    zh: '控制命令和任务执行。事项帮助和文件工具有各自的权限规则。',
   },
   enableKitsAndCustomTools: { en: 'Enable Kits and custom tools', zh: '启用 Kits 与自定义工具' },
   allowInstalledExtensionsAndTools: {
@@ -357,8 +360,8 @@ export const messages = {
   },
   permissions: { en: 'Permissions', zh: '访问权限' },
   theMainAssistantSubagentsAndRoutine: {
-    en: 'The main assistant, subagents, and routine task actions share this setting. Bulk deletion, local session import or sync, executor configuration, and extra permissions for external executors still require confirmation.',
-    zh: '主助手、子代理和常规事项操作共用此设置。批量删除、导入或同步本机会话、配置执行器和外部执行器申请额外权限时仍需确认。',
+    en: 'In Ask every time, ordinary workspace reads are allowed. Reading outside the workspace, reading sensitive files and changing files require approval. Bulk deletion, local session import or sync, executor configuration, and extra permissions for external executors still require confirmation.',
+    zh: '「每次询问」允许读取工作区内的普通文件。读取工作区外文件、敏感文件和修改文件时逐次确认。批量删除、导入或同步本机会话、配置执行器和外部执行器申请额外权限时仍需确认。',
   },
   pendingSettings: {
     en: 'Unsaved · Saving applies pending Portal and subagent settings together',

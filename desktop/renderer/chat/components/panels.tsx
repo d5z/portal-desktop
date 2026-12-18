@@ -1,4 +1,5 @@
 import { t } from '../../locales/chat';
+import { Dialog } from '../../shared/components/dialog';
 import { t as commonText } from '../../shared/locales/common';
 import type { ChatState, ChatPanel } from '../models/chat';
 export function PrivacyContent() {
@@ -147,41 +148,31 @@ export function ChatInfoPanels({
   ].filter(([, value]) => value != null);
   return (
     <>
-      <div
-        id="soul-card"
-        className={panel === 'being' ? 'active' : ''}
-        inert={panel !== 'being'}
-        aria-hidden={panel !== 'being'}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) close();
-        }}
-      >
-        <div className="card" role="dialog" aria-label={t('beingInfo')}>
-          <button
-            className="btn-close"
-            type="button"
-            aria-label={t('closeBeingInfo')}
-            onClick={close}
-          >
-            ✕
-          </button>
-          <div id="soul-name">{soul.name || state.name}</div>
-          <div id="soul-role">{soul.role || 'BEING'}</div>
-          <div id="soul-quote">{soul.quote ? `"${soul.quote}"` : ''}</div>
-          <div id="soul-stats" hidden={!stats.length}>
-            {stats.map(([label, value]) => (
-              <div key={String(label)} className="soul-stat">
-                <div className="value" title={statValue(value)}>
-                  {statValue(value)}
-                </div>
-                <div className="label">{String(label)}</div>
+      <Dialog id="soul-card" open={panel === 'being'} onClose={close} aria-label={t('beingInfo')}>
+        <button
+          className="btn-close"
+          type="button"
+          aria-label={t('closeBeingInfo')}
+          onClick={close}
+        >
+          ✕
+        </button>
+        <div id="soul-name">{soul.name || state.name}</div>
+        <div id="soul-role">{soul.role || 'BEING'}</div>
+        <div id="soul-quote">{soul.quote ? `"${soul.quote}"` : ''}</div>
+        <div id="soul-stats" hidden={!stats.length}>
+          {stats.map(([label, value]) => (
+            <div key={String(label)} className="soul-stat">
+              <div className="value" title={statValue(value)}>
+                {statValue(value)}
               </div>
-            ))}
-          </div>
-          <div id="soul-born">⟡ {soul.born || '—'}</div>
-          <div id="soul-status">● {soul.status || state.connection}</div>
+              <div className="label">{String(label)}</div>
+            </div>
+          ))}
         </div>
-      </div>
+        <div id="soul-born">⟡ {soul.born || '—'}</div>
+        <div id="soul-status">● {soul.status || state.connection}</div>
+      </Dialog>
       <aside
         id="privacy-panel"
         className={`side-panel${panel === 'privacy' ? ' active' : ''}`}

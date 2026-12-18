@@ -321,11 +321,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
               unread={entries.some((entry) => !pins.includes(entry.key) && entry.unread)}
               onClick={() => setMoreOpen((open) => !open)}
             >
-              {moreOpen ? (
-                <NavigationIcon name="rail-collapse" />
-              ) : (
-                <RailIcon name="more" />
-              )}
+              {moreOpen ? <NavigationIcon name="rail-collapse" /> : <RailIcon name="more" />}
             </RailButton>
           </div>
         </DockTooltipGroup>

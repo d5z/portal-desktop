@@ -82,7 +82,10 @@ try{
   await loading.waitFor();assert.equal(await frame.locator('.message').count(),0,'Scene changes must not expose a partial cache page');
   mode='normal';switched();await loading.waitFor({state:'detached'});
   await frame.getByText('其他场景 99',{exact:true}).waitFor();
-  assert.equal(await frame.locator('.message').count(),40,'Ready scene still renders only a page');
+  const mounted = await frame.locator('.message').evaluateAll(nodes => nodes.map(node => Number(node.dataset.historySeq)));
+  assert.ok(mounted.length > 0 && mounted.length <= 40, 'Ready scene mounts at most one page');
+  assert.deepEqual(mounted, Array.from({length:mounted.length}, (_, i) => 103 - mounted.length + i),
+    'The virtual window ends on the latest message of the selected scene');
   // Background/manual refresh does not unmount a conversation the user is reading.
   const id=await frame.locator('.message').first().getAttribute('data-message-id');
   mode='hold';await post({type:'beings:chat-refresh',revision:'fixture',id:'refresh'});

@@ -12,12 +12,36 @@ import { AgentError, agentTaskId } from './protocol';
 import type { AgentAdapter, AgentDescriptor, AgentSnapshot } from './types';
 import { workExecutionDisabled } from './permissions';
 
+// A live status is optional for Work summaries. Leave time for the caller to
+// return the last committed receipt within the local command deadline.
+export async function readLiveStatus<T>(operation: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation.catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 2000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function selectedIds(adapter: AgentAdapter, taskIds: readonly string[]) {
+  const prefix = `agent_${adapter.id}_`;
+  return new Set(
+    taskIds.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length)),
+  );
+}
+
 /** Add an adapter here; Work and Being need no executor-specific branches. */
 export class AgentBridge {
   private adapters = new Map<string, AgentAdapter>();
   private cached?: Promise<AgentSnapshot & { agents: AgentDescriptor[] }>;
   private refreshedAt = 0;
   private selectionKey = '';
+  private selecting = new Map<string, Promise<SceneTask[]>>();
   private permissions = new Map<string, ExecutorPermission>();
   private disabled = new Set<string>();
   private installing = new Map<string, Promise<void>>();
@@ -40,11 +64,15 @@ export class AgentBridge {
     if (!adapter) throw new AgentError(t('unknownExecutor'), 400);
     return adapter;
   }
+  executorIds() {
+    return [...this.adapters.keys()];
+  }
   hasNative(id: string) {
     return !!this.adapters.get(id)?.native;
   }
   invalidate() {
     this.cached = undefined;
+    this.selecting.clear();
   }
   async loadSettings() {
     if (!this.settingsFile) return;
@@ -125,6 +153,15 @@ export class AgentBridge {
       ? descriptor
       : { ...descriptor, canExecute: false, message: workExecutionDisabled() };
   }
+  async descriptor(id: string): Promise<AgentDescriptor | undefined> {
+    const adapter = this.adapters.get(id);
+    if (!adapter) return;
+    try {
+      return this.executionStatus(await adapter.status());
+    } catch (error) {
+      return { id, name: adapter.name, available: false, message: (error as Error).message };
+    }
+  }
   async connections(): Promise<WorkAgentConnection[]> {
     return Promise.all(
       [...this.adapters.values()].map(async (adapter) => {
@@ -177,35 +214,54 @@ export class AgentBridge {
     this.installing.set(id, operation);
     return operation;
   }
+  async selectedTasks(taskIds: readonly string[], { strict = false } = {}) {
+    const wanted = new Set(taskIds);
+    const groups = await Promise.all(
+      [...this.adapters.values()].map(async (adapter) => {
+        const ids = selectedIds(adapter, taskIds);
+        if (!ids.size) return [];
+        const key = JSON.stringify([adapter.id, ...[...ids].sort()]);
+        let pending = this.selecting.get(key);
+        if (!pending) {
+          pending = this.descriptor(adapter.id)
+            .then(async (agent) => {
+              if (!agent?.available) throw new AgentError(t('connectionFailed'), 503);
+              return adapter.selectedTasks
+                ? adapter.selectedTasks(ids)
+                : (await adapter.list(ids)).tasks;
+            })
+            .finally(() => {
+              if (this.selecting.get(key) === pending) this.selecting.delete(key);
+            });
+          this.selecting.set(key, pending);
+        }
+        const tasks = await readLiveStatus(pending);
+        const selected = tasks?.filter((task) => wanted.has(task.id)) ?? [];
+        // A failed direct lookup cannot establish that a session is absent.
+        if (strict && (!tasks || (adapter.selectedTasks && selected.length !== ids.size)))
+          throw new AgentError(t('connectionFailed'), 503);
+        return selected;
+      }),
+    );
+    return groups.flat();
+  }
   snapshot(taskIds: string[] = []) {
     const key = JSON.stringify(taskIds);
     if (key !== this.selectionKey) {
       this.selectionKey = key;
-      this.invalidate();
+      this.cached = undefined;
     }
     if (this.cached && Date.now() - this.refreshedAt < 1500) return this.cached;
     this.refreshedAt = Date.now();
     return (this.cached = (async () => {
       const rows = await Promise.all(
         [...this.adapters.values()].map(async (adapter) => {
-          let descriptor: AgentDescriptor = {
-            id: adapter.id,
-            name: adapter.name,
-            available: false,
-          };
+          const descriptor = (await this.descriptor(adapter.id))!;
+          if (!descriptor.available) return { descriptor, projects: [], tasks: [] };
           try {
-            descriptor = this.executionStatus(await adapter.status());
-            if (!descriptor.available) return { descriptor, projects: [], tasks: [] };
-            const prefix = `agent_${adapter.id}_`;
             return {
               descriptor,
-              ...(await adapter.list(
-                new Set(
-                  taskIds
-                    .filter((id) => id.startsWith(prefix))
-                    .map((id) => id.slice(prefix.length)),
-                ),
-              )),
+              ...(await adapter.list(selectedIds(adapter, taskIds))),
             };
           } catch (error) {
             return {

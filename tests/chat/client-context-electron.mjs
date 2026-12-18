@@ -55,10 +55,16 @@ try {
     import { registerLocalProtocol, configureLocalSession } from './desktop/main/app/protocol';
     import { ClientContextReader } from './desktop/main/chat/client-context';
     import { chatCacheScope } from './desktop/shared/chat/history';
-    import { ClientCommandServer } from './desktop/main/chat/client-server';
+    import {ClientCapabilityRuntime,defineCapability} from './desktop/main/capabilities/runtime';
+    import {contextCapability} from './desktop/main/chat/context-capability';
+    import {workCapability} from './desktop/main/work/capability';
+    import {pluginCapability} from './desktop/main/plugins/capability';
+    import { authorizeCapability } from './desktop/main/capabilities/policy';
+    import { ToolApproval } from './desktop/main/chat/tool-approval';
+    import { ClientCommandServer } from './desktop/main/portal/client-server';
     import { ChatSessions } from './desktop/main/chat/scene';
     import { ChatProxy } from './desktop/main/chat/proxy';
-    import { createSceneCommand } from './desktop/main/chat/scene-commands';
+    import { createSceneCapability } from './desktop/main/chat/scene-commands';
     import { MutationQueue } from './desktop/main/app/mutations';
     import { ApprovalDialogs } from './desktop/main/chat/approval-dialogs';
     import { WorkNetwork } from './desktop/main/work/network';
@@ -91,12 +97,29 @@ try {
         body:JSON.stringify({message:'读取本轮资料',scene_meta:{guide:'x'.repeat(8000)+'结束'}})}));
       const guide = (await submitted.json()).scene_meta.guide;
       globalThis.detailId = guide.match(/"id":"([^"]+)"/)[1];
-      const sceneCommand = createSceneCommand(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change),
+      const sceneCommand = createSceneCapability(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change),
         (endpoint,scene,id)=>proxy.sceneContext(endpoint,scene,id));
-      const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => activeEndpoint, (request, signal) =>
-        request.verb === 'work' ? work.context(request.args, signal, request.sceneId)
-          : request.verb === 'scene' ? sceneCommand(request, signal)
-          : reader.execute({...request, scenes: [{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]}));
+      const consent = new ToolApproval(()=>'supervised',async value=>{
+        (globalThis.reviewed ??= []).push(value.tool);
+        return true;
+      });
+      const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => activeEndpoint, {'security-approve':(request, signal) => consent.request(request,signal)},new ClientCapabilityRuntime([
+        workCapability((command,signal,sceneId,input)=>work.context(command,signal,sceneId,input)),
+        sceneCommand,
+        contextCapability(request=>reader.execute({...request,scenes:[{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]})),
+        pluginCapability({agentCommand:async()=>JSON.stringify({plugins:[]})}),
+        defineCapability({name:'bookmarks',description:'Test-only bookmarks',operations:{
+          'links.create':{
+            description:'Save a bookmark',effect:'write',
+            inputSchema:{type:'object',properties:{title:{type:'string'}},required:['title'],additionalProperties:false},
+            example:{title:'A'},
+            execute:async(input,context)=>JSON.stringify({title:input.title,source:context.sceneId})
+          }
+        }}),
+      ],async(context,plan)=>{
+        (globalThis.plans ??= []).push(plan);
+        await authorizeCapability(context,plan,consent,{allowExec:true,permissionMode:'supervised'});
+      }));
       await server.start();
       globalThis.fixture = { reader, server, sessions, sceneChanges, approvals, work, switchBeing: id => { activeEndpoint = id; }, switchAccount: id => { accountId = id; }, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
       const seed = new BrowserWindow({show:false, webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}});
@@ -123,7 +146,7 @@ try {
   assert.equal(await application.evaluate(() => globalThis.fixture?.ready), true);
   const registration = await application.evaluate(() => globalThis.fixture.registration);
   const invoke = async (verb, args = '', sceneId) => {
-    const response = await fetch(`http://127.0.0.1:${registration.port}/command`, { method: 'POST', headers: { authorization: `Bearer ${registration.token}` }, body: JSON.stringify({ endpoint, verb, args, sceneId }) });
+    const response = await fetch(`http://127.0.0.1:${registration.port}/command`, { method: 'POST', headers: { authorization: `Bearer ${registration.token}` }, body: JSON.stringify({ endpoint, verb:'capability',call:{capability:'context',operation:verb==='scenes'?'context.scenes':'context.read',input:args?{scene_id:args}:{},allowExec:false,supervised:true},sceneId }) });
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.equal(data.error, undefined);
@@ -145,7 +168,7 @@ try {
   await application.evaluate(() => globalThis.fixture.reader.close());
   assert.match(await invoke('context', 'scene-b'), /跨场景 Electron 历史/);
   await writeFile(path.join(directory, 'portal.toml'), `name = "client-context-fixture"\nworkspace = ${JSON.stringify(directory)}\nkits_enabled = false\n[tools]\nexec = true\ncustom_tools_enabled = false\n`);
-  portal = spawn(process.env.PORTAL_CLIENT_CONTEXT_BINARY || path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'), ['--config', path.join(directory, 'portal.toml')], {
+  portal = spawn(process.env.PORTAL_CLIENT_CONTEXT_BINARY || path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'), ['--config', path.join(directory, 'portal.toml'),'--permission-mode','supervised'], {
     cwd: directory, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
       PORTAL_CONNECT_LINK: endpoint + '/?token=client-context-fixture',
       HEART_PORTAL_CLIENT_FILE: path.join(directory, 'client.json'),
@@ -171,18 +194,34 @@ try {
     assert(!reply.result.isError, JSON.stringify(reply.result.content));
     return JSON.parse(reply.result.content[0].text);
   };
-  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')), { capabilities: ['work', 'scene'] });
+  const structured = await rpc('portal_client',{capability:'context',operation:'context.read'},'scene-b');
+  assert.match(structured.result.content[0].text,/跨场景 Electron 历史/);
+  assert.deepEqual(resultValue(await rpc('portal_client',{capability:'plugins',operation:'plugins.available'})),{plugins:[]});
+  await application.evaluate(()=>{globalThis.plans=[]});
+  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')).capabilities, ['work','scene','context','plugins','bookmarks']);
   const serviceHelp = resultValue(await rpc('portal_client', {operation:'/help'}, 'desktop-main'));
-  assert.match(serviceHelp.services.scene, /capability=scene/);
-  assert.match(serviceHelp.services.context, /@context/);
-  assert.match(serviceHelp.services.plugins, /@plugins/);
-  assert.match(serviceHelp.services.connector, /kit_search_tools/);
-  assert.match(serviceHelp.services.connector, /confirmation_required.*user confirmation/);
-  assert.match(serviceHelp.services.connector, /Do not request enablement again.*installation, account and tool/);
-  assert.match(serviceHelp.services.subagent, /portal_subagent_spawn.*scene_id/);
-  assert.match(serviceHelp.services.subagent, /fresh local session without the parent conversation/);
-  assert.match(serviceHelp.services.subagent, /task permissions.*app authorizations.*never pass credentials/);
+  assert.match(serviceHelp.services.scene, /scene.create.help/);
+  assert.match(serviceHelp.services.context, /context.read/);
+  assert.match(serviceHelp.services.plugins, /plugins.describe/);
+  assert.match(serviceHelp.portal_services.connector, /kit_search_tools/);
+  assert.match(serviceHelp.portal_services.connector, /confirmation_required.*user confirmation/);
+  assert.match(serviceHelp.portal_services.connector, /Do not request enablement again.*installation, account and tool/);
+  assert.match(serviceHelp.portal_services.subagent, /portal_subagent_spawn.*scene_id/);
+  assert.match(serviceHelp.portal_services.subagent, /fresh local session without the parent conversation/);
+  assert.match(serviceHelp.portal_services.subagent, /task permissions.*app authorizations.*never pass credentials/);
   assert.match(serviceHelp.services.work, /portal_work/);
+  assert.equal(resultValue(await rpc('portal_work',{operation:'task.create.help'},'desktop-main')).actions[0].operation,'task.create');
+  assert.deepEqual(await application.evaluate(() => globalThis.plans ?? []), []);
+  const capability = 'bookmarks';
+  const index = resultValue(await rpc('portal_client', {capability}, 'scene-b'));
+  const detail = resultValue(await rpc('portal_client', {capability,operation:index.actions[0].operation+'.help'}, 'scene-b'));
+  const example = detail.actions[0].toolExample;
+  const injected = await rpc('portal_client',{...example,input:{...example.input,sceneId:'other'}},'scene-b');
+  assert.ok(injected.error || injected.result?.isError);
+  assert.deepEqual(await application.evaluate(()=>globalThis.plans),[]);
+  assert.deepEqual(resultValue(await rpc(serviceHelp.tools[capability],example,'scene-b')),{title:'A',source:'scene-b'});
+  assert.deepEqual(await application.evaluate(()=>globalThis.plans.map(p=>[p.operation,p.effect])),[['links.create','write']]);
+  await application.evaluate(()=>{globalThis.plans=[]});
   const published = (await relayRequest('tools/list', {})).result.tools;
   assert.deepEqual(serviceHelp.built_in_tools.sort(), published.map(tool => tool.name).sort());
   assert.match(published.find(tool => tool.name === 'portal_client').description, /\/help/);
@@ -190,10 +229,11 @@ try {
   assert.deepEqual(await application.evaluate(() => globalThis.fixture.sceneChanges), []);
   const sceneCall = (operation, args = {}, source = 'desktop-main') => rpc('portal_client', {capability:'scene',operation:'scene.'+operation,...args},source);
   assert.deepEqual(resultValue(await sceneCall('list')).scenes, [{scene_id:'desktop-main',name:'主对话',is_main:true}]);
-  assert.deepEqual(resultValue(await sceneCall('update.help')).actions, [{operation:'scene.update',fields:['scene_id','name'],description:'修改已有对话名称，保留对话 ID 和历史。'}]);
-  assert.match(resultValue(await sceneCall('create.help')).actions[0].optional.activate, /true/);
+  assert.deepEqual(resultValue(await sceneCall('update.help')).actions[0].inputSchema.required,['scene_id','name']);
+  assert.match(resultValue(await sceneCall('create.help')).actions[0].inputSchema.properties.activate.description, /true/);
   const activeScene = () => application.evaluate((_, key) => globalThis.fixture.sessions.current(key).scene_id, endpoint);
   const createdScene = resultValue(await sceneCall('create', {input_json:JSON.stringify({name:'项目讨论'})}));
+  assert.deepEqual(await application.evaluate(() => globalThis.plans.map(({operation,effect})=>[operation,effect])),[['scene.list','read'],['scene.create','write']]);
   assert.match(createdScene.scene_id, /^desktop-/);
   assert.equal(createdScene.name, '项目讨论');
   assert.equal(await activeScene(),'desktop-main');
@@ -235,10 +275,25 @@ try {
   ]);
   const savedScenes = JSON.parse(await readFile(path.join(directory, 'chat-sessions.json'),'utf8'));
   assert.deepEqual(savedScenes.groups[endpoint].scenes.map(scene=>scene.scene_id),['desktop-main']);
+  assert.deepEqual(await application.evaluate(() => Object.keys(globalThis.fixture.registration).sort()), ['capabilityProtocol','port', 'token']);
+  assert.equal(published.find(tool => tool.name === 'portal_client').inputSchema.properties.input.properties, undefined);
   const catalogTool = published.find(tool => tool.name === 'portal_work');
-  assert.match(catalogTool.description, /task\.get.*task\.attention/);
+  assert.match(catalogTool.description, /task\.get/);
+  assert.match(catalogTool.description, /task\.attention/);
   assert.match(catalogTool.inputSchema.properties.operation.description, /group\.action\.help/);
   assert(!Object.hasOwn(catalogTool.inputSchema.properties, 'capability'));
+  const workFields = catalogTool.inputSchema.properties.input.properties;
+  assert.deepEqual([...workFields.scope.enum].sort(), ['all', 'scene']);
+  assert.match(catalogTool.description, /task\.update input \{item_id,goal\}/);
+  assert.match(workFields.scope.description, /task\.list/);
+  assert.match(workFields.section.description, /task\.get/);
+  assert.equal(workFields.limit.type, 'integer');
+  assert.equal(workFields.limit.minimum, 1);
+  assert.equal(workFields.limit.maximum, 20);
+  for (const field of ['item_id', 'task_id', 'cursor', 'request_id']) {
+    assert.equal(workFields[field].type, 'string', field);
+  }
+  await application.evaluate(() => { globalThis.reviewed=[]; });
   const catalog = resultValue(await rpc('portal_work', {}, 'scene-b'));
   assert.deepEqual(catalog.groups, ['goal', 'project', 'task', 'run', 'delivery']);
   assert(catalog.groups.every(group => typeof catalog.descriptions[group] === 'string'));
@@ -251,24 +306,102 @@ try {
   const plan = await rpc('portal_work', {operation:'goal.plan'}, 'scene-b');
   assert.match(plan.result.content[0].text, /work-plan/);
   assert.doesNotMatch(JSON.stringify([catalog,help,declineHelp,plan.result.content]), /@work|heart-portal work|portal_exec/);
-  assert(help.actions.every(row => typeof row.description === 'string'));
+  assert(help.actions.every(row => typeof row.description === 'string' && Array.isArray(row.required)));
+  assert.doesNotMatch(JSON.stringify(help), /inputSchema|toolExample/);
+  assert.equal(help.next.operation, 'task.list.help');
+  // Fetch every detailed schema through the actual relay, including the largest
+  // task.update response. Discovery must never execute the example or open approval.
+  const operations = new Set();
+  for (const group of catalog.groups) {
+    const index = resultValue(await rpc('portal_work', { operation: group }, 'scene-b'));
+    for (const { operation, required } of index.actions) {
+      const detail = resultValue(await rpc('portal_work', { operation: operation + '.help' }, 'scene-b'));
+      assert.equal(detail.actions.length, 1);
+      const [entry] = detail.actions;
+      assert.equal(entry.operation, operation);
+      assert.equal(entry.toolExample.operation, operation);
+      assert.deepEqual(entry.inputSchema.required, required);
+      assert.equal(entry.inputSchema.additionalProperties, false);
+      operations.add(operation);
+    }
+  }
+  assert.equal(operations.size, 51);
+  assert.deepEqual(await application.evaluate(() => globalThis.reviewed), []);
+  assert.ok(!await application.evaluate(() => globalThis.fixture.approvals.current()));
+  const emptyList = resultValue(await rpc('portal_work', {operation:'goal.list',input:{}},'scene-b'));
+  assert.deepEqual(await application.evaluate(() => globalThis.reviewed), ['portal_work']);
+  assert.deepEqual(emptyList, resultValue(await rpc('portal_work', {operation:'goal.list'},'scene-b')));
   const getHelp = resultValue(await rpc('portal_work', { operation: 'task.get.help' }, 'scene-b'));
-  assert.deepEqual(getHelp.actions, [help.actions.find(row => row.operation === 'task.get')]);
+  assert.deepEqual(getHelp.actions[0].inputSchema.required, help.actions.find(row => row.operation === 'task.get').required);
   assert.equal(getHelp.actions[0].requiredId, 'item_id');
   assert.match(getHelp.actions[0].pagination, /next_cursor/);
+  const listHelp = resultValue(await rpc('portal_work', { operation: 'task.list.help', input: {} }, 'scene-b'));
+  assert.deepEqual(listHelp.actions[0].inputSchema.required, help.actions.find(row => row.operation === 'task.list').required);
+  const listExample = listHelp.actions[0].toolExample;
+  assert.equal(listExample.operation, 'task.list');
+  assert.equal(listExample.input.scope, 'scene');
+  const sendHelp = resultValue(await rpc('portal_work', { operation: 'run.send.help', input_json: '{}' }, 'scene-b'));
+  // Keep the small discovery surface consistent with operation-specific Desktop help.
+  const detailFields = Object.assign({}, ...[listHelp, getHelp, sendHelp].map(h => h.actions[0].inputSchema.properties));
+  for (const [name, {description, ...shape}] of Object.entries(workFields)) {
+    const {description: detail, ...expected} = detailFields[name];
+    assert.deepEqual(shape, expected, name);
+  }
+  const sendExample = sendHelp.actions[0].toolExample;
+  assert.equal(sendExample.operation, 'run.send');
+  for (const field of ['task_id', 'message', 'request_id']) assert.ok(sendExample.input[field], field);
+  for (const args of [{ input: { limit: 1 } }, { input_json: '{"limit":1}' }]) {
+    const denied = await rpc('portal_work', { operation: 'task.list.help', ...args }, 'scene-b');
+    assert.ok(denied.error || denied.result?.isError);
+  }
   const projectHelp = resultValue(await rpc('portal_work', { operation: 'project.add.help' }, 'scene-b'));
   assert.match(projectHelp.actions[0].description, /目录选择窗口/);
   const pageHelp = resultValue(await rpc('portal_work', { operation: 'run.page.help' }, 'scene-b'));
   assert.match(pageHelp.actions[0].fields, /snapshot, offset/);
-  const created = resultValue(await rpc('portal_work', { operation: 'task.create', input_json: JSON.stringify({ title: '原子事项测试' }) }, 'scene-b'));
+  const runReceiptHelp = resultValue(await rpc('portal_work', { operation: 'run.request-status.help' }, 'scene-b'));
+  const lookup = runReceiptHelp.actions[0].toolExample;
+  assert.equal(lookup.operation, 'run.request-status');
+  assert.equal(lookup.input.operation, 'run.send');
+  assert.deepEqual(resultValue(await rpc('portal_work', lookup, 'scene-b')), {...lookup.input, status:'unknown'});
+  for (const args of [
+    { input: { title: '不得创建', stage: 'pending' } },
+    { input_json: '{"title":"不得创建","modelSelection":{},"executor":"internal"}' },
+    { input: { title: '不得创建' }, id: 'work_x' },
+  ]) {
+    const denied = await rpc('portal_work', { operation: 'task.create', ...args }, 'scene-b');
+    assert.ok(denied.error || denied.result?.isError);
+    assert.match(JSON.stringify(denied), /invalid_parameter.*task\.create\.help/);
+  }
+  assert.deepEqual(resultValue(await rpc('portal_work', listExample, 'scene-b')).entries, []);
+  const creation = { title: '原子事项测试', request_id: 'client-create-1' };
+  const created = resultValue(await rpc('portal_work', { operation: 'task.create', input_json: JSON.stringify(creation) }, 'scene-b'));
   assert.equal(created.sourceSceneId, 'scene-b');
   assert.equal(created.stage, 'todo');
+  const checkCreation = { operation: 'task.create-status', input: { request_id: creation.request_id } };
+  const statusHelp = resultValue(await rpc('portal_work', { operation: 'task.create-status.help' }, 'scene-b'));
+  assert.deepEqual(statusHelp.actions[0].inputSchema.required, help.actions.find(row => row.operation === checkCreation.operation).required);
+  assert.deepEqual(resultValue(await rpc('portal_work', checkCreation, 'scene-b')), {
+    ...checkCreation.input, status: 'created', item_id: created.id,
+  });
+  assert.deepEqual(resultValue(await rpc('portal_work', checkCreation, 'scene-a')), {
+    ...checkCreation.input, status: 'unknown',
+  });
+  assert.equal(resultValue(await rpc('portal_work', { operation: 'task.create', input: creation }, 'scene-b')).id, created.id);
+  // An act batch can stringify input. The same request still maps to one receipt.
+  const batch = (operation, args) => rpc('portal_work', { operation, input: JSON.stringify(args) }, 'scene-b');
+  assert.equal(resultValue(await batch('task.create', creation)).id, created.id);
+  assert.deepEqual(resultValue(await batch('task.list', { scope: 'scene', limit: 2 })).entries.map(row => row.id), [created.id]);
+  const invalidBatch = await batch('task.create', { title: '不应保存', scope: 'scene' });
+  assert.match(JSON.stringify(invalidBatch), /invalid_parameter/);
   const workItem = resultValue(await rpc('portal_exec', { command: 'heart-portal work task get ' + created.id }, 'scene-b'));
   assert.equal(workItem.id, created.id);
   assert.equal(workItem.title, '原子事项测试');
   assert.equal(workItem.latest_run.status, 'not_started');
   assert.deepEqual(resultValue(await rpc('portal_work', { operation: 'task.get', id: created.id }, 'scene-b')), workItem);
-  assert.deepEqual(resultValue(await rpc('portal_client', { capability: 'work', operation: 'task.get', id: created.id }, 'scene-b')), workItem);
+  assert.match(JSON.stringify(await rpc('portal_client', { capability: 'work', operation: 'task.get', id: created.id }, 'scene-b')), /Use portal_work/);
+  // A newly created to-do is visible in the conversation, but does not need attention.
+  assert.deepEqual(resultValue(await rpc('portal_work', { operation: 'task.list' }, 'scene-b')).entries, []);
+  assert.deepEqual(resultValue(await rpc('portal_work', listExample, 'scene-b')).entries.map(row => row.id), [created.id]);
   const answerWithoutId = await rpc('portal_work', {
     operation: 'task.answer', input: { item_id: created.id, prompt: 'Unexpected question' },
   }, 'scene-b');
@@ -277,6 +410,11 @@ try {
     operation: 'task.ask', input: { item_id: created.id, prompt: 'Which option?', options: ['A', 'B'] },
   }, 'scene-b'));
   assert.equal(question.status, 'open');
+  for (const operation of ['task.list', 'task.attention']) {
+    const page = resultValue(await rpc('portal_work', { operation, input: { limit: 1 } }, 'scene-b'));
+    assert.deepEqual(page.entries.map(row => row.attention.id), [question.id]);
+    assert.equal(page.next_cursor, null);
+  }
   const askWithId = await rpc('portal_work', {
     operation: 'task.ask', input: { item_id: created.id, id: question.id, action: 'defer' },
   }, 'scene-b');
@@ -312,6 +450,8 @@ try {
     }));
     return response.json();
   }, endpoint);
+  assert.deepEqual(await operation('goal.get', {goal_id: manual.id}), await goalDetail(manual.id));
+  await failed('goal.get',{goal_id:manual.id,extra:true},/invalid_parameter/);
   const changedGoal = await operation('goal.update', { goal_id: manual.id, title: 'Being 改标题', expectedVersion: manual.version });
   assert.equal(changedGoal.id, manual.id);
   assert.equal(changedGoal.outcome, manual.outcome);
@@ -330,6 +470,7 @@ try {
   }
   const { project } = await operation('project.add', { name: '同名项目' });
   const { project: sameName } = await operation('project.add', { name: '同名项目' });
+  assert.deepEqual(await operation('project.get', {project_id:project.id}),await projectDetail(project.id));
   assert.equal(project.directory, '');
   assert.notEqual(project.id, sameName.id);
   const renamedProject = await operation('project.rename', { project_id: project.id, name: '新项目名' });
@@ -358,6 +499,40 @@ try {
   assert.equal(moved.projectId, project.id);
   assert.equal(moved.parentId, parent.id);
   assert.equal(resultValue(await rpc('portal_work', { operation: 'task.detail', id: child.id }, 'scene-b')).parentId, parent.id);
+  const scenePage = input => operation('task.list', { scope: 'scene', ...input });
+  const fullPage = await scenePage({ limit: 20 });
+  assert.deepEqual(fullPage.entries.map(row => row.id).sort(), [created.id, parent.id, child.id].sort());
+  const firstPage = await scenePage({ limit: 2 });
+  assert.equal(firstPage.entries.length, 2);
+  assert.ok(firstPage.next_cursor);
+  const lastPage = await scenePage({ limit: 2, cursor: firstPage.next_cursor });
+  assert.equal(lastPage.next_cursor, null);
+  assert.deepEqual([...firstPage.entries, ...lastPage.entries], fullPage.entries);
+  for (const limit of [0, 21, 1.5, '2']) await failed('task.list', { scope: 'scene', limit }, /limit/);
+
+  // Reuse the relation fields returned by task.get. Retrying with the original camelCase spelling
+  // must resolve the same receipt, even across the two supported argument formats.
+  const relations = { project_id: project.id, parent_id: parent.id, goal_ids: [beingGoal.id] };
+  const linkedTask = { title: '关联关系回读', request_id: 'relations_1' };
+  const aliasChild = await operation('task.create', { ...linkedTask, ...relations });
+  const linkedSummary = await taskDetail(aliasChild.id);
+  for (const [key, value] of Object.entries(relations)) assert.deepEqual(linkedSummary[key], value, key);
+  const replay = resultValue(await rpc('portal_work', {
+    operation: 'task.create',
+    input_json: JSON.stringify({ ...linkedTask, projectId: project.id, parentId: parent.id, goalIds: [beingGoal.id] }),
+  }, 'scene-b'));
+  assert.equal(replay.id, aliasChild.id);
+  await failed('task.create', { title: '拒绝忽略项目', projectID: project.id }, /projectID/);
+  await failed('task.create', { title: '拒绝冲突', project_id: project.id, projectId: sameName.id }, /project/);
+  await failed('task.update', { item_id: aliasChild.id, title: '不可部分更新', parentID: '' }, /parentID/);
+  await failed('task.update', { item_id: aliasChild.id, title: '不可部分更新', goalIds: [], goal_ids: [manual.id] }, /goal/);
+  assert.deepEqual(await taskDetail(aliasChild.id), linkedSummary);
+  assert.deepEqual((await scenePage({})).entries.map(row => row.id).sort(), [created.id, parent.id, child.id, aliasChild.id].sort());
+  await operation('task.update', { item_id: aliasChild.id, project_id: '', parent_id: '', goal_ids: [] });
+  const detached = await taskDetail(aliasChild.id);
+  assert.equal(detached.project_id, '');
+  assert.equal(detached.parent_id, undefined);
+  assert.deepEqual(detached.goal_ids, []);
   await operation('task.link-goal', { item_id: child.id, goalId: beingGoal.id, add: true });
   assert.deepEqual((await taskDetail(child.id)).goal_ids, [beingGoal.id]);
   assert((await goalDetail(beingGoal.id)).tasks.some(task => task.id === child.id));
@@ -397,6 +572,13 @@ try {
   await approval('删除项目', true, /同时删除/);
   assert.deepEqual(await removeBoth, { id: cascadeProject.id });
   await failed('task.get', { item_id: cascadeTask.id }, /不存在/);
+  await failed('task.delete',{item_id:parent.id,deleteTasks:true},/invalid_parameter/);
+  await application.evaluate(() => { globalThis.reviewed=[]; });
+  const cancelParent = rpc('portal_work',{operation:'task.delete',id:parent.id},'scene-b');
+  await approval('删除任务', false, /work_/);
+  assert.deepEqual(resultValue(await cancelParent),{cancelled:true});
+  assert.deepEqual(await application.evaluate(() => globalThis.reviewed), []);
+  assert.equal((await taskDetail(parent.id)).id,parent.id);
   const removeParent = operation('task.delete', { item_id: parent.id });
   await approval('删除任务', true, /work_/);
   assert.deepEqual(await removeParent, { id: parent.id });

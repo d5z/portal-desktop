@@ -13,9 +13,13 @@ export const workFallbackInstructions =
 const workModelInstructions =
   '用户为单个任务或目标中的步骤指定模型时，用 run.models 查询所选 executor 的模型。按每项选择在 task.create 或 task.update 传 executor 和 modelSelection，run.start 与 run.parallel 使用各任务已保存的模型。内置 Subagent（internal）和 DeepSeek 的 modelSelection 填 {"provider":"组 ID","model":"模型 ID"}，Codex 只填 {"model":"模型 ID"}。指定模型不可用时告知用户。内置执行器用 run.send 或 run.retry 切换下一轮模型，省略 modelSelection 沿用上一轮，传 null 恢复默认，run.steer 不切换模型。';
 
+const creationInstructions =
+  '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。task.create 返回 pending 或超时后在原对话用 task.create-status 传原 request_id 核对，created 时沿用 item_id，pending 时等待，unknown 表示尚无回执。run.send 和 run.start-session 每次使用独立 request_id。提交未确认时用 run.request-status 传原 operation 和 request_id，pending 等待，unconfirmed 核实执行记录，不换 ID 重发。';
+
 export const workPlanningInstructions = [
-  '用 portal_work。传 {} 查看命令组，用 operation="task" 查看该组，用 operation="task.get.help" 查看指定操作的用途、参数和示例。只传一个标识时用 id，多字段放入 input。',
+  '用 portal_work。传 {} 查看命令组，用 operation="task" 查看该组，用 operation="task.get.help" 查看指定操作的用途、参数和示例。按 toolExample 把标识和其他参数放进 input，inputSchema 描述这个对象。',
   workSceneInstructions,
+  '用户问进度时用 task.list 传 scope:"scene" 查看本对话的工作，task.attention 只列待处理。用 signal 和 dispatch 判断当前在等谁。派发未确认时只核对原派发。不能根据通知已送达推断已续跑或已审核。',
   workModelInstructions,
   workFallbackInstructions,
   '用户只需描述想得到的结果。由你担任编排者：识别单项任务或目标；目标表达想达到的结果，任务是可独立描述交付物和验收条件的原子工作单元；任务可以有真实依赖，但不是预先规定的流程阶段。由你根据当前目标、任务状态和交付证据选择下一步。',
@@ -28,7 +32,7 @@ export const workPlanningInstructions = [
   '目标可直接关联任务。新建用 task.create 的 goalIds，已有任务用 task.link-goal {"item_id":"任务 ID","goalId":"目标 ID","add":true}。需要按项目组织时，用 project.link 将已有项目归入目标。已有未分配任务归入指定项目时，用 task.list（scope:"all"）按标题找到原任务，用 project.list 确认项目 ID，再用 task.update {"item_id":"原任务 ID","projectId":"目标项目 ID","expectedProjectId":""}。项目进度按一级任务自身的状态统计，子任务进度在父任务中查看。goal.get id=<目标 ID> 的 tasks 汇总直接和项目关联的任务。使用 goal 记录任务要求，parentId 表示任务的父子关系。直接关联用于组织工作，执行和审核的目标版本仍取自任务所属项目。',
   '目录明确时，把绝对路径传给 project.add；已有无目录项目用 project.attach-directory。需要创建目录时加 create_directory:true，父目录须已存在。优先使用当前已授权的工作区或项目目录。客户端需要授权时会展示具体路径。普通独立任务和无目录项目的任务由客户端分配各自的工作目录。',
   '提交时以用户最终编辑的名称、预期结果、已选任务、排除项和验收条件为准。初始任务不是封闭清单；已获执行授权后，可在已确认目标和约束内自行选择复用、创建、修改或拆分任务，无需每扩展一项就重新确认整个计划。不得重新加入用户明确排除的内容。目标也可在已确认范围内按需要细化或拆出；超出已确认的交付范围或改变预算等约束时，向用户提供有实际取舍的选项。',
-  '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。',
+  creationInstructions,
   '可选原子操作：goal.get / task.get 了解现状；goal.create / goal.update 表达或细化预期结果；task.create / task.update 添加缺少的交付、细化要求或拆出子任务；run.start / run.send / run.steer 执行、续聊或调整；delivery.get / delivery.accept 核验并收口。这些是可组合的操作选项，不是必须依次执行的流程。选择最能缩小目标差距的操作；先复用已有任务和交付，不按固定模板补齐所有阶段。',
   '每次拿到结果或新信息后，比较目标验收条件与当前证据，决定继续已有任务、增加必要任务、调整目标表述或完成目标。没有新交付需要时不要为凑步骤新建任务；已完成目标产生新的必要工作时，先恢复为 active，再跟进，直到整体条件满足。',
   '执行中用户变更要求时，先读当前目标、任务要求和运行状态，再把变更写回原目标与受影响任务；正在执行的任务用 run.steer 补充，已经结束的任务需要返工时沿用原任务开启下一轮。按更新后的要求重新核验，旧版本通过不能代表新要求已完成。',
@@ -37,7 +41,7 @@ export const workPlanningInstructions = [
   '交付需要保存用户输入的 HTML 工具时，说明正式使用入口：客户端内嵌预览是隔离预览，不能用 localStorage 持久保存；应从所在文件夹用浏览器打开原文件，并在这个入口实际验证刷新保留、导出等功能。预览加载成功不能代替功能验收。',
   '任务执行中遇到需要用户决定的具体问题时，用 task.ask 提交 item_id、prompt 和可选 options。通过 task.detail 读回同一问题的答复，用户明确答复后可用 task.answer 登记。',
   workReviewerInstructions,
-  '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待审核称为目标完成。',
+  '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待验收称为目标完成。',
   '用 task.automate 的 dependsOn:["前置任务实际 ID", "另一任务实际 ID"] 独立保存同项目的全部前置，清空传 []。parentId 只表示层级，不用它表达执行依赖。确认开工时同时传 wakeup={kind:"dependencies",executor:"执行器 ID",instruction:"本步执行指令"}，所有前置验收后自动启动一次。仅建待办时只保存 dependsOn，移除自动启动规则用 wakeup:null，保留规则但暂不启用时在 wakeup 中传 enabled:false。',
   '已获开工授权且有两个或更多可同时开始的独立子任务时，优先用 portal_work run.parallel，传父事项 item_id、唯一 request_id 和子任务 runs。各子任务用自己的执行器和会话。可按单项回执处理问题，用 run.group 读取整组进度、实际输出及交付 ID。整组仍在运行时避免频繁查询，关闭完成通知的任务没有单独回执。只有核对所有子任务的执行结果后再汇报整组；执行完成和通过事项验收分开。',
   '同一 Git 仓库中并行修改文件的独立任务可在 task.create 指定 isolated:true，从当前提交创建各自分支。需要直接读取另一任务尚未合并文件的任务使用共享目录。用户要求开工时，通过 run.start 派发可开始的任务。',
@@ -45,6 +49,7 @@ export const workPlanningInstructions = [
 
 export const workUsage = [
   '用 portal_work 查看目标、项目、任务、执行和交付命令。传 {} 查看命令组，按需用 operation="task.get.help" 查询操作参数。',
+  creationInstructions,
   '用 task.create 登记任务，获准开工后用 run.executors 和 run.start 派发。普通独立任务和无目录项目用默认工作空间。需要访问特定目录时才用 project.list 查已授权目录。派发成功后回复用户并结束当前轮。',
   workSceneInstructions,
   workModelInstructions,
@@ -71,13 +76,13 @@ export function beingReviewPrompt(
 ) {
   return [
     '事项自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
-    `先用 portal_work 的 task.get 读任务 ${item.id} 摘要，再用 delivery.get 读取回执 ${resultId}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
+    `先用 portal_work 的 task.get 读任务 ${item.id} 摘要，核对当前交付仍是本轮回执，用 delivery.review-start 提交 item_id、resultId 和 expectedVersion 确认接手，再用 delivery.get 读取回执 ${resultId}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
     ...(item.workspace
       ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`]
       : []),
     `审核要求：${instruction}`,
     `通过后登记产物，用 delivery.accept 提交 item_id、resultId:"${resultId}" 和核对时的 expectedVersion；跨版本验收还须提供交付原要求版本 deliveryPlanVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
-    '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 task.artifact {item_id,value} 登记已核验的项目文件。',
+    '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保持待验收状态，说明需要决定的事项。用 task.artifact {item_id,value} 登记已核验的项目文件。',
   ].join('\n');
 }
 
@@ -85,14 +90,14 @@ export const executorPrompt = {
   role: '执行角色：',
   task: '任务：',
   delivery: '交付：',
-  reviewInput: '待审核交付：\n',
+  reviewInput: '待验收交付：\n',
   prerequisite: (title: string, input: string | undefined, stage: string) =>
     '前置任务「' + title + '」' + (input ? '交付：\n' + input : stage),
   acceptance: '验收：',
   worktree: '\n\n本任务在独立 Git 工作树中执行。请在当前工作目录内修改和验收文件：',
   review: (reviewTarget: WorkExecutionVersion, manual?: boolean) =>
     manual
-      ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
-      : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`,
+      ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保持待验收状态，由用户确认。`
+      : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保持待验收状态。`,
   recheck: (index: number, evidence: string) => `待复核第 ${index + 1} 项：${evidence}`,
 };

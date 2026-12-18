@@ -161,6 +161,24 @@ const settle = async () => {
 };
 afterEach(() => vi.useRealTimers());
 describe("React desktop state lifecycle", () => {
+  it('keeps the current layout when storage rejects a change', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'beings:chat-layout' ? 'flow' : null,
+      setItem: () => { throw new Error('Storage is full'); },
+    });
+    try {
+      const app = new AppModel(api().value);
+      app.toast = vi.fn();
+      app.post = vi.fn();
+      app.setChatLayout('bubble');
+      expect(app.chatLayout).toBe('flow');
+      expect(app.toast).toHaveBeenCalledOnce();
+      expect(app.post).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('defaults to quiet thinking, persists the preference and restores it on startup', async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal('localStorage', {getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value)});

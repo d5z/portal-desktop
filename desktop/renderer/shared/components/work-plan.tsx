@@ -1,13 +1,14 @@
 import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../locales/common';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from '../icons/icon';
 import type { SubmittedWorkSplit } from '../../../shared/work/split';
 import { agvExecutor } from '../../../shared/work/executor';
-import { workPlanMessage, type Plan, type Step, type Criterion } from '../lib/work-plan-message';
+import { workPlanMessage, type Plan, type Step } from '../lib/work-plan-message';
 import styles from './work-plan.module.scss';
 
-import { planModelIssue, PlanRowEditor, type RowEditor } from './work-plan/row-editor';
+import { WorkPlanDraft, type RowEditor } from '../models/work-plan-draft';
+import { planModelIssue, PlanRowEditor } from './work-plan/row-editor';
 import { PlanQuestions } from './work-plan/questions';
 import { PlanSteps, dependencyLabel } from './work-plan/steps';
 
@@ -123,6 +124,8 @@ export function WorkPlanLoading() {
 
 export function WorkPlan({
   plan,
+  drafts,
+  draftKey,
   confirmed,
   prepare,
   send,
@@ -132,6 +135,8 @@ export function WorkPlan({
   readOnlyMessage,
 }: {
   plan: Plan;
+  drafts?: Map<string, WorkPlanDraft>;
+  draftKey?: string;
   confirmed?: SubmittedWorkSplit;
   scope?: () => string;
   prepare?: (message: string) => void | Promise<void>;
@@ -143,32 +148,37 @@ export function WorkPlan({
   const writable = !!(prepare || send);
   const [fullSummary, setFullSummary] = useState(false);
   const detailId = useId();
-  const [editingOverview, setEditingOverview] = useState(false);
-  const [reopening, setReopening] = useState(false);
-  const [title, setTitle] = useState(plan.title);
-  const [summary, setSummary] = useState(plan.summary);
-  const [steps, setSteps] = useState(() => plan.steps.map((step) => ({ ...step, included: true })));
-  const [criteria, setCriteria] = useState<Criterion[]>(() =>
-    (plan.criteria || []).map((c) => (typeof c === 'string' ? { title: c } : c)),
+  const [draft] = useState(
+    () =>
+      (draftKey ? drafts?.get(draftKey) : undefined) ??
+      new WorkPlanDraft(plan, writable, drafts, draftKey),
   );
-  const [editor, setEditor] = useState<RowEditor>();
+  useSyncExternalStore(draft.subscribe, draft.getVersion, draft.getVersion);
+  const { update, fields } = draft;
+  const {
+    title,
+    summary,
+    steps,
+    criteria,
+    answers,
+    editor,
+    reviewer,
+    note,
+    start,
+    editingOverview,
+    reopening,
+    stepsOpen,
+    scopeOpen,
+    criteriaOpen,
+    receipt,
+    pending,
+    error,
+  } = fields;
   const [canvas, setCanvas] = useState(false);
-  const [answers, setAnswers] = useState(() =>
-    plan.questions.map(() => ({ value: '', custom: false })),
-  );
-  const [scopeOpen, setScopeOpen] = useState(true);
-  const [stepsOpen, setStepsOpen] = useState(!plan.questions.length || !writable);
   const stepsToggle = useRef<HTMLButtonElement>(null);
-  const [reviewer, setReviewer] = useState(plan.reviewer || '');
-  const [note, setNote] = useState(plan.constraints || '');
-  const [start, setStart] = useState(false);
-  const [receipt, setReceipt] = useState<'sent' | 'draft'>();
-  const [pending, setPending] = useState<'draft' | 'create' | 'start'>();
   const busy = !!pending;
-  const [error, setError] = useState('');
-  useEffect(() => {
-    setReceipt(undefined);
-  }, [title, summary, steps, criteria, answers, note, start, reviewer]);
+  const setSteps = (steps: typeof fields.steps) => update({ steps, receipt: undefined });
+  const setEditor = (editor?: RowEditor) => update({ editor });
   const chatGoal = plan.kind === 'goal';
   const brief = chatGoal && !editingOverview;
   const standalone = plan.kind === 'task' && !steps.length && editor?.kind !== 'step';
@@ -216,17 +226,17 @@ export function WorkPlan({
       startNow,
       incompleteGoal,
     });
-    setPending(action);
-    setError('');
+    update({ pending: action, error: '' });
     try {
       await accept(message);
-      if (direct) setReopening(false);
-      setScopeOpen(false);
-      setReceipt(direct ? 'sent' : 'draft');
+      update({
+        pending: undefined,
+        reopening: !direct && reopening,
+        scopeOpen: false,
+        receipt: direct ? 'sent' : 'draft',
+      });
     } catch (failure) {
-      setError((failure as Error).message);
-    } finally {
-      setPending(undefined);
+      update({ pending: undefined, error: (failure as Error).message });
     }
   };
   const editStep = (i: number) =>
@@ -244,7 +254,7 @@ export function WorkPlan({
       steps={steps}
       setSteps={setSteps}
       criteria={criteria}
-      setCriteria={setCriteria}
+      setCriteria={(criteria) => update({ criteria, receipt: undefined })}
       names={names}
       available={available}
       subagentModels={subagentModels}
@@ -279,8 +289,7 @@ export function WorkPlan({
           <button
             type="button"
             onClick={() => {
-              setReopening(true);
-              setEditingOverview(true);
+              update({ reopening: true, editingOverview: true });
             }}
           >
             {t('editOriginalDraft')}
@@ -315,7 +324,7 @@ export function WorkPlan({
             <h3>{title.trim() || t('untitledGoal')}</h3>
           </div>
           {reopening ? (
-            <button type="button" disabled={busy} onClick={() => setReopening(false)}>
+            <button type="button" disabled={busy} onClick={() => update({ reopening: false })}>
               <Icon
                 name="back-20"
                 width="14"
@@ -331,7 +340,7 @@ export function WorkPlan({
               type="button"
               aria-expanded={!brief}
               aria-controls={detailId}
-              onClick={() => setEditingOverview(brief)}
+              onClick={() => update({ editingOverview: brief })}
             >
               <Icon
                 name={brief ? 'chat-edit' : 'back-20'}
@@ -422,7 +431,7 @@ export function WorkPlan({
               type="button"
               disabled={!!editor || busy || !writable}
               aria-expanded={editingOverview}
-              onClick={() => setEditingOverview(!editingOverview)}
+              onClick={() => update({ editingOverview: !editingOverview })}
             >
               {editingOverview ? t('doneEditing') : t('editTask')}
             </button>
@@ -451,7 +460,7 @@ export function WorkPlan({
                   autoFocus={reopening}
                   aria-label={chatGoal ? undefined : t('planTitle')}
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => update({ title: e.target.value, receipt: undefined })}
                 />
               </label>
             </div>
@@ -462,7 +471,7 @@ export function WorkPlan({
                 rows={3}
                 value={summary}
                 placeholder={t('whatShouldBeDelivered')}
-                onChange={(e) => setSummary(e.target.value)}
+                onChange={(e) => update({ summary: e.target.value, receipt: undefined })}
               />
             </label>
           </>
@@ -470,12 +479,12 @@ export function WorkPlan({
         <PlanQuestions
           questions={plan.questions}
           answers={answers}
-          setAnswers={setAnswers}
+          setAnswers={(answers) => update({ answers, receipt: undefined })}
           answered={answered}
           scopeOpen={scopeOpen}
-          setScopeOpen={setScopeOpen}
+          setScopeOpen={(scopeOpen) => update({ scopeOpen })}
           onFinish={() => {
-            setStepsOpen(true);
+            update({ stepsOpen: true });
             stepsToggle.current?.focus({ preventScroll: true });
           }}
         />
@@ -484,7 +493,7 @@ export function WorkPlan({
             type="button"
             disabled={!!editor}
             onClick={() => {
-              setStepsOpen(true);
+              update({ stepsOpen: true });
               editStep(0);
             }}
           >
@@ -500,7 +509,7 @@ export function WorkPlan({
                 className={styles.disclosure}
                 aria-expanded={stepsOpen}
                 disabled={editor?.kind === 'step'}
-                onClick={() => setStepsOpen(!stepsOpen)}
+                onClick={() => update({ stepsOpen: !stepsOpen })}
               >
                 <strong>{t('initialTasks')}</strong>
                 {included.length > 0 && <small>{t('items', { count: included.length })}</small>}
@@ -564,10 +573,11 @@ export function WorkPlan({
           </section>
         )}
         {(criteria.length > 0 || !standalone) && (
-          <details>
+          <details open={criteriaOpen}>
             <summary
               onClick={(e) => {
-                if (editor?.kind === 'criterion') e.preventDefault();
+                e.preventDefault();
+                if (editor?.kind !== 'criterion') update({ criteriaOpen: !criteriaOpen });
               }}
             >
               {t('acceptanceCriteria')}
@@ -614,7 +624,7 @@ export function WorkPlan({
           <select
             aria-label={t('reviewAfterDelivery')}
             value={reviewer}
-            onChange={(e) => setReviewer(e.target.value)}
+            onChange={(e) => update({ reviewer: e.target.value, receipt: undefined })}
           >
             <option value="">{t('useProjectSettings')}</option>
             <option value="human">{t('manualReview')}</option>
@@ -638,7 +648,7 @@ export function WorkPlan({
             aria-label={t('constraintsAndNotes')}
             placeholder={t('forExampleTimingBudgetOrInstructions')}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => update({ note: e.target.value, receipt: undefined })}
           />
         </details>
       </fieldset>
@@ -656,7 +666,7 @@ export function WorkPlan({
               type="checkbox"
               disabled={busy || !writable}
               checked={start}
-              onChange={(e) => setStart(e.target.checked)}
+              onChange={(e) => update({ start: e.target.checked, receipt: undefined })}
             />
             {t('startAfterCreation')}
           </label>

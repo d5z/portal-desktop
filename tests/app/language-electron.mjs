@@ -1,5 +1,6 @@
 // Exercise the installed shell, native menus, settings persistence and inline chat view.
 import assert from 'node:assert/strict';
+import { selectPluginFixture } from '../support/plugin-fixture.mjs';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -60,6 +61,16 @@ try {
       });
     }
     await waitForChatReady(page);
+    if (next === 'en') {
+      // Pin once in the fresh profile, then check the same entry across language changes and restarts.
+      await page.locator('#rail-more-trigger').click();
+      const more = page.getByRole('dialog', { name: '更多功能', exact: true });
+      await more.getByRole('button', { name: '固定到左侧：篝火', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await more.waitFor({ state: 'hidden' });
+    }
+    const bonfire = page.locator('[data-navigation-key="bonfire"]');
+    assert.equal(await bonfire.getAttribute('aria-label'), english ? 'Bonfire' : '篝火');
     const state = await page.evaluate(() => window.beings.snapshot());
     assert.equal(state.chatScene.scene_id, scene);
     assert(!state.notice, state.notice);
@@ -70,10 +81,8 @@ try {
     await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-chat-' + language + '.png' });
     if (language === 'en' || language === 'zh') {
       const review = page.getByRole('dialog', { name: english ? 'Install client plugin' : '安装客户端插件' });
-      const request = page.evaluate(async () => {
-        const response = await fetch('beings://desktop/api/plugins/beings.work-example', { method: 'POST' });
-        return { status: response.status, body: await response.json() };
-      });
+      await selectPluginFixture(app, profile);
+      const request = page.evaluate(() => window.beings.plugins.importLocal());
       await review.waitFor();
       const cancel = review.getByRole('button', { name: english ? 'Cancel' : '取消', exact: true });
       assert.equal(await cancel.evaluate(el => el === document.activeElement), true);
@@ -82,7 +91,7 @@ try {
       await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-confirmation-' + language + '.png' });
       await page.keyboard.press('Escape');
       await review.waitFor({ state: 'hidden' });
-      assert.deepEqual(await request, { status: 200, body: { installed: false } });
+      assert.equal(await request, undefined);
     }
     const input = frame.locator('#input');
     const draft = '未发送草稿 – ' + language;
@@ -124,7 +133,7 @@ try {
       if (next === 'en') await checkEnglishSettings();
       await page.locator('#close-client-settings').click();
       await frame.getByRole('textbox', { name: nextEnglish ? 'Message input' : '消息输入框', exact: true }).waitFor();
-      assert.equal(await page.locator('[data-navigation-key="bonfire"]').getAttribute('aria-label'), nextEnglish ? 'Bonfire' : '篝火');
+      assert.equal(await bonfire.getAttribute('aria-label'), nextEnglish ? 'Bonfire' : '篝火');
       assert.equal(await editor.evaluate(el => el.isConnected), true);
       assert.equal(await input.innerText(), draft);
       assert.equal(await input.getAttribute('data-placeholder'), nextEnglish ? 'Message' : '消息');

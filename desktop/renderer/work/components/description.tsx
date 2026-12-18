@@ -99,12 +99,21 @@ export function WorkCriterion({ value, index }: { value: string; index: number }
   );
 }
 
-export function WorkCriteriaList({ label, values }: { label: string; values: string[] }) {
+export function WorkCriteriaList({
+  label,
+  values,
+  evidence,
+}: {
+  label: string;
+  values: string[];
+  evidence?: (index: number) => ReactNode;
+}) {
   return (
     <ol aria-label={label} className={layout.criteriaList}>
       {values.map((value, index) => (
         <li key={value + index}>
           <WorkCriterion value={value} index={index} />
+          {evidence?.(index)}
         </li>
       ))}
     </ol>

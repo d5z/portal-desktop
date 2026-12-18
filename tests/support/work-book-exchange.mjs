@@ -216,7 +216,7 @@ export async function runBookExchange({
     await page.evaluate(() => window.workApp.work.openPanel('results'));
     await page.getByRole('radio', { name: '缩略图视图', exact: true }).click();
     const guideTile = page.locator('article[data-result-id]').filter({ hasText: '现场指南.html' });
-    const reviewButton = guideTile.getByRole('button', { name: '待审核', exact: true });
+    const reviewButton = guideTile.getByRole('button', { name: '待验收', exact: true });
     await reviewButton.waitFor();
     const label = await guideTile.locator('strong').boundingBox();
     assert((await reviewButton.boundingBox()).y >= label.y + label.height);
@@ -230,11 +230,11 @@ export async function runBookExchange({
     const inbox = page.getByRole('region', { name: '待我处理的任务', exact: true });
     const entry = inbox.locator('[data-work-item="' + book.id + '"]');
     const detail = inbox.getByRole('region', { name: '待处理详情', exact: true });
-    const review = detail.getByRole('region', { name: '待审核', exact: true });
+    const review = detail.getByRole('region', { name: '待验收', exact: true });
     await entry.click();
     assert.equal(await entry.count(), 1);
     await entry.getByText('待答复', { exact: true }).waitFor();
-    await entry.getByText('待审核', { exact: true }).waitFor();
+    await entry.getByText('待验收', { exact: true }).waitFor();
     await review.getByText('交付 v1', { exact: true }).waitFor();
     const answer = prompt => detail.getByRole('region', { name: prompt, exact: true });
     await answer(prompts[0]).getByRole('textbox').waitFor();
@@ -242,7 +242,7 @@ export async function runBookExchange({
     const split = page.locator('#toggle-split-chat');
     if (await split.getAttribute('aria-expanded') === 'true') await split.click();
     await page.screenshot({ path: path.join(folder, '收件箱-多问题与审核.png'), animations: 'disabled' });
-    await inbox.getByRole('radio', { name: '待审核', exact: true }).click();
+    await inbox.getByRole('radio', { name: '待验收', exact: true }).click();
     await entry.click();
     const archived = (await current(book)).executions.at(-1).files[0];
     const preview = review.getByRole('button', { name: '预览文件：现场指南.html', exact: true });
@@ -257,7 +257,7 @@ export async function runBookExchange({
     assert.equal(await review.getByText('Result', { exact: true }).count(), 0);
     const intro = review.getByText('任务完成，以下为回执。', { exact: true });
     assert.equal(await intro.isVisible(), false);
-    await review.screenshot({ path: path.join(folder, '待审核-交付文件.png'), animations: 'disabled' });
+    await review.screenshot({ path: path.join(folder, '待验收-交付文件.png'), animations: 'disabled' });
     await preview.click();
     await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
     const notes = review.locator('summary').filter({ hasText: '完整结果' });
@@ -288,7 +288,7 @@ export async function runBookExchange({
     await review.getByRole('button', { name: '查看交付', exact: true }).waitFor();
     if (await split.getAttribute('aria-expanded') !== 'true') await split.click();
     await showGoal();
-    console.log('PASS 同一事项并列展示多条问题及待审核，逐项处理保持选中与焦点');
+    console.log('PASS 同一事项并列展示多条问题及待验收，逐项处理保持选中与焦点');
   }
   const signed = (await current(sign)).executions.at(-1);
   assert.equal(signed.executor, 'codex');
@@ -331,7 +331,7 @@ export async function runBookExchange({
   assert.equal(await reviewDetail.getByRole('button', {name:'任务状态', exact:true}).getAttribute('data-value'), 'review');
   await checks.getByRole('button', {name:'要求修改', exact:true}).waitFor();
   await reviewDetail.getByRole('region', {name:'成果', exact:true}).locator('[data-current-delivery] ul li').first().waitFor();
-  await page.screenshot({path:path.join(folder,'任务详情-待审核.png'), animations:'disabled'});
+  await page.screenshot({path:path.join(folder,'任务详情-待验收.png'), animations:'disabled'});
   const disclosures = [reviewDetail.locator('summary[data-current-requirements]'),
     reviewDetail.getByRole('button', { name: '执行设置', exact: true }), reviewDetail.locator('[data-task-history] > summary')];
   const positions = [];

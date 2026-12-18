@@ -52,7 +52,12 @@ async function main() {
       child.once('error', reject);
       child.once('exit', () => reject(new Error('Packaged plugin host exited before ready')));
     });
-    child.send({ entries: [], services: {} });
+    child.send({
+      type: 'start',
+      locale: { active: 'en', locales: [{ id: 'en', label: 'English' }], revision: 1, dictionaries: [] },
+      entries: [],
+      services: {},
+    });
     const message = await ready;
     assert(message.port > 0);
     assert.deepEqual(message.state.plugins, []);

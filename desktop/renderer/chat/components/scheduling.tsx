@@ -28,12 +28,14 @@ export function ScheduledMessage({
   sendWorkPlan,
   workPlanReadOnlyMessage,
   planReceipts,
+  planDrafts,
   planProgress,
   subagentModels,
 }: UIActions & {
   planProgress?: WorkSceneProgress;
   subagentModels?: WorkSceneProgress['subagentModels'];
   planReceipts?: SubmittedWorkSplit[];
+  planDrafts?: ComponentProps<typeof WorkPlan>['drafts'];
   sendWorkPlan?: (text: string) => Promise<void>;
   workPlanReadOnlyMessage?: string;
   workScope?: () => string;
@@ -79,6 +81,8 @@ export function ScheduledMessage({
           )}
           <WorkPlan
             plan={plan}
+            drafts={planDrafts}
+            draftKey={storageKey && storageKey + ':' + index}
             confirmed={confirmed}
             subagentModels={subagentModels}
             scope={workScope}

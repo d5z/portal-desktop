@@ -1,4 +1,4 @@
-// Real packaged Electron UI; replace only the OS login registration API so this
+// Real packaged Electron UI. Stub the file picker and OS login API so this
 // test never enables startup for a temporary build or changes the user's login items.
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { selectPluginFixture } from '../support/plugin-fixture.mjs';
 import { desktopExecutable } from '../support/desktop.mjs';
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'beings-client-lifecycle-'));
@@ -92,15 +93,15 @@ try {
   // Installation holds the mutation queue until the prompt is answered. Hiding
   // the window or quitting must cancel the request without installing anything.
   const prompt = page.getByRole('dialog', { name: '安装客户端插件' });
+  await selectPluginFixture(app, temporary);
   const requestInstall = () => page.evaluate(() => {
-    window.pendingInstall = fetch('beings://desktop/api/plugins/beings.work-example', { method: 'POST' })
-      .then(response => response.json());
+    window.pendingInstall = window.beings.plugins.importLocal();
   });
   await requestInstall();
   await prompt.waitFor();
   const windowId = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  assert.deepEqual(await page.evaluate(() => window.pendingInstall), { installed: false });
+  assert.equal(await page.evaluate(() => window.pendingInstall), undefined);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   // Windows deliberately has no native menu; a second launch uses the same
   // showWindow callback as the tray and restores the existing window.

@@ -18,6 +18,9 @@ body {
 }
 
 @media (max-width: 640px) {
+  .chat-root[data-chat-layout='flow'] #messages {
+    padding-inline: 20px;
+  }
   #chat-index {
     display: none;
   }

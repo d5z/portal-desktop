@@ -34,8 +34,8 @@ describe('verified local attachment files',()=>{
   const choose=vi.fn(),open=vi.fn(async()=>''),reveal=vi.fn(),proxy={handle:vi.fn()} as unknown as ChatProxy;
   try{
    const manager=new AttachmentDownloads(directory,choose,open,reveal);const token=await manager.registerSource(file);
-   await manager.bindSource(token!,endpoint,'att_wrong','bad');expect(await (await manager.handle(request(undefined,'att_wrong'),proxy)).json()).toMatchObject({downloaded:false});
-   await manager.bindSource(token!,endpoint,'att_one',hash);expect(await (await manager.handle(request(),proxy)).json()).toMatchObject({downloaded:true,source:true});
+   await manager.bindSource(token!,endpoint,'att_wrong','bad','room');expect(await (await manager.handle(request(undefined,'att_wrong'),proxy)).json()).toMatchObject({downloaded:false});
+   await manager.bindSource(token!,endpoint,'att_one',hash,'room');expect(await (await manager.handle(request(),proxy)).json()).toMatchObject({downloaded:true,source:true});
    const content=()=>new Request('beings://chat/api/local-downloads?'+new URLSearchParams({endpoint,id:'att_one',action:'content'}));
    expect(await (await manager.handle(content(),proxy)).text()).toBe('source');
    await manager.handle(request('open'),proxy);await manager.handle(request('reveal'),proxy);

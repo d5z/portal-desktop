@@ -81,8 +81,10 @@ describe('scene Portal identity', () => {
     });
   });
 
+  const ref = 'f203f66f-eecc-4ac4-becc-b29fedd9dd73';
+  const row = { role: 'user', scene_id: a.scene_id, content: 'Prepare notes' };
+
   it('resolves a Work origin by its hidden reference and scene, including identical visible requests', async () => {
-    const ref = 'f203f66f-eecc-4ac4-becc-b29fedd9dd73';
     const content = '做同一件事\n\n[客户端斜杠功能上下文]\n事项消息标识 ' + ref + '。';
     const messages = [
       { role: 'user', seq: 8, scene_id: a.scene_id, content: '做同一件事' },
@@ -113,6 +115,74 @@ describe('scene Portal identity', () => {
       await proxy.workChatSource(connection.endpoint, b.scene_id, ref, signal),
     ).toBeUndefined();
   });
+
+  it('isolates a cached Work reference across Home accounts sharing an endpoint', async () => {
+    let current = { ...connection, homeAccountId: 'first' };
+    const proxy = new ChatProxy(
+      () => current,
+      async () => {
+        const seq = current.homeAccountId === 'first' ? 7 : 12;
+        return Response.json({ messages: [{ ...row, seq, scene_meta: { client_ref: ref } }] });
+      },
+    );
+    const read = (signal = new AbortController().signal) =>
+      proxy.workChatSource(connection.endpoint, a.scene_id, ref, signal);
+    expect(await read()).toEqual({ sceneId: a.scene_id, seq: 7 });
+    current = { ...connection, homeAccountId: 'second' };
+    expect(await read()).toEqual({ sceneId: a.scene_id, seq: 12 });
+    expect(await read(AbortSignal.abort())).toBeUndefined();
+  });
+
+  it('cancels in-flight Work history and never repopulates the reference cache after disconnect', async () => {
+    let upstream: AbortSignal | undefined;
+    let seq = 7;
+    const proxy = new ChatProxy(
+      () => connection,
+      async (_, init) => {
+        upstream = init?.signal ?? undefined;
+        return Response.json({ messages: [{ ...row, seq, scene_meta: { client_ref: ref } }] });
+      },
+    );
+    const read = () =>
+      proxy.workChatSource(connection.endpoint, a.scene_id, ref, new AbortController().signal);
+    const pending = read();
+    proxy.abortAll();
+    expect(await pending).toBeUndefined();
+    expect(upstream?.aborted).toBe(true);
+    seq = 12;
+    expect(await read()).toEqual({ sceneId: a.scene_id, seq: 12 });
+  });
+
+  it.each(['Being change', 'Home account change', 'disconnect'])(
+    'discards a live Work source lookup on %s',
+    async (change) => {
+      let current = { ...connection, homeAccountId: 'first' };
+      const proxy = new ChatProxy(
+        () => current,
+        async (url) =>
+          String(url).includes('/history')
+            ? Response.json({ messages: [{ ...row, seq: 7 }] })
+            : new Response(new ReadableStream()),
+        a,
+      );
+      const stream = await proxy.handle(
+        new Request('beings://chat/api/chat/stream', {
+          method: 'POST',
+          body: JSON.stringify({ message: row.content }),
+        }),
+      );
+      const signal = new AbortController().signal;
+      const read = () => proxy.workChatSource(connection.endpoint, a.scene_id, undefined, signal);
+      expect(await read()).toEqual({ sceneId: a.scene_id, seq: 7 });
+      const pending = read();
+      if (change === 'Being change') current = { ...current, endpoint: 'https://fixture.test/bob' };
+      else if (change === 'Home account change') current = { ...current, homeAccountId: 'second' };
+      else proxy.abortAll();
+      expect(await pending).toBeUndefined();
+      expect(await read()).toBeUndefined();
+      await stream.body!.cancel();
+    },
+  );
 
   it('sends changed guides per room, resets transient instructions and retries failed changes', async () => {
     let current = a;

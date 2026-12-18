@@ -78,7 +78,7 @@ export async function runWorkProgressDock({ page }) {
   await attention.getByRole('heading', { name: '需要你 · 4' }).waitFor();
   assert.deepEqual(await ids(attention), [question, review, blocked, failed].map(item => item.id));
   assert.deepEqual(await ids(ordinary), [running, todo, done, cancelled].map(item => item.id));
-  for (const label of ['待答复', '待审核', '已阻塞', '执行失败', question.questions[0].prompt, blocked.decision, failed.result.summary])
+  for (const label of ['待答复', '待验收', '已阻塞', '执行失败', question.questions[0].prompt, blocked.decision, failed.result.summary])
     await attention.getByText(label, { exact: true }).waitFor();
   for (const label of ['答复问题', '审核交付'])
     await attention.getByRole('button', { name: label, exact: true }).waitFor();
@@ -540,4 +540,25 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   assert.equal(await readFile(after.executions.at(-1).files[0].path, 'utf8'), '# ' + titles[0]);
   assert.equal(nativeWrites().length, runsBefore);
   console.log('PASS 主对话将已有交付的独立任务分配到指定项目，保留原消息和文件');
+
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await input.fill('保留项目草稿');
+  await page.evaluate(async id => {
+    const { work, workspace, snapshot } = window.workApp;
+    workspace.snapshot(snapshot);
+    await work.refresh();
+    work.selectProject(id);
+  }, archive.id);
+  const sentBefore = requests.length;
+  await page.getByRole('button', { name: '在项目中新建任务', exact: true }).click();
+  await page.getByRole('dialog', { name: '在项目中新建任务', exact: true })
+    .getByRole('button', { name: '让 Being 创建任务', exact: true }).click();
+  await input.locator('[data-work-mention]').filter({ hasText: archive.name }).waitFor();
+  const projectDraft = await input.evaluate(element => element.editor.getMarkdown());
+  assert(projectDraft.includes('保留项目草稿'));
+  assert(projectDraft.includes('beings://work/' + archive.id + '#project'));
+  assert(projectDraft.includes('创建一个任务'));
+  assert.equal(requests.length, sentBefore);
+  assert.equal(nativeWrites().length, runsBefore);
+  console.log('PASS 项目加号可让 Being 创建任务，保留已有草稿，未自动发送或执行');
 }

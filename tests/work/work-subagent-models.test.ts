@@ -74,10 +74,36 @@ async function fixture(admission?: Promise<void>) {
   const command = async (operation: string, input: object) => {
     const parsed = workCliCommand(operation + ' --input ' + JSON.stringify(input));
     if ('help' in parsed) throw new Error(parsed.help);
-    return JSON.parse(await network.context(parsed.command, undefined, 'scene'));
+    return JSON.parse(await network.context(parsed.command, undefined, 'scene', parsed.workInput));
   };
   return { network, tasks, runtime, calls, transport, request, command, capabilities };
 }
+
+it('replays Pi session and follow-up receipts locally without adding client keys to Portal requests', async () => {
+  const { command, calls, tasks } = await fixture();
+  const start = { executor: 'internal', brief: 'Inspect local files', request_id: 'open-1' };
+  const created = await command('run start-session', start);
+  expect(created.task_id).toBe('sub_reply_0');
+  expect(await command('run start-session', start)).toMatchObject({ task_id: created.task_id });
+  tasks.push({
+    id: created.task_id,
+    status: 'done',
+    brief: start.brief,
+    sceneId: 'scene',
+    createdAt: 1,
+  });
+  const followUp = { task_id: created.task_id, message: 'Check again', request_id: 'turn-1' };
+  const turn = await command('run send', followUp);
+  expect(turn.task_id).toBe('sub_reply_1');
+  tasks.length = 0;
+  expect(await command('run send', followUp)).toMatchObject({ task_id: turn.task_id });
+  expect(
+    await command('run request-status', { operation: 'run.send', request_id: 'turn-1' }),
+  ).toMatchObject({ task_id: turn.task_id, status: 'submitted' });
+  expect(calls).toHaveLength(2);
+  expect(calls[0].body).not.toHaveProperty('request_id');
+  expect(calls[1].body).toEqual({ message: followUp.message });
+});
 
 it('lists only the active Being’s models without a native bridge and discards late results', async () => {
   const { network, runtime, request, command } = await fixture();

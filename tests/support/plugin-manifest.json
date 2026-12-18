@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "test.board",
+  "name": "Board",
+  "version": "2.0.0",
+  "description": "Plugin test fixture",
+  "author": "Test",
+  "entry": "index.html",
+  "capabilities": ["storage"],
+  "contributes": { "views": [{ "id": "main", "title": "Board" }] }
+}

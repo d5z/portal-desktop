@@ -67,6 +67,7 @@ export function useMessageScroll(
     frame = useRef(0);
   const touchY = useRef(0);
   const reading = useRef<{
+    id: string | undefined;
     node: Element;
     offset: number;
     scrollTop: number;
@@ -89,8 +90,10 @@ export function useMessageScroll(
           (index) => ordered.current[index].getBoundingClientRect().bottom,
         )
       ];
+    const id =
+      node?.getAttribute('data-message-id') ?? node?.getAttribute('data-row-id') ?? undefined;
     // Anchor the visible block inside a long reply, not its offscreen beginning.
-    if (node && node.getBoundingClientRect().top < boundary) {
+    if (node?.hasAttribute('data-message-id') && node.getBoundingClientRect().top < boundary) {
       let anchor: Element = node.querySelector('.message-bubble-body') || node;
       while (
         anchor.children.length &&
@@ -113,7 +116,7 @@ export function useMessageScroll(
     const offset = node ? node.getBoundingClientRect().top - top : el.clientHeight;
     reading.current =
       node && offset < el.clientHeight
-        ? { node, offset, scrollTop: el.scrollTop, width: el.clientWidth }
+        ? { id, node, offset, scrollTop: el.scrollTop, width: el.clientWidth }
         : null;
   }, [container, scrollLock]);
   const releaseAnchor = useCallback(() => {
@@ -185,14 +188,20 @@ export function useMessageScroll(
     if (offset && container.current) container.current.scrollTop = offset[0];
     return true;
   }
-  function commitRange(start: number, end: number, prepended: boolean) {
-    // The virtualizer has already shifted scrollTop for the new prefix.
-    if (prepended && reading.current && container.current)
-      reading.current.scrollTop = container.current.scrollTop;
+  function commitRange(start: number, end: number, beforeShift?: number) {
+    // Only the virtualizer's prefix shift belongs to the anchor. The user
+    // may also have scrolled since the last recorded position.
+    if (beforeShift !== undefined && reading.current && container.current)
+      reading.current.scrollTop += container.current.scrollTop - beforeShift;
     remaining.current = 0;
     for (let i = end; i < items.length; i++) if (items[i].kind === 'message') remaining.current++;
     ordered.current = items.slice(start, end).flatMap((item) => {
-      const node = item.kind === 'message' ? elements.current.get(item.id) : undefined;
+      if (item.kind !== 'message') return [];
+      // A jump can land entirely in archived rows. Their keyed wrappers
+      // survive replacing the placeholders while a previous page arrives.
+      const node = item.archived
+        ? viewport.current?.elementsCache.get(item.id)
+        : elements.current.get(item.id);
       return node ? [node] : [];
     });
     const target = pending.current && elements.current.get(pending.current.id);
@@ -203,7 +212,13 @@ export function useMessageScroll(
     }
     // Preserve a surviving anchor before the next scroll event. On large
     // jumps the old node is gone, so measure the new range once per frame.
-    if (prepended || target || scrollLock.current || reading.current?.node.isConnected) layout();
+    if (
+      beforeShift !== undefined ||
+      target ||
+      scrollLock.current ||
+      reading.current?.node.isConnected
+    )
+      layout();
     else schedule();
   }
   useEffect(() => {
@@ -226,8 +241,20 @@ export function useMessageScroll(
         }
       schedule();
     };
-    const mutation = new MutationObserver(observe);
+    const mutation = new MutationObserver((records) => {
+      // Offscreen rows don't get resize events when switching between bubbles
+      // and flow. Forget their old heights and measure the mounted rows again.
+      const list = viewport.current;
+      if (list && records.some((record) => record.type === 'attributes')) {
+        list.measure();
+        for (const row of list.elementsCache.values())
+          if (row.isConnected) list.measureElement(row);
+      }
+      observe();
+    });
     mutation.observe(el, { childList: true });
+    const layoutHost = el.closest('[data-chat-layout]') ?? el.closest('.chat-root');
+    if (layoutHost) mutation.observe(layoutHost, { attributeFilter: ['data-chat-layout'] });
     observe();
     return () => {
       observer.disconnect();
@@ -258,6 +285,9 @@ export function useMessageScroll(
   return {
     container,
     viewport,
+    get readingId() {
+      return reading.current?.id;
+    },
     commitRange,
     navigate,
     scrollLock,
@@ -265,10 +295,15 @@ export function useMessageScroll(
     subscribe,
     getSnapshot,
     onClickCapture(event: MouseEvent) {
-      if (!(event.target instanceof Element) || !event.target.closest('.run-activity summary'))
+      if (
+        !(event.target instanceof Element) ||
+        !event.target.closest(
+          '.run-activity summary, [data-work-plan] button, [data-work-proposal] button',
+        )
+      )
         return;
-      // Expanding a process is an explicit reading action, not new streamed
-      // content. Preserve the current viewport before details changes height.
+      // Focusing a control can scroll the row before its scroll event fires.
+      // Anchor the current viewport before expanding or collapsing the card.
       scrollLock.current = false;
       observedTop.current = container.current?.scrollTop ?? null;
       remember();

@@ -18,9 +18,8 @@ export function WorkGoalEditor({ work, sceneId }: { work: WorkModel; sceneId: st
   const pending = useRef(false);
   if (
     !editor ||
-    work.panel !== 'goals' ||
-    (work.goalId && editor.id !== work.goalId) ||
-    work.importing
+    (editor.id &&
+      (work.panel !== 'goals' || (work.goalId && editor.id !== work.goalId) || work.importing))
   )
     return null;
   const { fields, plan } = editor;

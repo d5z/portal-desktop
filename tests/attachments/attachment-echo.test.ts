@@ -15,8 +15,11 @@ const view = () => ({version:1,message_id:id,channel:'portal',scene_id:'room',sc
   parts:[{type:'text',text:'原始问题'},{type:'attachment',attachment_id:'att_one',name:'notes.txt',mime:'text/plain',size:3,job_id:parseForces.length?'job_one':undefined,parse_status:jobState==='succeeded'?'ready':'parsing',parse_result_id:jobState==='succeeded'?'result_one':null}]});
 beforeEach(() => {
   vi.useFakeTimers(); rows=new Map(); history=[]; delivery='pending';jobState='succeeded';posts=[];requests=[];failSend=false;sendStatus=202;parseForces=[];
+  // Accepted previews are cached per endpoint across runtime instances in a browser session.
+  const storage = new Map<string,string>();
+  vi.stubGlobal('sessionStorage',{getItem:(key:string)=>storage.get(key) ?? null,setItem:(key:string,value:string)=>storage.set(key,value)});
   vi.stubGlobal('location',new URL('beings://chat/?history_scope='+encodeURIComponent(endpoint)+'&scene_id=room'));
-  vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible'}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
+  vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{chatHost:'desktop'}}}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
   vi.stubGlobal('requestAnimationFrame',(fn:()=>void)=>setTimeout(fn,16));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
   vi.spyOn(SceneQueueStore.prototype,'write').mockImplementation(async row=>{if(typeof row==='string')rows.delete(row);else rows.set(row.id,structuredClone(row));});
   vi.spyOn(SceneQueueStore.prototype,'read').mockImplementation(async ()=>structuredClone([...rows.values()]));
@@ -38,6 +41,34 @@ beforeEach(() => {
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
 async function start(){const state=new ChatState();const runtime=createChatRuntime(state);const starting=runtime.start();await vi.advanceTimersByTimeAsync(50);await starting;await vi.advanceTimersByTimeAsync(0);return {state,runtime};}
 describe('desktop attachment queue and echo',()=>{
+  it('does not fetch the whole attachment history to reconcile the current turn', async () => {
+    delivery = 'accepted';
+    history = Array.from({ length: 250 }, (_, i) => ({
+      seq: i + 1, role: 'user', scene_id: 'room',
+      content: '[attachment-message:v1:' + (i === 249 ? id : 'msg_' + String(i).padStart(64, '0')) + ']',
+    }));
+    const { runtime } = await start();
+    try {
+      expect(requests.filter(path => path.startsWith('/api/attachment-messages/')))
+        .toEqual(['/api/attachment-messages/' + id]);
+    } finally { runtime.dispose(); }
+  });
+
+  it('releases the upload and queue callbacks once the server owns the file', async () => {
+    const { state, runtime } = await start();
+    try {
+      await runtime.send('file', [{...file(), base64: '', blob: new Blob(['abc'])}]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(delivery).toBe('accepted');
+      const message = state.items.find(item => item.kind === 'message' && item.role === 'user');
+      if (message?.kind !== 'message') throw new Error('Missing upload');
+      expect(message.attachmentViews?.[0].message_id).toBe(id);
+      expect(message.attachmentUploads?.[0].blob).toBeUndefined();
+      expect(message.editQueued).toBeUndefined();
+      expect(message.moveQueued).toBeUndefined();
+      expect(message.reorderQueued).toBeUndefined();
+    } finally { runtime.dispose(); }
+  });
   it('leaves unchanged history alone on status updates and picks up newly reconciled attachment references', async () => {
     const { state, runtime } = await start();
     try {
@@ -65,7 +96,12 @@ describe('desktop attachment queue and echo',()=>{
   });
 
   it('lets ordinary messages pass a failed attachment while keeping it retryable',async()=>{
-    jobState='failed';const {state,runtime}=await start();try {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', (input:string,init:RequestInit={}) =>
+      new URL(input).pathname === '/api/attachments'
+        ? Promise.resolve(Response.json({error:'Upload failed'},{status:503}))
+        : original(input,init));
+    const {state,runtime}=await start();try {
       await runtime.send('bad attachment',[file()]);await vi.advanceTimersByTimeAsync(4000);
       const failed=state.items.find((m:any)=>m.retry) as any;
       expect(failed).toBeDefined();expect(state.attachmentPending).toBe(false);
@@ -161,6 +197,19 @@ describe('desktop attachment queue and echo',()=>{
     const uploads=requests.filter(p=>p==='/api/attachments').length, parses=requests.filter(p=>p.endsWith('/parse')).length;
     jobState='succeeded';current=await start();try{await vi.advanceTimersByTimeAsync(0);expect(posts).toHaveLength(1);expect(requests.filter(p=>p==='/api/attachments')).toHaveLength(uploads);expect(requests.filter(p=>p.endsWith('/parse'))).toHaveLength(parses);}finally{current.runtime.dispose();}
   });
+  it('stops polling when the runtime closes between parser requests', async () => {
+    jobState = 'running';
+    const {runtime} = await start();
+    await runtime.send('原始问题', [file()]);
+    await vi.advanceTimersByTimeAsync(0);
+    const polls = () => requests.filter(path => path === '/api/media-jobs/job_one').length;
+    expect(polls()).toBe(1);
+    runtime.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(polls()).toBe(1);
+    expect(posts).toHaveLength(0);
+    expect([...rows.values()][0].files[0].jobId).toBe('job_one');
+  });
   it('stops an in-flight upload through the same composer action',async()=>{
     const original=globalThis.fetch;let aborted=false;
     vi.stubGlobal('fetch',vi.fn((input:string,init:RequestInit={})=>{
@@ -207,18 +256,105 @@ describe('desktop attachment queue and echo',()=>{
     }finally{runtime.dispose();}
   });
   it('lets a user retry a definitive rejected send using the same files and parse jobs',async()=>{
-    sendStatus=400;const {state,runtime}=await start();try {await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(0);
+    sendStatus=400;const {state,runtime}=await start();try {await runtime.send('原始问题',[{...file(),sourceToken:'local-ref'}]);await vi.advanceTimersByTimeAsync(0);
       expect(posts).toHaveLength(1);expect(delivery).toBe('failed');
       const item=state.items.find((m:any)=>m.retry) as any;expect(item).toBeDefined();sendStatus=202;await item.retry();await vi.advanceTimersByTimeAsync(0);
       expect(posts).toHaveLength(2);expect(delivery).toBe('accepted');expect(parseForces).toEqual([false]);
+      for (const post of posts)
+        expect(post.scene_meta.attachment_sources).toEqual([{id:'att_one',token:'local-ref'}]);
     }finally{runtime.dispose();}
   });
-  it('requires a manual action to force a failed parse',async()=>{
-    jobState='failed';const {state,runtime}=await start();try {await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(4000);
-      expect(posts).toHaveLength(0);expect(parseForces).toEqual([false]);
-      const item=state.items.find((m:any)=>m.retry) as any;expect(item).toBeDefined();jobState='succeeded';await item.retry();await vi.advanceTimersByTimeAsync(0);
-      expect(posts).toHaveLength(1);expect(parseForces).toEqual([false,true]);
-    }finally{runtime.dispose();}
+  it('waits through reloads and sends the completed parse even after several minutes', async () => {
+    jobState = 'running';
+    let current = await start();
+    try {
+      await current.runtime.send('请修改', [{ ...file(), sourceToken: 'local-ref' }]);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(posts).toHaveLength(0);
+      current.runtime.dispose();
+      current = await start();
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(posts).toHaveLength(0);
+      expect(current.state.attachmentPending).toBe(true);
+      jobState = 'succeeded';
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].scene_meta.guide).toContain('解析资料');
+      expect(posts[0].scene_meta.attachment_sources).toEqual([{id:'att_one',token:'local-ref'}]);
+      expect(delivery).toBe('accepted');
+      expect(rows.size).toBe(0);
+    } finally { current.runtime.dispose(); }
+  });
+
+  it.each(['/parse','/media-jobs/job_one','/parsed'])('waits for %s until the user cancels', async route => {
+    vi.spyOn(AbortSignal,'timeout').mockImplementation(ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    const original = globalThis.fetch;
+    let aborted = false;
+    vi.stubGlobal('fetch', (input:string, init: RequestInit = {}) => {
+      if (!new URL(input).pathname.endsWith(route)) return original(input,init);
+      return new Promise<Response>((_,reject) => {
+        init.signal!.addEventListener('abort', () => {
+          aborted = true;
+          reject(init.signal!.reason);
+        }, { once: true });
+      });
+    });
+    const {runtime}=await start();
+    try {
+      await runtime.send('请修改',[{...file(),sourceToken:'local-ref'}]);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(posts).toHaveLength(0);
+      expect(aborted).toBe(false);
+      await runtime.stopCurrentTurn();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(aborted).toBe(true);
+      expect(posts).toHaveLength(0);
+      expect(delivery).toBe('cancelled');
+      expect(rows.size).toBe(0);
+    } finally {runtime.dispose();}
+  });
+  it('waits for the job, then sends once with the source and no parse on failure',async()=>{
+    jobState='running';
+    const {state,runtime}=await start();
+    try {
+      await runtime.send('修改原件',[{...file(),sourceToken:'local-ref'}]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(0);
+      jobState='failed';
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({message:'修改原件',scene_meta:{
+        client_ref:id,guide:'',attachment_sources:[{id:'att_one',token:'local-ref',localOnly:true}],
+      }});
+      expect(posts[0].attachments).toBeUndefined();
+      expect(parseForces).toEqual([false]);
+      expect(requests.some(path=>path.endsWith('/parsed'))).toBe(false);
+      expect(rows.size).toBe(0);
+      expect(delivery).toBe('accepted');
+      expect(state.items.some((m:any)=>m.retry)).toBe(false);
+    } finally {runtime.dispose();}
+  });
+  it.each(['/parse','/media-jobs/job_one','/parsed'])('sends an attachment-only message when %s fails',async route=>{
+    const original=globalThis.fetch;
+    vi.stubGlobal('fetch', (input:string,init:RequestInit={}) =>
+      new URL(input).pathname.endsWith(route)
+        ? Promise.resolve(Response.json({error:'parser unavailable'},{status:503}))
+        : original(input,init));
+    const {runtime}=await start();
+    try {
+      await runtime.send('',[file()]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({message:'',scene_meta:{
+        client_ref:id,guide:'',attachment_sources:[{id:'att_one',localOnly:true}],
+      }});
+      expect(rows.size).toBe(0);
+      expect(delivery).toBe('accepted');
+    } finally {runtime.dispose();}
   });
   it.each([['原始问题',true],['',true],['',false]] as const)('merges the attachment echo for "%s" with metadata=%s',async(text,hasMeta)=>{
     const {state,runtime}=await start();try{await runtime.send(text,[file()]);await vi.advanceTimersByTimeAsync(0);

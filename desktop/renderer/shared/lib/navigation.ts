@@ -6,6 +6,7 @@ import {
   isWorkProjectId,
   workGoalId,
   workItemId,
+  workRequestId,
   workResultId,
   workSessionId,
 } from '../../../shared/work/location';
@@ -65,7 +66,7 @@ export function workDraftReference(raw: string): (WorkDraftAction & { id: string
   const goal = workGoalId.test(id);
   if ((kind === 'plan' || kind === 'continue') && !encoded && (item || goal)) return { id, kind };
   if (kind === 'read' && !encoded && (item || session || goal)) return { id, kind };
-  if (kind === 'run' && item && encoded && /^[a-zA-Z0-9-]{1,80}$/.test(encoded))
+  if (kind === 'run' && item && encoded && workRequestId.test(encoded))
     return { id, kind, value: encoded };
   if (kind === 'stage' && item && encoded && Object.hasOwn(workStages, encoded))
     return { id, kind, value: encoded as WorkStage };

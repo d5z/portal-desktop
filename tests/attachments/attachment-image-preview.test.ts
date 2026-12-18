@@ -11,7 +11,7 @@ describe('image preview continuity',()=>{
   it('uses the local thumbnail immediately after upload while parsing',()=>{
     const endpoint='https://echo.beings.town/a';
     const card=createElement(AttachmentCard,{part,endpoint,localImage:{src:'blob:local-preview',blob:new Blob(['png'])}});
-    const html=renderToStaticMarkup(createElement(AttachmentImageGallery,{ids:[part.attachment_id],endpoint,children:card}));
+    const html=renderToStaticMarkup(createElement(AttachmentImageGallery,{images:[{id:part.attachment_id,name:part.name}],endpoint,children:card}));
     expect(html).toContain('src="blob:local-preview"');expect(html).not.toContain('attachment-image-placeholder');
   });
   it('overlays progress on the thumbnail and removes only progress on completion',()=>{

@@ -37,10 +37,10 @@ try{
     const input = document.getElementById('input');
     return input === document.activeElement && input.editor.isEmpty;
   });
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   assert.equal(await input.evaluate(el => el.editor.isEmpty), true, 'Undo cannot restore a submitted turn');
   await page.keyboard.insertText('当前草稿');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   assert.equal(await input.evaluate(el => el.editor.isEmpty), true, 'The new draft can still be undone');
   const stopGlyph = sendControl.locator('svg rect');
   await stopGlyph.waitFor();
@@ -94,7 +94,7 @@ try{
   const later = page.locator('.composer-queue-item').filter({hasText:'稍后发送'});
   assert.deepEqual(await later.locator('.composer-queue-row-actions button').evaluateAll(
     buttons => buttons.map(button => button.getAttribute('aria-label'))
-  ), ['引导','编辑消息：稍后发送','取消排队：稍后发送']);
+  ), ['现在就看','编辑消息：稍后发送','取消排队：稍后发送']);
   assert.equal(await later.locator(':is(.composer-queue-leading, .composer-queue-drag-handle) > svg').count(), 1);
   const summary = later.getByRole('button', { name: /^预览第/ });
   const preview = page.getByRole('dialog', { name: '待发消息预览' });
@@ -142,7 +142,7 @@ try{
   await next.hover();
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.status() === 202),
-    next.getByRole('button',{name:'引导',exact:true}).click(),
+    next.getByRole('button',{name:'现在就看',exact:true}).click(),
   ]);
   await page.waitForFunction(()=>!document.querySelector('.composer-queue-item'));
   assert.equal(sends.length,2);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
@@ -253,7 +253,21 @@ try {
   await page.getByText(/密码验证失败/).waitFor();
   assert.equal(await field.inputValue(), '');
   await field.fill('fixture-pass');
+  // Fail the real atomic receipt write while Home accepts the operation.
+  await mkdir(credential + '.tmp');
+  const accepted = page.waitForResponse(r => r.url().endsWith('/filesystem/close'));
   await confirm.click();
+  const receipt = await accepted;
+  assert.equal(receipt.status(), 202);
+  assert.equal(receipt.headers().location, '/v1/me');
+  const warning = page.getByText(/回执暂未保存到本机/);
+  await warning.waitFor();
+  await page.getByText((await receipt.json()).id, {exact: true}).waitFor();
+  const writesBeforeRetry = await writes();
+  await rm(credential + '.tmp', {recursive: true});
+  await button('刷新状态').click();
+  await warning.waitFor({state: 'hidden'});
+  assert.deepEqual(await writes(), writesBeforeRetry);
   await page.getByText('注销中', { exact: true }).waitFor();
   assert.equal(await button('重开文件系统').count(), 0);
   const saved = JSON.parse(

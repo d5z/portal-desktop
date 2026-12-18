@@ -1,12 +1,18 @@
+import type { CapabilityArguments } from '../../shared/capabilities/types';
+import { AgentError } from '../agent-bridge/protocol';
 import { localized } from '../../shared/i18n';
 import { t } from '../locales/work';
 import { workSessionId } from '../../shared/work/location';
+import { workToolExamples } from '../../shared/work/tool-examples';
 import { workSceneInstructions } from './prompts';
+import { toolArguments, toolFields } from './tool-input';
+import { toolInputs } from './tool-schemas';
 
 // Being and the renderer share resource handlers. Only these named operations are callable.
 type WorkCommand = {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   path: string;
+  execute?: true;
   args?: string;
   confirm?: string;
   requiresScene?: true;
@@ -19,40 +25,47 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   progress: { method: 'GET', path: '/api/work/progress' },
   items: { method: 'GET', path: '/api/work/items' },
   item: { method: 'GET', path: '/api/work/items/:item_id' },
+  status: {
+    method: 'GET',
+    path: '/api/work/items/:item_id/dispatch',
+    view: 'summary',
+    query: ['request_id'],
+    args: toolFields('status'),
+  },
   'read-item': {
     method: 'GET',
     path: '/api/work/items/:item_id',
     view: 'summary',
-    query: ['section', 'cursor'],
-    args: 'item_id, section? (requirements | children | subtasks), cursor?',
+    query: Object.keys(toolInputs['read-item'].properties).filter((key) => key !== 'item_id'),
+    args: toolFields('read-item'),
   },
   'read-items': {
     method: 'GET',
     path: '/api/work/items',
     view: 'summary',
-    query: ['scope', 'cursor'],
-    args: 'scope? (all), cursor?',
+    query: Object.keys(toolInputs['read-items'].properties),
+    args: toolFields('read-items'),
   },
   'read-attention': {
     method: 'GET',
     path: '/api/work/attention',
     view: 'summary',
-    query: ['scope', 'cursor'],
-    args: 'scope? (all scenes), cursor?',
+    query: Object.keys(toolInputs['read-attention'].properties),
+    args: toolFields('read-attention'),
   },
   'read-runs': {
     method: 'GET',
     path: '/api/work/items/:item_id/runs',
     view: 'summary',
     query: ['cursor'],
-    args: 'item_id, cursor?',
+    args: toolFields('read-runs'),
   },
   'read-run-log': {
     method: 'GET',
     path: '/api/subagent/tasks/:task_id',
     view: 'log',
     query: ['turn_id', 'cursor'],
-    args: 'task_id (run_id), turn_id?, cursor?',
+    args: toolFields('read-run-log'),
   },
   'read-deliveries': {
     method: 'GET',
@@ -68,22 +81,27 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     query: ['cursor'],
     args: 'item_id, cursor?',
   },
+  'review-start': {
+    method: 'POST',
+    path: '/api/work/items/:item_id/review-start',
+    args: 'item_id, resultId, expectedVersion',
+  },
   'read-delivery': {
     method: 'GET',
     path: '/api/work/results/:result_id',
     view: 'detail',
     query: ['cursor'],
-    args: 'result_id, cursor?',
+    args: toolFields('read-delivery'),
   },
   create: {
     method: 'POST',
     path: '/api/work/items',
-    args: 'title, request_id?, description?, projectId?, goalIds?, executor?, modelSelection?, notifyBeing? (boolean, default true), stage?, priority?, labels?, dueDate?, parentId?, goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), isolated? (Git worktree only, requires project directory), splitRef?, quote?, sourceRef?',
+    args: toolFields('create'),
   },
   update: {
     method: 'PATCH',
     path: '/api/work/items/:item_id',
-    args: 'changed WorkItemFields; notifyBeing? (boolean, applies to subsequent runs), projectId?, expectedProjectId? (empty for unassigned); goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), expectedVersion?',
+    args: toolFields('update'),
   },
   'link-goal': {
     method: 'PATCH',
@@ -102,7 +120,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     path: '/api/work/items/:item_id/assignee',
     args: 'assignee: {townId,display?} | null',
   },
-  note: { method: 'POST', path: '/api/work/items/:item_id/notes', args: 'value' },
+  note: { method: 'POST', path: '/api/work/items/:item_id/notes', args: 'value, request_id?' },
   artifact: {
     method: 'POST',
     path: '/api/work/items/:item_id/artifacts',
@@ -115,18 +133,21 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: `${sceneField()}, dependsOn? (task IDs), wakeup? or handoff? (null to clear)`,
   },
   run: {
+    execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/runs',
     requiresScene: true,
-    args: `${sceneField()}, executor?, fallback_executor?, instruction?, request_id?, dispatch_id?`,
+    args: toolFields('run'),
   },
   'run-parallel': {
+    execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/run-groups',
     requiresScene: true,
     args: `${sceneField()}, request_id, runs: [{item_id, executor?, fallback_executor?, instruction?}] (2–12 direct children)`,
   },
   'resume-run-group': {
+    execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/run-groups/:request_id',
     requiresScene: true,
@@ -140,6 +161,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: 'item_id (parent), request_id, wait_ms? (string, 0–5000)',
   },
   dispatch: {
+    execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/dispatch',
     requiresScene: true,
@@ -154,7 +176,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   ask: {
     method: 'POST',
     path: '/api/work/items/:item_id/questions',
-    args: 'prompt, options?, blocking?',
+    args: 'prompt, options?, blocking?, request_id?',
   },
   answer: { method: 'POST', path: '/api/work/items/:item_id/questions', args: t('answerFields') },
   'review-criterion': {
@@ -181,6 +203,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   'mark-read': { method: 'POST', path: '/api/work/results/read', args: 'id (result ID)' },
   blockers: { method: 'GET', path: '/api/work/blockers' },
   'resolve-blocker': {
+    execute: true,
     method: 'POST',
     path: '/api/work/blockers',
     args: 'id, action: retry | abandon | ignore, note?',
@@ -194,7 +217,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   'update-goal': {
     method: 'PATCH',
     path: '/api/work/goals/:goal_id',
-    args: 'changed goal fields (title, outcome, acceptanceCriteria or status), expectedVersion?',
+    args: 'changed goal fields (title, outcome, acceptanceCriteria or status), expectedVersion?, sourceRef?',
   },
   'delete-goal': {
     method: 'DELETE',
@@ -252,18 +275,26 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     confirm: t('changeLocalExecutorSettings'),
   },
   start: {
+    execute: true,
     method: 'POST',
     path: '/api/subagent/tasks',
     requiresScene: true,
-    args: `${sceneField()}, workdir?, brief, executor?, modelSelection?, attachments? (internal)`,
+    args: toolFields('start'),
   },
   send: {
+    execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/messages',
-    args: 'message, attachments? (internal), modelSelection? (internal, null resets to default), question_id? (resume the original run using the saved answer)',
+    args: toolFields('send'),
   },
-  steer: { method: 'POST', path: '/api/subagent/tasks/:task_id/steer', args: 'message' },
+  steer: {
+    execute: true,
+    method: 'POST',
+    path: '/api/subagent/tasks/:task_id/steer',
+    args: 'message',
+  },
   retry: {
+    execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/retry',
     args: 'modelSelection? (internal, null resets to default)',
@@ -274,32 +305,46 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
 type WorkAction = readonly [
   command: string,
   description: string,
-  example?: { id: string } | { input: Record<string, unknown> },
+  example: { input: Record<string, unknown> },
 ];
 
+const examples = localized(() =>
+  workToolExamples(t('taskTitleExample'), t('taskGoalExample'), t('followUpExample')),
+);
+
+const item_id = 'work_example';
+const project_id = 'proj_example';
+const goal_id = 'goal_00000000-0000-4000-8000-000000000001';
+const task_id = 'sub_example';
+const resultId = 'sub_example';
+const groupRequest = { item_id, request_id: 'parallel-review' };
 const workCliGroups = localized(
   () =>
     ({
       goal: {
         description: t('goalHelp'),
         actions: {
-          plan: ['plan', t('planGoalHelp')],
-          list: ['goals', t('listGoalsHelp')],
-          get: ['goal <goal_id>', t('getGoalHelp')],
+          plan: ['plan', t('planGoalHelp'), { input: {} }],
+          list: ['goals', t('listGoalsHelp'), { input: {} }],
+          get: ['goal <goal_id>', t('getGoalHelp'), { input: { goal_id } }],
           create: [
             'create-goal --input',
             t('createGoalHelp'),
             { input: { title: t('goalExample') } },
           ],
-          update: ['update-goal --input', t('updateGoalHelp')],
-          delete: ['delete-goal --input', t('deleteGoalHelp'), { input: { goal_id: 'goal_…' } }],
+          update: [
+            'update-goal --input',
+            t('updateGoalHelp'),
+            { input: { goal_id, title: t('goalExample'), expectedVersion: 1 } },
+          ],
+          delete: ['delete-goal --input', t('deleteGoalHelp'), { input: { goal_id } }],
         },
       },
       project: {
         description: t('projectHelp'),
         actions: {
-          list: ['projects', t('listProjectsHelp')],
-          get: ['project <project_id>', t('getProjectHelp')],
+          list: ['projects', t('listProjectsHelp'), { input: {} }],
+          get: ['project <project_id>', t('getProjectHelp'), { input: { project_id } }],
           add: [
             'add-project --input?',
             t('addProjectHelp'),
@@ -311,76 +356,102 @@ const workCliGroups = localized(
               },
             },
           ],
-          'attach-directory': ['attach-directory --input', t('attachDirectoryHelp')],
-          link: ['link-project --input', t('linkProjectHelp')],
+          'attach-directory': [
+            'attach-directory --input',
+            t('attachDirectoryHelp'),
+            { input: { project_id, directory: t('absolutePathExample') } },
+          ],
+          link: ['link-project --input', t('linkProjectHelp'), { input: { project_id, goal_id } }],
           rename: [
             'rename-project --input',
             t('renameProjectHelp'),
-            { input: { project_id: 'proj_…', name: t('newName') } },
+            { input: { project_id, name: t('newName') } },
           ],
-          rules: ['project-rules --input', t('projectRulesHelp')],
-          delete: [
-            'delete-project --input',
-            t('deleteProjectHelp'),
-            { input: { project_id: 'proj_…' } },
+          rules: [
+            'project-rules --input',
+            t('projectRulesHelp'),
+            { input: { project_id, executor: 'internal' } },
           ],
+          delete: ['delete-project --input', t('deleteProjectHelp'), { input: { project_id } }],
         },
       },
       task: {
         description: t('taskHelp'),
         actions: {
-          list: ['read-items --input?', t('listTasksHelp')],
-          get: ['read-item <item_id>', t('getTaskHelp'), { id: 'work_…' }],
-          detail: ['item <item_id>', t('taskDetailHelp'), { id: 'work_…' }],
-          attention: ['read-attention --input?', t('taskAttentionHelp')],
+          list: ['read-items --input?', t('listTasksHelp'), examples()['task.list']],
+          get: ['read-item <item_id>', t('getTaskHelp'), examples()['task.get']],
+          detail: ['item <item_id>', t('taskDetailHelp'), { input: { item_id } }],
+          attention: ['read-attention --input?', t('taskAttentionHelp'), { input: { limit: 5 } }],
           create: [
             'create --input',
             t('createTaskHelp'),
             {
               input: {
-                title: t('taskTitleExample'),
-                goal: t('taskGoalExample'),
+                ...examples()['task.create'].input,
                 acceptanceCriteria: [t('taskCriterionExample')],
               },
             },
           ],
-          update: [
-            'update --input',
-            t('updateTaskHelp'),
-            { input: { item_id: 'work_…', projectId: 'proj_…', expectedProjectId: '' } },
+          'create-status': [
+            'create-status --input',
+            t('createStatusHelp'),
+            { input: { request_id: examples()['task.create'].input.request_id } },
           ],
+          update: ['update --input', t('updateTaskHelp'), examples()['task.update']],
           'link-goal': [
             'link-goal --input',
             t('taskLinkHelp'),
-            { input: { item_id: 'work_…', goalId: 'goal_…', add: true } },
+            { input: { item_id, goalId: goal_id, add: true } },
           ],
-          note: ['note --input', t('taskNoteHelp')],
-          artifact: ['artifact --input', t('taskArtifactHelp')],
+          note: [
+            'note --input',
+            t('taskNoteHelp'),
+            { input: { item_id, value: t('followUpExample'), request_id: 'note-1' } },
+          ],
+          artifact: [
+            'artifact --input',
+            t('taskArtifactHelp'),
+            { input: { item_id, value: 'README.md', result_id: resultId } },
+          ],
           ask: [
             'ask --input',
             t('taskAskHelp'),
-            { input: { item_id: 'work_…', prompt: t('taskQuestionExample') } },
+            { input: { item_id, prompt: t('taskQuestionExample'), request_id: 'ask-1' } },
           ],
-          answer: ['answer --input', t('taskAnswerHelp')],
-          automate: ['automate --input', t('taskAutomationHelp')],
-          delete: ['delete --input', t('deleteTaskHelp')],
+          answer: [
+            'answer --input',
+            t('taskAnswerHelp'),
+            {
+              input: {
+                item_id,
+                id: '00000000-0000-4000-8000-000000000001',
+                action: 'answer',
+                answer: 'PDF',
+              },
+            },
+          ],
+          automate: [
+            'automate --input',
+            t('taskAutomationHelp'),
+            { input: { item_id, dependsOn: ['work_aaaa'] } },
+          ],
+          delete: ['delete --input', t('deleteTaskHelp'), { input: { item_id } }],
         },
       },
       run: {
         description: t('runHelp'),
         actions: {
-          executors: ['agents', t('executorsHelp')],
+          executors: ['agents', t('executorsHelp'), { input: {} }],
           models: ['models --input', t('runModelsHelp'), { input: { executor: 'internal' } }],
           start: [
             'run --input',
             t('startRunHelp'),
             {
               input: {
-                item_id: 'work_…',
+                ...examples()['run.start'].input,
                 scene_id: t('sceneIdExample'),
                 executor: 'codex',
                 fallback_executor: 'internal',
-                request_id: 'first-run',
               },
             },
           ],
@@ -389,12 +460,11 @@ const workCliGroups = localized(
             t('parallelRunHelp'),
             {
               input: {
-                item_id: 'work_parent',
+                ...groupRequest,
                 scene_id: t('sceneIdExample'),
-                request_id: 'parallel-review',
                 runs: [
-                  { item_id: 'work_child_a', executor: 'codex' },
-                  { item_id: 'work_child_b', executor: 'agv' },
+                  { item_id: 'work_aaaa', executor: 'codex' },
+                  { item_id: 'work_bbbb', executor: 'agv' },
                 ],
               },
             },
@@ -402,38 +472,74 @@ const workCliGroups = localized(
           group: [
             'read-run-group --input',
             t('runGroupHelp'),
-            { input: { item_id: 'work_parent', request_id: 'parallel-review', wait_ms: '3000' } },
+            { input: { ...groupRequest, wait_ms: '3000' } },
           ],
-          'resume-group': ['resume-run-group --input', t('resumeGroupHelp')],
-          'start-session': ['start --input', t('startSessionHelp')],
-          status: ['status <item_id>', t('runStatusHelp'), { id: 'work_…' }],
-          decline: ['decline --input', t('declineRunHelp')],
-          list: ['read-runs <item_id>', t('runListHelp')],
-          history: ['read-run-log <task_id>', t('runHistoryHelp'), { id: 'sub_…' }],
+          'resume-group': [
+            'resume-run-group --input',
+            t('resumeGroupHelp'),
+            { input: { ...groupRequest } },
+          ],
+          'start-session': [
+            'start --input',
+            t('startSessionHelp'),
+            { input: { brief: t('taskGoalExample'), request_id: 'start-1' } },
+          ],
+          'request-status': [
+            'request-status --input',
+            t('runRequestStatusHelp'),
+            {
+              input: { operation: 'run.send', request_id: examples()['run.send'].input.request_id },
+            },
+          ],
+          status: ['status <item_id>', t('runStatusHelp'), { input: { item_id } }],
+          decline: [
+            'decline --input',
+            t('declineRunHelp'),
+            { input: { item_id, dispatch_id: 'dispatch_example', error: t('chooseAnExecutor') } },
+          ],
+          list: ['read-runs <item_id>', t('runListHelp'), { input: { item_id } }],
+          history: ['read-run-log <task_id>', t('runHistoryHelp'), { input: { task_id } }],
           page: [
             'context --input',
             t('runPageHelp'),
             { input: { snapshot: t('snapshotIdExample'), offset: 24000 } },
           ],
-          send: ['send --input', t('runSendHelp')],
-          steer: ['steer --input', t('runSteerHelp')],
-          retry: ['retry --input', t('runRetryHelp')],
-          cancel: ['cancel --input', t('runCancelHelp')],
+          send: ['send --input', t('runSendHelp'), examples()['run.send']],
+          steer: [
+            'steer --input',
+            t('runSteerHelp'),
+            { input: { task_id, message: t('followUpExample') } },
+          ],
+          retry: ['retry --input', t('runRetryHelp'), { input: { task_id } }],
+          cancel: ['cancel --input', t('runCancelHelp'), { input: { task_id } }],
         },
       },
       delivery: {
         description: t('deliveryHelp'),
         actions: {
-          list: ['read-deliveries --input?', t('deliveryListHelp')],
-          'for-task': ['read-item-deliveries <item_id>', t('deliveryForTaskHelp')],
-          get: ['read-delivery <result_id>', t('deliveryGetHelp'), { id: t('deliveryIdExample') }],
+          list: ['read-deliveries --input?', t('deliveryListHelp'), { input: { item_id } }],
+          'for-task': [
+            'read-item-deliveries <item_id>',
+            t('deliveryForTaskHelp'),
+            { input: { item_id } },
+          ],
+          get: [
+            'read-delivery <result_id>',
+            t('deliveryGetHelp'),
+            { input: { result_id: resultId } },
+          ],
+          'review-start': [
+            'review-start --input',
+            t('reviewStartHelp'),
+            { input: { item_id, resultId, expectedVersion: 1 } },
+          ],
           'review-criterion': [
             'review-criterion --input',
             t('reviewCriterionHelp'),
             {
               input: {
-                item_id: 'work_…',
-                resultId: t('deliveryIdExample'),
+                item_id,
+                resultId,
                 planVersion: 1,
                 index: 0,
                 verdict: 'pass',
@@ -441,7 +547,11 @@ const workCliGroups = localized(
               },
             },
           ],
-          accept: ['accept --input', t('acceptDeliveryHelp')],
+          accept: [
+            'accept --input',
+            t('acceptDeliveryHelp'),
+            { input: { item_id, resultId, expectedVersion: 1 } },
+          ],
         },
       },
     }) as const satisfies Record<
@@ -450,14 +560,24 @@ const workCliGroups = localized(
     >,
 );
 
+export function workCommandPayload(raw: string) {
+  const json = raw.trim();
+  const value = JSON.parse(json.startsWith("'") && json.endsWith("'") ? json.slice(1, -1) : json);
+  const payload = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+    throw new AgentError(t('commandJsonRequired'), 400);
+  return payload;
+}
+
 /** Normalize one Portal CLI invocation before approval and dispatch. */
 export function workCliCommand(
-  input: string,
+  input: string | CapabilityArguments,
   tool = false,
-): { command: string } | { help: string } {
-  const args = input.trim();
+): { operation: string; command: string; workInput: Record<string, unknown> } | { help: string } {
+  const call = typeof input === 'string' ? undefined : input;
+  const args = typeof input === 'string' ? input.trim() : input.operation || '';
   const usage = tool
-    ? 'portal_work {"operation":"<group>.<action>"}'
+    ? 'portal_work {"operation":"<group>.<action>","input":{}}'
     : 'heart-portal work <group> <action> [<id> | --input {JSON}]';
   if (!args || args === '--help')
     return {
@@ -472,18 +592,47 @@ export function workCliCommand(
         example: tool
           ? { operation: 'task.create', ...workCliGroups().task.actions.create[2] }
           : t('createTaskExample'),
-        next: tool ? { operation: '<group>' } : 'heart-portal work <group> --help',
+        next: tool ? { operation: 'task' } : 'heart-portal work <group> --help',
       }),
     };
-  const [, group = '', action = '', argument = ''] =
-    /^([a-z]+)(?:\s+([a-z]+(?:-[a-z]+)*|--help))?(?:\s+([\s\S]*))?$/.exec(args) || [];
-  if (!Object.hasOwn(workCliGroups(), group)) throw new Error(t('unknownCommandGroup', { usage }));
+  const [, group = '', action = '', argument = ''] = call
+    ? ['', ...args.replace(/\.help$/, '').split('.'), ...(args.endsWith('.help') ? ['--help'] : [])]
+    : /^([a-z]+)(?:\s+([a-z]+(?:-[a-z]+)*|--help))?(?:\s+([\s\S]*))?$/.exec(args) || [];
+  if (!Object.hasOwn(workCliGroups(), group)) {
+    const message = t('unknownCommandGroup', { usage });
+    throw new Error(
+      tool
+        ? JSON.stringify({
+            error: 'unknown_operation',
+            message,
+            allowed: Object.keys(workCliGroups()),
+            suggested_call: {},
+          })
+        : message,
+    );
+  }
   const { description, actions }: { description: string; actions: Record<string, WorkAction> } =
     workCliGroups()[group as keyof ReturnType<typeof workCliGroups>];
   const groupHelp = (!action || action === '--help') && !argument;
   if (!groupHelp && !Object.hasOwn(actions, action))
-    throw new Error(tool ? t('unknownToolOperation', { group }) : t('unknownOperation', { group }));
+    throw new Error(
+      tool
+        ? JSON.stringify({
+            error: 'unknown_operation',
+            message: t('unknownToolOperation', { group }),
+            allowed: Object.keys(actions).map((name) => group + '.' + name),
+            suggested_call: { operation: group },
+          })
+        : t('unknownOperation', { group }),
+    );
   if (groupHelp || argument === '--help') {
+    const localFields: Record<string, string> = {
+      'create-status': toolFields('create-status'),
+      'request-status': toolFields('request-status'),
+      'add-project': t('addProjectFields'),
+      'attach-directory': t('attachDirectoryFields'),
+      context: t('contextFields'),
+    };
     const selected: [string, WorkAction][] = groupHelp
       ? Object.entries(actions)
       : [[action, actions[action]]];
@@ -492,10 +641,17 @@ export function workCliCommand(
         usage,
         group,
         description,
+        next: tool && groupHelp ? { operation: group + '.' + selected[0][0] + '.help' } : undefined,
         actions: selected.map(([name, [syntax, description, example]]) => {
           const [command, option] = syntax.split(' ');
           const work = workCommands()[command];
           const operation = `${group}.${name}`;
+          if (tool && groupHelp)
+            return {
+              operation,
+              description: description.split(/(?<=。)|(?<=\.)\s/, 1)[0],
+              required: toolInputs[command].required,
+            };
           const suffix =
             option === '--input'
               ? ' --input {JSON}'
@@ -508,20 +664,13 @@ export function workCliCommand(
             operation,
             description,
             command: tool ? undefined : `heart-portal work ${group} ${name}${suffix}`,
-            fields:
-              work?.args ||
-              (command === 'add-project'
-                ? t('addProjectFields')
-                : command === 'attach-directory'
-                  ? t('attachDirectoryFields')
-                  : command === 'context'
-                    ? t('contextFields')
-                    : undefined),
+            fields: tool ? toolFields(command) : (work?.args ?? localFields[command]),
+            inputSchema: tool ? toolInputs[command] : undefined,
             requiredId:
               work?.path.match(/:([a-z_]+)/)?.[1] ||
               option?.match(/^<([a-z_]+)>$/)?.[1] ||
               (command === 'attach-directory' ? 'project_id' : undefined),
-            toolExample: example && { operation, ...example },
+            toolExample: { operation, ...example },
             pagination: work?.query?.includes('cursor') ? t('paginationHelp') : undefined,
             scene: work?.requiresScene ? workSceneInstructions : undefined,
             example: !tool && command === 'run' ? t('runStartExample') : undefined,
@@ -533,28 +682,25 @@ export function workCliCommand(
     };
   }
   const [command, option] = actions[action][0].split(' ');
-  if (option === '--input' || option === '--input?') {
-    if (!argument && option === '--input?') return { command };
-    const body = /^--input(?:\s+|=)([\s\S]+)$/.exec(argument)?.[1];
-    if (!body)
-      throw new Error(
-        tool
-          ? t('invalidToolInput', { group, action })
-          : t('invalidCommandInput', { group, action }),
-      );
-    return { command: command + ' ' + body };
-  }
-  if (option) {
-    if (workCommands()[command]?.path.includes(':')) {
-      const body = /^--input(?:\s+|=)([\s\S]+)$/.exec(argument)?.[1];
-      if (body) return { command: command + ' ' + body };
-      if (!/^\S+$/.test(argument) || (option === '<task_id>' && !workSessionId.test(argument)))
+  const body = /^--input(?:\s+|=)([\s\S]+)$/.exec(argument)?.[1];
+  if (!tool) {
+    if (option === '--input' || option === '--input?') {
+      if (!body && (argument || option === '--input'))
+        throw new Error(t('invalidCommandInput', { group, action }));
+    } else if (option) {
+      if (
+        !(body && workCommands()[command]?.path.includes(':')) &&
+        (!/^\S+$/.test(argument) || (option === '<task_id>' && !workSessionId.test(argument)))
+      )
         throw new Error(t('provideOption', { option }));
-      return { command: command + ' ' + JSON.stringify({ [option.slice(1, -1)]: argument }) };
-    }
-    if (!/^\S+$/.test(argument)) throw new Error(t('provideOption', { option }));
-    return { command: command + ' ' + argument };
+    } else if (argument) throw new Error(t('unexpectedArgs', { group, action }));
   }
-  if (argument) throw new Error(t('unexpectedArgs', { group, action }));
-  return { command };
+  const spec = toolInputs[command];
+  const idField =
+    spec.required.length === 1 && spec.required[0].endsWith('_id') ? spec.required[0] : undefined;
+  const id = call?.id ?? argument;
+  const raw =
+    call?.input ?? (body ? JSON.parse(body) : !id ? {} : idField ? { [idField]: id } : id);
+  const operation = group + '.' + action;
+  return { operation, command, workInput: toolArguments(command, operation, raw) };
 }

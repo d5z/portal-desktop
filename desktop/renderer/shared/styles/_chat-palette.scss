@@ -83,3 +83,10 @@
   --chat-link-rgb: var(--theme-accent-rgb);
   --chat-on-error: var(--theme-diff-removed, light-dark(#a43543, #ff9da7));
 }
+
+:root[data-chat-host='desktop'] {
+  --chat-sent: var(--dialogue-primary);
+  --chat-sent-file-surface: var(--chat-blue-inset);
+  --chat-menu-surface: var(--dialogue-card);
+  --chat-menu-radius: 18px;
+}

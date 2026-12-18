@@ -1,8 +1,10 @@
+import { WorkRequests, type WorkAdmission } from './requests';
 import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeWorkJson } from './persist';
+import type { RunReceipt, RunSubmission } from './runs/requests';
 import {
   newWorkGoalFields,
   workPrerequisites,
@@ -19,7 +21,7 @@ import {
   type WorkResult,
 } from '../../shared/work/domain';
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work/split';
-import { workGoalId } from '../../shared/work/location';
+import { workGoalId, workRequestId } from '../../shared/work/location';
 import { AgentError } from '../agent-bridge/protocol';
 
 function migrateRunPolicy(row: {
@@ -58,6 +60,7 @@ export interface PendingWorkResult {
   deferCallback?: boolean;
 }
 export interface WorkData {
+  runRequests?: Record<string, RunReceipt>;
   creations?: Record<string, { id: string; fingerprint: string }>;
   splits?: WorkSplitRecord[];
   blockers?: WorkBlocker[];
@@ -76,12 +79,21 @@ export interface WorkData {
 }
 
 export function linkWorkChatSource(
-  target: Pick<WorkItem, 'sourceSceneId' | 'chatSource'>,
+  target: Pick<WorkItem, 'sourceSceneId' | 'chatSource' | 'chatUpdates'>,
   source: WorkItem['chatSource'],
 ) {
-  if (!source || (target.sourceSceneId && target.sourceSceneId !== source.sceneId)) return;
-  target.chatSource ??= source;
-  target.sourceSceneId ??= target.chatSource.sceneId;
+  if (!source) return;
+  // A later update cannot stand in for a missing original message.
+  if (!target.chatSource && !target.sourceSceneId) {
+    target.chatSource = source;
+    target.sourceSceneId = source.sceneId;
+    return;
+  }
+  const matches = (row: NonNullable<WorkItem['chatSource']>) =>
+    row.seq === source.seq && row.sceneId === source.sceneId;
+  if ((target.chatSource && matches(target.chatSource)) || target.chatUpdates?.some(matches))
+    return;
+  (target.chatUpdates ??= []).push(source);
 }
 
 export function managedNativeSessions(data: WorkData) {
@@ -215,41 +227,49 @@ export function checkWorkDependencyCycle(item: WorkItem, items: WorkItem[]) {
   visit(item);
 }
 
-// Reserve the ID in the same ledger write as the new object. Keep the receipt
-// when the object is deleted so a delayed retry cannot recreate it.
-function creationId(
-  data: WorkData,
-  kind: 'goal' | 'work',
+type CreationKind = 'goal' | 'work' | 'notes' | 'questions';
+function creationKey(kind: CreationKind, scene: string | undefined, requestId: unknown) {
+  if (typeof requestId !== 'string' || !workRequestId.test(requestId))
+    throw new AgentError(t('createRequestId'), 400);
+  return JSON.stringify([kind, scene || '', requestId, null]);
+}
+
+export function creationRequest(
+  kind: CreationKind,
   fields: object,
   scene: string | undefined,
   split: WorkSplitSource | undefined,
   requestId: unknown,
   sourceRef: unknown,
 ) {
-  if (requestId === undefined && !split) return { id: kind + '_' + randomUUID() };
-  if (
-    requestId !== undefined &&
-    (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId))
-  )
-    throw new AgentError(t('createRequestId'), 400);
+  if (requestId === undefined && !split) return;
   const fingerprint = createHash('sha256')
     .update(JSON.stringify([fields, split?.id, split?.quote, sourceRef]))
     .digest('hex');
-  const key = JSON.stringify([
-    kind,
-    scene || '',
-    requestId ?? null,
-    requestId === undefined ? fingerprint : null,
-  ]);
-  const receipts = (data.creations ??= {});
-  const saved = receipts[key];
-  if (saved) {
-    if (saved.fingerprint !== fingerprint) throw new AgentError(t('createRequestConflict'), 409);
-    return { id: saved.id, replay: true };
-  }
+  const key =
+    requestId === undefined
+      ? JSON.stringify([kind, scene || '', null, fingerprint])
+      : creationKey(kind, scene, requestId);
+  return { key, fingerprint };
+}
+
+export function savedCreation(data: WorkData, request: ReturnType<typeof creationRequest>) {
+  if (!request) return;
+  const saved = data.creations?.[request.key];
+  if (saved && saved.fingerprint !== request.fingerprint)
+    throw new AgentError(t('createRequestConflict'), 409);
+  return saved?.id;
+}
+
+// Keep the receipt in the same write as the object, even after its later deletion.
+function reserveCreation(
+  data: WorkData,
+  kind: 'goal' | 'work',
+  request: ReturnType<typeof creationRequest>,
+) {
   const id = kind + '_' + randomUUID();
-  receipts[key] = { id, fingerprint };
-  return { id };
+  if (request) (data.creations ??= {})[request.key] = { id, fingerprint: request.fingerprint };
+  return id;
 }
 
 export function linkWorkSplit(
@@ -381,8 +401,7 @@ export function saveWorkGoal(
     return goal;
   }
   const payload = input as { request_id?: unknown; sourceRef?: unknown };
-  const creation = creationId(
-    data,
+  const creation = creationRequest(
     'goal',
     { ...criteria, status },
     sceneId,
@@ -390,8 +409,9 @@ export function saveWorkGoal(
     payload.request_id,
     payload.sourceRef,
   );
-  if (creation.replay) {
-    const existing = goals.find((row) => row.id === creation.id);
+  const savedId = savedCreation(data, creation);
+  if (savedId) {
+    const existing = goals.find((row) => row.id === savedId);
     if (!existing) throw new AgentError(t('originalGoalDeleted'), 410);
     return existing;
   }
@@ -400,7 +420,7 @@ export function saveWorkGoal(
     status,
     ...(sceneId && { sourceSceneId: sceneId }),
     ...(chatSource && { chatSource }),
-    id: creation.id,
+    id: reserveCreation(data, 'goal', creation),
     version: 1,
     createdAt: at,
     updatedAt: at,
@@ -411,8 +431,21 @@ export function saveWorkGoal(
   return created;
 }
 
+export function linkWorkGoal(data: WorkData, id: string, goalId: unknown, add: boolean) {
+  const [target] = workGoalIds([goalId]);
+  const item = data.items.find((row) => row.id === id);
+  if (!item) throw new AgentError(t('taskNotFound'), 404);
+  requireWorkGoals(data, [target]);
+  const goals = new Set(item.goalIds);
+  if (add) goals.add(target);
+  else goals.delete(target);
+  item.goalIds = [...goals];
+  return { id, goalIds: item.goalIds };
+}
+
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
+  private creating = new WorkRequests<WorkItem>(() => t('createRequestConflict'));
   private writing: Promise<unknown> = Promise.resolve();
   constructor(
     private directory: string,
@@ -475,23 +508,29 @@ export class WorkItems {
     await this.writing;
     return this.read(endpoint);
   }
-  update<T>(endpoint: string, change: (data: WorkData) => T) {
+  update<T>(endpoint: string, change: (data: WorkData) => T, publish = true) {
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
       const value = await change(data);
       await writeWorkJson(this.file(endpoint), data);
       this.loads.set(endpoint, Promise.resolve(data));
-      this.onSaved?.(endpoint, previous, data);
+      if (publish) this.onSaved?.(endpoint, previous, data);
       return value;
     });
     this.writing = write.catch(() => {});
     return write;
   }
-  rememberNative(endpoint: string, taskId: string, pending?: Omit<PendingWorkResult, 'taskId'>) {
+  rememberNative(
+    endpoint: string,
+    taskId: string,
+    pending?: Omit<PendingWorkResult, 'taskId'>,
+    submission?: RunSubmission,
+  ) {
     return this.update(endpoint, (data) => {
       data.nativeSessionIds = [...new Set([...(data.nativeSessionIds || []), taskId])];
       if (pending) data.pending.push({ taskId, ...pending });
+      submission?.record(data, taskId, !!pending, pending?.expectedTurn);
     });
   }
   saveSplit(endpoint: string, sceneId: string, split: SubmittedWorkSplit) {
@@ -513,65 +552,77 @@ export class WorkItems {
       return id;
     });
   }
-  saveGoal(
-    endpoint: string,
-    id: string | undefined,
-    input: unknown,
-    source?: WorkSplitSource,
-    sceneId?: string,
-    chatSource?: WorkItem['chatSource'],
-  ) {
-    return this.update(endpoint, (data) =>
-      saveWorkGoal(data, id, input, source, sceneId, chatSource),
-    );
+  creationAdmission(endpoint: string, scene: string | undefined, requestId: unknown) {
+    const key = creationKey('work', scene, requestId);
+    return this.creating.get(endpoint, key)?.admitted;
   }
-  linkGoal(endpoint: string, id: string, goalId: unknown, add: boolean) {
-    const [target] = workGoalIds([goalId]);
-    return this.update(endpoint, (data) => {
-      const item = data.items.find((row) => row.id === id);
-      if (!item) throw new AgentError(t('taskNotFound'), 404);
-      requireWorkGoals(data, [target]);
-      const goals = new Set(item.goalIds);
-      if (add) goals.add(target);
-      else goals.delete(target);
-      item.goalIds = [...goals];
-      return { id, goalIds: item.goalIds };
-    });
+  async creationStatus(endpoint: string, scene: string | undefined, requestId: unknown) {
+    const key = creationKey('work', scene, requestId);
+    const data = await this.read(endpoint);
+    const receipt = data.creations?.[key];
+    if (receipt) {
+      return data.items.some((row) => row.id === receipt.id)
+        ? { status: 'created', item_id: receipt.id }
+        : { status: 'deleted' };
+    }
+    return { status: this.creating.get(endpoint, key) ? 'pending' : 'unknown' };
   }
-  create(
+
+  async create(
     endpoint: string,
     fields: WorkItemFields,
     source: WorkPlanVersion['source'] = 'user',
     split?: WorkSplitSource,
     sceneId?: string,
-    chatSource?: WorkItem['chatSource'],
+    checks?: {
+      signal: AbortSignal;
+      prepare(): Promise<WorkItem['chatSource']>;
+      beforeCommit(): void;
+    },
     requestId?: unknown,
     sourceRef?: unknown,
   ) {
-    return this.update(endpoint, (data) => {
-      const { id, replay } = creationId(data, 'work', fields, sceneId, split, requestId, sourceRef);
-      if (replay) {
-        const existing = data.items.find((row) => row.id === id);
-        if (!existing) throw new AgentError(t('originalTaskDeleted'), 410);
-        return existing;
+    const request = creationRequest('work', fields, sceneId, split, requestId, sourceRef);
+    const create = async (admission?: WorkAdmission) => {
+      if (request) {
+        const data = await this.read(endpoint);
+        const savedId = savedCreation(data, request);
+        if (savedId) {
+          const item = data.items.find((row) => row.id === savedId);
+          if (!item) throw new AgentError(t('originalTaskDeleted'), 410);
+          return item;
+        }
       }
-      requireWorkGoals(data, fields.goalIds);
-      if (data.removedProjects?.some((project) => project.id === fields.projectId))
-        throw new AgentError(t('projectDeleted'), 409);
-      if (
-        fields.parentId &&
-        !data.items.some(
-          (item) => item.id === fields.parentId && item.projectId === fields.projectId,
+      // External reads stay outside the ledger queue. Once admitted, finish the atomic write.
+      const chatSource = checks ? await checks.prepare() : undefined;
+      return this.update(endpoint, (data) => {
+        checks?.beforeCommit();
+        requireWorkGoals(data, fields.goalIds);
+        if (data.removedProjects?.some((project) => project.id === fields.projectId))
+          throw new AgentError(t('projectDeleted'), 409);
+        if (
+          fields.parentId &&
+          !data.items.some(
+            (item) => item.id === fields.parentId && item.projectId === fields.projectId,
+          )
         )
-      )
-        throw new AgentError(t('parentProjectMismatch'), 400);
-      const now = Date.now();
-      const excerpt = linkWorkSplit(data, split, id);
-      if (excerpt) fields = { ...fields, confirmedExcerpt: excerpt };
-      const item = newWorkItem(id, fields, now, source, sceneId);
-      if (chatSource) item.chatSource = chatSource;
-      data.items.push(item);
-      return item;
-    });
+          throw new AgentError(t('parentProjectMismatch'), 400);
+        const id = reserveCreation(data, 'work', request);
+        const excerpt = linkWorkSplit(data, split, id);
+        const item = newWorkItem(
+          id,
+          excerpt ? { ...fields, confirmedExcerpt: excerpt } : fields,
+          Date.now(),
+          source,
+          sceneId,
+        );
+        if (chatSource) item.chatSource = chatSource;
+        data.items.push(item);
+        admission?.admit();
+        return item;
+      });
+    };
+    if (!request) return create();
+    return this.creating.submit(endpoint, request, checks?.signal, create);
   }
 }

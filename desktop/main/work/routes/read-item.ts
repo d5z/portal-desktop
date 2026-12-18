@@ -12,7 +12,7 @@ import {
   workReadTask,
   workReadText,
 } from '../reads';
-import { taskReadStatuses, openBlockers } from '../queries/tasks';
+import { taskReadStatuses, openBlockers, withCurrentLaunch } from '../queries/tasks';
 import { reviewDelivery } from '../queries/results';
 import { recoverLaunch } from '../runs/dispatch';
 import type { WorkState } from '../runtime';
@@ -57,7 +57,14 @@ export async function readItem(
         const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
         return Response.json(
           workReadPage(
-            children.map((row) => workReadTask(row, tasks, blockers.get(row.id))),
+            children.map((row) =>
+              workReadTask(
+                withCurrentLaunch(ctx, endpoint, row),
+                tasks,
+                blockers.get(row.id),
+                data.items,
+              ),
+            ),
             query.get('cursor'),
           ),
           { headers },
@@ -69,9 +76,10 @@ export async function readItem(
       return Response.json(
         {
           ...workReadTask(
-            item,
+            withCurrentLaunch(ctx, endpoint, item),
             tasks,
             openBlockers(data).find((row) => row.itemId === id),
+            data.items,
           ),
           child_count: children.length,
           subtask_progress: workSubtaskProgress(data.items, item.id),
@@ -155,7 +163,7 @@ export async function readItem(
         .map(workReadDelivery);
       return Response.json(workReadPage(rows, query.get('cursor')), { headers });
     }
-    const tasks = await taskReadStatuses(ctx, endpoint, [item], data.results);
+    const tasks = await taskReadStatuses(ctx, endpoint, [item], data.results, { history: true });
     const recorded = item.executions || [];
     const activeId = item.stage === 'in_progress' ? item.activeRun?.taskId : undefined;
     const unrecorded = [

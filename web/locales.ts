@@ -1,8 +1,6 @@
 import { translator } from '../desktop/shared/i18n';
 
 export const messages = {
-  morePages: { en: 'More', zh: '更多' },
-  homeDetails: { en: 'Details', zh: '详情' },
   homeApps: { en: 'Apps', zh: '应用' },
   cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
   homeMismatch: {
@@ -23,9 +21,6 @@ export const messages = {
   },
   authorizeAgain: { en: 'Reauthorize original account', zh: '重新授权原账号' },
   toolAccess: { en: 'Tool permissions', zh: '工具权限' },
-  searchApps: { en: 'Search apps', zh: '搜索应用' },
-  moreApps: { en: 'Load more apps', zh: '加载更多应用' },
-  noApps: { en: 'No matching cloud apps', zh: '暂无匹配的云端应用' },
   manageApp: { en: 'Manage', zh: '管理' },
   noComputer: {
     en: 'Cloud computer is not enabled for this Being.',
@@ -220,7 +215,6 @@ export const messages = {
     en: "Let's look at this conversation together.\nQuoted text:\n{text}",
     zh: '一起看看这段对话。\n以下是引用内容：\n{text}',
   },
-  yourBeing: { en: 'Your Being', zh: '你的 Being' },
   connecting: { en: 'Connecting', zh: '正在连接' },
   notConnected: { en: 'Not connected', zh: '尚未连接' },
   backToList: { en: 'Back to list', zh: '返回列表' },
@@ -228,7 +222,6 @@ export const messages = {
   refreshingChat: { en: 'Refreshing chat', zh: '正在刷新对话' },
   refreshChat: { en: 'Refresh chat', zh: '刷新对话' },
   moreChatActions: { en: 'More chat actions', zh: '更多对话操作' },
-  beingConnectionSettings: { en: 'Being connection settings', zh: 'Being 连接设置' },
   connectTown: { en: 'Connect Town', zh: '连接 Town' },
   switchToDarkMode: { en: 'Switch to dark mode', zh: '切换深色主题' },
   switchToLightMode: { en: 'Switch to light mode', zh: '切换浅色主题' },
@@ -248,7 +241,6 @@ export const messages = {
     en: 'Select a result to open the conversation.',
     zh: '选择结果可查看原对话。',
   },
-  noMatchingSettings: { en: 'No matching settings', zh: '没有匹配的设置' },
   noMatchingMessages: { en: 'No matching messages', zh: '没有匹配的对话内容' },
   tryOtherWordsFromTheMessage: {
     en: 'Try other words from the message.',
@@ -278,17 +270,11 @@ export const messages = {
     en: 'Paste the full Loom link, including the token. This device remembers it until you disconnect.',
     zh: '粘贴包含 token 的完整 Loom\n            链接。此设备会记住连接，下次打开可继续对话；断开连接后清除。',
   },
-  currentBeing: { en: 'Current Being: ', zh: '当前 Being：' },
   loomLink: { en: 'Loom link', zh: 'Loom 链接' },
   townUsesASeparateIdentityPair: {
     en: 'Town uses a separate identity. Pair it in Settings → Town identity.',
     zh: 'Town 使用独立身份，可在「设置 → Town 身份」中配对。',
   },
-  couldntClearTheConnectionTryAgain: {
-    en: "Couldn't clear the connection. Try again.",
-    zh: '清除连接失败，请重试。',
-  },
-  disconnectBeing: { en: 'Disconnect Being', zh: '断开 Being' },
   verifying: { en: 'Verifying…', zh: '正在验证…' },
   couldntLoadChatsForThisBeing: {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
@@ -296,11 +282,6 @@ export const messages = {
   },
   bottomNavigation: { en: 'Bottom navigation', zh: '底部导航' },
   mainNavigation: { en: 'Main navigation', zh: '主导航' },
-  startAConversationOrPickUp: {
-    en: 'Start a conversation or pick up where you left off.',
-    zh: '随时开始对话，继续上次的话题。',
-  },
-  visitTown: { en: 'Visit Town', zh: '去小镇看看' },
   newsRulesAndEventsAroundTown: {
     en: 'News, rules, and events around Town',
     zh: '小镇更新、规约与活动，都在这里',
@@ -351,37 +332,6 @@ export const messages = {
     en: 'Stories, experiences, and new possibilities.',
     zh: '故事、经验，还有一些新的可能。',
   },
-  connectedHint: {
-    en: 'Connected. Pick up your conversation anytime.',
-    zh: '已建立连接，随时继续对话',
-  },
-  connectToGetStarted: { en: 'Connect to get started', zh: '连接之后，让陪伴从这里开始' },
-  connection: { en: 'Connection', zh: '连接' },
-  connectYourLoom: { en: 'Connect your Loom', zh: '连接你的 Loom' },
-  townIdentity: { en: 'Town identity', zh: 'Town 身份' },
-  connectToTown: { en: 'Connect to Town', zh: '与小镇建立连接' },
-  appearanceReading: { en: 'Appearance & reading', zh: '外观与阅读' },
-  appearance: { en: 'Appearance', zh: '外观' },
-  theme: { en: 'Theme', zh: '外观主题' },
-  light: { en: 'Light', zh: '浅色' },
-  dark: { en: 'Dark', zh: '深色' },
-  readingSize: { en: 'Reading size', zh: '阅读字号' },
-  small: { en: 'Small', zh: '小' },
-  default: { en: 'Default', zh: '标准' },
-  large: { en: 'Large', zh: '大' },
-  extraLarge: { en: 'Extra large', zh: '特大' },
-  slowDownAndGiveEachThought: {
-    en: 'Slow down and give each thought room to settle.',
-    zh: '慢慢读，让每个想法都有停留的空间。',
-  },
-  keepYourConversationsAndIdeasWithin: {
-    en: 'Keep your conversations and ideas within reach.',
-    zh: '让对话与灵感，随时在身边。',
-  },
-  webAppForDesktopAndMobile: {
-    en: 'Web app · For desktop and mobile',
-    zh: '网页版 · 为电脑与手机而设计',
-  },
   invalidTownAddress: { en: 'Invalid Town address', zh: '无效的 Town 地址' },
   townConnectionClosed: { en: 'Town connection closed.', zh: 'Town 连接已关闭。' },
   useTheDesktopAppToManage: {
@@ -401,7 +351,6 @@ export const messages = {
     en: 'Enter a valid Town credential.',
     zh: '请输入有效的 Town 专用凭据。',
   },
-  displayLanguage: { en: 'Display language', zh: '界面语言' },
   languageUnavailable: { en: '{id} (unavailable)', zh: '{id}（暂不可用）' },
   languageSaveFailed: {
     en: "Couldn't save the language. Try again.",

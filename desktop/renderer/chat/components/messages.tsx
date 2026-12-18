@@ -18,6 +18,7 @@ import {
   originalMessageText,
 } from './message-content';
 import { ImageGenerationAnswer } from './image-generation';
+import type { useHistoryWindow } from '../hooks/use-history-window';
 import type { useMessageScroll } from '../hooks/use-message-scroll';
 import {
   type groupVisibleMessages,
@@ -28,12 +29,15 @@ import {
 import { type PlaceTarget } from '../../shared/lib/navigation';
 import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
-import { readBodies, useTranscriptMemory } from '../hooks/use-transcript-memory';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { readBodies } from '../history/transcript-memory';
+import { useTranscriptMemory } from '../hooks/use-transcript-memory';
+import { limitOverscan } from '../models/scroll-position';
+import { defaultRangeExtractor, elementScroll, useVirtualizer } from '@tanstack/react-virtual';
 import {
   memo,
   Fragment,
   useLayoutEffect,
+  useEffect,
   useContext,
   useMemo,
   useRef,
@@ -113,19 +117,22 @@ export function SystemStatusRow({
   const networkFailure = item.notice === 'network';
   const timeout = item.notice === 'timeout';
   const stopPending = item.notice === 'stop' && !!item.retry;
-  const title = rejected
-    ? t('sendFailed')
-    : networkFailure && warning
-      ? t('networkErrorDeliveryUnconfirmed')
-      : timeout
-        ? t('noNewReplyYet')
-        : stopPending
-          ? t('stopRequestUnconfirmed')
-          : text || t('conversationError');
+  const rateLimited = warning && /^LLM API error 429\b/.test(text);
+  const title = rateLimited
+    ? t('modelRateLimited')
+    : rejected
+      ? t('sendFailed')
+      : networkFailure && warning
+        ? t('networkErrorDeliveryUnconfirmed')
+        : timeout
+          ? t('noNewReplyYet')
+          : stopPending
+            ? t('stopRequestUnconfirmed')
+            : text || t('conversationError');
   const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
-    : (rejected || networkFailure || timeout) && text !== title
+    : (rateLimited || rejected || networkFailure || timeout) && text !== title
       ? text
       : undefined;
   const retry = item.retry && {
@@ -178,6 +185,7 @@ export interface ChatViewProps {
 export function ChatMessages({
   view: { state, runtime, bridge, keywordNavigation, mobileWeb },
   timelineItems,
+  history,
   receipts,
   messages: { visibleTimeline, bubbleNotices },
   historyEndpoint,
@@ -192,6 +200,7 @@ export function ChatMessages({
 }: {
   view: ChatViewProps;
   timelineItems: ChatItem[];
+  history: ReturnType<typeof useHistoryWindow>;
   receipts?: ApprovalReceipt[];
   messages: ReturnType<typeof groupVisibleMessages>;
   historyEndpoint: string;
@@ -298,20 +307,6 @@ export function ChatMessages({
           bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId })
       : undefined;
   const renderItem = (item: ChatItem, index: number) => {
-    if (item.kind === 'message' && item.archived)
-      return (
-        <div
-          role="status"
-          aria-busy="true"
-          style={{
-            minHeight:
-              reader.viewport.current?.getVirtualItems().find((row) => row.key === item.id)?.size ??
-              120,
-          }}
-        >
-          {t('loadingConversation')}
-        </div>
-      );
     const previous = visibleTimeline[index - 1];
     const connectorEntries = chatConnectorCards?.get(item.id);
     const replySeq =
@@ -683,6 +678,7 @@ export function ChatMessages({
                 ) : attachment ? (
                   <AttachmentMessageContent
                     message={item}
+                    onLoaded={runtime.attachmentViewsLoaded}
                     processing={processing}
                     endpoint={item.attachmentEndpoint || historyEndpoint}
                     cacheScope={historyStorageScope}
@@ -700,6 +696,7 @@ export function ChatMessages({
                         text={item.role === 'being' ? text : item.text}
                         messageId={item.id}
                         planReceipts={planReceipts.get(item.id)}
+                        planDrafts={state.workPlanDrafts}
                         subagentModels={canWriteWorkPlan ? progress?.subagentModels : undefined}
                         planProgress={
                           item.role === 'user' &&
@@ -837,22 +834,41 @@ export function ChatMessages({
   );
 
   return (
-    <VirtualTranscript items={visibleTimeline} reader={reader} state={state} runtime={runtime}>
-      {(item, index) => (
+    <VirtualTranscript
+      items={visibleTimeline}
+      reader={reader}
+      state={state}
+      runtime={runtime}
+      history={history}
+    >
+      {(item, index, size) => (
         <>
-          <TranscriptRow
-            item={item}
-            index={index}
-            revision={historyRevision}
-            render={
-              item.kind === 'message' &&
-              item.historySeq &&
-              !item.streaming &&
-              state.sendingMessageId !== item.id
-                ? renderHistory
-                : renderItem
-            }
-          />
+          {item.kind === 'message' && item.archived ? (
+            <div
+              className={item.role === 'user' ? 'scene-loading-sent' : 'scene-loading-reply'}
+              aria-busy="true"
+              style={{ height: size }}
+            >
+              <div className="scene-loading-bubble" aria-hidden="true">
+                <i />
+                <i />
+              </div>
+            </div>
+          ) : (
+            <TranscriptRow
+              item={item}
+              index={index}
+              revision={historyRevision}
+              render={
+                item.kind === 'message' &&
+                item.historySeq &&
+                !item.streaming &&
+                state.sendingMessageId !== item.id
+                  ? renderHistory
+                  : renderItem
+              }
+            />
+          )}
           {receipts?.map((receipt) =>
             receipt.scene === state.currentScene.sceneId &&
             receipt.epoch === (state.historyEpoch ?? '') &&
@@ -872,14 +888,16 @@ function VirtualTranscript({
   state,
   runtime,
   items,
+  history,
   reader,
   children,
 }: {
   state: ChatState;
   runtime: ChatRuntime;
   items: ChatItem[];
+  history: ReturnType<typeof useHistoryWindow>;
   reader: ReturnType<typeof useMessageScroll>;
-  children: (item: ChatItem, index: number) => ReactNode;
+  children: (item: ChatItem, index: number, size: number) => ReactNode;
 }) {
   const signature = useMemo(() => JSON.stringify(items.map((item) => item.id)), [items]);
   const keys = useMemo<string[]>(() => JSON.parse(signature), [signature]);
@@ -889,18 +907,49 @@ function VirtualTranscript({
   const anchor = reader.viewport.current?.range?.startIndex ?? 0;
   const previousKey = previousKeys.current[anchor];
   const shifted = keys[anchor] !== previousKey && keys.includes(previousKey);
+  // A page can be inserted or trimmed after native input but before the
+  // scroll event. Apply the prefix correction on top of that movement.
+  const beforeShift =
+    shifted && !reader.scrollLock.current ? reader.container.current?.scrollTop : undefined;
+  const pendingScroll =
+    beforeShift === undefined
+      ? 0
+      : beforeShift - (reader.viewport.current?.scrollOffset ?? beforeShift);
+  const readingId = reader.readingId;
+  const reading = readingId ? keys.indexOf(readingId) : -1;
+  // Restoring a long reply can move scrollTop by more than the entire buffer
+  // before ResizeObserver reports its height. Keep the reader in both passes.
+  function includeReader<T extends { startIndex: number; endIndex: number }>(range: T) {
+    if (reading < 0) return range;
+    return {
+      ...range,
+      startIndex: Math.min(range.startIndex, reading),
+      endIndex: Math.max(range.endIndex, reading),
+    };
+  }
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
     count: keys.length,
     getScrollElement: () => reader.container.current,
     getItemKey: useMemo(() => (index: number) => keys[index], [keys]),
     estimateSize: () => 120,
+    // Preserve fractional line heights when a mounted row becomes a spacer.
+    measureElement: (node, entry, list) =>
+      entry?.borderBoxSize[0]?.blockSize ??
+      list.itemSizeCache.get(keys[list.indexFromElement(node)]) ??
+      node.getBoundingClientRect().height,
     initialOffset: () => keys.length * 120,
-    anchorTo: shifted && !reader.scrollLock.current ? 'end' : 'start',
+    anchorTo: beforeShift === undefined ? 'start' : 'end',
+    scrollToFn: (offset, options, list) => elementScroll(offset + pendingScroll, options, list),
     overscan: 5,
+    rangeExtractor: (range) => defaultRangeExtractor(includeReader(range)),
   });
   // The reader compensates for wrapping and delayed media within a bubble.
   virtual.shouldAdjustScrollPositionOnItemSizeChange = () => false;
-  const rows = virtual.getVirtualItems();
+  const rows = limitOverscan(
+    virtual.getVirtualItems(),
+    virtual.range && includeReader(virtual.range),
+    virtual.scrollRect?.height ?? 0,
+  );
   const first = rows[0],
     last = rows.at(-1);
   useLayoutEffect(() => {
@@ -909,6 +958,23 @@ function VirtualTranscript({
       reader.viewport.current = null;
     };
   }, [reader.viewport, virtual]);
+  // Re-arm the top marker after each prepend. Scrolling within a page
+  // requires no history checks or timers.
+  const edge = useRef<HTMLDivElement>(null);
+  const more = useMemoizedFn(history.more);
+  const firstKey = keys[0];
+  const canLoad = history.hasMore && !!firstKey && !reader.scrollLock.current;
+  useEffect(() => {
+    if (!canLoad || !edge.current || !reader.container.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !reader.scrollLock.current) void more();
+      },
+      { root: reader.container.current, rootMargin: '4000px 0px 0px' },
+    );
+    observer.observe(edge.current);
+    return () => observer.disconnect();
+  }, [canLoad, firstKey, reader.container, reader.scrollLock, more]);
   useTranscriptMemory(
     { state, runtime },
     items,
@@ -917,13 +983,15 @@ function VirtualTranscript({
     reader.scrollLock,
   );
   // A placeholder acquires a message element after its cache read completes.
-  const archived = rows
-    .filter((row) => {
-      const item = items[row.index];
-      return item.kind === 'message' && item.archived;
-    })
-    .map((row) => row.key)
-    .join('\0');
+  const placeholders = rows.filter((row) => {
+    const item = items[row.index];
+    return item.kind === 'message' && item.archived;
+  });
+  const archived = placeholders.map((row) => row.key).join('\0');
+  const restoring = placeholders.some(
+    ({ index }) =>
+      virtual.range && index >= virtual.range.startIndex && index <= virtual.range.endIndex,
+  );
   const commitRange = useMemoizedFn(reader.commitRange);
   useLayoutEffect(() => {
     if (virtual.itemSizeCache.size > keys.length + 40) {
@@ -932,19 +1000,29 @@ function VirtualTranscript({
         if (!current.has(key)) virtual.itemSizeCache.delete(key);
     }
     previousKeys.current = keys;
-    commitRange(first?.index ?? 0, (last?.index ?? -1) + 1, shifted);
-  }, [first?.index, last?.index, keys, commitRange, shifted, archived, virtual]);
+    commitRange(first?.index ?? 0, (last?.index ?? -1) + 1, beforeShift);
+  }, [first?.index, last?.index, keys, commitRange, beforeShift, archived, virtual]);
   return (
     <>
+      <div ref={edge} aria-hidden="true" />
+      <div className="history-page-control">
+        {!state.historyRefreshing && (history.loading || restoring) && (
+          <div className="chat-refresh-status history-page-loading" role="status">
+            <span aria-hidden="true" />
+            {t(history.loading ? 'loadingOlderMessages' : 'loadingConversation')}
+          </div>
+        )}
+      </div>
       {first && first.start > 0 && <div aria-hidden="true" style={{ height: first.start }} />}
       {rows.map((row) => (
         <div
           key={row.key}
           data-index={row.index}
+          data-row-id={row.key}
           ref={virtual.measureElement}
           className="chat-virtual-row"
         >
-          {children(items[row.index], row.index)}
+          {children(items[row.index], row.index, row.size)}
         </div>
       ))}
       {last && last.index < keys.length - 1 && (

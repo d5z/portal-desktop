@@ -1,5 +1,5 @@
 import type { SceneTask } from '../../../shared/subagent/tasks';
-import type { WorkProject } from '../../../shared/work/types';
+import type { WorkProject, WorkSnapshot } from '../../../shared/work/types';
 import { workDirectoryKey } from '../../../shared/work/domain';
 import { JsonRpcError } from '../../agent-bridge/json-rpc';
 import { directoryProject } from '../../agent-bridge/project-identity';
@@ -30,13 +30,14 @@ export async function executionDirectory(
   return directory;
 }
 
-export async function launchNativeSession(ctx: WorkState, task?: SceneTask) {
+export async function launchNativeSession(ctx: WorkState, task?: SceneTask, signal?: AbortSignal) {
   if (!task?.executor || !task.nativeId) throw new AgentError(t('runSessionNotFound'), 404);
   const adapter = ctx.host.bridge!.adapter(task.executor);
   if (!adapter.nativeSessionLaunch) throw new AgentError(t('nativeSessionUnsupported'), 409);
   const launch = await adapter.nativeSessionLaunch(task.nativeId);
   if (launch.kind === 'work') return { task_id: task.id, openInWork: true, detail: launch.detail };
   if (!ctx.host.openNativeSession) throw new AgentError(t('nativeAppUnsupported'), 501);
+  signal?.throwIfAborted();
   await ctx.host.openNativeSession(launch);
   return { task_id: task.id };
 }
@@ -59,27 +60,42 @@ export async function startSession(
   headers: Record<string, string>,
   launch?: LaunchTransport,
 ) {
-  // A dispatch may just have created a worktree. Authorize against the current project list.
-  const snapshot = await workSnapshot(ctx);
-  if (snapshot.endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
-    throw new AgentError(t('beingChanged'), 409);
+  if (ctx.current().endpoint !== runtime.endpoint) throw new AgentError(t('beingChanged'), 409);
   if (!input.brief.trim() || !ctx.host.sceneIds().includes(input.scene_id))
     throw new AgentError(t('sessionFieldsRequired'), 400);
+  const selected =
+    model && executor && executor !== 'internal'
+      ? await ctx.host.bridge?.descriptor(executor)
+      : undefined;
   const modelSelection = await workModelSelection(
     ctx,
     runtime.endpoint,
     model,
     executor || 'internal',
-    snapshot.agents,
+    selected ? [selected] : undefined,
   );
   const requested =
     input.workdir ?? (await ctx.projects.allocateExecutionDirectory(runtime.endpoint));
+  // Recheck local authorization after worktree creation. Only imported directories need discovery.
+  let snapshot: Pick<WorkSnapshot, 'projects' | 'items'> = { projects: [] };
+  if (!ctx.projects.isManagedDirectory(requested)) {
+    const data = await ctx.items.read(runtime.endpoint);
+    const projects = await ctx.projects.list(runtime.endpoint, data);
+    if (directoryProject(projects, requested)) snapshot = { projects, items: data.items };
+    else {
+      const imported = await workSnapshot(ctx);
+      if (imported.endpoint !== runtime.endpoint) throw new AgentError(t('beingChanged'), 409);
+      snapshot = imported;
+    }
+  }
   const workdir = await executionDirectory(ctx, runtime.endpoint, requested, snapshot.projects);
   const managed = ctx.projects.isManagedDirectory(workdir);
   if (ctx.current().endpoint !== runtime.endpoint) throw new AgentError(t('beingChanged'), 409);
   if (executor && executor !== 'internal') {
     if (input.attachments !== undefined || input.file_receipts !== undefined)
       return Response.json({ error: t('useNativeAttachments') }, { status: 400, headers });
+    if (signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
+    await launch?.submission?.admit();
     const submittedAt = Date.now();
     let runPolicy: SceneTask['runPolicy'];
     const receipt = await ctx.host
@@ -91,7 +107,12 @@ export async function startSession(
         async (nativeId, policy) => {
           runPolicy = policy;
           await launch?.onCreated?.(nativeId);
-          await ctx.items.rememberNative(runtime.endpoint, agentTaskId(executor, nativeId));
+          await ctx.items.rememberNative(
+            runtime.endpoint,
+            agentTaskId(executor, nativeId),
+            undefined,
+            launch?.submission,
+          );
         },
         managed,
       )
@@ -99,15 +120,20 @@ export async function startSession(
         if (error instanceof JsonRpcError) launch?.onRejected?.();
         throw error;
       });
-    await ctx.items.rememberNative(runtime.endpoint, receipt.task_id, {
-      runPolicy,
-      sceneId: input.scene_id,
-      submittedAt,
-      message: input.brief,
-      planVersion: launch?.planVersion,
-      goalRevision: launch?.goalRevision,
-      deferCallback: launch?.deferCallback,
-    });
+    await ctx.items.rememberNative(
+      runtime.endpoint,
+      receipt.task_id,
+      {
+        runPolicy,
+        sceneId: input.scene_id,
+        submittedAt,
+        message: input.brief,
+        planVersion: launch?.planVersion,
+        goalRevision: launch?.goalRevision,
+        deferCallback: launch?.deferCallback,
+      },
+      launch?.submission,
+    );
     return Response.json(receipt, { status: 201, headers });
   }
   if (!managed) {
@@ -128,7 +154,7 @@ export async function startSession(
       ownerProject?.id,
     );
   }
-  return portalRequest(
+  const response = await portalRequest(
     ctx,
     runtime,
     '/api/subagent/tasks',
@@ -142,4 +168,16 @@ export async function startSession(
     headers,
     launch,
   );
+  const submission = launch?.submission;
+  if (submission && response.ok) {
+    const receipt = await response.clone().json();
+    if (typeof receipt.task_id !== 'string' || !receipt.task_id)
+      throw new AgentError(t('missingTurnId'), 502);
+    await ctx.items.update(
+      runtime.endpoint,
+      (data) => submission.record(data, receipt.task_id, true),
+      false,
+    );
+  }
+  return response;
 }

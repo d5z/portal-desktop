@@ -31,3 +31,14 @@ export const MAX_ATTACHMENT_BYTES = 128 * 1024 * 1024;
 /** Base64 fallback for static Web without an API host and custom Heart endpoints. */
 export const LEGACY_WEB_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const ATTACHMENT_TRANSFER_TIMEOUT_MS = 330000;
+
+/** The parser owns job completion. Cancellation and session teardown still abort the request. */
+export function attachmentRequestSignal(path: string, method: string, ...signals: AbortSignal[]) {
+  const route = path.split('?', 1)[0];
+  if (!/^\/api\/(?:media-jobs\/[^/]+|attachments\/[^/]+\/(?:parse|parsed))$/.test(route)) {
+    const transfer =
+      (method === 'POST' && route === '/api/attachments') || route.endsWith('/content');
+    signals.push(AbortSignal.timeout(transfer ? ATTACHMENT_TRANSFER_TIMEOUT_MS : 60_000));
+  }
+  return AbortSignal.any(signals);
+}

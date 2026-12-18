@@ -1,4 +1,5 @@
 import { t } from '../locales/work';
+import { t as sharedText } from '../../shared/locales/work';
 import { pluginWorkGoals, pluginWorkTasks } from './plugin-views';
 import path from 'node:path';
 import type { SceneTask, SceneTaskSnapshot, SubagentTaskDetail } from '../../shared/subagent/tasks';
@@ -16,6 +17,7 @@ import {
   type WorkResult,
 } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
+import { workRequestIdPattern } from '../../shared/work/location';
 import type { WorkItems } from './items';
 import type { AgentBridge } from '../agent-bridge/registry';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
@@ -23,7 +25,13 @@ import type { AgentSessionLaunch } from '../agent-bridge/types';
 import type { PluginWorkAttention } from '../../../plugins/sdk';
 import { pluginWorkAccessHeader } from '../../shared/plugins/manifest';
 import { workSnapshot, taskDetail } from './queries/snapshot';
-import { workTaskSummary, taskReadPage, sceneProgress, openBlockers } from './queries/tasks';
+import {
+  withCurrentLaunch,
+  workTaskSummary,
+  taskReadPage,
+  sceneProgress,
+  openBlockers,
+} from './queries/tasks';
 import { runResultPhase } from './runs/collection';
 import {
   pendingTurn,
@@ -43,7 +51,7 @@ import { agentRequest, importRequest } from './routes/agents';
 import { workResultPath, resultRequest } from './routes/results';
 
 const workSessionPath =
-  /^\/api\/work\/sessions\/((?:sub_|agent_)[a-zA-Z0-9_-]{1,160})(?:\/(open))?$/;
+  /^\/api\/work\/sessions\/((?:sub_|agent_)[a-zA-Z0-9_-]{1,160})(?:\/(open|track))?$/;
 const workGoalPath = /^\/api\/work\/goals(?:\/(goal_[0-9a-f-]{36}))?$/;
 const workProjectPath = /^\/api\/subagent\/projects(?:\/[a-zA-Z0-9_-]{1,160})?$/;
 const workAgentPath =
@@ -62,7 +70,8 @@ const workResources = [
   workGoalPath,
   workProjectPath,
   workResultPath,
-  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
+  new RegExp(`^/api/work/items/work_[0-9a-f-]+/run-groups(?:/${workRequestIdPattern})?$`),
+  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
   /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/,
 ];
 
@@ -73,7 +82,7 @@ export class WorkNetwork {
   resolveChatSource?: (
     endpoint: string,
     sceneId: string,
-    reference: string,
+    reference: string | undefined,
     signal: AbortSignal,
   ) => Promise<WorkChatSource | undefined>;
   onChanged?: (endpoint: string) => void;
@@ -129,24 +138,43 @@ export class WorkNetwork {
     return taskDetail(this.state, task, endpoint, results);
   }
 
-  context(id: string, signal?: AbortSignal, sceneId?: string) {
-    return workContext(this.state, id, signal, sceneId);
+  async checkWorkdir(endpoint: string, args: string) {
+    const { projects, current } = this.state;
+    if (!endpoint || current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+    const allowed = await projects.permitsWorkdir(endpoint, JSON.parse(args));
+    return JSON.stringify({ allowed });
   }
 
-  async prepareSessionDirectory(endpoint: string, sceneId: string, executor: string) {
+  context(id: string, signal?: AbortSignal, sceneId?: string, workInput?: Record<string, unknown>) {
+    return workContext(this.state, id, signal, sceneId, workInput);
+  }
+
+  async prepareSessionDirectory(
+    endpoint: string,
+    sceneId: string,
+    executor: string,
+    projectId?: string,
+  ) {
     if (
       !endpoint ||
       endpoint !== this.state.current().endpoint ||
       !this.sceneIds().includes(sceneId)
     )
       throw new AgentError(t('sourceChanged'), 409);
+    const snapshot = await this.snapshot();
     if (
-      !(await this.snapshot()).agents?.some(
+      !snapshot.agents?.some(
         (agent) => agent.id === executor && agent.available && agent.canExecute !== false,
       )
     )
       throw new AgentError(t('executorUnavailable'), 409);
     if (endpoint !== this.state.current().endpoint) throw new AgentError(t('beingChanged'), 409);
+    if (projectId !== undefined) {
+      const project = snapshot.projects.find((row) => row.id === projectId);
+      if (!project || project.directory || !/^proj_[0-9a-f-]{36}$/.test(project.id))
+        throw new AgentError(t('projectMissing'), 409);
+      return this.state.projects.allocateExecutionDirectory(endpoint, project.id);
+    }
     return this.state.projects.allocateExecutionDirectory(endpoint);
   }
 
@@ -349,6 +377,14 @@ export class WorkNetwork {
         ]);
         const byProject = new Map(projects.map((project) => [project.id, project]));
         const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
+        for (const item of data.items) {
+          if (
+            !blockers.has(item.id) &&
+            withCurrentLaunch(ctx, runtime.endpoint, item).launches?.at(-1)?.status ===
+              'unconfirmed'
+          )
+            blockers.set(item.id, sharedText('checkOriginalReceipt'));
+        }
         const entries = workAttentionItems(
           data.items.map((item) =>
             blockers.has(item.id) ? { ...item, reason: blockers.get(item.id) } : item,

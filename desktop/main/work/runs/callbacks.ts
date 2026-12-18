@@ -2,6 +2,7 @@ import { beingReviewPrompt } from '../prompts';
 import { t } from '../../locales/work';
 import { createHash } from 'node:crypto';
 import {
+  workAwaitingContinuation,
   workQuestionMatchesRun,
   workRunQuestions,
   type WorkResult,
@@ -64,6 +65,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             if (
               !resume ||
               question.status !== 'answered' ||
+              resume.resumedTaskId ||
               resume.callback?.delivered ||
               (resume.callback?.error &&
                 (!resume.callback.retryAt || resume.callback.retryAt > Date.now()))
@@ -116,7 +118,8 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       if (!worker) return [];
       const review = results.find((result) => result.taskId === flow.reviewTaskId);
       const reviewError = flow.reviewError;
-      if (worker.status === 'done' && !worker.needsInput && !review && !reviewError) return [];
+      if (worker.status === 'done' && !workAwaitingContinuation(worker) && !review && !reviewError)
+        return [];
       const title = item.title.slice(0, 200);
       const summary = [
         t('taskLink', { id: item.id }),
@@ -298,6 +301,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           rule.callback = {
             resultId: workerResultId,
             delivered: delivery.delivered,
+            deliveredAt: delivery.delivered ? Date.now() : undefined,
             ...delivery.delivery,
           };
           if (delivery.delivered) rule.status = 'started';

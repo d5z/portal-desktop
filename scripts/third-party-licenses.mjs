@@ -6,6 +6,7 @@ const rendererLicenses = {
   'React-Bits-LICENSE.md': 'components/react-bits-stack/LICENSE.md',
   'Animate-UI-LICENSE.md': 'components/animate-ui.LICENSE.md',
   'Lucide-LICENSE.txt': 'icons/lucide.LICENSE',
+  'Lobe-Icons-LICENSE.txt': 'icons/lobe-icons.LICENSE',
 };
 
 // These npm tarballs omit LICENSE. Keep exact release copies for offline builds.

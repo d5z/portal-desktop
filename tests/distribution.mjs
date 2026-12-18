@@ -12,6 +12,7 @@ const assets = {
   'React-Bits-LICENSE.md': 'desktop/renderer/shared/components/react-bits-stack/LICENSE.md',
   'Animate-UI-LICENSE.md': 'desktop/renderer/shared/components/animate-ui.LICENSE.md',
   'Lucide-LICENSE.txt': 'desktop/renderer/shared/icons/lucide.LICENSE',
+  'Lobe-Icons-LICENSE.txt': 'desktop/renderer/shared/icons/lobe-icons.LICENSE',
 };
 const webNotices = [...project, ...Object.keys(assets), 'THIRD-PARTY-LICENSES.txt'];
 
@@ -31,7 +32,6 @@ assert.equal(pkg.license, 'Apache-2.0');
 assert.equal(pkg.author, 'Dimension 5 Pte. Ltd.');
 assert.match(readFileSync('LICENSE', 'utf8'), /Apache License\s+Version 2\.0, January 2004/);
 assert.ok(readFileSync('NOTICE', 'utf8').includes(pkg.author));
-assert.equal(JSON.parse(readFileSync('plugins/work-example/desktop.plugin.json')).author, pkg.author);
 for (const directory of ['.', 'scripts/portal-runtime/pi']) {
   assert.equal(JSON.parse(readFileSync(directory + '/package.json')).license, pkg.license);
   assert.ok(readFileSync(directory + '/pnpm-lock.yaml', 'utf8').includes('lockfileVersion:'));

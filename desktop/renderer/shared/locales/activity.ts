@@ -18,14 +18,12 @@ export const messages = {
     en: 'Waiting for reasoning from server…',
     zh: '等待服务端返回思考内容…',
   },
-  toolCallFailed: { en: 'Tool call failed', zh: '调用失败' },
   exitCode: { en: 'Exit code', zh: '退出码' },
   duration: { en: 'Duration', zh: '耗时' },
   s: { en: 's', zh: '秒' },
   outputSize: { en: 'Output size', zh: '输出大小' },
   bytes: { en: 'bytes', zh: '字节' },
   arguments: { en: 'Arguments', zh: '参数' },
-  errorDetails: { en: 'Error details', zh: '错误详情' },
   result: { en: 'Result', zh: '返回结果' },
   outputTruncated: {
     en: 'Output truncated. Only retained content is shown.',
@@ -129,7 +127,6 @@ export const messages = {
   backgroundSubtask: { en: 'Background subtask', zh: '后台子任务' },
   turnCount: { en: ' · Turns: {turns}', zh: ' · {turns} 轮' },
   toolCallCount: { en: 'Tool calls: {count}', zh: '{count} 次工具调用' },
-  failureCount: { en: '{count} failed', zh: '{count} 次失败' },
 } as const;
 
 declare module '../../../shared/i18n' {

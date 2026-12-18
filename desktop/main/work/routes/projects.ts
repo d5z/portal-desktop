@@ -3,6 +3,7 @@ import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tas
 import type { WorkProject } from '../../../shared/work/types';
 import {
   workDependencyIds,
+  workGoalEvidence,
   workGoalProgress,
   workGoalTasks,
   workProjectProgress,
@@ -11,10 +12,10 @@ import {
   type WorkProjectRules,
 } from '../../../shared/work/domain';
 import { workProjectName } from '../projects';
-import type { WorkData } from '../items';
+import { saveWorkGoal, type WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { PluginWorkProject } from '../../../../plugins/sdk';
-import { workSnapshot } from '../queries/snapshot';
+import { hasWorkProject, workSnapshot } from '../queries/snapshot';
 import { workTaskSummary } from '../queries/tasks';
 import { activeRunRoots } from '../runs/lifecycle';
 import type { WorkEndpoint, WorkState } from '../runtime';
@@ -102,13 +103,14 @@ async function deleteProject(
   endpoint: string,
   id: string,
   deleteTasks: boolean,
+  request: Request,
   headers: Record<string, string>,
 ) {
   const snapshot = await workSnapshot(ctx);
   if (snapshot.endpoint !== endpoint) throw new AgentError(t('connectionChanged'), 409);
   const project = snapshot.projects.find((row) => row.id === id);
   if (!project) throw new AgentError(t('projectNotSynced'), 404);
-  await ctx.items.update(endpoint, (data) => {
+  await ctx.updateRequest(endpoint, request, (data) => {
     if (data.removedProjects?.some((row) => row.id === id))
       throw new AgentError(t('projectNotSynced'), 404);
     removeProjects(ctx, endpoint, data, [project], deleteTasks, snapshot.tasks);
@@ -146,12 +148,12 @@ export async function goalRequest(
     const allProjects = await ctx.projects.list(endpoint, data);
     const projects = allProjects.filter((project) => project.goalId === id);
     const rules = new Map(allProjects.map((project) => [project.id, project.rules]));
-    const tasks = workGoalTasks(data.items, id, projects).map((item) =>
-      workTaskSummary(item, rules.get(item.projectId)),
-    );
+    const linked = workGoalTasks(data.items, id, projects);
+    const tasks = linked.map((item) => workTaskSummary(item, rules.get(item.projectId)));
     return Response.json(
       {
         ...goal,
+        criterionEvidence: workGoalEvidence(goal, linked, data.items),
         splits: data.splits?.filter((row) => row.targetIds.includes(goal.id)),
         work_url: `beings://work/${id}`,
         tasks,
@@ -173,7 +175,7 @@ export async function goalRequest(
     if (snapshot && snapshot.endpoint !== endpoint)
       throw new AgentError(t('connectionChanged'), 409);
     const removeGoal = (projects: WorkProject[]) =>
-      ctx.items.update(endpoint, (data) => {
+      ctx.updateRequest(endpoint, request, (data) => {
         const index = data.goals?.findIndex((row) => row.id === id) ?? -1;
         if (index < 0) throw new AgentError(t('goalNotFound'), 404);
         const linked = projects.filter(
@@ -199,18 +201,20 @@ export async function goalRequest(
   const sceneId = request.headers.get('X-Work-Scene');
   const ref = body?.sourceRef ?? body?.splitRef;
   const chatSource =
-    sceneId && typeof ref === 'string'
+    sceneId && (ref === undefined || typeof ref === 'string')
       ? await ctx.host.resolveChatSource?.(endpoint, sceneId, ref, request.signal)
       : undefined;
-  const goal = await ctx.items
-    .saveGoal(
-      endpoint,
-      id,
-      body,
-      body?.splitRef === undefined ? undefined : { id: body.splitRef, sceneId },
-      sceneId || undefined,
-      chatSource,
-    )
+  const goal = await ctx
+    .updateRequest(endpoint, request, (data) => {
+      return saveWorkGoal(
+        data,
+        id,
+        body,
+        body?.splitRef === undefined ? undefined : { id: body.splitRef, sceneId },
+        sceneId || undefined,
+        chatSource,
+      );
+    })
     .catch((error) => {
       if (error instanceof AgentError) throw error;
       const code = (error as NodeJS.ErrnoException).code;
@@ -238,7 +242,7 @@ export async function projectRequest(
     const deleteTasks = url.searchParams.get('deleteTasks');
     if (deleteTasks !== null && deleteTasks !== 'true' && deleteTasks !== 'false')
       throw new AgentError(t('deleteProjectTasksChoice'), 400);
-    return await deleteProject(ctx, runtime.endpoint, id, deleteTasks === 'true', headers);
+    return await deleteProject(ctx, runtime.endpoint, id, deleteTasks === 'true', request, headers);
   }
   if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
   const input = await request.json().catch(() => null);
@@ -255,20 +259,11 @@ export async function projectRequest(
     throw new AgentError(t('invalidProjectRequest'), 400);
   if (Object.hasOwn(input, 'name')) {
     const name = workProjectName(input.name);
-    const local = await ctx.projects.list(runtime.endpoint);
-    const snapshot = !local.some((project) => project.id === id)
-      ? await workSnapshot(ctx)
-      : undefined;
-    if (
-      ctx.current().endpoint !== runtime.endpoint ||
-      (snapshot && snapshot.endpoint !== runtime.endpoint)
-    )
-      throw new AgentError(t('connectionChanged'), 409);
-    if (!(snapshot?.projects || local).some((project) => project.id === id))
+    if (!(await hasWorkProject(ctx, runtime.endpoint, id)))
       throw new AgentError(t('projectNotSynced'), 404);
     // Store the display name against the current project ID.
-    await ctx.items
-      .update(runtime.endpoint, (data) => {
+    await ctx
+      .updateRequest(runtime.endpoint, request, (data) => {
         if (data.removedProjects?.some((project) => project.id === id))
           throw new AgentError(t('projectNotSynced'), 404);
         data.projectNames = { ...data.projectNames, [id]: name };

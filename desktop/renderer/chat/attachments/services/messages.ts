@@ -152,6 +152,7 @@ export async function attachmentJSON(
   }
   return value;
 }
+const viewLimit = 100;
 export class AttachmentMessages {
   cache = new Map<string, AttachmentMessage>();
   private pending = new Map<string, Promise<AttachmentMessage>>();
@@ -163,7 +164,7 @@ export class AttachmentMessages {
       try {
         const saved = JSON.parse(sessionStorage.getItem('attachment-views:' + endpoint) || '[]');
         if (Array.isArray(saved))
-          for (const row of saved.slice(-100)) {
+          for (const row of saved.slice(-viewLimit)) {
             try {
               const view = validateMessage(row);
               if (view.delivery_status === 'accepted') this.cache.set(view.message_id, view);
@@ -175,15 +176,15 @@ export class AttachmentMessages {
         /* Storage may be unavailable. */
       }
   }
-  private remember(view: AttachmentMessage) {
+  remember(view: AttachmentMessage) {
+    this.cache.delete(view.message_id);
     this.cache.set(view.message_id, view);
+    if (this.cache.size > viewLimit) this.cache.delete(this.cache.keys().next().value!);
     if (this.endpoint && view.delivery_status === 'accepted')
       try {
         sessionStorage.setItem(
           'attachment-views:' + this.endpoint,
-          JSON.stringify(
-            [...this.cache.values()].filter((v) => v.delivery_status === 'accepted').slice(-100),
-          ),
+          JSON.stringify([...this.cache.values()].filter((v) => v.delivery_status === 'accepted')),
         );
       } catch {
         /* Preserve in-memory previews if storage is full. */

@@ -353,3 +353,13 @@
     }
   }
 }
+
+.conversation[data-chat-layout='flow'] > .document {
+  --chat-text-bubble-max-width: 100%;
+
+  max-width: none;
+
+  .assistantMessage > .bubble {
+    @include chat-message.flow-reply;
+  }
+}
