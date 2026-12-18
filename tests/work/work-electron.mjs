@@ -2215,10 +2215,13 @@ workTest: try {
     });
     assert.equal(attached.directory, await realpath(newDirectory));
     await app.evaluate(() => { globalThis.cancelWorkProjectPicker = true; globalThis.fixtureWorkPermission = 'supervised'; });
-    assert.deepEqual(await callWork('cli project add'), { cancelled: true });
+    const approval = page.getByRole('dialog', { name: '此操作需要你的允许' });
+    const pickProject = callWork('cli project add');
+    await approval.getByText('允许 project.add 执行这一次操作？', { exact: true }).waitFor();
+    await approval.getByRole('button', { name: '允许这一次', exact: true }).click();
+    assert.deepEqual(await pickProject, { cancelled: true });
     const rejectedDirectory = path.join(projectDirectory, '拒绝后的目录');
     const pending = callWork('cli project add --input', { directory: rejectedDirectory, create_directory: true });
-    const approval = page.getByRole('dialog', { name: '此操作需要你的允许' });
     await approval.getByText(rejectedDirectory, { exact: true }).waitFor();
     const approvedDirectory = path.join(root, '另一待审批项目');
     const queued = callWork('cli project add --input', { directory: approvedDirectory, create_directory: true });
@@ -2234,7 +2237,8 @@ workTest: try {
     const { actions } = await callWork('cli run --help');
     for (const operation of ['run.start', 'run.parallel']) {
       const help = actions.find(action => action.operation === operation);
-      assert.match(help.fields, /scene_id（Portal 未传时必填）/);
+      if (operation === 'run.start') assert.ok(help.fields.split(', ').includes('scene_id?'));
+      else assert.match(help.fields, /scene_id（Portal 未传时必填）/);
       assert.match(help.scene, /在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id/);
       assert.equal(help.toolExample.input.scene_id, '<当前场景 ID>');
     }
