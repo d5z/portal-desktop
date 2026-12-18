@@ -29,6 +29,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 const stopDocumentLanguage = syncDocumentLanguage(document);
+const stopFullscreen = window.beings?.onWindowFullscreen((fullscreen) => {
+  document.documentElement.toggleAttribute('data-fullscreen', fullscreen);
+});
 const stopLocale = (window.beingsPluginWindow ?? window.beings).onLocaleChanged?.((_, state) => {
   localeRuntime.adoptHost(state);
 });
@@ -58,6 +61,7 @@ void render();
 if (import.meta.hot)
   import.meta.hot.dispose(() => {
     stopDocumentLanguage();
+    stopFullscreen?.();
     stopLocale?.();
     root.unmount();
   });

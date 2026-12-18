@@ -169,6 +169,7 @@ export interface DesktopEvents {
   'beings:tool-approval': [approval: ToolApprovalView | null];
   'beings:town-live': [state: TownLiveState];
   'beings:update-state': [state: UpdateState];
+  'beings:window-fullscreen': [fullscreen: boolean];
   'beings:work-blockers-changed': [];
   'beings:work-changed': [endpoint: string];
   'home-viewer:event': [event: ViewerEvent];

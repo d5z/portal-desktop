@@ -13,6 +13,11 @@
   outline-offset: -1px;
 }
 
+html[data-fullscreen] .workspace-body {
+  border-radius: 0;
+  outline: none;
+}
+
 .workspace-stage {
   display: flex;
   flex-direction: column;

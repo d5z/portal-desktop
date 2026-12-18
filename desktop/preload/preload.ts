@@ -113,6 +113,7 @@ async function connectorRequest(
 }
 
 const api: DesktopAPI = {
+  onWindowFullscreen: subscribe('beings:window-fullscreen'),
   locale,
   onLocaleChanged: (callback) =>
     subscribe('beings:locale-changed')((next) => {
