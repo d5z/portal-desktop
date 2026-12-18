@@ -14,22 +14,22 @@ afterEach(async () => { for (const root of directories.splice(0)) await rm(root,
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 // Publication assembles the three native CI artifacts on Linux using Python ZIP
 // inspection; no Windows setup or disk image is executed by these tests.
-async function releaseFixture() {
+async function releaseFixture(releaseVersion?: string) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-release-assets-'));
   directories.push(root);
   const input = path.join(root, 'artifacts');
   for (const { target, platform, arch } of targets) {
     const directory = path.join(input, 'portal-desktop-' + target); await mkdir(directory, { recursive: true });
     const engine = Buffer.from(`fixture ${platform} ${arch}`);
-    const bundle = Buffer.from(JSON.stringify({ schema: 1, clientVersion: '0.1.4', platform, arch, sha256: sha(engine) }));
+    const bundle = Buffer.from(JSON.stringify({ schema: 1, clientVersion: '0.1.4', releaseVersion, platform, arch, sha256: sha(engine) }));
     await writeFile(path.join(directory, 'runtime-bundle.json'), bundle);
     await execute('python3', ['-c', 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z:\n z.writestr("App/resources/runtime-bundle.json",sys.argv[2])\n z.writestr("App/resources/heart-portal"+sys.argv[3],sys.argv[4])',
       path.join(directory, 'app.zip'), bundle.toString(), platform === 'win32' ? '.exe' : '', engine.toString()]);
     if (platform === 'win32') await writeFile(path.join(directory, 'App Setup.exe'), 'fixture setup');
     else await writeFile(path.join(directory, 'App.dmg'), `fixture signed disk image ${arch}`);
   }
-  const stage = (name: string, layout?: 'target' | 'legacy') => execute(process.execPath, [
-    'scripts/stage-release.mjs', input, path.join(root, name), '0.1.4', ...(layout ? [layout] : []),
+  const stage = (name: string, layout?: 'target' | 'legacy', version = '0.1.4') => execute(process.execPath, [
+    'scripts/stage-release.mjs', input, path.join(root, name), version, ...(layout ? [layout] : []),
   ]);
   return { root, input, stage };
 }
@@ -48,6 +48,21 @@ it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Wi
   const sums = await readFile(path.join(output, 'SHA256SUMS.txt'), 'utf8');
   for (const name of files.filter(name => name !== 'SHA256SUMS.txt')) expect(checksumFor(sums, name)).toBe(sha(await readFile(path.join(output, name))));
   await expect(stage('release')).rejects.toThrow('must be empty');
+});
+
+it.skipIf(process.platform === 'win32').each(['beta.2', 'rc.1'])('stages %s packages only under their embedded release version', async suffix => {
+  const version = '0.1.4-' + suffix;
+  const { root, stage } = await releaseFixture(version);
+  await stage('release', 'target', 'v' + version);
+  const files = await readdir(path.join(root, 'release'));
+  expect(files).toHaveLength(10);
+  expect(files.filter(name => name.startsWith('portal-desktop-'))).toEqual([
+    `portal-desktop-${version}-macos-arm64.dmg`, `portal-desktop-${version}-macos-arm64.zip`,
+    `portal-desktop-${version}-macos-x64.dmg`, `portal-desktop-${version}-macos-x64.zip`,
+    `portal-desktop-${version}-windows-x64-Setup.exe`, `portal-desktop-${version}-windows-x64.zip`,
+  ]);
+  await expect(stage('stable')).rejects.toThrow('Mismatched');
+  await expect(stage('other', 'target', '0.1.4-beta.3')).rejects.toThrow('Mismatched');
 });
 
 it.skipIf(process.platform === 'win32')('accepts complete historical runs without mixing runner and target IDs', async () => {

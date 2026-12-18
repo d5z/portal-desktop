@@ -17,6 +17,9 @@ it('compares semantic versions and constructs release links from the trusted rep
 });
 
 it.each([
+  ['0.1.19-beta.2', 'v0.1.19', 'available'],
+  ['0.1.19-rc.1', 'v0.1.19', 'available'],
+  ['0.1.19-rc.1', 'v0.1.18', 'current'],
   ['0.1.19-test', 'v0.1.19', 'available'],
   ['0.1.19-test.2', 'v0.1.19', 'available'],
   ['0.1.19-test', 'v0.1.20', 'available'],

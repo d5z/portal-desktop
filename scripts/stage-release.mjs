@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { parseReleaseTag } from './release-tag.mjs';
 import targets from './release-targets.json' with { type: 'json' };
 
-const [input, output, version, layout] = process.argv.slice(2);
-if (!input || !output || !/^\d+\.\d+\.\d+$/.test(version) || (layout && !['target', 'legacy'].includes(layout))) {
-  throw new Error('Usage: stage-release.mjs artifacts output X.Y.Z [target|legacy]');
+const [input, output, inputVersion, layout] = process.argv.slice(2);
+if (!input || !output || !inputVersion || (layout && !['target', 'legacy'].includes(layout))) {
+  throw new Error('Usage: stage-release.mjs artifacts output <tag|version> [target|legacy]');
 }
+const { base, version } = parseReleaseTag(inputVersion.startsWith('v') ? inputVersion : 'v' + inputVersion);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 async function files(root) {
   const result = [];
@@ -33,7 +35,8 @@ for (const target of targets) {
   const contents = await files(path.join(input, artifact));
   const metadata = exactlyOne(contents.filter(f => path.basename(f) === 'runtime-bundle.json'), 'runtime manifest');
   const bundle = JSON.parse(await readFile(metadata, 'utf8'));
-  if (bundle.schema !== 1 || bundle.clientVersion !== version || bundle.platform !== platform || bundle.arch !== arch) throw new Error(`Mismatched ${label} manifest`);
+  if (bundle.schema !== 1 || bundle.clientVersion !== base || (bundle.releaseVersion ?? bundle.clientVersion) !== version ||
+      bundle.platform !== platform || bundle.arch !== arch) throw new Error(`Mismatched ${label} manifest`);
   const zip = exactlyOne(contents.filter(f => f.endsWith('.zip')), 'platform ZIP');
   // .NET's Windows ZIP writer can use backslashes. Match normalized names,
   // but read the original entry literally without extracting archive paths.

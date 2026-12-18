@@ -1,55 +1,41 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { parseReleaseTag } from './release-tag.mjs';
 import { promisify } from 'node:util';
 
 const [tag] = process.argv.slice(2);
-const isTest = /^v?\d+\.\d+\.\d+-test(?:\.\d+)?$/.test(tag);
-if (!isTest && !/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('Expected a release or test tag');
+if (parseReleaseTag(tag).channel !== 'stable') throw new Error('Only stable releases publish a GitHub changelog');
 
-const { GH_REPO, GITHUB_SERVER_URL, GITHUB_RUN_ID, CHANGELOG_KEY } = process.env;
+const { GH_REPO, CHANGELOG_KEY } = process.env;
 const base = 'https://beings.town';
 const execute = promisify(execFile);
 const gh = async (...args) => JSON.parse((await execute('gh', args)).stdout);
 const platforms = [
-  { label: 'macOS Apple Silicon', runner: 'macOS-ARM64', platform: 'macos-arm64', installer: '.dmg', format: 'DMG' },
-  { label: 'macOS Intel', runner: 'macOS-X64', platform: 'macos-x64', installer: '.dmg', format: 'DMG' },
-  { label: 'Windows x64', runner: 'Windows-X64', platform: 'windows-x64', installer: '-Setup.exe', format: 'Setup' },
+  { label: 'macOS Apple Silicon', platform: 'macos-arm64', installer: '.dmg', format: 'DMG' },
+  { label: 'macOS Intel', platform: 'macos-x64', installer: '.dmg', format: 'DMG' },
+  { label: 'Windows x64', platform: 'windows-x64', installer: '-Setup.exe', format: 'Setup' },
 ];
-const packages = platforms.flatMap(({ label, runner, platform, installer, format }) => [
-  { label: `${label} ${format}`, artifact: `${runner}-installer`, file: `${platform}${installer}` },
-  { label: `${label} ZIP`, artifact: `${runner}-zip`, file: `${platform}.zip` },
+const packages = platforms.flatMap(({ label, platform, installer, format }) => [
+  { label: `${label} ${format}`, file: `${platform}${installer}` },
+  { label: `${label} ZIP`, file: `${platform}.zip` },
 ]);
 
-let notes, downloads, downloadNote;
-if (isTest) {
-  const pages = await gh('api', `repos/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}/artifacts`, '--paginate', '--slurp');
-  const artifacts = pages.flatMap(page => page.artifacts);
-  const runUrl = `${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}`;
-  const available = packages.map(({ artifact }) => artifacts.find(item =>
-    item.name === `test-build-${tag}-${artifact}` && !item.expired));
-  if (available.some(artifact => !artifact)) throw new Error('Test changelog requires all six installer and ZIP artifacts');
-  notes = await readFile('desktop/RELEASE_NOTES.md', 'utf8');
-  downloads = available.map((artifact, index) => `- [${packages[index].label}](${runUrl}/artifacts/${artifact.id})`);
-  downloadNote = `下载需登录 GitHub 并拥有仓库读取权限。Actions 产物保留 30 天，下载后需解压。查看 [Actions 构建](${runUrl})。`;
-} else {
-  const release = await gh('api', `repos/${GH_REPO}/releases/tags/${tag}`);
-  if (release.draft || release.prerelease) throw new Error(`GitHub Release ${tag} is not public and stable`);
-  notes = release.body;
-  downloads = packages.map(({ label, file }) => {
-    const name = `portal-desktop-${tag.slice(1)}-${file}`;
-    const asset = release.assets.find(asset => asset.name === name && asset.state === 'uploaded');
-    if (!asset) throw new Error(`GitHub Release ${tag} is missing ${name}`);
-    return `- [${label}](${asset.browser_download_url})`;
-  });
-  downloadNote = `[GitHub Release](${release.html_url}) 提供校验清单。`;
-}
+const release = await gh('api', `repos/${GH_REPO}/releases/tags/${tag}`);
+if (release.draft || release.prerelease) throw new Error(`GitHub Release ${tag} is not public and stable`);
+const notes = release.body;
+const downloads = packages.map(({ label, file }) => {
+  const name = `portal-desktop-${tag.slice(1)}-${file}`;
+  const asset = release.assets.find(asset => asset.name === name && asset.state === 'uploaded');
+  if (!asset) throw new Error(`GitHub Release ${tag} is missing ${name}`);
+  return `- [${label}](${asset.browser_download_url})`;
+});
+const downloadNote = `[GitHub Release](${release.html_url}) 提供校验清单。`;
 
 if (!CHANGELOG_KEY) throw new Error('Missing CHANGELOG_PROD_KEY Actions secret');
 if (!notes?.trim()) throw new Error(`Missing release notes for ${tag}`);
 const payload = {
   group: 'desktop',
   version: tag,
-  title: `Portal Desktop ${tag}${isTest ? ' 测试构建' : ' 更新'}`,
+  title: `Portal Desktop ${tag} 更新`,
   body_markdown: [notes.trim(), '## 下载', downloads.join('\n'), downloadNote].join('\n\n'),
 };
 

@@ -1,7 +1,7 @@
 name: Build paired client release
 on:
   push:
-    tags: ['v*', '[0-9]+.[0-9]+.[0-9]+-test*']
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       source_run:
@@ -19,8 +19,7 @@ jobs:
     outputs:
       tag: ${{ steps.source.outputs.tag }}
       commit: ${{ steps.source.outputs.commit }}
-      publish: ${{ steps.source.outputs.publish }}
-      test_suffix: ${{ steps.source.outputs.test_suffix }}
+      publish: ${{ steps.validate.outputs.publish }}
       targets: ${{ steps.validate.outputs.targets }}
     steps:
       - name: Resolve the tag and original commit
@@ -44,21 +43,9 @@ jobs:
             tag=$(jq -r .headBranch "$RUNNER_TEMP/source.json")
             commit=$(jq -r .headSha "$RUNNER_TEMP/source.json")
           fi
-          test_suffix=
-          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            publish=true
-          elif [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+-test(\.[0-9]+)?$ ]]; then
-            publish=false
-            test_suffix=-${tag#*-}
-          else
-            echo '::error title=Invalid version tag::Use vX.Y.Z for a release or X.Y.Z-test[.N] for a test build.'
-            exit 1
-          fi
           {
             echo "tag=$tag"
             echo "commit=$commit"
-            echo "publish=$publish"
-            echo "test_suffix=$test_suffix"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -73,18 +60,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION_TAG: ${{ steps.source.outputs.tag }}
-          PUBLISH: ${{ steps.source.outputs.publish }}
           EXPECTED_COMMIT: ${{ steps.source.outputs.commit }}
           TAG_CREATED: ${{ github.event.created }}
           TAG_FORCED: ${{ github.event.forced }}
         run: |
           set -euo pipefail
-          expected_version=$(node -p 'require("./package.json").version')
-          version=${VERSION_TAG#v}
-          if [[ "${version%%-*}" != "$expected_version" ]]; then
-            echo "::error title=Version tag mismatch::Expected base version $expected_version from package.json, received $VERSION_TAG"
-            exit 1
-          fi
           if [[ "$(git rev-parse HEAD)" != "$EXPECTED_COMMIT" ]]; then
             echo "::error title=Moved version tag::$VERSION_TAG no longer points to the original commit"
             exit 1
@@ -93,10 +73,12 @@ jobs:
             echo "::error title=Reused version tag::$VERSION_TAG must be a newly created tag; use a new tag instead of moving an existing tag"
             exit 1
           fi
-          if [[ "$PUBLISH" == true ]] && gh release view "$VERSION_TAG" >/dev/null 2>&1; then
+          publish=$(node scripts/release-tag.mjs "$VERSION_TAG" | jq -r '.channel == "stable"')
+          if [[ "$publish" == true ]] && gh release view "$VERSION_TAG" >/dev/null 2>&1; then
             echo "::error title=Duplicate release::$VERSION_TAG already has a GitHub Release; publish a new version instead"
             exit 1
           fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
           jq -r '"targets=\(tojson)"' scripts/release-targets.json >> "$GITHUB_OUTPUT"
   checks:
     needs: preflight
@@ -169,7 +151,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run make
         env:
-          PORTAL_DESKTOP_TEST_SUFFIX: ${{ needs.preflight.outputs.test_suffix }}
+          PORTAL_DESKTOP_RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
         uses: actions/cache/save@v4
@@ -316,12 +298,11 @@ jobs:
           gh release upload "$RELEASE_TAG" release/*
           gh release edit "$RELEASE_TAG" --draft=false --latest
   changelog:
-    needs: [preflight, build, publish]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.outputs.publish == 'false' || (needs.publish.result == 'success' && vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == '')) }}
+    needs: [preflight, publish]
+    if: ${{ needs.publish.result == 'success' && vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:

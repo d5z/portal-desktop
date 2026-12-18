@@ -108,7 +108,7 @@ export class UpdateChecker {
         !release.assets.length
       )
         throw new Error('No complete stable release');
-      const baseVersion = this.version.replace(/-test(?:\.\d+)?$/, '');
+      const baseVersion = this.version.replace(/-(?:test(?:\.\d+)?|(?:beta|rc)\.\d+)$/, '');
       const isTestBuild = baseVersion !== this.version;
       const comparison = compareVersions(release.tag_name, baseVersion);
       const newer = comparison > 0 || (comparison === 0 && isTestBuild);

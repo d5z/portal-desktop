@@ -120,6 +120,10 @@ The [release workflow](.github/workflows/release.yml) checks the tagged commit, 
 
 发布前确认 Heart Portal 的改动已在子模块仓库可用，并更新客户端锁定的提交。仅在本机修改子模块的文件，其他贡献者和 CI 都无法取得改动。重试构建时用首次通过预检的推送记录，流程会核对标签与原提交。若要保留单独重发产物的能力，请重跑原始推送记录，或从原标签触发重试。重发要求三个平台在同次运行中成功，运行所在提交必须与标签一致。请勿在 PR 中提交证书或令牌。
 
+Use `vX.Y.Z` for stable, `vX.Y.Z-beta.N` for beta and `vX.Y.Z-rc.N` for release candidates. The numeric base must match `package.json`. GitLab tag builds read `CI_COMMIT_TAG`. Run `node scripts/release-tag.mjs "$CI_COMMIT_TAG"` to check the tag and print its version and channel. GitHub only publishes stable tags.
+
+发布标签用 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N`，各段数字不能有前导零，基础版本须与 `package.json` 一致。GitLab 标签构建自动读取 `CI_COMMIT_TAG`。例如 `v0.1.21-rc.1` 对应版本 `0.1.21-rc.1`、渠道 `rc`。原生安装包保留数字基础版本，运行时清单的 `releaseVersion` 记录完整版本。用 `node scripts/stage-release.mjs artifacts release "$CI_COMMIT_TAG" target` 汇总三平台制品。GitHub 只对正式版执行发布和更新日志推送。
+
 The macOS and Windows upgrade tests intercept HTTPS locally. Their request log must contain exactly one release lookup, one checksum download and one installer download in that order. Other HTTPS traffic receives a local 404 and does not count as an update.
 
 macOS 和 Windows 升级测试在本地拦截 HTTPS。更新日志必须依次记录一次版本查询、一次校验文件下载和一次安装包下载。其他 HTTPS 请求由本地返回 404，不计入更新次数。

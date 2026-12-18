@@ -26,7 +26,7 @@ export function registerDesktopUpdates(options: {
     window: getWindow,
     isQuitting,
   } = options;
-  const version = app.getVersion() + (process.env.PORTAL_DESKTOP_TEST_SUFFIX || '');
+  const version = app.getVersion() + (process.env.PORTAL_DESKTOP_RELEASE_SUFFIX || '');
   const updates = new UpdateChecker(
     version,
     repository,

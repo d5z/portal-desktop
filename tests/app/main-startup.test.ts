@@ -33,7 +33,7 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
   fixture.windows = [];
   fixture.directory = await mkdtemp(path.join(os.tmpdir(), 'portal-window-startup-'));
   vi.stubEnv('PORTAL_DESKTOP_USER_DATA', fixture.directory);
-  vi.stubEnv('PORTAL_DESKTOP_TEST_SUFFIX', shutdown === 'test build update' ? '-test.2' : '');
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_SUFFIX', shutdown === 'test build update' ? '-beta.2' : '');
   const { SettingsStore } = await import('../../desktop/main/app/settings');
   const { BackgroundPortal } = await import('../../desktop/main/portal/background');
   const { app, protocol, dialog, ipcMain, net, shell } = await import('electron');
@@ -133,7 +133,7 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
       }));
       fixture.packaged = true;
       await expect(handlers.get('beings:check-updates')!(request as never)).resolves.toMatchObject({
-        phase: 'available', currentVersion: '0.1.6-test.2', latestVersion: '0.1.6',
+        phase: 'available', currentVersion: '0.1.6-beta.2', latestVersion: '0.1.6',
       });
       await handlers.get('beings:download-update')!(request as never);
       expect(stage.mock.calls[0].slice(1, 3)).toEqual(['0.1.6', 'fixture/releases']);
