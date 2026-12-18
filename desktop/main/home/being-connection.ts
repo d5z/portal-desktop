@@ -1,3 +1,4 @@
+import { matchesHomeHeart, type HomeHeart } from '../../shared/home/api';
 import { homeConnection, type Connection } from '../chat/connection';
 import { verifyBeingConnection } from '../chat/ready';
 import { MutationQueue, type Exclusive } from '../app/mutations';
@@ -32,7 +33,14 @@ export function installHomeBeingConnection(
     epoch++;
   };
   const run = options.exclusive ?? new MutationQueue().run;
+  let pending: { session: number; apply: (heart: HomeHeart) => void } | undefined;
+  home.onAccessReady = (heart) => {
+    const task = pending;
+    pending = undefined;
+    if (task?.session === homeClient.sessionVersion) task.apply(heart);
+  };
   homeClient.onBeingConnection = (binding, session) => {
+    pending = undefined;
     const revision = ++epoch;
     const account = homeClient.accountId;
     const current = () => revision === epoch && session === homeClient.sessionVersion;
@@ -54,13 +62,15 @@ export function installHomeBeingConnection(
           (!account || status !== 'unavailable' || !retained)
         )
           await clearConnection();
-        if (current())
+        if (current()) {
           home.setAutomaticConnection(
             session,
             status,
             status === 'unavailable' && retained && !!active,
             !!active && !portalReady,
           );
+          if (account) void home.refresh();
+        }
         return;
       }
       const same =
@@ -88,23 +98,42 @@ export function installHomeBeingConnection(
         home.contextChanged();
       }
       home.setAutomaticConnection(session, 'ready', true, !canStartPortal);
+      await home.refresh();
+      if (!current() || home.state.desktopAccess !== 'linked') return;
       if (canStartPortal && !portalReady && options.startPortal) {
         await options.startPortal(candidate);
         if (!current()) return;
         portalReady = true;
       }
-      void home.refresh();
     };
-    const operation = run(apply);
-    void operation.catch(() => {
-      if (current())
-        home.setAutomaticConnection(
-          session,
-          'unavailable',
-          !!active && active.homeAccountId === account,
-          !portalReady,
-        );
-    });
+    const connect = () => {
+      const operation = run(apply);
+      void operation.catch(() => {
+        if (current())
+          home.setAutomaticConnection(
+            session,
+            'unavailable',
+            !!active && active.homeAccountId === account,
+            !portalReady,
+          );
+      });
+    };
+    if (!candidate) {
+      connect();
+      return;
+    }
+    pending = {
+      session,
+      apply: (heart) => {
+        if (!current()) return;
+        if (!matchesHomeHeart(candidate, heart)) {
+          home.setAutomaticConnection(session, 'unavailable');
+          return;
+        }
+        connect();
+      },
+    };
+    void home.refresh();
   };
   return () => {
     if (homeClient.authenticated) {

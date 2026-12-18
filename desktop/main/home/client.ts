@@ -5,12 +5,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { SecretStorage } from '../app/settings';
-import {
-  HOME_BASE_URL,
-  HOME_DEV,
-  HOME_PATH_PREFIX,
-  type HomeOperation,
-} from '../../shared/home/api';
+import { HOME_BASE_URL, HOME_DEV, type HomeOperation } from '../../shared/home/api';
 import {
   HOME_CALLBACK,
   HOME_CLIENT,
@@ -430,6 +425,9 @@ export class HomeClient {
       const config = await this.raw<{
         client_id: string;
         redirect_uris: string[];
+        token_endpoint: string;
+        revocation_endpoint: string;
+        code_challenge_methods_supported: string[];
         authorization_endpoint: string;
         audience: string;
         scope: string;
@@ -438,14 +436,20 @@ export class HomeClient {
         config.client_id !== HOME_CLIENT ||
         !Array.isArray(config.redirect_uris) ||
         !config.redirect_uris.includes(HOME_CALLBACK) ||
-        !config.audience ||
+        config.audience !== 'urn:being:home' ||
+        !Array.isArray(config.code_challenge_methods_supported) ||
+        !config.code_challenge_methods_supported.includes('S256') ||
+        new URL(config.token_endpoint, HOME_BASE_URL + '/').href !==
+          HOME_BASE_URL + '/native/oauth/token' ||
+        new URL(config.revocation_endpoint, HOME_BASE_URL + '/').href !==
+          HOME_BASE_URL + '/native/oauth/revoke' ||
         typeof config.scope !== 'string' ||
         HOME_REQUIRED_SCOPE.split(' ').some((scope) => !config.scope.split(' ').includes(scope))
       )
         throw new Error(t('registrationMismatch'));
-      const url = homeURL(config.authorization_endpoint);
-      if (url.pathname !== HOME_PATH_PREFIX + '/oidc/oauth2/auth')
-        throw new Error(t('invalidEndpoint'));
+      const url = new URL(config.authorization_endpoint, HOME_BASE_URL + '/');
+      if (url.href !== HOME_BASE_URL + '/oidc/oauth2/auth') throw new Error(t('invalidEndpoint'));
+
       url.search = new URLSearchParams({
         client_id: HOME_CLIENT,
         response_type: 'code',

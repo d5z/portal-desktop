@@ -27,7 +27,10 @@ try {
       const json=data=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
       const client=new HomeClient(directory,{isEncryptionAvailable:()=>true,encryptString:value=>Buffer.from(value),decryptString:value=>value.toString()},async()=>{},async(url,init)=>{
         const target=new URL(String(url));requests.push({path:target.pathname,query:target.searchParams.get('path'),method:init?.method||'GET'});
-        if(target.pathname==='/v1/me')return json({username:'fixture',being:{id:'p'},storage:{status:'ready'},storage_enabled:true,files_enabled:true,computer_enabled:false});
+        if(target.pathname==='/v1/me/eligibility')return json({state:'active',can_redeem:false});
+        if(target.pathname==='/v1/me/onboarding')return json({status:'ready',being_id:'being'});
+        if(target.pathname==='/v1/me/first-use')return json({being_id:'being',version:'1',requires_read:false});
+        if(target.pathname==='/v1/me')return json({user:{id:'one'},username:'fixture',being:{id:'p',being_id:'being'},storage:{status:'ready'},storage_enabled:true,files_enabled:true,computer_enabled:false});
         if(target.pathname==='/v1/me/heart')return json({configured:true,heart_being_id:'willow',origin:'https://heart.example'});
         if(target.pathname==='/v1/me/files')return json({entries:[{name:'sample.bin',path:'sample.bin',type:'file',size:4}]});
         return new Response(new Uint8Array([0,1,255,42]),{headers:{'Content-Type':'application/octet-stream'}});

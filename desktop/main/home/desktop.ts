@@ -47,6 +47,7 @@ export async function createDesktopHome(options: {
   );
   let mode = '';
   let account = '';
+  let chatBeing: string | undefined;
   const webTools = new HomeWebTools(directory, homeClient, () => store.connection);
   const homeViewer = new HomeViewer(
     getWindow,
@@ -60,7 +61,12 @@ export async function createDesktopHome(options: {
     homeViewer,
     () => store.savedConnection,
     (state) => {
-      if (mode !== state.desktopAccess || account !== state.accountId) {
+      if (
+        mode !== state.desktopAccess ||
+        account !== state.accountId ||
+        chatBeing !== state.chatBeingId
+      ) {
+        chatBeing = state.chatBeingId;
         mode = state.desktopAccess || '';
         account = state.accountId || '';
         store.connectionAllowed = mode === 'legacy' || mode === 'linked';
@@ -102,7 +108,8 @@ export async function createDesktopHome(options: {
     home,
     () => store.connection?.endpoint || '',
   );
-  home.openBinding = () => shell.openExternal(HOME_BASE_URL);
+  home.openBinding = () => shell.openExternal(HOME_BASE_URL + '/account/');
+  options.network.account = (request) => home.accountRequest(request);
   home.beforeLogout = () => resources.cancelBeforeLogout();
   const restoreBeingConnection = installHomeBeingConnection(homeClient, home, store, {
     exclusive: options.logout,

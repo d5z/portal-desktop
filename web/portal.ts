@@ -1,0 +1,180 @@
+import type { WebDeployment } from './deployment';
+import type { WebConnection } from './connection';
+import {
+  accountAccess,
+  accountMethods,
+  homeChatMethods,
+  type Access,
+} from '../desktop/shared/home/onboarding';
+export type Portal = NonNullable<WebDeployment['portal']>;
+export const sessionChannel = (portal: Portal) => 'portal-session:' + portal.base;
+export function returnPath(portal: Portal, value: string) {
+  const base = new URL(portal.base);
+  if (
+    !value ||
+    !URL.canParse(value, base) ||
+    value.startsWith('//') ||
+    /[\\\u0000-\u001f]|%2e|%2f|%5c|%25|(^|\/)\.\.(\/|$)/i.test(value)
+  )
+    return base.pathname;
+  const target = new URL(value, base);
+  const path = target.pathname.slice(base.pathname.length);
+  if (
+    target.origin !== base.origin ||
+    target.username ||
+    target.password ||
+    !target.pathname.startsWith(base.pathname) ||
+    !/^[\w./-]*$/.test(path) ||
+    /^(auth|api)(\/|$)/i.test(path) ||
+    path.startsWith('/')
+  )
+    return base.pathname;
+  const query = new URLSearchParams();
+  for (const [key, val] of target.searchParams)
+    if (/^(view|page|tab|lang|theme|scene|id)$/.test(key) && /^[\w.-]{1,160}$/.test(val))
+      query.set(key, val);
+  const hash =
+    /^#[\w./-]{1,256}$/.test(target.hash) && !target.hash.includes('..') ? target.hash : '';
+  return target.pathname + (query.size ? '?' + query : '') + hash;
+}
+export class PortalError extends Error {
+  constructor(public status: number) {
+    super('Portal ' + status);
+  }
+}
+export async function portalRequest(
+  portal: Portal,
+  path: string,
+  signal: AbortSignal,
+  user?: string,
+  body?: object,
+) {
+  const headers = new Headers({ 'X-Being-Portal': portal.base });
+  if (user) headers.set('X-Being-Expected-User', user);
+  if (body) headers.set('Content-Type', 'application/json');
+  const response = await fetch(new URL(path, portal.base), {
+    method: body ? 'POST' : 'GET',
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+  });
+  if (response.status === 401 && path === 'auth/session') return null;
+  if (!response.ok) throw new PortalError(response.status);
+  return response.status === 204 ? {} : response.json();
+}
+export async function login(portal: Portal, signal: AbortSignal) {
+  const { authorization_url } = await portalRequest(portal, 'auth/login', signal, undefined, {
+    return_to: returnPath(portal, location.href),
+  });
+  const url = new URL(authorization_url);
+  const q = url.searchParams;
+  const one = (key: string) => (q.getAll(key).length === 1 ? q.get(key) : null);
+  const client = one('client_id');
+  if (
+    url.origin + url.pathname !== new URL('oidc/oauth2/auth', portal.home).href ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    !client ||
+    (portal.clientId ? client !== portal.clientId : !/^being-portal-web-[\w-]+$/.test(client)) ||
+    one('redirect_uri') !== new URL('auth/callback', portal.base).href ||
+    one('response_type') !== 'code' ||
+    one('code_challenge_method') !== 'S256' ||
+    !one('state') ||
+    !one('code_challenge')
+  )
+    throw Error('Invalid authorization');
+  signal.throwIfAborted();
+  location.assign(url.href);
+}
+export async function inspectPortal(portal: Portal, signal: AbortSignal) {
+  const session = await portalRequest(portal, 'auth/session', signal);
+  if (session === null) return null;
+  const user = session.user_id;
+  if (
+    session.authenticated !== true ||
+    typeof user !== 'string' ||
+    !user ||
+    !(Date.parse(session.expires_at) > Date.now())
+  )
+    throw Error('Invalid session');
+  const request = (path: string, body?: object) => {
+    if (accountMethods[path] !== (body ? 'POST' : 'GET')) throw Error('Unsupported Home route');
+    return portalRequest(portal, 'api' + path, signal, user, body);
+  };
+  const me = await request('/v1/me');
+  const access = await accountAccess(user, me, request);
+  return { user, access, request };
+}
+export function portalConnection(
+  portal: Portal,
+  user: string,
+  access: Access,
+  changed: () => void,
+): WebConnection {
+  if (access.stage !== 'ready') throw Error('Chat locked');
+  const endpoint =
+    new URL(
+      'account/' + encodeURIComponent(user) + '/' + encodeURIComponent(access.being),
+      portal.base,
+    ).href +
+    '#' +
+    encodeURIComponent(portal.home);
+  const api = portal.base + 'api/v1/me/heart/chat';
+  let needsCheck = false;
+  let checking: Promise<boolean> | undefined;
+  return {
+    endpoint,
+    name: access.name,
+    api,
+    token: '',
+    relaySecret: '',
+    async portalFetch(input, init) {
+      const url = new URL(input);
+      const route = url.pathname.slice(new URL(api).pathname.length);
+      if (
+        url.origin + url.pathname !== api + route ||
+        homeChatMethods[route] !== (init.method || 'GET')
+      )
+        return new Response(null, { status: 404 });
+      if (needsCheck) {
+        checking ??= inspectPortal(portal, AbortSignal.timeout(20000))
+          .then((next) => {
+            const ok =
+              next?.user === user &&
+              next.access.stage === 'ready' &&
+              next.access.being === access.being;
+            if (!ok) changed();
+            needsCheck = !ok;
+            return ok;
+          })
+          .finally(() => {
+            checking = undefined;
+          });
+        if (!(await checking))
+          return Response.json({ error: 'session_user_changed' }, { status: 409 });
+      }
+      const headers = new Headers({ 'X-Being-Portal': portal.base, 'X-Being-Expected-User': user });
+      if (init.body) headers.set('Content-Type', 'application/json');
+      const response = await fetch(input, {
+        ...init,
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+      }).catch((error) => {
+        if (!init.signal?.aborted) needsCheck = true;
+        throw error;
+      });
+      if (response.status >= 500) needsCheck = true;
+      if ([401, 403, 409].includes(response.status)) {
+        needsCheck = true;
+        changed();
+      }
+      return response;
+    },
+  };
+}

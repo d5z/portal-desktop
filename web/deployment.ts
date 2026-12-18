@@ -1,8 +1,11 @@
+import { siteBase } from '../desktop/shared/home/environment';
+import { HOME_BASE_URL } from '../desktop/shared/home/api';
 import { t } from './locales';
 export interface WebDeployment {
   mode: 'server' | 'static';
   apiBase: string;
   townOrigin?: string;
+  portal?: { base: string; home: string; clientId?: string };
 }
 export function parseDeployment(value: unknown, origin: string): WebDeployment {
   const data = value as Record<string, unknown> | null;
@@ -38,7 +41,18 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
       throw new Error(t('useAnHttpsDomainForTown'));
     townOrigin = url.origin;
   }
+  let portal: WebDeployment['portal'];
+  if (data.portalBase !== undefined) {
+    const base = siteBase(String(data.portalBase));
+    if (new URL(base).origin !== origin) throw Error(t('invalidSiteApiUrl'));
+    portal = {
+      base,
+      home: siteBase(String(data.accountBase ?? HOME_BASE_URL)),
+      clientId: typeof data.clientId === 'string' ? data.clientId : undefined,
+    };
+  }
   return {
+    ...(portal && { portal }),
     mode: data.mode as WebDeployment['mode'],
     apiBase,
     ...(townOrigin ? { townOrigin } : {}),

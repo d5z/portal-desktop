@@ -2,6 +2,7 @@ import { t } from './locales';
 import { loadDeployment } from './deployment';
 import { readCredential, writeCredential } from './credential-storage';
 export interface WebConnection {
+  portalFetch?: (input: string, init: RequestInit) => Promise<Response>;
   api: string;
   token: string;
   relaySecret: string;
@@ -31,7 +32,12 @@ export function parseWebConnection(value: string): WebConnection {
   const name = decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) || 'Being');
   return { api: endpoint, endpoint, name, token, relaySecret };
 }
+let independent = false;
+export function enablePortalMode() {
+  independent = true;
+}
 export function readConnection(): WebConnection | null {
+  if (independent) return null;
   try {
     const saved = readCredential(CONNECTION_KEY) as Partial<WebConnection> | null;
     if (!saved || typeof saved.endpoint !== 'string') return null;
@@ -62,6 +68,7 @@ export function readChatConnection(): WebConnection | null {
   return saved;
 }
 export async function deploymentConnection(connection: WebConnection) {
+  if (connection.portalFetch) return connection;
   const deployment = await loadDeployment();
   if (deployment.mode === 'static' && !deployment.apiBase) return connection;
   try {

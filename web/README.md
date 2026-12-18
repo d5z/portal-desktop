@@ -2,7 +2,9 @@
 
 网页版支持 Being 对话、附件、历史搜索、模型设置、Town 配对和社区内容。桌面端提供本机 Portal、执行器、托盘和本地工具管理。
 
-未连接时只展示登录页。当前仍用完整的 Loom 链接连接 Being，在「设置 → Town」中配对 Town。连接信息保存在当前浏览器的本地存储中。「退出登录」清除本站保存的 Being 连接并返回登录页。Town 配对和浏览器的 Home 会话独立管理。使用共享设备时，请在离开前解除配对、退出 Home 并清理站点数据。
+开发环境启用 DEV 后默认使用独立 Portal 登录。配置和回调见 [登录与部署](being-home-login.md)。独立模式通过本站会话检查资格、开通进度与来信，再进入聊天。服务未启用时停留在重试页。
+
+以下 Loom、附件和浏览器 Home 会话说明适用于未启用独立 Portal 的兼容模式。未连接时只展示登录页。使用完整的 Loom 链接连接 Being，在「设置 → Town」中配对 Town。连接信息保存在当前浏览器的本地存储中。「退出登录」清除本站保存的 Being 连接并返回登录页。Town 配对和浏览器的 Home 会话独立管理。使用共享设备时，请在离开前解除配对、退出 Home 并清理站点数据。
 
 聊天历史和待发送队列按 Being 地址隔离。如果在另一个标签页切换了 Being，旧聊天帧重新加载时不会用新连接发送原来的排队消息。请刷新整个页面以使用新连接。
 
@@ -30,7 +32,7 @@ Web 使用浏览器已有的 Home 会话，不能读取 Electron 的登录凭据
 
 ## 运行网页版
 
-从源码开发使用 Node.js 22（至少 22.13）或 24 及以上版本。在仓库根目录运行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile` 和 `pnpm run dev:web`，默认打开地址为 `http://127.0.0.1:5174`。已有桌面开发环境可直接运行第二条命令。
+从源码开发使用 Node.js 22（至少 22.13）或 24 及以上版本。在仓库根目录运行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile` 和 `pnpm run dev:web`，默认打开地址为 `http://127.0.0.1:5174`。也可运行 `pnpm run build:web` 后用 `pnpm run start:web` 联调，两个入口共用 DEV 登录配置。已有桌面开发环境可直接运行第二条命令。
 
 | 版本 | 构建命令 | 如何打开 |
 | --- | --- | --- |

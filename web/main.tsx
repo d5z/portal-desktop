@@ -1,3 +1,6 @@
+import { enablePortalMode } from './connection';
+import { PortalEntry } from './portal-entry';
+import { loadDeployment } from './deployment';
 import './language';
 import { createRoot } from 'react-dom/client';
 import { WebApp } from './page';
@@ -6,4 +9,17 @@ import { InstallController } from './install';
 
 const installation = new InstallController(window);
 installation.start();
-createRoot(document.getElementById('root')!).render(<WebApp installation={installation} />);
+const root = createRoot(document.getElementById('root')!);
+try {
+  const { portal } = await loadDeployment();
+  if (portal) enablePortalMode();
+  root.render(
+    portal ? (
+      <PortalEntry portal={portal} installation={installation} />
+    ) : (
+      <WebApp installation={installation} />
+    ),
+  );
+} catch {
+  root.render(<button onClick={() => location.reload()}>重新加载 / Reload</button>);
+}

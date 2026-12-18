@@ -121,7 +121,9 @@ export function ChatView({
   const inheritedLocalFileAction = useContext(LocalFileAction);
   const { state, runtime, bridge, mobileWeb } = view;
   useModel(state);
-  const homeChat = state.desktop && state.params.has('home_session');
+  const homeChat = state.desktop
+    ? state.params.has('home_session')
+    : state.params.has('portal_session');
   const toastHosted = state.toastHosted || (state.embedded && state.desktop);
   const [connectionNotice, setConnectionNotice] = useState('');
   useEffect(() => {

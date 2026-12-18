@@ -1,3 +1,4 @@
+import { HOME_DEV } from '../../../shared/home/api';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
 import { PortalActions } from './portal-actions';
@@ -76,6 +77,7 @@ export class AppModel extends Store {
   snapshot?: Snapshot;
   homeState?: HomeState;
   homeBusy?: HomeAction;
+  rereading = false;
   refreshHome = () => {
     void this.api.home
       ?.refresh()
@@ -85,7 +87,7 @@ export class AppModel extends Store {
   private get homeChatScope() {
     const state = this.homeState;
     if (state?.desktopAccess !== 'home' || !state.chatBeingId || !state.accountId) return '';
-    return `home:${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
+    return `home:${HOME_DEV ? 'dev:' : ''}${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
   }
   get homeOnly() {
     return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home';
@@ -120,11 +122,13 @@ export class AppModel extends Store {
     )
       return;
     const identityChanged =
+      state.chatBeingId !== this.homeState?.chatBeingId ||
       state.accountId !== this.homeState?.accountId ||
       state.desktopAccess !== this.homeState?.desktopAccess ||
       state.sessionVersion !== this.homeState?.sessionVersion;
     this.homeState = state;
     if (identityChanged) {
+      this.rereading = false;
       this.town.pairing.dispose();
       this.chatConnectorTarget = undefined;
       this.chatReauthorizationIntents.clear();

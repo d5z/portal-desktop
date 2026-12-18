@@ -1,9 +1,9 @@
-import { attachmentAPI } from './attachment-api.mjs';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attachmentAPI, portalServer, webSettings } from './attachment-api.mjs';
 import { createProxy } from './proxy.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -19,7 +19,22 @@ const types = {
   '.json': 'application/json; charset=utf-8',
 };
 const proxy = createProxy({ attachmentAPI });
-const server = createServer((req, res) => {
+export function startWeb(dev = false) {
+  const settings = webSettings(dev);
+  const portal = portalServer(settings);
+  const server = createServer((req, res) => {
+    if (portal) return void portal(req, res, () => serve(req, res));
+    serve(req, res);
+  });
+  const { host, port, portalBase } = settings;
+  return server.listen(port, host, () => {
+    console.log('Beings Town Web:', portalBase || 'http://' + host + ':' + port);
+    if (portalBase) console.log('Portal callback:', new URL('auth/callback', portalBase).href);
+  });
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) startWeb();
+
+function serve(req, res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader(
@@ -55,9 +70,4 @@ const server = createServer((req, res) => {
       res.end('Not found');
     }
   });
-});
-server.listen(Number(process.env.PORT || 4174), process.env.HOST || '127.0.0.1', () => {
-  console.log(
-    `Beings Town Web: http://${process.env.HOST || '127.0.0.1'}:${process.env.PORT || 4174}`,
-  );
-});
+}

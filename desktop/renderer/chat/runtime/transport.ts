@@ -20,7 +20,8 @@ export function createChatTransport(
   const { sleepAbortable } = scheduler;
   const params = state.params;
   const homeSession = state.desktop ? params.get('home_session') : null;
-  const homeChat = homeSession !== null;
+  const portalFetch = options.connection?.portalFetch;
+  const homeChat = homeSession !== null || !!portalFetch;
   const API_URL = state.desktop
     ? 'beings://chat'
     : options.connection?.api || params.get('api') || location.origin;
@@ -32,7 +33,7 @@ export function createChatTransport(
       params.get('secret') ||
       LOOM_TOKEN;
   function apiUrl(path: string) {
-    return `${API_URL}${homeChat ? HOME_CHAT_PATH : ''}${path}${LOOM_TOKEN ? (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(LOOM_TOKEN) : ''}`;
+    return `${API_URL}${homeSession !== null ? HOME_CHAT_PATH : ''}${path}${LOOM_TOKEN ? (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(LOOM_TOKEN) : ''}`;
   }
   let chatRequestRevision = 0,
     chatRequestsInFlight = 0;
@@ -81,7 +82,7 @@ export function createChatTransport(
       init = { ...init, body: JSON.stringify(payload) };
     }
     // Keep sends and model settings bound to this frame's Being during a connection change.
-    if (homeChat) {
+    if (homeSession !== null) {
       headers.set('X-Home-Session', homeSession);
       init = { ...init, headers };
     } else if (state.desktop && params.get('history_scope')) {
@@ -103,7 +104,7 @@ export function createChatTransport(
         after: url.searchParams.get('after'),
       });
     try {
-      const response = await globalThis.fetch(input, { ...init, signal });
+      const response = await (portalFetch ?? globalThis.fetch)(input, { ...init, signal });
       if (homeChat && response.status === 401) options.onHomeConflict?.();
       else if (homeChat && response.status === 409) {
         const data = await response
@@ -165,7 +166,7 @@ export function createChatTransport(
 
   function browserScenePayload(scene = state.currentScene, guide = '', clientRef?: string) {
     const meta = { ...(guide && { guide }), ...(clientRef && { client_ref: clientRef }) };
-    if (homeChat) return { scene_meta: meta };
+    if (homeChat && !portalFetch) return { scene_meta: meta };
     // Desktop's trusted proxy supplies its persisted scene and client version.
     if (state.desktop) return guide || clientRef ? { scene_meta: meta } : {};
     // loom-local b113faa: display names are not identities. Older servers may

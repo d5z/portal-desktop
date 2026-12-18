@@ -3,13 +3,8 @@ import { fitsInlineGuide } from '../../shared/chat/guide';
 import { HomeError } from './protocol';
 import { HomeSessionExpired, type HomeClient } from './client';
 
-export const homeChatMethods: Record<string, string> = {
-  '/api/history': 'GET',
-  '/api/chat/stream': 'POST',
-  '/api/stream/active': 'GET',
-  '/api/stop': 'POST',
-};
-
+import { homeChatMethods } from '../../shared/home/onboarding';
+export { homeChatMethods };
 export class HomeChat {
   private readonly requests = new Set<AbortController>();
   constructor(
@@ -135,7 +130,8 @@ export class HomeChat {
       const wasAborted = signal.aborted;
       controller.abort();
       cleanup();
-      if (!current()) this.identityChanged();
+      if (!current() || (error instanceof HomeError && [401, 403, 409].includes(error.status)))
+        this.identityChanged();
       const expired =
         error instanceof HomeSessionExpired &&
         error.session === session &&

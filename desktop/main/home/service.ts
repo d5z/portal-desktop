@@ -1,3 +1,4 @@
+import { accountAccess, invitation } from '../../shared/home/onboarding';
 import { t } from '../locales/home';
 import {
   browserBlocked,
@@ -79,13 +80,24 @@ export class HomeService {
     private closeWebTools?: () => void,
     private directLoom = () => false,
   ) {}
+  private verifiedSession = -1;
+  onAccessReady?: (heart: HomeHeart) => void;
+  private requestedConnection?: string;
   private get desktopAccess() {
+    if (
+      this.client.authenticated &&
+      (this.verifiedSession !== this.client.sessionVersion || this.state.access?.stage !== 'ready')
+    )
+      return 'locked' as const;
     const automatic =
       this.automatic?.session === this.client.sessionVersion ? this.automatic : undefined;
     const connection = this.connection();
     if (
       this.client.authenticated &&
       automatic?.usable &&
+      this.state.access?.stage === 'ready' &&
+      this.authorizedConnection?.session === this.client.sessionVersion &&
+      this.authorizedConnection.link === connection?.link &&
       connection?.homeAccountId === this.client.accountId
     )
       return 'linked' as const;
@@ -96,13 +108,14 @@ export class HomeService {
     if (
       !requiresNativeBinding &&
       this.client.authenticated &&
+      this.state.access?.stage === 'ready' &&
       this.authorizedConnection?.session === this.client.sessionVersion &&
       this.authorizedConnection?.link === connection?.link
     )
       return 'linked' as const;
     if (
       this.client.authenticated &&
-      automatic?.status === 'legacy' &&
+      automatic?.status !== 'checking' &&
       this.readyChat?.session === this.client.sessionVersion
     )
       return 'home' as const;
@@ -110,7 +123,8 @@ export class HomeService {
     if (
       connection &&
       this.directLoom() &&
-      (this.client.authenticated || !this.client.desktopLoginRequired)
+      !this.client.authenticated &&
+      !this.client.desktopLoginRequired
     )
       return 'legacy' as const;
     if (this.client.authenticated && this.readyChat?.session === this.client.sessionVersion)
@@ -231,7 +245,10 @@ export class HomeService {
         this.viewer.close();
         this.state = { authenticated: false, authenticating: false, viewer: 'closed' };
       }
-      return this.update({ error: error instanceof Error ? error.message : t('statusFailed') });
+      return this.update({
+        ...(this.client.authenticated && { access: { stage: 'error' as const } }),
+        error: error instanceof Error ? error.message : t('statusFailed'),
+      });
     });
     this.refreshFlight = flight;
     try {
@@ -249,11 +266,42 @@ export class HomeService {
     };
     let me = await this.client.request<HomeMe>('/v1/me');
     check();
+    const access = await accountAccess(this.client.accountId, me, async (path) => {
+      check();
+      return this.client.request(path);
+    });
+    check();
     this.me = me;
+    this.verifiedSession = session;
+    if (access.stage !== 'ready') {
+      this.authorizedConnection = undefined;
+      this.readyChat = undefined;
+      this.viewer.close();
+      return this.update({
+        access,
+        username: me.username || undefined,
+        error: undefined,
+        beingName: me.being?.display_name,
+      });
+    }
     const heart = me.being ? await this.client.request<HomeHeart>('/v1/me/heart') : undefined;
     check();
     const connection = this.connection();
     const matched = matchesHomeHeart(connection, heart);
+    if (!heart?.configured || heart.conflicted) this.setAutomaticConnection(session, 'unavailable');
+    if (heart?.configured && !heart.conflicted) {
+      this.onAccessReady?.(heart);
+      const key = JSON.stringify([session, access.being]);
+      if (
+        this.requestedConnection !== key &&
+        ['not_bound', 'unavailable'].includes(this.state.beingConnection || '')
+      ) {
+        this.requestedConnection = key;
+        void this.client
+          .refreshBeingConnection()
+          .catch(() => this.update({ error: t('statusFailed') }));
+      }
+    }
     const saved = this.client.resource;
     let progress = matched && saved && saved.profile === me.being?.id ? saved.progress : undefined;
     if (progress && progress.action.endsWith('_computer')) {
@@ -346,6 +394,7 @@ export class HomeService {
       } else await this.client.setPending({ ...pending!, operation });
     }
     return this.update({
+      access,
       username: me.username || undefined,
       beingName: me.being?.display_name,
       needsInitialization: !me.being,
@@ -368,6 +417,53 @@ export class HomeService {
       pending: pending?.kind,
       error: operation?.status === 'failed' ? t('operationFailed') : undefined,
     });
+  }
+  async accountRequest(request: Request) {
+    const context = request.headers.get('X-Home-Context');
+    const current = () =>
+      this.client.authenticated &&
+      context === this.state.contextVersion &&
+      this.verifiedSession === this.client.sessionVersion;
+    if (!current()) return new Response(null, { status: 409 });
+    const path = new URL(request.url).pathname;
+    const input = request.method === 'POST' ? await request.json().catch(() => null) : null;
+    if (!current()) return new Response(null, { status: 409 });
+    const access = this.state.access;
+    if (path === '/v1/me/invitations/redeem') {
+      if (
+        access?.stage !== 'restricted' ||
+        !access.redeem ||
+        typeof input?.code !== 'string' ||
+        !invitation(input.code)
+      )
+        return new Response(null, { status: 403 });
+    } else if (path.startsWith('/v1/me/initial-letter')) {
+      if (access?.stage !== 'letter' && access?.stage !== 'ready')
+        return new Response(null, { status: 403 });
+      if (
+        request.method === 'POST' &&
+        (access.stage !== 'letter' ||
+          input?.being_id !== access.being ||
+          input.version !== access.version)
+      )
+        return new Response(null, { status: 409 });
+    }
+    const init =
+      request.method === 'GET'
+        ? {}
+        : json(
+            path.endsWith('/redeem')
+              ? { code: invitation(input.code) }
+              : { being_id: input.being_id, version: input.version },
+          );
+    const response = await this.client.request<Response>(
+      path,
+      { ...init, signal: request.signal },
+      async (result) => result,
+    );
+    return current()
+      ? (response ?? new Response(null, { status: 204 }))
+      : new Response(null, { status: 409 });
   }
   action(action: HomeAction): Promise<HomeState> {
     this.contextChanged();
@@ -447,7 +543,8 @@ export class HomeService {
     }
     await this.refresh();
     this.current(generation);
-    if (this.state.error || !this.me) throw new Error(this.state.error || t('connectFirst'));
+    if (this.state.access?.stage !== 'ready' || this.state.error || !this.me)
+      throw new Error(this.state.error || t('connectFirst'));
     if (action === 'initialize') {
       if (!this.me.being) await this.client.request('/v1/me/bootstrap', json());
       this.current(generation);

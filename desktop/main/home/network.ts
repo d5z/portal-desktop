@@ -1,3 +1,4 @@
+import { accountMethods } from '../../shared/home/onboarding';
 import { t } from '../locales/home';
 import { privacyRoute, privacyRoutes } from '../../shared/home/privacy';
 import { connectorResourceMethods } from '../../shared/home/connectors';
@@ -15,6 +16,7 @@ const routes = (Object.keys(CONNECTOR_NETWORK_ROUTES) as ConnectorOperation[]).m
 /** Only these Home operations are available to the renderer. Home tokens stay in main. */
 export class ConnectorNetwork {
   readonly key = randomUUID();
+  account?: (request: Request) => Promise<Response>;
   privacy?: (request: Request) => Promise<Response>;
   resource?: (request: Request) => Promise<Response>;
   connectors?: HomeConnectors;
@@ -33,16 +35,20 @@ export class ConnectorNetwork {
     if (request.headers.has('Origin') && request.headers.get('Origin') !== origin)
       return new Response(null, { status: 403 });
     const privacy = privacyRoute(url.pathname);
-    const resourceMethods = privacy
-      ? [privacyRoutes[privacy][1]]
-      : connectorResourceMethods(url.pathname);
+    const account = accountMethods[url.pathname];
+    const resourceMethods = account
+      ? [account]
+      : privacy
+        ? [privacyRoutes[privacy][1]]
+        : connectorResourceMethods(url.pathname);
     if (resourceMethods) {
       const resourceHeaders = {
         ...headers,
         'Access-Control-Allow-Methods': resourceMethods.join(', '),
-        'Access-Control-Allow-Headers': privacy
-          ? 'Content-Type, X-Connector-Access, X-Home-Context, Idempotency-Key'
-          : 'Content-Type, X-Connector-Access, X-Home-Session, X-Home-Endpoint',
+        'Access-Control-Allow-Headers':
+          privacy || account
+            ? 'Content-Type, X-Connector-Access, X-Home-Context, Idempotency-Key'
+            : 'Content-Type, X-Connector-Access, X-Home-Session, X-Home-Endpoint',
         'Access-Control-Expose-Headers': privacy ? 'Location' : 'X-Connector-Error',
       };
       if (request.method === 'OPTIONS')
@@ -50,13 +56,23 @@ export class ConnectorNetwork {
       if (request.headers.get('X-Connector-Access') !== this.key)
         return new Response(null, { status: 403, headers: resourceHeaders });
       try {
-        const handler = privacy ? this.privacy : this.resource;
+        if (!resourceMethods.some((method) => method === request.method))
+          return new Response(null, { status: 405, headers: resourceHeaders });
+        const handler = account ? this.account : privacy ? this.privacy : this.resource;
         const upstream = (await handler?.(request)) ?? new Response(null, { status: 503 });
         const responseHeaders = new Headers(upstream.headers);
         for (const [name, value] of Object.entries(resourceHeaders))
           responseHeaders.set(name, value);
         return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
       } catch (error) {
+        if (account && error instanceof HomeError && error.response)
+          return new Response(error.response.body, {
+            status: error.status,
+            headers: {
+              ...resourceHeaders,
+              'Content-Type': error.response.headers.get('Content-Type') || 'application/json',
+            },
+          });
         return Response.json(
           { error: error instanceof HomeError ? error.code : 'connector_request_failed' },
           {

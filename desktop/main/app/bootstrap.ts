@@ -1,3 +1,4 @@
+import { HOME_SCHEME } from '../../shared/home/api';
 import { t } from '../locales/app';
 import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
@@ -162,8 +163,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       // Forge renames Electron on Windows. Its default app still needs the project
       // entry before the URL, even when the shell launches it from System32.
       const registered = isPackagedClient()
-        ? app.setAsDefaultProtocolClient('being-app')
-        : app.setAsDefaultProtocolClient('being-app', process.execPath, [app.getAppPath()]);
+        ? app.setAsDefaultProtocolClient(HOME_SCHEME)
+        : app.setAsDefaultProtocolClient(HOME_SCHEME, process.execPath, [app.getAppPath()]);
       if (!registered) errorLog.report('connector-protocol', 'Failed to register being-app');
     } catch (error) {
       errorLog.report('connector-protocol', error);

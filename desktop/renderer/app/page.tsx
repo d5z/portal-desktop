@@ -1,3 +1,4 @@
+import { HomeAccess } from '../shared/components/home-access';
 import type { ToolApprovalView } from '../../shared/security';
 import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/app';
@@ -130,8 +131,68 @@ export function App({ model }: { model: AppModel }) {
     )
       app.workspace.toggle(false);
   });
+  const account = app.homeState;
+  const access = account?.access;
+  useEffect(() => {
+    if (!account?.authenticated) return;
+    const refresh = () => {
+      if (document.hasFocus() && navigator.onLine) app.refreshHome();
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    const timer = access?.stage === 'waiting' ? setInterval(refresh, 5000) : undefined;
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      clearInterval(timer);
+    };
+  }, [app, account?.authenticated, access?.stage]);
+  const gate =
+    account?.authenticated && access && (access.stage !== 'ready' || app.rereading) ? (
+      <HomeAccess
+        key={JSON.stringify([
+          account.contextVersion,
+          access.stage,
+          'being' in access && access.being,
+          'version' in access && access.version,
+        ])}
+        access={access}
+        close={
+          access.stage === 'ready'
+            ? () => {
+                app.rereading = false;
+                app.changed();
+              }
+            : undefined
+        }
+        refresh={app.refreshHome}
+        manage={() => void app.homeAction('manage-binding')}
+        logout={() => void app.homeAction('logout')}
+        request={async (path, body) => {
+          const key = await app.api.home?.connectorResources?.access();
+          if (!key || !account.contextVersion) throw Error('Missing account');
+          const response = await fetch('beings://desktop' + path, {
+            method: body ? 'POST' : 'GET',
+            headers: {
+              'X-Connector-Access': key,
+              'X-Home-Context': account.contextVersion,
+              ...(body && { 'Content-Type': 'application/json' }),
+            },
+            body: body ? JSON.stringify(body) : undefined,
+            cache: 'no-store',
+            credentials: 'omit',
+          });
+          if (!response.ok) {
+            if ([401, 403, 409].includes(response.status)) app.refreshHome();
+            throw Error('Home request failed');
+          }
+          return response.status === 204 ? {} : response.json();
+        }}
+      />
+    ) : null;
   return (
     <SidePanelContext.Provider value={app.occupySidePanel}>
+      {gate}
       <ChatHostContext.Provider value={host}>
         <HomeFileViewer api={app.api.home} scope={app.chatSource} onNotice={app.toast}>
           <CodeClipboard.Provider value={app.api.copyText}>

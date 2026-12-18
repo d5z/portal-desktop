@@ -344,6 +344,20 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                           <Icon name="menu-logs" className="options-icon" />
                           <span>{app.collectingLogs ? t('collectingLogs') : t('collectLogs')}</span>
                         </button>
+                        {app.homeState?.access?.stage === 'ready' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              app.rereading = true;
+                              app.changed();
+                            }}
+                          >
+                            <Icon name="menu-help" className="options-icon" />
+                            {document.documentElement.lang.startsWith('zh')
+                              ? '重读来信'
+                              : 'Read letter again'}
+                          </button>
+                        )}
                         {app.api.home && (app.homeState?.authenticated || hasToken) && (
                           <button
                             type="button"

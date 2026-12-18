@@ -6,11 +6,11 @@ import path from "node:path";
 import { writeWebLicenses } from "./third-party-licenses.mjs";
 
 const result = await build({ configFile: path.resolve("vite.web.config.mjs") });
-const serverFiles = ["server.mjs", "proxy.mjs", "README.md"];
+const serverFiles = ["server.mjs", "proxy.mjs", "README.md", "being-home-login.md"];
 for (const file of serverFiles)
   await copyFile(`web/${file}`, `out/web/${file}`);
 await bundle({
-  entryPoints: ["web/attachment-api.ts"],
+  entryPoints: ["web/portal-server.ts"],
   platform: "node",
   format: "esm",
   bundle: true,

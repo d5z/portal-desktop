@@ -1,3 +1,4 @@
+import { inspectPortal, portalConnection, sessionChannel } from './portal';
 import { bindBrowserAttachments } from '../desktop/renderer/shared/services/attachment-transport';
 import { loadDeployment } from './deployment';
 import './language';
@@ -18,10 +19,35 @@ import 'highlight.js/styles/github-dark.min.css';
 import './chat.scss';
 
 const root = createRoot(document.getElementById('root')!);
-const saved = readChatConnection();
-const connection = saved && (await deploymentConnection(saved));
+const { portal } = await loadDeployment();
+async function chatConnection() {
+  if (!portal) {
+    const saved = readChatConnection();
+    return saved && deploymentConnection(saved);
+  }
+  const notify = () => {
+    const channel = new BroadcastChannel(sessionChannel(portal));
+    channel.postMessage('changed');
+    channel.close();
+  };
+  const session = await inspectPortal(portal, AbortSignal.timeout(30000)).catch(() => null);
+  if (session?.access.stage !== 'ready') {
+    notify();
+    return null;
+  }
+  const connection = portalConnection(portal, session.user, session.access, notify);
+  const url = new URL(location.href);
+  if (url.searchParams.get('history_scope') !== connection.endpoint) {
+    notify();
+    return null;
+  }
+  url.searchParams.set('portal_session', '1');
+  history.replaceState(null, '', url);
+  return connection;
+}
+const connection = await chatConnection();
 
-if (connection && new URL(connection.endpoint).origin === 'https://echo.beings.town') {
+if (!portal && connection && new URL(connection.endpoint).origin === 'https://echo.beings.town') {
   const deployment = await loadDeployment();
   if (deployment.mode === 'server' || deployment.apiBase) {
     const base = deployment.apiBase || location.origin;
@@ -66,15 +92,19 @@ function WebChat() {
     document.title = t('beingChat');
   }, [language]);
   return connection ? (
-    <WebConnectorSession connection={connection}>
-      <ConnectorCardRenderer.Provider value={WebConnectorCard}>
-        <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
-          <WebFilePreviews connection={connection}>
-            <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />
-          </WebFilePreviews>
-        </GenerationQueryContext.Provider>
-      </ConnectorCardRenderer.Provider>
-    </WebConnectorSession>
+    portal ? (
+      <ChatApp connection={connection} mobileWeb inlineExamples={IntelligentUIExamples} />
+    ) : (
+      <WebConnectorSession connection={connection}>
+        <ConnectorCardRenderer.Provider value={WebConnectorCard}>
+          <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
+            <WebFilePreviews connection={connection}>
+              <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />
+            </WebFilePreviews>
+          </GenerationQueryContext.Provider>
+        </ConnectorCardRenderer.Provider>
+      </WebConnectorSession>
+    )
   ) : (
     <p role="status">{t('connectYourBeingInTheWeb')}</p>
   );

@@ -338,7 +338,12 @@ export interface ChatRuntime {
   request(path: string, init?: RequestInit): Promise<Response>;
 }
 export interface RuntimeOptions {
-  connection?: { api: string; token: string; relaySecret?: string };
+  connection?: {
+    api: string;
+    token: string;
+    relaySecret?: string;
+    portalFetch?: (input: string, init: RequestInit) => Promise<Response>;
+  };
   onSceneActivity?(
     activity: Record<string, import('../../../shared/chat/activity').ChatSceneActivity>,
   ): void;

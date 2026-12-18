@@ -76,14 +76,25 @@ const readRoute = () => {
 };
 const wideWorkspace = window.matchMedia('(min-width: 1024px)');
 
-export function WebApp({ installation }: { installation: InstallController }) {
+export function WebApp({
+  installation,
+  account,
+  logout,
+  reread,
+}: {
+  installation: InstallController;
+  account?: WebConnection;
+  logout?: () => void;
+  reread?: () => void;
+}) {
   useLocale();
-  const [connection, setConnection] = useState(readConnection);
+  const [connection, setConnection] = useState(() => account ?? readConnection());
   const [login, setLogin] = useState(false);
   const [toast, setToast] = useState('');
   const appearance = useWebAppearance(setToast);
   useEffect(() => installWebViewport(), []);
   useEffect(() => {
+    if (account) return;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== CONNECTION_KEY && event.key !== null) return;
       if (!readConnection()) {
@@ -94,7 +105,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [account]);
   if (!connection)
     return (
       <>
@@ -119,6 +130,8 @@ export function WebApp({ installation }: { installation: InstallController }) {
     <Workspace
       installation={installation}
       connection={connection}
+      logout={logout}
+      reread={reread}
       setConnection={setConnection}
       appearance={appearance}
       toast={toast}
@@ -131,12 +144,16 @@ function Workspace({
   installation,
   connection,
   setConnection,
+  logout,
+  reread,
   appearance,
   toast,
   setToast,
 }: {
   installation: InstallController;
   connection: WebConnection;
+  logout?: () => void;
+  reread?: () => void;
   setConnection(value: WebConnection | null): void;
   appearance: ReturnType<typeof useWebAppearance>;
   toast: string;
@@ -294,7 +311,7 @@ function Workspace({
       revisionRef.current = crypto.randomUUID();
       const scene = group.scenes.find((item) => item.scene_id === group.active)!;
       setChatSource(
-        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: '1', scene_scope: group.scope, revision: revisionRef.current })}`,
+        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: connection.portalFetch ? '0' : '1', scene_scope: connection.portalFetch ? 'all' : group.scope, revision: revisionRef.current })}`,
       );
     } catch (error) {
       setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));
@@ -531,7 +548,8 @@ function Workspace({
     >
       <WebRail
         active={route.view}
-        signOut={signOut}
+        reread={reread}
+        signOut={logout ?? signOut}
         about={(action) => {
           navigate('chat');
           post({ type: 'beings:chat-action', action });

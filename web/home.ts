@@ -1,3 +1,4 @@
+import { loadDeployment } from './deployment';
 import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
 import {
   browserBlocked,
@@ -46,6 +47,7 @@ export async function homeRequest<T>(
   body?: unknown,
   key?: string,
 ): Promise<T> {
+  if ((await loadDeployment()).portal) throw Error(t('homeUnavailable'));
   const base = HOME_BASE_URL + '/v1/me';
   const target = new URL(HOME_BASE_URL + path);
   if (target.href !== base && !target.href.startsWith(base + '/'))

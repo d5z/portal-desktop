@@ -22,7 +22,7 @@
     "make": "pnpm run build:portal && node scripts/prepare-desktop.mjs && node scripts/make-desktop.mjs",
     "dev:web": "vite --config vite.web.config.mjs",
     "build:web": "node scripts/build-web.mjs",
-    "start:web": "node out/web/server.mjs",
+    "start:web": "node scripts/start-web.mjs",
     "package:web": "node scripts/package-web.mjs",
     "package:web:static": "node scripts/package-web-static.mjs",
     "check": "pnpm run typecheck && vitest run tests/i18n.test.ts tests/architecture.test.ts && pnpm run lint && pnpm run format:check",

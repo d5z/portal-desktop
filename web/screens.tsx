@@ -38,6 +38,7 @@ export function WebRail({
   search,
   searchOpen,
   signOut,
+  reread,
   about,
 }: {
   active: string;
@@ -46,6 +47,7 @@ export function WebRail({
   search(): void;
   searchOpen: boolean;
   signOut(): void;
+  reread?: () => void;
   about?: (action: 'being' | 'privacy') => void;
 }) {
   const bindings = useShortcutBindings();
@@ -244,6 +246,12 @@ export function WebRail({
               {appText('chatAndHelp')}
               <Glyph name="chat-chevron-right" />
             </button>
+            {reread && (
+              <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={reread}>
+                <Glyph name="menu-help" />
+                {document.documentElement.lang.startsWith('zh') ? '重读来信' : 'Read letter again'}
+              </button>
+            )}
             <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={signOut}>
               <Glyph name="menu-sign-out" />
               {appText('signOut')}

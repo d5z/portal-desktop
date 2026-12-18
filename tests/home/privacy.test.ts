@@ -33,16 +33,19 @@ function fixture() {
     browser_reset_pending: false,
   };
   const client = {
-    authenticated: true,
+    accountId:'test',authenticated: true,
     sessionVersion: 1,
     scopes: ['account:write', 'computer:write', 'files:write'],
     cancelRequests: vi.fn(),
     saveResource: vi.fn(),
     resource: undefined as HomeClient['resource'],
     request: vi.fn(async (path: string) => {
+      if(path==='/v1/me/eligibility')return {state:'active',can_redeem:false};
+      if(path==='/v1/me/onboarding')return {status:'ready',being_id:'being'};
+      if(path==='/v1/me/first-use')return {being_id:'being',version:'1',requires_read:false};
       if (path === '/v1/me')
         return {
-          being: { id: 'profile' },
+          user:{id:'test'},being: { id: 'profile',being_id:'being' },
           storage: { status: 'ready' },
           computer_enabled: true,
           storage_enabled: true,

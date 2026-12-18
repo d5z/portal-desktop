@@ -1,3 +1,4 @@
+import { HOME_SCHEME } from '../../shared/home/api';
 import { setConfirmationsBlocked, showConfirmation } from './confirmation';
 import { t } from '../locales/app';
 import { homeFileReference } from '../../shared/files/being';
@@ -46,7 +47,7 @@ export class DesktopLifecycle {
     });
     app.on('second-instance', (_event, argv) => {
       const args = argv ?? [];
-      const callback = args.find((value) => /^being-app:/i.test(value));
+      const callback = args.find((value) => /^being-app(?:-dev)?:/i.test(value));
       if (callback) {
         this.handleOAuthReturn(callback);
         return;
@@ -118,7 +119,7 @@ export class DesktopLifecycle {
 
   /** OAuth result pages can only wake the window, never change the session. */
   private handleOAuthReturn(value: string) {
-    if (value !== 'being-app://connector/complete' && value !== 'being-app://login/complete')
+    if (value !== 'being-app://connector/complete' && value !== HOME_SCHEME + '://login/complete')
       return;
     if (!this.windowReady) this.pendingOAuthReturn = true;
     else this.showWindow();

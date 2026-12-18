@@ -1,12 +1,12 @@
+import { homeBase } from './environment';
 import { t } from '../locales/common';
 declare const PORTAL_DESKTOP_HOME_DEV: boolean | undefined;
 export const HOME_DEV = typeof PORTAL_DESKTOP_HOME_DEV !== 'undefined' && PORTAL_DESKTOP_HOME_DEV;
-export const HOME_BASE_URL = HOME_DEV
-  ? 'https://dev.beings.town/being-home'
-  : 'https://home.beings.town';
-const homeBase = new URL(HOME_BASE_URL);
-export const HOME_ORIGIN = homeBase.origin;
-export const HOME_PATH_PREFIX = homeBase.pathname.replace(/\/$/, '');
+export const HOME_BASE_URL = homeBase(HOME_DEV).slice(0, -1);
+export const HOME_SCHEME = HOME_DEV ? 'being-app-dev' : 'being-app';
+const homeLocation = new URL(HOME_BASE_URL);
+export const HOME_ORIGIN = homeLocation.origin;
+export const HOME_PATH_PREFIX = homeLocation.pathname.replace(/\/$/, '');
 export function resolveHomeResource(value: string): URL {
   if (
     value.startsWith('/') &&
@@ -73,6 +73,7 @@ export type HomeDesktopAccess = 'legacy' | 'locked' | 'linked' | 'home';
 export type HomeBeingConnectionState =
   'checking' | 'ready' | 'not_bound' | 'unavailable' | 'legacy';
 export interface HomeState {
+  access?: import('./onboarding').Access;
   beingConnection?: HomeBeingConnectionState;
   localPortalUnavailable?: boolean;
   homeBound?: boolean;

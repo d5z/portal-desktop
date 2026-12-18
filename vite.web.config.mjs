@@ -1,4 +1,3 @@
-import { attachmentAPI } from './web/attachment-api.ts';
 import { cp, mkdir } from 'node:fs/promises';
 import { prepareFilePreviews } from './scripts/prepare-file-previews.mjs';
 import { writeThirdPartyLicenses } from './scripts/third-party-licenses.mjs';
@@ -6,9 +5,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { useDevHome } from './scripts/home-environment.mjs';
+import { attachmentAPI, portalServer, webSettings } from './web/portal-server.ts';
 import { createProxy } from './web/proxy.mjs';
 
 export default defineConfig(async ({ command }) => {
+  const dev = useDevHome(command === 'serve');
+  const settings = command === 'serve' ? webSettings(dev, process.env, true) : undefined;
   const publicDir = path.resolve('node_modules/.cache/portal-web', command);
   await mkdir(publicDir, { recursive: true });
   await cp('web/public', publicDir, { recursive: true });
@@ -20,7 +22,7 @@ export default defineConfig(async ({ command }) => {
     ]);
   }
   return {
-    define: { PORTAL_DESKTOP_HOME_DEV: JSON.stringify(useDevHome(command === 'serve')) },
+    define: { PORTAL_DESKTOP_HOME_DEV: JSON.stringify(dev) },
     publicDir,
     root: 'web',
     base: './',
@@ -29,11 +31,13 @@ export default defineConfig(async ({ command }) => {
       {
         name: 'town-web-api',
         configureServer(server) {
+          const portal = portalServer(settings);
+          if (portal) server.middlewares.use(portal);
           server.middlewares.use(createProxy({ attachmentAPI }));
         },
       },
     ],
-    server: { host: '127.0.0.1', port: 5174 },
+    server: settings && { host: settings.host, port: settings.port, strictPort: true },
     build: {
       target: 'es2022',
       outDir: path.resolve('out/web/public'),

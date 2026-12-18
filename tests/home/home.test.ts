@@ -37,7 +37,7 @@ async function loggedIn(scope = registeredScope) {
   let auth = new URL(HOME_ORIGIN), counter = 0;
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const pathname = new URL(String(input)).pathname;
-    if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', audience: 'urn:being:home', scope });
+    if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', token_endpoint: '/native/oauth/token', revocation_endpoint: '/native/oauth/revoke', code_challenge_methods_supported: ['S256'], audience: 'urn:being:home', scope });
     if (pathname.endsWith('/openid-configuration')) return jsonResponse({ issuer: HOME_ORIGIN + '/oidc/', jwks_uri: HOME_ORIGIN + '/oidc/keys' });
     if (pathname.endsWith('/keys')) return jsonResponse({ keys: [jwk] });
     if (pathname.endsWith('/token')) {
@@ -71,7 +71,7 @@ describe('Home OAuth and credential boundary', () => {
     let browser!: Promise<Response>;
     const fetcher = vi.fn<typeof fetch>(async input => {
       if (new URL(String(input)).pathname.endsWith('/being-desktop'))
-        return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', audience: 'urn:being:home', scope: registeredScope });
+        return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', token_endpoint: '/native/oauth/token', revocation_endpoint: '/native/oauth/revoke', code_challenge_methods_supported: ['S256'], audience: 'urn:being:home', scope: registeredScope });
       return jsonResponse({ error: 'invalid_grant' }, 400);
     });
     const client = new HomeClient(dir, storage, async url => {
@@ -92,7 +92,7 @@ describe('Home OAuth and credential boundary', () => {
         stalledSignal = init!.signal!;
         stalledSignal.addEventListener('abort', () => reject(stalledSignal!.reason), { once: true });
       });
-      if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', audience: 'urn:being:home', scope: registeredScope });
+      if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', token_endpoint: '/native/oauth/token', revocation_endpoint: '/native/oauth/revoke', code_challenge_methods_supported: ['S256'], audience: 'urn:being:home', scope: registeredScope });
       if (pathname.endsWith('/token')) return jsonResponse({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600, token_type: 'Bearer', id_token: identity(auth.searchParams.get('nonce')!) });
       if (pathname.endsWith('/openid-configuration')) return jsonResponse({ issuer: HOME_ORIGIN + '/oidc/', jwks_uri: HOME_ORIGIN + '/oidc/keys' });
       return jsonResponse({ keys: [jwk] });
@@ -126,11 +126,12 @@ describe('Home OAuth and credential boundary', () => {
     const pages: URL[] = [];
     const fetcher = vi.fn<typeof fetch>(async input => {
       const pathname = new URL(String(input)).pathname;
-      if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', audience: 'urn:being:home', scope: registeredScope });
+      if (pathname.endsWith('/being-desktop')) return jsonResponse({ client_id: HOME_CLIENT, redirect_uris: [HOME_CALLBACK], authorization_endpoint: HOME_ORIGIN + '/oidc/oauth2/auth', token_endpoint: '/native/oauth/token', revocation_endpoint: '/native/oauth/revoke', code_challenge_methods_supported: ['S256'], audience: 'urn:being:home', scope: registeredScope });
       if (pathname.endsWith('/token')) return jsonResponse({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600, token_type: 'Bearer', id_token: identity(pages.at(-1)!.searchParams.get('nonce')!) });
       if (pathname.endsWith('/openid-configuration')) return jsonResponse({ issuer: HOME_ORIGIN + '/oidc/', jwks_uri: HOME_ORIGIN + '/oidc/keys' });
       if (pathname.endsWith('/keys')) return jsonResponse({ keys: [jwk] });
-      return jsonResponse({ username: 'fixture', being: null, computer_enabled: false });
+      if(pathname.endsWith('/eligibility'))return jsonResponse({state:'none',can_redeem:true});
+      return jsonResponse({ user:{id:'subject'},username: 'fixture', being: null, computer_enabled: false });
     });
     const client = new HomeClient(dir, storage, async url => { pages.push(new URL(url)); }, fetcher);
     const service = new HomeService(client, { open() {}, close() {} }, () => null, () => {});
@@ -255,6 +256,9 @@ function serviceFixture() {
   let computer: HomeComputer = { id: 'computer', being_profile_id: 'profile', status: 'stopped', desired_state: 'stopped', generation: 1 };
   let heart = { configured: true, origin: 'https://loom.example', heart_being_id: 'willow' };
   const request = vi.fn(async (url: string) => {
+    if (url === '/v1/me/eligibility') return { state: 'active', can_redeem: false };
+    if (url === '/v1/me/onboarding') return { status: 'linked', being_id: 'not-heart-id' };
+    if (url === '/v1/me/first-use') return { being_id: 'not-heart-id', version: '1', requires_read: false };
     if (url === '/v1/me') return { user: { id: 'user' }, username: 'willow-human', being: { id: 'profile', being_id: 'not-heart-id', display_name: 'Willow' }, computer_enabled: true, storage: { status: 'ready' } };
     if (url === '/v1/me/heart') return heart;
     if (url === '/v1/me/computer') return computer;
@@ -264,7 +268,7 @@ function serviceFixture() {
     computer = { ...computer, status: 'starting', desired_state: 'running' };
     return { computer, operation: { id: 'operation', status: 'pending' } };
   });
-  const client = { authenticated: true, authenticating: false, sessionVersion: 1, desktopRelinkRequired: false, get pending() { return pending; },
+  const client = { accountId:'user',authenticated: true, authenticating: false, sessionVersion: 1, desktopRelinkRequired: false, get pending() { return pending; },
     request, cancelRequests: vi.fn(), setPending: vi.fn(async value => { pending = value; }), cancelLogin: vi.fn() };
   const viewer = { open: vi.fn(), close: vi.fn() };
   const publish = vi.fn();
