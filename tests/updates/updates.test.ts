@@ -1,118 +1,120 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { UpdateChecker } from '../../desktop/main/updates/checker';
-const release = (tag = 'v0.2.0') => ({ tag_name: tag, draft: false, prerelease: false, assets: [
-  { name: `portal-desktop-${tag.slice(1)}-macos-arm64.zip` },
-  { name: `portal-desktop-${tag.slice(1)}-windows-x64-Setup.exe` },
-  { name: `portal-desktop-${tag.slice(1)}-macos-x64.zip` },
-  { name: 'SHA256SUMS.txt' },
-] });
-it('compares semantic versions and constructs release links from the trusted repository', async () => {
-  const checker = new UpdateChecker('0.1.9', 'example/portal-desktop', (async (url, options) => {
-    expect(url).toBe('https://api.github.com/repos/example/portal-desktop/releases/latest');
-    expect(options?.redirect).toBe('error');
-    expect(options?.cache).toBe('no-store');
-    return Response.json({ ...release('v0.1.10'), html_url: 'https://evil.invalid' });
-  }) as typeof fetch);
-  expect(await checker.check()).toMatchObject({ phase: 'available', latestVersion: '0.1.10', releaseUrl: 'https://github.com/example/portal-desktop/releases/tag/v0.1.10' });
+
+const api = 'https://beings.town/api/v1/desktop';
+function recommendation(version = '0.2.0', platform = 'darwin', arch = 'arm64') {
+  const tag = 'v' + version;
+  const mac = platform === 'darwin';
+  return {
+    update_available: true,
+    release: {
+      tag, version, channel: version.split('-')[1]?.split('.')[0] ?? 'stable',
+      published_at: '2026-12-16T11:13:44.161Z',
+      changelog: { title: 'Desktop', summary: 'Changes', body_markdown: '# Desktop', path: `/api/v1/desktop/changelog/${tag}` },
+      artifact: {
+        asset_id: 'asset-123', platform, arch, kind: mac ? 'archive' : 'installer',
+        name: mac ? `portal-desktop-${version}-macos-${arch}.zip` : `portal-desktop-${version}-windows-x64-Setup.exe`,
+        size: 512, sha256: 'a'.repeat(64), download_url: `${api}/releases/${tag}/assets/asset-123/download`,
+      },
+    },
+  };
+}
+const current = { update_available: false, release: null };
+
+it.each([
+  ['0.1.20', 'stable', '0.1.22', 'darwin', 'arm64'],
+  ['0.1.22-beta.2', 'beta', '0.1.22-beta.10', 'darwin', 'x64'],
+  ['0.1.22-rc.1', 'rc', '0.1.22-rc.2', 'win32', 'x64'],
+  ['0.1.22-beta.2', 'beta', '0.1.22', 'win32', 'x64'],
+  ['0.1.22-rc.2', 'rc', '0.1.22', 'darwin', 'arm64'],
+] as const)('checks the installed %s channel %s for %s on %s/%s', async (version, channel, target, platform, arch) => {
+  const data = recommendation(target, platform, arch);
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(data));
+  const checker = new UpdateChecker(version, fetcher, undefined, platform, arch);
+  const state = await checker.check();
+  expect(fetcher).toHaveBeenCalledOnce();
+  const [url, options] = fetcher.mock.calls[0];
+  expect(url).toBe(`${api}/updates?platform=${platform}&arch=${arch}&current_version=${version}&channel=${channel}`);
+  expect(options).toMatchObject({ credentials: 'omit', cache: 'no-store', redirect: 'error' });
+  expect(new Headers(options?.headers).has('authorization')).toBe(false);
+  expect(state).toMatchObject({ phase: 'available', currentVersion: version, latestVersion: target,
+    releaseUrl: `${api}/changelog/v${target}`, message: expect.stringContaining('发现新版本') });
+  expect(JSON.stringify(state)).not.toContain('download');
+  expect(checker.downloadSource).toEqual({ downloadUrl: data.release.artifact.download_url, size: 512, sha256: 'a'.repeat(64) });
+});
+
+it('honours no update and clears a withdrawn recommendation without querying another service', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(recommendation())).mockResolvedValueOnce(Response.json(current));
+  const checker = new UpdateChecker('0.1.20', fetcher, undefined, 'darwin', 'arm64');
+  expect((await checker.check()).phase).toBe('available');
+  expect(await checker.check()).toMatchObject({ phase: 'current', currentVersion: '0.1.20', latestVersion: undefined });
+  expect(checker.downloadSource).toBeUndefined();
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
 it.each([
-  ['0.1.19-beta.2', 'v0.1.19', 'available'],
-  ['0.1.19-rc.1', 'v0.1.19', 'available'],
-  ['0.1.19-rc.1', 'v0.1.18', 'current'],
-  ['0.1.19-test', 'v0.1.19', 'available'],
-  ['0.1.19-test.2', 'v0.1.19', 'available'],
-  ['0.1.19-test', 'v0.1.20', 'available'],
-  ['0.1.19-test', 'v0.1.18', 'current'],
-  ['0.1.19', 'v0.1.19', 'current'],
-])('compares installed %s with stable %s and reports %s', async (version, tag, phase) => {
-  const checker = new UpdateChecker(version, 'example/portal-desktop', (async () => Response.json(release(tag))) as typeof fetch,
-    undefined, 'darwin', 'arm64');
-  expect(await checker.check()).toMatchObject({ phase, currentVersion: version, latestVersion: tag.slice(1) });
+  ['0.1.20', '0.1.21-beta.1'], ['0.1.20', '0.1.21-rc.1'], ['0.1.20-beta.1', '0.1.20-rc.1'],
+  ['0.1.20-rc.1', '0.1.22-beta.3'], ['0.1.20-beta.10', '0.1.20-beta.2'],
+  ['0.1.20', '0.1.20'], ['0.1.20', '0.1.19'], ['0.1.20', '0.1.21+meta'], ['0.1.20', '0.1.22-test.1'],
+])('rejects a wrong channel, downgrade or invalid recommendation from %s to %s', async (installed, target) => {
+  const checker = new UpdateChecker(installed, async () => Response.json(recommendation(target)), undefined, 'darwin', 'arm64');
+  expect((await checker.check()).phase).toBe('unavailable');
+  expect(checker.downloadSource).toBeUndefined();
+});
+
+it.each([
+  { arch: 'x64' }, { platform: 'win32' }, { kind: 'installer' }, { name: 'other.zip' },
+  { size: 0 }, { size: 1024 ** 3 + 1 }, { size: 1.2 }, { sha256: 'broken' },
+  { download_url: 'https://evil.invalid/download' }, { download_url: api + '/admin' },
+  { asset_id: 'another-asset' }, { download_url: recommendation().release.artifact.download_url + '?signature=private' },
+])('rejects inconsistent artifact metadata %j', async patch => {
+  const data = recommendation();
+  Object.assign(data.release.artifact, patch);
+  const checker = new UpdateChecker('0.1.20', async () => Response.json(data), undefined, 'darwin', 'arm64');
+  expect((await checker.check()).phase).toBe('unavailable');
+  expect(checker.downloadSource).toBeUndefined();
 });
 
 it.each([
   ['timeout', () => { throw new DOMException('deadline', 'TimeoutError'); }, '超时'],
   ['network', () => { throw new TypeError('net::ERR_NETWORK_CHANGED'); }, '网络或代理'],
-  ['rate limit', () => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }), '限流'],
+  ['rate limit', () => new Response('', { status: 429 }), '限流'],
   ['server', () => new Response('', { status: 503 }), 'HTTP 503'],
+  ['not found', () => new Response('', { status: 404 }), 'HTTP 404'],
   ['invalid metadata', () => new Response('{broken'), '更新信息读取失败'],
-] as const)('releases a failed %s check and retries without restarting', async (_, fail, message) => {
+  ['missing decision', () => Response.json({}), '更新信息读取失败'],
+  ['oversized metadata', () => Response.json({ ...current, body: 'x'.repeat(1_048_576) }), '更新信息读取失败'],
+] as const)('reports %s without fallback and permits a fresh retry', async (_, fail, message) => {
   let calls = 0;
-  const errors: unknown[] = [];
-  const checker = new UpdateChecker('0.1.10', 'example/portal-desktop', (async () => {
-    if (++calls === 1) return fail();
-    return Response.json(release('v0.1.11'));
-  }) as typeof fetch, undefined, 'darwin', 'arm64', error => errors.push(error));
+  const failed = vi.fn();
+  const checker = new UpdateChecker('0.1.10', async () => ++calls === 1 ? fail() : Response.json(recommendation()),
+    undefined, 'darwin', 'arm64', failed);
   expect(await checker.check()).toMatchObject({ phase: 'unavailable', latestVersion: undefined, message: expect.stringContaining(message) });
-  expect(errors).toHaveLength(1);
-  expect(await checker.check()).toMatchObject({ phase: 'available', latestVersion: '0.1.11' });
-  expect(calls).toBe(2);
-});
-it('does not offer installation without exactly one matching platform package and checksum manifest', async () => {
-  const metadata = release();
-  for (const assets of [metadata.assets.slice(1), metadata.assets.slice(0, 2), [...metadata.assets, metadata.assets[0]], [{ name: 'source.zip' }]]) {
-    const checker = new UpdateChecker('0.1.4', 'example/portal-desktop', (async () => Response.json({ ...metadata, assets })) as typeof fetch,
-      undefined, 'darwin', 'arm64');
-    expect(await checker.check()).toMatchObject({ phase: 'unavailable', latestVersion: undefined });
-  }
-  const unsupported = new UpdateChecker('0.1.4', 'example/portal-desktop', (async () => Response.json(metadata)) as typeof fetch, undefined, 'darwin', 'ia32');
-  expect((await unsupported.check()).message).toContain('架构');
-});
-it('handles private/missing releases without claiming that the installed version is current', async () => {
-  const checker = new UpdateChecker('0.1.1', 'example/portal-desktop', (async () => new Response('', { status: 404 })) as typeof fetch);
-  expect((await checker.check()).phase).toBe('unavailable');
-});
-it('ignores older, incomplete, test and prerelease releases and bounds metadata', async () => {
-  for (const metadata of [release('v0.1.0'), { ...release(), assets: [] }, release('v0.1.19-test'),
-    { ...release(), prerelease: true }, { ...release(), body: 'x'.repeat(260000) }]) {
-    const checker = new UpdateChecker('0.1.1', 'example/portal-desktop', (async () => Response.json(metadata)) as typeof fetch);
-    expect((await checker.check()).phase).toBe(metadata.tag_name === 'v0.1.0' ? 'current' : 'unavailable');
-  }
-});
-it('coalesces overlapping manual and automatic checks', async () => {
-  let resolve!: (response: Response) => void; let count = 0;
-  const checker = new UpdateChecker('0.1.1', 'example/portal-desktop', (() => { count++; return new Promise<Response>(r => { resolve = r; }); }) as typeof fetch);
-  const a = checker.check(), b = checker.check();
-  resolve(Response.json(release()));
-  await Promise.all([a, b]); expect(count).toBe(1);
-});
-
-it('runs a fresh check after a completed one and returns a user-facing message', async () => {
-  let count = 0;
-  const checker = new UpdateChecker('0.1.1', 'example/portal-desktop', (async () => {
-    count++;
-    return Response.json(release(count === 1 ? 'v0.2.0' : 'v0.1.1'));
-  }) as typeof fetch);
-  expect(await checker.check()).toMatchObject({ phase: 'available', message: expect.stringContaining('发现新版本') });
-  expect(await checker.check()).toMatchObject({ phase: 'current', message: expect.stringContaining('最新') });
-  expect(count).toBe(2);
-});
-
-it('publishes download activity and keeps periodic checks from replacing an active upgrade', async () => {
-  let calls = 0;
-  const published: import('../../desktop/shared/host/system').UpdateState[] = [];
-  const checker = new UpdateChecker('0.1.9', 'example/portal-desktop', (async () => {
-    calls++; return Response.json(release());
-  }) as typeof fetch, state => published.push(state));
-  await checker.check();
-  checker.setActivity({ phase: 'downloading', version: '0.2.0', received: 12, total: 100 });
-  expect((await checker.check()).activity).toMatchObject({ received: 12, total: 100 });
+  expect(failed).toHaveBeenCalledOnce();
   expect(calls).toBe(1);
-  checker.setActivity();
-  expect(published.at(-1)?.activity).toBeUndefined();
-  await checker.check();
+  expect((await checker.check()).phase).toBe('available');
   expect(calls).toBe(2);
 });
 
-it.each(['arm64', 'x64'] as const)('uses the matching %s Release ZIP for macOS upgrades and rejects the other architecture', async arch => {
-  const metadata = release();
-  const zip = `portal-desktop-${metadata.tag_name.slice(1)}-macos-${arch}.zip`;
-  const dmg = { name: `portal-desktop-${metadata.tag_name.slice(1)}-macos-${arch}.dmg` };
-  const check = (assets: typeof metadata.assets) => new UpdateChecker('0.1.4', 'example/portal-desktop',
-    (async () => Response.json({ ...metadata, assets })) as typeof fetch, undefined, 'darwin', arch).check();
-  expect((await check([...metadata.assets, dmg])).phase).toBe('available');
-  expect((await check([dmg, { name: 'SHA256SUMS.txt' }])).phase).toBe('unavailable');
-  expect((await check(metadata.assets.filter(asset => asset.name !== zip))).phase).toBe('unavailable');
-  expect((await check([...metadata.assets, { name: zip }])).phase).toBe('unavailable');
+it('coalesces overlapping checks, preserves the selected artifact while downloading and resumes afterwards', async () => {
+  const fetcher = vi.fn(async () => Response.json(recommendation()));
+  const changed = vi.fn();
+  const checker = new UpdateChecker('0.1.9', fetcher, changed, 'darwin', 'arm64');
+  await Promise.all([checker.check(), checker.check()]);
+  const selected = checker.downloadSource;
+  checker.setActivity({ phase: 'downloading', version: '0.2.0', received: 12, total: 512 });
+  expect((await checker.check()).activity).toMatchObject({ received: 12, total: 512 });
+  expect(checker.downloadSource).toBe(selected);
+  expect(fetcher).toHaveBeenCalledOnce();
+  checker.setActivity();
+  expect(changed.mock.lastCall?.[0].activity).toBeUndefined();
+  await checker.check();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('does not request unsupported builds', async () => {
+  const fetcher = vi.fn();
+  const checker = new UpdateChecker('0.1.20', fetcher, undefined, 'darwin', 'ia32');
+  expect((await checker.check()).message).toContain('架构');
+  expect(fetcher).not.toHaveBeenCalled();
 });

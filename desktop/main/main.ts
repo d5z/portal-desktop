@@ -9,7 +9,6 @@ import { handleInstallerEvent, installerEvent, installerTarget } from './updates
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
 declare const PORTAL_DESKTOP_DEV_ASSETS: string | null;
-declare const PORTAL_DESKTOP_UPDATE_REPOSITORY: string;
 declare const PORTAL_DESKTOP_BUILD: string;
 const startedAt = new Date().toISOString();
 
@@ -41,9 +40,6 @@ const desktop = createDesktopApplication({
   },
   get build() {
     return PORTAL_DESKTOP_BUILD;
-  },
-  get updateRepository() {
-    return PORTAL_DESKTOP_UPDATE_REPOSITORY;
   },
 });
 const { errorLog } = desktop;

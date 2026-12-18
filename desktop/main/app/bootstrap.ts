@@ -78,7 +78,6 @@ export interface DesktopOptions {
   development: boolean;
   clientName: string;
   build: string;
-  updateRepository: string;
   startedAt: string;
 }
 
@@ -641,7 +640,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       handle,
       exclusive,
       directory,
-      repository: options.updateRepository,
       errorLog,
       window: () => lifecycle.window,
       isQuitting: () => lifecycle.quitting,

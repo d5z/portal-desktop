@@ -60,13 +60,17 @@ try {
     net.fetch = async (url, options) => {
       const address = typeof url === 'string' ? url : url.url;
       if (address.startsWith(${JSON.stringify(shell)})) return fetch(url, options);
-      if (address.startsWith('https://api.github.com/repos/fixture/releases/')) {
+      if (address.startsWith('https://beings.town/api/v1/desktop/updates?')) {
         globalThis.releaseChecks = (globalThis.releaseChecks || 0) + 1;
         await new Promise(resolve => { globalThis.releaseCheck = resolve; });
-        return Response.json({ tag_name: 'v99.0.0', assets: [
-          { name: process.platform === 'darwin' ? 'portal-desktop-99.0.0-macos-' + process.arch + '.zip' : 'portal-desktop-99.0.0-windows-x64-Setup.exe' },
-          { name: 'SHA256SUMS.txt' },
-        ] });
+        const mac = process.platform === 'darwin';
+        return Response.json({ update_available: true, release: {
+          version: '99.0.0', tag: 'v99.0.0', channel: 'stable',
+          artifact: { asset_id: 'fixture', platform: process.platform, arch: process.arch,
+            name: mac ? 'portal-desktop-99.0.0-macos-' + process.arch + '.zip' : 'portal-desktop-99.0.0-windows-x64-Setup.exe',
+            kind: mac ? 'archive' : 'installer', size: 42, sha256: 'a'.repeat(64),
+            download_url: 'https://beings.town/api/v1/desktop/releases/v99.0.0/assets/fixture/download' },
+        } });
       }
       if (address.startsWith('https://fixture.invalid/') && process.env.RECOVERY_OFFLINE !== '1')
         return Response.json({ being_name: 'fixture' });
@@ -85,7 +89,7 @@ try {
   ` }, bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'bufferutil', 'utf-8-validate'],
     banner: desktopFixtureBanner,
     define: { PORTAL_DESKTOP_DEV_ASSETS: JSON.stringify(path.resolve('desktop/generated')), MAIN_WINDOW_VITE_DEV_SERVER_URL: JSON.stringify(shell), MAIN_WINDOW_VITE_NAME: '"main_window"',
-      PORTAL_DESKTOP_BUILD: '"recovery-test"', PORTAL_DESKTOP_UPDATE_REPOSITORY: '"fixture/releases"',
+      PORTAL_DESKTOP_BUILD: '"recovery-test"',
       'process.defaultApp': 'globalThis.fixtureDefaultApp' },
     plugins: [{ name: 'installer-boundary-fixture', setup(build) {
       // Replace only main's staging boundary. The production update checker,

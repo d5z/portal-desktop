@@ -6,9 +6,16 @@ import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
 import { command, windowsModulePath } from '../portal/command';
+import { updateChannel } from './version';
 import { macInstallLocation, validateMacApp } from './mac-package';
 import windowsInstaller from '../../windows-installer.json';
 import type { UpdateActivity } from '../../shared/host/system';
+
+export interface DesktopArtifact {
+  downloadUrl: string;
+  size: number;
+  sha256: string;
+}
 
 interface StageOptions {
   signal?: AbortSignal;
@@ -18,7 +25,7 @@ interface StageOptions {
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 const ps = (s: string) => `'${s.replaceAll("'", "''")}'`;
 export function assetName(version: string, platform = process.platform, arch = process.arch) {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(t('invalidVersion'));
+  if (!updateChannel(version)) throw new Error(t('invalidVersion'));
   if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64'))
     return `portal-desktop-${version}-macos-${arch}.zip`;
   if (platform === 'win32' && arch === 'x64')
@@ -28,7 +35,7 @@ export function assetName(version: string, platform = process.platform, arch = p
 export async function downloadUpdateFile(
   url: string,
   file: string,
-  max: number,
+  expectedSize: number,
   fetcher: typeof fetch,
   onProgress?: (received: number, total?: number) => void,
   signal?: AbortSignal,
@@ -36,14 +43,25 @@ export async function downloadUpdateFile(
   const timeout = AbortSignal.timeout(15 * 60_000);
   const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
   lifetime.throwIfAborted();
-  onProgress?.(0);
-  const response = await fetcher(url, { signal: lifetime });
-  if (!response.ok || !response.body) throw new Error(t('downloadFailed'));
+  onProgress?.(0, expectedSize);
+  // The redirect target can contain OSS signing parameters. Keep network errors out of IPC logs.
+  const downloadFailed = () => {
+    lifetime.throwIfAborted();
+    throw new Error(t('downloadFailed'));
+  };
+  const response = await fetcher(url, {
+    signal: lifetime,
+    redirect: 'follow',
+    credentials: 'omit',
+    cache: 'no-store',
+  }).catch(downloadFailed);
+  if (!response.ok || !response.body) {
+    void response.body?.cancel().catch(() => {});
+    throw new Error(t('downloadFailed'));
+  }
   const reader = response.body.getReader(),
     handle = await open(file, 'wx', 0o600),
     hash = createHash('sha256');
-  const length = Number(response.headers.get('content-length'));
-  const total = Number.isSafeInteger(length) && length > 0 && length <= max ? length : undefined;
   const cancel = () => {
     void reader.cancel().catch(() => {});
   };
@@ -51,31 +69,23 @@ export async function downloadUpdateFile(
   let size = 0;
   try {
     lifetime.throwIfAborted();
-    onProgress?.(0, total);
     while (true) {
-      const next = await reader.read();
+      const next = await reader.read().catch(downloadFailed);
       lifetime.throwIfAborted();
       if (next.done) break;
       size += next.value.byteLength;
-      if (size > max) throw new Error(t('installerLimit'));
+      if (size > expectedSize) throw new Error(t('verificationFailed'));
       hash.update(next.value);
       await handle.writeFile(next.value);
-      onProgress?.(size, total);
+      onProgress?.(size, expectedSize);
     }
   } finally {
     lifetime.removeEventListener('abort', cancel);
     await reader.cancel().catch(() => {});
     await handle.close();
   }
+  if (size !== expectedSize) throw new Error(t('verificationFailed'));
   return hash.digest('hex');
-}
-export function checksumFor(text: string, name: string) {
-  const matches = text
-    .split(/\r?\n/)
-    .map((line) => /^([a-f0-9]{64})  (.+)$/.exec(line))
-    .filter((m) => m?.[2] === name);
-  if (matches.length !== 1) throw new Error(t('checksumMissing'));
-  return matches[0]![1];
 }
 export function macInstallerScript(
   parentPid: number,
@@ -244,13 +254,12 @@ try {
 export async function stageInstaller(
   directory: string,
   version: string,
-  repository: string,
+  source: DesktopArtifact,
   executable: string,
   fetcher: typeof fetch = fetch,
   options: StageOptions = {},
 ) {
   options.signal?.throwIfAborted();
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error(t('invalidSource'));
   const current = process.platform === 'darwin' ? await macInstallLocation(executable) : undefined;
   const name = assetName(version),
     root = path.join(directory, 'client-updates', randomUUID());
@@ -261,30 +270,19 @@ export async function stageInstaller(
     await rm(root, { recursive: true, force: true });
   };
   try {
-    const base = `https://github.com/${repository}/releases/download/v${version}/`;
-    const sums = path.join(root, 'SHA256SUMS.txt'),
-      installer = path.join(root, name);
+    const installer = path.join(root, name);
     options.onProgress?.({ phase: 'metadata' });
-    await downloadUpdateFile(
-      base + 'SHA256SUMS.txt',
-      sums,
-      64_000,
-      fetcher,
-      undefined,
-      options.signal,
-    );
-    const expected = checksumFor(await readFile(sums, 'utf8'), name);
     const actual = await downloadUpdateFile(
-      base + name,
+      source.downloadUrl,
       installer,
-      1024 * 1024 * 1024,
+      source.size,
       fetcher,
       (received, total) => options.onProgress?.({ phase: 'downloading', received, total }),
       options.signal,
     );
     options.onProgress?.({ phase: 'verifying' });
     options.signal?.throwIfAborted();
-    if (actual !== expected) throw new Error(t('verificationFailed'));
+    if (actual !== source.sha256) throw new Error(t('verificationFailed'));
     options.onProgress?.({ phase: 'preparing' });
     let script: string, scriptFile: string;
     if (process.platform === 'darwin') {

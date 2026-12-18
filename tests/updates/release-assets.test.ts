@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { checksumFor } from '../../desktop/main/updates/manual-installer';
 import targets from '../../scripts/release-targets.json';
 
 const execute = promisify(execFile);
@@ -46,7 +45,9 @@ it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Wi
     'portal-desktop-0.1.4-windows-x64-Setup.exe', 'portal-desktop-0.1.4-windows-x64.zip',
     'runtime-bundle-macos-arm64.json', 'runtime-bundle-macos-x64.json', 'runtime-bundle-windows-x64.json']);
   const sums = await readFile(path.join(output, 'SHA256SUMS.txt'), 'utf8');
-  for (const name of files.filter(name => name !== 'SHA256SUMS.txt')) expect(checksumFor(sums, name)).toBe(sha(await readFile(path.join(output, name))));
+  const expected = await Promise.all(files.filter(name => name !== 'SHA256SUMS.txt')
+    .map(async name => `${sha(await readFile(path.join(output, name)))}  ${name}`));
+  expect(sums).toBe(expected.join('\n') + '\n');
   await expect(stage('release')).rejects.toThrow('must be empty');
 });
 

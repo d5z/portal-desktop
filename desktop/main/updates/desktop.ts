@@ -11,25 +11,15 @@ export function registerDesktopUpdates(options: {
   handle: RegisterHandler;
   exclusive: Exclusive;
   directory: string;
-  repository: string;
   errorLog: ClientErrorLog;
   window(): BrowserWindow | null;
   isQuitting(): boolean;
   shutdown(target: string, handoff?: () => Promise<void>): Promise<void>;
 }) {
-  const {
-    handle,
-    exclusive,
-    directory,
-    repository,
-    errorLog,
-    window: getWindow,
-    isQuitting,
-  } = options;
+  const { handle, exclusive, directory, errorLog, window: getWindow, isQuitting } = options;
   const version = app.getVersion() + (process.env.PORTAL_DESKTOP_RELEASE_SUFFIX || '');
   const updates = new UpdateChecker(
     version,
-    repository,
     net.fetch.bind(net) as typeof fetch,
     (state) => {
       const window = getWindow();
@@ -55,14 +45,15 @@ export function registerDesktopUpdates(options: {
     try {
       const state = updates.state.phase === 'available' ? updates.state : await updates.check();
       controller.signal.throwIfAborted();
-      if (state.phase !== 'available' || !state.latestVersion)
+      const source = updates.downloadSource;
+      if (state.phase !== 'available' || !state.latestVersion || !source)
         throw new Error(t('nothingToDownload'));
       updates.setActivity({ phase: 'metadata', version: state.latestVersion });
       getWindow()?.setProgressBar(2);
       updateHandoff = await stageInstaller(
         directory,
         state.latestVersion,
-        repository,
+        source,
         process.execPath,
         net.fetch.bind(net) as typeof fetch,
         {

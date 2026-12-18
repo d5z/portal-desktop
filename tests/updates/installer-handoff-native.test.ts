@@ -19,11 +19,11 @@ it.skipIf(process.platform !== 'win32')('runs the Windows installer worker after
       import { readdir, readFile, writeFile } from 'node:fs/promises';
       import path from 'node:path';
       (async () => {
-        const root = process.argv[2], asset = 'portal-desktop-9.8.7-windows-x64-Setup.exe';
+        const root = process.argv[2];
         const payload = Buffer.from('fixture payload');
-        const sums = createHash('sha256').update(payload).digest('hex') + '  ' + asset;
-        const handoff = await stageInstaller(root, '9.8.7', 'fixture/releases', process.execPath,
-          async url => new Response(url.endsWith('SHA256SUMS.txt') ? sums : payload));
+        const artifact = { downloadUrl: 'https://fixture/download', size: payload.length, sha256: createHash('sha256').update(payload).digest('hex') };
+        const handoff = await stageInstaller(root, '9.8.7', artifact, process.execPath,
+          async () => new Response(payload));
         const updates = path.join(root, 'client-updates');
         const script = path.join(updates, (await readdir(updates))[0], 'install.ps1');
         const quote = value => "'" + value.replaceAll("'", "''") + "'";
@@ -54,10 +54,10 @@ it.skipIf(process.platform !== 'win32')('runs the Windows installer worker after
 it.skipIf(process.platform !== 'win32')('rejects a worker that exits before readiness and retains its diagnostics', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-handoff-failure-'));
   try {
-    const payload = Buffer.from('fixture'), asset = 'portal-desktop-9.8.7-windows-x64-Setup.exe';
-    const sums = createHash('sha256').update(payload).digest('hex') + '  ' + asset;
-    const handoff = await stageInstaller(root, '9.8.7', 'fixture/releases', process.execPath,
-      async url => new Response(String(url).endsWith('SHA256SUMS.txt') ? sums : payload));
+    const payload = Buffer.from('fixture');
+    const artifact = { downloadUrl: 'https://fixture/download', size: payload.length, sha256: createHash('sha256').update(payload).digest('hex') };
+    const handoff = await stageInstaller(root, '9.8.7', artifact, process.execPath,
+      async () => new Response(payload));
     const updates = path.join(root, 'client-updates'), attempt = path.join(updates, (await readdir(updates))[0]);
     await writeFile(path.join(attempt, 'install.ps1'), '\ufeffexit 42');
     await expect(handoff()).rejects.toThrow('无法启动客户端安装助手');

@@ -2,8 +2,8 @@ import { translator } from '../../shared/i18n';
 
 export const messages = {
   rateLimit: {
-    en: 'GitHub rate limit reached. Try again later or open the releases page.',
-    zh: 'GitHub 更新检查已限流，请稍后重试或打开发布页。',
+    en: 'Update checks are rate limited. Try again later.',
+    zh: '更新检查已限流，请稍后重试。',
   },
   serviceUnavailable: {
     en: 'Update service unavailable (HTTP {status}). Try again or open the releases page.',
@@ -23,24 +23,15 @@ export const messages = {
   },
   unchecked: { en: 'No update check yet', zh: '尚未检查更新' },
   checking: { en: 'Checking for updates…', zh: '正在检查更新…' },
-  noPublicRelease: {
-    en: 'No public stable release found. For a private repository, sign in to view releases in a browser.',
-    zh: '尚无可公开读取的正式版本；私有仓库请在浏览器登录后查看发布页。',
-  },
   platformUnsupported: {
     en: 'No installer for your operating system or architecture. See the releases page.',
     zh: '当前系统或架构尚无配套安装包，请查看发布页。',
-  },
-  assetsPending: {
-    en: 'The installer or checksum manifest is not ready. Try again later or open the releases page.',
-    zh: '该版本的配套安装包或校验清单尚未就绪，请稍后重试或查看发布页。',
   },
   available: {
     en: 'Update available. Download it to update the client, Portal, and supervisor manually.',
     zh: '发现新版本。可手动下载并升级客户端、Portal 和守护程序。',
   },
-  noStableUpgrade: { en: 'No newer stable release available.', zh: '暂无可升级的正式版本。' },
-  current: { en: 'You have the latest stable release.', zh: '当前已是最新正式版本。' },
+  noUpdate: { en: 'No update is available.', zh: '当前没有可用更新。' },
   invalidRecovery: {
     en: 'Invalid client installation recovery record.',
     zh: '客户端安装恢复记录无效。',
@@ -92,11 +83,6 @@ export const messages = {
     en: 'Installer download failed. The original service is still running.',
     zh: '安装包下载失败，原服务未停止。',
   },
-  installerLimit: { en: 'The installer exceeds the size limit.', zh: '安装包超出大小限制。' },
-  checksumMissing: {
-    en: 'The release checksum manifest is missing or duplicated.',
-    zh: '发布包校验清单缺失或重复。',
-  },
   helperExited: {
     en: 'The installer helper exited before handoff ({status}). See install.log.',
     zh: '安装助手在交接前退出（{status}），请查看 install.log。',
@@ -105,7 +91,6 @@ export const messages = {
     en: 'Installer helper startup timed out. See install.log.',
     zh: '启动客户端安装助手超时，请查看 install.log。',
   },
-  invalidSource: { en: 'Invalid update source.', zh: '无效的更新源。' },
   verificationFailed: {
     en: 'Package verification failed. The original service is still running.',
     zh: '安装包校验失败，原服务未停止。',
@@ -119,7 +104,6 @@ export const messages = {
     zh: '无法启动客户端安装助手，请查看 install-launch.log。',
   },
   launchTimeout: { en: 'Installer helper startup timed out.', zh: '启动客户端安装助手超时。' },
-  invalidStableVersion: { en: 'Invalid stable release version.', zh: '无效的稳定版版本号。' },
   invalidManifest: {
     en: 'Invalid Portal version manifest in the package.',
     zh: '安装包中的 Portal 版本清单无效。',

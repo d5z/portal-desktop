@@ -124,9 +124,13 @@ Use `vX.Y.Z` for stable, `vX.Y.Z-beta.N` for beta and `vX.Y.Z-rc.N` for release 
 
 发布标签用 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N`，各段数字不能有前导零，基础版本须与 `package.json` 一致。GitLab 标签构建自动读取 `CI_COMMIT_TAG`。例如 `v0.1.21-rc.1` 对应版本 `0.1.21-rc.1`、渠道 `rc`。原生安装包保留数字基础版本，运行时清单的 `releaseVersion` 记录完整版本。用 `node scripts/stage-release.mjs artifacts release "$CI_COMMIT_TAG" target` 汇总三平台制品。GitHub 只对正式版执行发布和更新日志推送。
 
-The macOS and Windows upgrade tests intercept HTTPS locally. Their request log must contain exactly one release lookup, one checksum download and one installer download in that order. Other HTTPS traffic receives a local 404 and does not count as an update.
+The [desktop updater](desktop/main/updates/checker.ts) calls `GET https://beings.town/api/v1/desktop/updates` with `platform`, `arch`, the installed `current_version` without the leading `v`, and `channel`. Stable clients accept only stable releases. Beta and RC clients accept their own channel and stable. After installation the new package determines the next channel. A negative response ends the check. On failure the client keeps its version and reports the error. Both paths avoid GitHub.
 
-macOS 和 Windows 升级测试在本地拦截 HTTPS。更新日志必须依次记录一次版本查询、一次校验文件下载和一次安装包下载。其他 HTTPS 请求由本地返回 404，不计入更新次数。
+[客户端更新](desktop/main/updates/checker.ts)只查询生产环境的公开 `updates` 接口。正式版只接受正式版，Beta 和 RC 各自接受本渠道及正式版。安装正式版后，下次按 `stable` 查询。接口返回无更新时结束检查，查询失败时保留当前版本并提示重试。下载从返回的 `download_url` 进入，跟随 302，校验实际字节数和 SHA-256。重试时重新请求下载入口，不保存签名地址。
+
+Clients such as 0.1.20 and 0.1.21 still need a newer stable GitHub Release containing this updater or a manual installation. Native upgrade tests intercept HTTPS locally. Current clients request update metadata and then the installer. Older Windows baselines may request GitHub release metadata, checksums and the installer.
+
+已安装的 0.1.20 和 0.1.21 仍从 GitHub 获取更新。迁移时需通过 GitHub 发布一个包含新更新逻辑的更高正式版，或手动安装。macOS 和 Windows 升级测试在本地拦截 HTTPS，新客户端依次请求更新信息和安装包。历史 Windows 客户端仍可走 GitHub 版本查询、校验清单和安装包下载。
 
 [Release targets](scripts/release-targets.json) define the build matrix and artifact names. Change `runner` when updating the CI image. Keep `target` stable for downloads and `legacy` for retrying complete older builds. For tags that predate the target file, rerun the original push workflow to rebuild.
 
