@@ -343,12 +343,12 @@ export function createHistorySync(
           lastHistorySeq = Math.max(lastHistorySeq, cached.lastSeq);
           historyCacheSeeded = true;
           hydrated = true;
+          // Scene selection and manual refresh restore their own cached rows.
+          // Periodic cursor checks must not rehydrate archived bodies.
           if (state.historyScope === 'current')
             await restoreSceneHistory(options.selectedScene?.() || state.currentScene);
         }
       }
-      if (!hydrated && state.historyScope === 'current')
-        await restoreSceneHistory(options.selectedScene?.() || state.currentScene);
       const incremental = hydrated || (!full && lastHistorySeq > 0);
       const probe = !epochChecked;
       const startingCache = historyCache;
@@ -406,7 +406,7 @@ export function createHistorySync(
         lastHistorySeq = Math.max(lastHistorySeq, ...msgs.map((m) => Number(m.seq) || 0));
       }
       historyCacheSeeded = true;
-      cacheHistory(msgs, lastHistorySeq);
+      if (msgs.length || historyCachePending.length) cacheHistory(msgs, lastHistorySeq);
       if (state.historyLoadFailed) {
         state.historyLoadFailed = false;
         changed();

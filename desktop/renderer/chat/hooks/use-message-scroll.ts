@@ -270,10 +270,15 @@ export function useMessageScroll(
     subscribe,
     getSnapshot,
     onClickCapture(event: MouseEvent) {
-      if (!(event.target instanceof Element) || !event.target.closest('.run-activity summary'))
+      if (
+        !(event.target instanceof Element) ||
+        !event.target.closest(
+          '.run-activity summary, [data-work-plan] button, [data-work-proposal] button',
+        )
+      )
         return;
-      // Expanding a process is an explicit reading action, not new streamed
-      // content. Preserve the current viewport before details changes height.
+      // Focusing a control can scroll the row before its scroll event fires.
+      // Anchor the current viewport before expanding or collapsing the card.
       scrollLock.current = false;
       observedTop.current = container.current?.scrollTop ?? null;
       remember();

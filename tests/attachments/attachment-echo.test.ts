@@ -38,6 +38,34 @@ beforeEach(() => {
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
 async function start(){const state=new ChatState();const runtime=createChatRuntime(state);const starting=runtime.start();await vi.advanceTimersByTimeAsync(50);await starting;await vi.advanceTimersByTimeAsync(0);return {state,runtime};}
 describe('desktop attachment queue and echo',()=>{
+  it('does not fetch the whole attachment history to reconcile the current turn', async () => {
+    delivery = 'accepted';
+    history = Array.from({ length: 250 }, (_, i) => ({
+      seq: i + 1, role: 'user', scene_id: 'room',
+      content: '[attachment-message:v1:' + (i === 249 ? id : 'msg_' + String(i).padStart(64, '0')) + ']',
+    }));
+    const { runtime } = await start();
+    try {
+      expect(requests.filter(path => path.startsWith('/api/attachment-messages/')))
+        .toEqual(['/api/attachment-messages/' + id]);
+    } finally { runtime.dispose(); }
+  });
+
+  it('releases the upload and queue callbacks once the server owns the file', async () => {
+    const { state, runtime } = await start();
+    try {
+      await runtime.send('file', [{...file(), base64: '', blob: new Blob(['abc'])}]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(delivery).toBe('accepted');
+      const message = state.items.find(item => item.kind === 'message' && item.role === 'user');
+      if (message?.kind !== 'message') throw new Error('Missing upload');
+      expect(message.attachmentViews?.[0].message_id).toBe(id);
+      expect(message.attachmentUploads?.[0].blob).toBeUndefined();
+      expect(message.editQueued).toBeUndefined();
+      expect(message.moveQueued).toBeUndefined();
+      expect(message.reorderQueued).toBeUndefined();
+    } finally { runtime.dispose(); }
+  });
   it('leaves unchanged history alone on status updates and picks up newly reconciled attachment references', async () => {
     const { state, runtime } = await start();
     try {

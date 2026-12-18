@@ -218,8 +218,8 @@ it('sends only the verified originals for this upload and room, preserving posit
     await writeFile(first.file, 'edited');
     const long = guide.repeat(100);
     const paged = (await send(long)).scene_meta.guide;
-    expect(paged).toContain(second.file);
-    expect(paged).not.toContain(first.file);
+    expect(paged).toContain(JSON.stringify({ 2: second.file }));
+    expect(paged).not.toContain(JSON.stringify(first.file));
     const page = /"id":"([^"]+)"/.exec(paged)![1];
     expect(JSON.parse(proxy.sceneContext(active.endpoint, room.scene_id, page)).text).toBe(long);
 

@@ -308,6 +308,7 @@ export interface ChatSendOptions {
 }
 
 export interface ChatRuntime {
+  attachmentViewsLoaded(message: Message, views: NonNullable<Message['attachmentViews']>): void;
   updateSceneTasks(
     tasks: import('../../../shared/subagent/tasks').SceneTask[],
     subagentReady?: boolean,

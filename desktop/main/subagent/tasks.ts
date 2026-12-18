@@ -177,7 +177,19 @@ export class SceneTaskObserver {
       try {
         // Directory events also carry task-*.jsonl activity between ledger changes.
         for (const entry of target === this.file ? [target, path.dirname(target)] : [target]) {
-          const watcher = watch(entry, () => refresh(80));
+          // Before Portal creates its state directory we may be watching a busy
+          // ancestor. Only the next path component can bring the ledger closer.
+          const next = path.relative(entry, this.file).split(path.sep)[0];
+          const tasks = entry === path.dirname(this.file);
+          const watcher = watch(entry, (_, name) => {
+            if (
+              !name ||
+              entry === this.file ||
+              name.toLowerCase() === next.toLowerCase() ||
+              (tasks && /^task-.*\.jsonl$/i.test(name))
+            )
+              refresh(80);
+          });
           this.watchers.push(watcher.on('error', () => refresh(80)));
         }
         return;

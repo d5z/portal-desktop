@@ -157,6 +157,27 @@ it('observes atomic ledger replacement without polling and stops on dispose', as
     await new Promise(resolve=>setTimeout(resolve,150)); expect(listener).not.toHaveBeenCalled();
   } finally { observer.close(); await rm(directory,{recursive:true,force:true}); }
 });
+it('ignores unrelated writes while watching a missing task directory and its ledger', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'scene-task-noise-'));
+  const directory = path.join(root, 'state');
+  const listener = vi.fn();
+  const observer = new SceneTaskObserver(listener, () => new Set(['a']));
+  try {
+    await observer.configure(directory);
+    await writeFile(path.join(root, 'runtime.log'), 'log');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(listener).not.toHaveBeenCalled();
+    await mkdir(directory);
+    await writeFile(path.join(directory, 'ledger.json'), '{}');
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled(), { timeout: 3000 });
+    listener.mockClear();
+    await writeFile(path.join(directory, 'runtime.log'), 'log');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(listener).not.toHaveBeenCalled();
+    await writeFile(path.join(directory, 'ledger.json'), '{}');
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+  } finally { observer.close(); await rm(root, { recursive: true, force: true }); }
+});
 it('publishes the first task when the Portal creates its state directory after subscription', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(),'scene-task-startup-'));
   const directory = path.join(root,'state');

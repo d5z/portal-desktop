@@ -295,6 +295,18 @@ export function createSceneOutbox(
     if (index < 0) return false;
     sendQueue.splice(index, 1);
     queued.session.local.queued = Math.max(0, queued.session.local.queued - 1);
+    // A confirmed echo can keep this same bubble for the rest of the session.
+    // Release the queue closures and the separate preview copy of each upload.
+    const { message } = queued.entry;
+    message.cancelQueued = undefined;
+    message.interruptQueued = undefined;
+    message.setQueuedEditing = undefined;
+    message.editQueued = undefined;
+    message.moveQueued = undefined;
+    message.reorderQueued = undefined;
+    message.retry = undefined;
+    message.retryLabel = undefined;
+    for (const upload of message.attachmentUploads ?? []) delete upload.blob;
     if (sent) {
       if (!queued.saved.attachment) {
         state.items = [
@@ -303,11 +315,8 @@ export function createSceneOutbox(
         ];
         queued.entry.message.createdAt = queued.saved.createdAt;
       }
-      queued.entry.message.queued = false;
-      queued.entry.message.cancelQueued = undefined;
-      queued.entry.message.interruptQueued = undefined;
-      queued.entry.message.setQueuedEditing = undefined;
-      queued.entry.message.queueNotice = undefined;
+      message.queued = false;
+      message.queueNotice = undefined;
     }
     return true;
   }
@@ -411,7 +420,7 @@ export function createSceneOutbox(
             state.items = state.items.filter(
               (item) => item === next.entry.message || item.id !== 'attachment-' + view.message_id,
             );
-            messageViews.cache.set(view.message_id, view);
+            messageViews.remember(view);
             next.entry.message.attachmentViews = [view];
             next.entry.message.attachmentEndpoint = attachmentEndpoint;
             next.entry.message.queueNotice = undefined;

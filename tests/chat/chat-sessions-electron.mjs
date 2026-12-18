@@ -606,9 +606,19 @@ review: try {
   await proposal.getByRole('button',{name:/单页/}).click();
   await proposal.getByRole('button',{name:'完成范围选择'}).click();
   await proposal.getByLabel('纳入任务 3 制作下载页').uncheck();
-  const progressResponse=page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200);
   await proposal.getByRole('button',{name:'返回简要',exact:true}).click();
-  await proposal.getByRole('button',{name:'创建目标',exact:true}).click();
+  // Let the virtual list measure the collapsed card before the next click can
+  // scroll it into view. The reader must still be looking at this proposal.
+  assert(await proposal.evaluate(async card => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const viewport = document.querySelector('#messages').getBoundingClientRect();
+    const bounds = card.getBoundingClientRect();
+    return card.isConnected && bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+  }), 'Collapsing a goal draft must keep the proposal in view');
+  const [progressResponse] = await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200),
+    proposal.getByRole('button',{name:'创建目标',exact:true}).click(),
+  ]);
   const planReceipt=chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'产品官网交付'});
   await planReceipt.getByRole('status').filter({hasText:'已发给 Being'}).waitFor();
   assert(await planReceipt.getByRole('region',{name:'范围选择'}).isHidden());
@@ -616,7 +626,7 @@ review: try {
   await planReceipt.getByRole('button',{name:'编辑原草案'}).click();
   assert(await proposal.getByRole('button',{name:'返回提交记录',exact:true}).isVisible());
   assert(!(await proposal.getByLabel('纳入任务 3 制作下载页').isChecked()));
-  assert(Array.isArray((await (await progressResponse).json()).records));
+  assert(Array.isArray((await progressResponse.json()).records));
   const split=chat.getByRole('region',{name:'方案确认记录'});
   const dock=chat.getByRole('complementary',{name:'正在跟进的任务'});
   const toggle=dock.getByRole('button',{name:/^任务进度，/});

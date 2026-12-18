@@ -51,6 +51,22 @@ async function start(runtime: ReturnType<typeof createChatRuntime>) {
 }
 
 describe("scene history cache fallback", () => {
+  it('polls for new messages without reloading the same cached scene or invalidating settled rows', async () => {
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await start(runtime);
+      const revision = state.historyRevision;
+      const reads = vi.mocked(HistoryCache.prototype.readScene).mock.calls.length;
+      queries.length = 0;
+      await vi.advanceTimersByTimeAsync(21000);
+      expect(queries).toHaveLength(2);
+      expect(HistoryCache.prototype.readScene).toHaveBeenCalledTimes(reads);
+      expect(state.historyRevision).toBe(revision);
+      network = [{seq: 401, role: 'being', content: 'new reply', scene_id: 'old-room'}];
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(visible(state).at(-1)).toMatchObject({ text: 'new reply' });
+    } finally { runtime.dispose(); }
+  });
   it.each(["cache", "network"])("restores %s history without adding a trailing divider", async source => {
     vi.mocked(HistoryCache.prototype.read).mockResolvedValue(
       source === "cache" ? { messages: old, lastSeq: 3 } : null,

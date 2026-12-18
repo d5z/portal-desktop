@@ -70,7 +70,7 @@ flowchart TD
 
 [聊天历史窗口](../desktop/renderer/chat/hooks/use-history-window.ts)参考 [DeepSeek Harness 的滚动控制](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/ui-chat/src/client/chat/use-chat-scroll.ts)，将读取历史与挂载消息分开。启动时沿用最近历史条数设置。跟随底部时，时间线从最近 40 个条目开始。向上滚动到距顶约一屏半时，自动扩展 40 个条目。先使用内存和 IndexedDB 中的记录，缓存用完后以 `after` 和 `limit` 补取更早的记录，保持正向同步游标不变。切换会话或点击回到底部会取消正在进行的历史补取。
 
-[消息列表](../desktop/renderer/chat/components/messages.tsx)使用 [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer) 按消息 ID 测量行高，挂载可见行，上下各预渲染最多 5 行。每侧在一个视口高度内按实测行高取舍，保留紧邻的一行，避免窗口缩放时多条屏外长回复一起重排。向前插入时由虚拟列表保持位置，图片加载和换行由[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)保持可见段落。侧栏宽度变化时，在候选行中保留正在阅读的消息，直到滚动位置同步。提问索引也使用固定行高的虚拟列表，只解析可见问题和上下各 4 条缓冲内的 Markdown 标题。提问索引和搜索先定位虚拟行，挂载后再对齐气泡。运行 `node tests/chat/chat-history-window.mjs` 验证双向滚动、自动加载以及切换气泡和对话流布局时的阅读位置，运行 `node tests/chat/chat-render-performance.mjs` 验证流式更新。
+[消息列表](../desktop/renderer/chat/components/messages.tsx)使用 [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer) 按消息 ID 测量行高，挂载可见行，上下各预渲染最多 5 行。每侧在一个视口高度内按实测行高取舍，保留紧邻的一行，避免窗口缩放时多条屏外长回复一起重排。向前插入时由虚拟列表保持位置，图片加载和换行由[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)保持可见段落。侧栏宽度变化时，在候选行中保留正在阅读的消息，直到滚动位置同步。工作计划或提交记录切换视图前，先按当前滚动位置记录可见段落，避免卡片收起后跳回更早的消息。提问索引也使用固定行高的虚拟列表，只解析可见问题和上下各 4 条缓冲内的 Markdown 标题。提问索引和搜索先定位虚拟行，挂载后再对齐气泡。运行 `node tests/chat/chat-history-window.mjs` 验证双向滚动、自动加载以及切换气泡和对话流布局时的阅读位置，运行 `node tests/chat/chat-render-performance.mjs` 验证流式更新。
 
 [正文缓存](../desktop/renderer/chat/hooks/use-transcript-memory.ts)保留时间线最近 40 项及挂载范围上下各 12 至 19 项内的消息。预取边界每 8 项移动一次，正文读回与移出合并成一次更新。只有 IndexedDB 已提交的正文才能移出内存。场景加载期间暂停清理，等本地缓存与远端记录合并，再按当前场景的可见窗口取舍。[历史索引](../desktop/renderer/chat/history/transcript-window.ts)在跟随底部时保留最近两页（80 项），提问预览最多保留 240 个字符。阅读历史时保留起始页、最新两页及预取范围两侧各 64 项，移出窗口时一并释放消息序号和旧行高。向任一方向接近已释放的区间时，从 IndexedDB 补读最多 40 项。滚动接近旧消息时按序号读回，切换历史版本后丢弃过期结果。发送中、等待重试及尚未可靠写入的消息保留原文。搜索逐页扫描，最多保留 200 条命中摘要，跳转时再取正文和上下文。旧服务可能在首个流式片段前返回已保存的回答。流写入方保留本次提问 ID 到回复结束，按会话、相邻历史序号和完整文本核对提前到达的回答，避免重复显示。
 
@@ -116,6 +116,12 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
 
 [队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
+
+[场景协调器](../desktop/renderer/chat/runtime/scenes.ts)在首次恢复、切换场景和手动刷新时读取场景缓存。空闲轮询只检查活动流和增量历史，空结果不重载旧正文。初次向空时间线插入历史时，直接追加已排序去重的记录。已有消息时仍按序号和本地回显合并。
+
+桌面端随消息挂载读取附件详情，后台只同步最新提问、待投递记录和进行中的传输。[附件读取器](../desktop/renderer/chat/attachments/services/messages.ts)按账号共享请求，最多缓存最近写入的 100 条详情。发送队列移除条目时释放上传文件引用和队列操作，失败待重试的条目保留文件。已挂载的图片预览在卸载时释放本地对象 URL。
+
+[任务监听器](../desktop/main/subagent/tasks.ts)关注 `ledger.json` 和 `task-*.jsonl`。任务目录尚未创建时只跟踪通往它的下一级目录，避免其他日志写入触发任务和事项刷新。
 
 以聊天工具回执为例。实时事件与重放事件进入同一个 `applySceneEvent`。流实例把 `tool_result` 交给 `RunActivity`，由 `completeToolActivity` 匹配调用标识。仍有并发工具未结束时，界面继续显示执行状态。回复结束只会结束思考记录，未收到结果的工具仍待确认。
 
@@ -246,6 +252,12 @@ The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, r
 Live replies, replay, history and search share the [Being reply rules](../desktop/renderer/chat/models/being-reply.ts). When a reply begins with a closed `<thinking>` block followed by an answer on a new line, the UI shows only the answer. User input and stored history stay intact.
 
 The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) owns editing and focus. One [outbox](../desktop/renderer/chat/runtime/outbox.ts) per Being coordinates send order, attachment retries and cancellation across scenes. Its [store](../desktop/renderer/chat/runtime/queue.ts) persists unconfirmed messages. [Transport](../desktop/renderer/chat/runtime/transport.ts) prefetches history and the active stream. [Recovery](../desktop/renderer/chat/runtime/recovery.ts) classifies probes and replay events by scene. [History sync](../desktop/renderer/chat/history/sync.ts) manages pagination, cache and cursor ownership. [Local history](../desktop/renderer/chat/history/history-cache.ts) separates accounts and history epochs. With user confirmation, a legacy database contributes missing rows to a single account. Epoch changes restart sync from zero. Loading a search result leaves the sync cursor in place. [Reconciliation](../desktop/renderer/chat/history/reconcile.ts) matches local messages to persisted records.
+
+The [scene coordinator](../desktop/renderer/chat/runtime/scenes.ts) reads cached scene rows on initial restore, scene changes and manual refresh. Idle polls check active streams and incremental history without reloading archived bodies on empty responses. An empty timeline accepts sorted, deduplicated history directly. Existing timelines reconcile sequence numbers and local echoes.
+
+Desktop chat loads attachment details when rows mount. The coordinator also tracks the latest question, pending deliveries and active transfers. The [attachment reader](../desktop/renderer/chat/attachments/services/messages.ts) shares requests per account and caches the last 100 details written. Removing a queue entry releases file references and queue callbacks. Retryable entries keep their files. Mounted image previews release their local object URLs on unmount.
+
+The [task observer](../desktop/main/subagent/tasks.ts) watches `ledger.json` and `task-*.jsonl`. Until the task directory exists, it tracks the next directory on the path so unrelated log writes do not refresh tasks and work items.
 
 For a tool result, follow [stream events](../desktop/renderer/chat/runtime/stream.ts) through [run activity](../desktop/renderer/chat/models/run-activity.ts) to [call matching](../desktop/renderer/chat/models/tool-activity.ts). Each scene has its own live log. Renderers consume snapshots. A reply can end while a tool result is still outstanding.
 

@@ -687,6 +687,7 @@ export function ChatMessages({
                 ) : attachment ? (
                   <AttachmentMessageContent
                     message={item}
+                    onLoaded={runtime.attachmentViewsLoaded}
                     processing={processing}
                     endpoint={item.attachmentEndpoint || historyEndpoint}
                     cacheScope={historyStorageScope}

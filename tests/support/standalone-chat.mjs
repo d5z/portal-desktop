@@ -15,8 +15,11 @@ export async function standaloneChat(directory, { inspectSession = false } = {})
       import {IntelligentUIExamples} from './desktop/renderer/chat/components/intelligent-ui-examples';
       import {ChatApp, ChatView} from './desktop/renderer/chat/page';
       import {useChatSession} from './desktop/renderer/chat/hooks/use-chat-session';
+      import {ChatHost} from './desktop/renderer/shared/services/chat-host';
+      const host = new URLSearchParams(location.search).has('desktop_probe')
+        ? new ChatHost(location.href, { ready() {} }) : undefined;
       function SessionProbe(){
-        const session=useChatSession();
+        const session=useChatSession(undefined, host);
         window.session=session;
         return session ? <ChatView {...session} keywordNavigation mobileWeb={false}/> : null;
       }

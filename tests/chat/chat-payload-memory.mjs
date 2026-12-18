@@ -311,6 +311,53 @@ try {
     rows.slice(0, 80).map((row) => row.content),
   );
   await cold.close();
+  // Exercise the desktop coordinator as well as the mounted bubbles. A small
+  // DOM alone does not prevent a background fetch for every historical file.
+  const desktop = await browser.newPage({ viewport: { width: 1080, height: 860 } });
+  desktop.on('pageerror', (error) => errors.push(error.message));
+  await desktop.addInitScript(() => {
+    const request = window.fetch;
+    window.fetch = (url, init) => request(String(url).replace('beings://chat/', '/'), init);
+  });
+  const details = [];
+  const files = rows.map((row, i) => i % 2 ? row : {
+    ...row, content: '[attachment-message:v1:msg_' + String(row.seq).padStart(64, '0') + ']',
+  });
+  await desktop.route('**/api/history**', (route) => {
+    const after = Number(new URL(route.request().url()).searchParams.get('after'));
+    return route.fulfill({ json: { messages: files.filter(row => row.seq > after) } });
+  });
+  await desktop.route('**/api/attachment-messages**', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1);
+    if (id === 'attachment-messages') return route.fulfill({ json: { messages: [] } });
+    const seq = Number(id.slice(4));
+    details.push(seq);
+    return route.fulfill({ json: {
+      version: 1, message_id: id, channel: 'portal', scene_id: 'memory', created_at: 1,
+      delivery_status: 'accepted', parts: [{ type: 'text', text: 'attachment body ' + seq }],
+    } });
+  });
+  url.searchParams.set('history_scope', 'https://example.invalid/memory');
+  url.searchParams.set('desktop_probe', '1');
+  url.searchParams.set('history_limit', String(count));
+  await desktop.goto(url.href);
+  await desktop.waitForFunction(() => {
+    const state = window.session?.state;
+    return state?.desktop && state.items.length === 80 &&
+      state.items.find(row => row.historySeq === 399)?.attachmentViews?.length;
+  });
+  assert.ok(details.length < 40, 'Do not fetch attachments outside the initial window');
+  assert.ok(!details.includes(1));
+  await desktop.locator('#messages').hover();
+  for (let i = 0; i < count / 20 && !(await desktop.locator('[data-history-seq="1"]').count()); i++) {
+    await desktop.mouse.wheel(0, -1000000);
+    await desktop.waitForTimeout(130);
+  }
+  await desktop.locator('[data-history-seq="1"] .attachment-message').waitFor();
+  await desktop.waitForFunction(() =>
+    window.session.state.items.find(row => row.historySeq === 1)?.attachmentViews?.length);
+  assert.equal(details.filter(seq => seq === 1).length, 1);
+  await desktop.close();
   assert.deepEqual(errors, []);
   console.log('PASS body eviction, reverse read, tool detail demand, reopen and scene switch', {
     first,
