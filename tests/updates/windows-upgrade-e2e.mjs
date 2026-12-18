@@ -46,9 +46,10 @@ const historicalSetup = process.env.PORTAL_DESKTOP_BASELINE_SETUP;
 if (process.env.PORTAL_DESKTOP_REQUIRE_HISTORICAL_BASELINE === '1') {
   assert(historicalSetup && process.env.PORTAL_DESKTOP_BASELINE_VERSION, 'Release validation requires a verified historical installer and version.');
 }
+// Artifact builds need a valid older fixture even when the new patch number is zero.
 const previous = historicalSetup
   ? (process.env.PORTAL_DESKTOP_BASELINE_VERSION || path.basename(historicalSetup).match(/^portal-desktop-(\d+\.\d+\.\d+)-windows-x64-Setup\.exe$/)?.[1])
-  : pkg.version.replace(/\d+$/, value => String(Number(value) - 1));
+  : '0.0.1';
 assert(previous, 'Specify PORTAL_DESKTOP_BASELINE_VERSION for a historical installer with a nonstandard filename.');
 assert.match(previous, /^\d+\.\d+\.\d+$/);
 const packaged = path.dirname(await desktopExecutable());

@@ -60,8 +60,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   await copyFile(zip, path.join(output, `portal-desktop-${version}-${label}.zip`));
   await copyFile(metadata, path.join(output, `runtime-bundle-${label}.json`));
   if (platform === 'darwin') {
-    // Signature, mount/copy installation and ZIP parity are checked on macOS
-    // before this artifact is uploaded. Both formats ship in the same release.
+    // The native build checks DMG installation and ZIP parity before upload.
     const dmg = exactlyOne(contents.filter(f => f.endsWith('.dmg')), 'macOS DMG');
     await copyFile(dmg, path.join(output, `portal-desktop-${version}-${label}.dmg`));
   }

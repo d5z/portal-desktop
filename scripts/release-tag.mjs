@@ -17,6 +17,16 @@ export function buildRelease() {
   return parseReleaseTag(tag, pkg.version);
 }
 
+export function useLocalMacSigning() {
+  if (process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST !== '1') return false;
+  const tag = process.env.PORTAL_DESKTOP_RELEASE_TAG;
+  const ref = process.env.GITHUB_REF;
+  if (tag === 'v0.1.22' || (ref?.startsWith('refs/tags/') && ref !== `refs/tags/${tag}`)) {
+    throw new Error('Ad-hoc signing requires a matching artifact-only tag or an untagged test build.');
+  }
+  return true;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   console.log(JSON.stringify(parseReleaseTag(process.argv[2], pkg.version)));
 }

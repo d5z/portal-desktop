@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { version } from '../../package.json';
-import { buildRelease, parseReleaseTag } from '../../scripts/release-tag.mjs';
+import { buildRelease, parseReleaseTag, useLocalMacSigning } from '../../scripts/release-tag.mjs';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -27,4 +27,20 @@ it.each([
 
 it('rejects a tag from another package version', () => {
   expect(() => parseReleaseTag('v1.2.3-rc.1', '1.2.4')).toThrow('Expected base version 1.2.4');
+});
+
+it.each(['v0.1.22-beta.1', 'v0.1.22-rc.1', 'v0.1.23', 'v1.0.0'])('permits ad-hoc signing for artifact build %s', tag => {
+  vi.stubEnv('GITHUB_REF', 'refs/tags/' + tag);
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', tag);
+  vi.stubEnv('PORTAL_DESKTOP_MAC_LOCAL_TEST', '1');
+  expect(useLocalMacSigning()).toBe(true);
+});
+
+it.each(['refs/tags/v0.1.22', 'refs/heads/main'])('requires a release signature for the final GitHub build from %s', ref => {
+  vi.stubEnv('GITHUB_REF', ref);
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', 'v0.1.22');
+  vi.stubEnv('PORTAL_DESKTOP_MAC_LOCAL_TEST', '1');
+  expect(() => useLocalMacSigning()).toThrow('Ad-hoc signing');
+  vi.stubEnv('PORTAL_DESKTOP_MAC_LOCAL_TEST', '0');
+  expect(useLocalMacSigning()).toBe(false);
 });

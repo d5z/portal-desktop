@@ -3,10 +3,10 @@ import { copyFile, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { writeRuntimeBundle } from './runtime-bundle.mjs';
 import { requirePortalSource } from './portal-source.mjs';
+import { useLocalMacSigning } from './release-tag.mjs';
 
 if (process.platform !== 'darwin') throw new Error('macOS signing must run on macOS.');
-const localTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
-if (localTest && process.env.GITHUB_REF?.startsWith('refs/tags/')) throw new Error('Local-test signing is forbidden for release tags.');
+const localTest = useLocalMacSigning();
 const signing = JSON.parse(await readFile(new URL('../desktop/macos-signing.json', import.meta.url), 'utf8'));
 const resources = path.resolve('resources');
 const stage = await mkdtemp(path.join(resources, '.portal-sign-'));

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, readdir, readlink, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { macInstallLocation, validateMacApp } from '../../desktop/main/updates/mac-package';
 import { command } from '../../desktop/main/portal/command';
-import { macDmgIdentifier, verifyMacSignature } from '../../desktop/main/updates/mac-signature';
+import * as signature from '../../desktop/main/updates/mac-signature';
 import { stageInstaller } from '../../desktop/main/updates/manual-installer';
 
 // Deep equality enumerates every Buffer byte and can exhaust the CI worker's
@@ -18,8 +18,15 @@ async function fileSha256(file: string) {
   return hash.digest('hex');
 }
 
-it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_MAC_PACKAGE_TESTS !== '1')(
+const mode = process.env.PORTAL_DESKTOP_MAC_PACKAGE_TESTS;
+it.skipIf(process.platform !== 'darwin' || (mode !== '1' && mode !== 'adhoc'))(
   'installs the signed DMG and stages its matching Release ZIP without launching another client', async () => {
+    if (mode === 'adhoc') {
+      // Check the actual seals and identifiers without requiring a Developer ID in artifact builds.
+      vi.spyOn(signature, 'verifyMacSignature').mockImplementation(async (file, identifier) => {
+        await command('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=identifier "${identifier}"`, file], undefined, 120_000);
+      });
+    }
     const { version, productName } = JSON.parse(await readFile('package.json', 'utf8'));
     const out = path.resolve(process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out');
     const name = `${productName}-darwin-${process.arch}`;
@@ -31,7 +38,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_MAC_PACKAG
     expect(metadata).toBe(await readFile('resources/runtime-bundle.json', 'utf8'));
     expect(bundle.clientVersion).toBe(version);
     const dmg = path.join(out, 'make', `${productName}-${version}-${process.arch}.dmg`);
-    await verifyMacSignature(dmg, macDmgIdentifier);
+    await signature.verifyMacSignature(dmg, signature.macDmgIdentifier);
     await command('/usr/bin/hdiutil', ['verify', dmg]);
     const archive = path.join(out, 'make/zip/darwin', process.arch, `${name}-${version}.zip`);
     const artifact = { downloadUrl: 'https://fixture/download', size: (await stat(archive)).size, sha256: await fileSha256(archive) };

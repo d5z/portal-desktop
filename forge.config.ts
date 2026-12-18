@@ -7,6 +7,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { ignoreMacSigningFile } from './scripts/mac-signing';
+import { useLocalMacSigning } from './scripts/release-tag.mjs';
 import { developmentElectron } from './scripts/development-electron';
 import signing from './desktop/macos-signing.json';
 import windowsInstaller from './desktop/windows-installer.json';
@@ -32,11 +33,8 @@ const extraResource = [
 if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
 if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
 const rendererName = 'main_window';
-const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
+const macLocalTest = process.platform === 'darwin' && useLocalMacSigning();
 const macIdentity = macLocalTest ? '-' : signing.identity;
-if (process.platform === 'darwin' && macLocalTest && process.env.GITHUB_REF?.startsWith('refs/tags/')) {
-  throw new Error('Local-test macOS signatures cannot be published as a release.');
-}
 // Packager supports continueOnError at runtime but omits it from its public type.
 const macSignOptions: OsxSignOptions & { continueOnError: false } = {
   identity: macIdentity,

@@ -6,3 +6,4 @@ interface ReleaseTag {
 }
 export function parseReleaseTag(tag: string, expectedBase?: string): ReleaseTag;
 export function buildRelease(): ReleaseTag;
+export function useLocalMacSigning(): boolean;
