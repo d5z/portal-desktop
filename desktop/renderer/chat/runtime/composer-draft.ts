@@ -1,3 +1,4 @@
+import { chatImageMime, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
 import { composerGuide } from '../services/composer-command-context';
 import { formatTime } from '../history/reconcile';
@@ -42,7 +43,7 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const desktop = state.desktop;
+      const desktop = state.desktop && !state.params.has('home_session');
       const maxBytes = desktop ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
@@ -51,7 +52,14 @@ export function createComposerDraft(
         );
         continue;
       }
-      if (desktop) {
+      if (inlineBytes([...pendingFiles, file], desktop) > MAX_CHAT_REQUEST_BYTES) {
+        addMessage(
+          'system',
+          t('chatRequestTooLarge', { value: MAX_CHAT_REQUEST_BYTES / 1024 / 1024 }),
+        );
+        continue;
+      }
+      if (desktop && !chatImageMime.test(file.type)) {
         const pending: PendingAttachment = {
           draftId: nextId(),
           name: file.name,
@@ -60,9 +68,6 @@ export function createComposerDraft(
           base64: '',
           blob: file,
         };
-        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
-          pending.previewUrl = URL.createObjectURL(file);
-        }
         const reading = (
           state.host
             ? (window.beings.registerAttachmentSource?.(file) ?? Promise.resolve(undefined))
@@ -99,8 +104,14 @@ export function createComposerDraft(
         };
         reader.onload = () => {
           if (!lifetime.aborted && pendingFiles.includes(pending)) {
-            const result = typeof reader.result === 'string' ? reader.result : '';
-            pending.base64 = result.split(',')[1] || result;
+            if (reader.result instanceof ArrayBuffer) {
+              // IndexedDB can keep a File tied to its source path. Snapshot the actual
+              // bytes so queued sends and previews survive moving the original.
+              pending.blob = new Blob([reader.result], { type: file.type });
+              pending.previewUrl = URL.createObjectURL(pending.blob);
+            } else if (reader.result) {
+              pending.base64 = reader.result.split(',')[1] || reader.result;
+            }
             pending.loading = false;
             renderPendingFiles();
           }
@@ -126,7 +137,8 @@ export function createComposerDraft(
         pendingFileReads.delete(reading);
       });
       try {
-        reader.readAsDataURL(file);
+        if (desktop) reader.readAsArrayBuffer(file);
+        else reader.readAsDataURL(file);
       } catch {
         fail();
       }

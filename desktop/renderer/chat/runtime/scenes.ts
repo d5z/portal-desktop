@@ -295,6 +295,7 @@ export function createSceneRuntime(
     attachmentEndpoint,
     messageViews,
     desktopAttachments,
+    historyCache: () => owner.runtime.historySearchCache(),
   });
   const sceneStatus = (session: SceneSession): ChatSceneActivity | null => {
     const status = session.runtime.sceneActivity();

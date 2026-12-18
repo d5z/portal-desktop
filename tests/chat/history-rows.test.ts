@@ -12,6 +12,13 @@ describe('durable history rows', () => {
     expect(mergeHistoryRow(result[0],row)).toEqual(result[0]);
     expect(normalizeHistoryRows([{...row,scene_meta:{client_ref:'not-a-message'}}])).toEqual([row]);
   });
+  it('keeps only the caption and local image reference in structured history rows', () => {
+    const ref = 'img_' + crypto.randomUUID();
+    const content = [{type:'text',text:'caption'},{type:'image',media_type:'image/png',data:'YWJj'}];
+    const rows=normalizeHistoryRows([{seq:3,role:'user',content,scene_meta:{client_ref:ref}}]);
+    expect(rows).toEqual([{seq:3,role:'user',content:'caption',attachmentRef:ref}]);
+    expect(normalizeHistoryRows(rows,true)).toEqual(rows);
+  });
   it('retains readable cached content when a later snapshot is blank, and accepts a repaired reply', () => {
     const previous = { seq: 2, role: 'assistant', content: 'saved reply', scene_id: 'room' };
     for (const content of ['', ' \n ']) {

@@ -131,6 +131,14 @@ export const messages = {
     en: 'Up to 100 attachments per message.',
     zh: '每条消息最多添加 100 个附件',
   },
+  chatRequestTooLarge: {
+    en: 'The encoded message exceeds {value} MiB. Send fewer files or shorten the text.',
+    zh: '消息编码后超过 {value} MiB，请减少附件或缩短文字。',
+  },
+  chatEncodingFailed: {
+    en: 'Unable to encode this message. Check the attachments and try again.',
+    zh: '消息编码失败，请检查附件后重试。',
+  },
   attachmentLimit: {
     en: 'Each attachment must be {value} MiB or smaller. {name}',
     zh: '每个附件最大 {value} MiB：{name}',
@@ -382,6 +390,10 @@ export const messages = {
   rejectedWithCode: { en: 'Submission rejected: {code}', zh: '提交未受理：{code}' },
   submissionRejected: { en: 'Submission rejected', zh: '提交未受理' },
   emptyFile: { en: 'Cannot add empty file “{name}”.', zh: '不能添加空文件：{name}' },
+  unableToCacheImages: {
+    en: 'Image previews could not be saved on this device.',
+    zh: '未能在本机保存图片预览。',
+  },
   attachmentReadError: {
     en: '⚠ Unable to read attachment “{name}”.',
     zh: '⚠ 无法读取附件：{name}',

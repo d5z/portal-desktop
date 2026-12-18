@@ -1,4 +1,7 @@
+import { chatImageMime, imageMessageId } from '../../../shared/chat/content';
+import type { HistoryCache } from '../history/history-cache';
 import { ChatOverlayRoot } from '../../shared/components/chat-host';
+import { RemoteImageGalleryPreview } from '../../shared/components/remote-image';
 import { ImageViewer } from '../../shared/components/image-viewer';
 import { AttachmentRows, PhotoGrid } from '../../shared/components/attachment-layout';
 import { localized, listSeparator } from '../../../shared/i18n';
@@ -32,7 +35,7 @@ const delivery = localized(
       cancelled: commonText('canceled'),
     }) as const,
 );
-export const isPreviewImage = (mime = '') => /^image\/(png|jpeg|gif|webp)$/.test(mime);
+export const isPreviewImage = (mime = '') => chatImageMime.test(mime);
 
 function renderAttachmentRuns<T>(
   items: T[],
@@ -78,11 +81,14 @@ export function hasAttachmentMessage(message: Message) {
     !!message.attachmentViews?.length ||
     (message.role === 'user' &&
       (!!message.attachmentUploads?.length ||
+        !!message.attachmentRef ||
+        !!message.missingImage ||
         messageReferences(message.text, message.attachmentRef).length > 0))
   );
 }
 type AttachmentMessageProps = {
   message: Message;
+  imageCache?: HistoryCache;
   onLoaded?: (message: Message, views: AttachmentMessage[]) => void;
   processing?: ReturnType<typeof attachmentProcessing>;
 };
@@ -144,15 +150,74 @@ export function originalMessageText(message: Message) {
   );
   return (
     text?.join('\n') ??
-    (message.attachmentUploads?.length && !message.attachmentOnly
+    ((message.attachmentUploads?.length ||
+      message.missingImage ||
+      imageMessageId.test(message.attachmentRef ?? '')) &&
+    !message.attachmentOnly
       ? message.text
       : hasAttachmentMessage(message)
         ? ''
         : message.text)
   );
 }
+function DirectImages({ message, imageCache }: AttachmentMessageProps) {
+  const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
+  const [selected, select] = useState<string>();
+  const { attachmentRef, sceneId, attachmentUploads } = message;
+  useEffect(() => {
+    const live = attachmentUploads?.flatMap((file) =>
+      file.direct && file.blob ? [{ name: file.name, blob: file.blob }] : [],
+    );
+    let active = true;
+    const urls: string[] = [];
+    const show = (files: { name: string; blob: Blob }[]) => {
+      if (!active) return;
+      setImages(
+        files.map((file) => {
+          const src = URL.createObjectURL(file.blob);
+          urls.push(src);
+          return { ...file, src };
+        }),
+      );
+    };
+    if (live?.length) show(live);
+    else if (attachmentRef && imageCache)
+      void imageCache.readImages(sceneId ?? '', attachmentRef).then(show, () => show([]));
+    else show([]);
+    return () => {
+      active = false;
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [attachmentRef, sceneId, attachmentUploads, imageCache]);
+  if (!images) return null;
+  if (!images.length)
+    return imageMessageId.test(attachmentRef ?? '') ? (
+      <small>{commonText('unableToLoadImage')}</small>
+    ) : null;
+  const photos = images.map((image) => (
+    <AttachmentImageUpload
+      key={image.src}
+      {...image}
+      open={images.length > 1 ? () => select(image.src) : undefined}
+    />
+  ));
+  return (
+    <>
+      {photos.length > 1 ? <PhotoGrid photos={photos} /> : photos}
+      {selected && (
+        <RemoteImageGalleryPreview
+          items={images}
+          initialSrc={selected}
+          onClose={() => select(undefined)}
+        />
+      )}
+    </>
+  );
+}
+
 export function AttachmentMessageContent({
   message,
+  imageCache,
   onLoaded,
   processing = attachmentProcessing(message),
   endpoint = message.attachmentEndpoint || '',
@@ -161,10 +226,32 @@ export function AttachmentMessageContent({
   const { ref, ready } = useNearViewport<HTMLDivElement>(
     !!message.attachmentUploads?.length || !!message.attachmentViews?.length,
   );
+  const direct = message.missingImage || imageMessageId.test(message.attachmentRef ?? '');
   return (
     <div ref={ref} className="attachment-message-host">
-      {ready ? (
+      {ready && direct ? (
+        <div className="content attachment-message">
+          <div>
+            {message.missingImage ? (
+              <small>{commonText('unableToLoadImage')}</small>
+            ) : (
+              <DirectImages key={message.attachmentRef} message={message} imageCache={imageCache} />
+            )}
+            {!message.attachmentOnly && message.text && (
+              <div className="attachment-caption">
+                <div className="attachment-message-copy">
+                  <p className="attachment-original-text">
+                    <CommandMessageText text={message.text} />
+                  </p>
+                </div>
+                <MessageCaptionAnchor />
+              </div>
+            )}
+          </div>
+        </div>
+      ) : ready ? (
         <LoadedAttachmentMessage
+          imageCache={imageCache}
           message={message}
           onLoaded={onLoaded}
           processing={processing}
@@ -180,6 +267,7 @@ export function AttachmentMessageContent({
   );
 }
 function LoadedAttachmentMessage({
+  imageCache,
   message,
   onLoaded,
   processing,
@@ -196,7 +284,7 @@ function LoadedAttachmentMessage({
   // Keep the same object URLs across the upload -> server message transition.
   useLayoutEffect(() => {
     const images = (message.attachmentUploads || []).map((file) =>
-      file.blob && isPreviewImage(file.mime)
+      !file.direct && file.blob && isPreviewImage(file.mime)
         ? { src: URL.createObjectURL(file.blob), blob: file.blob }
         : undefined,
     );
@@ -469,6 +557,9 @@ function LoadedAttachmentMessage({
         }
         return (
           <div key={view.message_id}>
+            {message.attachmentRef === view.message_id && (
+              <DirectImages message={message} imageCache={imageCache} />
+            )}
             {view.channel !== 'portal' && (
               <small>
                 {view.channel} · {view.scene_label}

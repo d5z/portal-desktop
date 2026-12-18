@@ -55,7 +55,10 @@ export function createChatTransport(
     const chatSend = path.endsWith('/api/chat/stream') && init.method === 'POST';
     const payload =
       chatSend && (guides || options.beforeSend) ? JSON.parse(init.body as string) : undefined;
-    const report = payload && !homeChat ? await options.beforeSend?.(payload.message) : undefined;
+    const report =
+      payload && !homeChat
+        ? await options.beforeSend?.(payload.message ?? payload.content[0]?.text ?? '')
+        : undefined;
     const pending = chatSend ? guides?.prepare(payload.scene_meta.guide ?? '') : undefined;
     if (pending && pending.guide !== payload.scene_meta.guide) {
       payload.scene_meta.guide = pending.guide;
@@ -148,6 +151,7 @@ export function createChatTransport(
     scene = state.currentScene,
     guide = '',
     attachment?: AttachmentContext,
+    webImageRef?: string,
   ) {
     const meta = { ...(guide && { guide }) };
     if (homeChat) return { scene_meta: meta };
@@ -163,7 +167,12 @@ export function createChatTransport(
     );
     return {
       scene_id: scene.sceneId || (identity ? `loom-${identity}` : null),
-      scene_meta: { client: 'loom/1.8.2', scene_label: scene.sceneLabel || 'Loom', ...meta },
+      scene_meta: {
+        client: 'loom/1.8.2',
+        scene_label: scene.sceneLabel || 'Loom',
+        ...(webImageRef && { client_ref: webImageRef }),
+        ...meta,
+      },
     };
   }
   async function sendRequest(

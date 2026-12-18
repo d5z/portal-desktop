@@ -1,4 +1,6 @@
 import type { StreamContext, StreamOptions } from './types';
+import { imagePreviews } from '../attachments/services/image-previews';
+import { chatContent, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import type { AttachmentContext } from '../../../shared/chat/guide';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
@@ -22,7 +24,7 @@ export function createMessageSender(
   { state, turn, lifetime, transport, changed }: StreamContext,
   options: Pick<
     StreamOptions,
-    'prepareMessage' | 'transitionNotice' | 'finishRoutes' | 'onWorkUncertain'
+    'prepareMessage' | 'transitionNotice' | 'finishRoutes' | 'onWorkUncertain' | 'historyOwner'
   >,
   {
     activity,
@@ -150,16 +152,50 @@ export function createMessageSender(
     finalizeSendCleanup();
   }
 
+  function attachWebImages(
+    message: Message | null | undefined,
+    files: Attachment[],
+    caption: string,
+    ref?: string,
+  ) {
+    if (!message || !ref) return;
+    const images = imagePreviews(files);
+    message.attachmentRef = ref;
+    message.attachmentOnly = !caption;
+    message.attachmentUploads = images.map(({ name, blob }) => ({
+      name,
+      blob,
+      direct: true,
+      mime: blob.type,
+      size: blob.size,
+    }));
+    const cache = (options.historyOwner() ?? history).historySearchCache();
+    return () => {
+      void cache
+        .saveImages(message.sceneId ?? '', ref, images)
+        .catch(() => false)
+        .then((stored) => {
+          if (lifetime.aborted) return;
+          if (stored) {
+            for (const upload of message.attachmentUploads ?? []) delete upload.blob;
+          } else {
+            message.queueNotice = t('unableToCacheImages');
+            changed();
+          }
+        });
+    };
+  }
+
   async function spliceSend(
-    text: string,
+    spliceMsg: string,
     files: Attachment[],
     sendOptions: StreamSendOptions,
     guide: string,
+    body: string,
+    webImageRef?: string,
   ) {
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
-    const spliceMsg = (text || '').trim();
-    if (!spliceMsg && !files.length && !sendOptions.attachmentContext) return;
     const request = ++submission;
     const previousRun = turn.pendingReply && turn.run;
     turn.unresolvedReply = null;
@@ -168,6 +204,7 @@ export function createMessageSender(
       sendOptions.queuedMessage,
       spliceMsg || `[${files.length} file(s)]`,
     );
+    const saveWebImages = attachWebImages(localMessage, files, spliceMsg, webImageRef);
     noteLocalEcho('user', spliceMsg, state.currentScene, localMessage);
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
       clearComposer();
@@ -179,19 +216,7 @@ export function createMessageSender(
         method: 'POST',
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: spliceMsg,
-          session_id: turn.sessionId,
-          ...browserScenePayload(state.currentScene, guide, sendOptions.attachmentContext),
-          ...(files.length
-            ? {
-                attachments: files.map((f) => ({
-                  media_type: f.type || 'application/octet-stream',
-                  data: f.base64,
-                })),
-              }
-            : {}),
-        }),
+        body,
       });
     } catch (e) {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
@@ -200,6 +225,7 @@ export function createMessageSender(
         addMessageNotice(t('deliveryUnconfirmedCheckHistory'), localMessage);
       return;
     }
+    if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(
@@ -294,9 +320,42 @@ export function createMessageSender(
     const hint = sendOptions.guide ?? composer.requestGuide(text, sendOptions);
     if (hint === null) return;
     const guide = [hint, sendOptions.attachmentContext?.guide].filter(Boolean).join('\n');
+    const msg = (text || '').trim();
+    const filesToSend = filesOverride ?? composer.snapshot();
+    if (!msg && !filesToSend.length && !sendOptions.attachmentContext) return;
+    const sendingScene = { ...state.currentScene };
+    const content = chatContent(msg, filesToSend, homeChat);
+    const webImageRef =
+      !state.desktop && 'content' in content
+        ? (sendOptions.queuedMessage?.attachmentRef ?? 'img_' + crypto.randomUUID())
+        : undefined;
+    // A local encoding failure cannot have reached Heart. Keep it retryable and
+    // leave an unqueued draft intact, including during an interrupt.
+    let body: string;
+    try {
+      body = JSON.stringify({
+        ...content,
+        ...browserScenePayload(sendingScene, guide, sendOptions.attachmentContext, webImageRef),
+        ...(turn.sessionId && { session_id: turn.sessionId }),
+      });
+    } catch {
+      if (sendOptions.attachmentDelivery) throw new Error(t('chatEncodingFailed'));
+      addMessage('system', t('chatEncodingFailed'));
+      return;
+    }
+    if (
+      filesToSend.length &&
+      body.length * 3 > MAX_CHAT_REQUEST_BYTES &&
+      new Blob([body]).size > MAX_CHAT_REQUEST_BYTES
+    ) {
+      const detail = t('chatRequestTooLarge', { value: MAX_CHAT_REQUEST_BYTES / 1024 / 1024 });
+      if (sendOptions.attachmentDelivery) throw new Error(detail);
+      addMessage('system', detail);
+      return;
+    }
     // A queued message can be promoted while the previous reply awaits history.
     if (turn.streaming || turn.pendingReply) {
-      await spliceSend(text, filesOverride || composer.snapshot(), sendOptions, guide);
+      await spliceSend(msg, filesToSend, sendOptions, guide, body, webImageRef);
       return;
     }
     // A new turn supersedes the previous terminal activity marker. Keep the
@@ -309,13 +368,9 @@ export function createMessageSender(
     }
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
-    const sendingScene = { ...state.currentScene };
     turn.stopped = false;
     const { isManualRetry = false } = sendOptions;
-    const msg = (text || '').trim();
     const fromQueue = Array.isArray(filesOverride) && !isManualRetry;
-    const filesToSend = Array.isArray(filesOverride) ? filesOverride : composer.snapshot();
-    if (!msg && !filesToSend.length && !sendOptions.attachmentContext) return;
     const request = ++submission;
     admitted = request;
     if (!isManualRetry) options.prepareMessage(msg);
@@ -334,6 +389,7 @@ export function createMessageSender(
     const localMessage = isManualRetry
       ? sendOptions.queuedMessage
       : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
+    const saveWebImages = attachWebImages(localMessage, filesToSend, msg, webImageRef);
     transcript.resetReply(localMessage?.id);
     turn.pendingReply = {
       baseline: replyBaseline,
@@ -353,22 +409,6 @@ export function createMessageSender(
     showThinkingIndicator();
     turn.streaming = true;
     publishStreamState();
-
-    const body: {
-      message: string;
-      session_id?: string;
-      attachments?: { media_type: string; data: string }[];
-    } = {
-      message: msg,
-      ...browserScenePayload(sendingScene, guide, sendOptions.attachmentContext),
-    };
-    if (turn.sessionId) body.session_id = turn.sessionId;
-    if (filesToSend.length) {
-      body.attachments = filesToSend.map((f) => ({
-        media_type: f.type || 'application/octet-stream',
-        data: f.base64,
-      }));
-    }
 
     let res;
     turn.reader = new AbortController();
@@ -398,7 +438,7 @@ export function createMessageSender(
               ? { 'X-Portal-Scene-Id': sendingScene.sceneId }
               : {}),
           },
-          body: JSON.stringify(body),
+          body,
           signal: sendController.signal,
         },
         !sendOptions.attachmentDelivery && !homeChat && !workRequest,
@@ -444,6 +484,7 @@ export function createMessageSender(
       res.body?.cancel().catch(() => {});
       return;
     }
+    if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(

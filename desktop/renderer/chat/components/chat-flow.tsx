@@ -105,7 +105,11 @@ export function ChatFlow({
       (item) =>
         item.kind === 'message' &&
         item.role !== 'system' &&
-        (item.text || item.attachmentUploads?.length || item.attachmentViews?.length),
+        (item.text ||
+          item.attachmentRef ||
+          item.missingImage ||
+          item.attachmentUploads?.length ||
+          item.attachmentViews?.length),
     );
     const tail = visibleItems[end]?.id;
     previous.current = { scope, tail };
@@ -129,7 +133,11 @@ export function ChatFlow({
       if (
         item.kind !== 'message' ||
         item.role === 'system' ||
-        (!item.text && !item.attachmentUploads?.length && !item.attachmentViews?.length) ||
+        (!item.text &&
+          !item.attachmentRef &&
+          !item.missingImage &&
+          !item.attachmentUploads?.length &&
+          !item.attachmentViews?.length) ||
         (!item.streaming &&
           state.sendingMessageId !== item.id &&
           (item.historySeq || !item.createdAt || Math.abs(now - item.createdAt) > 2000))
