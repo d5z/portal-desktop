@@ -15,7 +15,7 @@ import { workProjectName } from '../projects';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { PluginWorkProject } from '../../../../plugins/sdk';
-import { workSnapshot } from '../queries/snapshot';
+import { hasWorkProject, workSnapshot } from '../queries/snapshot';
 import { workTaskSummary } from '../queries/tasks';
 import { activeRunRoots } from '../runs/lifecycle';
 import type { WorkEndpoint, WorkState } from '../runtime';
@@ -256,16 +256,7 @@ export async function projectRequest(
     throw new AgentError(t('invalidProjectRequest'), 400);
   if (Object.hasOwn(input, 'name')) {
     const name = workProjectName(input.name);
-    const local = await ctx.projects.list(runtime.endpoint);
-    const snapshot = !local.some((project) => project.id === id)
-      ? await workSnapshot(ctx)
-      : undefined;
-    if (
-      ctx.current().endpoint !== runtime.endpoint ||
-      (snapshot && snapshot.endpoint !== runtime.endpoint)
-    )
-      throw new AgentError(t('connectionChanged'), 409);
-    if (!(snapshot?.projects || local).some((project) => project.id === id))
+    if (!(await hasWorkProject(ctx, runtime.endpoint, id)))
       throw new AgentError(t('projectNotSynced'), 404);
     // Store the display name against the current project ID.
     await ctx.items

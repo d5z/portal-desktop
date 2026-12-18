@@ -26,7 +26,12 @@
 
   #messages
     :where(.message.being .message-bubble-body)
-    .content:not([data-inline-delivery], [data-delivered-files-only], .attachment-message) {
+    .content:not(
+      [data-inline-delivery],
+      [data-delivered-files-only],
+      .attachment-message,
+      .message-push-bubble *
+    ) {
     box-shadow: var(--dialogue-shadow);
   }
   #messages .message.user .message-bubble-body {
@@ -200,6 +205,9 @@
     animation: delivery-delay 400ms step-end;
   }
 
+  #messages .message .content p > [data-slot='file-card'] {
+    --file-card-margin: var(--space-sm);
+  }
   #messages .message [data-slot='file-card']:not([data-layout='list']) {
     background: var(--dialogue-card);
     box-shadow: var(--dialogue-shadow);
@@ -629,10 +637,12 @@
     .delivered-copy:not(:empty) {
       max-width: 100%;
       box-sizing: border-box;
-      border-radius: var(--chat-text-bubble-radius);
-      background: var(--chat-being-bubble);
-      padding: var(--chat-bubble-padding-block) var(--chat-bubble-padding-inline);
-      box-shadow: var(--dialogue-shadow);
+      &:not(.message-push-bubble *) {
+        border-radius: var(--chat-text-bubble-radius);
+        background: var(--chat-being-bubble);
+        padding: var(--chat-bubble-padding-block) var(--chat-bubble-padding-inline);
+        box-shadow: var(--dialogue-shadow);
+      }
     }
   }
   .content > [data-slot='delivered-files'][data-inline] {

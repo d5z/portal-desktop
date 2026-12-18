@@ -929,6 +929,10 @@ export const messages = {
   addToChat: { en: 'Add to chat', zh: '添加到聊天' },
   referenceTruncated: { en: '\n[Reference truncated]', zh: '\n[引用已截取]' },
   progressLabel: { en: 'Task progress, {status}', zh: '任务进度，{status}' },
+  moveTaskProgress: {
+    en: 'Drag or use the arrow keys to move the task progress window.',
+    zh: '拖动或用方向键移动事项小窗。',
+  },
   inProgressCount: { en: '{count} in progress', zh: '{count} 项进行中' },
   tasksCompleted: { en: '{count} completed', zh: '{count} 项已完成' },
   imagesGenerated: { en: 'Generated {count} / {total}', zh: '已生成 {count} / {total} 张' },

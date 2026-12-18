@@ -216,10 +216,12 @@ review: try {
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
   if (dockSpacing) {
+    const viewport = () => chat.locator('#messages').boundingBox();
+    const beforeDock = await viewport();
     const scene = await page.evaluate(async () => (await window.beings.snapshot()).chatScene.scene_id);
     await application.evaluate(async (_, { scene, directory }) => {
       const { work } = globalThis.fixture;
-      const call = async (name, fields) => JSON.parse(await work.context(name + ' ' + JSON.stringify(fields), undefined, scene));
+      const call = async (name, fields, target = scene) => JSON.parse(await work.context(name + ' ' + JSON.stringify(fields), undefined, target));
       const { project } = await call('add-project', { directory });
       const running = await call('create', { title: '整理本周用户研究', projectId: project.id, executor: 'internal' });
       await call('run', { item_id: running.id });
@@ -228,12 +230,17 @@ review: try {
         projectId: project.id,
       });
       await call('ask', { item_id: attention.id, prompt: '首版先验证哪个页面？', options: ['首页', '详情页'] });
+      const other = await call('create', { title: '跟进旧方案', projectId: project.id, executor: 'internal' }, 'feishu-shared');
+      await call('run', { item_id: other.id }, 'feishu-shared');
     }, { scene, directory });
     const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
     const toggle = dock.getByRole('button', { name: '任务进度，1 项需要你' });
     const detail = dock.getByRole('dialog', { name: '任务进度详情' });
+    await toggle.waitFor();
+    assert.deepEqual(await viewport(), beforeDock);
     await toggle.click();
     await detail.getByText('首版先验证哪个页面？').waitFor();
+    assert.deepEqual(await viewport(), beforeDock);
     const inspectRows = () => detail.evaluate(panel => {
       const bounds = element => element.getBoundingClientRect();
       const rows = Array.from(panel.querySelectorAll('article[data-phase]'), row => {
@@ -259,18 +266,62 @@ review: try {
     await detail.screenshot({ path: 'test-results/work/chat-progress-linear-spacing.png', animations: 'disabled' });
     await detail.getByRole('button', { name: '关闭浮窗' }).click();
     await detail.waitFor({ state: 'hidden' });
+    assert.deepEqual(await viewport(), beforeDock);
+    const start = await toggle.boundingBox();
+    const x = start.x + start.width / 2, y = start.y + start.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 180, y + 100, { steps: 5 });
+    await page.mouse.up();
+    const moved = await toggle.boundingBox();
+    assert(Math.abs(moved.x - start.x + 180) < 1 && Math.abs(moved.y - start.y - 100) < 1);
+    assert(await detail.isHidden(), 'Releasing a drag must not open the task panel');
+    assert.deepEqual(await viewport(), beforeDock);
+    const switchScene = id => page.evaluate(id => window.fixtureApp.changeChatSession('select', id), id);
+    await switchScene('feishu-shared');
+    const other = await dock.getByRole('button', { name: '任务进度，1 项进行中' }).boundingBox();
+    assert(Math.abs(other.y - moved.y) < 1 && Math.abs(other.x - moved.x) <= Math.abs(other.width - moved.width) + 1,
+      'Another conversation uses the dragged position even when the label width changes');
+    await switchScene(scene);
+    const restoredDock = await toggle.boundingBox();
+    assert(Math.abs(restoredDock.x - moved.x) < 1 && Math.abs(restoredDock.y - moved.y) < 1);
+    await toggle.press('ArrowLeft');
+    assert(Math.abs((await toggle.boundingBox()).x - moved.x + 24) < 1);
     await page.locator('#chat-frame').evaluate(frame => { frame.style.width = '320px'; });
     await toggle.click();
     assert.deepEqual(await inspectRows(), spacing);
     assert(await detail.evaluate(panel => {
       const popup = panel.getBoundingClientRect();
+      const frame = panel.closest('#chat-frame').getBoundingClientRect();
+      const trigger = panel.previousElementSibling.getBoundingClientRect();
       const rowTitle = panel.querySelector('[data-phase="attention"] button > span');
-      return popup.left >= 0 && popup.right <= innerWidth && panel.scrollWidth <= panel.clientWidth &&
+      return trigger.left >= frame.left && trigger.right <= frame.right && popup.top >= trigger.bottom &&
+        popup.left >= frame.left && popup.right <= frame.right && panel.scrollWidth <= panel.clientWidth &&
         rowTitle.scrollWidth > rowTitle.clientWidth;
     }));
     await detail.screenshot({ path: 'test-results/work/chat-progress-linear-spacing-narrow.png', animations: 'disabled' });
+    const narrow = await toggle.boundingBox();
+    await page.mouse.move(narrow.x + 20, narrow.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(beforeDock.x + 1, beforeDock.y + beforeDock.height - 1, { steps: 5 });
+    await page.mouse.up();
+    const bottom = await toggle.boundingBox();
+    const popup = await detail.boundingBox();
+    assert(bottom.x >= beforeDock.x && bottom.y > narrow.y && bottom.y + bottom.height <= (await chat.locator('#input-area').boundingBox()).y);
+    assert(popup && popup.y + popup.height <= bottom.y, 'The open panel follows the trigger above the lower edge');
     assert.deepEqual(errors, []);
-    console.log('PASS chat task dock measured spacing, close/reopen, button alignment and narrow title truncation');
+    await application.close();
+    application = await electron.launch({ args: [path.join(directory, 'main.cjs')], env: { ...process.env } });
+    const restarted = await application.firstWindow();
+    await restarted.emulateMedia({ reducedMotion: 'reduce' });
+    await waitForChatReady(restarted);
+    const restoredToggle = restarted.getByRole('button', { name: '任务进度，1 项需要你' });
+    const restored = await restoredToggle.boundingBox();
+    assert(Math.abs(restored.x - bottom.x) < 1 && Math.abs(restored.y - bottom.y) < 1, 'The lower-left position survives a restart into a wider pane');
+    await restoredToggle.click();
+    const restoredPanel = await restarted.getByRole('dialog', { name: '任务进度详情' }).boundingBox();
+    assert(restoredPanel.y + restoredPanel.height <= restored.y);
+    console.log('PASS task dock drag, keyboard movement, narrow layout and position across conversations and restart');
     break review;
   }
   if (budgetReview) {
@@ -634,7 +685,13 @@ review: try {
   await dock.getByRole('button',{name:'任务进度，2 项待办'}).waitFor();
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   assert(await detail.isHidden());
-  assert(await dock.evaluate(el=>el.getBoundingClientRect().bottom <= document.querySelector('#messages').getBoundingClientRect().top+1));
+  assert(await dock.evaluate(el=>{
+    const hint=el.getBoundingClientRect();
+    const messages=document.querySelector('#messages').getBoundingClientRect();
+    const app=el.closest('#app').getBoundingClientRect();
+    return Math.abs(messages.top-app.top)<1 && hint.top>=messages.top && hint.bottom<=messages.bottom &&
+      hint.left>messages.left+messages.width/2 && messages.right-hint.right>=0 && messages.right-hint.right<24;
+  }));
   await toggle.focus();
   await toggle.press('Enter');
   await detail.waitFor();

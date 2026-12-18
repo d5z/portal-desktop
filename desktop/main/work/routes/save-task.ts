@@ -9,9 +9,9 @@ import {
   requireWorkGoals,
 } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
-import { workModelSelection } from '../model-selection';
+import { requireWorkModel, workModelFields } from '../model-selection';
 import { setWorkStage } from '../execution';
-import { workSnapshot } from '../queries/snapshot';
+import { hasWorkProject } from '../queries/snapshot';
 import { workChildrenByParent } from '../queries/tasks';
 import { latestItemResult } from '../queries/results';
 import { awaitingResult, checkClose } from '../runs/lifecycle';
@@ -37,58 +37,65 @@ export async function saveTask(
       : { id: input.splitRef, sceneId: request.headers.get('X-Work-Scene'), quote: input.quote };
   const scene = request.headers.get('X-Work-Scene');
   const ref = input.sourceRef ?? input.splitRef;
-  const chatSource =
-    scene && (ref === undefined || typeof ref === 'string')
-      ? await ctx.host.resolveChatSource?.(endpoint, scene, ref, request.signal)
-      : undefined;
-  const snapshot =
-    input.projectId || input.executor || input.modelSelection ? await workSnapshot(ctx) : undefined;
-  if (input.projectId && !snapshot?.projects.some((project) => project.id === input.projectId))
-    throw new AgentError(t('projectRequired'), 400);
-  if (input.executor && !snapshot?.agents?.some((agent) => agent.id === input.executor))
-    throw new AgentError(t('chooseAnExecutor'), 400);
-  const taskFields = async (body: { executor: string }) =>
-    workItemFields(
-      body,
-      await workModelSelection(
-        ctx,
-        endpoint,
-        input.modelSelection,
-        body.executor,
-        snapshot?.agents,
-      ),
-    );
+  const executor =
+    input.executor ??
+    (id && input.modelSelection
+      ? (await ctx.items.read(endpoint)).items.find((item) => item.id === id)?.executor
+      : '');
+  const model = workModelFields(input.modelSelection, executor);
+  const beforeCommit = () => {
+    if (request.signal.aborted || ctx.current().endpoint !== endpoint)
+      throw new AgentError(t('cancelledOrChanged'), 409);
+  };
+  const prepare = async () => {
+    beforeCommit();
+    const adapter =
+      executor && executor !== 'internal' ? ctx.host.bridge?.adapter(executor) : undefined;
+    if (executor && executor !== 'internal' && !adapter)
+      throw new AgentError(t('chooseAnExecutor'), 400);
+    if (model) await requireWorkModel(ctx, endpoint, model, executor, await adapter?.status());
+    if (input.projectId && !(await hasWorkProject(ctx, endpoint, input.projectId)))
+      throw new AgentError(t('projectRequired'), 400);
+    if (scene && (ref === undefined || typeof ref === 'string'))
+      return ctx.host.resolveChatSource?.(endpoint, scene, ref, request.signal);
+  };
   if (!id) {
-    const fields = await taskFields({
-      description: '',
-      projectId: '',
-      executor: '',
-      stage: 'todo',
-      priority: 'none',
-      labels: [],
-      dueDate: '',
-      parentId: '',
-      ...input,
-    });
+    const fields = workItemFields(
+      {
+        description: '',
+        projectId: '',
+        executor: '',
+        stage: 'todo',
+        priority: 'none',
+        labels: [],
+        dueDate: '',
+        parentId: '',
+        ...input,
+      },
+      model,
+    );
     const item = await ctx.items.create(
       endpoint,
       fields,
       source,
       split,
       scene || undefined,
-      chatSource,
+      { signal: request.signal, prepare, beforeCommit },
       input.request_id,
       input.sourceRef,
     );
+    if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
     return Response.json(
       overview ? { id: item.id, planVersion: item.planHistory?.at(-1)?.version || 1 } : item,
       { status: 201, headers },
     );
   }
+  const chatSource = await prepare();
   const updated = await ctx.items.update(endpoint, async (current) => {
     const item = current.items.find((row) => row.id === id);
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
     if (
+      (model && input.executor === undefined && item.executor !== executor) ||
       (input.expectedProjectId !== undefined && item.projectId !== input.expectedProjectId) ||
       (input.expectedParentId !== undefined && item.parentId !== input.expectedParentId) ||
       (input.expectedPriority !== undefined && item.priority !== input.expectedPriority) ||
@@ -104,13 +111,16 @@ export async function saveTask(
     )
       throw new AgentError(t('invalidLabel'), 400);
     // A partial edit can keep a saved model even while its executor is offline.
-    const fields = await taskFields({
-      ...item,
-      ...input,
-      ...(input.addLabel !== undefined && {
-        labels: [...new Set([...item.labels, input.addLabel.trim()])],
-      }),
-    });
+    const fields = workItemFields(
+      {
+        ...item,
+        ...input,
+        ...(input.addLabel !== undefined && {
+          labels: [...new Set([...item.labels, input.addLabel.trim()])],
+        }),
+      },
+      model,
+    );
     if (Object.hasOwn(input, 'goalIds')) requireWorkGoals(current, fields.goalIds);
     if (current.removedProjects?.some((project) => project.id === fields.projectId))
       throw new AgentError(t('projectDeleted'), 409);
@@ -209,6 +219,7 @@ export async function saveTask(
     const parentChanged = item.parentId !== fields.parentId;
     Object.assign(item, fields);
     if (parentChanged) checkWorkDependencyCycle(item, current.items);
+    beforeCommit();
     return item;
   });
   return Response.json(

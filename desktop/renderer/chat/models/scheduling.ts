@@ -190,6 +190,7 @@ export function currentWorkContext(
 ) {
   const latest = progress.records.at(-1);
   let reference: string | undefined;
+  let stepIds: string[] | undefined;
   let replyIds: string[] = [];
   let nextTurnAt = Infinity;
   let messageId: string | undefined;
@@ -272,19 +273,21 @@ export function currentWorkContext(
       (!message.historySeq || message.historySeq === source.seq) &&
       created.createdAt < nextTurnAt
     ) {
-      const goals = progress.targets.filter(
+      const sameTurn = progress.targets.filter(
         (row) =>
-          row.id.startsWith('goal_') &&
           row.chatSource?.sceneId === source.sceneId &&
           row.chatSource.seq === source.seq &&
           row.createdAt >= requestedAt &&
           row.createdAt < nextTurnAt,
       );
+      const goals = sameTurn.filter((row) => row.id.startsWith('goal_'));
       if (
         goals.length === 1 &&
         (created.goalId === goals[0].id || created.goalIds?.includes(goals[0].id))
       )
         reference = goals[0].id;
+      // A single request can register several independent to-dos without a plan.
+      if (!goals.length && sameTurn.length > 1) stepIds = sameTurn.map((row) => row.id);
     }
     if (!reference && message.createdAt !== undefined) {
       // A direct request can name its task before Being returns a clickable receipt.
@@ -311,6 +314,6 @@ export function currentWorkContext(
   return record
     ? { id: record.id, record, messageId }
     : reference
-      ? { id: reference, record: undefined, messageId }
+      ? { id: reference, record: undefined, messageId, stepIds }
       : undefined;
 }

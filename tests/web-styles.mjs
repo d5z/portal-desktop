@@ -135,6 +135,9 @@ try {
       await frame.locator(`html[data-theme="${theme}"] [data-chat-layout="${layout}"]`).waitFor();
       if (layout === 'flow') {
         assert.equal(await draft.evaluate(el => el.editor.getMarkdown()), '保留编辑器布局');
+        // Center the question so the chart above it and the long reply below it are both mounted.
+        await frame.getByText('网页样式检查', { exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await frame.locator('.iui-chart svg').waitFor();
         assert(await frame.locator('#messages').evaluate(el => {
           const style = getComputedStyle(el);
           const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);

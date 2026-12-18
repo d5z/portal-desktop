@@ -1,5 +1,5 @@
 import { t } from '../locales/chat';
-import type { ClientCommandRequest } from './client-server';
+import type { ClientCommandRequest } from '../../shared/capabilities/types';
 import type { PermissionMode } from '../../shared/security';
 
 export interface ApprovalPrompt {
@@ -59,6 +59,7 @@ export class ToolApproval {
         workspace: value.workspace,
         isolation: value.isolation ?? 'host-tool',
         target: value.target,
+        destination: value.destination,
         reason: value.reason,
         endpoint: request.endpoint,
         scene: request.sceneId ?? null,

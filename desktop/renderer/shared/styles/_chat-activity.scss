@@ -148,8 +148,7 @@
   color: var(--yellow);
 }
 
-.run-entry-icon.error,
-.run-failures {
+.run-entry[data-warning] .run-entry-heading :is(.run-entry-icon, .run-entry-title) {
   color: var(--run-tool-warning);
 }
 
@@ -218,7 +217,6 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  color: var(--text-dim);
   transition:
     opacity 100ms,
     transform 150ms;
@@ -268,10 +266,6 @@
   font-size: var(--font-2xs);
   color: var(--text-muted);
   white-space: nowrap;
-
-  &.run-failures {
-    color: var(--run-tool-warning);
-  }
 }
 
 .run-entry-detail {

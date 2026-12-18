@@ -116,6 +116,9 @@ importers:
       ahooks:
         specifier: ^3.11.0
         version: 3.11.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       anser:
         specifier: 2.3.5
         version: 2.3.5

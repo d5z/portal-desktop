@@ -134,6 +134,9 @@ export class HistoryCache {
   });
   private firstEvicted = Infinity;
   private lastEvicted = 0;
+  // A backwards page already scanned the intervening scenes. Retain only the
+  // routing fields of skipped rows near the reader, never the message bodies.
+  private skipped = new Map<number, Pick<HistoryMessage, 'scene_id' | 'role'>>();
 
   release(seq: number) {
     this.stored.delete(seq);
@@ -141,8 +144,18 @@ export class HistoryCache {
     this.lastEvicted = Math.max(this.lastEvicted, seq);
   }
 
-  mayHaveEvicted(after: number, before: number) {
-    return before > after + 1 && after < this.lastEvicted && before > this.firstEvicted;
+  mayHaveEvicted(
+    after: number,
+    before: number,
+    include: (row: Pick<HistoryMessage, 'scene_id' | 'role'>) => boolean,
+  ) {
+    if (before <= after + 1 || after >= this.lastEvicted || before <= this.firstEvicted)
+      return false;
+    for (let seq = after + 1; seq < before; seq++) {
+      const row = this.skipped.get(seq);
+      if (!row || include(row)) return true;
+    }
+    return false;
   }
   private committed = new Set<() => void>();
   onCommit(listener: () => void) {
@@ -274,7 +287,12 @@ export class HistoryCache {
       const cursor = tx.objectStore('messages').openCursor(range, window?.direction ?? 'prev');
       cursor.onsuccess = () => {
         if (!cursor.result || messages.length >= limit) return;
-        if (include(cursor.result.value)) messages.push(cursor.result.value);
+        const row: HistoryMessage = cursor.result.value;
+        if (include(row)) messages.push(row);
+        else if (window) {
+          this.skipped.set(row.seq, { scene_id: row.scene_id, role: row.role });
+          if (this.skipped.size > 160) this.skipped.delete(this.skipped.keys().next().value!);
+        }
         cursor.result.continue();
       };
       await done;
@@ -506,7 +524,10 @@ export class HistoryCache {
         }
       };
       await done;
-      for (const row of rows) this.stored.add(row.seq);
+      for (const row of rows) {
+        this.stored.add(row.seq);
+        this.skipped.delete(row.seq);
+      }
       if (rows.length) for (const listener of this.committed) listener();
     } catch {
       // Private browsing/quota errors must not break chat or advance a disk cursor.
@@ -539,6 +560,7 @@ export class HistoryCache {
     this.activity.close();
     this.committed.clear();
     this.stored.clear();
+    this.skipped.clear();
     this.database?.close();
     this.database = null;
   }

@@ -67,31 +67,23 @@ function ActivityStep({
   const summary = thought ? entry.preview || entry.text || '' : entry.arg || entry.result || '';
   const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
   const toolStatus =
-    entry.type === 'tool'
-      ? entry.error
-        ? 'failed'
-        : entry.done
-          ? 'done'
-          : finished
-            ? undefined
-            : 'running'
+    entry.type === 'tool' && !entry.error
+      ? entry.done
+        ? 'done'
+        : finished
+          ? undefined
+          : 'running'
       : undefined;
-  const state = thought
-    ? ''
-    : entry.error
-      ? t('toolCallFailed')
-      : !entry.done && !finished
-        ? t('inProgress')
-        : '';
   return (
     <details
       className="run-entry"
       data-tool={!thought || undefined}
+      data-warning={entry.error || undefined}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="run-entry-heading">
-        <span className={`run-entry-icon${entry.error ? ' error' : ''}`} aria-hidden="true">
+        <span className="run-entry-icon" aria-hidden="true">
           {toolStatus ? (
             <StatusMark
               className="run-tool-mark"
@@ -99,11 +91,10 @@ function ActivityStep({
               size={16}
               color="currentColor"
               doneColor="currentColor"
-              errorColor="currentColor"
               fillOpacity={0}
             />
           ) : (
-            <Icon name={entry.error ? 'chat-error' : thought ? 'chat-clock' : 'chat-wrench'} />
+            <Icon name={thought ? 'chat-clock' : 'chat-wrench'} />
           )}
           <span className="run-entry-disclosure">
             <Icon name="chat-chevron-right" />
@@ -113,7 +104,7 @@ function ActivityStep({
           {title}
         </span>
         {preview && <span className="run-entry-chip">{preview}</span>}
-        {state && <small className={entry.error ? 'run-failures' : undefined}>{state}</small>}
+        {toolStatus === 'running' && <small>{t('inProgress')}</small>}
       </summary>
       {open && (
         <div className="run-entry-detail">
@@ -169,7 +160,7 @@ function ActivityStep({
               )}
               {payload.resultDetail && (
                 <>
-                  <h5>{entry.error ? t('errorDetails') : t('result')}</h5>
+                  <h5>{t('result')}</h5>
                   <pre>{payload.resultDetail}</pre>
                 </>
               )}
@@ -515,8 +506,7 @@ function DetailedChatActivity({
     return () => clearInterval(timer);
   }, [run.end, showElapsed]);
   const tools = run.entries.filter((entry) => entry.type === 'tool');
-  const failedTools = tools.filter((entry) => entry.error);
-  const failed = failedTools.length;
+  const flaggedTools = showTrace ? [] : tools.filter((entry) => entry.error);
   const pendingTools = tools.filter((entry) => !entry.done && !entry.error);
   const artifacts = [
     ...new Set(tools.flatMap((entry) => (entry.artifactPath ? [entry.artifactPath] : []))),
@@ -656,9 +646,9 @@ function DetailedChatActivity({
             </>
           )}
           <SubagentActivity tasks={run.scheduling?.tasks} onOpen={onOpenSubagents} />
-          {open && !showTrace && failed > 0 && (
+          {open && flaggedTools.length > 0 && (
             <div className="run-list">
-              {failedTools.map((entry, i) => (
+              {flaggedTools.map((entry, i) => (
                 <ActivityStep
                   key={entry.id || entry.toolCallId || i}
                   entry={entry}
@@ -672,10 +662,7 @@ function DetailedChatActivity({
             <>
               {tools.length > 0 && !run.scheduling?.tasks.length && (
                 <div className="run-metrics">
-                  {tools.length > 0 && <span>{t('toolCallCount', { count: tools.length })}</span>}
-                  {failed > 0 && (
-                    <span className="run-failures">{t('failureCount', { count: failed })}</span>
-                  )}
+                  <span>{t('toolCallCount', { count: tools.length })}</span>
                   {!run.end && pendingTools.length > 0 && (
                     <span>
                       {pendingTools.length} {t('running')}

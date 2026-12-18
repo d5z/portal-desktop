@@ -78,6 +78,29 @@ function taskRow(task: WorkTaskOverview, activity?: WorkProgressRow): DockRow {
   };
 }
 
+// Position belongs to the client, while dismissal belongs to the individual card.
+const positionKey = 'beings:work-run-dock-position';
+
+function placeDock(node: HTMLElement, x: number, y: number) {
+  node.style.setProperty('--dock-x', `${x * 100}%`);
+  node.style.setProperty('--dock-y', `${y * 100}%`);
+  node.style.setProperty('--dock-side', y > 0.5 ? 'block-start' : 'block-end');
+}
+
+// Measure once per gesture. Percentages keep the trigger inside a resized chat pane.
+function dockMovement(node: HTMLElement) {
+  const area = node.parentElement!.getBoundingClientRect();
+  const start = node.getBoundingClientRect();
+  const width = Math.max(1, area.width - start.width);
+  const height = Math.max(1, area.height - start.height);
+  return (dx: number, dy: number) => {
+    const x = Math.max(0, Math.min(1, (start.left - area.left + dx) / width));
+    const y = Math.max(0, Math.min(1, (start.top - area.top + dy) / height));
+    placeDock(node, x, y);
+    return `${x},${y}`;
+  };
+}
+
 export function WorkRunDock({
   contextId,
   messageId,
@@ -114,12 +137,21 @@ export function WorkRunDock({
       ]),
   );
   const dock = useRef<HTMLElement>(null);
+  const drag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    move: ReturnType<typeof dockMovement>;
+  } | null>(null);
+  const draggedTo = useRef<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const secondaryActions = useRef<HTMLDetailsElement>(null);
   const panelId = useId();
   const [expanded, setExpanded] = useState(false);
-  const linked = new Set(record ? record.targets.map((row) => row.id) : [contextId]);
+  const linked = new Set(
+    record ? record.targets.map((row) => row.id) : [contextId, ...(stepIds || [])],
+  );
   const goal = progress.targets.find((row) => linked.has(row.id) && row.id.startsWith('goal_'));
   const targets = progress.targets.filter(
     (row) =>
@@ -158,6 +190,13 @@ export function WorkRunDock({
   const taskId = task?.id,
     planTitle = record?.title;
   const previousRun = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (hidden || !dock.current) return;
+    const saved = localStorage.getItem(positionKey);
+    if (!saved) return;
+    const [x, y] = saved.split(',').map(Number);
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) placeDock(dock.current, x, y);
+  }, [hidden]);
   useLayoutEffect(() => {
     if (!run || previousRun.current === run) return;
     previousRun.current = run;
@@ -353,133 +392,170 @@ export function WorkRunDock({
   );
 
   return (
-    <aside ref={dock} className={styles.dock} aria-label={t('tasksInProgress')}>
-      <button
-        ref={trigger}
-        className={styles.trigger}
-        type="button"
-        popoverTarget={panelId}
-        aria-controls={panelId}
-        aria-haspopup="dialog"
-        aria-expanded={expanded}
-        aria-label={t('progressLabel', { status: headline.text })}
-      >
-        <span
-          className={styles.headlineMark}
-          aria-hidden="true"
-          data-attention={headline.attention || undefined}
+    <div className={styles.track}>
+      <aside ref={dock} className={styles.dock} aria-label={t('tasksInProgress')}>
+        <button
+          ref={trigger}
+          className={styles.trigger}
+          type="button"
+          popoverTarget={panelId}
+          aria-controls={panelId}
+          aria-haspopup="dialog"
+          aria-expanded={expanded}
+          aria-label={t('progressLabel', { status: headline.text })}
+          aria-description={t('moveTaskProgress')}
+          onPointerDown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            draggedTo.current = null;
+            drag.current = {
+              id: event.pointerId,
+              x: event.clientX,
+              y: event.clientY,
+              move: dockMovement(dock.current!),
+            };
+          }}
+          onPointerMove={(event) => {
+            const start = drag.current;
+            if (start?.id !== event.pointerId) return;
+            const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            if (!draggedTo.current && Math.hypot(dx, dy) < 5) return;
+            draggedTo.current = start.move(dx, dy);
+          }}
+          onLostPointerCapture={(event) => {
+            if (drag.current?.id !== event.pointerId) return;
+            drag.current = null;
+            if (draggedTo.current) localStorage.setItem(positionKey, draggedTo.current);
+          }}
+          onClick={(event) => {
+            if (draggedTo.current && event.detail > 0) event.preventDefault();
+          }}
+          onKeyDown={(event) => {
+            const dx = event.key === 'ArrowLeft' ? -24 : event.key === 'ArrowRight' ? 24 : 0;
+            const dy = event.key === 'ArrowUp' ? -24 : event.key === 'ArrowDown' ? 24 : 0;
+            if (!dx && !dy) return;
+            event.preventDefault();
+            localStorage.setItem(positionKey, dockMovement(dock.current!)(dx, dy));
+          }}
         >
-          {headline.icon ? (
-            <Icon
-              name={headline.icon}
-              width="14"
-              height="14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            />
-          ) : (
-            headline.stage && <WorkStageMark stage={headline.stage} />
-          )}
-        </span>
-        <span
-          data-stage={headline.stage}
-          aria-live={expanded ? 'off' : 'polite'}
-          aria-atomic="true"
-        >
-          {headline.text}
-        </span>
-        <Icon name="chat-chevron-down" width="12" height="12" />
-      </button>
-      <div
-        id={panelId}
-        ref={panel}
-        popover="auto"
-        role="dialog"
-        aria-label={t('taskProgressDetails')}
-        className={styles.panel}
-        onToggle={handlePanelToggle}
-      >
-        <header>
-          <strong>{t('taskProgress')}</strong>
-          {completion.total > 1 && completion.denominator > 0 && (
-            <span className={styles.completion} title={completion.label}>
-              {completion.completed}/{completion.denominator} {commonText('completed')}
-            </span>
-          )}
-          <button
-            className={styles.iconButton}
-            type="button"
-            aria-label={t('closeFloatingWindow')}
-            title={t('closeFloatingWindow')}
-            onClick={closePanel}
+          <span
+            className={styles.headlineMark}
+            aria-hidden="true"
+            data-attention={headline.attention || undefined}
           >
-            <Icon name="chat-close" width="14" height="14" />
-          </button>
-        </header>
-        {unavailable && (
-          <p className={styles.syncStatus} role="status">
-            {t('showingLastConfirmedProgress')}{' '}
-            <button type="button" onClick={refresh}>
-              {t('checkAgain')}
-            </button>
-          </p>
-        )}
-        <div className={styles.contents}>
-          {!!attentionRows.length && (
-            <section aria-label={t('needsYourAttention')}>
-              <h3>
-                {t('yourTurn')} {attentionRows.length}
-              </h3>
-              {attentionRows.map(renderRow)}
-            </section>
-          )}
-          {!!ordinary.length && (
-            <section aria-label={commonText('task')}>
-              <h3>{commonText('task')}</h3>
-              {ordinary.map(renderRow)}
-            </section>
-          )}
-        </div>
-        <footer className={styles.footer}>
-          {openScope && (
+            {headline.icon ? (
+              <Icon
+                name={headline.icon}
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+            ) : (
+              headline.stage && <WorkStageMark stage={headline.stage} />
+            )}
+          </span>
+          <span
+            data-stage={headline.stage}
+            aria-live={expanded ? 'off' : 'polite'}
+            aria-atomic="true"
+          >
+            {headline.text}
+          </span>
+          <Icon name="chat-chevron-down" width="12" height="12" />
+        </button>
+        <div
+          id={panelId}
+          ref={panel}
+          popover="auto"
+          role="dialog"
+          aria-label={t('taskProgressDetails')}
+          className={styles.panel}
+          onToggle={handlePanelToggle}
+        >
+          <header>
+            <strong>{t('taskProgress')}</strong>
+            {completion.total > 1 && completion.denominator > 0 && (
+              <span className={styles.completion} title={completion.label}>
+                {completion.completed}/{completion.denominator} {commonText('completed')}
+              </span>
+            )}
             <button
-              className={styles.openWork}
-              type="button"
-              onClick={() => navigate(openScope, open)}
-            >
-              {t('openInWork')} <Icon name="chat-external-link" width="12" height="12" />
-            </button>
-          )}
-          <details className={styles.secondary} ref={secondaryActions}>
-            <summary
               className={styles.iconButton}
-              aria-label={t('moreActions')}
-              title={t('moreActions')}
+              type="button"
+              aria-label={t('closeFloatingWindow')}
+              title={t('closeFloatingWindow')}
+              onClick={closePanel}
             >
-              <Icon name="chat-more" width="16" height="16" />
-            </summary>
-            <div>
-              {scope && (
-                <button
-                  type="button"
-                  onClick={() => navigate(scope.id, (id) => discuss(scope.title, id))}
-                >
-                  {t('continueDiscussion')}
-                </button>
-              )}
-              {goal && (
-                <button type="button" onClick={() => navigate(goal.id, intervene)}>
-                  {t('addGoalDetails')}
-                </button>
-              )}
-              <button type="button" onClick={hideProgress}>
-                {t('hideThisProgress')}
+              <Icon name="chat-close" width="14" height="14" />
+            </button>
+          </header>
+          {unavailable && (
+            <p className={styles.syncStatus} role="status">
+              {t('showingLastConfirmedProgress')}{' '}
+              <button type="button" onClick={refresh}>
+                {t('checkAgain')}
               </button>
-            </div>
-          </details>
-        </footer>
-      </div>
-    </aside>
+            </p>
+          )}
+          <div className={styles.contents}>
+            {!!attentionRows.length && (
+              <section aria-label={t('needsYourAttention')}>
+                <h3>
+                  {t('yourTurn')} {attentionRows.length}
+                </h3>
+                {attentionRows.map(renderRow)}
+              </section>
+            )}
+            {!!ordinary.length && (
+              <section aria-label={commonText('task')}>
+                <h3>{commonText('task')}</h3>
+                {ordinary.map(renderRow)}
+              </section>
+            )}
+          </div>
+          <footer className={styles.footer}>
+            {openScope && (
+              <button
+                className={styles.openWork}
+                type="button"
+                onClick={() => navigate(openScope, open)}
+              >
+                {t('openInWork')} <Icon name="chat-external-link" width="12" height="12" />
+              </button>
+            )}
+            <details className={styles.secondary} ref={secondaryActions}>
+              <summary
+                className={styles.iconButton}
+                aria-label={t('moreActions')}
+                title={t('moreActions')}
+              >
+                <Icon name="chat-more" width="16" height="16" />
+              </summary>
+              <div>
+                {scope && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(scope.id, (id) => discuss(scope.title, id))}
+                  >
+                    {t('continueDiscussion')}
+                  </button>
+                )}
+                {goal && (
+                  <button type="button" onClick={() => navigate(goal.id, intervene)}>
+                    {t('addGoalDetails')}
+                  </button>
+                )}
+                <button type="button" onClick={hideProgress}>
+                  {t('hideThisProgress')}
+                </button>
+              </div>
+            </details>
+          </footer>
+        </div>
+      </aside>
+    </div>
   );
 }

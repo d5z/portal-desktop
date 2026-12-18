@@ -5,6 +5,7 @@ import { isBeingThemeDraft, type BeingThemeProposal } from '../../../shared/them
 import { parseComposerCommands } from '../models/composer-commands';
 import { intelligentUIGuide } from '../../shared/intelligent-ui/context';
 import { workCommandHint, workPageHint, workPromptStages } from '../../../shared/work/prompts';
+import { submittedWorkSplits } from '../../../shared/work/split';
 import type { WorkStage } from '../../../shared/work/domain';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
 import type { ChatSendOptions } from '../models/chat';
@@ -14,7 +15,7 @@ const workPlanningGuide =
 const workDelegation = '派发只写要做什么、交付什么、怎么验收。';
 const workLaunchInstructions = '开工后报告派发回执；未确认时查 run.status，重试沿用原请求。';
 const workResumeInstructions =
-  '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id 并传 question_id。操作后用 task.get 读回状态。';
+  '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id，并传 question_id 和续跑指令 message。操作后用 task.get 读回状态。';
 const workStageInstructions = {
   backlog: () =>
     '根据当前任务说明梳理目标、规格和可验证的验收标准。列出需要我确认的空白，并给出建议。保持原任务内容和状态，等我确认后再修改。',
@@ -194,13 +195,18 @@ export function composerGuide(
   }
   if (dispatch)
     context.push(
-      `事项接管。portal_work task.get id=${dispatch.itemId}，run.executors 核对执行器，沿用指定或项目默认。run.start input=${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, executor: '<执行器 ID>' })}。仅确认拒绝时 run.decline，同一派发参数加 error。超时查 run.status，重试沿用 dispatch_id。queued 自动排队。收到回执即报告状态和任务链接，结束本轮。`,
+      `事项接管。portal_work task.get id=${dispatch.itemId}，run.executors 核对执行器，沿用指定或项目默认。run.start input=${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, executor: '<执行器 ID>' })}。仅确认拒绝时 run.decline，传 item_id、dispatch_id、scene_id 和 error。超时查 run.status，重试沿用 dispatch_id。queued 自动排队。收到回执即报告状态和任务链接，结束本轮。`,
     );
   if (dispatch || scopedWork.length) {
     if (dispatch && !scopedWork.includes(workDelegation)) context.push(workDelegation);
     context.push(t('workReplyInstructions'));
   } else if (commands.includes('work')) {
-    context.push(workCommandHint);
+    // Leave room for the main process to attach confirmed split references inline.
+    context.push(
+      submittedWorkSplits(text).length
+        ? '用 portal_work 落实已确认的方案。按原要求登记交付和依赖，仅在明确授权时开工。'
+        : workCommandHint,
+    );
   }
   if (commands.includes('computer'))
     context.push('云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');

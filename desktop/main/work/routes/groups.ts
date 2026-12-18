@@ -3,8 +3,9 @@ import { t } from '../../locales/work';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { workFailureReason, type WorkItem } from '../../../shared/work/domain';
+import { workRequestId } from '../../../shared/work/location';
 import { AgentError } from '../../agent-bridge/protocol';
-import { workRunGroupId, workRunGroupRuns, workRunGroupSummary } from '../run-groups';
+import { workRunGroupRuns, workRunGroupSummary } from '../run-groups';
 import { launchStatus, startItem } from '../runs/dispatch';
 import type { WorkState } from '../runtime';
 
@@ -20,7 +21,7 @@ export async function runGroupRequest(
     const input = await request.json().catch(() => null);
     const id = requestId ?? input?.request_id;
     const sceneId = input?.scene_id;
-    if (typeof id !== 'string' || !workRunGroupId.test(id))
+    if (typeof id !== 'string' || !workRequestId.test(id))
       throw new AgentError(t('parallelRequestIdRequired'), 400);
     const scene = request.headers.get('X-Work-Scene');
     if (

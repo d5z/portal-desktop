@@ -13,8 +13,11 @@ export const workFallbackInstructions =
 const workModelInstructions =
   '用户为单个任务或目标中的步骤指定模型时，用 run.models 查询所选 executor 的模型。按每项选择在 task.create 或 task.update 传 executor 和 modelSelection，run.start 与 run.parallel 使用各任务已保存的模型。内置 Subagent（internal）和 DeepSeek 的 modelSelection 填 {"provider":"组 ID","model":"模型 ID"}，Codex 只填 {"model":"模型 ID"}。指定模型不可用时告知用户。内置执行器用 run.send 或 run.retry 切换下一轮模型，省略 modelSelection 沿用上一轮，传 null 恢复默认，run.steer 不切换模型。';
 
+const creationInstructions =
+  '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。task.create 返回 pending 或超时后在原对话用 task.create-status 传原 request_id 核对，created 时沿用 item_id，pending 时等待，unknown 表示尚无回执。run.send 和 run.start-session 每次使用独立 request_id。提交未确认时用 run.request-status 传原 operation 和 request_id，pending 等待，unconfirmed 核实执行记录，不换 ID 重发。';
+
 export const workPlanningInstructions = [
-  '用 portal_work。传 {} 查看命令组，用 operation="task" 查看该组，用 operation="task.get.help" 查看指定操作的用途、参数和示例。只传一个标识时用 id，多字段放入 input。',
+  '用 portal_work。传 {} 查看命令组，用 operation="task" 查看该组，用 operation="task.get.help" 查看指定操作的用途、参数和示例。按 toolExample 把标识和其他参数放进 input，inputSchema 描述这个对象。',
   workSceneInstructions,
   '用户问进度时用 task.list 传 scope:"scene" 查看本对话的工作，task.attention 只列待处理。用 signal 和 dispatch 判断当前在等谁。派发未确认时只核对原派发。不能根据通知已送达推断已续跑或已审核。',
   workModelInstructions,
@@ -29,7 +32,7 @@ export const workPlanningInstructions = [
   '目标可直接关联任务。新建用 task.create 的 goalIds，已有任务用 task.link-goal {"item_id":"任务 ID","goalId":"目标 ID","add":true}。需要按项目组织时，用 project.link 将已有项目归入目标。已有未分配任务归入指定项目时，用 task.list（scope:"all"）按标题找到原任务，用 project.list 确认项目 ID，再用 task.update {"item_id":"原任务 ID","projectId":"目标项目 ID","expectedProjectId":""}。项目进度按一级任务自身的状态统计，子任务进度在父任务中查看。goal.get id=<目标 ID> 的 tasks 汇总直接和项目关联的任务。使用 goal 记录任务要求，parentId 表示任务的父子关系。直接关联用于组织工作，执行和审核的目标版本仍取自任务所属项目。',
   '目录明确时，把绝对路径传给 project.add；已有无目录项目用 project.attach-directory。需要创建目录时加 create_directory:true，父目录须已存在。优先使用当前已授权的工作区或项目目录。客户端需要授权时会展示具体路径。普通独立任务和无目录项目的任务由客户端分配各自的工作目录。',
   '提交时以用户最终编辑的名称、预期结果、已选任务、排除项和验收条件为准。初始任务不是封闭清单；已获执行授权后，可在已确认目标和约束内自行选择复用、创建、修改或拆分任务，无需每扩展一项就重新确认整个计划。不得重新加入用户明确排除的内容。目标也可在已确认范围内按需要细化或拆出；超出已确认的交付范围或改变预算等约束时，向用户提供有实际取舍的选项。',
-  '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。',
+  creationInstructions,
   '可选原子操作：goal.get / task.get 了解现状；goal.create / goal.update 表达或细化预期结果；task.create / task.update 添加缺少的交付、细化要求或拆出子任务；run.start / run.send / run.steer 执行、续聊或调整；delivery.get / delivery.accept 核验并收口。这些是可组合的操作选项，不是必须依次执行的流程。选择最能缩小目标差距的操作；先复用已有任务和交付，不按固定模板补齐所有阶段。',
   '每次拿到结果或新信息后，比较目标验收条件与当前证据，决定继续已有任务、增加必要任务、调整目标表述或完成目标。没有新交付需要时不要为凑步骤新建任务；已完成目标产生新的必要工作时，先恢复为 active，再跟进，直到整体条件满足。',
   '执行中用户变更要求时，先读当前目标、任务要求和运行状态，再把变更写回原目标与受影响任务；正在执行的任务用 run.steer 补充，已经结束的任务需要返工时沿用原任务开启下一轮。按更新后的要求重新核验，旧版本通过不能代表新要求已完成。',
@@ -46,6 +49,7 @@ export const workPlanningInstructions = [
 
 export const workUsage = [
   '用 portal_work 查看目标、项目、任务、执行和交付命令。传 {} 查看命令组，按需用 operation="task.get.help" 查询操作参数。',
+  creationInstructions,
   '用 task.create 登记任务，获准开工后用 run.executors 和 run.start 派发。普通独立任务和无目录项目用默认工作空间。需要访问特定目录时才用 project.list 查已授权目录。派发成功后回复用户并结束当前轮。',
   workSceneInstructions,
   workModelInstructions,

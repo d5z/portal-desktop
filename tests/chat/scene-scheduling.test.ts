@@ -570,6 +570,29 @@ it('follows the new branches of a named goal before and after the dispatch recei
   expect(currentWorkContext(progress, [{ ...request, createdAt: 120 }], 'main')).toBeUndefined();
 });
 
+it('groups independent to-dos registered from one source message without including other turns', () => {
+  const source = { sceneId: 'main', seq: 3 };
+  const first = { id: 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279', title: '签到', stage: 'todo', createdAt: 101, chatSource: source } as const;
+  const second = { ...first, id: 'work_23921416-514b-4b94-a11f-91f5f44af548', title: '指南', createdAt: 102 };
+  const request = { kind: 'message', role: 'user', sceneId: 'main', id: 'add', createdAt: 100, historySeq: 3,
+    timestamp: '', label: '', streaming: false, consecutive: false, text: '/work 登记两条待办，先别开工。' } as const;
+  const receipt = { ...request, role: 'being', id: 'reply', createdAt: 104, historySeq: 4,
+    text: `[签到](beings://work/${first.id})、[指南](beings://work/${second.id})已登记。` } as const;
+  const next = { ...request, id: 'next', createdAt: 110, historySeq: 5, text: '只查一下清单' };
+  const progress = { records: [], targets: [
+    first, second, { ...first, id: 'work_old', createdAt: 99 }, { ...first, id: 'work_later', createdAt: 111 },
+    { ...first, id: 'work_other_room', chatSource: { sceneId: 'other', seq: 3 } },
+    { ...first, id: 'work_other_request', chatSource: { sceneId: 'main', seq: 2 } },
+  ] };
+  expect(currentWorkContext(progress, [request, receipt, next], 'main')).toMatchObject({
+    id: first.id, stepIds: [first.id, second.id], messageId: request.id,
+  });
+  const addressed = { ...next, text: `查看 [@指南](beings://work/${second.id}#read)` };
+  const context = currentWorkContext(progress, [request, receipt, addressed], 'main');
+  expect(context?.id).toBe(second.id);
+  expect(context?.stepIds).toBeUndefined();
+});
+
 it.each([false, true])('tracks a directly created goal when its reply links just one of its tasks (direct task association: %s)', direct => {
   const source = { sceneId: 'main', seq: 3 };
   const goal = { id: 'goal_a', title: '旧书交换会', stage: 'in_progress', createdAt: 101, chatSource: source } as const;

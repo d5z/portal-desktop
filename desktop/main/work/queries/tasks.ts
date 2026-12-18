@@ -1,4 +1,5 @@
 import type { WorkProject } from '../../../shared/work/types';
+import { workPageLimit } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../../shared/work/split';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
+import { readLiveStatus } from '../../agent-bridge/registry';
 import { workReadPage, workReadTask } from '../reads';
 import type { WorkState } from '../runtime';
 
@@ -104,28 +106,49 @@ export function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
   };
 }
 
+async function internalTasks(ctx: WorkState, endpoint: string) {
+  const snapshot = await readLiveStatus(ctx.host.readTasks());
+  if ((snapshot && snapshot.endpoint !== endpoint) || ctx.current().endpoint !== endpoint)
+    throw new AgentError(t('reloadWork'), 409);
+  return snapshot?.tasks ?? [];
+}
+
 export async function taskReadStatuses(
   ctx: WorkState,
   endpoint: string,
   items: WorkItem[],
   results: WorkResult[],
+  options: { history?: boolean; internal?: SceneTask[] } = {},
 ) {
-  if (!items.some((item) => item.runIds.length || item.activeRun))
-    return new Map<string, SceneTask>();
-  const nativeIds = [
-    ...new Set(
-      items.flatMap((item) => [...item.runIds, ...(item.activeRun ? [item.activeRun.taskId] : [])]),
-    ),
-  ].filter((id) => id.startsWith('agent_'));
-  const [snapshot, external] = await Promise.all([
-    ctx.host.readTasks(),
-    nativeIds.length ? ctx.host.bridge?.snapshot(nativeIds) : undefined,
+  const ids = new Set<string>();
+  const active = new Set<string>();
+  for (const item of items) {
+    // A new turn can reuse the previous session. Its old receipt cannot confirm it.
+    if (item.activeRun && item.stage === 'in_progress') {
+      active.add(item.activeRun.taskId);
+      ids.add(item.activeRun.taskId);
+    }
+    if (options.history) {
+      for (const run of item.runIds)
+        if (!item.executions?.some((row) => row.taskId === run)) ids.add(run);
+    } else {
+      const latest = item.activeRun?.taskId || item.runIds.at(-1);
+      if (latest && item.executions?.at(-1)?.taskId !== latest) ids.add(latest);
+    }
+  }
+  if (!ids.size) return new Map<string, SceneTask>();
+  const nativeIds = [...ids].filter((id) => id.startsWith('agent_'));
+  const [internal, external] = await Promise.all([
+    ids.size > nativeIds.length ? (options.internal ?? internalTasks(ctx, endpoint)) : [],
+    nativeIds.length ? ctx.host.bridge?.selectedTasks(nativeIds) : undefined,
   ]);
-  if (snapshot.endpoint !== endpoint || ctx.current().endpoint !== endpoint)
-    throw new AgentError(t('reloadWork'), 409);
+  if (ctx.current().endpoint !== endpoint) throw new AgentError(t('reloadWork'), 409);
   const withStatus = recordedTaskStatus(results);
   return new Map(
-    [...snapshot.tasks, ...(external?.tasks || [])].map((task) => [task.id, withStatus(task)]),
+    [...internal, ...(external ?? [])].map((task) => [
+      task.id,
+      active.has(task.id) && task.status === 'unknown' ? task : withStatus(task),
+    ]),
   );
 }
 
@@ -176,26 +199,36 @@ export async function taskReadPage(
   if (scope !== null && scope !== 'all' && scope !== 'scene')
     throw new AgentError(t('scopeValue'), 400);
   if (!scene && scope !== 'all') throw new AgentError(t('scopeRequired'), 400);
+  const rawLimit = query.get('limit') ?? String(workPageLimit);
+  const limit = Number(rawLimit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > workPageLimit || String(limit) !== rawLimit)
+    throw new AgentError(t('workPageLimit', { max: workPageLimit }), 400);
   const data = await ctx.items.read(endpoint);
   const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
-  const scoped =
+  let items =
     scope === 'scene'
       ? sceneWork(data, await ctx.projects.list(endpoint), scene).scoped.filter(
           (row): row is WorkItem => 'stage' in row,
         )
       : data.items;
-  const tasks = await taskReadStatuses(ctx, endpoint, scoped, data.results);
+  if (attentionOnly || !scope)
+    items = items.filter((item) => item.stage !== 'done' && item.stage !== 'cancelled');
+  let internal: SceneTask[] | undefined;
+  if (!scope) {
+    const linked = (item: WorkItem) =>
+      item.sourceSceneId === scene ||
+      item.chatUpdates?.some((source) => source.sceneId === scene) ||
+      item.launches?.at(-1)?.sceneId === scene ||
+      blockers.get(item.id)?.sceneId === scene;
+    // Older Pi runs may only identify their conversation in the Pi ledger.
+    // Native adapters do not own conversation associations.
+    if (items.some((item) => !linked(item) && item.runIds.some((run) => run.startsWith('sub_'))))
+      internal = await internalTasks(ctx, endpoint);
+    const related = new Set(internal?.filter((run) => run.sceneId === scene).map((run) => run.id));
+    items = items.filter((item) => linked(item) || item.runIds.some((run) => related.has(run)));
+  }
+  const tasks = await taskReadStatuses(ctx, endpoint, items, data.results, { internal });
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
-  const items = scope
-    ? scoped
-    : data.items.filter(
-        (item) =>
-          item.sourceSceneId === scene ||
-          item.chatUpdates?.some((source) => source.sceneId === scene) ||
-          item.launches?.at(-1)?.sceneId === scene ||
-          blockers.get(item.id)?.sceneId === scene ||
-          item.runIds.some((run) => tasks.get(run)?.sceneId === scene),
-      );
   const rank = {
     answer_question: 0,
     check_dispatch: 1,
@@ -219,7 +252,15 @@ export async function taskReadPage(
         b.updated_at - a.updated_at ||
         a.id.localeCompare(b.id),
     );
-  return workReadPage(rows, query.get('cursor'));
+  const page = workReadPage(rows, query.get('cursor'), limit);
+  if (!scope && !attentionOnly && !page.entries.length) {
+    return {
+      ...page,
+      scope: 'attention',
+      suggested_call: { operation: 'task.list', input: { scope: 'scene', limit } },
+    };
+  }
+  return page;
 }
 
 export async function sceneProgress(
@@ -265,20 +306,26 @@ export async function sceneProgress(
   );
   const targets = scoped.map((row) => {
     const result = latest.get(row.id);
+    const last = 'stage' in row && row.stage !== 'in_progress' ? row.executions?.at(-1) : undefined;
+    const recorded =
+      last && 'activeRun' in row && row.activeRun?.taskId === last.taskId ? last : undefined;
     const delivery = reviews.get(row.id);
     const currentPlanVersion = 'stage' in row ? (row.planHistory?.at(-1)?.version ?? 1) : undefined;
     const project = 'projectId' in row ? byProject.get(row.projectId) : undefined;
     const execution =
       'stage' in row
         ? {
-            runPolicy: row.activeRun
-              ? runStatuses.get(row.activeRun.taskId)?.runPolicy
-              : result?.runPolicy,
+            runPolicy:
+              row.activeRun && !recorded
+                ? runStatuses.get(row.activeRun.taskId)?.runPolicy
+                : result?.runPolicy,
             branch: row.workspace?.branch,
             runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
             taskId: row.activeRun?.taskId || row.runIds.at(-1),
             status: row.activeRun
-              ? runStatuses.get(row.activeRun.taskId)?.status || ('unknown' as const)
+              ? recorded?.status ||
+                runStatuses.get(row.activeRun.taskId)?.status ||
+                ('unknown' as const)
               : undefined,
             relatedIds: row.runIds,
             reviewer:

@@ -33,7 +33,7 @@ try {
   } }));
   await page.goto(origin);
   // Virtualization can mount fewer than ten long messages in this viewport.
-  await page.locator('#chat-frame .message').filter({ hasText: '历史消息 119' }).waitFor();
+  await page.locator('#chat-frame .message[data-history-seq="120"]').filter({ hasText: '历史消息 119' }).waitFor();
   const chat = page.mainFrame();
   await chat.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const cdp = await page.context().newCDPSession(page);

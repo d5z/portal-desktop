@@ -17,6 +17,7 @@ import {
   type WorkResult,
 } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
+import { workRequestIdPattern } from '../../shared/work/location';
 import type { WorkItems } from './items';
 import type { AgentBridge } from '../agent-bridge/registry';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
@@ -69,7 +70,8 @@ const workResources = [
   workGoalPath,
   workProjectPath,
   workResultPath,
-  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
+  new RegExp(`^/api/work/items/work_[0-9a-f-]+/run-groups(?:/${workRequestIdPattern})?$`),
+  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
   /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/,
 ];
 
@@ -136,8 +138,15 @@ export class WorkNetwork {
     return taskDetail(this.state, task, endpoint, results);
   }
 
-  context(id: string, signal?: AbortSignal, sceneId?: string) {
-    return workContext(this.state, id, signal, sceneId);
+  async checkWorkdir(endpoint: string, args: string) {
+    const { projects, current } = this.state;
+    if (!endpoint || current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+    const allowed = await projects.permitsWorkdir(endpoint, JSON.parse(args));
+    return JSON.stringify({ allowed });
+  }
+
+  context(id: string, signal?: AbortSignal, sceneId?: string, workInput?: Record<string, unknown>) {
+    return workContext(this.state, id, signal, sceneId, workInput);
   }
 
   async prepareSessionDirectory(

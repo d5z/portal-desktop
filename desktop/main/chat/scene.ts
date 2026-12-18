@@ -103,19 +103,23 @@ export class ChatSessions {
     if (group) group.active = id;
     return scene;
   }
-  async create(endpoint: string, name: unknown, activate = true) {
+  async create(endpoint: string, name: unknown, activate = true, signal?: AbortSignal) {
     const scene: ChatScene = {
       scene_id: `desktop-${randomUUID()}`,
       scene_meta: { client: this.fallback.scene_meta.client, scene_label: sceneLabel(name) },
     };
     const scenes = this.list(endpoint);
-    await this.save(endpoint, {
-      active: activate ? scene.scene_id : (this.groups[endpoint]?.active ?? scenes[0].scene_id),
-      scenes: [...scenes, scene],
-    });
+    await this.save(
+      endpoint,
+      {
+        active: activate ? scene.scene_id : (this.groups[endpoint]?.active ?? scenes[0].scene_id),
+        scenes: [...scenes, scene],
+      },
+      signal,
+    );
     return scene;
   }
-  async rename(endpoint: string, id: string, name: string) {
+  async rename(endpoint: string, id: string, name: string, signal?: AbortSignal) {
     const group = this.groups[endpoint];
     if (id === (group?.scenes[0] ?? this.fallback).scene_id)
       throw new Error(t('cannotRenameTheMainConversation'));
@@ -125,28 +129,37 @@ export class ChatSessions {
       ...scene,
       scene_meta: { ...scene.scene_meta, scene_label: sceneLabel(name) },
     };
-    await this.save(endpoint, {
-      active: group.active,
-      scenes: group.scenes.map((scene) => (scene.scene_id === id ? renamed : scene)),
-    });
+    await this.save(
+      endpoint,
+      {
+        active: group.active,
+        scenes: group.scenes.map((scene) => (scene.scene_id === id ? renamed : scene)),
+      },
+      signal,
+    );
     return renamed;
   }
-  async remove(endpoint: string, id: string) {
+  async remove(endpoint: string, id: string, signal?: AbortSignal) {
     const group = this.groups[endpoint];
     const main = group?.scenes[0] ?? this.fallback;
     if (id === main.scene_id) throw new Error(t('cannotDeleteTheMainConversation'));
     if (!group || !group.scenes.some((scene) => scene.scene_id === id))
       throw new Error(t('conversationNotFoundOnThisDevice'));
 
-    await this.save(endpoint, {
-      active: group.active === id ? main.scene_id : group.active,
-      scenes: group.scenes.filter((scene) => scene.scene_id !== id),
-    });
+    await this.save(
+      endpoint,
+      {
+        active: group.active === id ? main.scene_id : group.active,
+        scenes: group.scenes.filter((scene) => scene.scene_id !== id),
+      },
+      signal,
+    );
   }
-  private async save(endpoint: string, group: SceneGroup) {
+  private async save(endpoint: string, group: SceneGroup, signal?: AbortSignal) {
     const groups = { ...this.groups, [endpoint]: group };
     const file = path.join(this.directory, 'chat-sessions.json');
-    await writeFile(file + '.tmp', JSON.stringify({ version: 1, groups }), { mode: 0o600 });
+    await writeFile(file + '.tmp', JSON.stringify({ version: 1, groups }), { mode: 0o600, signal });
+    signal?.throwIfAborted();
     await rename(file + '.tmp', file);
     this.groups = groups;
   }

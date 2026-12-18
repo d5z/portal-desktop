@@ -27,7 +27,7 @@ import { resolveExecutionDirectory } from '../projects';
 import type { PendingWorkResult } from '../items';
 import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { queueBlocker, recordWorkExecution } from '../execution';
-import { workSnapshot } from '../queries/snapshot';
+import { dispatchSnapshot } from '../queries/snapshot';
 import {
   applyRunOutcome,
   requireCollectedRun,
@@ -65,8 +65,12 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
   const replacement =
     original?.fallback &&
     launches.find((row, position) => position > index && row.replaces === original.id);
-  const launch = replacement || original;
   const active = ctx.startingItems.get(endpoint + ':' + item.id);
+  // Preflight owns this request before the first durable launch record exists.
+  const saved = replacement || original;
+  const preparing =
+    active && (!lookup || active === lookup) && (active !== saved?.id || saved.status === 'failed');
+  const launch = preparing ? undefined : saved;
   const existing =
     (!launch && !lookup) ||
     (!replacement &&
@@ -80,19 +84,20 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
     !!launch?.fallback?.reason &&
     item.stage !== 'done' &&
     item.stage !== 'cancelled';
-  const status = switching
-    ? 'starting'
-    : launch?.status === 'starting' && active !== launch.id
-      ? 'unconfirmed'
-      : existing
-        ? 'started'
-        : launch?.status || 'not_started';
+  const status =
+    preparing || switching
+      ? 'starting'
+      : launch?.status === 'starting' && active !== launch.id
+        ? 'unconfirmed'
+        : existing
+          ? 'started'
+          : launch?.status || 'not_started';
   return {
     work_id: item.id,
-    request_id: launch?.id,
+    request_id: preparing ? active : launch?.id,
     status,
     stage: item.stage,
-    task_id: switching ? undefined : taskId,
+    task_id: preparing || switching ? undefined : taskId,
     error: launch?.error,
     executor:
       launch?.recovery?.executor ??
@@ -147,14 +152,15 @@ export async function startItem(
     status.status === 'unconfirmed'
   )
     return Response.json(status, { status: status.status === 'started' ? 200 : 202, headers });
+  if (status.status === 'failed')
+    current = (await ctx.items.read(endpoint)).items.find((row) => row.id === id);
+  if (!current) throw new AgentError(t('workItemNotFound'), 404);
+  // Another caller may have reserved the same launch while this one read the ledger.
   if (ctx.startingItems.get(key) === launchId)
     return Response.json(
       { ...status, status: 'starting', request_id: launchId },
       { status: 202, headers },
     );
-  if (status.status === 'failed')
-    current = (await ctx.items.read(endpoint)).items.find((row) => row.id === id);
-  if (!current) throw new AgentError(t('workItemNotFound'), 404);
   if (ctx.startingItems.has(key)) throw new AgentError(t('theTaskIsStarting'), 409);
   if (latest?.status === 'queued' && !selection?.queueKey)
     throw new AgentError(t('queuedNotice'), 409);
@@ -197,7 +203,13 @@ export async function startItem(
     const latestState = await ctx.items.readAfterWrites(endpoint);
     if (latestState.items.find((row) => row.id === id)?.updatedAt !== current.updatedAt)
       throw new AgentError(t('planChanged'), 409);
-    const snapshot = await workSnapshot(ctx);
+    const snapshot = await dispatchSnapshot(
+      ctx,
+      endpoint,
+      current,
+      selectedExecutor,
+      selection?.fallbackExecutor,
+    );
     const runtime = ctx.current();
     const selected = snapshot.endpoint === endpoint && runtime.endpoint === endpoint;
     if (selection?.queueKey && (!selected || !snapshot.subagentReady))
@@ -207,6 +219,15 @@ export async function startItem(
     if (previousRun) await requireCollectedRun(ctx, endpoint, previousRun);
     const roots = new Set(current.runIds);
     const byId = new Map(snapshot.tasks.map((task) => [task.id, task]));
+    if (
+      current.runIds.some((runId) => {
+        const task = byId.get(runId);
+        return task
+          ? task.status === 'unknown'
+          : !latestState.results.some((row) => row.taskId === runId);
+      })
+    )
+      throw new AgentError(t('waitForPreviousTurn'), 409);
     const busy = snapshot.tasks.some(
       (task) => isActiveTaskStatus(task.status) && roots.has(rootTaskId(task.id, byId)),
     );

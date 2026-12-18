@@ -35,32 +35,61 @@ export async function subagentModels(ctx: WorkState, endpoint: string) {
   return groups;
 }
 
+/** Keep the serialized field order stable for creation receipts, even offline. */
+export function workModelFields(
+  input: unknown,
+  executor: string,
+): WorkModelSelection | null | undefined {
+  if (input === null || input === undefined) return input;
+  const { provider, model } = input as Partial<WorkModelSelection>;
+  if (executor === 'internal') {
+    if (typeof provider !== 'string' || !provider || typeof model !== 'string' || !model)
+      throw new AgentError(t('subagentModelUnavailable'), 400);
+    return { provider, model };
+  }
+  if (
+    typeof model !== 'string' ||
+    !model.trim() ||
+    model.length > 256 ||
+    (executor === 'deepseek'
+      ? typeof provider !== 'string' || !provider.trim() || provider.length > 256
+      : provider !== undefined)
+  )
+    throw new AgentError(t('invalidExecutorModel'), 400);
+  return { model, ...(provider !== undefined ? { provider } : {}) };
+}
+
 /** A saved task can outlive its profile. Resolve again when dispatching to Portal. */
+export async function requireWorkModel(
+  ctx: WorkState,
+  endpoint: string,
+  selection: WorkModelSelection,
+  executor: string,
+  agent?: WorkAgentDescriptor,
+) {
+  if (executor === 'internal') {
+    if (!workModelGroup(await subagentModels(ctx, endpoint), selection))
+      throw new AgentError(t('subagentModelUnavailable'), 400);
+  } else if (!agent?.capabilities?.models) {
+    throw new AgentError(t('invalidExecutorModel'), 400);
+  }
+}
+
 export async function workModelSelection(
   ctx: WorkState,
   endpoint: string,
   input: unknown,
   executor: string,
   agents?: readonly WorkAgentDescriptor[],
-): Promise<WorkModelSelection | null | undefined> {
-  if (input === null || input === undefined) return input;
-  const { provider, model } = input as Partial<WorkModelSelection>;
-  if (executor === 'internal') {
-    const groups = await subagentModels(ctx, endpoint);
-    if (!provider || !model || !workModelGroup(groups, { provider, model }))
-      throw new AgentError(t('subagentModelUnavailable'), 400);
-    return { provider, model };
-  }
-  const agent = agents?.find((row) => row.id === executor);
-  if (
-    !agent?.capabilities?.models ||
-    typeof model !== 'string' ||
-    !model.trim() ||
-    model.length > 256 ||
-    (agent.id === 'deepseek'
-      ? typeof provider !== 'string' || !provider.trim() || provider.length > 256
-      : provider !== undefined)
-  )
-    throw new AgentError(t('invalidExecutorModel'), 400);
-  return { model, ...(provider !== undefined ? { provider } : {}) };
+) {
+  const selection = workModelFields(input, executor);
+  if (selection)
+    await requireWorkModel(
+      ctx,
+      endpoint,
+      selection,
+      executor,
+      agents?.find((row) => row.id === executor),
+    );
+  return selection;
 }

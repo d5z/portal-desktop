@@ -1848,7 +1848,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await expect(retry.context('review-start '+JSON.stringify(claim),undefined,'other')).rejects.toThrow();
     const parsed = workCliCommand('delivery review-start --input ' + JSON.stringify(claim));
     if ('help' in parsed) throw new Error(parsed.help);
-    const claimed = JSON.parse(await retry.context(parsed.command, undefined, 'scene'));
+    const claimed = JSON.parse(await retry.context(parsed.command, undefined, 'scene', parsed.workInput));
     expect(await reviewCommand('review-start',claim)).toEqual(claimed);
     expect(JSON.parse(await connect().context(automatic.id)).being_review).toMatchObject({status:'started',started_at:claimed.startedAt});
     expect(JSON.parse(await retry.context('attention')).some((row: WorkItem) => row.id === automatic.id)).toBe(false);

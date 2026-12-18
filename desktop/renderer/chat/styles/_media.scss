@@ -259,29 +259,27 @@
 }
 
 .history-page-control {
-  min-height: 28px;
+  // The scrollport's top padding already includes the floating header.
+  position: sticky;
+  top: var(--chat-status-top, calc(-1 * var(--space-lg)));
+  z-index: 20;
+  height: 40px;
   display: flex;
   justify-content: center;
-  margin-bottom: 12px;
+  pointer-events: none;
   overflow-anchor: none;
 }
 
 .history-page-loading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: var(--font-xs);
+  // Skip the transient badge for fast cache reads.
+  animation: fade-in 150ms step-end;
 }
 
-.history-page-loading > span {
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--border);
-  border-top-color: var(--text-dim);
-  border-radius: var(--radius-circle);
-  animation: run-spin 0.8s linear infinite;
+.chat-virtual-row > :is(.scene-loading-sent, .scene-loading-reply) {
+  overflow: clip;
+  &.scene-loading-sent {
+    margin-inline-start: auto;
+  }
 }
 
 .attachment-audio-filename {

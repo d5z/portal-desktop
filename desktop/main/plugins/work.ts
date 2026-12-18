@@ -1,6 +1,12 @@
 import { t } from '../locales/plugins';
 import type { PluginWorkRequestGrant } from '../../shared/plugins/manifest';
-import { workGoalId, workItemId, workResultId, workSessionId } from '../../shared/work/location';
+import {
+  workGoalId,
+  workItemId,
+  workRequestId,
+  workResultId,
+  workSessionId,
+} from '../../shared/work/location';
 
 const taskFields = [
   'title',
@@ -213,7 +219,7 @@ export function pluginWorkRequest(
   url.searchParams.set('view', operation.view || 'overview');
   if (operation.method === 'GET') {
     if (method === 'work.runs.status' && value?.requestId !== undefined) {
-      if (typeof value.requestId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/.test(value.requestId))
+      if (typeof value.requestId !== 'string' || !workRequestId.test(value.requestId))
         throw new Error(t('invalidRunId'));
       url.searchParams.set('request_id', value.requestId);
     }

@@ -131,6 +131,15 @@ try {
   await page.locator('.image-generation-photo[data-loaded="false"]').waitFor();
   await page.getByText('第一张是海边日落。', { exact: true }).waitFor();
   await page.getByText('请查看原图。', { exact: true }).waitFor();
+  const push = page.locator('.message-push-bubble').filter({ hasText: '请查看原图。' });
+  assert.notEqual(await push.evaluate((node) => getComputedStyle(node).boxShadow), 'none');
+  assert.deepEqual(
+    await push
+      .locator('.chat-message-body')
+      .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).boxShadow)),
+    ['none', 'none'],
+    'Only the outer proactive message should cast a shadow around the prose',
+  );
   await page.locator('.attachment-audio audio').evaluate((audio) => {
     Object.defineProperty(audio, 'duration', { value: 120 });
     audio.dispatchEvent(new Event('loadedmetadata'));

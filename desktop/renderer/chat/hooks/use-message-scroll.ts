@@ -90,9 +90,10 @@ export function useMessageScroll(
           (index) => ordered.current[index].getBoundingClientRect().bottom,
         )
       ];
-    const id = node?.getAttribute('data-message-id') ?? undefined;
+    const id =
+      node?.getAttribute('data-message-id') ?? node?.getAttribute('data-row-id') ?? undefined;
     // Anchor the visible block inside a long reply, not its offscreen beginning.
-    if (node && node.getBoundingClientRect().top < boundary) {
+    if (node?.hasAttribute('data-message-id') && node.getBoundingClientRect().top < boundary) {
       let anchor: Element = node.querySelector('.message-bubble-body') || node;
       while (
         anchor.children.length &&
@@ -187,14 +188,20 @@ export function useMessageScroll(
     if (offset && container.current) container.current.scrollTop = offset[0];
     return true;
   }
-  function commitRange(start: number, end: number, prepended: boolean) {
-    // The virtualizer has already shifted scrollTop for the new prefix.
-    if (prepended && reading.current && container.current)
-      reading.current.scrollTop = container.current.scrollTop;
+  function commitRange(start: number, end: number, beforeShift?: number) {
+    // Only the virtualizer's prefix shift belongs to the anchor. The user
+    // may also have scrolled since the last recorded position.
+    if (beforeShift !== undefined && reading.current && container.current)
+      reading.current.scrollTop += container.current.scrollTop - beforeShift;
     remaining.current = 0;
     for (let i = end; i < items.length; i++) if (items[i].kind === 'message') remaining.current++;
     ordered.current = items.slice(start, end).flatMap((item) => {
-      const node = item.kind === 'message' ? elements.current.get(item.id) : undefined;
+      if (item.kind !== 'message') return [];
+      // A jump can land entirely in archived rows. Their keyed wrappers
+      // survive replacing the placeholders while a previous page arrives.
+      const node = item.archived
+        ? viewport.current?.elementsCache.get(item.id)
+        : elements.current.get(item.id);
       return node ? [node] : [];
     });
     const target = pending.current && elements.current.get(pending.current.id);
@@ -205,7 +212,13 @@ export function useMessageScroll(
     }
     // Preserve a surviving anchor before the next scroll event. On large
     // jumps the old node is gone, so measure the new range once per frame.
-    if (prepended || target || scrollLock.current || reading.current?.node.isConnected) layout();
+    if (
+      beforeShift !== undefined ||
+      target ||
+      scrollLock.current ||
+      reading.current?.node.isConnected
+    )
+      layout();
     else schedule();
   }
   useEffect(() => {
@@ -228,8 +241,20 @@ export function useMessageScroll(
         }
       schedule();
     };
-    const mutation = new MutationObserver(observe);
+    const mutation = new MutationObserver((records) => {
+      // Offscreen rows don't get resize events when switching between bubbles
+      // and flow. Forget their old heights and measure the mounted rows again.
+      const list = viewport.current;
+      if (list && records.some((record) => record.type === 'attributes')) {
+        list.measure();
+        for (const row of list.elementsCache.values())
+          if (row.isConnected) list.measureElement(row);
+      }
+      observe();
+    });
     mutation.observe(el, { childList: true });
+    const layoutHost = el.closest('[data-chat-layout]') ?? el.closest('.chat-root');
+    if (layoutHost) mutation.observe(layoutHost, { attributeFilter: ['data-chat-layout'] });
     observe();
     return () => {
       observer.disconnect();

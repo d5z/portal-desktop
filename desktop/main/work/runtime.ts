@@ -7,10 +7,12 @@ import { WorkItems } from './items';
 import { AgentError } from '../agent-bridge/protocol';
 import { openBlockers } from './queries/tasks';
 import type { WorkNetwork } from './network';
+import type { RunSubmission } from './runs/requests';
 
 export type WorkEndpoint = { directory: string; pid?: number; endpoint: string };
 export type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
 export type LaunchTransport = RunVersions & {
+  submission?: RunSubmission;
   key?: string;
   deferCallback?: boolean;
   onCreated?: (nativeId: string) => Promise<void>;
@@ -42,6 +44,7 @@ export class WorkState {
   readonly answeringBlockers = new Set<string>();
   readonly startingItems = new Map<string, string | undefined>();
   readonly startingGroups = new Set<string>();
+  readonly runRequests = new Map<string, { fingerprint: string; promise: Promise<Response> }>();
   readonly resultJobs = new Map<string, Promise<void>>();
   readonly contexts = new Map<
     string,

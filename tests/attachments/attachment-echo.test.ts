@@ -15,6 +15,9 @@ const view = () => ({version:1,message_id:id,channel:'portal',scene_id:'room',sc
   parts:[{type:'text',text:'原始问题'},{type:'attachment',attachment_id:'att_one',name:'notes.txt',mime:'text/plain',size:3,job_id:parseForces.length?'job_one':undefined,parse_status:jobState==='succeeded'?'ready':'parsing',parse_result_id:jobState==='succeeded'?'result_one':null}]});
 beforeEach(() => {
   vi.useFakeTimers(); rows=new Map(); history=[]; delivery='pending';jobState='succeeded';posts=[];requests=[];failSend=false;sendStatus=202;parseForces=[];
+  // Accepted previews are cached per endpoint across runtime instances in a browser session.
+  const storage = new Map<string,string>();
+  vi.stubGlobal('sessionStorage',{getItem:(key:string)=>storage.get(key) ?? null,setItem:(key:string,value:string)=>storage.set(key,value)});
   vi.stubGlobal('location',new URL('beings://chat/?history_scope='+encodeURIComponent(endpoint)+'&scene_id=room'));
   vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{chatHost:'desktop'}}}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
   vi.stubGlobal('requestAnimationFrame',(fn:()=>void)=>setTimeout(fn,16));vi.stubGlobal('cancelAnimationFrame',clearTimeout);

@@ -1,5 +1,6 @@
 import { t } from '../locales/work';
 import { AgentError } from '../agent-bridge/protocol';
+import { workPageLimit } from '../../shared/work/location';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import {
   beingReviewState,
@@ -16,11 +17,15 @@ import {
 
 const pageBytes = 8192;
 
-export function workReadPage<T extends { id: string }>(rows: T[], after: string | null) {
+export function workReadPage<T extends { id: string }>(
+  rows: T[],
+  after: string | null,
+  limit = workPageLimit,
+) {
   const offset = after === null ? 0 : rows.findIndex((row) => row.id === after) + 1;
   if (after !== null && !offset) throw new AgentError(t('cursorExpired'), 400);
   const entries: T[] = [];
-  for (const row of rows.slice(offset, offset + 20)) {
+  for (const row of rows.slice(offset, offset + limit)) {
     const next = [...entries, row];
     if (Buffer.byteLength(JSON.stringify({ entries: next, next_cursor: row.id })) > pageBytes)
       break;

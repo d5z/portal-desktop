@@ -373,6 +373,17 @@ test('platform and agent adapters stay independent of orchestration', () => {
   ).toEqual([]);
 });
 
+test('Portal transport and capability runtime do not load business modules', () => {
+  expect(
+    edges.filter(
+      (edge) =>
+        (edge.source === 'main/portal/client-server.ts' || edge.source.startsWith('main/capabilities/')) &&
+        !edge.typeOnly &&
+        /^main\/(?!capabilities\/|locales\/)/.test(edge.target),
+    ),
+  ).toEqual([]);
+});
+
 test('Work storage, execution rules and plugin views stay independent of transport', () => {
   expect(
     edges.filter(

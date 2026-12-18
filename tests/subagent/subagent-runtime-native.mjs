@@ -23,10 +23,11 @@ const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,taskRuntimeH
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
+ export { ClientCommandServer } from './desktop/main/portal/client-server';
  export { HomeWebTools } from './desktop/main/home/web-tools';`,resolveDir:process.cwd()},
  define:{PORTAL_DESKTOP_HOME_DEV:'true'},bundle:true,platform:'node',format:'cjs',outfile:webModule,
 });
-const {HomeClient,HomeWebTools}=createRequire(import.meta.url)(webModule);
+const {HomeClient,HomeWebTools,ClientCommandServer}=createRequire(import.meta.url)(webModule);
 const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
 let workNetwork, openWorkNetwork;
 if (defaultWorkDirectoryOnly) {
@@ -36,7 +37,7 @@ if (defaultWorkDirectoryOnly) {
  export { subagentModelGroups } from './desktop/main/work/model-selection';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:workModule});
  const {WorkNetwork,publicSceneTasks,subagentModelGroups}=createRequire(import.meta.url)(workModule);
  openWorkNetwork=()=>{
-  const endpoint='fixture';
+  const endpoint=desktopEndpoint;
   const scene='subagent-test-scene';
   const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,endpoint,pid:child.pid}));
   network.sceneIds=()=>[scene];
@@ -197,11 +198,6 @@ const server=createServer(async(req,res)=>{
  req.setEncoding('utf8');
  if(req.url==='/command'){
   assert.equal(req.headers.authorization,'Bearer test-approval');let t='';for await(const b of req)t+=b;const d=JSON.parse(t);res.setHeader('Content-Type','application/json');
-  if(defaultWorkDirectoryOnly && d.verb==='work'){
-   try { res.end(JSON.stringify({text:await workNetwork.context(d.args,undefined,d.sceneId)})); }
-   catch(error){res.end(JSON.stringify({error:error.message}));}
-   return;
-  }
   if(d.verb==='home-web'){
    assert.ok([null,'subagent-test-scene','isolated-scene'].includes(d.sceneId));
    const args=JSON.parse(d.args);webRequests.push(args);
@@ -569,7 +565,14 @@ const server=createServer(async(req,res)=>{
 const wss=new WebSocketServer({server,path:'/_relay'});
 wss.on('connection',socket=>{let ready=false;socket.on('message',b=>{const d=JSON.parse(b);if(!ready){ready=true;relay=socket;generation++;socket.send(JSON.stringify({ok:true,relay_keepalive:'text-v1'}));return;}if(d.type==='keepalive'){socket.send(JSON.stringify({type:'keepalive_ack'}));return;}const q=pending.get(d.id);if(q){clearTimeout(q.timer);pending.delete(d.id);d.error?q.reject(Error(JSON.stringify(d.error))):q.resolve(d.result);}});});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
-await writeFile(path.join(root,'client.json'),JSON.stringify({port,token:'test-approval'}));
+const desktopEndpoint='http://127.0.0.1:'+port+'/fixture';
+const registration=path.join(root,'client.json');
+const clientServer=defaultWorkDirectoryOnly ? new ClientCommandServer(registration,()=>desktopEndpoint,{
+ 'workdir-check':({endpoint,args})=>workNetwork.checkWorkdir(endpoint,args),
+ 'home-web':(request,signal)=>homeWeb.execute(request.args,signal),
+}):undefined;
+if(clientServer) await clientServer.start();
+else await writeFile(registration,JSON.stringify({port,token:'test-approval'}));
 const until=async(fn,ms=30000)=>{const end=Date.now()+ms;while(Date.now()<end){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+diagnostics.slice(-5000));};
 const rpc=(method,params,meta)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(Error('RPC timed out '+method));},20000);pending.set(id,{resolve,reject,timer});relay.send(JSON.stringify({jsonrpc:'2.0',id,method,params,meta}));});
 const call=async(name,args={},scene='subagent-test-scene')=>{const r=await rpc('tools/call',{name,arguments:args,_meta:{scene_id:scene}});assert.notEqual(r.isError,true,JSON.stringify(r));return JSON.parse(r.content[0].text);};
@@ -603,17 +606,22 @@ async function readFinal(taskId,limit,callbackStatus){
 async function runDefaultWorkDirectoryCases() {
  workNetwork=openWorkNetwork();
  const scene_id='subagent-test-scene';
+ const foreign=path.join(root,'unregistered');
+ await mkdir(foreign);
+ const rejected=await rpc('tools/call',{name:'portal_subagent_spawn',arguments:{brief:'CASE:unregistered',workdir:foreign},_meta:{scene_id}});
+ assert.equal(rejected.isError,true);
+ assert.match(JSON.stringify(rejected.content),/registered Work projects/);
  const post=async(resource,body,expectedError)=>{
   const response=await workNetwork.handle(new Request('beings://desktop/api/'+resource,{
-   method:'POST',headers:{'X-Being-Endpoint':'fixture','Content-Type':'application/json'},body:JSON.stringify(body),
+   method:'POST',headers:{'X-Being-Endpoint':desktopEndpoint,'Content-Type':'application/json'},body:JSON.stringify(body),
   }));
   const text=await response.text();
   if(expectedError){assert.equal(response.status,expectedError,text);return;}
   assert(response.ok,text);
   return JSON.parse(text);
  };
- const blockers=async()=> (await workNetwork.handle(new Request('beings://desktop/api/work/blockers',{headers:{'X-Being-Endpoint':'fixture'}}))).json();
- const settings={endpoint:'fixture',portalConfigPath:configFile};
+ const blockers=async()=> (await workNetwork.handle(new Request('beings://desktop/api/work/blockers',{headers:{'X-Being-Endpoint':desktopEndpoint}}))).json();
+ const settings={endpoint:desktopEndpoint,portalConfigPath:configFile};
  const custom={provider:'portal-custom',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off'};
  for (const model of ['model-a','model-b']) {
   await saveSubagentPreferences(root,settings,{...custom,model,api_key:model==='model-a'?'fixture-model-key':''},
@@ -674,7 +682,7 @@ async function runDefaultWorkDirectoryCases() {
   const result=snapshot.results.entries.find(entry=>entry.taskId===task.id);
   assert.equal(result.files[0].source,path.join(task.workdir,'report.txt'));
   const download=await workNetwork.handle(new Request('beings://desktop/api/work/results/'+result.id+'/files/0',{
-   headers:{'X-Being-Endpoint':'fixture'},
+   headers:{'X-Being-Endpoint':desktopEndpoint},
   }));
   assert.equal(download.status,200);
   assert.equal(await readFile((await download.json()).path,'utf8'),content);
@@ -860,6 +868,7 @@ async function runWebCases() {
   assert.ok(activity.some(step=>step.kind==='tool-result'&&step.output===webResults[tool]&&step.failed===false));
  }
  webToolsAvailable=false;
+ await clientServer?.close();
  homeWeb.close();
 }
 try{
@@ -1339,6 +1348,7 @@ try{
  await run('webReadResume');
  assert.equal(longReads,1,'paging and resuming must reuse the extracted page');
  assert.equal(webCatalogReads,discoveryCount+1,'later tasks must use the warmed scoped catalog');
+ await clientServer?.close();
  homeWeb.close();
  await runWebCases();
  await run('webUnavailable');
@@ -1382,6 +1392,7 @@ try{
  report.status='passed';
 } catch(error){report.status='failed';report.error=String(error);report.diagnostics=diagnostics;throw error;}
 finally{
+ await clientServer?.close();
  homeWeb.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}
  for(const response of held)response.destroy();for(const s of wss.clients)s.terminate();wss.close();server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});

@@ -977,24 +977,27 @@ try {
   assert.match(await activitySummary.innerText(), /^用时 .+秒$/);
 
   await activitySummary.click();
-  await failedRun.getByText('调用失败', {exact:true}).waitFor();
-  await failedRun.locator('.run-metrics').getByText('1 次失败', {exact:true}).waitFor();
+  assert.equal(await failedRun.locator('.run-metrics').innerText(), '3 次工具调用');
+  assert.doesNotMatch(await failedRun.innerText(), /调用失败|次失败/);
   assert.equal(await failedRun.getByText('结果未确认').count(), 0);
   const toolEntries = failedRun.locator('.run-entry[data-tool]');
   assert.equal(await toolEntries.count(), 3);
+  assert.equal(await toolEntries.nth(1).locator('small, .run-tool-mark').count(), 0);
   assert.equal(await toolEntries.last().locator('small, .run-tool-mark').count(), 0);
   for (const [theme, amber] of [['light', 'rgb(143, 97, 15)'], ['dark', 'rgb(233, 182, 107)']]) {
     await post({type:'beings:appearance',theme});
     await child().waitForFunction(value => document.documentElement.dataset.theme === value, theme);
-    const colors = await failedRun.locator('.run-entry-icon.error, .run-failures').evaluateAll(elements =>
+    const colors = await toolEntries.locator('.run-entry-icon, .run-entry-title').evaluateAll(elements =>
       elements.map(element => getComputedStyle(element).color));
-    assert.deepEqual(colors, [amber, amber, amber], `Tool call failure uses amber throughout the ${theme} details`);
+    assert.deepEqual(colors.map(color => color === amber), [false, false, true, true, false, false],
+      `Only the flagged tool icon and name use amber in ${theme} mode`);
   }
 
   await post({type:'beings:reasoning-display',show:false});
   await failedRun.locator('.run-entry-title').getByText('read_file', {exact:true}).waitFor();
   await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
   assert.equal(await failedRun.locator('.run-entry').count(), 1);
+  assert.equal(await failedRun.locator('.run-tool-details h5').last().innerText(), '返回结果');
   await input.fill('follow up after failed tool');
   await frame.locator('#send-btn').click();
   await waitUntil(() => history.some(row => row.content === 'follow up after failed tool' && history.some(reply => reply.seq === row.seq + 1 && reply.role === 'being')), 'Follow-up reply is persisted');

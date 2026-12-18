@@ -1,19 +1,25 @@
+import { ClientCapabilityRuntime } from '../capabilities/runtime';
+import { workCapability } from '../work/capability';
+import { contextCapability } from '../chat/context-capability';
+import { pluginCapability } from '../plugins/capability';
 import { t } from '../locales/chat';
-import { sendDesktopEvent } from '../app/events';
-import { app, type BrowserWindow } from 'electron';
+import { sendDesktopEvent } from './events';
+import { app, shell, type BrowserWindow } from 'electron';
+import { authorizeCapability } from '../capabilities/policy';
+import { trashFile } from '../chat/file-trash';
 import path from 'node:path';
 import { permissionMode } from '../../shared/security';
-import { type ClientErrorLog } from '../app/error-log';
-import type { Exclusive } from '../app/mutations';
-import { windowPresentation } from '../app/window-presentation';
-import { type SettingsStore } from '../app/settings';
+import { type ClientErrorLog } from './error-log';
+import type { Exclusive } from './mutations';
+import { windowPresentation } from './window-presentation';
+import { type SettingsStore } from './settings';
 import { type PluginRegistry } from '../plugins/registry';
-import { ApprovalDialogs } from './approval-dialogs';
-import { ClientContextReader } from './client-context';
-import { ClientCommandServer } from './client-server';
-import { type ChatSessions } from './scene';
-import { createSceneCommand } from './scene-commands';
-import { ToolApproval, type ApprovalPrompt } from './tool-approval';
+import { ApprovalDialogs } from '../chat/approval-dialogs';
+import { ClientContextReader } from '../chat/client-context';
+import { ClientCommandServer, type HostCommands } from '../portal/client-server';
+import { type ChatSessions } from '../chat/scene';
+import { createSceneCapability } from '../chat/scene-commands';
+import { ToolApproval, type ApprovalPrompt } from '../chat/tool-approval';
 
 export async function createDesktopCommands(options: {
   chatCacheScope(endpoint: string): string;
@@ -22,7 +28,13 @@ export async function createDesktopCommands(options: {
     taskId: string,
   ): Promise<Pick<ApprovalPrompt, 'taskTitle' | 'sceneId'>>;
   sceneContext(endpoint: string, sceneId: string, id: string): string;
-  workContext?(id: string, signal: AbortSignal, sceneId?: string): Promise<string>;
+  checkWorkdir(endpoint: string, args: string): Promise<string>;
+  workContext?(
+    id: string,
+    signal: AbortSignal,
+    sceneId?: string,
+    workInput?: Record<string, unknown>,
+  ): Promise<string>;
   homeWeb(args: string, signal: AbortSignal): Promise<string>;
   directory: string;
   store: SettingsStore;
@@ -91,7 +103,7 @@ export async function createDesktopCommands(options: {
       return approvalDialogs.request({ ...input, taskTitle, sceneId });
     },
   );
-  const sceneCommand = createSceneCommand(
+  const scene = createSceneCapability(
     chatSessions,
     exclusive,
     () => store.connection?.endpoint,
@@ -106,16 +118,39 @@ export async function createDesktopCommands(options: {
   const clientCommands = new ClientCommandServer(
     path.join(directory, '.portal-client.json'),
     () => store.connection?.endpoint,
-    (request, signal) => {
-      if (request.verb === 'security-approve') return toolApproval.request(request, signal);
-      if (request.verb === 'work' && options.workContext)
-        return options.workContext(request.args.trim(), signal, request.sceneId);
-      if (request.verb === 'scene') return sceneCommand(request, signal);
-      if (request.verb === 'home-web') return options.homeWeb(request.args, signal);
-      return request.verb === 'plugins'
-        ? plugins.agentCommand(request.endpoint, request.args, request.sceneId)
-        : clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) });
-    },
+    {
+      'file-trash': (request, signal) =>
+        trashFile(
+          request,
+          signal,
+          toolApproval,
+          () => permissionMode(store.settings.permissionMode),
+          shell.trashItem,
+        ),
+      'security-approve': (request, signal) => toolApproval.request(request, signal),
+      'home-web': (request, signal) => options.homeWeb(request.args, signal),
+      'workdir-check': ({ endpoint, args }) => options.checkWorkdir(endpoint, args),
+    } satisfies HostCommands,
+    new ClientCapabilityRuntime(
+      [
+        ...(options.workContext ? [workCapability(options.workContext)] : []),
+        ...(chatSessions ? [scene] : []),
+        contextCapability((request) =>
+          clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) }),
+        ),
+        pluginCapability(plugins),
+      ],
+      async (context, plan) => {
+        await authorizeCapability(context, plan, toolApproval, {
+          allowExec: store.settings.allowExec,
+          permissionMode: permissionMode(store.settings.permissionMode),
+        });
+        if (context.endpoint !== store.connection?.endpoint)
+          throw new Error(t('connectionChanged'));
+        if (plan.effect === 'execute' && !store.settings.allowExec)
+          throw new Error(t('executionDisabled'));
+      },
+    ),
   );
   try {
     await clientCommands.start();
@@ -128,6 +163,7 @@ export async function createDesktopCommands(options: {
   });
   return {
     approvalDialogs,
+    invalidateCalls: () => clientCommands.invalidate(),
     confirmOperation: (input: ApprovalPrompt) =>
       toolApproval.confirm({ ...input, focusDialog: true }),
     startupNotice,

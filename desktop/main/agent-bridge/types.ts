@@ -51,6 +51,8 @@ export interface AgentAdapter {
   models?(signal: AbortSignal): Promise<WorkModelGroup[]>;
   probe?(): Promise<WorkAgentRuntime | void>;
   list(selectedIds?: Set<string>): Promise<AgentSnapshot>;
+  /** Read known sessions without discovering projects or unrelated history. */
+  selectedTasks?(ids: Set<string>): Promise<SceneTask[]>;
   read(id: string): Promise<SubagentTaskDetail>;
   nativeSessionLaunch?(id: string): Promise<AgentSessionLaunch>;
   reconcileDetached?(id: string): Promise<SubagentTaskDetail | undefined>;

@@ -6,6 +6,7 @@ import { constants, copyFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import { localFileReference } from '../../../shared/files/local';
+import { workRequestId } from '../../../shared/work/location';
 import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town/identity';
 import {
   workAwaitingContinuation,
@@ -34,6 +35,7 @@ import { deletionBlocked, removeItems } from './projects';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
 import { savePlan } from './plan';
+import { creationRequest, savedCreation } from '../items';
 import { saveTask } from './save-task';
 import { readItem } from './read-item';
 
@@ -208,6 +210,21 @@ export async function itemRequest(
   const input = await request.json().catch(() => {
     throw new AgentError(t('submitAValidJsonBody'), 400);
   });
+  // A note or question and its retry receipt must commit in the same WorkItems update.
+  const appendRequest =
+    input?.request_id !== undefined &&
+    (action === 'notes' || (action === 'questions' && input.id === undefined))
+      ? creationRequest(
+          action,
+          action === 'notes'
+            ? { id, value: input.value }
+            : { id, prompt: input.prompt, options: input.options, blocking: input.blocking },
+          request.headers.get('X-Work-Scene') ?? undefined,
+          undefined,
+          input.request_id,
+          undefined,
+        )
+      : undefined;
   if (action === 'questions') {
     if (
       input?.id === undefined &&
@@ -218,6 +235,12 @@ export async function itemRequest(
     const question = await ctx.items.update(endpoint, (state) => {
       const owner = state.items.find((row) => row.id === id);
       if (!owner) throw new AgentError(t('taskNotFound'), 404);
+      const prior = savedCreation(state, appendRequest);
+      if (prior) {
+        const existing = owner.questions?.find((row) => row.id === prior);
+        if (!existing) throw new AgentError(t('questionNotFound'), 404);
+        return existing;
+      }
       if (owner.stage === 'done' || owner.stage === 'cancelled')
         throw new AgentError(t('theTaskHasEnded'), 409);
       if (input?.id === undefined) {
@@ -257,6 +280,11 @@ export async function itemRequest(
           if (owner.stage === 'review') setWorkStage(owner, 'blocked');
         }
         (owner.questions ??= []).push(question);
+        if (appendRequest)
+          (state.creations ??= {})[appendRequest.key] = {
+            id: question.id,
+            fingerprint: appendRequest.fingerprint,
+          };
         owner.updatedAt = Date.now();
         return question;
       }
@@ -502,8 +530,15 @@ export async function itemRequest(
     }
     const updated = await ctx.items.update(endpoint, (current) => {
       const saved = current.items.find((row) => row.id === id)!;
-      if (action === 'notes') saved.notes.push({ text: value, at: Date.now() });
-      else if (!saved.artifacts.includes(value)) saved.artifacts.push(value);
+      if (action === 'notes') {
+        if (savedCreation(current, appendRequest)) return saved;
+        saved.notes.push({ text: value, at: Date.now() });
+        if (appendRequest)
+          (current.creations ??= {})[appendRequest.key] = {
+            id,
+            fingerprint: appendRequest.fingerprint,
+          };
+      } else if (!saved.artifacts.includes(value)) saved.artifacts.push(value);
       if (
         archive &&
         saved.stage !== 'in_progress' &&
@@ -587,9 +622,7 @@ export async function itemRequest(
     throw new AgentError(t('invalidFallbackExecutor'), 400);
   if (
     request_id !== undefined &&
-    (dispatch_id !== undefined ||
-      typeof request_id !== 'string' ||
-      !/^[a-zA-Z0-9-]{1,80}$/.test(request_id))
+    (dispatch_id !== undefined || typeof request_id !== 'string' || !workRequestId.test(request_id))
   )
     throw new AgentError(t('invalidRunRequestId'), 400);
   if (instruction !== undefined && typeof instruction !== 'string')

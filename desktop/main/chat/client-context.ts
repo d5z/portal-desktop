@@ -1,6 +1,7 @@
+import type { ChatScene } from '../../shared/chat/scenes';
 import { BrowserWindow } from 'electron';
 import { t } from '../locales/chat';
-import type { ClientCommandRequest } from './client-server';
+import type { ClientCommandRequest } from '../../shared/capabilities/types';
 
 export class ClientContextReader {
   private window?: BrowserWindow;
@@ -11,7 +12,7 @@ export class ClientContextReader {
     private cacheScope: (endpoint: string) => string,
   ) {}
 
-  async execute(request: ClientCommandRequest): Promise<string> {
+  async execute(request: ClientCommandRequest & { scenes?: ChatScene[] }): Promise<string> {
     const scope = this.cacheScope(request.endpoint);
     if (!this.window || this.window.isDestroyed()) {
       const window = new BrowserWindow({

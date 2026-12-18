@@ -1,9 +1,15 @@
 // i18n-data: Work instructions and history delimiters must remain stable across UI language changes.
 import type { WorkGoal, WorkItem, WorkPlanFields, WorkStage } from './domain';
+import { workToolExamples } from './tool-examples';
 import type { WorkProject } from './types';
 
-export const workCommandHint =
-  '用 portal_work 处理事项，查本对话进展用 task.list 传 scope:"scene"，查待处理用 task.attention，goal.plan 起草可编辑方案。按交付和验收要求拆分，开工需明确授权。';
+const examples = workToolExamples('写说明', '交付手册', '补充摘要');
+export const workCommandHint = [
+  '用 portal_work 处理事项。替换示例值。查 task.create.help。查询只读。',
+  ...Object.entries(examples).map(([operation, args]) => JSON.stringify({ operation, ...args })),
+  '本对话用 scene，写入省略 scope。待处理用 task.attention，规划用 goal.plan。要求填 goal，task_id 取 latest_run.id。',
+  '授权后才开工或续发。request_id 唯一，重试不变。超时先查 task.create-status、run.status 或 run.request-status。',
+].join('\n');
 export const workPageHint = '用户和你正并排查看事项。';
 export const workDispatchReply =
   '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。queued 表示等待空位，会自动启动，无需重新派发。任务在后台执行。默认由 Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。notifyBeing 为 false 的任务不发送完成通知，勿承诺主动汇报。';

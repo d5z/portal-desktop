@@ -7,8 +7,6 @@ import type { WorkData } from './items';
 import { workDispatchBytes } from './runtime';
 import { workReadExcerpt } from './reads';
 
-export const workRunGroupId = /^[a-zA-Z0-9-]{1,80}$/;
-
 export function workRunGroupRuns(input: unknown): WorkRunGroup['runs'] {
   if (!Array.isArray(input) || input.length < 2 || input.length > workRunGroupLimit)
     throw new AgentError(t('subtaskRange', { workRunGroupLimit }), 400);

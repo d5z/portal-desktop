@@ -109,6 +109,19 @@ export class WorkProjects {
       /^(?:work|session|proj)_[0-9a-f-]{36}$/.test(path.basename(directory))
     );
   }
+  // A Portal process can start outside its workspace only in this Being's
+  // managed directory or under a project explicitly registered on this device.
+  async permitsWorkdir(endpoint: string, directory: unknown) {
+    if (typeof directory !== 'string' || !path.isAbsolute(directory))
+      throw new Error(t('invalidProjectFolder'));
+    const resolved = await realpath(directory);
+    if (this.isManagedDirectory(directory) || this.isManagedDirectory(resolved))
+      return (
+        this.ownsExecutionDirectory(endpoint, resolved) &&
+        workDirectoryKey(directory) === workDirectoryKey(resolved)
+      );
+    return !!directoryProject(await this.registered(endpoint), resolved);
+  }
   async allocateExecutionDirectory(endpoint: string, id = 'session_' + randomUUID()) {
     const profile = this.executionProfile(endpoint);
     const directory = path.join(profile, id);

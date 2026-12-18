@@ -163,7 +163,7 @@ export async function readItem(
         .map(workReadDelivery);
       return Response.json(workReadPage(rows, query.get('cursor')), { headers });
     }
-    const tasks = await taskReadStatuses(ctx, endpoint, [item], data.results);
+    const tasks = await taskReadStatuses(ctx, endpoint, [item], data.results, { history: true });
     const recorded = item.executions || [];
     const activeId = item.stage === 'in_progress' ? item.activeRun?.taskId : undefined;
     const unrecorded = [

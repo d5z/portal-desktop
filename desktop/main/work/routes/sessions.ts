@@ -1,5 +1,6 @@
 import { t } from '../../locales/work';
-import { rootTaskId } from '../queries/tasks';
+import { submitRunRequest, type RunSubmission } from '../runs/requests';
+import { recordedTaskStatus, rootTaskId } from '../queries/tasks';
 import { pluginWorkHistory, pluginWorkSession } from '../plugin-views';
 import path from 'node:path';
 import { resolveExecutionDirectory } from '../projects';
@@ -201,6 +202,7 @@ export async function subagentRequest(
         (key) =>
           ![
             'brief',
+            'request_id',
             'workdir',
             'scene_id',
             'executor',
@@ -220,149 +222,209 @@ export async function subagentRequest(
       throw new AgentError(t('invalidExecutor'), 400);
     const error = sessionPromptError('start', Buffer.byteLength(input.brief), input.file_receipts);
     if (error) throw new AgentError(error, 400);
-    return startSession(ctx, runtime, input, request.signal, headers);
+    return submitRunRequest(
+      ctx,
+      runtime.endpoint,
+      request,
+      headers,
+      'run.start-session',
+      undefined,
+      input,
+      (submission) => startSession(ctx, runtime, input, request.signal, headers, { submission }),
+    );
   }
-  if (!id && request.method === 'GET' && request.headers.get('Cache-Control') === 'no-cache')
-    ctx.host.bridge?.invalidate();
-  // Portal owns existing Pi runs. Cancelling or continuing one must not wait on native executor discovery.
-  const snapshot = id?.startsWith('sub_') ? undefined : await workSnapshot(ctx);
-  const { endpoint, tasks } = snapshot ?? (await ctx.host.readTasks());
-  if (endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
-    throw new AgentError(t('beingChanged'), 409);
-  if (!id && request.method === 'GET')
-    return Response.json(overview ? tasks.map(pluginWorkSession) : snapshot, { headers });
-  const task = id ? tasks.find((task) => task.id === id) : undefined;
-  if (id && !task) return Response.json({ error: t('taskNotFound') }, { status: 404, headers });
-  if (request.method !== 'POST' || !task || !action)
+  if (!id && request.method === 'GET') {
+    if (request.headers.get('Cache-Control') === 'no-cache') ctx.host.bridge?.invalidate();
+    const snapshot = await workSnapshot(ctx);
+    if (snapshot.endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
+      throw new AgentError(t('beingChanged'), 409);
+    return Response.json(overview ? snapshot.tasks.map(pluginWorkSession) : snapshot, { headers });
+  }
+  if (request.method !== 'POST' || !id || !action)
     return new Response(null, { status: 405, headers });
-  if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
-    throw new AgentError(t('waitForRunStatus'), 409);
-  const input = task.executor && action === 'cancel' ? {} : await request.json();
-  if (
-    input?.modelSelection !== undefined &&
-    (task.executor || (action !== 'messages' && action !== 'retry'))
-  )
-    throw new AgentError(t('invalidExecutorModel'), 400);
-  if (action === 'steer' && typeof input?.message === 'string') {
-    const error = sessionPromptError(action, Buffer.byteLength(input.message), input.file_receipts);
-    if (error) throw new AgentError(error, 400);
-  }
-  let questionId: string | undefined;
-  if (action === 'messages' || action === 'retry') {
-    if (input?.question_id !== undefined) {
-      if (
-        action !== 'messages' ||
-        typeof input.question_id !== 'string' ||
-        !/^[a-f0-9-]{36}$/.test(input.question_id)
-      )
-        throw new AgentError(t('invalidQuestionId'), 400);
-      questionId = input.question_id;
-    }
-    if (['workdir', 'directory', 'cwd'].some((key) => Object.hasOwn(input ?? {}, key)))
-      throw new AgentError(t('originalWorkdirRequired'), 400);
-    if (task.workdir && ctx.projects.isManagedDirectory(task.workdir))
-      await executionDirectory(ctx, runtime.endpoint, task.workdir, snapshot?.projects);
-    else if (task.workdir) await resolveExecutionDirectory(task.workdir);
-  }
-  if (action === 'retry') {
-    const last = task.executor
-      ? (await taskDetail(ctx, task, runtime.endpoint)).turns?.at(-1)
-      : undefined;
-    const status = last?.task.status ?? task.status;
-    if (!resultStatus(status) || status === 'done')
-      throw new AgentError(t('retryUnsuccessfulOnly'), 409);
-    if (task.executor) {
-      if (!last) throw new AgentError(t('originalInstructionsMissing'), 409);
-      const message =
-        last.task.userMessage || last.steps.find((step) => step.kind === 'started')?.input;
-      await continueNative(
-        ctx,
-        runtime.endpoint,
-        task,
-        task.sceneId || request.headers.get('X-Work-Scene') || '',
-        message || '',
-        request,
-        last.task.id,
+  const input = id.startsWith('agent_') && action === 'cancel' ? {} : await request.json();
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    throw new AgentError(t('commandJsonRequired'), 400);
+  const submit = async (submission?: RunSubmission) => {
+    const { endpoint, tasks } = id.startsWith('agent_')
+      ? await nativeSession(ctx, runtime.endpoint, id)
+      : await ctx.host.readTasks();
+    if (endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
+      throw new AgentError(t('beingChanged'), 409);
+    const task = tasks.find((task) => task.id === id);
+    if (!task) return Response.json({ error: t('taskNotFound') }, { status: 404, headers });
+    if (request.signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
+    if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
+      throw new AgentError(t('waitForRunStatus'), 409);
+    if (
+      input?.modelSelection !== undefined &&
+      (task.executor || (action !== 'messages' && action !== 'retry'))
+    )
+      throw new AgentError(t('invalidExecutorModel'), 400);
+    if (action === 'steer' && typeof input?.message === 'string') {
+      const error = sessionPromptError(
+        action,
+        Buffer.byteLength(input.message),
+        input.file_receipts,
       );
-      return Response.json({ task_id: task.id }, { status: 201, headers });
+      if (error) throw new AgentError(error, 400);
     }
-  }
-  if (task.executor) {
-    if (action === 'cancel') await ctx.host.bridge!.cancel(task);
-    else {
-      if (input?.attachments !== undefined || input?.file_receipts !== undefined)
-        throw new AgentError(t('nativeAttachmentRequired'), 400);
-      if (typeof input?.message !== 'string' || !input.message.trim())
-        return Response.json({ error: t('enterAFollowUpMessage') }, { status: 400, headers });
-      if (action === 'steer') {
-        if (task.status !== 'running') throw new AgentError(t('runEnded'), 409);
-        await ctx.host.bridge!.steer(task, input.message);
-      } else {
+    let questionId: string | undefined;
+    if (action === 'messages' || action === 'retry') {
+      if (input?.question_id !== undefined) {
+        if (
+          action !== 'messages' ||
+          typeof input.question_id !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(input.question_id)
+        )
+          throw new AgentError(t('invalidQuestionId'), 400);
+        questionId = input.question_id;
+      }
+      if (['workdir', 'directory', 'cwd'].some((key) => Object.hasOwn(input ?? {}, key)))
+        throw new AgentError(t('originalWorkdirRequired'), 400);
+      if (task.workdir && ctx.projects.isManagedDirectory(task.workdir))
+        await executionDirectory(ctx, runtime.endpoint, task.workdir);
+      else if (task.workdir) await resolveExecutionDirectory(task.workdir);
+    }
+    if (action === 'retry') {
+      const last = task.executor
+        ? (await taskDetail(ctx, task, runtime.endpoint)).turns?.at(-1)
+        : undefined;
+      const status = last?.task.status ?? task.status;
+      if (!resultStatus(status) || status === 'done')
+        throw new AgentError(t('retryUnsuccessfulOnly'), 409);
+      if (task.executor) {
+        if (!last) throw new AgentError(t('originalInstructionsMissing'), 409);
+        const message =
+          last.task.userMessage || last.steps.find((step) => step.kind === 'started')?.input;
         await continueNative(
           ctx,
           runtime.endpoint,
           task,
           task.sceneId || request.headers.get('X-Work-Scene') || '',
-          input.message,
+          message || '',
           request,
-          undefined,
-          questionId,
+          last.task.id,
         );
+        return Response.json({ task_id: task.id }, { status: 201, headers });
       }
     }
-    return Response.json({ task_id: id }, { headers });
-  }
-  delete input.defer_callback;
-  delete input.executor;
-  delete input.question_id;
-  // Existing Pi sessions inherit their scene. Work uses X-Work-Scene for the
-  // answer check below, and Portal rejects scene_id on a follow-up.
-  delete input.scene_id;
-  if (action !== 'messages' && action !== 'retry')
-    return portalRequest(ctx, runtime, url.pathname, input, request.signal, headers);
-  // Omitted means inherit the last turn. An explicit null resets to the current default.
-  const model = await workModelSelection(
-    ctx,
+    if (task.executor) {
+      if (action === 'cancel') await ctx.host.bridge!.cancel(task);
+      else {
+        if (input?.attachments !== undefined || input?.file_receipts !== undefined)
+          throw new AgentError(t('nativeAttachmentRequired'), 400);
+        if (typeof input?.message !== 'string' || !input.message.trim())
+          return Response.json({ error: t('enterAFollowUpMessage') }, { status: 400, headers });
+        if (action === 'steer') {
+          if (task.status !== 'running') throw new AgentError(t('runEnded'), 409);
+          await ctx.host.bridge!.steer(task, input.message);
+        } else {
+          await continueNative(
+            ctx,
+            runtime.endpoint,
+            task,
+            task.sceneId || request.headers.get('X-Work-Scene') || '',
+            input.message,
+            request,
+            undefined,
+            questionId,
+            submission,
+          );
+        }
+      }
+      return Response.json({ task_id: id }, { headers });
+    }
+    delete input.defer_callback;
+    delete input.executor;
+    delete input.question_id;
+    // Existing Pi sessions inherit their scene. Work uses X-Work-Scene for the
+    // answer check below, and Portal rejects scene_id on a follow-up.
+    delete input.scene_id;
+    if (action !== 'messages' && action !== 'retry')
+      return portalRequest(ctx, runtime, url.pathname, input, request.signal, headers);
+    // Omitted means inherit the last turn. An explicit null resets to the current default.
+    const model = await workModelSelection(
+      ctx,
+      endpoint,
+      input.modelSelection === undefined ? task.modelSelection : input.modelSelection,
+      'internal',
+    );
+    if (input.modelSelection !== undefined) input.modelSelection = model;
+    const continuing = rootTaskId(task.id, new Map(tasks.map((row) => [row.id, row])));
+    return await withContinuation(
+      ctx,
+      runtime.endpoint,
+      continuing,
+      async (owner, goal, answers) => {
+        const versions =
+          action === 'retry'
+            ? { planVersion: owner?.runPlans?.[task.id], goalRevision: owner?.runGoals?.[task.id] }
+            : continuationVersions(owner, goal, request);
+        if (action === 'messages' && typeof input.message === 'string')
+          input.message = followUpMessage(input.message, answers);
+        if (deferContinuationCallback(owner)) input.defer_callback = true;
+        const response = await portalRequest(
+          ctx,
+          runtime,
+          url.pathname,
+          input,
+          request.signal,
+          headers,
+          { submission },
+        );
+        if (!response.ok) return response;
+        const receipt = await response.clone().json();
+        // Older Portal versions wrapped retry receipts in a tool result.
+        const run =
+          action === 'retry' && Array.isArray(receipt.content)
+            ? JSON.parse(receipt.content[0].text)
+            : receipt;
+        if (typeof run.task_id !== 'string' || !run.task_id)
+          throw new AgentError(t('missingTurnId'), 502);
+        await recordContinuation(
+          ctx,
+          runtime.endpoint,
+          continuing,
+          run.task_id,
+          versions,
+          undefined,
+          submission,
+        );
+        return response;
+      },
+      questionId === undefined
+        ? undefined
+        : { id: questionId, taskId: task.id, sceneId: request.headers.get('X-Work-Scene') },
+    );
+  };
+  return action === 'messages'
+    ? submitRunRequest(ctx, runtime.endpoint, request, headers, 'run.send', id, input, submit)
+    : submit();
+}
+
+async function nativeSession(ctx: WorkState, endpoint: string, id: string) {
+  const [selection, data] = await Promise.all([
+    ctx.imports.read(endpoint),
+    ctx.items.read(endpoint),
+  ]);
+  const managed = managedNativeSessions(data).has(id);
+  if (!managed && !selection.taskIds.includes(id))
+    throw new AgentError(t('sessionNotImportedYet'), 404);
+  const tasks = (await ctx.host.bridge?.selectedTasks([id], { strict: true })) ?? [];
+  const sceneId = nativeSourceScenes(data).get(id);
+  // A running follow-up may share its session ID with an older collected turn.
+  const active = data.pending.some((turn) => turn.taskId === id);
+  const withStatus = recordedTaskStatus(data.results);
+  return {
     endpoint,
-    input.modelSelection === undefined ? task.modelSelection : input.modelSelection,
-    'internal',
-  );
-  if (input.modelSelection !== undefined) input.modelSelection = model;
-  const continuing = rootTaskId(task.id, new Map(tasks.map((row) => [row.id, row])));
-  return await withContinuation(
-    ctx,
-    runtime.endpoint,
-    continuing,
-    async (owner, goal, answers) => {
-      const versions =
-        action === 'retry'
-          ? { planVersion: owner?.runPlans?.[task.id], goalRevision: owner?.runGoals?.[task.id] }
-          : continuationVersions(owner, goal, request);
-      if (action === 'messages' && typeof input.message === 'string')
-        input.message = followUpMessage(input.message, answers);
-      if (deferContinuationCallback(owner)) input.defer_callback = true;
-      const response = await portalRequest(
-        ctx,
-        runtime,
-        url.pathname,
-        input,
-        request.signal,
-        headers,
-      );
-      if (!response.ok) return response;
-      const receipt = await response.clone().json();
-      // Older Portal versions wrapped retry receipts in a tool result.
-      const run =
-        action === 'retry' && Array.isArray(receipt.content)
-          ? JSON.parse(receipt.content[0].text)
-          : receipt;
-      if (typeof run.task_id !== 'string' || !run.task_id)
-        throw new AgentError(t('missingTurnId'), 502);
-      await recordContinuation(ctx, runtime.endpoint, continuing, run.task_id, versions);
-      return response;
-    },
-    questionId === undefined
-      ? undefined
-      : { id: questionId, taskId: task.id, sceneId: request.headers.get('X-Work-Scene') },
-  );
+    tasks: tasks
+      .filter(
+        (task) =>
+          !ctx.projects.isManagedDirectory(task.workdir || '') ||
+          (managed && ctx.projects.ownsExecutionDirectory(endpoint, task.workdir!)),
+      )
+      .map((task) => (active && task.status === 'unknown' ? task : withStatus(task)))
+      .map((task) => ({ ...task, sceneId: task.sceneId || sceneId || '' })),
+  };
 }

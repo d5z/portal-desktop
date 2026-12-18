@@ -3,6 +3,9 @@ import type { PluginWorkLocation } from '../../../plugins/sdk';
 
 export const workGoalId = /^goal_[0-9a-f-]{36}$/;
 export const workItemId = /^work_[0-9a-f-]{36}$/;
+export const workRequestIdPattern = '[A-Za-z0-9_-]{1,80}';
+export const workRequestId = new RegExp('^' + workRequestIdPattern + '$');
+export const workPageLimit = 20;
 export const workSessionId = /^(?:sub_|agent_)[A-Za-z0-9_-]{1,160}$/;
 export const workResultId = /^[A-Za-z0-9_:-]{1,320}$/;
 const projectId = /^(?:proj_|codex_project_|deepseek_project_)[A-Za-z0-9_-]{1,160}$/;

@@ -16,6 +16,7 @@ import type { AgentTurn } from '../../agent-bridge/types';
 import { recordWorkExecution, setContinuedRun } from '../execution';
 import { applyRunOutcome, requireCollectedRun } from './lifecycle';
 import type { RunVersions, WorkState } from '../runtime';
+import type { RunSubmission } from './requests';
 import { sessionPromptError } from '../../../shared/work/attachments';
 
 export function pendingTurn(root: string, turn: AgentTurn) {
@@ -38,8 +39,10 @@ export async function recordContinuation(
   taskId: string,
   { planVersion, goalRevision }: RunVersions,
   pending?: PendingWorkResult,
+  submission?: RunSubmission,
 ) {
   await ctx.items.update(endpoint, async (data) => {
+    submission?.record(data, taskId, true, pending?.expectedTurn);
     const item = data.items.find((row) => row.runIds.includes(root));
     if (data.blockers)
       data.blockers = data.blockers.filter(
@@ -150,6 +153,7 @@ export async function continueNative(
   request: Request,
   retryTurnId?: string,
   questionId?: string,
+  submission?: RunSubmission,
 ) {
   await withContinuation(
     ctx,
@@ -160,6 +164,9 @@ export async function continueNative(
         ? owner?.executions?.filter((run) => run.taskId === task.id).at(-1) || {}
         : continuationVersions(owner, goal, request);
       if (!retryTurnId) message = followUpMessage(message, answers);
+      if (request.signal.aborted || ctx.current().endpoint !== endpoint)
+        throw new AgentError(t('cancelledOrChanged'), 409);
+      await submission?.admit();
       const submittedAt = Date.now();
       const turn: AgentTurn | void = await ctx.host.bridge!.send(task, message, retryTurnId);
       const pending = {
@@ -169,7 +176,7 @@ export async function continueNative(
         submittedAt,
         ...(turn && pendingTurn(task.id, turn)),
       };
-      await recordContinuation(ctx, endpoint, task.id, task.id, versions, pending);
+      await recordContinuation(ctx, endpoint, task.id, task.id, versions, pending, submission);
     },
     questionId === undefined
       ? undefined

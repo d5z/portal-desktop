@@ -283,7 +283,7 @@ workTest: try {
     import {AgentError} from './desktop/main/agent-bridge/protocol';
     import {codexDetail} from './desktop/main/agent-bridge/codex';
     import {ChatProxy} from './desktop/main/chat/proxy';
-    import {createDesktopCommands} from './desktop/main/chat/desktop-commands';
+    import {createDesktopCommands} from './desktop/main/app/desktop-commands';
     import { TownClient } from './desktop/shared/town/client';
     import {registerLocalProtocol} from './desktop/main/app/protocol';
     import {LocalFilePreviews} from './desktop/main/app/local-file-preview';
@@ -529,10 +529,11 @@ workTest: try {
       };
       if (${workCallbackQuestions}) network.onBlockersChanged=()=>window.webContents.send('beings:work-blockers-changed');
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
-      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{get permissionMode(){return network.permissionMode();}},connection:{endpoint:'fixture-being'}},
+      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{allowExec:true,get permissionMode(){return network.permissionMode();}},connection:{endpoint:'fixture-being'}},
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         approvalContext:(endpoint,taskId)=>network.approvalContext(endpoint,taskId),
-        workContext:(args,signal,sceneId)=>network.context(args,signal,sceneId),
+        checkWorkdir:(endpoint,args)=>network.checkWorkdir(endpoint,args),
+        workContext:(args,signal,sceneId,input)=>network.context(args,signal,sceneId,input),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
       network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workI18n || workFallback ? 'full-access' : 'supervised')};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
@@ -542,7 +543,7 @@ workTest: try {
       globalThis.beingWorkCommand=async (args, sceneId='scene-main')=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{
           method:'POST',headers:{Authorization:'Bearer '+registration.token,'Content-Type':'application/json'},
-          body:JSON.stringify({endpoint:'fixture-being',verb:'work',args,sceneId:sceneId ?? undefined}),
+          body:JSON.stringify({endpoint:'fixture-being',verb:'capability',call:{capability:'work',command:args,supervised:false,allowExec:true},sceneId:sceneId ?? undefined}),
         });
         const result=await response.json();
         if(!response.ok || result.error) throw Error(result.error || String(response.status));

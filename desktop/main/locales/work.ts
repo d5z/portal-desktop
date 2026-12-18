@@ -180,8 +180,20 @@ export const messages = {
     zh: '分页列出需要回答、解阻或审核的任务。默认当前对话，scope:"all" 可跨对话查看。',
   },
   createTaskHelp: {
-    en: 'Create a task in To do by default. Set title to the action, goal to the deliverable, and acceptanceCriteria to verifiable criteria. Reserve description and specification for additional requirements. For standalone tasks, omit projectId and isolated so the client can assign a working folder. Use isolated:true only for a separate worktree in a linked Git folder. Link goals with goalIds. For a subtask, provide parentId and the same projectId if its parent belongs to a project. Use run.start to begin.',
-    zh: '登记一项任务，默认待办。title 写要做的事，goal 写交付物，acceptanceCriteria 写可核对的标准。description 和 specification 只补充独有要求。独立任务省略 projectId 和 isolated，客户端会分配目录。仅在已绑定 Git 目录的项目中需要独立工作树时传 isolated:true。可用 goalIds 直接关联目标。创建子任务时传 parentId，父任务属于项目时填相同的 projectId。实际开工用 run.start。',
+    en: 'Create a task in To do by default. Pick a unique request_id and use it with task.create-status after a pending reply or timeout. Set title to the action, goal to the deliverable, and acceptanceCriteria to verifiable criteria. Reserve description and specification for additional requirements. For standalone tasks, omit projectId and isolated so the client can assign a working folder. Use isolated:true only for a separate worktree in a linked Git folder. Link goals with goalIds. For a subtask, provide parentId and the same projectId if its parent belongs to a project. Use run.start to begin.',
+    zh: '登记一项任务，默认待办。每项使用独立 request_id，返回 pending 或超时后用它调用 task.create-status 核对。title 写要做的事，goal 写交付物，acceptanceCriteria 写可核对的标准。description 和 specification 只补充独有要求。独立任务省略 projectId 和 isolated，客户端会分配目录。仅在已绑定 Git 目录的项目中需要独立工作树时传 isolated:true。可用 goalIds 直接关联目标。创建子任务时传 parentId，父任务属于项目时填相同的 projectId。实际开工用 run.start。',
+  },
+  createStatusHelp: {
+    en: 'Check task.create in the original conversation by request_id. If the caller omits the scene, reuse the original scene_id or splitRef. created returns item_id. pending is still in progress. deleted means the task was removed. unknown means no receipt is available. Retry only with the same ID and inputs.',
+    zh: '用原 request_id 在原对话核对 task.create。工具未携带对话时，沿用创建时的 scene_id 或 splitRef。created 返回 item_id，pending 表示处理中，deleted 表示任务已删除，unknown 表示尚无回执。重试须沿用原 ID 和参数。',
+  },
+  createTaskPending: {
+    en: 'The task is being saved. Check task.create-status in the original conversation with this request_id. Wait for created before dispatching. Do not create another task.',
+    zh: '任务正在保存。请在原对话用此 request_id 调用 task.create-status 核对，确认 created 后再派发。请勿重复创建。',
+  },
+  createTaskTimeout: {
+    en: 'Task creation timed out. Check task.create-status with the original request_id in the same conversation. If no ID was supplied, check task.list with scope="scene" or scope="all" if the scene is unavailable. Do not create a second task.',
+    zh: '任务创建超时，结果尚未确认。在原对话用原 request_id 调用 task.create-status 核对。未传 ID 时用 task.list 按标题核对，传 scope="scene"，无对话信息时传 scope="all"。不要另建任务。',
   },
   taskTitleExample: { en: 'Write delivery notes', zh: '写交付说明' },
   taskGoalExample: { en: 'A README.md file', zh: '一份 README.md' },
@@ -255,21 +267,45 @@ export const messages = {
     en: 'Resume undispatched subtasks with the original parent and request_id.',
     zh: '用原父事项和 request_id 继续尚未派发的子任务。',
   },
+  runRequestId: {
+    en: 'Use 1–80 letters, numbers, underscores or hyphens for request_id.',
+    zh: 'request_id 须为 1 到 80 位字母、数字、下划线或短横线。',
+  },
+  runRequestOperation: {
+    en: 'Use run.send or run.start-session as the original operation.',
+    zh: 'operation 须为原操作 run.send 或 run.start-session。',
+  },
+  runRequestConflict: {
+    en: 'This request_id already identifies a different submission.',
+    zh: '该 request_id 已用于不同的提交参数。',
+  },
+  runRequestUnconfirmed: {
+    en: 'Submission {id} is unconfirmed. Check run.request-status in the original conversation. Do not resubmit it under a new ID.',
+    zh: '提交 {id} 的结果尚未确认。请在原对话用 run.request-status 核对，不要换 ID 重发。',
+  },
+  runRequestNext: {
+    en: 'Check run.request-status with the original operation and request_id. Do not send again while pending or unconfirmed.',
+    zh: '在原对话用 run.request-status 传原 operation 和 request_id 核对。pending 或 unconfirmed 时不要重发。',
+  },
+  runRequestStatusHelp: {
+    en: 'Look up run.send or run.start-session in the original conversation by operation and request_id. submitted means accepted, pending means in progress. For unconfirmed, check the session before taking any further action. For unknown, retry with the same ID and inputs.',
+    zh: '在原对话传 operation 和 request_id 查询续发或独立会话。submitted 表示已提交，pending 表示处理中，unconfirmed 表示需核实执行记录。只有 unknown 可按原 ID 和参数重试。',
+  },
   startSessionHelp: {
-    en: 'Start a standalone session. Omit workdir for the default workspace or supply an authorized absolute path. Use run.start for an existing task.',
-    zh: '直接开一个独立执行会话。省略 workdir 使用默认工作空间，传 workdir 可使用已授权的绝对路径。已有任务时用 run.start。',
+    en: 'Start a standalone session. Use a fresh request_id and check run.request-status after a timeout. Omit workdir for the default workspace or supply an authorized absolute path. Use run.start for an existing task.',
+    zh: '直接开一个独立执行会话。每次用独立 request_id，超时查 run.request-status。省略 workdir 使用默认工作空间，传 workdir 可使用已授权的绝对路径。已有任务时用 run.start。',
   },
   runStatusHelp: {
-    en: 'Check whether the task is starting, started, failed, or unconfirmed. Use run.list for history.',
-    zh: '核对同一任务的启动回执，区分启动中、已启动、失败和未确认。执行历史用 run.list。',
+    en: 'Read the latest dispatch by id, or use input with item_id and request_id to check one dispatch. For execution history use run.list.',
+    zh: '用 id 查最近一次启动回执，或在 input 传 item_id 和 request_id 核对指定派发。执行历史用 run.list。',
   },
   runListHelp: {
     en: 'Page through runs and results for this task, including executor, status, failure reason, and delivery version.',
     zh: '分页查看该任务的运行和结果，包括执行器、状态、失败原因和对应的交付版本。',
   },
   runHistoryHelp: {
-    en: 'Read paginated logs by run_id. For multi-turn external sessions, pass the turn_id from run.list.',
-    zh: '按 run_id 分页读取指定运行的日志。外部会话有多轮时可传 run.list 返回的 turn_id。',
+    en: 'Use the run ID as task_id to read paginated logs. For multi-turn external sessions, pass the turn_id from run.list.',
+    zh: '把运行 ID 填入 task_id，分页读取执行日志。外部会话有多轮时可传 run.list 返回的 turn_id。',
   },
   runPageHelp: {
     en: 'Continue a legacy context snapshot by passing both snapshot and offset from next. Use the original operation’s cursor for structured pagination.',
@@ -277,9 +313,10 @@ export const messages = {
   },
   snapshotIdExample: { en: '<snapshot ID>', zh: '<快照 ID>' },
   runSendHelp: {
-    en: 'Start a new turn in an existing session. After a blocking question is answered, use task_id and question_id from the receipt to pass the saved answer to the original session.',
-    zh: '在已有执行会话中发起下一轮。收到阻塞问题答复后，使用回执中的 task_id 和 question_id，客户端会把已保存的答复带入原会话。',
+    en: 'Start another turn in the original session. Use latest_run.id from task.get as task_id. Use a fresh request_id and check run.request-status after a timeout. For a resolved blocker, include message alongside task_id and question_id from the receipt.',
+    zh: '在原执行会话发起下一轮，task_id 取 task.get 返回的 latest_run.id。每次用独立 request_id，超时查 run.request-status。收到阻塞问题答复后，填写续跑指令 message 和回执里的 task_id、question_id，客户端会把已保存的答复带入原会话。',
   },
+  followUpExample: { en: 'Add a summary to the report.', zh: '请为原报告补充摘要。' },
   runSteerHelp: {
     en: 'Add instructions to an active session.',
     zh: '向仍在运行的执行会话补充指令。',
@@ -305,7 +342,6 @@ export const messages = {
     en: 'Page through the content, version, and archived files for one delivery.',
     zh: '分页读取单次交付的正文、版本和归档文件。',
   },
-  deliveryIdExample: { en: '<delivery ID>', zh: '<交付 ID>' },
   reviewCriterionHelp: {
     en: 'Record or update a criterion verdict for a delivery awaiting review. Use id and plan_version from delivery.for-task as resultId and planVersion. Find acceptanceCriteria in task.detail’s planHistory for that version and provide a zero-based index. Set verdict to pass, fail, or unverified and give specific evidence. Read back via executions[].reviews in task.detail.',
     zh: '在待验收交付上保存或更新一条验收结论。用 delivery.for-task 返回的交付 id 和 plan_version 填 resultId、planVersion。用 task.detail 的 planHistory 找到该版本的 acceptanceCriteria，按从 0 开始的下标填写 index。verdict 取 pass（通过）、fail（退回）或 unverified（未核实），evidence 填具体核对依据。可在 task.detail 的 executions[].reviews 中读回。',
@@ -489,7 +525,30 @@ export const messages = {
     en: 'Submit only the project run and review rules to change.',
     zh: '请仅提交要修改的项目执行和审核规则。',
   },
-  invalidReadKey: { en: 'Invalid Work query parameter: {key}', zh: '无效的事项读取参数 {key}' },
+  invalidReadKey: {
+    en: 'Invalid Work query parameter {key}. Supported parameters are {fields}.',
+    zh: '无效的事项读取参数 {key}。可用参数为 {fields}。',
+  },
+  workPageLimit: {
+    en: 'Use an integer from 1 to {max} for limit.',
+    zh: 'limit 须为 1 到 {max} 的整数。',
+  },
+  workInputConflict: {
+    en: 'Conflicting values for {key} and {alias}. Supply one value.',
+    zh: '{key} 与 {alias} 的值冲突，请只提供一个值。',
+  },
+  workInputExclusive: {
+    en: 'These fields cannot be combined in this call ({fields}).',
+    zh: '本次调用不能同时使用这些字段（{fields}）。',
+  },
+  workInputBytes: {
+    en: '{field} exceeds the limit of {limit} UTF-8 bytes.',
+    zh: '{field} 超过 {limit} 个 UTF-8 字节的上限。',
+  },
+  workInputField: {
+    en: 'Check {field} for {operation}. Supported fields are {fields}.',
+    zh: '请检查 {operation} 的参数 {field}。可用字段为 {fields}。',
+  },
   operationFailed: {
     en: 'Work action failed ({status}). Check the object ID.',
     zh: '事项操作失败，请核对对象 ID（{status}）。',
@@ -885,7 +944,10 @@ export const messages = {
     en: 'Choose a valid fallback executor.',
     zh: '请选择有效的备用执行器。',
   },
-  invalidRunRequestId: { en: 'Invalid run request ID.', zh: '运行请求 ID 无效。' },
+  invalidRunRequestId: {
+    en: 'Use 1–80 letters, numbers, underscores or hyphens for request_id. Omit it when using dispatch_id.',
+    zh: 'request_id 须为 1 到 80 位字母、数字、下划线或短横线。传 dispatch_id 时请省略 request_id。',
+  },
   instructionsMustBeText: {
     en: 'Additional instructions must be text.',
     zh: '补充指令必须是文本。',
@@ -1089,8 +1151,8 @@ export const messages = {
 
   // Dispatch, queues and dependencies
   parallelRequestIdRequired: {
-    en: 'Parallel dispatch requires a valid request_id.',
-    zh: '并行派发需要有效的 request_id。',
+    en: 'Parallel dispatch requires a request_id of 1–80 letters, numbers, underscores or hyphens.',
+    zh: '并行派发的 request_id 须为 1 到 80 位字母、数字、下划线或短横线。',
   },
   subtaskSourceRequired: {
     en: 'Dispatch subtasks from the current conversation.',

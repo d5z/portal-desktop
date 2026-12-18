@@ -5,7 +5,7 @@ import { standaloneChat } from '../support/standalone-chat.mjs';
 
 const assets = await standaloneChat(undefined, { inspectSession: true });
 const count = 400;
-const rows = Array.from({ length: count }, (_, i) => ({
+let rows = Array.from({ length: count }, (_, i) => ({
   seq: i + 1,
   role: i % 2 ? 'being' : 'user',
   scene_id: 'memory',
@@ -98,13 +98,12 @@ try {
       window.session.state.items.length === 80 &&
       !window.session.runtime.historySearchCache().hasStored(101),
   );
-  const viewport = page.locator('#messages');
-  async function scrollToFirst() {
-    await viewport.hover();
-    const first = page.locator('[data-history-seq="1"]');
+  async function scrollToFirst(target = page) {
+    await target.locator('#messages').hover();
+    const first = target.locator('[data-history-seq="1"]');
     for (let i = 0; i < count / 20 && !(await first.count()); i++) {
-      await page.mouse.wheel(0, -1000000);
-      await page.waitForTimeout(130);
+      await target.mouse.wheel(0, -1000000);
+      await target.waitForTimeout(130);
     }
     await first.getByText('end-1', { exact: false }).first().waitFor();
   }
@@ -311,6 +310,7 @@ try {
     rows.slice(0, 80).map((row) => row.content),
   );
   await cold.close();
+
   // Exercise the desktop coordinator as well as the mounted bubbles. A small
   // DOM alone does not prevent a background fetch for every historical file.
   const desktop = await browser.newPage({ viewport: { width: 1080, height: 860 } });
@@ -337,10 +337,11 @@ try {
       delivery_status: 'accepted', parts: [{ type: 'text', text: 'attachment body ' + seq }],
     } });
   });
-  url.searchParams.set('history_scope', 'https://example.invalid/memory');
-  url.searchParams.set('desktop_probe', '1');
-  url.searchParams.set('history_limit', String(count));
-  await desktop.goto(url.href);
+  const desktopUrl = new URL(url);
+  desktopUrl.searchParams.set('history_scope', 'https://example.invalid/memory');
+  desktopUrl.searchParams.set('desktop_probe', '1');
+  desktopUrl.searchParams.set('history_limit', String(count));
+  await desktop.goto(desktopUrl.href);
   await desktop.waitForFunction(() => {
     const state = window.session?.state;
     return state?.desktop && state.items.length === 80 &&
@@ -358,11 +359,55 @@ try {
     window.session.state.items.find(row => row.historySeq === 1)?.attachmentViews?.length);
   assert.equal(details.filter(seq => seq === 1).length, 1);
   await desktop.close();
+
+  // Every even sequence belongs to another scene. Those gaps must not hide
+  // the evicted middle of this conversation on the way back to recent rows.
+  rows = rows.map(({ seq, at }) => ({
+    seq,
+    at,
+    scene_id: seq % 2 ? 'memory' : 'other',
+    role: seq % 4 < 2 ? 'user' : 'being',
+    content: `row ${seq}\n\nsecond\n\nend-${seq}`,
+  }));
+  const mixed = await browser.newPage();
+  mixed.on('pageerror', (error) => errors.push(error.message));
+  url.searchParams.set('history_limit', String(count));
+  await mixed.goto(url.href);
+  await mixed.locator('[data-history-seq="399"]').waitFor();
+  await scrollToFirst(mixed);
+  const { seen, scans } = await mixed.locator('#messages').evaluate(async (el) => {
+    const cache = window.session.runtime.historySearchCache();
+    const read = cache.readBefore.bind(cache);
+    let scans = 0;
+    // Change the visible window while a real IndexedDB result is in flight.
+    cache.readBefore = async (...args) => {
+      scans++;
+      const page = await read(...args);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return page;
+    };
+    const seen = new Set();
+    for (let i = 0; i < 80 && !seen.has(321); i++) {
+      for (const row of el.querySelectorAll('.message')) seen.add(Number(row.dataset.historySeq));
+      el.scrollTop += i >= 20 && i < 24 ? -500 : 500;
+      await new Promise(requestAnimationFrame);
+    }
+    return { seen: [...seen], scans };
+  });
+  assert.ok(seen.includes(321), 'Must reach the recent page');
+  assert.deepEqual(
+    seen.filter((seq) => seq <= 321),
+    rows.filter((row) => row.scene_id === 'memory' && row.seq <= 321).map((row) => row.seq),
+    'Changing direction must keep every message in the current scene reachable',
+  );
+  assert.ok(scans < 20, `Should reuse the intervening scene information, saw ${scans} scans`);
+  await mixed.close();
   assert.deepEqual(errors, []);
   console.log('PASS body eviction, reverse read, tool detail demand, reopen and scene switch', {
     first,
     older,
     latest,
+    scans,
   });
 } finally {
   await browser.close();

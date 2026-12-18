@@ -127,7 +127,8 @@ try {
   const addressedPush = page.locator('.message.being').filter({hasText:addressedText});
   const addressedLabel = addressedPush.locator('.message-push-bubble').getByText('主动推送', {exact:true});
   await addressedLabel.waitFor();
-  const addressedActivityRow = addressedPush.locator('xpath=preceding-sibling::*[1]');
+  const addressedActivityRow = page.locator('.chat-virtual-row').filter({has:addressedPush})
+    .locator('xpath=preceding-sibling::*[1]');
   const addressedActivity = addressedActivityRow.locator('.run-activity');
   await addressedActivity.locator('summary').waitFor();
   const legacyMessage = page.locator('.message.being[data-history-seq="5"]');
@@ -144,8 +145,10 @@ try {
   await addressedActivity.getByText(/^用时 /).waitFor();
   const replyBounds = await addressedPush.locator('.message-push-bubble').boundingBox();
   const activityBounds = await addressedActivity.boundingBox();
-  assert.ok(replyBounds && activityBounds && replyBounds.y >= activityBounds.y + activityBounds.height);
-  await addressedActivityRow.locator('xpath=preceding-sibling::*[1]').and(page.locator('.message-time-divider')).waitFor();
+  const gap = await addressedPush.evaluate(node => parseFloat(getComputedStyle(node).getPropertyValue('--chat-run-copy-gap')));
+  assert.ok(replyBounds && activityBounds);
+  assert.equal(replyBounds.y - activityBounds.y - activityBounds.height, gap);
+  await addressedActivityRow.locator('.message-time-divider + .chat-run').waitFor();
   await page.waitForFunction(async () => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open('loom-history-' + encodeURIComponent(location.origin), 2);

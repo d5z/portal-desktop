@@ -1,13 +1,11 @@
 import { t } from '../locales/work';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import path from 'node:path';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { pathToFileURL } from 'node:url';
 import { workDispatchReply } from '../../shared/work/prompts';
 import {
   workLatestDelivery,
-  workDirectoryKey,
   workPlanVersionToken,
   workProjectProgress,
   workStatusSummary,
@@ -22,33 +20,24 @@ import {
   projectHints,
 } from './prompts';
 import { prepareWorkProjectDirectory } from './projects';
-import { directoryProject } from '../agent-bridge/project-identity';
 import {
   workExecutors,
   workSessionTransport,
   WorkSessionStartError,
 } from '../../shared/work/transport';
 import { briefBytes, checkWorkFiles, followUpBytes } from '../../shared/work/attachments';
-import { workCommands } from './commands';
+import { workCommandPayload, workCommands } from './commands';
 import { subagentModels, workModelSelection } from './model-selection';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
 import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
 import { resultPage } from './queries/results';
+import { runRequestStatus } from './runs/requests';
 import { launchStatus, recoverLaunch } from './runs/dispatch';
 import { runResultPhase } from './runs/collection';
 import { projectRuleFields, projectGoal } from './routes/projects';
 import { launchNativeSession } from './runs/sessions';
 import type { WorkState } from './runtime';
-
-function workCommandPayload(raw: string) {
-  const json = raw.trim();
-  const value = JSON.parse(json.startsWith("'") && json.endsWith("'") ? json.slice(1, -1) : json);
-  const payload = typeof value === 'string' ? JSON.parse(value) : value;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload))
-    throw new AgentError(t('commandJsonRequired'), 400);
-  return payload;
-}
 
 function contextPage(ctx: WorkState, snapshot: string, offset: number, endpoint: string) {
   const saved = ctx.contexts.get(snapshot);
@@ -78,12 +67,13 @@ export async function workContext(
   id: string,
   signal?: AbortSignal,
   sceneId?: string,
+  workInput?: Record<string, unknown>,
 ) {
   const endpoint = ctx.current().endpoint;
   if (!endpoint) throw new Error(t('connectABeingFirst'));
   if (/^work_[0-9a-f-]{36}$/.test(id)) id = 'read-item ' + JSON.stringify({ item_id: id });
-  if (id.startsWith('context ')) {
-    const page = workCommandPayload(id.slice('context '.length));
+  if (id.startsWith('context ') || (workInput && id === 'context')) {
+    const page = workInput ?? workCommandPayload(id.slice('context '.length));
     return contextPage(ctx, page.snapshot, page.offset, endpoint);
   }
   if (id === 'plan') return workPlanningInstructions;
@@ -95,15 +85,25 @@ export async function workContext(
     /[|<>&;]/.test(id)
   )
     throw new AgentError(t('singleCommandRequired'), 400);
-  if (id.startsWith('status ')) {
+  if (id.startsWith('status ') && !id.slice('status '.length).trimStart().startsWith('{')) {
     const item = (await ctx.items.read(endpoint)).items.find(
       (row) => row.id === id.slice('status '.length),
     );
     if (!item) throw new Error(t('taskMissing'));
     return JSON.stringify(await recoverLaunch(ctx, endpoint, item));
   }
-  if (id === 'goals' || id.startsWith('goal ') || /^goal_[0-9a-f-]{36}$/.test(id)) {
-    const goalId = command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id;
+  if (
+    id === 'goals' ||
+    (command === 'goal' && workInput) ||
+    id.startsWith('goal ') ||
+    /^goal_[0-9a-f-]{36}$/.test(id)
+  ) {
+    const goalId =
+      command === 'goal'
+        ? ((workInput?.goal_id as string | undefined) ?? id.slice(separator + 1).trim())
+        : id === 'goals'
+          ? ''
+          : id;
     const response = await ctx.host.handle(
       new Request(
         `beings://desktop/api/work/goals${goalId ? '/' + encodeURIComponent(goalId) : ''}`,
@@ -136,6 +136,8 @@ export async function workContext(
         t('attachHelp'),
         '<work_id> (task summary)',
         'status <work_id> (dispatch receipt)',
+        'create-status {request_id,scene_id?,splitRef?}',
+        'request-status {operation,request_id,scene_id?}',
         'result <result_id>',
         'results [work_id …]',
         'context {snapshot,offset} (legacy)',
@@ -158,7 +160,7 @@ export async function workContext(
     return pagedContext(ctx, endpoint, id, await response.text());
   }
   if (['share', 'delivery-file', 'reveal-file'].includes(command)) {
-    const input = workCommandPayload(id.slice(separator + 1));
+    const input = workInput ?? workCommandPayload(id.slice(separator + 1));
     const { items } = await ctx.items.read(endpoint);
     const item = items.find((row) => row.id === input.item_id);
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
@@ -205,7 +207,7 @@ export async function workContext(
     return JSON.stringify({ ...link, url: pathToFileURL(target).href });
   }
   if (['models', 'start-with-files', 'send-with-files', 'steer-with-files'].includes(command)) {
-    const input = workCommandPayload(id.slice(separator + 1));
+    const input = workInput ?? workCommandPayload(id.slice(separator + 1));
     const dataURL = async (file: File) =>
       `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString('base64')}`;
     const transport: typeof fetch = (url, init) => {
@@ -335,9 +337,12 @@ export async function workContext(
       }),
     );
   }
-  if (Object.hasOwn(workCommands(), command)) {
-    const spec = workCommands()[command];
-    const input = separator < 0 ? {} : workCommandPayload(id.slice(separator + 1));
+  if (
+    command === 'create-status' ||
+    command === 'request-status' ||
+    Object.hasOwn(workCommands(), command)
+  ) {
+    const input = workInput ?? (separator < 0 ? {} : workCommandPayload(id.slice(separator + 1)));
     if (command === 'ask' && Object.hasOwn(input, 'id'))
       throw new AgentError(t('questionUseAnswer'), 400);
     if (command === 'answer' && !Object.hasOwn(input, 'id'))
@@ -348,12 +353,33 @@ export async function workContext(
         throw new AgentError(t('currentConversationRequired'), 400);
       commandScene = input.scene_id;
     }
+    if (command === 'request-status') {
+      const fields = ['operation', 'request_id', 'scene_id'];
+      for (const key of Object.keys(input))
+        if (!fields.includes(key))
+          throw new AgentError(t('invalidReadKey', { key, fields: fields.join(', ') }), 400);
+      return JSON.stringify(
+        await runRequestStatus(ctx, endpoint, commandScene, input.operation, input.request_id),
+      );
+    }
     // Dedicated Work tools may omit transport metadata. A saved confirmation
     // already owns its source scene; keep that association when applying it.
     if (!commandScene && typeof input.splitRef === 'string')
       commandScene = (await ctx.items.read(endpoint)).splits?.find(
         (row) => row.id === input.splitRef,
       )?.sceneId;
+    if (command === 'create-status') {
+      if (!commandScene && input.splitRef !== undefined)
+        throw new AgentError(t('splitRecordMissing'), 400);
+      const fields = ['request_id', 'scene_id', 'splitRef'];
+      for (const key of Object.keys(input))
+        if (!fields.includes(key))
+          throw new AgentError(t('invalidReadKey', { key, fields: fields.join(', ') }), 400);
+      const receipt = await ctx.items.creationStatus(endpoint, commandScene, input.request_id);
+      if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+      return JSON.stringify({ request_id: input.request_id, ...receipt });
+    }
+    const spec = workCommands()[command];
     const body = { ...input };
     const pathname = spec.path.replace(/:(\w+)/g, (_match, key: string) => {
       const value = body[key];
@@ -416,12 +442,19 @@ export async function workContext(
     if (spec.view) {
       url.searchParams.set('view', spec.view);
       for (const [key, value] of Object.entries(body)) {
-        if (!spec.query?.includes(key) || typeof value !== 'string')
-          throw new AgentError(t('invalidReadKey', { key }), 400);
-        url.searchParams.set(key, value);
+        if (
+          !spec.query?.includes(key) ||
+          (key === 'limit' ? !Number.isSafeInteger(value) : typeof value !== 'string')
+        )
+          throw new AgentError(t('invalidReadKey', { key, fields: spec.args ?? '' }), 400);
+        url.searchParams.set(key, String(value));
       }
     }
     const hasBody = spec.method === 'PATCH' || spec.method === 'POST';
+    const submission =
+      command === 'start' ? 'run.start-session' : command === 'send' ? 'run.send' : undefined;
+    // Give older tools a lookup key too, even when they omit one.
+    if (submission && body.request_id === undefined) body.request_id = randomUUID();
     const operation = ctx.host.handle(
       new Request(url, {
         method: spec.method,
@@ -436,8 +469,9 @@ export async function workContext(
       }),
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const response =
-      command === 'run'
+    const trackedCreation = command === 'create' && body.request_id !== undefined;
+    let response =
+      command === 'run' || submission || trackedCreation
         ? await Promise.race([
             operation,
             new Promise<undefined>((resolve) => {
@@ -445,19 +479,50 @@ export async function workContext(
             }),
           ]).finally(() => clearTimeout(timer))
         : await operation;
-    const workLink = {
-      work_id: input.item_id,
-      work_url: `beings://work/${input.item_id}`,
-      next_step: workDispatchReply,
-    };
+    if (!response && trackedCreation) {
+      // Replying ends the caller's signal. Only a write past validation can outlive it.
+      const writing = ctx.items.creationWriteStarted(endpoint, commandScene, body.request_id);
+      response = writing ? await Promise.race([operation, writing]) : await operation;
+      if (!response) {
+        if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+        return JSON.stringify({
+          request_id: body.request_id,
+          status: 'pending',
+          next_step: t('createTaskPending'),
+          suggested_call: {
+            operation: 'task.create-status',
+            input: { request_id: body.request_id, scene_id: commandScene, splitRef: body.splitRef },
+          },
+        });
+      }
+    }
+    if (response && !response.ok)
+      throw new Error((await response.text()) || t('operationFailed', { status: response.status }));
+    if (command === 'run') {
+      const launchId = input.dispatch_id || input.request_id || 'initial';
+      let receipt;
+      if (response) receipt = await response.json();
+      else {
+        const item = (await ctx.items.read(endpoint)).items.find((row) => row.id === input.item_id);
+        if (!item) throw new Error(t('taskMissing'));
+        receipt = launchStatus(ctx, endpoint, item, launchId);
+      }
+      return JSON.stringify({
+        ...receipt,
+        work_id: input.item_id,
+        work_url: `beings://work/${input.item_id}`,
+        next_step: workDispatchReply,
+        ...((receipt.status === 'starting' || receipt.status === 'unconfirmed') && {
+          suggested_call: {
+            operation: 'run.status',
+            input: { item_id: input.item_id, request_id: launchId },
+          },
+        }),
+      });
+    }
     if (response) {
-      if (!response.ok)
-        throw new Error(
-          (await response.text()) || t('operationFailed', { status: response.status }),
-        );
       if (command === 'create')
         return JSON.stringify({ ...(await response.json()), next_step: workCreationHint });
-      if (command === 'run') return JSON.stringify({ ...(await response.json()), ...workLink });
       if (command === 'start')
         return JSON.stringify({ ...(await response.json()), next_step: workDispatchReply });
       const text = await response.text();
@@ -465,17 +530,20 @@ export async function workContext(
         ? pagedContext(ctx, endpoint, command, text)
         : text;
     }
-    const item = (await ctx.items.read(endpoint)).items.find((row) => row.id === input.item_id);
-    if (!item) throw new Error(t('taskMissing'));
-    const launchId = input.dispatch_id || input.request_id || 'initial';
-    const status = launchStatus(ctx, endpoint, item, launchId);
-    const stillStarting =
-      status.status === 'not_started' &&
-      ctx.startingItems.get(endpoint + ':' + item.id) === launchId;
+    const receipt = await runRequestStatus(
+      ctx,
+      endpoint,
+      commandScene,
+      submission,
+      body.request_id,
+    );
     return JSON.stringify({
-      ...status,
-      ...workLink,
-      ...(stillStarting ? { status: 'starting', request_id: launchId } : {}),
+      ...receipt,
+      next_step: t('runRequestNext'),
+      suggested_call: {
+        operation: 'run.request-status',
+        input: { operation: submission, request_id: body.request_id, scene_id: commandScene },
+      },
     });
   }
   if (command === 'results' || command === 'result') {
@@ -541,7 +609,7 @@ export async function workContext(
   }
   if (command === 'add-project' || command === 'attach-directory') {
     if (signal?.aborted) throw new Error(t('projectCreationCancelled'));
-    const input = separator < 0 ? {} : workCommandPayload(id.slice(separator + 1));
+    const input = workInput ?? (separator < 0 ? {} : workCommandPayload(id.slice(separator + 1)));
     const attach = command === 'attach-directory';
     if (
       attach &&
@@ -593,24 +661,14 @@ export async function workContext(
   }
   if (id.startsWith('directory ')) {
     const directory: unknown = JSON.parse(id.slice('directory '.length));
-    if (typeof directory !== 'string' || !path.isAbsolute(directory))
-      throw new Error(t('invalidProjectFolder'));
-    const resolved = await realpath(directory);
-    if (ctx.projects.isManagedDirectory(directory) || ctx.projects.isManagedDirectory(resolved))
-      return JSON.stringify({
-        allowed:
-          ctx.projects.ownsExecutionDirectory(endpoint, resolved) &&
-          workDirectoryKey(directory) === workDirectoryKey(resolved),
-      });
-    return JSON.stringify({
-      allowed: !!directoryProject(await ctx.projects.registered(endpoint), resolved),
-    });
+    return JSON.stringify({ allowed: await ctx.projects.permitsWorkdir(endpoint, directory) });
   }
   const snapshot = await workSnapshot(ctx);
   if (command === 'open-codex') {
-    const { task_id } = workCommandPayload(id.slice(separator + 1));
+    const { task_id } = workInput ?? workCommandPayload(id.slice(separator + 1));
     const task = snapshot.tasks.find((row) => row.id === task_id && row.executor === 'codex');
-    await launchNativeSession(ctx, task);
+    signal?.throwIfAborted();
+    await launchNativeSession(ctx, task, signal);
     return JSON.stringify({ task_id });
   }
   if (id === 'recent-artifacts')
@@ -642,8 +700,9 @@ export async function workContext(
       }),
     );
   }
-  if (id.startsWith('project ')) {
-    const project = snapshot.projects.find((project) => project.id === id.slice('project '.length));
+  if ((command === 'project' && workInput) || id.startsWith('project ')) {
+    const projectId = workInput?.project_id ?? id.slice('project '.length);
+    const project = snapshot.projects.find((project) => project.id === projectId);
     if (!project) throw new Error(t('projectMissing'));
     const items = snapshot.items?.filter((item) => item.projectId === project.id) || [];
     return pagedContext(

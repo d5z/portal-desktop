@@ -1,9 +1,11 @@
+import {ClientCapabilityRuntime} from '../../desktop/main/capabilities/runtime';
+import {workCapability} from '../../desktop/main/work/capability';
 import { workInputReceipt } from '../../desktop/shared/work/prompts';
 import { expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ClientCommandServer } from '../../desktop/main/chat/client-server';
+import { ClientCommandServer } from '../../desktop/main/portal/client-server';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { workCliCommand } from '../../desktop/main/work/commands';
 import { WorkItems } from '../../desktop/main/work/items';
@@ -18,7 +20,7 @@ it('keeps Being authorship when a Work command has no scene metadata', async () 
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'being' }));
   try {
     const plan = workCliCommand('goal plan');
-    expect(plan).toEqual({ command: 'plan' });
+    expect(plan).toEqual({ operation: 'goal.plan', command: 'plan', workInput: {} });
     expect(await network.context('command' in plan ? plan.command : '')).toContain('work-plan');
     const help = workCliCommand('task create --help');
     const createHelp = JSON.parse('help' in help ? help.help : '').actions[0];
@@ -119,12 +121,12 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.confirmCommand = async () => true;
   network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');
-  const server = new ClientCommandServer(clientFile, () => endpoint, (request, signal) => network.context(request.args, signal, request.sceneId));
+  const server = new ClientCommandServer(clientFile, () => endpoint, {},new ClientCapabilityRuntime([workCapability((command,signal,sceneId,input)=>network.context(command,signal,sceneId,input))],async()=>{}));
   try {
     await server.start();
     const { port, token } = JSON.parse(await readFile(clientFile, 'utf8'));
     const command = async (args: string) => {
-      const response = await fetch(`http://127.0.0.1:${port}/command`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ endpoint, verb: 'work', args, sceneId: 'calling-scene' }) });
+      const response = await fetch(`http://127.0.0.1:${port}/command`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ endpoint, verb: 'capability', call:{capability:'work',command:args,supervised:false,allowExec:true}, sceneId: 'calling-scene' }) });
       expect(response.status).toBe(200);
       return response.json() as Promise<{ text?: string; error?: string }>;
     };
@@ -138,7 +140,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     const [ask] = JSON.parse((await command('tool task ask --help')).text!).actions;
     expect(ask.description).toMatch(/开工前.*省略 blocking.*答复.*run\.start/);
     expect(ask.description).toMatch(/已有执行会话.*本轮执行所属的对话.*blocking:true/);
-    expect(ask.toolExample).toEqual({ operation: 'task.ask', input: { item_id: 'work_…', prompt: expect.any(String) } });
+    expect(ask.toolExample).toEqual({ operation: 'task.ask', input: { item_id: 'work_example', prompt: expect.any(String), request_id:'ask-1' } });
     const deliveryHelp = JSON.parse((await command('cli delivery --help')).text!);
     expect(deliveryHelp.actions).toContainEqual(expect.objectContaining({ operation: 'delivery.review-criterion', requiredId: 'item_id',
       toolExample: { operation: 'delivery.review-criterion', input: expect.objectContaining({ index: 0, verdict: 'pass' }) } }));
