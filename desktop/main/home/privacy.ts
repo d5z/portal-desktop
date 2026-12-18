@@ -157,7 +157,7 @@ export class HomePrivacy {
         if (!current()) return reject(409, 'home_session_changed');
         const { id, phase, status, error_code } = receipt;
         const progress = { id, action: receipt.action, phase, status, error_code };
-        await this.client.saveResource({ profile: this.home.profileId, progress });
+        await this.home.saveReceipt({ profile: this.home.profileId, progress });
         if (current()) void this.home.resourceChanged(progress);
       }
       return forward(response);

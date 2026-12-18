@@ -1475,11 +1475,20 @@ workTest: try {
     await itemRow(goalPanel, existing.id).waitFor();
     assert.equal(await itemRow(goalPanel, existing.id).count(), 1);
 
-    const read = await callWork('cli task get ' + existing.id);
+    // Supervised mode also asks before a Being reads task and goal details.
+    const approvedWork = async (verb, input) => {
+      const [result] = await Promise.all([
+        callWork(verb, input),
+        page.getByRole('dialog', { name: '此操作需要你的允许' })
+          .getByRole('button', { name: '允许这一次', exact: true }).click(),
+      ]);
+      return result;
+    };
+    const read = await approvedWork('cli task get ' + existing.id);
     assert.deepEqual(read.goal_ids, [second.id]);
     assert.equal(read.project_id, project.id);
-    assert.deepEqual((await callWork('goal ' + second.id)).tasks.map(row => row.id), [existing.id]);
-    const cliLink = add => callWork('cli task link-goal --input', { item_id: independent.id, goalId: second.id, add });
+    assert.deepEqual((await approvedWork('goal ' + second.id)).tasks.map(row => row.id), [existing.id]);
+    const cliLink = add => approvedWork('cli task link-goal --input', { item_id: independent.id, goalId: second.id, add });
     assert.deepEqual((await cliLink(true)).goalIds,[first.id,second.id]);
     assert.deepEqual((await cliLink(false)).goalIds,[first.id]);
 

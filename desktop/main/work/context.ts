@@ -32,7 +32,7 @@ import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
 import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
 import { resultPage } from './queries/results';
-import { runRequestStatus } from './runs/requests';
+import { runRequestKey, runRequestStatus } from './runs/requests';
 import { launchStatus, recoverLaunch } from './runs/dispatch';
 import { runResultPhase } from './runs/collection';
 import { projectRuleFields, projectGoal } from './routes/projects';
@@ -196,8 +196,7 @@ export async function workContext(
         ))
       )
         return JSON.stringify({ cancelled: true });
-      if (signal?.aborted || ctx.current().endpoint !== endpoint)
-        throw new AgentError(t('cancelledOrChanged'), 409);
+      ctx.checkRequest(endpoint, signal);
     }
     if (command === 'reveal-file') return JSON.stringify(await ctx.host.revealFile(target));
     const link =
@@ -267,8 +266,7 @@ export async function workContext(
       throw new AgentError(t('currentConversationRequired'), 400);
     const files = await ctx.host.chooseFiles(mode, project?.name || task?.brief || executor);
     if (!files.length) return JSON.stringify({ cancelled: true });
-    if (signal?.aborted || ctx.current().endpoint !== endpoint)
-      throw new Error(t('cancelledOrChanged'));
+    ctx.checkRequest(endpoint, signal);
     checkWorkFiles(mode, files);
     const session = workSessionTransport(
       executor,
@@ -421,8 +419,7 @@ export async function workContext(
         );
         if (!allowed) return JSON.stringify({ cancelled: true });
       }
-      if (signal?.aborted || ctx.current().endpoint !== endpoint)
-        throw new Error(t('cancelledOrChanged'));
+      ctx.checkRequest(endpoint, signal);
     }
     if (spec.requiresScene) body.scene_id = commandScene;
     if (command === 'link-project') {
@@ -479,11 +476,14 @@ export async function workContext(
             }),
           ]).finally(() => clearTimeout(timer))
         : await operation;
-    if (!response && trackedCreation) {
-      // Replying ends the caller's signal. Only a write past validation can outlive it.
-      const writing = ctx.items.creationWriteStarted(endpoint, commandScene, body.request_id);
-      response = writing ? await Promise.race([operation, writing]) : await operation;
-      if (!response) {
+    if (!response && (trackedCreation || submission)) {
+      // Returning ends the caller's signal. Wait until the owner can finish independently.
+      const admitted = submission
+        ? ctx.runRequests.get(endpoint, runRequestKey(submission, commandScene, body.request_id))
+            ?.admitted
+        : ctx.items.creationAdmission(endpoint, commandScene, body.request_id);
+      response = admitted ? await Promise.race([operation, admitted]) : await operation;
+      if (!response && trackedCreation) {
         if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
         return JSON.stringify({
           request_id: body.request_id,

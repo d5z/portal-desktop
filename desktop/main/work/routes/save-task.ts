@@ -43,10 +43,7 @@ export async function saveTask(
       ? (await ctx.items.read(endpoint)).items.find((item) => item.id === id)?.executor
       : '');
   const model = workModelFields(input.modelSelection, executor);
-  const beforeCommit = () => {
-    if (request.signal.aborted || ctx.current().endpoint !== endpoint)
-      throw new AgentError(t('cancelledOrChanged'), 409);
-  };
+  const beforeCommit = () => ctx.checkRequest(endpoint, request.signal);
   const prepare = async () => {
     beforeCommit();
     const adapter =
@@ -91,7 +88,7 @@ export async function saveTask(
     );
   }
   const chatSource = await prepare();
-  const updated = await ctx.items.update(endpoint, async (current) => {
+  const updated = await ctx.updateRequest(endpoint, request, async (current) => {
     const item = current.items.find((row) => row.id === id);
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
     if (
@@ -219,7 +216,6 @@ export async function saveTask(
     const parentChanged = item.parentId !== fields.parentId;
     Object.assign(item, fields);
     if (parentChanged) checkWorkDependencyCycle(item, current.items);
-    beforeCommit();
     return item;
   });
   return Response.json(

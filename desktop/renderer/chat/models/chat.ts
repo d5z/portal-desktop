@@ -329,6 +329,7 @@ export interface ChatRuntime {
     seq: number,
     record: import('../../../shared/chat/connectors').ChatConnectorRecord,
   ): void;
+  observeTranscript(ids: string[], following: () => boolean): () => void;
   loadOlderHistory(before?: number, signal?: AbortSignal): Promise<number | null>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   legacyHistoryAvailable(): Promise<boolean>;

@@ -11,6 +11,7 @@ import {
   releaseAttachmentMessageReader,
   messageReferences,
 } from '../attachments/services/messages';
+import { createTranscriptMemory } from '../history/transcript-memory';
 import { createSceneOutbox } from './outbox';
 import type { SceneSession } from './types';
 import {
@@ -534,6 +535,8 @@ export function createSceneRuntime(
     return session;
   }
   owner = selected = sessionFor(state.currentScene);
+  // The first stream owns shared storage, but its scene proxy keeps its own display settings.
+  const transcript = createTranscriptMemory(state, owner.runtime);
   let selection = Promise.resolve();
   return {
     attachmentViewsLoaded(item, views) {
@@ -626,6 +629,7 @@ export function createSceneRuntime(
     },
     dispose() {
       disposed = true;
+      transcript.dispose();
       attachmentLifetime.abort();
       releaseAttachmentMessageReader(cacheScope, messageViews);
       clearTimeout(attachmentPoll);
@@ -687,7 +691,8 @@ export function createSceneRuntime(
     importLegacyHistory: () => owner.runtime.importLegacyHistory(),
     historySearchCache: () => owner.runtime.historySearchCache(),
     revealHistory: (rows) => owner.runtime.revealHistory(rows),
-    loadOlderHistory: (...args) => owner.runtime.loadOlderHistory(...args),
+    observeTranscript: transcript.observeTranscript,
+    loadOlderHistory: transcript.loadOlderHistory,
     loadHistoryTarget: (...args) => owner.runtime.loadHistoryTarget(...args),
     rememberConnectorRecord: (...args) => owner.runtime.rememberConnectorRecord(...args),
   };

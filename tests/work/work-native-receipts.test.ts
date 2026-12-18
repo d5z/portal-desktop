@@ -1,3 +1,5 @@
+import { ClientCapabilityRuntime } from '../../desktop/main/capabilities/runtime';
+import { workCapability } from '../../desktop/main/work/capability';
 import { cp, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -293,6 +295,121 @@ it.each(actions)(
     } finally {
       gate.release();
       await submission;
+    }
+  },
+);
+
+it.each(['disconnect', 'switch'])(
+  'does not write an abandoned goal after %s during source lookup',
+  async (reason) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'review-goal-'));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    let endpoint = 'A';
+    const open = () =>
+      new WorkNetwork(
+        () => 'beings://desktop/',
+        () => ({ endpoint, directory }),
+      );
+    const network = open();
+    network.sceneIds = () => ['main'];
+    const controller = new AbortController();
+    const lookup = pause();
+    network.resolveChatSource = async (_endpoint, _scene, _ref, signal) => {
+      signal.addEventListener('abort', lookup.release, { once: true });
+      await lookup.block();
+      return undefined;
+    };
+    let handler: Promise<string> | undefined;
+    const runtime = new ClientCapabilityRuntime(
+      [workCapability((...args) => (handler = network.context(...args)))],
+      async () => {},
+    );
+    const pending = runtime.invoke(
+      {
+        capability: 'work',
+        operation: 'goal.create',
+        input: { title: 'aborted' },
+        supervised: false,
+        allowExec: true,
+      },
+      {
+        endpoint,
+        sceneId: 'main',
+        generation: 1,
+        caller: 'heart',
+        signal: controller.signal,
+      },
+    );
+    await Promise.race([pending, lookup.entered]);
+    if (reason === 'switch') {
+      endpoint = 'B';
+      lookup.release();
+    } else controller.abort();
+    await expect(pending).rejects.toThrow();
+    await handler?.catch(() => {});
+    endpoint = 'A';
+    expect(
+      JSON.parse(await open().context('goals')).map((g: { title: string }) => g.title),
+    ).toEqual([]);
+  },
+);
+
+it.each([6001, 8001])(
+  'only returns a pending start after admission with %i ms preflight',
+  async (delay) => {
+    const { network, lookup, accepted, input, status, run } = await fixture('start-session');
+    const gate = pause();
+    lookup.mockImplementationOnce(gate.block);
+    let handler: Promise<string> | undefined;
+    const runtime = new ClientCapabilityRuntime(
+      [workCapability((...args) => (handler = network.context(...args)))],
+      async () => {},
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = runtime.invoke(
+        {
+          capability: 'work',
+          operation: 'run.start-session',
+          input: { ...input },
+          allowExec: true,
+          supervised: false,
+        },
+        {
+          endpoint: 'first',
+          sceneId: 'main',
+          generation: 1,
+          caller: 'heart',
+          signal: new AbortController().signal,
+        },
+      );
+      await Promise.race([gate.entered, pending]);
+      if (delay > 8000) {
+        const timeout = expect(pending).rejects.toThrow('timeout');
+        await vi.advanceTimersByTimeAsync(delay);
+        await timeout;
+        gate.release();
+        await handler?.catch(() => {});
+        expect(accepted).not.toHaveBeenCalled();
+        expect(await status()).toMatchObject({ status: 'unknown' });
+        expect((await run('start-session', input)).task_id).toMatch(/^agent_/);
+        expect(accepted).toHaveBeenCalledOnce();
+        return;
+      }
+      await vi.advanceTimersByTimeAsync(delay);
+      gate.release();
+      const receipt = JSON.parse(await pending);
+      await handler?.catch(() => {});
+      expect(receipt).toMatchObject({ status: 'pending', request_id });
+      // Join the admitted operation to wait for its final write. A cancelled
+      // preflight must never require a second invocation to start the work.
+      expect(accepted).toHaveBeenCalledOnce();
+      const result = await run('start-session', input);
+      expect(await status()).toMatchObject({ status: 'submitted', task_id: result.task_id });
+      expect(accepted).toHaveBeenCalledOnce();
+    } finally {
+      gate.release();
+      vi.useRealTimers();
     }
   },
 );

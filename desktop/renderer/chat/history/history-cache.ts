@@ -132,25 +132,20 @@ export class HistoryCache {
   readonly activity = new ActivityDetails(() => {
     for (const listener of this.committed) listener();
   });
-  private firstEvicted = Infinity;
-  private lastEvicted = 0;
   // A backwards page already scanned the intervening scenes. Retain only the
   // routing fields of skipped rows near the reader, never the message bodies.
   private skipped = new Map<number, Pick<HistoryMessage, 'scene_id' | 'role'>>();
 
   release(seq: number) {
     this.stored.delete(seq);
-    this.firstEvicted = Math.min(this.firstEvicted, seq);
-    this.lastEvicted = Math.max(this.lastEvicted, seq);
   }
 
-  mayHaveEvicted(
+  needsGapRead(
     after: number,
     before: number,
     include: (row: Pick<HistoryMessage, 'scene_id' | 'role'>) => boolean,
   ) {
-    if (before <= after + 1 || after >= this.lastEvicted || before <= this.firstEvicted)
-      return false;
+    // Search and scene restoration can also introduce gaps before the first eviction.
     for (let seq = after + 1; seq < before; seq++) {
       const row = this.skipped.get(seq);
       if (!row || include(row)) return true;

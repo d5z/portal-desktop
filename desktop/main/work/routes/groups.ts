@@ -31,8 +31,7 @@ export async function runGroupRequest(
     )
       throw new AgentError(t('subtaskSourceRequired'), 400);
     const runs = requestId ? undefined : workRunGroupRuns(input.runs);
-    request.signal.throwIfAborted();
-    const group = await ctx.items.update(endpoint, (data) => {
+    const group = await ctx.updateRequest(endpoint, request, (data) => {
       const parent = data.items.find((item) => item.id === itemId);
       if (!parent) throw new AgentError(t('workItemNotFound'), 404);
       const existing = parent.runGroups?.find((row) => row.id === id);

@@ -892,7 +892,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     revealHistory: history.reconciler.insertCachedHistory,
     rememberConnectorRecord: history.rememberConnectorRecord,
     loadHistoryTarget: history.loadHistoryTarget,
-    loadOlderHistory: history.loadOlderHistory,
+    fetchHistoryPage: history.fetchHistoryPage,
     restoreSceneHistory: history.restoreSceneHistory,
     reconcileHistory,
     syncHistoryCursor,

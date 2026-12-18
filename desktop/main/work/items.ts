@@ -1,3 +1,4 @@
+import { WorkRequests, type WorkAdmission } from './requests';
 import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -430,12 +431,21 @@ export function saveWorkGoal(
   return created;
 }
 
+export function linkWorkGoal(data: WorkData, id: string, goalId: unknown, add: boolean) {
+  const [target] = workGoalIds([goalId]);
+  const item = data.items.find((row) => row.id === id);
+  if (!item) throw new AgentError(t('taskNotFound'), 404);
+  requireWorkGoals(data, [target]);
+  const goals = new Set(item.goalIds);
+  if (add) goals.add(target);
+  else goals.delete(target);
+  item.goalIds = [...goals];
+  return { id, goalIds: item.goalIds };
+}
+
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
-  private creating = new Map<
-    string,
-    { fingerprint: string; operation: Promise<WorkItem>; writeStarted: Promise<undefined> }
-  >();
+  private creating = new WorkRequests<WorkItem>(() => t('createRequestConflict'));
   private writing: Promise<unknown> = Promise.resolve();
   constructor(
     private directory: string,
@@ -542,34 +552,9 @@ export class WorkItems {
       return id;
     });
   }
-  saveGoal(
-    endpoint: string,
-    id: string | undefined,
-    input: unknown,
-    source?: WorkSplitSource,
-    sceneId?: string,
-    chatSource?: WorkItem['chatSource'],
-  ) {
-    return this.update(endpoint, (data) =>
-      saveWorkGoal(data, id, input, source, sceneId, chatSource),
-    );
-  }
-  linkGoal(endpoint: string, id: string, goalId: unknown, add: boolean) {
-    const [target] = workGoalIds([goalId]);
-    return this.update(endpoint, (data) => {
-      const item = data.items.find((row) => row.id === id);
-      if (!item) throw new AgentError(t('taskNotFound'), 404);
-      requireWorkGoals(data, [target]);
-      const goals = new Set(item.goalIds);
-      if (add) goals.add(target);
-      else goals.delete(target);
-      item.goalIds = [...goals];
-      return { id, goalIds: item.goalIds };
-    });
-  }
-  creationWriteStarted(endpoint: string, scene: string | undefined, requestId: unknown) {
+  creationAdmission(endpoint: string, scene: string | undefined, requestId: unknown) {
     const key = creationKey('work', scene, requestId);
-    return this.creating.get(JSON.stringify([endpoint, key]))?.writeStarted;
+    return this.creating.get(endpoint, key)?.admitted;
   }
   async creationStatus(endpoint: string, scene: string | undefined, requestId: unknown) {
     const key = creationKey('work', scene, requestId);
@@ -580,7 +565,7 @@ export class WorkItems {
         ? { status: 'created', item_id: receipt.id }
         : { status: 'deleted' };
     }
-    return { status: this.creating.has(JSON.stringify([endpoint, key])) ? 'pending' : 'unknown' };
+    return { status: this.creating.get(endpoint, key) ? 'pending' : 'unknown' };
   }
 
   async create(
@@ -598,7 +583,7 @@ export class WorkItems {
     sourceRef?: unknown,
   ) {
     const request = creationRequest('work', fields, sceneId, split, requestId, sourceRef);
-    const create = async (onCommit?: () => void) => {
+    const create = async (admission?: WorkAdmission) => {
       if (request) {
         const data = await this.read(endpoint);
         const savedId = savedCreation(data, request);
@@ -633,39 +618,11 @@ export class WorkItems {
         );
         if (chatSource) item.chatSource = chatSource;
         data.items.push(item);
-        onCommit?.();
+        admission?.admit();
         return item;
       });
     };
     if (!request) return create();
-    const key = JSON.stringify([endpoint, request.key]);
-    const pending = this.creating.get(key);
-    if (pending) {
-      if (pending.fingerprint !== request.fingerprint)
-        throw new AgentError(t('createRequestConflict'), 409);
-      return pending.operation;
-    }
-    // A cancelled lookup can outlive the caller. Release its key immediately,
-    // but keep an admitted write joinable until the receipt is durable.
-    const release = () => {
-      if (this.creating.get(key)?.operation === operation) this.creating.delete(key);
-    };
-    const stopListening = () => checks?.signal.removeEventListener('abort', release);
-    let markWriting!: () => void;
-    const writeStarted = new Promise<undefined>((resolve) => {
-      markWriting = () => resolve(undefined);
-    });
-    const operation = create(() => {
-      stopListening();
-      markWriting();
-    });
-    this.creating.set(key, { fingerprint: request.fingerprint, operation, writeStarted });
-    checks?.signal.addEventListener('abort', release, { once: true });
-    try {
-      return await operation;
-    } finally {
-      stopListening();
-      release();
-    }
+    return this.creating.submit(endpoint, request, checks?.signal, create);
   }
 }

@@ -164,8 +164,7 @@ export async function continueNative(
         ? owner?.executions?.filter((run) => run.taskId === task.id).at(-1) || {}
         : continuationVersions(owner, goal, request);
       if (!retryTurnId) message = followUpMessage(message, answers);
-      if (request.signal.aborted || ctx.current().endpoint !== endpoint)
-        throw new AgentError(t('cancelledOrChanged'), 409);
+      ctx.checkRequest(endpoint, request.signal);
       await submission?.admit();
       const submittedAt = Date.now();
       const turn: AgentTurn | void = await ctx.host.bridge!.send(task, message, retryTurnId);

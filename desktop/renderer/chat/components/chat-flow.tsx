@@ -37,7 +37,12 @@ export function useChatFlow({ state, runtime }: ChatViewProps, following: boolea
   );
   const historyWindow = useHistoryWindow(
     state.historyLoading ? [] : placeReplyActivity(timelineItems),
-    JSON.stringify([state.historyScope, state.currentScene.sceneId, state.showSbsMessages]),
+    JSON.stringify([
+      state.historyEpoch,
+      state.historyScope,
+      state.currentScene.sceneId,
+      state.showSbsMessages,
+    ]),
     following,
     runtime.loadOlderHistory,
   );

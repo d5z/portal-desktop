@@ -29,13 +29,13 @@ import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
 import { checkClose, activeRunRoots, requireWorkPrerequisites } from '../runs/lifecycle';
-import { saveAutomation } from '../runs/automation';
+import { applyAutomation } from '../runs/automation';
 import { runGroupRequest } from './groups';
 import { deletionBlocked, removeItems } from './projects';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
 import { savePlan } from './plan';
-import { creationRequest, savedCreation } from '../items';
+import { checkWorkDependencyCycle, creationRequest, linkWorkGoal, savedCreation } from '../items';
 import { saveTask } from './save-task';
 import { readItem } from './read-item';
 
@@ -60,7 +60,7 @@ export async function itemRequest(
       nativeIds.length ? ctx.host.bridge?.snapshot(nativeIds) : undefined,
     ]);
     const activeRuns = activeRunRoots([...(internal?.tasks || []), ...(native?.tasks || [])]);
-    await ctx.items.update(endpoint, (current) => {
+    await ctx.updateRequest(endpoint, request, (current) => {
       const saved = current.items.find((row) => row.id === id);
       if (!saved) throw new AgentError(t('workItemNotFound'), 404);
       if (deletionBlocked(ctx, endpoint, saved, current, activeRuns))
@@ -107,7 +107,7 @@ export async function itemRequest(
       !scope ||
       ((scope.field === 'none' || row[scope.field] === scope.value) &&
         (scope.parentId === undefined || row.parentId === scope.parentId));
-    const updated = await ctx.items.update(endpoint, async (current) => {
+    const updated = await ctx.updateRequest(endpoint, request, async (current) => {
       const item = current.items.find((row) => row.id === input.id);
       const anchor = current.items.find(
         (row) =>
@@ -147,7 +147,7 @@ export async function itemRequest(
     )
       throw new AgentError(t('batchStatusRequired'), 400);
     const wanted = new Set(ids);
-    const updated = await ctx.items.update(endpoint, async (current) => {
+    const updated = await ctx.updateRequest(endpoint, request, async (current) => {
       const items = current.items.filter((item) => wanted.has(item.id));
       if (items.length !== wanted.size) throw new AgentError(t('someTasksNoLongerExist'), 404);
       await checkClose(ctx, endpoint, items, stage as WorkStage, current);
@@ -172,9 +172,14 @@ export async function itemRequest(
       Object.keys(input).some((key) => key !== 'goalId' && key !== 'add')
     )
       throw new AgentError(t('goalRequired'), 400);
-    return Response.json(await ctx.items.linkGoal(endpoint, id, input.goalId, input.add), {
-      headers,
-    });
+    return Response.json(
+      await ctx.updateRequest(endpoint, request, (data) =>
+        linkWorkGoal(data, id, input.goalId, input.add),
+      ),
+      {
+        headers,
+      },
+    );
   }
   if (action === 'assignee') {
     if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
@@ -185,7 +190,7 @@ export async function itemRequest(
       (!validTownIdentity(assignee?.townId) || !assignee.townId.startsWith('t_'))
     )
       throw new AgentError(t('invalidAssignee'), 400);
-    const updated = await ctx.items.update(endpoint, (current) => {
+    const updated = await ctx.updateRequest(endpoint, request, (current) => {
       const item = current.items.find((row) => row.id === id);
       if (!item) throw new AgentError(t('workItemNotFound'), 404);
       if (assignee === null) delete item.assignee;
@@ -232,7 +237,7 @@ export async function itemRequest(
       (await portalCapability(ctx.current()).catch(() => undefined))?.questionCallbacks !== true
     )
       throw new AgentError(t('blockerReceiptsUnsupported'), 503);
-    const question = await ctx.items.update(endpoint, (state) => {
+    const question = await ctx.updateRequest(endpoint, request, (state) => {
       const owner = state.items.find((row) => row.id === id);
       if (!owner) throw new AgentError(t('taskNotFound'), 404);
       const prior = savedCreation(state, appendRequest);
@@ -320,7 +325,7 @@ export async function itemRequest(
   }
   if (action === 'review-start') {
     const scene = request.headers.get('X-Work-Scene');
-    const receipt = await ctx.items.update(endpoint, (state) => {
+    const receipt = await ctx.updateRequest(endpoint, request, (state) => {
       const owner = state.items.find((row) => row.id === id);
       const callback = owner?.handoff?.callback;
       if (
@@ -341,7 +346,7 @@ export async function itemRequest(
     return Response.json(receipt, { headers });
   }
   if (action === 'criteria') {
-    const review = await ctx.items.update(endpoint, (state) => {
+    const review = await ctx.updateRequest(endpoint, request, (state) => {
       const owner = state.items.find((row) => row.id === id);
       if (!owner) throw new AgentError(t('taskNotFound'), 404);
       const run = workLatestDelivery(owner);
@@ -382,7 +387,7 @@ export async function itemRequest(
       input.expectedVersion < 1
     )
       throw new AgentError(t('acceptanceFieldsRequired'), 400);
-    const receipt = await ctx.items.update(endpoint, async (state) => {
+    const receipt = await ctx.updateRequest(endpoint, request, async (state) => {
       const owner = state.items.find((row) => row.id === id);
       if (!owner) throw new AgentError(t('workItemNotFound'), 404);
       const latest = reviewDelivery(owner, state.results);
@@ -439,6 +444,7 @@ export async function itemRequest(
       throw new AgentError(t('originalFolderMoved'), 409);
     const { name, ext } = path.parse(file.source);
     const target = path.join(folder, name + '.v' + run.deliveryVersion + ext);
+    ctx.checkRequest(endpoint, request.signal);
     await copyFile(file.path, target, constants.COPYFILE_EXCL).catch((error) => {
       if (error.code === 'EEXIST') throw new AgentError(t('versionCopyExists'), 409);
       throw error;
@@ -516,6 +522,7 @@ export async function itemRequest(
         if (!file || !directoryProject([{ directory }], file) || !(await stat(file)).isFile())
           throw new AgentError(t('existingFileRequired'), 400);
         value = file;
+        ctx.checkRequest(endpoint, request.signal);
         if (
           lastResult?.status === 'done' &&
           !workAwaitingContinuation(lastResult) &&
@@ -528,7 +535,7 @@ export async function itemRequest(
           );
       }
     }
-    const updated = await ctx.items.update(endpoint, (current) => {
+    const updated = await ctx.updateRequest(endpoint, request, (current) => {
       const saved = current.items.find((row) => row.id === id)!;
       if (action === 'notes') {
         if (savedCreation(current, appendRequest)) return saved;
@@ -555,8 +562,17 @@ export async function itemRequest(
     });
     return Response.json(updated, { status: 201, headers });
   }
-  if (action === 'automation')
-    return await saveAutomation(ctx, endpoint, item, input, headers, overview);
+  if (action === 'automation') {
+    const snapshot = await workSnapshot(ctx);
+    const saved = await ctx.updateRequest(endpoint, request, (state) => {
+      const current = state.items.find((row) => row.id === id);
+      if (!current) throw new AgentError(t('workItemNotFound'), 404);
+      applyAutomation(ctx, endpoint, current, input, snapshot, state);
+      checkWorkDependencyCycle(current, state.items);
+      return current;
+    });
+    return Response.json(overview ? { id: saved.id } : saved, { headers });
+  }
   if (action !== 'dispatch' && action !== 'runs')
     return new Response(null, { status: 405, headers });
   if (typeof input?.scene_id !== 'string' || !ctx.host.sceneIds().includes(input.scene_id))
@@ -567,7 +583,7 @@ export async function itemRequest(
     if (typeof input.before !== 'string' || input.before === id)
       throw new AgentError(t('chooseAValidTaskPosition'), 400);
     const snapshot = await workSnapshot(ctx);
-    const dispatch = await ctx.items.update(endpoint, (state) => {
+    const dispatch = await ctx.updateRequest(endpoint, request, (state) => {
       const saved = state.items.find((row) => row.id === id)!;
       if (
         ctx.startingItems.has(endpoint + ':' + id) ||

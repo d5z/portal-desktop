@@ -13,33 +13,12 @@ import {
 } from '../../../shared/work/domain';
 import type { WorkData } from '../items';
 import type { WorkSnapshot } from '../../../shared/work/types';
-import { checkWorkDependencyCycle } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker, setWorkStage } from '../execution';
-import { workSnapshot } from '../queries/snapshot';
 import { openBlockers } from '../queries/tasks';
 import { ExecutorUnavailable, startItem, recoverLaunch } from './dispatch';
 import { awaitingResult, eligibleRule } from './lifecycle';
 import type { WorkState } from '../runtime';
-
-export async function saveAutomation(
-  ctx: WorkState,
-  endpoint: string,
-  item: WorkItem,
-  input: unknown,
-  headers: Record<string, string>,
-  overview: boolean,
-) {
-  const snapshot = await workSnapshot(ctx);
-  const saved = await ctx.items.update(endpoint, (state) => {
-    const current = state.items.find((row) => row.id === item.id);
-    if (!current) throw new AgentError(t('workItemNotFound'), 404);
-    applyAutomation(ctx, endpoint, current, input, snapshot, state);
-    checkWorkDependencyCycle(current, state.items);
-    return current;
-  });
-  return Response.json(overview ? { id: saved.id } : saved, { headers });
-}
 
 export function applyAutomation(
   ctx: WorkState,

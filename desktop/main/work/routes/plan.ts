@@ -63,9 +63,8 @@ export async function savePlan(
     )
       throw new AgentError(t('chooseAnExecutor'), 400);
   }
-  const result = await ctx.items.update(endpoint, (state) => {
-    if (ctx.current().endpoint !== endpoint || snapshot.endpoint !== endpoint)
-      throw new AgentError(t('beingChanged'), 409);
+  const result = await ctx.updateRequest(endpoint, request, (state) => {
+    if (snapshot.endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
     if (scene_id && !ctx.host.sceneIds().includes(scene_id))
       throw new AgentError(t('currentConversationRequired'), 400);
     const existing = state.goals?.find((row) => row.id === targetId);

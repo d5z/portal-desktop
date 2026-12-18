@@ -29,7 +29,8 @@ import {
 import { type PlaceTarget } from '../../shared/lib/navigation';
 import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
-import { readBodies, useTranscriptMemory } from '../hooks/use-transcript-memory';
+import { readBodies } from '../history/transcript-memory';
+import { useTranscriptMemory } from '../hooks/use-transcript-memory';
 import { limitOverscan } from '../models/scroll-position';
 import { defaultRangeExtractor, elementScroll, useVirtualizer } from '@tanstack/react-virtual';
 import {

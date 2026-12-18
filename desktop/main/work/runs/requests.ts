@@ -1,3 +1,4 @@
+import type { WorkAdmission } from '../requests';
 import { createHash } from 'node:crypto';
 import { AgentError } from '../../agent-bridge/protocol';
 import { t } from '../../locales/work';
@@ -18,7 +19,7 @@ export interface RunSubmission {
   record(data: WorkData, taskId: string, submitted: boolean, turnId?: string): void;
 }
 
-function requestKey(operation: unknown, scene: string | undefined, requestId: unknown) {
+export function runRequestKey(operation: unknown, scene: string | undefined, requestId: unknown) {
   if (operation !== 'run.send' && operation !== 'run.start-session')
     throw new AgentError(t('runRequestOperation'), 400);
   if (typeof requestId !== 'string' || !workRequestId.test(requestId))
@@ -33,9 +34,9 @@ export async function runRequestStatus(
   operation: unknown,
   requestId: unknown,
 ) {
-  const key = requestKey(operation, scene, requestId);
+  const key = runRequestKey(operation, scene, requestId);
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
-  if (ctx.runRequests.has(JSON.stringify([endpoint, key])))
+  if (ctx.runRequests.get(endpoint, key))
     return { operation, request_id: requestId, status: 'pending' };
   const data = await ctx.items.read(endpoint);
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
@@ -66,7 +67,7 @@ export async function submitRunRequest(
   const scene =
     request.headers.get('X-Work-Scene') ||
     (typeof input.scene_id === 'string' ? input.scene_id : undefined);
-  const key = requestKey(operation, scene, requestId);
+  const key = runRequestKey(operation, scene, requestId);
   delete input.request_id;
   const fingerprint = createHash('sha256')
     .update(
@@ -81,26 +82,9 @@ export async function submitRunRequest(
       ),
     )
     .digest('hex');
-  const activeKey = JSON.stringify([endpoint, key]);
-  const active = ctx.runRequests.get(activeKey);
-  if (active) {
-    if (active.fingerprint !== fingerprint) throw new AgentError(t('runRequestConflict'), 409);
-    const response = await active.promise;
-    if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
-    return response.clone();
-  }
-
-  const release = () => {
-    if (ctx.runRequests.get(activeKey)?.promise === promise) ctx.runRequests.delete(activeKey);
-  };
-  const stopListening = () => request.signal.removeEventListener('abort', release);
-  const check = () => {
-    if (request.signal.aborted || ctx.current().endpoint !== endpoint)
-      throw new AgentError(t('cancelledOrChanged'), 409);
-  };
-  const run = async () => {
+  const run = async (admission: WorkAdmission) => {
     const saved = (await ctx.items.read(endpoint)).runRequests?.[key];
-    check();
+    ctx.checkRequest(endpoint, request.signal);
     if (saved) {
       if (saved.fingerprint !== fingerprint) throw new AgentError(t('runRequestConflict'), 409);
       if (!saved.submitted)
@@ -126,15 +110,16 @@ export async function submitRunRequest(
         await ctx.items.update(
           endpoint,
           (data) => {
-            check();
-            stopListening();
+            ctx.checkRequest(endpoint, request.signal);
+            admission.beginCommit();
             (data.runRequests ??= {})[key] = { fingerprint, taskId };
           },
           false,
         );
         reserved = true;
-        check();
+        ctx.checkRequest(endpoint, request.signal);
         sent = true;
+        admission.admit();
       },
       record(data, id, submitted, turnId) {
         created = true;
@@ -164,13 +149,8 @@ export async function submitRunRequest(
     if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
     return response;
   };
-  const promise = run();
-  ctx.runRequests.set(activeKey, { fingerprint, promise });
-  request.signal.addEventListener('abort', release, { once: true });
-  try {
-    return await promise;
-  } finally {
-    stopListening();
-    release();
-  }
+  return ctx.runRequests.submit(endpoint, { key, fingerprint }, request.signal, run, (response) => {
+    if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+    return response.clone();
+  });
 }

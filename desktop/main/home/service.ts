@@ -207,10 +207,29 @@ export class HomeService {
     if (me.storage?.status !== 'ready') throw new Error(t('storagePending'));
     return check;
   }
+  private unsavedResource?: { session: number; receipt: NonNullable<HomeClient['resource']> };
+
+  async saveReceipt(receipt: NonNullable<HomeClient['resource']>) {
+    const session = this.client.sessionVersion;
+    // HomeClient replaces its in-memory receipt before queuing the disk write.
+    // A concurrent refresh must not enqueue the previous receipt behind it.
+    this.unsavedResource = undefined;
+    try {
+      await this.client.saveResource(receipt);
+    } catch {
+      // Home has accepted the operation. Only retry local storage, never the POST.
+      if (session === this.client.sessionVersion) this.unsavedResource = { session, receipt };
+    }
+  }
+
   async resourceChanged(progress?: ResourceProgress) {
     this.viewIntent++;
     this.viewer.close();
-    this.update({ browserReady: false, resourceProgress: progress ?? this.state.resourceProgress });
+    this.update({
+      browserReady: false,
+      resourceProgress: progress ?? this.state.resourceProgress,
+      resourceUnsaved: this.unsavedResource?.session === this.client.sessionVersion,
+    });
     const context = this.state.contextVersion;
     await this.refreshFlight;
     if (context === this.state.contextVersion) await this.refresh();
@@ -254,8 +273,13 @@ export class HomeService {
     check();
     const connection = this.connection();
     const matched = matchesHomeHeart(connection, heart);
-    const saved = this.client.resource;
+    const retry = this.unsavedResource;
+    const saved = retry?.session === session ? retry.receipt : this.client.resource;
     let progress = matched && saved && saved.profile === me.being?.id ? saved.progress : undefined;
+    if (progress && retry && saved === retry.receipt) {
+      await this.saveReceipt(saved);
+      check();
+    }
     if (progress && progress.action.endsWith('_computer')) {
       const result = await this.client.request<HomeOperation>(
         '/v1/me/computer/operations/' + encodeURIComponent(progress.id),
@@ -281,6 +305,7 @@ export class HomeService {
       progress &&
       saved.progress.id === progress.id &&
       this.client.resource === saved &&
+      this.unsavedResource?.receipt !== saved &&
       progress.status === 'succeeded' &&
       (progress.action.endsWith('_computer')
         ? me.lifecycle?.computer
@@ -358,6 +383,7 @@ export class HomeService {
             : 'missing',
       lifecycle: matched ? me.lifecycle : undefined,
       resourceProgress: progress,
+      resourceUnsaved: !!progress && !!saved && this.unsavedResource?.receipt === saved,
       canWriteFiles: this.client.scopes?.includes('files:write'),
       enabled: me.computer_enabled && available,
       browserReady: browser?.ready === true,

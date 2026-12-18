@@ -1,9 +1,10 @@
+import { WorkRequests } from './requests';
 import { t } from '../locales/work';
 import path from 'node:path';
 import type { WorkResult } from '../../shared/work/domain';
 import { WorkProjects, codexProjectAliases } from './projects';
 import { WorkImports } from './imports';
-import { WorkItems } from './items';
+import { WorkItems, type WorkData } from './items';
 import { AgentError } from '../agent-bridge/protocol';
 import { openBlockers } from './queries/tasks';
 import type { WorkNetwork } from './network';
@@ -44,12 +45,28 @@ export class WorkState {
   readonly answeringBlockers = new Set<string>();
   readonly startingItems = new Map<string, string | undefined>();
   readonly startingGroups = new Set<string>();
-  readonly runRequests = new Map<string, { fingerprint: string; promise: Promise<Response> }>();
+  readonly runRequests = new WorkRequests<Response>(() => t('runRequestConflict'));
   readonly resultJobs = new Map<string, Promise<void>>();
   readonly contexts = new Map<
     string,
     { endpoint: string; taskId: string; text: string; expires: number }
   >();
+
+  checkRequest(endpoint: string, signal?: AbortSignal) {
+    if (signal?.aborted || this.current().endpoint !== endpoint)
+      throw new AgentError(t('cancelledOrChanged'), 409);
+  }
+
+  // Only for request-owned ledger edits. Receipts of a submitted execution
+  // still belong to its original ledger after the caller disconnects.
+  updateRequest<T>(endpoint: string, request: Request, edit: (data: WorkData) => T) {
+    return this.items.update(endpoint, async (data) => {
+      this.checkRequest(endpoint, request.signal);
+      const result = await edit(data);
+      this.checkRequest(endpoint, request.signal);
+      return result;
+    });
+  }
 
   constructor(
     readonly host: WorkNetwork,
