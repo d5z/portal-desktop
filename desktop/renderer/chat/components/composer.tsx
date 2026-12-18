@@ -79,7 +79,7 @@ export function ChatComposer({
         )
         .slice(0, 6)
     : [];
-  const commands = query === null ? [] : matchingComposerCommands(query);
+  const commands = query === null ? [] : matchingComposerCommands(query, state.desktop);
   const actions = commands.flatMap((command) =>
     command.id === 'ui' && onExamples ? [command.id, 'example' as const] : [command.id],
   );

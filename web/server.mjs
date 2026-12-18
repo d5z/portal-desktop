@@ -1,3 +1,4 @@
+import { attachmentAPI } from './attachment-api.mjs';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const types = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
 };
-const proxy = createProxy();
+const proxy = createProxy({ attachmentAPI });
 const server = createServer((req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');

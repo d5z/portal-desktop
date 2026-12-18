@@ -4,6 +4,7 @@ import { pipeline } from 'node:stream/promises';
 const requestHeaders = ['accept', 'content-type', 'authorization', 'x-relay-secret', 'traceparent'];
 
 export function createProxy({
+  attachmentAPI,
   townOrigin = process.env.WEB_TOWN_ORIGIN || 'https://beings.town',
   loomEndpoint = process.env.WEB_LOOM_ENDPOINT || '',
   allowedOrigins = (process.env.WEB_ALLOWED_ORIGINS || '')
@@ -55,13 +56,20 @@ export function createProxy({
       : requestUrl.pathname.startsWith('/loom-api/')
         ? '/loom-api'
         : '';
-    if (!prefix && requestUrl.pathname !== '/_web/config') return next();
+    const attachments = attachmentAPI && requestUrl.pathname.startsWith('/attachment-api/');
+    if (!attachments && !prefix && requestUrl.pathname !== '/_web/config') return next();
     const allowed = typeof req.headers.origin === 'string' && origins.has(req.headers.origin);
     if (allowed) {
       res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', requestHeaders.join(', '));
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        (attachments
+          ? [...requestHeaders, 'x-being-id', 'x-portal-scene-id', 'idempotency-key', 'range']
+          : requestHeaders
+        ).join(', '),
+      );
       res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.headers['sec-fetch-site'] === 'cross-site' && !allowed)
@@ -79,6 +87,7 @@ export function createProxy({
       res.end();
       return;
     }
+    if (attachments) return attachmentAPI(req, res, requestUrl);
     if (requestUrl.pathname === '/_web/config') return json(200, { loomEndpoint: endpoint });
     const route = requestUrl.pathname.slice(prefix.length);
     if (

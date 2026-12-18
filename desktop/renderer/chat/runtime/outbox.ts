@@ -39,7 +39,7 @@ export function createSceneOutbox(
     attachmentRequest,
     attachmentEndpoint,
     messageViews,
-    desktopAttachments,
+    gatewayAttachments,
   }: {
     sessions: ReadonlyMap<string | undefined, SceneSession>;
     cacheScope: string;
@@ -50,7 +50,7 @@ export function createSceneOutbox(
     attachmentRequest(sceneId?: string, signal?: AbortSignal): AttachmentRequest;
     attachmentEndpoint: string;
     messageViews: AttachmentMessages;
-    desktopAttachments: boolean;
+    gatewayAttachments: boolean;
   },
 ) {
   const queueStore = new SceneQueueStore(cacheScope);
@@ -644,7 +644,7 @@ export function createSceneOutbox(
       }
       const othersBusy = [...sessions.values()].some((other) => other !== target && busy(other));
       const files = Array.isArray(override) ? override : sendSnapshot?.files || [];
-      const hasAttachments = desktopAttachments && files.length > 0;
+      const hasAttachments = gatewayAttachments && files.length > 0;
       if (hasAttachments && !target.local.currentScene.sceneId) {
         dispatch();
         return;

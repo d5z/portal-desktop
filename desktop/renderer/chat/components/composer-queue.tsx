@@ -1,3 +1,4 @@
+import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -286,7 +287,8 @@ function QueueRow({
     }
   }
   const desktop =
-    typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop';
+    hasBrowserAttachments() ||
+    (typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop');
   const text = originalMessageText(item).trim();
   const label =
     text.replace(/\s+/g, ' ') ||
@@ -349,7 +351,7 @@ function QueueRow({
         image={
           imageUpload?.blob
             ? { blob: imageUpload.blob }
-            : imagePart
+            : imagePart && !hasBrowserAttachments()
               ? {
                   src: attachmentContentURL(
                     item.attachmentEndpoint || '',

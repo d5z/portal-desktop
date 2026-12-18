@@ -1,3 +1,9 @@
+import {
+  attachmentFetch,
+  downloadBlob,
+  attachmentContentPath,
+  hasBrowserAttachments,
+} from '../services/attachment-transport';
 import { t } from '../locales/attachments';
 import { t as commonText } from '../locales/common';
 import { Icon } from '../icons/icon';
@@ -13,7 +19,8 @@ import { registerDownloadBridge } from '../services/file-preview-bridge';
 
 export function useAttachmentDownloadBridge(endpoint: string, id: string) {
   useEffect(() => {
-    if (window.parent !== window) return registerDownloadBridge(endpoint, id);
+    if (!hasBrowserAttachments() && window.parent !== window)
+      return registerDownloadBridge(endpoint, id);
   }, [endpoint, id]);
 }
 
@@ -72,6 +79,10 @@ export function AttachmentDownload({
     '/api/local-downloads?' +
     new URLSearchParams({ endpoint, id, ...(artifact ? { artifact } : {}) });
   useEffect(() => {
+    if (hasBrowserAttachments()) {
+      setChecking(false);
+      return () => controller.current?.abort();
+    }
     setChecking(true);
     setDownloaded(false);
     setStatus('');
@@ -111,6 +122,19 @@ export function AttachmentDownload({
     setProgress({ loaded: 0, total: 0 });
     setStatus(kind === 'download' ? t('preparingDownload') : '');
     try {
+      if (hasBrowserAttachments()) {
+        const response = await attachmentFetch(
+          endpoint,
+          attachmentContentPath(id, false, artifact),
+          { signal: pending.signal },
+        );
+        if (!response.ok) throw Error(t('downloadFailed'));
+        const blob = await response.blob();
+        pending.signal.throwIfAborted();
+        downloadBlob(name, blob);
+        setStatus('');
+        return;
+      }
       const response = await request(url + '&action=' + kind, {
         method: 'POST',
         signal: pending.signal,

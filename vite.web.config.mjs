@@ -1,3 +1,4 @@
+import { attachmentAPI } from './web/attachment-api.ts';
 import { cp, mkdir } from 'node:fs/promises';
 import { prepareFilePreviews } from './scripts/prepare-file-previews.mjs';
 import { writeThirdPartyLicenses } from './scripts/third-party-licenses.mjs';
@@ -28,7 +29,7 @@ export default defineConfig(async ({ command }) => {
       {
         name: 'town-web-api',
         configureServer(server) {
-          server.middlewares.use(createProxy());
+          server.middlewares.use(createProxy({ attachmentAPI }));
         },
       },
     ],

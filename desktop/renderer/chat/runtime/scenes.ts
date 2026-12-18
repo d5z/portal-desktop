@@ -1,3 +1,4 @@
+import { attachmentFetch, hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { isActiveStream } from './recovery';
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
@@ -93,15 +94,15 @@ export function createSceneRuntime(
   const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
   const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
   const attachmentLifetime = new AbortController();
-  const desktopAttachments = state.desktop && !params.has('home_session');
+  const gatewayAttachments =
+    (state.desktop && !params.has('home_session')) || hasBrowserAttachments();
   let attachmentPoll: ReturnType<typeof setTimeout> | undefined;
   let attachmentSyncing = false;
   function attachmentRequest(sceneId?: string, signal = attachmentLifetime.signal) {
     return (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      headers.set('X-Portal-Being-Endpoint', attachmentEndpoint);
       if (sceneId) headers.set('X-Portal-Scene-Id', sceneId);
-      return globalThis.fetch('beings://chat' + path, {
+      return attachmentFetch(attachmentEndpoint, path, {
         ...init,
         headers,
         signal: AbortSignal.any([
@@ -148,7 +149,7 @@ export function createSceneRuntime(
           ),
       );
   async function syncAttachmentViews(discover = false) {
-    if (!desktopAttachments || disposed) return;
+    if (!gatewayAttachments || disposed) return;
     if (attachmentSyncing) {
       attachmentSyncPending = true;
       return;
@@ -269,7 +270,7 @@ export function createSceneRuntime(
     attachmentRequest,
     attachmentEndpoint,
     messageViews,
-    desktopAttachments,
+    gatewayAttachments,
   });
   const sceneStatus = (session: SceneSession): ChatSceneActivity | null => {
     const status = session.runtime.sceneActivity();
@@ -337,7 +338,7 @@ export function createSceneRuntime(
     outbox.updateQueueState(selected);
     Object.assign(state, selected.local);
     if (
-      desktopAttachments &&
+      gatewayAttachments &&
       outbox.ready &&
       (indexedItems !== state.items || indexedLength !== state.items.length)
     ) {
@@ -546,7 +547,7 @@ export function createSceneRuntime(
       }
       publish();
       if (!disposed) activityTimer = setTimeout(syncActivity, 10000);
-      if (!disposed && desktopAttachments) void syncAttachmentViews(true);
+      if (!disposed && gatewayAttachments) void syncAttachmentViews(true);
     },
 
     send: (...args) => outbox.send(selected, ...args),

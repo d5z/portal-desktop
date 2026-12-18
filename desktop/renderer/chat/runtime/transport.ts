@@ -1,4 +1,9 @@
-import { GuideDelivery } from '../../../shared/chat/guide';
+import { messageMarker } from '../attachments/services/messages';
+import {
+  GuideDelivery,
+  fitsInlineGuide,
+  attachmentContextHeading,
+} from '../../../shared/chat/guide';
 import type { createStreamScheduler } from './scheduler';
 import { messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -56,6 +61,20 @@ export function createChatTransport(
     const payload =
       chatSend && (guides || options.beforeSend) ? JSON.parse(init.body as string) : undefined;
     const report = payload && !homeChat ? await options.beforeSend?.(payload.message) : undefined;
+    // Web has no Portal scene.context reader. Use the existing attachment envelope
+    // for long excerpts and file-only sends, keeping the local draft untouched.
+    if (!state.desktop && payload?.scene_meta?.client_ref) {
+      const meta = payload.scene_meta;
+      const guide: string = meta.guide ?? '';
+      const start = guide.indexOf(attachmentContextHeading + '\n');
+      if (start >= 0 && (!payload.message || !fitsInlineGuide(guide))) {
+        payload.message = [payload.message, guide.slice(start), messageMarker(meta.client_ref)]
+          .filter(Boolean)
+          .join('\n\n');
+        meta.guide = guide.slice(0, start).trimEnd();
+        init = { ...init, body: JSON.stringify(payload) };
+      }
+    }
     const pending = chatSend ? guides?.prepare(payload.scene_meta.guide ?? '') : undefined;
     if (pending && pending.guide !== payload.scene_meta.guide) {
       payload.scene_meta.guide = pending.guide;

@@ -9,7 +9,11 @@ import { t as commonText } from '../../../shared/locales/common';
 import { ChatHostContext } from '../../../shared/components/chat-host';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { AttachmentPart } from '../services/messages';
-import { attachmentContentURL, parsedPage } from '../services/view';
+import {
+  attachmentFetch,
+  attachmentContentPath,
+} from '../../../shared/services/attachment-transport';
+import { parsedPage } from '../services/view';
 import {
   AttachmentDownload,
   useAttachmentDownloadBridge,
@@ -26,8 +30,7 @@ export function AttachmentFilePreview({
   endpoint: string;
 }) {
   const host = useContext(ChatHostContext);
-  const source = useContext(HomeFilePreview);
-  const previews = source?.browser ? undefined : source;
+  const previews = useContext(HomeFilePreview);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const retryRemote = useRef(false);
@@ -96,13 +99,15 @@ export function AttachmentFilePreview({
       } else {
         if (!['pdf', 'pptx', 'xlsx'].includes(extension) && part.size > 2 * 1024 * 1024)
           throw new Error(t('textLimitHint'));
-        const response = await fetch(
-          remote
-            ? attachmentContentURL(endpoint, part.attachment_id)
-            : 'beings://chat/api/local-downloads?' +
+        const response = remote
+          ? await attachmentFetch(endpoint, attachmentContentPath(part.attachment_id), {
+              signal: controller.current.signal,
+            })
+          : await fetch(
+              'beings://chat/api/local-downloads?' +
                 new URLSearchParams({ endpoint, id: part.attachment_id, action: 'content' }),
-          { signal: controller.current.signal },
-        );
+              { signal: controller.current.signal },
+            );
         if (!response.ok) {
           window.dispatchEvent(new Event('focus'));
           throw new Error(
@@ -123,6 +128,17 @@ export function AttachmentFilePreview({
             throw new Error(t('invalidPdf'));
           blob = new Blob([blob], { type: 'application/pdf' });
         } else text = await response.text();
+      }
+      if (previews?.openAttachment) {
+        const data =
+          blob ?? new Blob([text ?? segments?.map((segment) => segment.text).join('\n') ?? '']);
+        await previews.openAttachment(
+          segments ? part.name + '.txt' : part.name,
+          data,
+          controller.current.signal,
+          !blob,
+        );
+        return;
       }
       postFilePreview(
         {

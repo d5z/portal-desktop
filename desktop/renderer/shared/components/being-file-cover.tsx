@@ -19,6 +19,12 @@ export const HomeFilePreview = createContext<
   | (ReturnType<typeof deliveryPreview> & {
       showDirectory: (path: string) => void;
       browser?: boolean;
+      openAttachment?(
+        name: string,
+        blob: Blob,
+        signal: AbortSignal,
+        previewOnly?: boolean,
+      ): Promise<void>;
       identityKey: string;
       scope: string;
       OfficeCover: ComponentType<{

@@ -8,14 +8,28 @@ import { useAttachmentTranscript } from './transcript';
 import { attachmentContentURL } from '../services/view';
 import type { AttachmentPart } from '../services/messages';
 import { AttachmentDownload } from '../../../shared/components/attachment-download';
-import { useRef, useState } from 'react';
+import {
+  attachmentFetch,
+  attachmentContentPath,
+  hasBrowserAttachments,
+} from '../../../shared/services/attachment-transport';
+import { useEffect, useRef, useState } from 'react';
 const time = (value: number) =>
   Number.isFinite(value)
     ? `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`
     : '0:00';
 export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endpoint: string }) {
   const { name, attachment_id: id } = part;
-  const src = attachmentContentURL(endpoint, id, true);
+  const [objectURL, setObjectURL] = useState('');
+  const loading = useRef<AbortController | null>(null);
+  const src = hasBrowserAttachments() ? objectURL : attachmentContentURL(endpoint, id, true);
+  useEffect(
+    () => () => {
+      loading.current?.abort();
+      if (objectURL) URL.revokeObjectURL(objectURL);
+    },
+    [objectURL],
+  );
   const {
     text: transcript,
     error: transcriptError,
@@ -30,9 +44,28 @@ export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endp
     [speed, setSpeed] = useState('1');
   const [waveformRequested, setWaveformRequested] = useState(false);
   const peaks = useAudioPeaks(src, waveformRequested);
-  function play() {
+  async function play() {
     const player = audio.current!;
-    if (error) player.load();
+    if (!src) {
+      if (loading.current) return;
+      const controller = new AbortController();
+      loading.current = controller;
+      try {
+        const result = await attachmentFetch(endpoint, attachmentContentPath(id, true), {
+          signal: controller.signal,
+        });
+        if (!result.ok) throw Error();
+        const blob = await result.blob();
+        if (controller.signal.aborted) return;
+        player.src = URL.createObjectURL(blob);
+        setObjectURL(player.src);
+      } catch {
+        if (!controller.signal.aborted) setError(t('audioPlaybackUnavailable'));
+        return;
+      } finally {
+        loading.current = null;
+      }
+    } else if (error) player.load();
     setError('');
     void player.play().catch(() => setError(t('audioPlaybackUnavailable')));
   }
@@ -53,7 +86,7 @@ export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endp
       >
         <audio
           ref={audio}
-          src={src}
+          src={src || undefined}
           preload="none"
           onLoadedMetadata={() => setDuration(audio.current?.duration || 0)}
           onTimeUpdate={() => setPosition(audio.current?.currentTime || 0)}

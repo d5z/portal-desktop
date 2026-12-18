@@ -1,3 +1,7 @@
+import {
+  attachmentFetch,
+  attachmentContentPath,
+} from '../../../shared/services/attachment-transport';
 import { t } from '../../../shared/locales/attachments';
 import { attachmentJSON, attachmentRecord, attachmentId } from './messages';
 export function attachmentContentURL(
@@ -6,26 +10,18 @@ export function attachmentContentURL(
   inline = false,
   artifact?: string,
 ) {
-  const path =
-    `/api/attachments/${encodeURIComponent(id)}` +
-    (artifact ? `/artifacts/${encodeURIComponent(artifact)}` : '') +
-    '/content';
   return (
     'beings://chat' +
-    path +
-    '?endpoint=' +
-    encodeURIComponent(endpoint) +
-    (inline ? '&inline=true' : '')
+    attachmentContentPath(id, inline, artifact) +
+    (inline ? '&' : '?') +
+    'endpoint=' +
+    encodeURIComponent(endpoint)
   );
 }
 export function viewRequest(endpoint: string, signal: AbortSignal) {
   return (path: string, init: RequestInit = {}) =>
-    fetch('beings://chat' + path, {
+    attachmentFetch(endpoint, path, {
       ...init,
-      headers: {
-        ...Object.fromEntries(new Headers(init.headers)),
-        'X-Portal-Being-Endpoint': endpoint,
-      },
       signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
     });
 }

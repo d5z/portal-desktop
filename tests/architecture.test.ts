@@ -18,7 +18,8 @@ const modulePath = (file: string) =>
     .split(path.sep)
     .join('/')
     .replace(/^desktop\//, '');
-const webServer = /^web\/(?:server|proxy)(?:\.mjs|\.d\.mts)?$/;
+const webServer =
+  /^web\/(?:(?:server|proxy)(?:\.mjs|\.d\.mts)?|attachment-api(?:\.ts)?)$/;
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     if (entry.name === 'node_modules' || entry.name.startsWith('.')) return [];

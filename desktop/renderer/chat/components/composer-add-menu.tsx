@@ -5,7 +5,7 @@ import { Icon } from '../../shared/icons/icon';
 import { clearMenuGlide, menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
-  composerCommands,
+  availableComposerCommands,
   insertComposerCommand,
   type ComposerCommandId,
 } from '../models/composer-commands';
@@ -175,7 +175,7 @@ export function ComposerAddMenu({
             <div role="separator" />
           </>
         )}
-        {composerCommands().map((command) => (
+        {availableComposerCommands(state.desktop).map((command) => (
           <button
             key={command.id}
             className="composer-command-main"

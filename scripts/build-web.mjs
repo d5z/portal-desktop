@@ -1,3 +1,4 @@
+import { build as bundle } from "esbuild";
 import { build } from "vite";
 import pkg from "../package.json" with { type: "json" };
 import { copyFile, writeFile } from "node:fs/promises";
@@ -8,6 +9,14 @@ const result = await build({ configFile: path.resolve("vite.web.config.mjs") });
 const serverFiles = ["server.mjs", "proxy.mjs", "README.md"];
 for (const file of serverFiles)
   await copyFile(`web/${file}`, `out/web/${file}`);
+await bundle({
+  entryPoints: ["web/attachment-api.ts"],
+  platform: "node",
+  format: "esm",
+  bundle: true,
+  outfile: "out/web/attachment-api.mjs",
+});
+serverFiles.push("attachment-api.mjs");
 const licenses = await writeWebLicenses("out/web", result);
 await writeFile(
   "out/web/package.json",

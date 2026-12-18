@@ -1,3 +1,4 @@
+import { downloadBlob } from '../desktop/renderer/shared/services/attachment-transport';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { HOME_BASE_URL, type HomeFilePreview as FileData } from '../desktop/shared/home/api';
 import {
@@ -24,7 +25,12 @@ export function WebFilePreviews({
   connection: WebConnection;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState<{ path: string; file?: FileData; error?: string }>();
+  const [opened, setOpened] = useState<{
+    path: string;
+    file?: FileData;
+    previewOnly?: boolean;
+    error?: string;
+  }>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const previews = useMemo(() => {
@@ -37,6 +43,12 @@ export function WebFilePreviews({
     return {
       ...queue,
       browser: true,
+      async openAttachment(name: string, blob: Blob, signal: AbortSignal, previewOnly = false) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (signal.aborted) return;
+        request.current?.abort();
+        setOpened({ path: name, previewOnly, file: { name, bytes, path: name } });
+      },
       OfficeCover,
       scope: connection.endpoint,
       identityKey: connection.name,
@@ -53,11 +65,7 @@ export function WebFilePreviews({
       const name = path.split('/').pop()!;
       if (controller.signal.aborted) return;
       if (action === 'download') {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = name;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        downloadBlob(name, blob);
         setOpened(undefined);
       } else {
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -88,8 +96,12 @@ export function WebFilePreviews({
         >
           <header>
             <strong id="web-preview-title">{opened.path.split('/').pop()}</strong>
-            {opened.file && (
-              <button onClick={() => void open(opened.path, 'download')}>
+            {opened.file && !opened.previewOnly && (
+              <button
+                onClick={() => {
+                  downloadBlob(opened.file!.name, new Blob([new Uint8Array(opened.file!.bytes)]));
+                }}
+              >
                 {common('downloadOriginal')}
               </button>
             )}

@@ -1,3 +1,4 @@
+import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import type { StreamContext, StreamOptions } from './types';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
@@ -149,6 +150,27 @@ export function createMessageSender(
     finalizeSendCleanup();
   }
 
+  function showInlineFiles(message: Message | null | undefined, files: Attachment[], text: string) {
+    if (state.desktop || !message || !files.length || message.attachmentViews?.length) return;
+    message.attachmentOnly = !text;
+    message.attachmentUploads = files.map((file) => ({
+      name: file.name,
+      size: file.size,
+      mime: file.type,
+      blob: file.blob,
+      progress: { phase: 'sending', loaded: 0, total: file.size },
+    }));
+  }
+  function markInlineFiles(message: Message | null | undefined, accepted: boolean) {
+    if (state.desktop || !message?.attachmentUploads || message.attachmentViews?.length) return;
+    for (const file of message.attachmentUploads)
+      file.progress = {
+        phase: accepted ? 'complete' : 'failed',
+        loaded: accepted ? file.size : 0,
+        total: file.size,
+      };
+    changed();
+  }
   async function spliceSend(
     text: string,
     files: Attachment[],
@@ -167,6 +189,7 @@ export function createMessageSender(
       sendOptions.queuedMessage,
       spliceMsg || `[${files.length} file(s)]`,
     );
+    showInlineFiles(localMessage, files, spliceMsg);
     noteLocalEcho('user', spliceMsg, state.currentScene, localMessage);
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
       clearComposer();
@@ -198,12 +221,14 @@ export function createMessageSender(
       });
     } catch (e) {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
+      markInlineFiles(localMessage, false);
       console.warn('splice send failed:', e);
       if (!sendOptions.attachmentDelivery)
         addMessageNotice(t('deliveryUnconfirmedCheckHistory'), localMessage);
       return;
     }
     sendOptions.onAdmission?.(res.ok);
+    markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(
         res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
@@ -290,7 +315,7 @@ export function createMessageSender(
       }
       if (lifetime.aborted) return;
     }
-    if (state.desktop && !homeChat && !state.currentScene.sceneId) {
+    if (((state.desktop && !homeChat) || hasBrowserAttachments()) && !state.currentScene.sceneId) {
       addMessage('system', t('chatUnavailable'));
       return;
     }
@@ -337,6 +362,7 @@ export function createMessageSender(
     const localMessage = isManualRetry
       ? sendOptions.queuedMessage
       : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
+    showInlineFiles(localMessage, filesToSend, msg);
     transcript.resetReply(localMessage?.id);
     turn.pendingReply = {
       baseline: replyBaseline,
@@ -349,7 +375,7 @@ export function createMessageSender(
       noteLocalEcho('user', msg, sendingScene, localMessage);
       if (!fromQueue && !sendOptions.preserveComposer) clearComposer();
     }
-    if (state.desktop) state.sendingMessageId = localMessage?.id;
+    state.sendingMessageId = localMessage?.id;
     setStatus('thinking');
     clearActivityLog();
     showActivity();
@@ -411,6 +437,7 @@ export function createMessageSender(
         },
       );
     } catch (e) {
+      markInlineFiles(localMessage, false);
       // An interrupt may have replaced this POST before it received headers.
       if (turn.reader !== sendController) return;
       if (sendOptions.attachmentDelivery) {
@@ -448,6 +475,7 @@ export function createMessageSender(
       return;
     }
     sendOptions.onAdmission?.(res.ok);
+    markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(
         res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',

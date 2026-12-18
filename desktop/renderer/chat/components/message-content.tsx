@@ -1,3 +1,4 @@
+import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { ChatOverlayRoot } from '../../shared/components/chat-host';
 import { ImageViewer } from '../../shared/components/image-viewer';
 import { AttachmentRows, PhotoGrid } from '../../shared/components/attachment-layout';
@@ -20,7 +21,6 @@ import { AttachmentImageGallery } from '../attachments/components/image';
 import { useNearViewport } from '../../shared/hooks/use-near-viewport';
 import { CommandMessageText } from './command-message';
 import { ChatStatusRow } from '../../shared/components/chat-status-row';
-import { MessageImageGroup } from '../../shared/components/message-image-group';
 import { FileName } from '../../shared/components/file-name';
 import { deliveryGlyph } from '../../shared/lib/delivery-glyph';
 import { MessageCaptionAnchor } from '../../shared/components/message-action-slot';
@@ -40,44 +40,25 @@ function renderAttachmentRuns<T>(
   render: (item: T, index: number) => ReactNode,
   keepHidden = false,
 ) {
-  if (typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop') {
-    // Preserve the upload index. The thumbnail URL belongs to that original slot.
-    const photos: ReactNode[] = [];
-    const files: ReactNode[] = [];
-    items.forEach((item, index) => {
-      (isImage(item) ? photos : files).push(render(item, index));
-    });
-    return (
-      <>
-        {photos.length > 1 ? <PhotoGrid photos={photos} keepHidden={keepHidden} /> : photos}
-        <AttachmentRows rows={files} />
-      </>
-    );
-  }
-  const result: ReactNode[] = [];
-  for (let index = 0; index < items.length;) {
-    const start = index++;
-    if (isImage(items[start])) {
-      while (index < items.length && isImage(items[index])) index++;
-    }
-    const count = index - start;
-    result.push(
-      count === 1 ? (
-        render(items[start], start)
-      ) : (
-        <MessageImageGroup key={`images-${start}`} className="attachment-image-group">
-          {items.slice(start, index).map((item, offset) => render(item, start + offset))}
-        </MessageImageGroup>
-      ),
-    );
-  }
-  return result;
+  // Preserve the upload index. The thumbnail URL belongs to that original slot.
+  const photos: ReactNode[] = [];
+  const files: ReactNode[] = [];
+  items.forEach((item, index) => {
+    (isImage(item) ? photos : files).push(render(item, index));
+  });
+  return (
+    <>
+      {photos.length > 1 ? <PhotoGrid photos={photos} keepHidden={keepHidden} /> : photos}
+      <AttachmentRows rows={files} />
+    </>
+  );
 }
 export function hasAttachmentMessage(message: Message) {
   return (
     !!message.attachmentViews?.length ||
     (message.role === 'user' &&
-      (!!message.attachmentUploads?.length || messageReferences(message.text, message.attachmentRef).length > 0))
+      (!!message.attachmentUploads?.length ||
+        messageReferences(message.text, message.attachmentRef).length > 0))
   );
 }
 type AttachmentMessageProps = {
@@ -235,16 +216,12 @@ function LoadedAttachmentMessage({
       : fetched.key === JSON.stringify([endpoint, ids])
         ? fetched.views
         : [];
-  const desktop =
-    typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop';
   const overlay = useContext(ChatOverlayRoot);
   const [uploadIndex, selectUpload] = useState<number>();
   if (!views.length && message.attachmentUploads?.length) {
     const photos = message.attachmentUploads.flatMap((file, index) => {
       const src = localImages[index]?.src;
-      return desktop && src && file.progress?.phase !== 'failed'
-        ? [{ src, name: file.name, index }]
-        : [];
+      return src && file.progress?.phase !== 'failed' ? [{ src, name: file.name, index }] : [];
     });
     const active = photos[uploadIndex ?? -1];
     return (
@@ -290,17 +267,19 @@ function LoadedAttachmentMessage({
                   : undefined;
               const status = failed
                 ? undefined
-                : complete
-                  ? t('uploadComplete')
-                  : p?.phase === 'confirming'
-                    ? t('confirmingUpload')
-                    : p?.phase === 'uploading'
-                      ? percent === undefined
-                        ? t('uploadingAttachment')
-                        : t('uploadingPercent', { percent })
-                      : p
-                        ? t('preparingUpload')
-                        : t('waitingToUpload');
+                : p?.phase === 'sending'
+                  ? undefined
+                  : complete
+                    ? t('uploadComplete')
+                    : p?.phase === 'confirming'
+                      ? t('confirmingUpload')
+                      : p?.phase === 'uploading'
+                        ? percent === undefined
+                          ? t('uploadingAttachment')
+                          : t('uploadingPercent', { percent })
+                        : p
+                          ? t('preparingUpload')
+                          : t('waitingToUpload');
               if (file.blob && isPreviewImage(file.mime) && !failed)
                 return (
                   <AttachmentImageUpload
@@ -334,7 +313,9 @@ function LoadedAttachmentMessage({
                     <span className="attachment-file-label">
                       <FileName name={file.name} />
                       <small>
-                        {failed ? p?.error || t('sendFailed') : status}· {formatBytes(file.size)}
+                        {failed ? p?.error || t('sendFailed') : status}
+                        {status || failed ? ' · ' : ''}
+                        {formatBytes(file.size)}
                       </small>
                     </span>
                     {message.cancelQueued &&
@@ -397,14 +378,14 @@ function LoadedAttachmentMessage({
     );
 
   const groups =
-    desktop && views.length > 1 && views.every((v) => v.channel === 'portal')
+    views.length > 1 && views.every((v) => v.channel === 'portal')
       ? [{ ...views[0], parts: views.flatMap((v) => v.parts) }]
       : views;
   return (
     <div className="content attachment-message">
       {groups.map((view) => {
         const parts = view.parts.filter((part) => part.type === 'attachment' || part.text.trim());
-        if (desktop) {
+        {
           parts.sort((a, b) => Number(a.type === 'text') - Number(b.type === 'text'));
         }
         const content: ReactNode[] = [];
@@ -433,7 +414,7 @@ function LoadedAttachmentMessage({
           } else {
             const attachments = run.filter((part) => part.type === 'attachment');
             const expandedFiles =
-              !desktop || attachments.filter((part) => !isPreviewImage(part.mime)).length <= 2;
+              attachments.filter((part) => !isPreviewImage(part.mime)).length <= 2;
             content.push(
               <Fragment key={start}>
                 {renderAttachmentRuns(
@@ -451,7 +432,7 @@ function LoadedAttachmentMessage({
                       }
                     />
                   ),
-                  !overlay,
+                  !overlay || hasBrowserAttachments(),
                 )}
               </Fragment>,
             );

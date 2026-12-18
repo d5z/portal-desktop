@@ -1,6 +1,6 @@
 import { t } from '../locales/chat';
 import { createHash } from 'node:crypto';
-import { MAX_ATTACHMENT_BYTES } from '../../shared/files/attachments';
+import { MAX_ATTACHMENT_BYTES, attachmentError } from '../../shared/files/attachments';
 import { stageAttachment } from './attachment-staging';
 export { MAX_ATTACHMENT_BYTES } from '../../shared/files/attachments';
 import type { Connection } from './connection';
@@ -77,7 +77,7 @@ async function bounded(response: Response, limit: number) {
 /** Only this boundary ever sees Heart credentials or signed OSS URLs. */
 export async function handleAttachment(
   request: Request,
-  connection: Connection,
+  connection: Pick<Connection, 'endpoint' | 'being' | 'token' | 'authMode'>,
   scene: ChatScene | undefined,
   fetcher: typeof fetch,
   signal: AbortSignal,
@@ -225,7 +225,12 @@ export async function handleAttachment(
         text: body.text,
         attachment_ids: body.attachment_ids,
         scene_id: scene!.scene_id,
-        scene_label: scene!.scene_meta?.scene_label || 'Portal',
+        scene_label:
+          scene!.scene_meta?.client === 'town-web' &&
+          typeof body.scene_label === 'string' &&
+          body.scene_label.trim()
+            ? body.scene_label.slice(0, 256)
+            : scene!.scene_meta?.scene_label || 'Portal',
       };
   }
   const response = await gatewayRequest(
@@ -302,4 +307,86 @@ export async function handleAttachment(
   else if (content.headers.has('content-length'))
     headers.set('Content-Length', content.headers.get('content-length')!);
   return new Response(stream, { status: content.status, headers });
+}
+
+export function streamUpload(
+  request: Request,
+  connection: Parameters<typeof handleAttachment>[1],
+  scene: ChatScene | undefined,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
+  abort: () => void,
+  cleanup: () => void,
+  uploaded?: Parameters<typeof handleAttachment>[6],
+) {
+  const encoder = new TextEncoder();
+  let cancelled = false;
+  let stage = t('preparingAttachment');
+  return new Response(
+    new ReadableStream({
+      start: (stream) => {
+        const emit = (value: unknown) => {
+          if (!cancelled) stream.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
+        };
+        void handleAttachment(
+          request,
+          connection,
+          scene,
+          fetcher,
+          signal,
+          (progress) => {
+            stage =
+              progress.phase === 'uploading'
+                ? t('uploadingToObjectStorage')
+                : progress.phase === 'confirming'
+                  ? t('confirmingUpload')
+                  : t('preparingAttachmentHint');
+            emit({ type: 'progress', ...progress });
+          },
+          uploaded,
+        )
+          .then(async (response) => {
+            const value = await response.json().catch(() => ({}));
+            emit(
+              response.ok
+                ? { type: 'complete', attachment: value }
+                : {
+                    type: 'error',
+                    status: response.status,
+                    error: t('stageHttpError', {
+                      stage,
+                      status: response.status,
+                      value: attachmentError(
+                        new Error(
+                          typeof value.error === 'string'
+                            ? value.error
+                            : String(value.error?.code || t('serviceReturnedAnError')),
+                        ),
+                      ),
+                    }),
+                  },
+            );
+          })
+          .catch((error) =>
+            emit({
+              type: 'error',
+              error: t('stageError', {
+                stage,
+                value: attachmentError(signal.aborted ? signal.reason : error),
+              }),
+            }),
+          )
+          .finally(() => {
+            cleanup();
+            if (!cancelled) stream.close();
+          });
+      },
+      cancel() {
+        cancelled = true;
+        abort();
+        cleanup();
+      },
+    }),
+    { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } },
+  );
 }

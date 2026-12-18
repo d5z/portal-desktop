@@ -1,8 +1,8 @@
 import { t } from '../locales/chat';
 import { llmMethods, llmPaths } from '../../shared/llm';
 import { randomUUID } from 'node:crypto';
-import { ATTACHMENT_TRANSFER_TIMEOUT_MS, attachmentError } from '../../shared/files/attachments';
-import { attachmentRoute, handleAttachment } from './attachments';
+import { ATTACHMENT_TRANSFER_TIMEOUT_MS } from '../../shared/files/attachments';
+import { attachmentRoute, handleAttachment, streamUpload } from './attachments';
 import { handleImageGeneration, imageGenerationRoute } from './image-generations';
 import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
@@ -204,76 +204,15 @@ export class ChatProxy {
         local.pathname === '/api/attachments' &&
         request.headers.get('Accept') === 'application/x-ndjson'
       ) {
-        const encoder = new TextEncoder();
-        const cleanup = () => this.requests.delete(controller);
-        let cancelled = false;
-        let stage = t('preparingAttachment');
-        return new Response(
-          new ReadableStream({
-            start: (stream) => {
-              const emit = (value: unknown) => {
-                if (!cancelled) stream.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
-              };
-              void handleAttachment(
-                request,
-                connection,
-                scene,
-                this.fetchUpstream,
-                signal,
-                (progress) => {
-                  stage =
-                    progress.phase === 'uploading'
-                      ? t('uploadingToObjectStorage')
-                      : progress.phase === 'confirming'
-                        ? t('confirmingUpload')
-                        : t('preparingAttachmentHint');
-                  emit({ type: 'progress', ...progress });
-                },
-                this.onAttachmentUploaded,
-              )
-                .then(async (response) => {
-                  const value = await response.json().catch(() => ({}));
-                  emit(
-                    response.ok
-                      ? { type: 'complete', attachment: value }
-                      : {
-                          type: 'error',
-                          status: response.status,
-                          error: t('stageHttpError', {
-                            stage,
-                            status: response.status,
-                            value: attachmentError(
-                              new Error(
-                                typeof value.error === 'string'
-                                  ? value.error
-                                  : String(value.error?.code || t('serviceReturnedAnError')),
-                              ),
-                            ),
-                          }),
-                        },
-                  );
-                })
-                .catch((error) =>
-                  emit({
-                    type: 'error',
-                    error: t('stageError', {
-                      stage,
-                      value: attachmentError(signal.aborted ? signal.reason : error),
-                    }),
-                  }),
-                )
-                .finally(() => {
-                  cleanup();
-                  if (!cancelled) stream.close();
-                });
-            },
-            cancel() {
-              cancelled = true;
-              controller.abort();
-              cleanup();
-            },
-          }),
-          { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } },
+        return streamUpload(
+          request,
+          connection,
+          scene,
+          this.fetchUpstream,
+          signal,
+          () => controller.abort(),
+          () => this.requests.delete(controller),
+          this.onAttachmentUploaded,
         );
       }
       try {

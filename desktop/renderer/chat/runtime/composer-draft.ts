@@ -1,3 +1,4 @@
+import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
 import { composerGuide } from '../services/composer-command-context';
 import { formatTime } from '../history/reconcile';
@@ -42,8 +43,8 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const desktop = state.desktop;
-      const maxBytes = desktop ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
+      const binary = state.desktop || hasBrowserAttachments();
+      const maxBytes = binary ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
           'system',
@@ -51,7 +52,7 @@ export function createComposerDraft(
         );
         continue;
       }
-      if (desktop) {
+      if (binary) {
         const pending: PendingAttachment = {
           draftId: nextId(),
           name: file.name,
@@ -63,17 +64,19 @@ export function createComposerDraft(
         if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
           pending.previewUrl = URL.createObjectURL(file);
         }
-        const reading = (
-          state.host
-            ? (window.beings.registerAttachmentSource?.(file) ?? Promise.resolve(undefined))
-            : registerAttachmentSource(file)
-        )
-          .then((token) => {
-            pending.sourceToken = token ?? undefined;
-          })
-          .catch(() => {});
-        pendingFileReads.add(reading);
-        void reading.finally(() => pendingFileReads.delete(reading));
+        if (state.desktop) {
+          const reading = (
+            state.host
+              ? (window.beings.registerAttachmentSource?.(file) ?? Promise.resolve(undefined))
+              : registerAttachmentSource(file)
+          )
+            .then((token) => {
+              pending.sourceToken = token ?? undefined;
+            })
+            .catch(() => {});
+          pendingFileReads.add(reading);
+          void reading.finally(() => pendingFileReads.delete(reading));
+        }
         pendingFiles.push(pending);
         renderPendingFiles();
         continue;
@@ -84,6 +87,7 @@ export function createComposerDraft(
         type: file.type,
         size: file.size,
         base64: '',
+        blob: file,
         loading: true,
       };
       pendingFiles.push(pending);

@@ -110,8 +110,14 @@ export function composerCommandQuery(text: string): string | null {
   return match[2].toLowerCase();
 }
 
-export function matchingComposerCommands(query: string) {
-  return composerCommands().filter((command) =>
+export function availableComposerCommands(desktop: boolean) {
+  return desktop
+    ? composerCommands()
+    : composerCommands().filter((command) => command.id !== 'work');
+}
+
+export function matchingComposerCommands(query: string, desktop = true) {
+  return availableComposerCommands(desktop).filter((command) =>
     [command.id, command.label, ...command.aliases].some((value) =>
       value.toLowerCase().includes(query),
     ),

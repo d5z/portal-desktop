@@ -91,9 +91,10 @@ export function ComposerDock({
   const readingFiles = state.files.some((file) => file.loading);
   const replying = state.streaming && !state.sendingMessageId;
   const canSteer = replying && state.canInterruptQueue && !state.attachmentPending;
-  const canChooseFollowUp = !state.desktop && canSteer && hasDraft && !state.stopping;
+  const canChooseFollowUp =
+    !state.desktop && !state.files.length && canSteer && hasDraft && !state.stopping;
   const action =
-    state.stopping || (!hasDraft && (replying || (!state.desktop && state.attachmentPending)))
+    state.stopping || (!hasDraft && replying)
       ? 'stop'
       : canChooseFollowUp
         ? 'steer'
@@ -112,7 +113,7 @@ export function ComposerDock({
             ? t('queue')
             : t('sendMessage');
   function sendDraft(mode?: 'interrupt', inPopup = false) {
-    if (state.stopping || readingFiles) return;
+    if (state.stopping) return;
     const { commands } = parseComposerCommands(state.draft);
     if (state.desktop && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();
@@ -333,7 +334,7 @@ export function ComposerDock({
                   compositionEnd.current = Date.now();
                 }}
               />
-              {state.desktop &&
+              {!canChooseFollowUp &&
                 !inPopup &&
                 !editingQueued &&
                 hasDraft &&
@@ -359,11 +360,8 @@ export function ComposerDock({
                   label={inPopup && action === 'stop' ? t('sendMessage') : sendLabel}
                   action={inPopup && action === 'stop' ? 'send' : action}
                   mobileWeb={mobileWeb}
-                  arrowIcon={state.desktop || inPopup}
-                  disabled={
-                    state.stopping ||
-                    ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))
-                  }
+                  arrowIcon
+                  disabled={state.stopping || ((inPopup || action !== 'stop') && !hasDraft)}
                   stopping={!inPopup && state.stopping}
                   keys={sendKeys}
                   alternate={
@@ -395,6 +393,7 @@ export function ComposerDock({
               onChange={(event) => {
                 if (event.target.files) runtime.handleFiles(event.target.files);
                 event.target.value = '';
+                editor.current?.focus();
               }}
             />
           </div>

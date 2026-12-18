@@ -7,7 +7,10 @@ import { AttachmentAudio } from './audio';
 import { AttachmentDownload } from '../../../shared/components/attachment-download';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AttachmentPart } from '../services/messages';
-import { attachmentContentURL } from '../services/view';
+import {
+  attachmentFetch,
+  attachmentContentPath,
+} from '../../../shared/services/attachment-transport';
 import { useNearViewport } from '../../../shared/hooks/use-near-viewport';
 import { ChatStatusRow } from '../../../shared/components/chat-status-row';
 export function attachmentProgress(part: AttachmentPart) {
@@ -90,7 +93,7 @@ function LoadedAttachmentCard({
     if (!image || localImage) return;
     const controller = new AbortController();
     let url = '';
-    void fetch(attachmentContentURL(endpoint, part.attachment_id, true), {
+    void attachmentFetch(endpoint, attachmentContentPath(part.attachment_id, true), {
       signal: controller.signal,
     })
       .then(async (r) => {

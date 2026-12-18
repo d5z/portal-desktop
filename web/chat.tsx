@@ -1,3 +1,5 @@
+import { bindBrowserAttachments } from '../desktop/renderer/shared/services/attachment-transport';
+import { loadDeployment } from './deployment';
 import './language';
 import { WebFilePreviews } from './file-previews';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
@@ -18,6 +20,32 @@ import './chat.scss';
 const root = createRoot(document.getElementById('root')!);
 const saved = readChatConnection();
 const connection = saved && (await deploymentConnection(saved));
+
+if (connection && new URL(connection.endpoint).origin === 'https://echo.beings.town') {
+  const deployment = await loadDeployment();
+  if (deployment.mode === 'server' || deployment.apiBase) {
+    const base = deployment.apiBase || location.origin;
+    bindBrowserAttachments({
+      endpoint: connection.endpoint,
+      request(path, init) {
+        const current = readChatConnection();
+        if (current?.endpoint !== connection.endpoint || current.token !== connection.token)
+          return Promise.reject(new Error(t('homeMismatch')));
+        const headers = new Headers(init.headers);
+        headers.set('Authorization', 'Bearer ' + connection.token);
+        headers.set('X-Being-Id', connection.name);
+        return fetch(base + '/attachment-api' + path, {
+          ...init,
+          headers,
+          credentials: 'omit',
+          redirect: 'error',
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer',
+        });
+      },
+    });
+  }
+}
 
 if (connection) {
   // Firefox can focus only the iframe on the first click after a popup closes.

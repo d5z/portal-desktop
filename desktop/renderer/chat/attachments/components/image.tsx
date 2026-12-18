@@ -50,7 +50,11 @@ export function AttachmentImageGallery({
     (image: LoadedImage, opener: HTMLButtonElement) => {
       // The desktop document can display scoped attachment URLs directly. Only
       // resolve off-grid originals once the user actually opens the gallery.
-      if (overlay && images.some((item) => item.id !== image.id && !loaded.current.has(item.id))) {
+      if (
+        overlay &&
+        location.protocol === 'beings:' &&
+        images.some((item) => item.id !== image.id && !loaded.current.has(item.id))
+      ) {
         setPreview({
           selectedId: image.id,
           items: images.map(({ id, name, src }) =>
