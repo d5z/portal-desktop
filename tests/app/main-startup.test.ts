@@ -140,7 +140,9 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
       await expect(handlers.get('beings:check-updates')!(request as never)).resolves.toMatchObject({
         phase: 'available', currentVersion: '0.1.6-beta.2', latestVersion: '0.1.6-beta.3',
       });
-      await handlers.get('beings:download-update')!(request as never);
+      await expect(handlers.get('beings:download-update')!(request as never, '0.1.6')).rejects.toThrow();
+      expect(stage).not.toHaveBeenCalled();
+      await handlers.get('beings:download-update')!(request as never, '0.1.6-beta.3');
       expect(stage.mock.calls[0].slice(1, 3)).toEqual(['0.1.6-beta.3', { downloadUrl, size: 123, sha256: 'a'.repeat(64) }]);
       await handlers.get('beings:install-update')!(request as never);
       expect(handoff).toHaveBeenCalledOnce();

@@ -13,10 +13,11 @@ const bundle = await build({ stdin: { contents: `
   const app = new AppModel({
     platform: 'win32',
     openBrowser: async url => { window.changelogUrl = url; },
-    checkUpdates: () => {
+    checkUpdates: channel => {
+      window.lastChannel = channel;
       window.checks = (window.checks || 0) + 1;
       return new Promise((resolve, reject) => {
-        window.finishCheck = phase => resolve({ ...app.updates.state, phase, latestVersion: '0.2.0', message: phase === 'current' ? '当前已是最新正式版本。' : phase === 'unavailable' ? '无法连接更新服务' : '发现新版本' });
+        window.finishCheck = (phase, latestVersion = '0.2.0') => resolve({ ...app.updates.state, channel, phase, latestVersion, message: phase === 'current' ? '当前已是最新正式版本。' : phase === 'unavailable' ? '无法连接更新服务' : '发现新版本' });
         window.failCheck = () => reject(new Error('检查更新 IPC 中断'));
       });
     },
@@ -24,7 +25,8 @@ const bundle = await build({ stdin: { contents: `
     onUpdate: listener => { window.sendUpdate = listener; return () => {}; },
     onPortal: () => () => {},
     onNotificationOpen: () => () => {},
-    downloadUpdate: () => {
+    downloadUpdate: version => {
+      window.downloadVersion = version;
       window.downloads = (window.downloads || 0) + 1;
       return new Promise((resolve, reject) => { finishDownload = resolve; failDownload = reject; });
     },
@@ -35,7 +37,7 @@ const bundle = await build({ stdin: { contents: `
     installUpdate: async () => { window.installations = (window.installations || 0) + 1; },
   });
   app.startup = 'ready';
-  app.updates.state = { phase: 'idle', currentVersion: '0.1.0', message: '尚未检查更新', releaseUrl: '' };
+  app.updates.state = { phase: 'idle', currentVersion: '0.1.0', channels: ['stable'], channel: 'stable', message: '尚未检查更新', releaseUrl: '' };
   // Exercise the real update subscription/bootstrap while isolating unrelated services.
   app.plugins.refresh = async () => {};
   app.plugins.start = app.workspace.start = app.town.start = () => () => {};
@@ -138,6 +140,38 @@ try {
   await page.screenshot({ path: 'test-results/update-progress-dark.png' });
   await page.evaluate(() => window.updateActivity(undefined));
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).waitFor();
+  for (const channel of ['beta', 'rc']) {
+    const label = channel === 'beta' ? 'Beta' : 'RC';
+    const target = '0.2.0-' + channel + '.2';
+    await page.evaluate(channel => window.sendUpdate({
+      phase: 'idle', currentVersion: '0.2.0-' + channel + '.1', channels: [channel, 'stable'], channel,
+      releaseUrl: '', message: '',
+    }), channel);
+    await page.locator('#options-trigger').click();
+    const own = page.getByRole('button', { name: '检查 ' + label + ' 更新', exact: true });
+    const stable = page.getByRole('button', { name: '检查正式版更新', exact: true });
+    await own.click();
+    assert.equal(await page.evaluate(() => window.lastChannel), channel);
+    assert(await stable.isDisabled());
+    await page.evaluate(target => window.finishCheck('available', target), target);
+    await page.getByRole('button', { name: '下载 ' + label + ' v' + target }).waitFor();
+    await stable.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => window.lastChannel), 'stable');
+    await page.evaluate(() => window.finishCheck('available'));
+    await own.waitFor();
+    const download = page.getByRole('button', { name: '下载正式版 v0.2.0' });
+    await download.waitFor();
+    await page.waitForFunction(() => !document.querySelector('.options-menu').getAnimations().length);
+    await page.screenshot({ path: 'test-results/update-menu-' + channel + '.png' });
+    await download.click();
+    assert.equal(await page.evaluate(() => window.downloadVersion), '0.2.0');
+    await page.locator('#options-trigger').click();
+    assert(await own.isDisabled());
+    await page.keyboard.press('Escape');
+    await page.locator('#client-update').click();
+    await page.waitForFunction(() => !window.app.updates.state.activity);
+  }
   assert.deepEqual(errors, []);
   console.log('PASS: the menu opens the desktop changelog, stays open for check results, closes on download, shows progress, recovers after failure, supports cancellation, and becomes Install when ready.');
 } finally {

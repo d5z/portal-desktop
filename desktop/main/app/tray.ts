@@ -1,3 +1,4 @@
+import type { UpdateChannel } from '../../shared/host/system';
 import { t } from '../locales/app';
 import { app, Menu, nativeImage, Tray } from 'electron';
 import { CLIENT_NAME, brandingPath } from './branding';
@@ -36,7 +37,11 @@ export function updateTrayMenu(tray: Tray, showWindow: () => void) {
   );
 }
 
-export function installApplicationMenu(showWindow: () => void, showUpdates: () => void) {
+export function installApplicationMenu(
+  showWindow: () => void,
+  showUpdates: (channel: UpdateChannel) => void,
+  channels: UpdateChannel[],
+) {
   const applicationMenu = Menu.buildFromTemplate([
     ...(process.platform === 'darwin'
       ? [
@@ -129,7 +134,23 @@ export function installApplicationMenu(showWindow: () => void, showUpdates: () =
           : [{ role: 'close' as const, label: t('close') }]),
       ],
     },
-    { label: t('help'), submenu: [{ label: t('checkForUpdates'), click: showUpdates }] },
+    {
+      label: t('help'),
+      submenu: [
+        {
+          label: t('checkForUpdates'),
+          ...(channels.length === 1
+            ? { click: () => showUpdates('stable') }
+            : {
+                submenu: channels.map((channel) => ({
+                  label:
+                    channel === 'stable' ? t('stableRelease') : channel === 'beta' ? 'Beta' : 'RC',
+                  click: () => showUpdates(channel),
+                })),
+              }),
+        },
+      ],
+    },
   ]);
   // Windows keeps every command in the in-app options or tray. Removing the
   // native application menu avoids a second, visually unrelated top bar.

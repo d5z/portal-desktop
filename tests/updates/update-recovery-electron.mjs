@@ -61,7 +61,7 @@ try {
       const address = typeof url === 'string' ? url : url.url;
       if (address.startsWith(${JSON.stringify(shell)})) return fetch(url, options);
       if (address.startsWith('https://beings.town/api/v1/desktop/updates?')) {
-        globalThis.releaseChecks = (globalThis.releaseChecks || 0) + 1;
+        globalThis.updateQuery = Object.fromEntries(new URL(address).searchParams);
         await new Promise(resolve => { globalThis.releaseCheck = resolve; });
         const mac = process.platform === 'darwin';
         return Response.json({ update_available: true, release: {
@@ -97,7 +97,8 @@ try {
       build.onResolve({ filter: /^\.\/manual-installer$/ }, args => /updates[\\/]desktop\.ts$/.test(args.importer) ? { path: 'installer', namespace: 'fixture' } : undefined);
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
         import { BrowserWindow } from 'electron';
-        export async function stageInstaller() {
+        export async function stageInstaller(directory, version, source) {
+          globalThis.stagedTarget = { version, url: source.downloadUrl };
           globalThis.stagedInstallers = (globalThis.stagedInstallers || 0) + 1;
           return Object.assign(async () => {
             if (process.platform === 'darwin' && BrowserWindow.getAllWindows().some(window => window.isFullScreen() || window.isFullScreenable()))
@@ -136,7 +137,8 @@ try {
     const journal = JSON.stringify({ schema: 1, previous, candidate, enabled: false });
     if (scenario === 'offline-rollback' || scenario === 'retry-rollback') await writeFile(journalFile, scenario === 'retry-rollback' ? '{"schema":9}' : journal);
     app = await launchDesktop({ executablePath: electron, args: [path.join(root, 'main.cjs')],
-      env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile, RECOVERY_OFFLINE: scenario === 'paused-install' ? '0' : '1' } });
+      env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile,
+        PORTAL_DESKTOP_RELEASE_SUFFIX: scenario === 'download-race' ? '-rc.1' : '', RECOVERY_OFFLINE: scenario === 'paused-install' ? '0' : '1' } });
     const page = await app.firstWindow();
     await page.waitForFunction(() => Boolean(window.beings));
     // snapshot queues behind startup, so all startup decisions are complete.
@@ -235,14 +237,31 @@ try {
       await app.evaluate(() => globalThis.releaseCheck());
       await cancelled;
       assert.equal(await app.evaluate(() => globalThis.stagedInstallers || 0), 0);
-      const checking = page.evaluate(() => window.beings.checkUpdates());
+      const preview = await page.evaluate(() => window.beings.updateState());
+      assert.deepEqual(preview.channels, ['rc', 'stable']);
+      if (process.platform === 'darwin') {
+        const choices = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items
+          .find(item => ['Help', '帮助'].includes(item.label))?.submenu.items
+          .find(item => item.submenu)?.submenu.items.map(item => item.label));
+        const locale = await page.evaluate(() => window.beings.locale);
+        assert.deepEqual(choices, ['RC', locale === 'en' ? 'Stable' : '正式版']);
+      }
+      assert.equal(preview.phase, 'current');
+      assert.equal(await app.evaluate(() => globalThis.updateQuery.channel), 'rc');
+      const checking = page.evaluate(() => window.beings.checkUpdates('stable'));
       await page.waitForFunction(async () => (await window.beings.updateState()).phase === 'checking');
-      const downloads = page.evaluate(() => Promise.all([window.beings.downloadUpdate(), window.beings.downloadUpdate()]));
+      const query = await app.evaluate(() => globalThis.updateQuery);
+      assert.equal(query.current_version, preview.currentVersion);
+      assert.equal(query.channel, 'stable');
+      const downloads = page.evaluate(() => Promise.all([window.beings.downloadUpdate('99.0.0'), window.beings.downloadUpdate('99.0.0')]));
       // Ensure both renderer IPC calls are delivered before resolving metadata.
       await page.evaluate(() => window.beings.snapshot());
       await app.evaluate(() => globalThis.releaseCheck());
       await checking; await downloads;
       assert.equal(await app.evaluate(() => globalThis.stagedInstallers), 1);
+      assert.deepEqual(await app.evaluate(() => globalThis.stagedTarget), {
+        version: '99.0.0', url: 'https://beings.town/api/v1/desktop/releases/v99.0.0/assets/fixture/download',
+      });
       assert.equal((await page.evaluate(() => window.beings.updateState())).activity.phase, 'ready');
       await app.evaluate(() => { globalThis.failHandoff = true; });
       await assert.rejects(page.evaluate(() => window.beings.installUpdate()), /handoff failed/);

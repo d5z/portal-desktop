@@ -34,7 +34,7 @@ export function registerDesktopUpdates(options: {
   );
   let updateDownload: AbortController | undefined;
   let updateHandoff: Awaited<ReturnType<typeof stageInstaller>> | undefined;
-  const downloadUpdate = async () => {
+  const downloadUpdate = async (expectedVersion?: string) => {
     if (updateDownload || updateHandoff || updates.state.activity) return;
     if (!isPackagedClient()) throw new Error(t('developmentBuild'));
     // Own the attempt before awaiting metadata; concurrent IPC calls otherwise
@@ -46,7 +46,13 @@ export function registerDesktopUpdates(options: {
       const state = updates.state.phase === 'available' ? updates.state : await updates.check();
       controller.signal.throwIfAborted();
       const source = updates.downloadSource;
-      if (state.phase !== 'available' || !state.latestVersion || !source)
+      if (
+        state !== updates.state ||
+        state.phase !== 'available' ||
+        !state.latestVersion ||
+        (expectedVersion !== undefined && expectedVersion !== state.latestVersion) ||
+        !source
+      )
         throw new Error(t('nothingToDownload'));
       updates.setActivity({ phase: 'metadata', version: state.latestVersion });
       getWindow()?.setProgressBar(2);
@@ -112,7 +118,7 @@ export function registerDesktopUpdates(options: {
       throw error;
     }
   };
-  handle('beings:check-updates', () => updates.check());
+  handle('beings:check-updates', (channel) => updates.check(channel));
   handle('beings:download-update', downloadUpdate);
   handle('beings:install-update', installUpdate);
   handle('beings:cancel-update', () => {

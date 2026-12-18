@@ -25,13 +25,14 @@ it.each([
   ['0.1.20', 'stable', '0.1.22', 'darwin', 'arm64'],
   ['0.1.22-beta.2', 'beta', '0.1.22-beta.10', 'darwin', 'x64'],
   ['0.1.22-rc.1', 'rc', '0.1.22-rc.2', 'win32', 'x64'],
-  ['0.1.22-beta.2', 'beta', '0.1.22', 'win32', 'x64'],
-  ['0.1.22-rc.2', 'rc', '0.1.22', 'darwin', 'arm64'],
+  ['0.1.22-beta.2', 'stable', '0.1.22', 'win32', 'x64'],
+  ['0.1.22-rc.2', 'stable', '0.1.22', 'darwin', 'arm64'],
 ] as const)('checks the installed %s channel %s for %s on %s/%s', async (version, channel, target, platform, arch) => {
   const data = recommendation(target, platform, arch);
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(data));
   const checker = new UpdateChecker(version, fetcher, undefined, platform, arch);
-  const state = await checker.check();
+  const state = await checker.check(channel === 'stable' && version.includes('-') ? 'stable' : undefined);
+  expect(state.channel).toBe(channel);
   expect(fetcher).toHaveBeenCalledOnce();
   const [url, options] = fetcher.mock.calls[0];
   expect(url).toBe(`${api}/updates?platform=${platform}&arch=${arch}&current_version=${version}&channel=${channel}`);
@@ -41,6 +42,60 @@ it.each([
     releaseUrl: `${api}/changelog/v${target}`, message: expect.stringContaining('发现新版本') });
   expect(JSON.stringify(state)).not.toContain('download');
   expect(checker.downloadSource).toEqual({ downloadUrl: data.release.artifact.download_url, size: 512, sha256: 'a'.repeat(64) });
+});
+
+it.each(['beta', 'rc'] as const)('keeps %s and stable downloads separate until explicitly selected', async channel => {
+  const installed = '0.1.22-' + channel + '.1';
+  const preview = '0.1.22-' + channel + '.2';
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(recommendation('0.1.22')))
+    .mockResolvedValueOnce(Response.json(recommendation(preview)))
+    .mockResolvedValueOnce(Response.json(recommendation('0.1.22')))
+    .mockResolvedValueOnce(Response.json(current))
+    .mockResolvedValueOnce(Response.json(recommendation(preview)));
+  const checker = new UpdateChecker(installed, fetcher, undefined, 'darwin', 'arm64');
+  expect(checker.state.channels).toEqual([channel, 'stable']);
+  expect(await checker.check()).toMatchObject({ phase: 'current', channel, latestVersion: undefined });
+  expect(checker.downloadSource).toBeUndefined();
+  expect(await checker.check(channel)).toMatchObject({ phase: 'available', latestVersion: preview });
+  const switching = checker.check('stable');
+  expect(checker.downloadSource).toBeUndefined();
+  expect(await switching).toMatchObject({ phase: 'available', latestVersion: '0.1.22', channel: 'stable' });
+  expect(checker.downloadSource?.downloadUrl).toContain('/v0.1.22/');
+  expect(await checker.check()).toMatchObject({ phase: 'current', channel: 'stable' });
+  expect(checker.downloadSource).toBeUndefined();
+  expect(await checker.check(channel)).toMatchObject({ latestVersion: preview, channel });
+  expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('channel')))
+    .toEqual([channel, channel, 'stable', 'stable', channel]);
+});
+
+it.each([
+  ['0.1.22', 'beta'], ['0.1.22', 'rc'], ['0.1.22-rc.1', 'beta'], ['0.1.22-beta.1', 'rc'],
+] as const)('blocks %s from requesting %s before fetching', async (installed, channel) => {
+  const fetcher = vi.fn();
+  const checker = new UpdateChecker(installed, fetcher, undefined, 'win32', 'x64');
+  await expect(checker.check(channel)).rejects.toThrow();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('does not coalesce an explicit stable check with an in-flight RC poll', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(recommendation('0.1.22-rc.3')))
+    .mockResolvedValueOnce(Response.json(recommendation('0.1.22')));
+  const checker = new UpdateChecker('0.1.22-rc.1', fetcher, undefined, 'darwin', 'arm64');
+  const [rc, stable] = await Promise.all([checker.check(), checker.check('stable')]);
+  expect(rc.latestVersion).toBe('0.1.22-rc.3');
+  expect(stable.latestVersion).toBe('0.1.22');
+  expect(checker.downloadSource?.downloadUrl).toContain('/v0.1.22/');
+  checker.setActivity({ phase: 'ready', version: '0.1.22' });
+  expect((await checker.check('rc')).channel).toBe('stable');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('rejects a preview package returned for an explicit stable check', async () => {
+  const checker = new UpdateChecker('0.1.22-beta.1', async () => Response.json(recommendation('0.1.22-beta.2')), undefined, 'darwin', 'arm64');
+  expect((await checker.check('stable')).phase).toBe('unavailable');
+  expect(checker.downloadSource).toBeUndefined();
 });
 
 it('honours no update and clears a withdrawn recommendation without querying another service', async () => {

@@ -51,6 +51,7 @@ import { TownCredentials } from '../town/credentials';
 import { TOWN_ORIGIN, TownClient, type TownRequestEvent } from '../../shared/town/client';
 import { registerTownIpc } from '../town/ipc';
 import { TownLive } from '../../shared/town/live';
+import type { UpdateChannel } from '../../shared/host/system';
 import { registerDesktopUpdates } from '../updates/desktop';
 import { loadAppearance } from './appearance';
 import { loadDesktopConfiguration } from './configuration';
@@ -714,9 +715,9 @@ export function createDesktopApplication(options: DesktopOptions) {
         await dshPlugins?.refreshModelCompatibility();
       },
     });
-    const showUpdates = () => {
+    const showUpdates = (channel: UpdateChannel) => {
       showWindow();
-      void updates.check();
+      void updates.check(channel);
     };
     const stopLocale = appearance.registerIpc(
       handle,
@@ -731,7 +732,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         desktopPlugins.windows.updateLocale(language);
         dshPlugins?.updateLocale(language);
         desktopHome.refreshAppearance();
-        installApplicationMenu(showWindow, showUpdates);
+        installApplicationMenu(showWindow, showUpdates, updates.state.channels);
         if (lifecycle.tray) updateTrayMenu(lifecycle.tray, showWindow);
       },
     );
@@ -779,7 +780,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);
     app.once('will-quit', () => clearInterval(workResultsTimer));
-    installApplicationMenu(showWindow, showUpdates);
+    installApplicationMenu(showWindow, showUpdates, updates.state.channels);
     lifecycle.tray = createApplicationTray(showWindow);
     lifecycle.openWhenReady();
     await exclusive(() => portalController.restoreStartup());
