@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Fetch the approved draft files
@@ -43,7 +43,7 @@ jobs:
           SOURCE_RUN: ${{ inputs.build_run_id }}
           WINDOWS_DIGEST: ${{ inputs.windows_digest }}
         run: ./scripts/verify-windows-signature.ps1 -ReleaseDirectory approved
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: reviewed-windows
           path: approved/
@@ -65,11 +65,11 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SOURCE_RUN: ${{ inputs.build_run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Verify artifact provenance and successful native builds
@@ -91,13 +91,13 @@ jobs:
               ($targets[0][] | select(.platform == "win32") | .[$key]) as $windows |
               "ARTIFACT_KEY=\($key)", "WINDOWS_ARTIFACT=portal-desktop-\($windows)"
             ' >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: portal-desktop-*
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: needs.verify-windows.result == 'success'
         with:
           name: reviewed-windows
