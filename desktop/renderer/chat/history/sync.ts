@@ -152,8 +152,13 @@ export function createHistorySync(
     for (const item of state.items) {
       if (item.kind !== 'message' || !item.historySeq) continue;
       if (item.proactive !== undefined) local.set(item.historySeq, { proactive: item.proactive });
-      if (item.role === 'user' && item.attachmentViews?.length === 1)
-        local.set(item.historySeq, { attachmentRef: item.attachmentViews[0].message_id });
+      if (item.role === 'user') {
+        const attachmentRef =
+          item.attachmentRef ??
+          (item.attachmentViews?.length === 1 ? item.attachmentViews[0].message_id : undefined);
+        if (attachmentRef)
+          local.set(item.historySeq, { ...local.get(item.historySeq), attachmentRef });
+      }
     }
     messages = messages.map((row) =>
       local.has(row.seq) ? { ...row, ...local.get(row.seq) } : row,
@@ -186,7 +191,10 @@ export function createHistorySync(
     reconciler;
 
   function addHistoryMessage(message: HistoryMessage) {
-    if ((message.attachmentRef || message.role !== 'user') && !message.content.trim()) {
+    if (
+      (message.attachmentRef || message.missingImage || message.role !== 'user') &&
+      !message.content.trim()
+    ) {
       insertCachedHistory([message]);
       return;
     }

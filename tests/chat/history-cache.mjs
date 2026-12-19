@@ -16,6 +16,23 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.addScriptTag({ content: outputFiles[0].text });
+  const previews = await page.evaluate(async () => {
+    const { HistoryCache } = HistoryCacheModule;
+    const cache = new HistoryCache(location.origin + '/image-preview');
+    const images = [{ name: 'photo.png', blob: new Blob(['preview']) }];
+    const saved = await cache.saveImages('room', 'ref', images);
+    const hit = cache.peekImages('room', 'ref') === images;
+    const isolated = cache.peekImages('other', 'ref') === undefined;
+    cache.close();
+    const rejected = !(await cache.saveImages('room', 'ref', images));
+    const cleared = cache.peekImages('room', 'ref') === undefined;
+    const reopened = new HistoryCache(location.origin + '/image-preview');
+    const [file] = await reopened.readImages('room', 'ref');
+    const content = await file.blob.text();
+    reopened.close();
+    return {saved, hit, isolated, rejected, cleared, content};
+  });
+  assert.deepEqual(previews, {saved:true, hit:true, isolated:true, rejected:true, cleared:true, content:'preview'});
   const result = await page.evaluate(async () => {
     const { HistoryCache } = HistoryCacheModule;
     let cache = new HistoryCache(location.origin);

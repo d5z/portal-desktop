@@ -24,6 +24,7 @@ export async function macInstallLocation(executable: string) {
 // Check the whole application before stopping the old client, including assets
 // outside the Portal executable's separate checksum manifest.
 export async function validateMacApp(candidate: string, version: string) {
+  const [base] = version.split('-');
   const plist = JSON.parse(
     await command('/usr/bin/plutil', [
       '-convert',
@@ -36,15 +37,16 @@ export async function validateMacApp(candidate: string, version: string) {
   if (
     plist.CFBundleIdentifier !== signing.clientIdentifier ||
     plist.CFBundleExecutable !== 'Portal Desktop' ||
-    plist.CFBundleShortVersionString !== version ||
-    plist.CFBundleVersion !== version
+    plist.CFBundleShortVersionString !== base ||
+    plist.CFBundleVersion !== base
   ) {
     throw new Error(t('identityMismatch'));
   }
   const executable = path.join(candidate, 'Contents/MacOS', plist.CFBundleExecutable);
   await access(executable, constants.X_OK);
   const { bundle, binary } = await loadRuntimeBundle(path.join(candidate, 'Contents/Resources'));
-  if (bundle.clientVersion !== version) throw new Error(t('versionMismatch'));
+  if (bundle.clientVersion !== base || (bundle.releaseVersion ?? bundle.clientVersion) !== version)
+    throw new Error(t('versionMismatch'));
   const arch = process.arch === 'x64' ? 'x86_64' : process.arch;
   for (const file of [executable, binary]) {
     const architectures = (await command('/usr/bin/lipo', ['-archs', file])).trim().split(/\s+/);

@@ -21,6 +21,7 @@ export function FileCard({
   className = '',
   layout,
   openLabel,
+  onPointerEnter,
   menu,
   onOpen,
   children,
@@ -30,9 +31,11 @@ export function FileCard({
   size?: number;
   title: string;
   disabled?: boolean;
-  localPath?: string;
+  /** null reserves a local card without exposing an unverified path to the context menu. */
+  localPath?: string | null;
   layout?: 'list';
   openLabel?: string;
+  onPointerEnter?: () => void;
   menu?: FileCardMenu;
   className?: string;
   onOpen: () => void;
@@ -50,6 +53,7 @@ export function FileCard({
         data-local-file={localPath}
         aria-label={openLabel || t('previewFileName', { name })}
         title={title}
+        onPointerEnter={onPointerEnter}
         onClick={onOpen}
         {...menu}
       >
@@ -57,7 +61,8 @@ export function FileCard({
           path={layout === 'list' ? name : path}
           compact={layout === 'list'}
           glyph={
-            !layout && (localPath || document.documentElement.dataset.chatHost === 'desktop')
+            !layout &&
+            (localPath !== undefined || document.documentElement.dataset.chatHost === 'desktop')
               ? 'chat-file'
               : undefined
           }

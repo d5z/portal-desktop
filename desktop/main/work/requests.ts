@@ -17,6 +17,10 @@ export class WorkRequests<T> {
     }
   >();
 
+  get busy() {
+    return this.active.size > 0;
+  }
+
   constructor(private conflict: () => string) {}
 
   get(endpoint: string, key: string) {

@@ -1,9 +1,15 @@
+import { TaskDirectory } from './task-directory';
 import { BeingNotification } from '../components/being-notification';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { Dialog } from '../../shared/components/dialog';
 import { useLayoutEffect, useRef, type FormEvent } from 'react';
-import { workPriorities, type WorkItem, type WorkItemFields } from '../../../shared/work/domain';
+import {
+  workDirectoryMode,
+  workPriorities,
+  type WorkItem,
+  type WorkItemFields,
+} from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton, WorkIconButton } from '../components/controls';
@@ -148,13 +154,21 @@ export function WorkTaskEditor({
           {t('workspace')}
           <select
             aria-label={t('workspace')}
-            value={editing.isolated ? 'isolated' : 'shared'}
+            value={workDirectoryMode(
+              editing,
+              editingProjectDirectory,
+              editedItem?.executionDirectory,
+            )}
             disabled={workspaceLocked}
-            onChange={(event) => update({ isolated: event.target.value === 'isolated' })}
+            onChange={(event) =>
+              update({
+                isolated: event.target.value === 'isolated',
+                useWorkDirectory: event.target.value === 'managed',
+              })
+            }
           >
-            <option value="shared">
-              {editingProjectDirectory ? t('sharedProjectFolder') : t('taskWorkingFolder')}
-            </option>
+            {editingProjectDirectory && <option value="shared">{t('sharedProjectFolder')}</option>}
+            <option value="managed">{t('taskWorkingFolder')}</option>
             <option value="isolated" disabled={!editingProjectDirectory}>
               {t('separateGitWorktree')}
             </option>
@@ -162,6 +176,12 @@ export function WorkTaskEditor({
           {editing.isolated && <small>{t('worktreeDescription')}</small>}
         </label>
       </div>
+      <TaskDirectory
+        workspace={work.snapshot?.workspace}
+        project={editingProjectDirectory}
+        fields={editing}
+        item={editedItem}
+      />
       {creatingItem && (
         <BeingNotification
           enabled={editing.notifyBeing}

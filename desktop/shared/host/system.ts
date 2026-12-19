@@ -7,9 +7,13 @@ export interface UpdateActivity {
   total?: number;
 }
 
+export type UpdateChannel = 'stable' | 'beta' | 'rc';
+
 export interface UpdateState {
   phase: 'idle' | 'checking' | 'available' | 'current' | 'unavailable';
   currentVersion: string;
+  channels: UpdateChannel[];
+  channel: UpdateChannel;
   latestVersion?: string;
   message: string;
   releaseUrl: string;
@@ -59,12 +63,13 @@ export interface SystemAPI {
   takeNotificationTarget(): Promise<NotificationTarget | null>;
   onNotificationOpen(callback: () => void): () => void;
   quit(): Promise<void>;
-  checkUpdates(): Promise<UpdateState>;
-  downloadUpdate(): Promise<void>;
+  checkUpdates(channel?: UpdateChannel): Promise<UpdateState>;
+  downloadUpdate(expectedVersion?: string): Promise<void>;
   installUpdate(): Promise<void>;
   cancelUpdate(): Promise<void>;
   updateState(): Promise<UpdateState>;
   onUpdate(callback: (state: UpdateState) => void): () => void;
+  clearClientCache(): Promise<boolean>;
   diagnostics(): Promise<DiagnosticReport>;
   openLogs(): Promise<void>;
   collectLogs(): Promise<string>;

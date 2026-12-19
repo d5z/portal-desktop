@@ -6,7 +6,7 @@ import { ClientInstall } from '../../desktop/main/updates/client-install';
 import { BackgroundPortal } from '../../desktop/main/portal/background';
 import type { Service } from '../../desktop/main/portal/service-record';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import { assetName, checksumFor, macInstallerScript, windowsInstallerScript } from '../../desktop/main/updates/manual-installer';
+import { assetName, macInstallerScript, windowsInstallerScript } from '../../desktop/main/updates/manual-installer';
 import { PortalTakeover } from '../../desktop/main/portal/takeover';
 import { portalIdentity } from '../../desktop/main/portal/external';
 
@@ -126,17 +126,13 @@ it('journals client launch records and never resumes independent runtimes from o
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-it('selects only supported assets, requires one digest and generates wait/replace/relaunch handoffs', () => {
+it('selects only supported assets and generates wait/replace/relaunch handoffs', () => {
   expect(assetName('0.1.4', 'win32', 'x64')).toBe('portal-desktop-0.1.4-windows-x64-Setup.exe');
   expect(assetName('0.1.4', 'darwin', 'arm64')).toBe('portal-desktop-0.1.4-macos-arm64.zip');
   expect(assetName('0.1.4', 'darwin', 'x64')).toBe('portal-desktop-0.1.4-macos-x64.zip');
   expect(() => assetName('../bad', 'darwin', 'arm64')).toThrow();
   expect(() => assetName('0.1.4', 'darwin', 'ia32')).toThrow();
   expect(() => assetName('0.1.4', 'win32', 'arm64')).toThrow();
-  const row = 'a'.repeat(64) + '  fixture.zip';
-  expect(checksumFor(row, 'fixture.zip')).toBe('a'.repeat(64));
-  expect(() => checksumFor(row + '\n' + row, 'fixture.zip')).toThrow();
-  expect(() => checksumFor(row, 'other.zip')).toThrow();
   const mac = macInstallerScript(123, "/Applications/A 'B.app", '/tmp/new.app', '/tmp/old.app');
   expect(mac.indexOf('kill -0')).toBeLessThan(mac.indexOf('/bin/mv'));
   expect(mac).toContain("A '\\''B.app");

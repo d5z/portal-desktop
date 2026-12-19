@@ -103,7 +103,7 @@ try{
     return {width:frame.width,height:frame.height,left:frame.left,top:frame.top,bottom:frame.bottom,captionTop:caption.top};
   }));
   for(const [index,frame] of frames.entries()){
-    assert.ok(Math.abs(frame.height-frame.width*480/640)<2,'completed image uses its natural ratio; unknown-size skeleton uses the preview ratio');
+    assert.deepEqual([frame.width,frame.height],[80,80],'generation placeholders and results reserve the same square');
     // The bubble can wrap the gallery into several rows. Align cards within
     // each row and keep subsequent rows below it rather than assuming 3 columns.
     if (index > 0) {
@@ -156,7 +156,8 @@ try{
   assert.equal(await gallery.getByRole('button').count(),3);
   await page.keyboard.press('ArrowLeft');
   await selected(0).waitFor();
-  await page.getByRole('button',{name:'放大图片',exact:true}).click();
+  await page.locator('dialog [data-ready] > img').dblclick();
+  await page.locator('dialog [data-zoomed]').waitFor();
   await page.keyboard.press('ArrowRight');
   await page.getByRole('dialog',{name:'图片预览：暹罗猫 · 沙发暖阳',exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('dialog[aria-label^="图片预览："] img')?.naturalWidth>0);
@@ -224,7 +225,7 @@ try{
     const legacyFile=await legacyDownload;assert.deepEqual(await readFile(await legacyFile.path()),png);
     await page.keyboard.press('Escape');
   }
-  // Mixed landscape, portrait, and square images keep their full natural proportions.
+  // Landscape, portrait, and square originals share the same cropped thumbnail size.
   const variants=await page.evaluate(()=>[[640,360],[360,640],[480,480]].map(([width,height])=>{
     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
     const ctx=canvas.getContext('2d');const gradient=ctx.createLinearGradient(0,0,width,height);
@@ -242,14 +243,14 @@ try{
     await page.setViewportSize({width,height:width===375?2000:1000});
     const layouts=await page.locator('.image-generation-photo [data-slot="image-thumbnail"]').evaluateAll(photos=>photos.map(photo=>{
       const img=photo.querySelector('img'),frame=photo.getBoundingClientRect(),rect=img.getBoundingClientRect();
-      return {frame:{width:frame.width,height:frame.height},image:{width:rect.width,height:rect.height},ratio:img.naturalWidth/img.naturalHeight};
+      return {frame:{width:frame.width,height:frame.height},image:{width:rect.width,height:rect.height},fit:getComputedStyle(img).objectFit};
     }));
     for(const layout of layouts){
       assert.ok(Math.abs(layout.frame.width-layout.image.width)<1&&Math.abs(layout.frame.height-layout.image.height)<1,'frame hugs the image with no empty bands');
-      assert.ok(Math.abs(layout.image.height-layout.image.width/layout.ratio)<1,'full image keeps its original aspect ratio');
+      assert.deepEqual([layout.frame.width,layout.frame.height,layout.fit],[80,80,'cover']);
     }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await page.locator('.image-generation-answer').screenshot({path:`test-results/image-generations/natural-ratios-${width}.png`});
+    await page.locator('.image-generation-answer').screenshot({path:`test-results/image-generations/square-thumbnails-${width}.png`});
   }
   assert.deepEqual(errors,[]);
   console.log('PASS: original bubble retained, 3 jobs complete independently, image retry, batch keyboard navigation, live gallery updates, history recovery, GET only, narrow layout.');

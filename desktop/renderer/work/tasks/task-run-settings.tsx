@@ -1,3 +1,4 @@
+import { TaskDirectory } from './task-directory';
 import { BeingNotification } from '../components/being-notification';
 import { t } from '../../locales/work';
 import * as Collapsible from '@radix-ui/react-collapsible';
@@ -118,6 +119,12 @@ export function WorkTaskRunSettings({
           </Collapsible.Trigger>
         </h3>
         <Collapsible.Content>
+          <TaskDirectory
+            workspace={work.snapshot?.workspace}
+            project={itemProject?.directory}
+            fields={item}
+            item={item}
+          />
           <BeingNotification
             enabled={item.notifyBeing}
             disabled={busy}

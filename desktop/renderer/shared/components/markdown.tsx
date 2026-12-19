@@ -191,6 +191,7 @@ const MarkdownBody = memo(function MarkdownBody({
   renderText,
   leadingContent,
   renderLocalImage,
+  fileLinks,
   previewMarkdownCode = true,
   intelligentUI = false,
   streaming = false,
@@ -225,6 +226,7 @@ const MarkdownBody = memo(function MarkdownBody({
       onPlace,
       renderText,
       renderLocalImage,
+      fileLinks,
       leadingContent,
       chat,
       messageLayout,
@@ -232,7 +234,7 @@ const MarkdownBody = memo(function MarkdownBody({
       previewMarkdownCode,
       intelligentUI,
       streaming,
-      previewLocalFile: Boolean(previewLocalFile),
+      previewLocalFile,
       renderPreview: (text: string, receiving: boolean) => (
         // Markdown samples in a preview stay as source to avoid nested previews.
         <ChatMessageMarkdown
@@ -249,6 +251,7 @@ const MarkdownBody = memo(function MarkdownBody({
       onPlace,
       renderText,
       renderLocalImage,
+      fileLinks,
       leadingContent,
       chat,
       messageLayout,

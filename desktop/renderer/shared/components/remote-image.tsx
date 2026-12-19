@@ -22,6 +22,11 @@ import {
   remoteImageSource,
 } from '../../../shared/files/images';
 import { registerRemoteImageBridge } from '../services/remote-image-bridge';
+import {
+  imageDimensionStyle,
+  readImageDimensions,
+  rememberImageDimensions,
+} from '../lib/image-dimensions';
 import { Icon } from '../icons/icon';
 import { ErrorIndicator } from './error-indicator';
 
@@ -190,8 +195,13 @@ export function RemoteImage({
   const [open, setOpen] = useState(false);
   const [failedSrc, setFailedSrc] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const sizeKey = /^(blob|data):/i.test(src) ? undefined : src;
+  const [size, setSize] = useState(() =>
+    sizeKey ? readImageDimensions('remote', sizeKey) : undefined,
+  );
   const openGroup = useContext(GalleryContext);
   const label = name || t('image');
+  const knownSize = (sizeKey ? readImageDimensions('remote', sizeKey) : undefined) ?? size;
   useEffect(
     () => (shellPreview() && /^https:/.test(src) ? registerRemoteImageBridge(src) : undefined),
     [src],
@@ -249,10 +259,18 @@ export function RemoteImage({
             key={attempt}
             src={src}
             alt={name}
-            loading="lazy"
+            data-sized={knownSize ? '' : undefined}
+            style={imageDimensionStyle(knownSize)}
             draggable={false}
             referrerPolicy="no-referrer"
-            onLoad={onLoad}
+            onLoad={(event) => {
+              if (sizeKey) {
+                const image = event.currentTarget;
+                rememberImageDimensions('remote', sizeKey, image.naturalWidth, image.naturalHeight);
+                setSize(readImageDimensions('remote', sizeKey));
+              }
+              onLoad?.();
+            }}
             onError={() => {
               if (showUnavailable) setFailedSrc(src);
               onError?.();

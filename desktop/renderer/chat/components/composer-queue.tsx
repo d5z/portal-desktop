@@ -262,7 +262,8 @@ function QueueRow({
   let attachmentProgress = '';
   if (working && item.queuePhase === 'preparing') {
     const upload =
-      !parts.length && item.attachmentUploads?.find((file) => file.progress?.phase !== 'complete');
+      !parts.length &&
+      item.attachmentUploads?.find((file) => !file.direct && file.progress?.phase !== 'complete');
     const parse = parts.find(
       (part) => !['ready', 'failed', 'unavailable'].includes(part.parse_status),
     );
@@ -277,7 +278,7 @@ function QueueRow({
                 value: Math.min(99, Math.floor((progress.loaded / total) * 100)),
               })
             : t('uploading');
-    } else if (parse || (!parts.length && files.length)) {
+    } else if (parse || (!parts.length && item.attachmentUploads?.some((file) => !file.direct))) {
       attachmentProgress = parse?.progress?.total
         ? t('parsingCompletedTotal', {
             completed: parse.progress.completed,

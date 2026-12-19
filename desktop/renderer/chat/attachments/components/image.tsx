@@ -8,7 +8,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,7 +16,6 @@ import {
   type AttachmentPreview,
   type AttachmentPreviewImage,
 } from '../../../shared/components/attachment-gallery';
-import { imagePreviewSize, rememberImageSize } from '../services/image-preview-size';
 import { useAttachmentDownloadBridge } from '../../../shared/components/attachment-download';
 
 import { ChatHostContext, ChatOverlayRoot } from '../../../shared/components/chat-host';
@@ -118,14 +116,9 @@ export function AttachmentImage({
   endpoint,
   id,
   blob,
-  onImageLoad,
-}: LoadedImage & {
-  endpoint: string;
-  onImageLoad?: (image: HTMLImageElement) => void;
-}) {
+}: LoadedImage & { endpoint: string }) {
   const { register, open } = useContext(ImageGallery)!;
   const overlayRoot = useContext(ChatOverlayRoot);
-  const [size, setSize] = useState(() => imagePreviewSize(endpoint, id));
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [copying, setCopying] = useState(false);
   const [copyError, setCopyError] = useState('');
@@ -224,13 +217,6 @@ export function AttachmentImage({
       <button
         type="button"
         className="attachment-image-thumbnail"
-        style={
-          size &&
-          ({
-            '--attachment-preview-width': `${size.width}px`,
-            '--attachment-preview-height': `${size.height}px`,
-          } as CSSProperties)
-        }
         aria-label={t('previewName', { name })}
         onClick={(event) => open({ src, name, id, blob }, event.currentTarget)}
         onContextMenu={(event) => {
@@ -240,17 +226,7 @@ export function AttachmentImage({
           setMenu({ x: event.clientX, y: event.clientY });
         }}
       >
-        <img
-          src={src}
-          alt={name}
-          draggable={false}
-          onLoad={(event) => {
-            const image = event.currentTarget;
-            rememberImageSize(endpoint, id, image.naturalWidth, image.naturalHeight);
-            setSize(imagePreviewSize(endpoint, id));
-            onImageLoad?.(image);
-          }}
-        />
+        <img src={src} alt={name} draggable={false} />
       </button>
       {menu &&
         createPortal(

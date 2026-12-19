@@ -124,6 +124,14 @@ review: try {
           }
           if (content.startsWith('排队')) return Response.json({queued:true},{status:202});
           const row = {seq:history.length+1,role:'user',content,scene_id:body.scene_id,at:new Date().toISOString()}; history.push(row);
+          if (content === '/work 目标创建异常回归') {
+            const events = [
+              ['tool_use',{name:'portal_work',id:'goal',input:{operation:'goal.create',input:{scope:'scene',request_id:'g'}}}],
+              ['tool_result',{tool_use_id:'goal',is_error:true,content:'工具循环已断开：portal_work 用同样参数失败了 4 次。这一轮之后不再执行工具，请直接回应。'}],
+            ];
+            return new Response(events.map(([type,data])=>'event: '+type+'\\ndata: '+JSON.stringify({...data,scene_id:body.scene_id})+'\\n\\n').join(''),
+              {headers:{'content-type':'text/event-stream'}});
+          }
           if (content === '等待其他窗口打断')
             return new Response('', {headers:{'content-type':'text/event-stream'}});
           let reply = '回复：'+content;
@@ -215,6 +223,24 @@ review: try {
     response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
+  if (process.argv.includes('--work-cutoff')) {
+    const source = await page.evaluate(()=>window.fixtureApp.chatSource);
+    await chat.locator('#input').fill('/work 目标创建异常回归');
+    await chat.locator('#send-btn').click();
+    const alert = chat.getByRole('alert').filter({hasText:'避免重复派发'});
+    await alert.waitFor();
+    await page.waitForFunction(()=>Object.values(window.fixtureApp.chatSceneActivity).includes('error'));
+    const refreshed = page.waitForResponse(response=>response.url().startsWith('beings://chat/api/history?'));
+    await page.evaluate(()=>window.fixtureApp.refreshChat());
+    await refreshed;
+    await alert.waitFor();
+    assert.equal(await page.evaluate(()=>window.fixtureApp.chatSource),source);
+    assert.equal(await application.evaluate(()=>globalThis.fixture.requests.length),1);
+    assert.equal(await chat.getByText(/最终回复待确认/).count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS Work loop cutoff stays visible after desktop history refresh without resubmission');
+    break review;
+  }
   if (dockSpacing) {
     const viewport = () => chat.locator('#messages').boundingBox();
     const beforeDock = await viewport();

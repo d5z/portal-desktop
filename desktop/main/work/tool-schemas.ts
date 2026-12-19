@@ -151,6 +151,11 @@ const fields = {
   modelSelection,
   notifyBeing: flag,
   isolated: flag,
+  useWorkDirectory: {
+    ...flag,
+    description:
+      'Run in a managed task folder when the project only groups tasks. Incompatible with isolated.',
+  },
   stage,
   priority,
   labels: { ...array(label), maxItems: 20 },

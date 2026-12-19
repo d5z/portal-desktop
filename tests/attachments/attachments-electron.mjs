@@ -73,7 +73,7 @@ try {
         if(p.endsWith('/api/history'))return Response.json({messages:history});
         if(p.endsWith('/api/stream/active'))return textStream ? Response.json({stream_id:'probe',scene_id:'room',origin:'human',finished:false,next_seq:liveEvents.length+1,events:liveEvents}) : new Response(null,{status:204});
         if(p.endsWith('/api/chat/stream')){
-          const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message,scene_meta:b.scene_meta,scene_id:'room',at:new Date().toISOString()});
+          const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message??b.content.find(part=>part.type==='text')?.text??'',scene_meta:b.scene_meta,scene_id:'room',at:new Date().toISOString()});
           if(b.message!=='监听流式回复')return Response.json({}, {status:202});
           return new Response(new ReadableStream({start(controller){textStream=controller;globalThis.fixture.event('meta',{stream_id:'probe',scene_id:'room'});}}),{headers:{'Content-Type':'text/event-stream'}});
         }
@@ -104,12 +104,14 @@ try {
   // Select actual files, as the OS picker does. Transferring an 11 MiB base64
   // buffer through the automation protocol can time out on Intel CI runners.
   const sampleFile=path.join(directory,'sample.txt'), imageFile=path.join(directory,'pixel.png');
+  const otherFile=path.join(directory,'failed.txt');
+  await writeFile(otherFile,'unavailable');
   await writeFile(sampleFile,Buffer.alloc(11 * 1024 * 1024, 'x'));
   await writeFile(imageFile,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6b0sAAAAASUVORK5CYII=','base64'));
   await page.getByRole('button',{name:'添加附件和工具'}).click();
   const choosing=page.waitForEvent('filechooser');
   await page.getByRole('menuitem',{name:/上传附件/}).click();
-  await (await choosing).setFiles([sampleFile,imageFile]);
+  await (await choosing).setFiles([imageFile,sampleFile,otherFile]);
   await page.locator('#input').fill('请分析附件');await page.locator('#send-btn').click();
   const pending = page.getByRole('list',{name:/待发送消息/});
   const pendingRow = pending.getByRole('listitem',{name:/请分析附件/});
@@ -153,8 +155,10 @@ try {
   assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),1);
   const sent=await application.evaluate(()=>globalThis.fixture.sends[0]);
   assert.equal(sent.attachments,undefined);
-  assert.equal(sent.message,'请分析附件');
-  assert.deepEqual(await application.evaluate(()=>globalThis.fixture.uploadOrder),['sample.txt','pixel.png']);
+  const imagePart={type:'image',media_type:'image/png',data:(await readFile(imageFile)).toString('base64')};
+  assert.equal(sent.message,undefined);
+  assert.deepEqual(sent.content,[{type:'text',text:'请分析附件'},imagePart]);
+  assert.deepEqual(await application.evaluate(()=>globalThis.fixture.uploadOrder),['sample.txt','failed.txt']);
   assert.match(sent.scene_meta.guide,/sample\.txt"（第 1 个附件）/);
   assert.match(sent.scene_meta.guide,/合成测试解析内容/);
   assert.match(sent.scene_meta.guide,/"2":null/);
@@ -166,8 +170,8 @@ try {
   await page.locator('.attachment-card-host').nth(1).scrollIntoViewIfNeeded();
   await page.getByRole('button',{name:'预览 pixel.png',exact:true}).waitFor();
   const names=await page.locator('.attachment-card-host > section').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
-  assert.deepEqual(names,['pixel.png','sample.txt'],'Desktop groups photos above file rows');
-  await page.waitForFunction(()=>document.querySelector('.attachment-image-thumbnail img')?.naturalWidth > 0);
+  assert.deepEqual(names,['sample.txt','failed.txt'],'Only documents use gateway cards');
+  await page.waitForFunction(()=>document.querySelector('.attachment-image-upload img')?.naturalWidth > 0);
   const fileCard = page.getByRole('region', { name: 'sample.txt' });
   const fileMenuTrigger = fileCard.getByRole('button', { name: 'sample.txt 文件操作' });
   const fileMenu = page.getByRole('menu', { name: 'sample.txt 文件操作' });
@@ -206,11 +210,13 @@ try {
   await page.getByRole('button',{name:'预览 pixel.png',exact:true}).click();
   const imageDialog=page.getByRole('dialog',{name:'图片预览：pixel.png'});
   await imageDialog.getByRole('button',{name:'下载原图',exact:true}).click();
-  await imageDialog.getByRole('button',{name:'打开',exact:true}).waitFor();
-  assert.deepEqual(await application.evaluate(()=>globalThis.fixture.downloads),['choose','open','reveal']);
-  await page.reload();await page.getByRole('button',{name:'预览 pixel.png',exact:true}).click();
-  await imageDialog.getByRole('button',{name:'打开',exact:true}).waitFor();
-  await imageDialog.getByRole('button',{name:'关闭图片预览'}).click();
+  await application.evaluate(async()=>{
+    const deadline=Date.now()+5000;
+    while(!globalThis.fixture.downloads.includes('completed')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
+  });
+  assert.deepEqual(await readFile(path.join(directory,'download-pixel.png')),await readFile(imageFile));
+  await page.keyboard.press('Escape');
+  await imageDialog.waitFor({state:'hidden'});
   await writeFile(path.join(directory,filename),'modified');
   await fileCard.locator('.attachment-file-main').hover();
   await fileMenuTrigger.click();
@@ -295,5 +301,44 @@ try {
   await page.locator('#messages').evaluate(el => {el.scrollTop = 0;});
   await mkdir('test-results/attachments',{recursive:true});
   await page.screenshot({path:'test-results/attachments/desktop-attachments.png',fullPage:true});
+  await page.reload();
+  await page.waitForFunction(()=>performance.getEntriesByName('loom:ready').length>0);
+  const choosingImages=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'添加附件和工具'}).click();
+  await page.getByRole('menuitem',{name:/上传附件/}).click();
+  const directFile=path.join(directory,'direct.png');
+  await writeFile(directFile,await readFile(imageFile));
+  await (await choosingImages).setFiles([directFile]);
+  // Fail only the preview write. Reload restores IndexedDB's original method.
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,...args){
+      if(this.name==='meta' && value.key?.[0]==='images')
+        throw new DOMException('Preview quota exceeded','QuotaExceededError');
+      return put.call(this,value,...args);
+    };
+  });
+  const request=page.waitForResponse(r=>r.url().endsWith('/api/chat/stream'));
+  await page.locator('#send-btn').click();
+  const body=(await request).request().postDataJSON();
+  assert.deepEqual(body.content,[imagePart]);
+  assert.equal(body.message,undefined);
+  assert.equal(await application.evaluate(()=>globalThis.fixture.files.length),2);
+  const direct=await application.evaluate(()=>globalThis.fixture.sends.at(-1));
+  assert.deepEqual(direct.content,[imagePart]);
+  assert.match(direct.scene_meta.client_ref,/^img_/);
+  assert.doesNotMatch(direct.scene_meta.guide||'',/pixel.png|附件解析资料/);
+  await pending.waitFor({state:'hidden'});
+  await page.getByText('未能在本机保存图片预览。').waitFor();
+  const sendCount=await application.evaluate(()=>globalThis.fixture.sends.length);
+  await rm(directFile);
+  await page.reload();
+  await page.waitForFunction(()=>performance.getEntriesByName('loom:ready').length>0);
+  await page.waitForFunction(()=>document.querySelector('img[alt="direct.png"]')?.naturalWidth>0);
+  assert.deepEqual(await page.locator('img[alt="direct.png"]').evaluate(img => {
+    const tile = img.closest('button');
+    return [tile.offsetWidth, tile.offsetHeight, getComputedStyle(img).objectFit];
+  }), [80, 80, 'cover']);
+  assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),sendCount);
   assert.deepEqual(errors,[]); console.log('PASS Electron attachment upload, recovery, image preview and live chat scroll/paint stability');
 } finally {await application?.close();await rm(directory,{recursive:true,force:true});}

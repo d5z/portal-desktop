@@ -137,6 +137,8 @@ export function workItemFields(
     typeof body.description !== 'string' ||
     Buffer.byteLength(body.description) > 15000 ||
     (body.notifyBeing !== undefined && typeof body.notifyBeing !== 'boolean') ||
+    (body.useWorkDirectory !== undefined && typeof body.useWorkDirectory !== 'boolean') ||
+    (body.useWorkDirectory && body.isolated) ||
     (body.isolated !== undefined && typeof body.isolated !== 'boolean') ||
     typeof body.projectId !== 'string' ||
     typeof body.executor !== 'string' ||
@@ -181,6 +183,7 @@ export function workItemFields(
     executor: body.executor,
     ...(body.goalIds === undefined ? {} : { goalIds: workGoalIds(body.goalIds) }),
     ...(body.notifyBeing === undefined ? {} : { notifyBeing: body.notifyBeing }),
+    ...(body.useWorkDirectory === undefined ? {} : { useWorkDirectory: body.useWorkDirectory }),
     ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),

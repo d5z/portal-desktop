@@ -20,7 +20,7 @@ import {
   originalMessageText,
 } from './message-content';
 import { ImageGenerationAnswer } from './image-generation';
-import type { useHistoryWindow } from '../hooks/use-history-window';
+import { HISTORY_WINDOW_PAGE, type useHistoryWindow } from '../hooks/use-history-window';
 import type { useMessageScroll } from '../hooks/use-message-scroll';
 import {
   type groupVisibleMessages,
@@ -33,7 +33,7 @@ import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
 import { readBodies } from '../history/transcript-memory';
 import { useTranscriptMemory } from '../hooks/use-transcript-memory';
-import { limitOverscan } from '../models/scroll-position';
+import { limitOverscan, retainMountedRows } from '../models/scroll-position';
 import { defaultRangeExtractor, elementScroll, useVirtualizer } from '@tanstack/react-virtual';
 import {
   memo,
@@ -222,20 +222,31 @@ export function ChatMessages({
       : undefined;
   const isMainChat = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
   const archive = useContext(LetterArchive);
-  const inferredPushes =
-    isMainChat && state.currentScene.sceneId
-      ? inferredPushMessages(timelineItems, state.currentScene.sceneId)
-      : undefined;
-  const planReceipts = submittedPlanReceipts(
-    timelineItems,
-    state.mainSceneId || state.currentScene.sceneId,
+  const inferredPushes = useMemo(
+    () =>
+      isMainChat && state.currentScene.sceneId
+        ? inferredPushMessages(timelineItems, state.currentScene.sceneId)
+        : undefined,
+    // Settled history derivations do not change on streamed text frames.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.historyRevision, isMainChat, state.currentScene.sceneId],
+  );
+  const planScopeSceneId = state.mainSceneId || state.currentScene.sceneId;
+  const planReceipts = useMemo(
+    () => submittedPlanReceipts(timelineItems, planScopeSceneId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.historyRevision, planScopeSceneId],
   );
   const customCard = useContext(ConnectorCardRenderer);
   const ActionCard = customCard ?? ConnectorCard;
-  const chatConnectorCards =
-    customCard || (!mobileWeb && state.desktop && state.embedded)
-      ? connectorCards(timelineItems, state.currentScene)
-      : undefined;
+  const enableConnectorCards = Boolean(
+    customCard || (!mobileWeb && state.desktop && state.embedded),
+  );
+  const chatConnectorCards = useMemo(
+    () => (enableConnectorCards ? connectorCards(timelineItems, state.currentScene) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.historyRevision, enableConnectorCards, state.currentScene],
+  );
   const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
   const continuingConnectorTurn = useRef<string | null>(null);
   function continueConnectorTurn(turnId: string, sceneId?: string) {
@@ -264,11 +275,14 @@ export function ChatMessages({
       },
     });
   }
-  const progressRuns = quietProgressRuns(timelineItems);
-  const latestRunByScene = new Map<string | undefined, string>();
-  for (const item of timelineItems) {
-    if (item.kind === 'run' && !item.autonomousOrigin) latestRunByScene.set(item.sceneId, item.id);
-  }
+  const { progressRuns, latestRunByScene } = useMemo(() => {
+    const latest = new Map<string | undefined, string>();
+    for (const item of timelineItems) {
+      if (item.kind === 'run' && !item.autonomousOrigin) latest.set(item.sceneId, item.id);
+    }
+    return { progressRuns: quietProgressRuns(timelineItems), latestRunByScene: latest };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.historyRevision]);
   const timeGroups = new Map<string, number>();
   let previousMessageTime: number | undefined;
   let precedingRuns: Run[] = [];
@@ -681,6 +695,7 @@ export function ChatMessages({
                 ) : attachment ? (
                   <AttachmentMessageContent
                     message={item}
+                    imageCache={runtime.historySearchCache()}
                     onLoaded={runtime.attachmentViewsLoaded}
                     processing={processing}
                     endpoint={item.attachmentEndpoint || historyEndpoint}
@@ -812,6 +827,7 @@ export function ChatMessages({
   const historyRevision = useMemo(
     () => ({
       revision: state.historyRevision,
+      showReasoning,
       highlighted,
       activeMenuMessageId,
       attachmentMenuMessageId,
@@ -824,6 +840,7 @@ export function ChatMessages({
     }),
     [
       state.historyRevision,
+      showReasoning,
       highlighted,
       activeMenuMessageId,
       attachmentMenuMessageId,
@@ -865,10 +882,9 @@ export function ChatMessages({
               index={index}
               revision={historyRevision}
               render={
-                item.kind === 'message' &&
-                item.historySeq &&
-                !item.streaming &&
-                state.sendingMessageId !== item.id
+                item.kind === 'separator' ||
+                (item.kind === 'run' && Boolean(item.end)) ||
+                (item.kind === 'message' && !item.streaming && state.sendingMessageId !== item.id)
                   ? renderHistory
                   : renderItem
               }
@@ -904,14 +920,26 @@ function VirtualTranscript({
   reader: ReturnType<typeof useMessageScroll>;
   children: (item: ChatItem, index: number, size: number) => ReactNode;
 }) {
-  const signature = useMemo(() => JSON.stringify(items.map((item) => item.id)), [items]);
-  const keys = useMemo<string[]>(() => JSON.parse(signature), [signature]);
+  const keysCache = useRef<string[]>([]);
+  const keys = useMemo(() => {
+    const prev = keysCache.current;
+    if (prev.length === items.length && items.every((item, index) => item.id === prev[index]))
+      return prev;
+    const next = items.map((item) => item.id);
+    keysCache.current = next;
+    return next;
+  }, [items]);
   const previousKeys = useRef(keys);
   // Only compensate when paging actually shifts the reader's row. Anchoring to
   // the end on every resize would pull the reader down on each streamed delta.
-  const anchor = reader.viewport.current?.range?.startIndex ?? 0;
+  const currentRange = reader.viewport.current?.range;
+  const anchor = currentRange?.startIndex ?? 0;
+  const endAnchor = currentRange?.endIndex ?? anchor;
   const previousKey = previousKeys.current[anchor];
-  const shifted = keys[anchor] !== previousKey && keys.includes(previousKey);
+  const endPreviousKey = previousKeys.current[endAnchor];
+  const shifted =
+    (keys[anchor] !== previousKey && keys.includes(previousKey)) ||
+    (keys[endAnchor] !== endPreviousKey && keys.includes(endPreviousKey));
   // A page can be inserted or trimmed after native input but before the
   // scroll event. Apply the prefix correction on top of that movement.
   const beforeShift =
@@ -922,9 +950,22 @@ function VirtualTranscript({
       : beforeShift - (reader.viewport.current?.scrollOffset ?? beforeShift);
   const readingId = reader.readingId;
   const reading = readingId ? keys.indexOf(readingId) : -1;
+  // Mount the live tail directly on the first non-empty render so the initial
+  // layout settles at the floor before paint instead of mounting index 0..N first.
+  const enteringTail =
+    reader.scrollLock.current &&
+    keys.length > 0 &&
+    (previousKeys.current.length === 0 ||
+      ((reader.viewport.current?.scrollOffset ?? 0) <
+        (reader.container.current?.scrollTop ?? 0) - 1 &&
+        (currentRange?.endIndex ?? -1) < keys.length - 1));
+  const tailRange = enteringTail
+    ? { startIndex: Math.max(0, keys.length - 16), endIndex: keys.length - 1 }
+    : null;
   // Restoring a long reply can move scrollTop by more than the entire buffer
   // before ResizeObserver reports its height. Keep the reader in both passes.
   function includeReader<T extends { startIndex: number; endIndex: number }>(range: T) {
+    if (tailRange) return { ...range, ...tailRange };
     if (reading < 0) return range;
     return {
       ...range,
@@ -932,6 +973,15 @@ function VirtualTranscript({
       endIndex: Math.max(range.endIndex, reading),
     };
   }
+  // Initial bottom alignment measures speculative rows. Only keep extra rows
+  // once the reader has actually left the live tail in this conversation.
+  const browsing = !reader.scrollLock.current;
+  const browsedScene = useRef<typeof state.currentScene | null>(null);
+  const retainNearby = browsing || browsedScene.current === state.currentScene;
+  useLayoutEffect(() => {
+    if (browsing) browsedScene.current = state.currentScene;
+    else if (!retainNearby) browsedScene.current = null;
+  }, [browsing, retainNearby, state.currentScene]);
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
     count: keys.length,
     getScrollElement: () => reader.container.current,
@@ -945,16 +995,21 @@ function VirtualTranscript({
     initialOffset: () => keys.length * 120,
     anchorTo: beforeShift === undefined ? 'start' : 'end',
     scrollToFn: (offset, options, list) => elementScroll(offset + pendingScroll, options, list),
-    overscan: 5,
+    // Match the trailing body buffer. Only already-mounted rows use the extra space.
+    overscan: retainNearby ? 18 : 5,
     rangeExtractor: (range) => defaultRangeExtractor(includeReader(range)),
   });
   // The reader compensates for wrapping and delayed media within a bubble.
   virtual.shouldAdjustScrollPositionOnItemSizeChange = () => false;
-  const rows = limitOverscan(
-    virtual.getVirtualItems(),
-    virtual.range && includeReader(virtual.range),
+  const candidates = virtual.getVirtualItems();
+  const active = limitOverscan(
+    candidates,
+    tailRange ?? (virtual.range && includeReader(virtual.range)),
     virtual.scrollRect?.height ?? 0,
   );
+  const rows = retainNearby
+    ? retainMountedRows(candidates, active, virtual.elementsCache, HISTORY_WINDOW_PAGE)
+    : active;
   const first = rows[0],
     last = rows.at(-1);
   useLayoutEffect(() => {
@@ -967,7 +1022,8 @@ function VirtualTranscript({
   // requires no history checks or timers.
   const edge = useRef<HTMLDivElement>(null);
   const more = useMemoizedFn(history.more);
-  const firstKey = keys[0];
+  const firstHistoryKey = items.find((item) => item.kind === 'message' && item.historySeq)?.id;
+  const firstKey = keys[0] ? `${keys[0]}\0${firstHistoryKey ?? ''}` : undefined;
   const canLoad = history.hasMore && !!firstKey && !reader.scrollLock.current;
   useEffect(() => {
     if (!canLoad || !edge.current || !reader.container.current) return;
@@ -975,7 +1031,7 @@ function VirtualTranscript({
       ([entry]) => {
         if (entry.isIntersecting && !reader.scrollLock.current) void more();
       },
-      { root: reader.container.current, rootMargin: '4000px 0px 0px' },
+      { root: reader.container.current, rootMargin: '5000px 0px 0px' },
     );
     observer.observe(edge.current);
     return () => observer.disconnect();
@@ -983,20 +1039,18 @@ function VirtualTranscript({
   useTranscriptMemory(
     { state, runtime },
     items,
-    first?.index ?? 0,
-    (last?.index ?? -1) + 1,
+    active[0]?.index ?? 0,
+    (active.at(-1)?.index ?? -1) + 1,
     reader.scrollLock,
   );
   // A placeholder acquires a message element after its cache read completes.
-  const placeholders = rows.filter((row) => {
-    const item = items[row.index];
-    return item.kind === 'message' && item.archived;
-  });
-  const archived = placeholders.map((row) => row.key).join('\0');
-  const restoring = placeholders.some(
-    ({ index }) =>
-      virtual.range && index >= virtual.range.startIndex && index <= virtual.range.endIndex,
-  );
+  const archived = rows
+    .filter((row) => {
+      const item = items[row.index];
+      return item.kind === 'message' && item.archived;
+    })
+    .map((row) => row.key)
+    .join('\0');
   const commitRange = useMemoizedFn(reader.commitRange);
   useLayoutEffect(() => {
     if (virtual.itemSizeCache.size > keys.length + 40) {
@@ -1011,10 +1065,10 @@ function VirtualTranscript({
     <>
       <div ref={edge} aria-hidden="true" />
       <div className="history-page-control">
-        {!state.historyRefreshing && (history.loading || restoring) && (
-          <div className="chat-refresh-status history-page-loading" role="status">
+        {!state.historyRefreshing && history.loading && (
+          <div className="history-page-loading" role="status">
             <span aria-hidden="true" />
-            {t(history.loading ? 'loadingOlderMessages' : 'loadingConversation')}
+            {t('loadingOlderMessages')}
           </div>
         )}
       </div>

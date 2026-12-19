@@ -732,7 +732,7 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
 }
 
 @media (prefers-reduced-transparency: no-preference) {
-  html[data-platform='darwin']:has(#client-main:not([hidden])) {
+  html[data-platform='darwin']:not([data-fullscreen]):has(#client-main:not([hidden])) {
     &,
     body,
     #client-main {

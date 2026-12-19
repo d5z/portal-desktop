@@ -113,6 +113,7 @@ async function connectorRequest(
 }
 
 const api: DesktopAPI = {
+  onWindowFullscreen: subscribe('beings:window-fullscreen'),
   locale,
   onLocaleChanged: (callback) =>
     subscribe('beings:locale-changed')((next) => {
@@ -253,8 +254,8 @@ const api: DesktopAPI = {
   browserAction: (action) => invoke('beings:browser-action', action),
   browserBounds: (bounds) => invoke('beings:browser-bounds', bounds),
   onBrowser: subscribe('beings:browser-state'),
-  checkUpdates: () => invoke('beings:check-updates'),
-  downloadUpdate: () => invoke('beings:download-update'),
+  checkUpdates: (channel) => invoke('beings:check-updates', channel),
+  downloadUpdate: (expectedVersion) => invoke('beings:download-update', expectedVersion),
   installUpdate: () => invoke('beings:install-update'),
   cancelUpdate: () => invoke('beings:cancel-update'),
   updateState: () => invoke('beings:update-state'),
@@ -350,6 +351,7 @@ const api: DesktopAPI = {
   openLogs: () => invoke('beings:logs'),
   collectLogs: () => invoke('beings:collect-logs'),
   portalLogReference: () => invoke('beings:portal-log-reference'),
+  clearClientCache: () => invoke('beings:clear-client-cache'),
   diagnostics: () => invoke('beings:diagnostics'),
   exportDiagnostics: () => invoke('beings:diagnostics-export'),
   onPortal: subscribe('beings:portal-state'),

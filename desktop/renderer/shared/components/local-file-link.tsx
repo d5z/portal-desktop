@@ -1,7 +1,9 @@
 import { t } from '../locales/common';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { LocalFileAction, LocalFileDirectory } from './local-file-context';
 import { ConfirmationDialog } from './confirmation-dialog';
 import { FileCard, type FileCardMenu } from './file-card';
+import { workResultFileResource } from '../../../shared/work/location';
 import { localFileReference, resolveLocalFilePath } from '../../../shared/files/local';
 import { checkLocalFile, localFileChanges } from '../services/local-file-availability';
 import {
@@ -11,13 +13,12 @@ import {
 } from '../services/local-file-check';
 import { postFilePreview } from '../services/file-preview-bridge';
 
-export const LocalFileAction = createContext<((path: string) => void) | undefined>(undefined);
-export const LocalFilePreviewOpen = createContext(false);
-export const LocalFileDirectory = createContext<string | undefined>(undefined);
+export { LocalFileAction, LocalFilePreviewOpen, LocalFileDirectory } from './local-file-context';
 
 export function LocalFileLink({
   path: reference,
   snapshotPath,
+  snapshotUrl,
   children,
   card = false,
   listCard,
@@ -28,6 +29,7 @@ export function LocalFileLink({
 }: {
   path: string;
   snapshotPath?: string;
+  snapshotUrl?: string;
   children?: ReactNode;
   card?: boolean;
   listCard?: {
@@ -120,7 +122,7 @@ export function LocalFileLink({
       setAvailability({ path, ready });
       if (ready === 'missing' && snapshotPath && snapshotPath !== path)
         setFallback({ source: path, snapshot: snapshotPath, action });
-      else action(path);
+      else action(action === preview && !snapshotPath && snapshotUrl ? snapshotUrl : path);
     } finally {
       if (opening.current === operation) opening.current = null;
     }
@@ -137,7 +139,10 @@ export function LocalFileLink({
         }}
         onAnswer={({ response }) => {
           setFallback(undefined);
-          if (response === 1) fallback.action(fallback.snapshot);
+          if (response === 1)
+            fallback.action(
+              fallback.action === preview && snapshotUrl ? snapshotUrl : fallback.snapshot,
+            );
         }}
       />
     );
@@ -158,7 +163,29 @@ export function LocalFileLink({
         />
       </>
     );
-  if (!preview || availability.path !== path || availability.ready !== true) {
+  const ready = availability.path === path && availability.ready === true;
+  const showIssue = () => (snapshotPath ? void open() : preview?.(path));
+  // Virtual rows remount while scrolling. A filename alone would collapse the card on every check.
+  if (card && preview)
+    return (
+      <>
+        {confirmSnapshot}
+        <FileCard
+          path={path}
+          name={name}
+          localPath={ready ? path : null}
+          className="chat-local-file-card"
+          disabled={!ready && !reason}
+          title={reason || t('previewInClientPath', { path })}
+          openLabel={reason ? t('viewFileIssueName', { name }) : undefined}
+          onPointerEnter={
+            !ready && !snapshotPath ? () => setCheck((value) => value + 1) : undefined
+          }
+          onOpen={reason ? showIssue : () => void open()}
+        />
+      </>
+    );
+  if (!preview || !ready) {
     const value = inlineCode ? children : card ? name : children;
     if (reason)
       return (
@@ -171,7 +198,7 @@ export function LocalFileLink({
             data-local-file={unavailable ? path : undefined}
             title={reason}
             aria-label={t('viewFileIssueName', { name })}
-            onClick={() => (snapshotPath ? void open() : preview?.(path))}
+            onClick={showIssue}
           >
             {value}
             {unavailable?.(reason)}
@@ -180,17 +207,6 @@ export function LocalFileLink({
       );
     return <span onPointerEnter={() => setCheck((value) => value + 1)}>{value}</span>;
   }
-  if (card)
-    return (
-      <FileCard
-        path={path}
-        name={name}
-        localPath={path}
-        className="chat-local-file-card"
-        title={t('previewInClientPath', { path })}
-        onOpen={() => void open()}
-      />
-    );
   return (
     <button
       type="button"
@@ -206,6 +222,6 @@ export function LocalFileLink({
 }
 
 export function requestLocalFilePreview(path: string) {
-  const reference = localFileReference(path);
+  const reference = workResultFileResource(path) ? path : localFileReference(path);
   if (reference) postFilePreview({ type: 'beings:local-file-preview', path: reference });
 }

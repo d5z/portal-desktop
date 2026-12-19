@@ -3,7 +3,7 @@ import { standaloneChat } from '../support/standalone-chat.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-const assets = await standaloneChat();
+const assets = await standaloneChat(undefined, {localFilePreview:true});
 let seq = 1, heldResponse = null;
 const history = [], requests = [];
 const olderPage = Promise.withResolvers();
@@ -32,6 +32,18 @@ const server = createServer(async (request, response) => {
     event(response, 'meta', { stream_id: 'scroll-fixture' });
     event(response, 'thinking', { text: '思考中' });
     event(response, 'content_block_delta', { delta: { text: '开始回复。' } });
+    return;
+  }
+  if (url.pathname === '/fixture-wide.svg') {
+    await new Promise(resolve => setTimeout(resolve, 45));
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
+    response.end('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="260" viewBox="0 0 480 260"><rect width="480" height="260" fill="#4f6d7a"/></svg>');
+    return;
+  }
+  if (url.pathname === '/fixture-tall.svg') {
+    await new Promise(resolve => setTimeout(resolve, 45));
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
+    response.end('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360" viewBox="0 0 240 360"><rect width="240" height="360" fill="#c06c84"/></svg>');
     return;
   }
   if (assets.has(url.pathname)) {
@@ -148,18 +160,25 @@ try {
     }).map(node => Number(node.dataset.historySeq));
   });
   assert.ok(visible.includes(121), `Prepending the long reply must keep row 121 visible, got ${visible}`);
-  // Hold a cold page while the reader is still 700px from the top.
+  // Hold a cold page while the reader is still 700px from the top: background
+  // prefetch starts immediately without flashing a sticky badge over the viewport.
   await messages.evaluate(el => { el.scrollTop = 700; });
   const loading = frame.locator('.history-page-loading');
   await loading.waitFor();
+  assert.equal(await messages.getAttribute('aria-busy'), 'true');
+  assert.ok(await loading.evaluate(node => {
+    const viewport = node.closest('#messages').getBoundingClientRect();
+    const badge = node.getBoundingClientRect();
+    return badge.bottom <= viewport.top;
+  }), 'Background prefetch must stay above the active reading viewport');
+  await messages.evaluate(el => { el.scrollTop = 0; });
   assert.ok(await loading.evaluate(async node => {
     await Promise.all(node.getAnimations().map(animation => animation.finished));
     const viewport = node.closest('#messages').getBoundingClientRect();
     const badge = node.getBoundingClientRect();
     return getComputedStyle(node).opacity === '1' &&
       badge.top >= viewport.top && badge.bottom <= viewport.bottom;
-  }), 'Older history loading status must be visible before reaching the top');
-  assert.equal(await messages.getAttribute('aria-busy'), 'true');
+  }), 'Older history loading status must appear at the top boundary when reached');
   olderPage.resolve();
   await loading.waitFor({state:'detached'});
   assert.equal(await messages.getAttribute('aria-busy'), 'false');
@@ -276,6 +295,147 @@ try {
   assert.ok(motion.maxError < 3, 'Page changes must preserve the full input distance');
   assert.ok(motion.stalled < 3, 'Fetch older messages before the gesture reaches a page boundary');
   assert.ok(motion.peak <= 40, 'Fast reversals must keep the transcript virtualized');
+
+  // Embed multi-aspect images across pages so virtual rows unmount and remount
+  // during up/down scrolling; verify zero height jumps and zero loading flashes.
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  for (let idx = 19; idx < 200; idx += 14) {
+    const imgUrl = idx % 28 === 19 ? `${baseUrl}/fixture-wide.svg` : `${baseUrl}/fixture-tall.svg`;
+    history[idx].content = `${history[idx].content}\n\n![示意图 ${idx}](${imgUrl})`;
+  }
+  await cold.close();
+  const mediaPage = await browser.newPage({viewport:{width:1100,height:850}});
+  mediaPage.on('pageerror', error => errors.push(error.message));
+  await mediaPage.goto(baseUrl);
+  const mediaTranscript = mediaPage.frameLocator('#chat').locator('#messages');
+  await mediaTranscript.locator('[data-history-seq="200"]').waitFor();
+  await mediaTranscript.evaluate(async el => {
+    const imgs = [...el.querySelectorAll('.message img')];
+    await Promise.all(imgs.map(img => img.complete ? undefined : new Promise(r => { img.onload = img.onerror = r; })));
+  });
+  const mediaMotion = await mediaTranscript.evaluate(async el => {
+    const tick = () => new Promise(requestAnimationFrame);
+    await tick();
+    await tick();
+    const viewport = () => el.getBoundingClientRect();
+    let maxError = 0, flashes = 0, fixedTiles = 0, resizedTiles = 0;
+    // Check stability even on the very first cold pass while uncached 45ms images decode mid-scroll.
+    for (const [delta, steps] of [[-320, 36], [320, 36], [-320, 36], [320, 36]]) {
+      for (let i = 0; i < steps; i++) {
+        const box = viewport();
+        const top = box.top + 24, bottom = top + el.clientHeight - 170;
+        const rows = [...el.querySelectorAll('.message')];
+        const anchor = rows.find(node => {
+          const r = node.getBoundingClientRect();
+          return r.bottom > top + Math.max(0, delta) && r.top < bottom + Math.min(0, delta);
+        });
+        if (!anchor) break;
+        const y = anchor.getBoundingClientRect().top;
+        const before = el.scrollTop;
+        el.scrollTop += delta;
+        const applied = el.scrollTop - before;
+        await tick();
+        if (!applied) break;
+        const badge = el.querySelector('.history-page-loading');
+        if (badge) {
+          const b = badge.getBoundingClientRect(), v = viewport();
+          if (el.scrollTop > 80 && Number(getComputedStyle(badge).opacity) > 0 && b.bottom > v.top && b.top < v.bottom)
+            flashes++;
+        }
+        for (const thumb of el.querySelectorAll('.message [data-slot="image-thumbnail"]')) {
+          const rect = thumb.getBoundingClientRect();
+          if (rect.width === 80 && rect.height === 80) fixedTiles++;
+          else resizedTiles++;
+        }
+        if (anchor.isConnected) {
+          maxError = Math.max(maxError, Math.abs(anchor.getBoundingClientRect().top - y + applied));
+        }
+      }
+    }
+    return {maxError, flashes, fixedTiles, resizedTiles};
+  });
+  console.log('Image scroll stability', mediaMotion);
+  assert.ok(mediaMotion.fixedTiles > 0, 'Expected thumbnails during scroll');
+  assert.equal(mediaMotion.resizedTiles, 0, 'Every thumbnail must remain 80x80 during scroll');
+  assert.ok(mediaMotion.maxError < 3, `Cold and remounted images must not jump scroll position: ${JSON.stringify(mediaMotion)}`);
+  assert.equal(mediaMotion.flashes, 0, 'Background upward paging must not flash loading badge over viewport');
+  await mediaPage.close();
+
+  // The desktop host checks Markdown paths asynchronously on every virtual mount.
+  history[183].proactive = true;
+  history[183].content = [
+    '已按 9% 费率运行完毕，以下为核对结果。',
+    '**交付文件**',
+    '- [rate.txt](/tmp/fees/rate.txt) — 1 字节，内容为 `9`\n- [calculate_fee.py](/tmp/fees/calculate_fee.py) — 1,019 字节，只使用 csv、json 和 pathlib\n- [fee.json](/tmp/fees/fee.json) — 87 字节',
+    '**独立复算结果**',
+    '有效行数 561，净额为 312,977 分。',
+  ].join('\n\n');
+  const files = await browser.newPage({viewport:{width:920,height:850}});
+  files.setDefaultTimeout(5000);
+  files.on('pageerror', error => errors.push(error.message));
+  await files.goto(baseUrl);
+  const chat = files.frameLocator('#chat');
+  const push = chat.locator('[data-history-seq="184"] .message-push-bubble');
+  const jump = question => chat.getByRole('button',{name:new RegExp(`跳转到提问 .*user 历史 ${question}`)}).click();
+  await chat.locator('[data-history-seq="200"]').waitFor();
+  await setLayout('flow', files);
+  for (const pass of ['first', 'remount']) {
+    await jump(91);
+    await push.getByText('独立复算结果').waitFor();
+    await files.waitForFunction(() => window.received.some(m => m.type === 'beings:local-files-check' && m.paths.includes('/tmp/fees/fee.json')));
+    const measure = () => push.evaluate(async node => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const result = [...node.querySelectorAll('strong')].find(n => n.textContent === '独立复算结果');
+      return {height:node.getBoundingClientRect().height, top:result.getBoundingClientRect().top};
+    });
+    const before = await measure();
+    assert.equal(await push.locator('[data-slot="file-card-open"]:disabled').count(), 3);
+    assert.equal(await push.locator('[data-local-file]').count(), 0);
+    await files.evaluate(() => {
+      for (const {type,id,revision,paths} of window.received.splice(0)) {
+        if (type !== 'beings:local-files-check') continue;
+        document.querySelector('#chat').contentWindow.postMessage({
+          type:'beings:local-files-checked',id,revision,available:paths.map(() => true),
+        }, location.origin);
+      }
+    });
+    await push.locator('[data-local-file]').nth(2).waitFor();
+    const after = await measure();
+    console.log('Markdown card layout', pass, {before,after});
+    assert.equal(after.height, before.height, 'Resolving file links must not resize a push');
+    assert.ok(Math.abs(after.top - before.top) < 1, 'The paragraph below file cards must stay in place');
+    if (pass === 'first') {
+      // Scroll beyond the cold overscan, then reverse without loading another page.
+      const reused = await push.evaluate(async node => {
+        const scroller = node.closest('#messages');
+        const cards = [...node.querySelectorAll('[data-local-file]')];
+        const tick = () => new Promise(requestAnimationFrame);
+        const start = node.getBoundingClientRect().top;
+        for (const direction of [-1, 1]) {
+          for (let i = 0; i < 6; i++) {
+            scroller.scrollTop += direction * 300;
+            await tick();
+          }
+        }
+        await tick();
+        return {
+          shift: node.getBoundingClientRect().top - start,
+          keptCards: cards.filter(card => card.isConnected).length,
+        };
+      });
+      await push.getByText('独立复算结果').waitFor();
+      const rechecks = await files.evaluate(() => window.received.filter(m =>
+        m.type === 'beings:local-files-check' && m.paths.includes('/tmp/fees/fee.json')).length);
+      console.log('Nearby scroll reversal', { ...reused, rechecks });
+      assert.ok(Math.abs(reused.shift) < 2, 'Reversing the same distance must restore the push');
+      assert.equal(reused.keptCards, 3, 'Keep the same card DOM on a nearby reversal');
+      assert.equal(rechecks, 0, 'A nearby reversal must not check the same paths again');
+      await jump(78);
+      await push.waitFor({state:'detached'});
+      await chat.getByRole('button',{name:'回到底部',exact:true}).click();
+      await chat.locator('[data-history-seq="200"]').waitFor();
+    }
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS: bounded initial/cache history, incremental prepend, stable reader and bidirectional virtualization.');
 } finally {await browser?.close();heldResponse?.end();server.closeAllConnections();await new Promise(r=>server.close(r));}

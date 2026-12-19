@@ -305,7 +305,7 @@ export function WorkAttention({
         {!!files?.length && (
           <ul className={styles.files} aria-label={commonText('deliveredFiles')}>
             {files.map((file) => (
-              <li key={file.path}>
+              <li key={file.source || file.path}>
                 <LocalFileLink {...workFileTarget(file)} listCard={{ name: file.name }} />
               </li>
             ))}

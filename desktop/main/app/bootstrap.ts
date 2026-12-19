@@ -2,6 +2,7 @@ import { HOME_SCHEME } from '../../shared/home/api';
 import { t } from '../locales/app';
 import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
+import { clearClientCache } from './cache';
 import { registerConfirmationIpc } from './confirmation';
 import { chatCacheScope } from '../../shared/chat/history';
 import { parseConnection } from '../chat/connection';
@@ -52,6 +53,8 @@ import { TownCredentials } from '../town/credentials';
 import { TOWN_ORIGIN, TownClient, type TownRequestEvent } from '../../shared/town/client';
 import { registerTownIpc } from '../town/ipc';
 import { TownLive } from '../../shared/town/live';
+import type { UpdateChannel } from '../../shared/host/system';
+import { pruneCompletedUpdates } from '../updates/installer-cache';
 import { registerDesktopUpdates } from '../updates/desktop';
 import { loadAppearance } from './appearance';
 import { loadDesktopConfiguration } from './configuration';
@@ -79,7 +82,6 @@ export interface DesktopOptions {
   development: boolean;
   clientName: string;
   build: string;
-  updateRepository: string;
   startedAt: string;
 }
 
@@ -98,6 +100,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   let notifications: DesktopNotifications;
   let dshPlugins: DshPluginManager | undefined;
   let cancelTownPairing: (() => void) | undefined;
+  let discardPendingUpdate: (() => Promise<void>) | undefined;
   let updatePoll: ReturnType<typeof setInterval> | undefined;
   let stopBackgroundPoll = () => {};
   let stopResourceMonitor = () => {};
@@ -118,6 +121,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const exclusive = mutations.run;
   const cleanupForQuit = async () => {
     await lifecycle.prepareWindowsForQuit();
+    await discardPendingUpdate?.().catch((error) => errorLog.report('update-discard', error));
     await dshPlugins?.shutdown();
     await kitInstaller?.dispose();
     await portal.stop();
@@ -321,7 +325,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       (file) => shell.openPath(file),
       (file) => shell.showItemInFolder(file),
     );
-    const localFiles = new LocalFilePreviews(() => store.settings.workspace);
+    const localFiles = new LocalFilePreviews(() => store.workspaceRoot);
     dshPlugins = new DshPluginManager(
       path.join(directory, 'third-party-plugins'),
       path.join(assets, 'dsh-plugin-host.cjs'),
@@ -364,6 +368,8 @@ export function createDesktopApplication(options: DesktopOptions) {
         const state = portal.state;
         return {
           directory: state.runtimePath || directory,
+          workspace: store.workspaceRoot,
+          workspaceOwner: store.workspaceOwner,
           endpoint,
           pid: state.beingEndpoint === endpoint ? state.pid : undefined,
         };
@@ -371,6 +377,13 @@ export function createDesktopApplication(options: DesktopOptions) {
       (url, init) => net.fetch(url as string, init),
       path.join(directory, 'work-projects'),
     );
+    const migrateWork = (endpoint: string, from: string, to: string) =>
+      workNetwork.migrateWorkspace(endpoint, from, to);
+    try {
+      await store.resumeWorkspaceChange(migrateWork);
+    } catch (error) {
+      startupNotice = errorLog.report('workspace-recovery', error);
+    }
     workNetwork.contactDirectory = (signal) => town.contactDirectory(signal);
     workNetwork.openNativeSession = (launch) => openCodexThread(launch.threadId);
     workNetwork.revealFile = (file) =>
@@ -500,6 +513,13 @@ export function createDesktopApplication(options: DesktopOptions) {
         livePermissionMode,
       });
     };
+    workNetwork.chooseWorkspace = async () => {
+      const result = await dialog.showOpenDialog(lifecycle.window!, {
+        title: t('chooseWorkWorkspace'),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      return result.canceled ? null : result.filePaths[0];
+    };
     workNetwork.chooseProject = async () => {
       showWindow();
       const result = await dialog.showOpenDialog(lifecycle.window!, {
@@ -520,6 +540,9 @@ export function createDesktopApplication(options: DesktopOptions) {
       errorLog,
       mutations,
       proxy,
+      pauseWork: () => workNetwork.pauseForWorkspaceChange(),
+      workspaceChanged: workNetwork.onChanged,
+      migrateWork,
       startupNotice,
       window: () => lifecycle.window,
       isQuitting: () => lifecycle.quitting,
@@ -638,16 +661,20 @@ export function createDesktopApplication(options: DesktopOptions) {
       lifecycleError: () => lifecycle.error,
       upgrade: portalController.diagnostics,
     });
-    const updates = registerDesktopUpdates({
+    const { updates, discardPending } = registerDesktopUpdates({
       handle,
       exclusive,
       directory,
-      repository: options.updateRepository,
       errorLog,
       window: () => lifecycle.window,
       isQuitting: () => lifecycle.quitting,
       shutdown: portalController.shutdown,
     });
+
+    discardPendingUpdate = discardPending;
+    handle('beings:clear-client-cache', () =>
+      clearClientCache(lifecycle.window, directory, updates.state.currentVersion),
+    );
 
     const snapshot = chat.registerSessions(
       handle,
@@ -717,9 +744,9 @@ export function createDesktopApplication(options: DesktopOptions) {
         await dshPlugins?.refreshModelCompatibility();
       },
     });
-    const showUpdates = () => {
+    const showUpdates = (channel: UpdateChannel) => {
       showWindow();
-      void updates.check();
+      void updates.check(channel);
     };
     const stopLocale = appearance.registerIpc(
       handle,
@@ -734,7 +761,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         desktopPlugins.windows.updateLocale(language);
         dshPlugins?.updateLocale(language);
         desktopHome.refreshAppearance();
-        installApplicationMenu(showWindow, showUpdates);
+        installApplicationMenu(showWindow, showUpdates, updates.state.channels);
         if (lifecycle.tray) updateTrayMenu(lifecycle.tray, showWindow);
       },
     );
@@ -782,9 +809,20 @@ export function createDesktopApplication(options: DesktopOptions) {
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);
     app.once('will-quit', () => clearInterval(workResultsTimer));
-    installApplicationMenu(showWindow, showUpdates);
+    installApplicationMenu(showWindow, showUpdates, updates.state.channels);
     lifecycle.tray = createApplicationTray(showWindow);
     lifecycle.openWhenReady();
+    const window = lifecycle.window;
+    if (window && isPackagedClient()) {
+      window.webContents.once('did-finish-load', () => {
+        if (window.webContents.getURL() !== shellURL()) return;
+        const macApp =
+          process.platform === 'darwin' ? path.resolve(process.execPath, '../../..') : undefined;
+        void pruneCompletedUpdates(directory, updates.state.currentVersion, macApp).catch((error) =>
+          errorLog.report('update-cleanup', error),
+        );
+      });
+    }
     await exclusive(() => portalController.restoreStartup());
     stopBackgroundPoll = portalController.startPolling();
     if (isPackagedClient() && !process.env.PORTAL_DESKTOP_USER_DATA) {

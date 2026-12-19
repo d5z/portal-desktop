@@ -1,3 +1,4 @@
+import { workResultFileUrl } from '../../../shared/work/location';
 import { BeingReceipt } from './being-notification';
 import { workFileTarget } from '../../shared/components/work-artifact-file';
 import { t } from '../../locales/work';
@@ -112,7 +113,12 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
       {
         ...result,
         result,
-        files: new Map((result.files || []).map((file) => [file.path, file])),
+        files: new Map(
+          (result.files || []).map((file, index) => [
+            file.source || file.path,
+            { ...file, snapshotUrl: workResultFileUrl(result.id, index) },
+          ]),
+        ),
       },
     ]),
   );
@@ -123,7 +129,8 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
       entry = { ...artifact, id: artifact.resultId, files: new Map() };
       entries.set(entry.id, entry);
     }
-    if (!entry.files.has(artifact.file.path)) entry.files.set(artifact.file.path, artifact.file);
+    const key = artifact.file.source || artifact.file.path;
+    if (!entry.files.has(key)) entry.files.set(key, artifact.file);
   }
   const rows = [...entries.values()].sort(compareWorkResults).flatMap((entry) => {
     const execution = executions.get(entry.id);
@@ -139,7 +146,8 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
     const projectId = owner?.projectId ?? root?.projectId ?? '';
     if (scopeProjectId && projectId !== scopeProjectId) return [];
     for (const file of execution?.run.files || []) {
-      entry.files.set(file.path, file);
+      const key = file.source || file.path;
+      if (!entry.files.has(key)) entry.files.set(key, file);
     }
     const latestDelivery = workLatestDelivery(owner);
     const historical =
@@ -399,7 +407,8 @@ export function WorkResultsPanel({
                 !extension ||
                 fileExtension(file.name) === extension ||
                 (row.id === searchResult?.id &&
-                  (!searchResult.filePath || file.path === searchResult.filePath)),
+                  (!searchResult.filePath ||
+                    (file.snapshotUrl || file.path) === searchResult.filePath)),
             )
             .map((file, index) => ({ row, file, first: index === 0 }))
         : [{ row, first: true }],
@@ -407,7 +416,7 @@ export function WorkResultsPanel({
   const searchAnchor = listRows.find(
     ({ row, file }) =>
       row.id === searchResult?.id &&
-      (!searchResult.filePath || file?.path === searchResult.filePath),
+      (!searchResult.filePath || (file?.snapshotUrl || file?.path) === searchResult.filePath),
   );
   const selected = visible.find((row) => row.id === selectedResultId);
 
@@ -483,7 +492,9 @@ export function WorkResultsPanel({
   const fileEntry = (row: DisplayResult, file: WorkRecentArtifact['file'], showSource = false) => {
     const source = executions
       .get(row.id)
-      ?.run.files?.find((entry) => entry.path === file.path)?.source;
+      ?.run.files?.find(
+        (entry) => entry.path === file.path && entry.source === file.source,
+      )?.source;
     return (
       <LocalFileLink
         {...workFileTarget(file, row.historical)}
@@ -507,7 +518,10 @@ export function WorkResultsPanel({
                     {
                       label: t('previewSnapshot'),
                       icon: 'file' as const,
-                      run: () => (showSource ? previewListFile : previewLocal)(file.path),
+                      run: () =>
+                        (showSource ? previewListFile : previewLocal)(
+                          file.snapshotUrl || file.path,
+                        ),
                     },
                   ]
                 : []),
@@ -672,7 +686,7 @@ export function WorkResultsPanel({
                   return (
                     <article
                       className={styles.inboxResult}
-                      key={JSON.stringify([id, file?.path])}
+                      key={JSON.stringify([id, file?.snapshotUrl || file?.source || file?.path])}
                       data-result-id={id}
                       data-selected={selected?.id === id || undefined}
                       ref={entry === searchAnchor ? targetRow : undefined}
@@ -852,7 +866,7 @@ export function WorkResultsPanel({
                     <h4>{t('files')}</h4>
                     <ul className={styles.resultFileIndex}>
                       {selected.files.map((file) => (
-                        <li key={file.path}>{fileEntry(selected, file)}</li>
+                        <li key={file.source || file.path}>{fileEntry(selected, file)}</li>
                       ))}
                     </ul>
                   </section>

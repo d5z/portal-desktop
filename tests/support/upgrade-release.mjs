@@ -9,8 +9,23 @@ export function interceptRelease({ session, dialog }, input) {
   assets.push({ name: 'SHA256SUMS.txt' });
   session.defaultSession.protocol.handle('https', ({ url }) => {
     // All HTTPS requests stay local. Count only release traffic and never log raw URLs.
-    if (!url.startsWith(api) && !url.startsWith(releases)) return new Response('Local fixture only', { status: 404 });
     const record = step => fs.appendFileSync(input.requests, step + '\n');
+    const desktop = 'https://beings.town/api/v1/desktop';
+    const entry = desktop + '/releases/v' + input.version + '/assets/fixture/download';
+    if (url.startsWith(desktop + '/updates?')) {
+      record('updates');
+      return Response.json({ update_available: true, release: {
+        tag: 'v' + input.version, version: input.version, channel: input.version.split('-')[1]?.split('.')[0] ?? 'stable',
+        artifact: { asset_id: 'fixture', platform: process.platform, arch: process.arch, kind: process.platform === 'darwin' ? 'archive' : 'installer', name: input.asset,
+          download_url: entry, size: fs.statSync(input.file).size, sha256: input.sums.slice(0, 64) },
+      } });
+    }
+    if (url === entry) {
+      record('installer');
+      return new Response(fs.readFileSync(input.file));
+    }
+    // Only the historical Windows baseline can still request a GitHub release.
+    if (!url.startsWith(api) && !url.startsWith(releases)) return new Response('Local fixture only', { status: 404 });
     if (url === api + 'latest') {
       record('latest');
       return Response.json({ tag_name: 'v' + input.version, assets });

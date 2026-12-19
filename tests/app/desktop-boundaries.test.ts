@@ -206,7 +206,13 @@ describe('trusted desktop IPC', () => {
       const { loadAppearance } = await import('../../desktop/main/app/appearance');
       const appearance = await loadAppearance(directory, () => null);
       const changed = vi.fn();
-      handle('beings:update-state', () => ({ phase: 'idle' as const, currentVersion: '1', message: '', releaseUrl: '' }));
+      const updateState: Awaited<ReturnType<DesktopAPI['updateState']>> = {
+        phase: 'idle', currentVersion: '1.0.0-rc.1', channels: ['rc', 'stable'], channel: 'rc', message: '', releaseUrl: '',
+      };
+      handle('beings:update-state', () => updateState);
+      handle('beings:check-updates', channel => ({ ...updateState, channel: channel ?? updateState.channel }));
+      const download = vi.fn();
+      handle('beings:download-update', download);
       mocks.invoke.mockImplementation((channel, ...args) => mocks.handlers.get(channel)!(eventFor(contents, frame), ...args));
       vi.stubGlobal('process', { ...process, isMainFrame: true });
       await import('../../desktop/preload/preload');
@@ -215,7 +221,10 @@ describe('trusted desktop IPC', () => {
       expect(name).toBe('beings');
       expect(api).not.toHaveProperty('invoke');
       expect(await api.appearance()).toBe('light');
-      expect(await api.updateState()).toMatchObject({ phase: 'idle' });
+      expect(await api.updateState()).toEqual(updateState);
+      expect(await api.checkUpdates('stable')).toMatchObject({ channel: 'stable' });
+      await api.downloadUpdate('1.0.0');
+      expect(download).toHaveBeenCalledWith('1.0.0');
       expect(await api.language!()).toBe('system');
       expect(await api.language!('en')).toBe('en');
       await expect(mocks.invoke('beings:language', 'invalid')).rejects.toThrow('redacted error');

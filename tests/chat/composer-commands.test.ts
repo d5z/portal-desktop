@@ -147,8 +147,10 @@ it('keeps the actionable /work examples inline and out of ordinary messages', ()
     expect(guide).toContain(operation);
   const examples = guide.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
   expect(examples.map(example => example.operation)).toEqual([
-    'task.list', 'task.get', 'task.create', 'task.update', 'run.start', 'run.send',
+    'task.list', 'task.get', 'goal.create', 'task.create', 'run.start', 'run.send',
   ]);
+  expect(examples.find(e=>e.operation==='goal.create').input).toEqual({title: expect.stringMatching(/\S/), request_id: expect.any(String)});
+  expect(guide).toContain('goal.create.help');
   expect(composerGuide('这两项进展如何？', false)).not.toContain('task.create.help');
 });
 

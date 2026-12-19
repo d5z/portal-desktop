@@ -1,5 +1,6 @@
 import { t } from '../locales/updates';
 import path from 'node:path';
+import { updateChannel } from './version';
 import { removeFile as rm, writeFileAtomically } from '../platform/file-operations';
 import { readPortalJson } from '../portal/read-json';
 import type { BackgroundPortal } from '../portal/background';
@@ -35,7 +36,7 @@ export class ClientInstall {
     if (
       value.schema !== 1 ||
       !/^\d+\.\d+\.\d+$/.test(value.from) ||
-      !/^\d+\.\d+\.\d+$/.test(value.target) ||
+      !updateChannel(value.target) ||
       !Array.isArray(value.services) ||
       value.services.some(
         (s) =>

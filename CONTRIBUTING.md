@@ -72,6 +72,7 @@ pnpm run test:distribution
 | Desktop code / 桌面代码 | `pnpm run check`, `pnpm test` |
 | Home cloud data / Home 云端数据 | `pnpm test tests/home/privacy.test.ts`, `node tests/home/privacy-electron.mjs` (isolated Home fixture / 使用隔离的模拟服务) |
 | Languages / 语言切换 | `pnpm test tests/i18n.test.ts`, `pnpm run test:web-styles`, `node tests/plugins/dsh-lifecycle.mjs`, `node tests/work/work-electron.mjs --work-i18n`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/chat/desktop-stream-electron.mjs`, `node tests/home/home-viewer-electron.mjs --packaged` |
+| Client cache / 客户端缓存 | `node tests/app/logs-electron.mjs`, `pnpm test tests/updates/installer-cache.test.ts tests/updates/macos-installer.test.ts tests/app/main-startup.test.ts` |
 | Update recovery / 升级恢复 | `node tests/updates/update-recovery-electron.mjs --windowed-en` checks English with legacy records. Run `node tests/updates/update-recovery-electron.mjs` on an unlocked Mac for native fullscreen. 英文窗口模式验证历史记录兼容性，原生全屏测试需要解锁 Mac。 |
 | Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
 | Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs` |
@@ -82,6 +83,8 @@ pnpm run test:distribution
 | Web and SDK archives / Web 和 SDK 发行包 | `pnpm run test:distribution` |
 | Chat and Work / 对话与事项 | `pnpm run build:chat`, `node tests/chat/chat-sessions-electron.mjs`, `node tests/chat/desktop-history-migration.mjs`, `node tests/chat/desktop-stream-electron.mjs` (packaged / 打包后), `node tests/work/work-electron.mjs --book-exchange` |
 | Task orchestration / 任务编排 | `pnpm run build:chat`, `pnpm test tests/work/work-plan-editor.test.ts`, `node tests/work/work-electron.mjs --work-plan-editor`, `node tests/work/work-electron.mjs --attention-delivery` |
+| Portal directory changes and migration / Portal 工作目录与迁移 | `node tests/app/settings-navigation.mjs`, `pnpm test tests/app/settings.test.ts tests/subagent/subagent-apply.test.ts` |
+| Work directories and delivery files / 事项工作区和交付文件 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-default-directory`, `node tests/work/work-electron.mjs --work-results`, `node tests/work/work-electron.mjs --work-file-links`, `node tests/preview/local-file-preview-electron.mjs` |
 | Work layouts / 事项布局 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-layout`, `node tests/work/work-electron.mjs --work-task-views`, `node tests/work/work-electron.mjs --work-item-lifecycle` |
 | Tool approvals / 工具审批 | `node tests/work/work-electron.mjs --work-codex-approvals`, `pnpm run build:portal`, `node tests/portal/approval-wait-native.mjs`, `node tests/chat/approval-dialog-electron.mjs` (fresh desktop package / 最新桌面测试包) |
 | Portal tools / Portal 工具 | `pnpm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
@@ -116,17 +119,29 @@ Pushes to `main` and manual desktop tests use both repositories’ `main` branch
 
 主分支和 PR 的桌面测试使用本地测试签名。macOS 本机运行全套测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all`，报告在 `test-results/summary.md`。托管运行器用 `PORTAL_DESKTOP_TEST_BACKGROUND=0` 跳过真实登录服务。
 
-The [release workflow](.github/workflows/release.yml) checks the tagged commit, including its pinned Heart Portal revision. Push changes to the submodule repository before updating the client reference. Use the original push run ID to retry a build. [Retry publication](.github/workflows/publish-existing.yml) requires a run on the tagged commit with all three native builds successful. To retain that option, rerun the original push or dispatch the build from the original tag.
+The [tag workflow](.github/workflows/release.yml) builds the tagged commit and its pinned Heart Portal revision. Push the submodule changes before updating the client reference. Use `vX.Y.Z`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` with a numeric base matching `package.json`. Use the original push run ID to retry a build.
 
-发布前确认 Heart Portal 的改动已在子模块仓库可用，并更新客户端锁定的提交。仅在本机修改子模块的文件，其他贡献者和 CI 都无法取得改动。重试构建时用首次通过预检的推送记录，流程会核对标签与原提交。若要保留单独重发产物的能力，请重跑原始推送记录，或从原标签触发重试。重发要求三个平台在同次运行中成功，运行所在提交必须与标签一致。请勿在 PR 中提交证书或令牌。
+[标签构建](.github/workflows/release.yml)使用标签提交和锁定的 Heart Portal 版本。先推送子模块改动，再更新客户端引用。标签用 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N`，各段数字不能有前导零，基础版本须与 `package.json` 一致。用首次通过预检的推送运行编号重试构建。请勿在 PR 中提交证书或令牌。
 
-The macOS and Windows upgrade tests intercept HTTPS locally. Their request log must contain exactly one release lookup, one checksum download and one installer download in that order. Other HTTPS traffic receives a local 404 and does not count as an update.
+Only `v0.1.22` can create the final GitHub Release. It keeps Developer ID signing and the existing Windows review. [Complete publication](.github/workflows/publish-existing.yml) accepts only that version and requires three successful native builds in a single run on the tagged commit. Rerun the original push or dispatch from the original tag to keep that option.
 
-macOS 和 Windows 升级测试在本地拦截 HTTPS。更新日志必须依次记录一次版本查询、一次校验文件下载和一次安装包下载。其他 HTTPS 请求由本地返回 404，不计入更新次数。
+仅 `v0.1.22` 创建最后一个 GitHub Release，保留 Developer ID 签名和现有 Windows 审核。启用审核时先生成草稿，审核人通过[完成发布](.github/workflows/publish-existing.yml)提交构建运行编号和 Windows 审核摘要。该流程固定使用 `v0.1.22`，要求在标签提交上同一次运行的三个原生构建全部成功。如需重建该版本，请重跑原始推送或从原标签触发重试。
 
-[Release targets](scripts/release-targets.json) define the build matrix and artifact names. Change `runner` when updating the CI image. Keep `target` stable for downloads and `legacy` for retrying complete older builds. For tags that predate the target file, rerun the original push workflow to rebuild.
+For beta, RC and later stable tags, GitHub builds, tests and retains three artifacts for 30 days. Download `portal-desktop-macos-arm64`, `portal-desktop-macos-x64` and `portal-desktop-windows-x64` from the same successful run. Each contains the installer, ZIP and runtime manifest. macOS uses ad-hoc signatures for tests. Sign and rebuild the distribution packages in GitLab before uploading to OSS and registering the assets and release notes together.
 
-[发布平台表](scripts/release-targets.json)同时用于构建、重发和产物校验。升级运行环境只改 `runner`。保留 `target` 和 `legacy`，避免下载地址失效。重发需要同一次运行的一整套产物。若旧标签缺少平台表，需要重新构建时请在原推送记录中重跑。
+Beta、RC 和后续正式版只做构建、测试和制品校验。GitLab 从同一次成功运行下载上面的三份 Artifacts，保留各自目录名。每份包含 `out/make/` 下的安装包和 ZIP，以及 `resources/runtime-bundle.json`。macOS 临时签名仅供测试。GitLab 用 `node scripts/release-tag.mjs "$CI_COMMIT_TAG"` 核对标签，原生安装包使用数字基础版本，清单的 `releaseVersion` 记录完整版本。签名改变 Portal 二进制后，重新生成并同步包内外清单，再签应用、重打 ZIP 和安装包并验签。用 `node scripts/stage-release.mjs artifacts release "$CI_COMMIT_TAG" target` 汇总签名后的 10 个制品并计算校验和，再上传 OSS，随构建提交的 `desktop/RELEASE_NOTES.md` 一次登记。GitHub 不再单独推送更新日志。
+
+The [desktop updater](desktop/main/updates/checker.ts) calls `GET https://beings.town/api/v1/desktop/updates` with `platform`, `arch`, the installed `current_version` without the leading `v`, and `channel`. Stable clients only check stable. Beta and RC clients offer separate checks for their own channel and stable in the settings menu and under Help on macOS. Startup uses the installed channel. Background checks follow the last selection until restart. Each check keeps the installed version including its suffix and accepts a newer release only on the selected channel. A negative response ends the check. On failure the client keeps its version and reports the error. Both paths avoid GitHub.
+
+[客户端更新](desktop/main/updates/checker.ts)只查询生产环境的公开 `updates` 接口。正式版只查正式版。Beta 和 RC 的设置菜单及 macOS「帮助 → 检查更新」提供本渠道和正式版两个选项。启动时默认查安装包所属渠道，本次运行的定时检查沿用最近选择。选择正式版时只把 `channel` 改为 `stable`，`current_version` 保留已安装版本的完整后缀。只下载所选渠道中更高的版本，切换时清除旧的下载入口。安装正式版后只查 `stable`。接口返回无更新时结束检查，查询失败时保留当前版本并提示重试。下载从返回的 `download_url` 进入，跟随 302，校验实际字节数和 SHA-256。重试时重新请求下载入口，不保存签名地址。
+
+Clients such as 0.1.20 and 0.1.21 can migrate through the final GitHub Release `v0.1.22` or a manual installation. Native upgrade tests intercept HTTPS locally. Current clients request update metadata and then the installer. Older Windows baselines may request GitHub release metadata, checksums and the installer.
+
+已安装的 0.1.20 和 0.1.21 仍从 GitHub 获取更新。通过最后一个 GitHub Release `v0.1.22` 迁移，或手动安装新版本。macOS 和 Windows 升级测试在本地拦截 HTTPS，新客户端依次请求更新信息和安装包。历史 Windows 客户端仍可走 GitHub 版本查询、校验清单和安装包下载。
+
+[Release targets](scripts/release-targets.json) define the build matrix and artifact names. Change `runner` when updating the CI image. Keep `target` stable for downloads and `legacy` for validating historical builds.
+
+[发布平台表](scripts/release-targets.json)同时用于构建、重发和产物校验。升级运行环境只改 `runner`。保留 `target` 供下载，保留 `legacy` 用于校验历史构建。
 
 Use the major version tags for GitHub Actions and the stable Rust toolchain. [Dependabot](.github/dependabot.yml) groups weekly Action updates for review. Verify the upstream release and review changes to permissions and runner requirements before merging.
 

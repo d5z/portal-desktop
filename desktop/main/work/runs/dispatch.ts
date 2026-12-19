@@ -6,6 +6,7 @@ import { rootTaskId } from '../queries/tasks';
 import { createHash, randomUUID } from 'node:crypto';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import {
+  workDirectoryMode,
   workAcceptedDelivery,
   workInputChanged,
   workPrerequisites,
@@ -15,6 +16,7 @@ import {
   workGoalRevision,
   workLatestDelivery,
   workTitleFromMessage,
+  type WorkDirectory,
   type WorkGoalRevision,
   type WorkInputVersion,
   type WorkItem,
@@ -362,26 +364,53 @@ export async function startItem(
       add(current.acceptanceCriteria.join('\n'), executorPrompt.acceptance);
     let brief = sections.join('\n');
     const previousDirectory =
-      data.results.find((result) => result.id === reviewTarget?.resultId)?.workdir ||
-      byId.get(reviewTarget?.taskId || previousRun || '')?.workdir;
-    let workdir = (reviewTarget && previousDirectory) || project?.directory;
-    if (current.isolated && !(reviewTarget && previousDirectory)) {
-      if (!workdir) throw new AgentError(t('separateWorktreeFolder'), 422);
+      (!reviewTarget && current.executionDirectory?.directory) ||
+      (reviewTarget &&
+        latestState.results.find((result) => result.id === reviewTarget.resultId)?.workdir) ||
+      byId.get(reviewTarget?.taskId || previousRun || '')?.workdir ||
+      (previousRun &&
+        latestState.results.findLast((result) => result.taskId === previousRun && result.workdir)
+          ?.workdir);
+    const previous: WorkDirectory | undefined = previousDirectory
+      ? {
+          directory: previousDirectory,
+          source:
+            current.executionDirectory?.source ??
+            (ctx.projects.ownsExecutionDirectory(endpoint, previousDirectory)
+              ? 'managed'
+              : 'project'),
+        }
+      : undefined;
+    const mode = workDirectoryMode(current, project?.directory, previous);
+    let executionDirectory: WorkDirectory;
+    if (reviewTarget && previous) {
+      executionDirectory = previous;
+    } else if (mode === 'isolated') {
+      if (!project?.directory) throw new AgentError(t('separateWorktreeFolder'), 422);
       const workspace = await prepareTaskWorktree(
-        await resolveExecutionDirectory(workdir),
+        await resolveExecutionDirectory(project.directory),
         current,
       );
-      workdir = workspace.directory;
+      executionDirectory = { directory: workspace.directory, source: 'worktree' };
       if (!current.workspace)
         await ctx.items.update(endpoint, (state) => {
           state.items.find((row) => row.id === id)!.workspace = workspace;
         });
-      brief += executorPrompt.worktree + workdir;
+      brief += executorPrompt.worktree + workspace.directory;
+    } else if (mode === 'shared' && project?.directory) {
+      executionDirectory = { directory: project.directory, source: 'project' };
+    } else if (previous && previous.source !== 'project') {
+      if (!ctx.projects.ownsExecutionDirectory(endpoint, previous.directory))
+        throw new AgentError(t('defaultDirectoryMoved'), 403);
+      executionDirectory = previous;
+    } else {
+      const source = ctx.projects.workspaceSetting(endpoint).custom ? 'custom' : 'portal';
+      executionDirectory = {
+        directory: await ctx.projects.allocateExecutionDirectory(endpoint, id),
+        source,
+      };
     }
-    workdir ||=
-      previousDirectory && ctx.projects.ownsExecutionDirectory(endpoint, previousDirectory)
-        ? previousDirectory
-        : await ctx.projects.allocateExecutionDirectory(endpoint, id);
+    const workdir = executionDirectory.directory;
     if (Buffer.byteLength(brief) > workDispatchBytes)
       throw new AgentError(sharedText('instructionTooLong', { limit: workDispatchBytes }), 400);
     const delivery = automatic ? undefined : workLatestDelivery(current);
@@ -420,6 +449,7 @@ export async function startItem(
         ? current.sourceSceneId
         : sceneId;
     const recovery = {
+      executionDirectory,
       sourceSceneId,
       key: randomUUID(),
       executor,
@@ -619,6 +649,8 @@ async function finishLaunch(
       (recorded?.recovery?.key !== options.launch.recovery?.key || recorded?.status === 'started')
     )
       return saved;
+    if (options.launch?.recovery?.executionDirectory)
+      saved.executionDirectory = options.launch.recovery.executionDirectory;
     if (!saved.runIds.includes(taskId)) saved.runIds.push(taskId);
     (saved.runPlans ??= {})[taskId] = options.planVersion;
     if (options.goalRevision) (saved.runGoals ??= {})[taskId] = options.goalRevision;

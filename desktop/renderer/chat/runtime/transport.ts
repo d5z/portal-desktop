@@ -62,17 +62,25 @@ export function createChatTransport(
     const chatSend = path.endsWith('/api/chat/stream') && init.method === 'POST';
     const payload =
       chatSend && (guides || options.beforeSend) ? JSON.parse(init.body as string) : undefined;
-    const report = payload && !homeChat ? await options.beforeSend?.(payload.message) : undefined;
+    const report =
+      payload && !homeChat
+        ? await options.beforeSend?.(payload.message ?? payload.content[0]?.text ?? '')
+        : undefined;
     // Web has no Portal scene.context reader. Use the existing attachment envelope
     // for long excerpts and file-only sends, keeping the local draft untouched.
     if (!state.desktop && payload?.scene_meta?.client_ref) {
       const meta = payload.scene_meta;
       const guide: string = meta.guide ?? '';
       const start = guide.indexOf(attachmentContextHeading + '\n');
-      if (start >= 0 && (!payload.message || !fitsInlineGuide(guide))) {
-        payload.message = [payload.message, guide.slice(start), messageMarker(meta.client_ref)]
+      const caption = payload.message ?? (payload.content?.[0]?.type === 'text' ? payload.content[0].text : '');
+      if (start >= 0 && (!caption || !fitsInlineGuide(guide))) {
+        const text = [caption, guide.slice(start), messageMarker(meta.client_ref)]
           .filter(Boolean)
           .join('\n\n');
+        if (payload.content) {
+          if (payload.content[0]?.type === 'text') payload.content[0].text = text;
+          else payload.content.unshift({ type: 'text', text });
+        } else payload.message = text;
         meta.guide = guide.slice(0, start).trimEnd();
         init = { ...init, body: JSON.stringify(payload) };
       }
@@ -169,6 +177,7 @@ export function createChatTransport(
     scene = state.currentScene,
     guide = '',
     attachment?: AttachmentContext,
+    webImageRef?: string,
   ) {
     const meta = {
       ...(guide && { guide }),
@@ -187,7 +196,12 @@ export function createChatTransport(
     );
     return {
       scene_id: scene.sceneId || (identity ? `loom-${identity}` : null),
-      scene_meta: { client: 'loom/1.8.2', scene_label: scene.sceneLabel || 'Loom', ...meta },
+      scene_meta: {
+        client: 'loom/1.8.2',
+        scene_label: scene.sceneLabel || 'Loom',
+        ...(webImageRef && { client_ref: webImageRef }),
+        ...meta,
+      },
     };
   }
   async function sendRequest(

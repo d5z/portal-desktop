@@ -78,7 +78,12 @@ try {
     await settings.waitFor({state: 'hidden'});
     await page.locator('.client-settings-backdrop').waitFor({state: 'detached'});
   }
-  await page.evaluate(()=>fixtureApp.openConnectionSettings('portal'));
+  await page.evaluate(()=>{
+    Object.assign(fixtureApp.snapshot.settings,{portalConfigPath:'/fixture/home-portal-managed.toml',managedPortalConfig:true});
+    const choices = [null, '/Users/example/Projects'];
+    fixtureApp.api.choose = async kind => kind !== 'workspace' ? null : choices.length ? choices.shift() : '/fixture/新 工作目录';
+    fixtureApp.openConnectionSettings('portal');
+  });
   // Finish the dialog's initial focus/layout effects before testing manual Tab navigation.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await settings.getByRole('searchbox', { name: '搜索设置' }).fill('应用');
@@ -90,7 +95,40 @@ try {
   await page.keyboard.press('Enter');
   await settings.getByRole('tab', { name: 'Portal', exact: true }).click();
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
-  await settings.locator('#workspace-input').fill('/fixture/retained-draft');
+  const pickWorkspace = settings.locator('[data-pick="workspace"]');
+  assert(await pickWorkspace.isEnabled());
+  assert(!(await settings.locator('#existing-config-note').isVisible()));
+  const prompt = page.getByRole('dialog',{name:'将旧工作目录的内容迁移到新目录吗？',exact:true});
+  const directory = settings.locator('#workspace-input');
+  for (const action of ['cancel picker', 'same folder']) {
+    await pickWorkspace.click();
+    assert.equal(await prompt.count(),0,action);
+    assert.equal(await directory.inputValue(),'/Users/example/Projects');
+  }
+  await pickWorkspace.click();
+  await prompt.waitFor();
+  await page.keyboard.press('Tab');
+  assert(await prompt.evaluate(node => node.contains(document.activeElement)));
+  assert.match(await prompt.innerText(), /旧工作目录\n\/Users\/example\/Projects/);
+  assert.match(await prompt.innerText(), /新工作目录\n\/fixture\/新 工作目录/);
+  assert.equal(await directory.inputValue(),'/Users/example/Projects');
+  await mkdir('test-results/work',{recursive:true});
+  await prompt.screenshot({path:'test-results/work/portal-workspace-migration.png',animations:'disabled'});
+  await page.keyboard.press('Escape');
+  await prompt.waitFor({state:'hidden'});
+  assert.equal(await directory.inputValue(),'/Users/example/Projects');
+  await pickWorkspace.click();
+  await prompt.getByRole('button',{name:'仅更改目录'}).click();
+  assert.equal(await directory.inputValue(),'/fixture/新 工作目录');
+  assert.deepEqual(await page.evaluate(()=>fixtureApp.form.workspaceChange),{from:'/Users/example/Projects',copy:false});
+  await pickWorkspace.click();
+  await prompt.getByRole('button',{name:'迁移内容'}).click();
+  assert.deepEqual(await page.evaluate(()=>fixtureApp.form.workspaceChange),{from:'/Users/example/Projects',copy:true});
+  await directory.fill('/fixture/retained-draft');
+  assert.equal(await page.evaluate(()=>fixtureApp.form.workspaceChange),undefined);
+  await settings.locator('#save-settings').click();
+  await prompt.getByRole('button',{name:'取消'}).click();
+  assert.equal(await directory.inputValue(),'/fixture/retained-draft');
   await settings.getByRole('tab',{name:'外观与阅读',exact:true}).click();
   await assertAlignedPage();
   const sceneCreation = settings.getByRole('switch',{name:'启用对话创建',exact:true});
@@ -336,7 +374,7 @@ try {
     fixtureApp.changed();
   });
   assert.equal(await force.isEnabled(),true,'Windows direct connections retain force startup');
-  console.log('PASS: draft navigation/discard, independent subagent validation and failed-save drafts, shared second-level pages and stable modal geometry, Town shared settings, keyboard tabs, closed-browser zero IPC and modal visibility.');
+  console.log('PASS: workspace selection, migration prompt, cancel and keyboard, draft navigation/discard, independent subagent validation and failed-save drafts, shared second-level pages and stable modal geometry, Town shared settings, keyboard tabs, closed-browser zero IPC and modal visibility.');
 } finally {
   await browser?.close();
   server.kill();

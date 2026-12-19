@@ -20,6 +20,7 @@ export function GeneralSettings({
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [downloadDirectory, setDownloadDirectory] = useState('');
   const [downloadError, setDownloadError] = useState('');
+  const [clearingCache, setClearingCache] = useState(false);
   const [choosingDownload, setChoosingDownload] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -108,6 +109,27 @@ export function GeneralSettings({
             <p className="general-setting-help" role="alert">
               {downloadError}
             </p>
+          )}
+          {app.api.clearClientCache && (
+            <SettingsItem label={t('localCache')} description={t('cacheDescription')}>
+              <button
+                type="button"
+                className="download-setting-change"
+                disabled={clearingCache}
+                onClick={async () => {
+                  setClearingCache(true);
+                  try {
+                    if (await app.api.clearClientCache()) app.toast(t('cacheCleared'));
+                  } catch {
+                    app.toast(t('cacheClearFailed'));
+                  } finally {
+                    setClearingCache(false);
+                  }
+                }}
+              >
+                {t('clearCache')}
+              </button>
+            </SettingsItem>
           )}
         </div>
       </section>

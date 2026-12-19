@@ -27,6 +27,11 @@ export function createMainWindow(options: MainWindowOptions) {
       ? { backgroundColor: '#00000000', vibrancy: 'hud' as const }
       : {}),
   });
+  const syncFullscreen = () =>
+    sendDesktopEvent(window.webContents, 'beings:window-fullscreen', window.isFullScreen());
+  window.on('enter-full-screen', syncFullscreen);
+  window.on('leave-full-screen', syncFullscreen);
+  window.webContents.on('did-finish-load', syncFullscreen);
   // A reload reuses the BrowserWindow's original command-line arguments.
   window.webContents.on('did-finish-load', () =>
     sendDesktopEvent(window.webContents, 'beings:locale-changed', localeRuntime.hostState()),

@@ -1,10 +1,7 @@
-name: Retry paired release publication
+name: Complete the final GitHub Release (v0.1.22)
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Existing version tag, for example v0.1.3'
-        required: true
       build_run_id:
         description: 'Release workflow run whose macOS ARM64, macOS x64 and Windows x64 build jobs succeeded'
         required: true
@@ -14,7 +11,9 @@ on:
         type: string
 permissions:
   contents: read
-concurrency: paired-release-${{ inputs.tag }}
+concurrency: paired-release-v0.1.22
+env:
+  RELEASE_TAG: v0.1.22
 jobs:
   verify-windows:
     if: vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID != ''
@@ -30,19 +29,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.tag }}
           REVIEWER: ${{ vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID }}
           ACTOR_ID: ${{ github.actor_id }}
         run: |
           set -euo pipefail
-          [[ "$ACTOR_ID" == "$REVIEWER" && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$ACTOR_ID" == "$REVIEWER" ]]
           [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]]
           target=$(jq -ber '.[] | select(.platform == "win32") | .target' scripts/release-targets.json)
           base="$(jq -br .name package.json)-${RELEASE_TAG#v}-$target"
           gh release download "$RELEASE_TAG" --dir approved --pattern "$base-Setup.exe" --pattern "$base.zip"
       - name: Verify Windows packages
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
           SOURCE_RUN: ${{ inputs.build_run_id }}
           WINDOWS_DIGEST: ${{ inputs.windows_digest }}
         run: ./scripts/verify-windows-signature.ps1 -ReleaseDirectory approved
@@ -66,7 +63,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ inputs.tag }}
       SOURCE_RUN: ${{ inputs.build_run_id }}
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +75,6 @@ jobs:
       - name: Verify artifact provenance and successful native builds
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || exit 1
           expected_sha=$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")
           workflow_id=$(gh api "repos/$GH_REPO/actions/workflows/release.yml" --jq .id)
@@ -140,23 +135,3 @@ jobs:
             gh release upload "$RELEASE_TAG" release/* --clobber
           fi
           gh release edit "$RELEASE_TAG" --draft=false --latest
-  changelog:
-    needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Publish the desktop changelog and download links
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          CHANGELOG_KEY: ${{ secrets.CHANGELOG_PROD_KEY }}
-        run: node scripts/publish-changelog.mjs "$RELEASE_TAG"

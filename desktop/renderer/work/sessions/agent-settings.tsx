@@ -1,6 +1,7 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { WorkWorkspace } from '../../../shared/work/types';
 import {
   runPolicyLabel,
   workAgentGuides,
@@ -26,6 +27,73 @@ function connectionStatus(agent: WorkAgentConnection) {
       tone: 'muted',
     };
   return { label: t('readyToRun'), tone: 'ready' };
+}
+
+function WorkspaceSetting({ app }: { app: AppModel }) {
+  const [workspace, setWorkspace] = useState<WorkWorkspace>();
+  const [saving, setSaving] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const update = useCallback(
+    async (action?: 'choose' | 'reset') => {
+      const controller = new AbortController();
+      request.current = controller;
+      setSaving(true);
+      try {
+        const next = await app.work.workRequest<WorkWorkspace>(
+          'workspace',
+          action ? 'POST' : 'GET',
+          action ? { action } : undefined,
+          'work',
+          undefined,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) setWorkspace(next);
+      } catch (error) {
+        if (!controller.signal.aborted) app.toastError(error);
+      } finally {
+        if (!controller.signal.aborted) setSaving(false);
+      }
+    },
+    [app],
+  );
+  useEffect(() => {
+    void update();
+    return () => request.current?.abort();
+  }, [update]);
+  return (
+    <section className={styles.workspace} aria-label={t('workWorkspace')}>
+      <SettingsItem
+        label={t('workWorkspace')}
+        description={
+          <>
+            {t('workWorkspaceHelp')}
+            {workspace && <output dir="auto">{workspace.directory}</output>}
+          </>
+        }
+      >
+        <span className={styles.workspaceActions}>
+          {workspace?.custom && (
+            <button
+              className={styles.action}
+              type="button"
+              disabled={saving}
+              onClick={() => void update('reset')}
+            >
+              {t('usePortalWorkspace')}
+            </button>
+          )}
+          <button
+            className={styles.action}
+            type="button"
+            disabled={saving}
+            onClick={() => void update('choose')}
+          >
+            {t('chooseFolder')}
+          </button>
+        </span>
+      </SettingsItem>
+    </section>
+  );
 }
 
 export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: string }) {
@@ -124,6 +192,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
   };
   return (
     <section className={styles.connections} aria-label={t('localExecutors')}>
+      {endpoint && <WorkspaceSetting key={endpoint} app={app} />}
       <div className={styles.toolbar}>
         <h3>{t('localExecutors')}</h3>
         <button

@@ -98,6 +98,7 @@ try {
   await step('chat-render-performance', process.execPath, ['tests/chat/chat-render-performance.mjs']);
   await step('chat-lazy-resources', process.execPath, ['tests/chat/chat-lazy-resources.mjs']);
   await step('settings-navigation', process.execPath, ['tests/app/settings-navigation.mjs']);
+  await step('logs-and-cache', process.execPath, ['tests/app/logs-electron.mjs']);
   await step('plugin-settings-navigation', process.execPath, ['tests/plugins/plugin-settings-navigation.mjs']);
   await step('connectors-network', process.execPath, ['tests/connectors/connectors-network-electron.mjs']);
   await step('connector-workspace-electron', process.execPath, ['tests/connectors/connector-workspace-electron.mjs']);
@@ -144,6 +145,9 @@ try {
   await step('workspace-chat', process.execPath, ['tests/work/work-electron.mjs', '--workspace-chat']);
   await step('message-layout', process.execPath, ['tests/work/work-electron.mjs', '--message-layout']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
+  await step('work-default-directory', process.execPath, ['tests/work/work-electron.mjs', '--work-default-directory']);
+  await step('work-results', process.execPath, ['tests/work/work-electron.mjs', '--work-results']);
+  await step('work-file-links', process.execPath, ['tests/work/work-electron.mjs', '--work-file-links']);
   await step('work-layout', process.execPath, ['tests/work/work-electron.mjs', '--work-layout']);
   await step('work-languages', process.execPath, ['tests/work/work-electron.mjs', '--work-i18n']);
   await step('work-task-goals', process.execPath, ['tests/work/work-electron.mjs', '--work-task-goals']);

@@ -205,7 +205,7 @@ export function WorkSessionTaskDocument({
               {!!delivery?.files.length && (
                 <ul className={workStyles.deliveryFiles}>
                   {delivery.files.map((file) => (
-                    <li key={file.path}>
+                    <li key={file.source || file.path}>
                       <WorkArtifactFile file={file} historical={delivery.historical} />
                     </li>
                   ))}

@@ -5,6 +5,7 @@ import type { ChatState, ChatItem, Message } from '../models/chat';
 import { messageScene, stripSceneTransition } from '../models/scenes';
 import { beingReplyBody } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
+import { imageMessageId } from '../../../shared/chat/content';
 import { messageReferences } from '../attachments/services/messages';
 import { stripClientMessageContext } from '../services/local-file-context';
 import { cleanContent } from '../../shared/lib/clean-content';
@@ -118,6 +119,7 @@ export function historyIdentity(message: HistoryMessage, scene = messageScene(me
         : undefined,
     historySeq: Number(message.seq) || undefined,
     attachmentRef: message.attachmentRef,
+    missingImage: message.missingImage,
     connectorRecords: message.connectorRecords,
     timestamp: formatHistoryTime(message.at),
     createdAt: Number.isFinite(time) ? time : undefined,
@@ -373,6 +375,17 @@ export function createHistoryReconciler(
     return true;
   }
 
+  // The same caption (including an empty one) can belong to unrelated images.
+  function matchesEcho(message: Message, history: Partial<Message>, texts: string[], text: string) {
+    if (
+      message.role === 'user' &&
+      (imageMessageId.test(message.attachmentRef ?? '') ||
+        imageMessageId.test(history.attachmentRef ?? ''))
+    )
+      return message.attachmentRef === history.attachmentRef && message.sceneId === history.sceneId;
+    return texts.includes(text);
+  }
+
   function historyEchoFor(
     role: string,
     texts: string[],
@@ -414,7 +427,7 @@ export function createHistoryReconciler(
         !!item.historySeq &&
         !item.persistedStreamId &&
         item.role === role &&
-        texts.includes(normalizeEcho(item.text, role)),
+        matchesEcho(message, item, texts, normalizeEcho(item.text, role)),
     );
     const exact = candidates.findLast((item) => echoScenesMatch(item, message));
     if (exact || role !== 'being') return exact;
@@ -489,7 +502,9 @@ export function createHistoryReconciler(
     if (message.proactive === undefined && typeof history.proactive === 'boolean')
       message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
+    if (history.missingImage && !message.attachmentRef) message.missingImage = true;
     if (history.attachmentRef && message.attachmentRef !== history.attachmentRef) {
+      message.missingImage = undefined;
       message.attachmentRef = history.attachmentRef;
       options.onUserTextChanged(message);
     }
@@ -614,7 +629,7 @@ export function createHistoryReconciler(
           !echo.message.historySeq &&
           state.items.includes(echo.message) &&
           echo.role === role &&
-          echo.texts.includes(t) &&
+          matchesEcho(echo.message, history, echo.texts, t) &&
           // Full rebuilds also revisit old identical user text. It cannot confirm a
           // submission made after that history cursor was already observed.
           (role !== 'user' || !history.historySeq || history.historySeq > echo.historyFloor),
@@ -693,7 +708,8 @@ export function createHistoryReconciler(
         ? `· ${breathMarkerLabel(message.content)} · ${identity.timestamp} ·`
         : visibleMessageText(role, message.content);
       const historyContentError = !marker && role === 'being' && !message.content.trim();
-      if (!text && !historyContentError && !message.attachmentRef) continue;
+      if (!text && !historyContentError && !message.attachmentRef && !message.missingImage)
+        continue;
       const item: ChatItem = marker
         ? {
             ...identity,

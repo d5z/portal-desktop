@@ -1,10 +1,11 @@
 import { useLocale } from '../../shared/hooks/use-locale';
-import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
 import { CollapsibleMotion } from '../../shared/components/animate-ui/collapsible-motion';
+import { ConfirmationDialog } from '../../shared/components/confirmation-dialog';
 import { PermissionPicker } from '../../shared/components/permission-picker';
 import { SettingsItem, SettingsField } from '../../shared/components/settings-surface';
 import type { AppModel } from '../models/app';
@@ -63,14 +64,28 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
   useEffect(() => {
     if (app.settingsOpen && app.formError) error.current?.focus();
   }, [app.settingsOpen, app.formError]);
-  const imported = Boolean(form?.portalConfigPath);
+  const saved = app.snapshot?.settings;
+  const imported = !!form?.portalConfigPath && !saved?.managedPortalConfig;
+  const [selection, setSelection] = useState<{
+    from: string;
+    to: string;
+    revision: number;
+    submit: boolean;
+  }>();
+  const requestWorkspace = (to: string, submit: boolean) => {
+    if (!imported && saved?.hasToken && saved.workspace && to !== saved.workspace) {
+      setSelection({ from: saved.workspace, to, revision: app.connectionFormRevision, submit });
+    } else if (submit) void app.saveSettings();
+    else app.editForm('workspace', to);
+  };
   return (
     <div id="settings-dialog" className="settings-surface settings-inline-form">
       <form
         id="settings-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void app.saveSettings();
+          if (form?.workspace && !form.workspaceChange) requestWorkspace(form.workspace, true);
+          else void app.saveSettings();
         }}
       >
         <fieldset className="dialog-body settings-fields" disabled={saving}>
@@ -96,7 +111,11 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
             <SettingsField
               label={t('workingDirectory')}
               htmlFor="workspace-input"
-              description={t('workingDirectoryHelp')}
+              description={
+                form?.workspaceChange
+                  ? t(form.workspaceChange.copy ? 'workspaceCopyPending' : 'workspaceSwitchPending')
+                  : t('workingDirectoryHelp')
+              }
             >
               <div className="picker">
                 <input
@@ -112,8 +131,10 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
                   disabled={imported}
                   onClick={() =>
                     void app.run(async () => {
+                      const revision = app.connectionFormRevision;
                       const value = await app.api.choose('workspace');
-                      if (value) app.editForm('workspace', value);
+                      if (value && revision === app.connectionFormRevision)
+                        requestWorkspace(value, false);
                     })
                   }
                 >
@@ -204,6 +225,25 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
           </button>
         </div>
       </form>
+      {selection &&
+        selection.revision === app.connectionFormRevision &&
+        selection.from === saved?.workspace && (
+          <ConfirmationDialog
+            prompt={{
+              title: t('migrateWorkspaceTitle'),
+              message: t('migrateWorkspaceHelp'),
+              detail: t('workspacePaths', { from: selection.from, to: selection.to }),
+              buttons: [commonText('cancel'), t('switchWorkspaceOnly'), t('copyWorkspace')],
+            }}
+            onAnswer={({ response }) => {
+              setSelection(undefined);
+              if (response !== 1 && response !== 2) return;
+              app.editForm('workspace', selection.to);
+              app.editForm('workspaceChange', { from: selection.from, copy: response === 2 });
+              if (selection.submit) void app.saveSettings();
+            }}
+          />
+        )}
     </div>
   );
 });

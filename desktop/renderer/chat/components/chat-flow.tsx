@@ -6,6 +6,7 @@ import {
   useState,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   type ComponentProps,
 } from 'react';
@@ -24,24 +25,38 @@ export function useChatFlow({ state, runtime }: ChatViewProps, following: boolea
   const workState =
     state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits : undefined;
   const progress = workState?.progress;
-  const timelineItems = replyBubbles(
-    sceneItems(
-      withScheduling(
-        state.items.filter((item) => item.kind !== 'message' || !item.queued),
-        state.sceneTasks,
-        state.currentScene,
-        progress,
+  const { historyRevision, historyScope, currentScene, showSbsMessages } = state;
+  const visibleSceneItems = useMemo(
+    () =>
+      sceneItems(
+        withScheduling(
+          state.items.filter((item) => item.kind !== 'message' || !item.queued),
+          state.sceneTasks,
+          currentScene,
+          progress,
+        ),
+        historyScope,
+        currentScene,
+        showSbsMessages,
       ),
-      state.historyScope,
-      state.currentScene,
-      state.showSbsMessages,
-    ),
+    // state.items & sceneTasks structural changes always bump historyRevision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [historyRevision, progress, historyScope, currentScene, showSbsMessages],
+  );
+  const timelineItems = replyBubbles(visibleSceneItems);
+  const placedItems = useMemo(
+    () => (state.historyLoading ? [] : placeReplyActivity(timelineItems)),
+    [state.historyLoading, timelineItems],
   );
   const letter = useContext(LetterArchive);
   const main = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
-  const history = state.historyLoading ? [] : placeReplyActivity(timelineItems);
+  const letterAt = main && !state.historyLoading ? letter?.at : undefined;
+  const history = useMemo(
+    () => (letterAt === undefined ? placedItems : withLetterHistory(placedItems, letterAt)),
+    [placedItems, letterAt],
+  );
   const historyWindow = useHistoryWindow(
-    main && letter && !state.historyLoading ? withLetterHistory(history, letter.at) : history,
+    history,
     JSON.stringify([
       state.historyEpoch,
       state.historyScope,
@@ -50,8 +65,12 @@ export function useChatFlow({ state, runtime }: ChatViewProps, following: boolea
     ]),
     following,
     runtime.loadOlderHistory,
+    runtime.hydrateTranscript,
   );
-  const groupedMessages = groupVisibleMessages(historyWindow.items);
+  const groupedMessages = useMemo(
+    () => groupVisibleMessages(historyWindow.items),
+    [historyWindow.items],
+  );
   return { workState, progress, timelineItems, historyWindow, groupedMessages };
 }
 
@@ -105,12 +124,20 @@ export function ChatFlow({
   const previous = useRef<{ scope: string; tail?: string } | null>(null);
   useLayoutEffect(() => {
     // Only animate a new suffix. Paging, switching scenes and stream patches reuse rows.
+    if (state.historyLoading) {
+      previous.current = null;
+      return;
+    }
     const last = previous.current;
     const end = visibleItems.findLastIndex(
       (item) =>
         item.kind === 'message' &&
         item.role !== 'system' &&
-        (item.text || item.attachmentUploads?.length || item.attachmentViews?.length),
+        (item.text ||
+          item.attachmentRef ||
+          item.missingImage ||
+          item.attachmentUploads?.length ||
+          item.attachmentViews?.length),
     );
     const tail = visibleItems[end]?.id;
     previous.current = { scope, tail };
@@ -134,7 +161,11 @@ export function ChatFlow({
       if (
         item.kind !== 'message' ||
         item.role === 'system' ||
-        (!item.text && !item.attachmentUploads?.length && !item.attachmentViews?.length) ||
+        (!item.text &&
+          !item.attachmentRef &&
+          !item.missingImage &&
+          !item.attachmentUploads?.length &&
+          !item.attachmentViews?.length) ||
         (!item.streaming &&
           state.sendingMessageId !== item.id &&
           (item.historySeq || !item.createdAt || Math.abs(now - item.createdAt) > 2000))

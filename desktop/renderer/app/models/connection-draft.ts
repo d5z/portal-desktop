@@ -17,6 +17,7 @@ export class ConnectionDraft {
       | 'clientSettingsOpen'
       | 'saving'
       | 'formError'
+      | 'portalError'
       | 'settingsRoute'
       | 'connectionFormRevision'
       | 'applySnapshot'
@@ -119,7 +120,9 @@ export class ConnectionDraft {
   editForm = <K extends keyof SaveSettings>(key: K, value: SaveSettings[K]) => {
     const app = this.app;
     if (!app.form) return;
-    app.form = { ...app.form, [key]: value };
+    const next = { ...app.form, [key]: value };
+    if (key === 'workspace' && value !== app.form.workspace) delete next.workspaceChange;
+    app.form = next;
     if (key === 'portalName') this.nameEdited = true;
     if (key === 'permissionMode') this.permissionModeEdited = true;
     app.changed();
@@ -164,7 +167,10 @@ export class ConnectionDraft {
           throw new Error(t('subagentSaveFailed'));
       }
       this.close();
-      app.applySnapshot(next, true);
+      app.portalError = '';
+      // A Portal restart must not discard the current chat's in-memory draft.
+      // applySnapshot already replaces the chat when the Being changes.
+      app.applySnapshot(next, app.snapshot?.chatScene?.scene_id !== next.chatScene?.scene_id);
       if (app.settingsRoute === 'connection' || app.settingsRoute === 'portal') {
         this.showSettings();
         app.toast(t('settingsSavedPortalLabel', { label: portalStatus(next).label }));

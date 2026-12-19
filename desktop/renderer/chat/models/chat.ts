@@ -62,12 +62,14 @@ export interface Message extends MessageScene {
   label: string;
   consecutive: boolean;
   attachmentRef?: string;
+  missingImage?: boolean;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];
   attachmentEndpoint?: string;
   attachmentUploads?: {
     name: string;
     size: number;
     mime?: string;
+    direct?: boolean;
     blob?: Blob;
     progress?: import('../attachments/services/transfer').UploadProgress;
   }[];
@@ -330,6 +332,7 @@ export interface ChatRuntime {
     record: import('../../../shared/chat/connectors').ChatConnectorRecord,
   ): void;
   observeTranscript(ids: string[], following: () => boolean): () => void;
+  hydrateTranscript?(ids: string[], signal?: AbortSignal): Promise<void>;
   loadOlderHistory(before?: number, signal?: AbortSignal): Promise<number | null>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   legacyHistoryAvailable(): Promise<boolean>;

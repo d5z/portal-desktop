@@ -32,6 +32,10 @@ Choose **Settings → Appearance & reading → Message layout → Flow** to give
 
 Choose **Settings → General → Display language** for English, Simplified Chinese or the system preference. The new language takes effect immediately without restarting the desktop app. With no explicit preference, the app uses the first supported system language and falls back to English.
 
+Choose **Settings → General → Local cache → Clear cache** to review the network cache estimate and clear network and code caches for the client and built-in browser. You can also select downloaded installers for the current and earlier versions. Cleanup preserves sign-ins, offline site data, chats, Work items, plugins and rollback copies. Keep the client data directory intact.
+
+After a successful update, the client removes the downloaded installer. Quitting before installation discards the staged download, so the next attempt downloads it again. On macOS, the client retains the latest rollback copy and leaves older backups without matching update records untouched.
+
 | View | What you can do |
 | --- | --- |
 | Chat | Switch conversations, keep drafts, queue messages, use interactive responses, search history, quote replies, attach files and inspect tool activity |

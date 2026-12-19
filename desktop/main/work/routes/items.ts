@@ -438,8 +438,9 @@ export async function itemRequest(
     const folder = await realpath(path.dirname(file.source)).catch(() => '');
     const directory =
       data.results.find((result) => result.id === run.resultId)?.workdir ||
+      item.executionDirectory?.directory ||
       item.workspace?.directory ||
-      project?.directory;
+      (item.useWorkDirectory ? undefined : project?.directory);
     if (!directory || !folder || !directoryProject([{ directory }], folder))
       throw new AgentError(t('originalFolderMoved'), 409);
     const { name, ext } = path.parse(file.source);
@@ -515,8 +516,9 @@ export async function itemRequest(
         const directory =
           data.results.find((result) => result.id === lastResult?.resultId)?.workdir ||
           snapshot.tasks.find((task) => task.id === taskId)?.workdir ||
+          item.executionDirectory?.directory ||
           item.workspace?.directory ||
-          project?.directory;
+          (item.useWorkDirectory ? undefined : project?.directory);
         if (!directory) throw new AgentError(t('artifactFolderRequired'), 400);
         const file = await realpath(path.resolve(directory, value)).catch(() => '');
         if (!file || !directoryProject([{ directory }], file) || !(await stat(file)).isFile())

@@ -10,6 +10,12 @@ import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCommandHint, workPageHint } from '../../shared/work/prompts';
 import { attachmentContextHeading, attachmentMessageId } from '../../shared/chat/guide';
+import {
+  chatText,
+  historyText,
+  imageMessageId,
+  MAX_CHAT_REQUEST_BYTES,
+} from '../../shared/chat/content';
 import { SceneGuides, sceneKey } from './scene-guide';
 
 // i18n-ignore: Work source marker stored in Heart history.
@@ -137,20 +143,23 @@ export class ChatProxy {
           role: string;
           seq: number;
           scene_id: string;
-          content: string;
+          content: unknown;
           scene_meta?: { client_ref?: string; guide?: string };
         }[];
       };
       const current = this.getConnection();
       if (lookup.aborted || !current || sceneKey(current, sceneId) !== key) return;
-      const users = data.messages?.filter(
-        (row) =>
-          row.role === 'user' &&
-          row.scene_id === sceneId &&
-          Number.isSafeInteger(row.seq) &&
-          row.seq > 0 &&
-          typeof row.content === 'string',
-      );
+      const users = data.messages?.flatMap((row) => {
+        if (
+          row.role !== 'user' ||
+          row.scene_id !== sceneId ||
+          !Number.isSafeInteger(row.seq) ||
+          row.seq <= 0
+        )
+          return [];
+        const content = historyText(row.content);
+        return content === undefined ? [] : [{ ...row, content }];
+      });
       const matches = marker
         ? users?.filter(
             (row) =>
@@ -359,11 +368,17 @@ export class ChatProxy {
         }
       }
       if (isChatSend && scene) {
-        let message;
+        if (body instanceof ArrayBuffer && body.byteLength > MAX_CHAT_REQUEST_BYTES) {
+          clearTimeout(timeout);
+          cleanup();
+          return Response.json({ error: t('attachmentTooLarge') }, { status: 413 });
+        }
+        let message, text;
         try {
           message = JSON.parse(new TextDecoder().decode(body as ArrayBuffer));
+          text = chatText(message);
           if (
-            typeof message?.message !== 'string' ||
+            text === undefined ||
             (message.scene_meta?.guide !== undefined &&
               (typeof message.scene_meta.guide !== 'string' ||
                 message.scene_meta.guide.length > 512000))
@@ -379,20 +394,23 @@ export class ChatProxy {
         const meta = message.scene_meta;
         let context: string = meta?.guide ?? '';
         let clientRef =
-          typeof meta?.client_ref === 'string' && attachmentMessageId.test(meta.client_ref)
+          typeof meta?.client_ref === 'string' &&
+          (attachmentMessageId.test(meta.client_ref) ||
+            (message.content && imageMessageId.test(meta.client_ref)))
             ? meta.client_ref
             : undefined;
         const key = sceneKey(connection, scene.scene_id);
-        const paths = clientRef
-          ? await this.attachmentSources?.sourcePaths(
-              connection.endpoint,
-              key,
-              meta.attachment_sources,
-              controller.signal,
-            )
-          : undefined;
+        const paths =
+          clientRef && attachmentMessageId.test(clientRef)
+            ? await this.attachmentSources?.sourcePaths(
+                connection.endpoint,
+                key,
+                meta.attachment_sources,
+                controller.signal,
+              )
+            : undefined;
         controller.signal.throwIfAborted();
-        const splits = this.onWorkSplit ? submittedWorkSplits(message.message) : [];
+        const splits = this.onWorkSplit ? submittedWorkSplits(text) : [];
         if (splits.length) {
           const refs = [];
           for (const split of splits) {
@@ -416,7 +434,7 @@ export class ChatProxy {
           // i18n-ignore: Work source reference for this turn only.
           sourceHint = `${sourcePrefix}${reference}。创建或更新任务、目标时传 sourceRef。`;
         }
-        this.chatSends.set(controller, { key, digest: messageDigest(message.message), reference });
+        this.chatSends.set(controller, { key, digest: messageDigest(text), reference });
         guide = this.guides.prepare(
           key,
           scene,
@@ -431,6 +449,12 @@ export class ChatProxy {
           scene_id: scene.scene_id,
           scene_meta: guide.scene_meta,
         });
+        if (Buffer.byteLength(body) > MAX_CHAT_REQUEST_BYTES) {
+          guide.finish(false);
+          clearTimeout(timeout);
+          cleanup();
+          return Response.json({ error: t('attachmentTooLarge') }, { status: 413 });
+        }
         upstream.headers.set('content-type', 'application/json');
       }
       const response = await this.fetchUpstream(upstream.url, {

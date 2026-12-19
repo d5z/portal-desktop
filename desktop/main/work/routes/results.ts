@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { workResultFileUrl, workResultPath } from '../../../shared/work/location';
 import { workInputs } from '../../../shared/work/domain';
 import { t } from '../../locales/work';
 import { pluginWorkResult } from '../plugin-views';
@@ -6,9 +8,6 @@ import type { PluginWorkResultPage } from '../../../../plugins/sdk';
 import { workReadDelivery, workReadExcerpt, workReadPage, workReadText } from '../reads';
 import { resultPage, resultWithPortalCallback } from '../queries/results';
 import type { WorkEndpoint, WorkState } from '../runtime';
-
-export const workResultPath =
-  /^\/api\/work\/results\/(?!read(?:\/|$))((?:[A-Za-z0-9_:-]|%3[Aa]){1,320})(?:\/files\/(\d+))?$/;
 
 export function workSourceResponse(
   sceneId: string | undefined,
@@ -33,10 +32,32 @@ export async function resultRequest(
     const data = await ctx.items.read(runtime.endpoint);
     const result = data.results.find((row) => row.id === decodeURIComponent(resultPath[1]));
     if (!result) throw new AgentError(t('resultNotFound'), 404);
+    const fileUrl = (index: number) => workResultFileUrl(result.id, index);
     if (resultPath[2] !== undefined) {
       const file = result.files?.[Number(resultPath[2])];
       if (!file) throw new AgentError(t('archivedFileNotFound'), 404);
-      return Response.json({ path: file.path }, { headers });
+      // Snapshots are stored by content hash. Rebuild links from this delivery only.
+      const links: [string, string][] = [];
+      if (file.source && /\.(md|markdown)$/i.test(file.name)) {
+        const directory = path.dirname(file.source);
+        result.files?.forEach((other, index) => {
+          if (!other.source || other === file) return;
+          const relative = path.relative(directory, other.source).split(path.sep).join('/');
+          const url = fileUrl(index);
+          links.push([relative, url], [other.source.split(path.sep).join('/'), url]);
+          if (result.archivedWorkdir && result.workdir) {
+            const original = path.join(
+              result.archivedWorkdir,
+              path.relative(result.workdir, other.source),
+            );
+            links.push([original.split(path.sep).join('/'), url]);
+          }
+        });
+      }
+      return Response.json(
+        { path: file.path, links: links.length ? links : undefined },
+        { headers },
+      );
     }
     if (view === 'source') {
       const item = data.items.find((row) => row.id === result.workItemId);
@@ -62,7 +83,7 @@ export async function resultRequest(
           sha256: file.sha256,
           path: file.path,
           source: file.source,
-          url: `beings://desktop/api/work/results/${encodeURIComponent(result.id)}/files/${index}`,
+          url: fileUrl(index),
         })),
       ];
       return Response.json(workReadPage(rows, url.searchParams.get('cursor')), { headers });

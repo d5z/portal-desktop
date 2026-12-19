@@ -208,8 +208,8 @@ try {
   await frame.getByText('底部向下滚动后继续推送', {exact:true}).waitFor();
   await expectBottom('Downward wheel at bottom retains follow');
   const tinyBefore = await messages.evaluate(el => el.scrollTop);
-  await page.mouse.wheel(0, -5);
-  await child().waitForFunction(top => document.querySelector('#messages').scrollTop < top - 2, tinyBefore);
+  await page.mouse.wheel(0, -1);
+  await child().waitForFunction(top => document.querySelector('#messages').scrollTop < top, tinyBefore);
   const tinyTop = await messages.evaluate(el => el.scrollTop);
   event(heldResponse, 'content_block_delta', {delta:{text:'\n\n轻微上翻时不抢回底部'}});
   await frame.getByText('轻微上翻时不抢回底部', {exact:true}).waitFor();

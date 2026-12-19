@@ -45,17 +45,19 @@ function JsonValue({
   );
 }
 export function TextFile({
+  fileLinks,
   extension,
   text,
   source,
 }: {
+  fileLinks?: ReadonlyMap<string, string>;
   extension: string;
   text: string;
   source: boolean;
 }) {
   if (source) return <pre>{text}</pre>;
   if (extension === 'md' || extension === 'markdown')
-    return <Markdown content={text} intelligentUI={false} />;
+    return <Markdown fileLinks={fileLinks} content={text} intelligentUI={false} />;
   if (extension === 'json') {
     try {
       return (

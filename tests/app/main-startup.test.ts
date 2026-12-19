@@ -27,13 +27,13 @@ vi.mock('../../desktop/main/app/window', () => ({ createMainWindow: vi.fn() }));
 // Native taskbar workers are covered separately; this fixture has no real HWND.
 vi.mock('../../desktop/main/app/taskbar-icons', () => ({ installWindowsTaskbarIcons: vi.fn() }));
 
-it.each(['normal', 'manual installer', 'test build update'] as const)('initializes one usable window and allows it to close during %s shutdown', async shutdown => {
+it.each(['normal', 'manual installer', 'test build update', 'quit after download'] as const)('initializes one usable window and allows it to close during %s shutdown', async shutdown => {
   vi.resetModules();
   vi.clearAllMocks();
   fixture.windows = [];
   fixture.directory = await mkdtemp(path.join(os.tmpdir(), 'portal-window-startup-'));
   vi.stubEnv('PORTAL_DESKTOP_USER_DATA', fixture.directory);
-  vi.stubEnv('PORTAL_DESKTOP_TEST_SUFFIX', shutdown === 'test build update' ? '-test.2' : '');
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_SUFFIX', shutdown === 'test build update' || shutdown === 'quit after download' ? '-beta.2' : '');
   const { SettingsStore } = await import('../../desktop/main/app/settings');
   const { BackgroundPortal } = await import('../../desktop/main/portal/background');
   const { app, protocol, dialog, ipcMain, net, shell } = await import('electron');
@@ -44,7 +44,6 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
   const reuse = vi.spyOn(SettingsStore.prototype, 'reusePortalConfig');
   vi.spyOn(BackgroundPortal.prototype, 'discover').mockRejectedValueOnce(new Error('spawn powershell.exe ENOENT'));
   vi.stubGlobal('MAIN_WINDOW_VITE_DEV_SERVER_URL', undefined);
-  vi.stubGlobal('PORTAL_DESKTOP_UPDATE_REPOSITORY', 'fixture/releases');
   const protocolReadyAtCreation: boolean[] = [];
   vi.mocked(createMainWindow).mockImplementation(options => {
     protocolReadyAtCreation.push(vi.mocked(protocol.handle).mock.calls.length > 0);
@@ -124,21 +123,36 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
         closingStates.push(vi.mocked(createMainWindow).mock.calls[0][0].isQuitting());
       }
     });
-    if (shutdown === 'test build update') {
+    if (shutdown === 'test build update' || shutdown === 'quit after download') {
       const installer = await import('../../desktop/main/updates/manual-installer');
       const handoff = Object.assign(vi.fn(async () => {}), { discard: vi.fn(async () => {}) });
       const stage = vi.spyOn(installer, 'stageInstaller').mockResolvedValue(handoff);
+      const downloadUrl = 'https://beings.town/api/v1/desktop/releases/v0.1.6-beta.3/assets/fixture/download';
       vi.mocked(net.fetch).mockResolvedValueOnce(Response.json({
-        tag_name: 'v0.1.6', assets: [{ name: installer.assetName('0.1.6') }, { name: 'SHA256SUMS.txt' }],
+        update_available: true, release: {
+          tag: 'v0.1.6-beta.3', version: '0.1.6-beta.3', channel: 'beta',
+          artifact: { asset_id: 'fixture', name: installer.assetName('0.1.6-beta.3'), platform: process.platform,
+            arch: process.arch, kind: process.platform === 'darwin' ? 'archive' : 'installer',
+            download_url: downloadUrl, sha256: 'a'.repeat(64), size: 123 },
+        },
       }));
       fixture.packaged = true;
       await expect(handlers.get('beings:check-updates')!(request as never)).resolves.toMatchObject({
-        phase: 'available', currentVersion: '0.1.6-test.2', latestVersion: '0.1.6',
+        phase: 'available', currentVersion: '0.1.6-beta.2', latestVersion: '0.1.6-beta.3',
       });
-      await handlers.get('beings:download-update')!(request as never);
-      expect(stage.mock.calls[0].slice(1, 3)).toEqual(['0.1.6', 'fixture/releases']);
-      await handlers.get('beings:install-update')!(request as never);
-      expect(handoff).toHaveBeenCalledOnce();
+      await expect(handlers.get('beings:download-update')!(request as never, '0.1.6')).rejects.toThrow();
+      expect(stage).not.toHaveBeenCalled();
+      await handlers.get('beings:download-update')!(request as never, '0.1.6-beta.3');
+      expect(stage.mock.calls[0].slice(1, 3)).toEqual(['0.1.6-beta.3', { downloadUrl, size: 123, sha256: 'a'.repeat(64) }]);
+      if (shutdown === 'quit after download') {
+        app.quit();
+        await vi.waitFor(() => expect(handoff.discard).toHaveBeenCalledOnce());
+        expect(handoff).not.toHaveBeenCalled();
+      } else {
+        await handlers.get('beings:install-update')!(request as never);
+        expect(handoff).toHaveBeenCalledOnce();
+        expect(handoff.discard).not.toHaveBeenCalled();
+      }
     } else if (shutdown === 'manual installer') {
       app.emit('second-instance', {}, ['portal-desktop.exe', '--prepare-installer=0.1.9']);
     } else {
@@ -146,8 +160,8 @@ it.each(['normal', 'manual installer', 'test build update'] as const)('initializ
     }
     await vi.waitFor(() => expect(closingStates).toHaveLength(1));
     expect(closingStates).toEqual([true]);
-    if (shutdown !== 'normal') {
-      const target = shutdown === 'test build update' ? '0.1.6' : '0.1.9';
+    if (shutdown === 'manual installer' || shutdown === 'test build update') {
+      const target = shutdown === 'test build update' ? '0.1.6-beta.3' : '0.1.9';
       expect(JSON.parse(await readFile(path.join(fixture.directory, 'client-install.json'), 'utf8'))).toMatchObject({ from: '0.1.6', target });
     }
   } finally {

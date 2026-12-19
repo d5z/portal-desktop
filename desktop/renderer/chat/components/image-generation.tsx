@@ -152,10 +152,48 @@ function GenerationDither() {
   return <canvas ref={canvas} className="image-generation-dither" aria-hidden="true" />;
 }
 
+const settledGenerationSnapshots = new Map<string, GenerationSnapshot>();
+const seenGenerationImages = new Set<string>();
+function generationCacheKey(endpoint: string, being: string, job: ImageGenerationJob) {
+  return `${endpoint}\0${being}\0${job.generation_id || job.client_request_id}`;
+}
+function readSettledGeneration(key: string) {
+  const cached = settledGenerationSnapshots.get(key);
+  if (!cached) return undefined;
+  settledGenerationSnapshots.delete(key);
+  settledGenerationSnapshots.set(key, cached);
+  return cached;
+}
+function rememberSettledGeneration(key: string, snapshot?: GenerationSnapshot) {
+  if (
+    !snapshot ||
+    (snapshot.status !== 'failed' &&
+      !(snapshot.status === 'succeeded' && snapshot.outputs.length > 0))
+  )
+    return;
+  settledGenerationSnapshots.delete(key);
+  settledGenerationSnapshots.set(key, snapshot);
+  while (settledGenerationSnapshots.size > 128) {
+    const oldest = settledGenerationSnapshots.keys().next().value;
+    if (oldest === undefined) break;
+    settledGenerationSnapshots.delete(oldest);
+  }
+}
+function rememberSeenGenerationImage(src: string) {
+  seenGenerationImages.delete(src);
+  seenGenerationImages.add(src);
+  while (seenGenerationImages.size > 256) {
+    const oldest = seenGenerationImages.values().next().value;
+    if (oldest === undefined) break;
+    seenGenerationImages.delete(oldest);
+  }
+}
+
 function GeneratedPhoto({
   src,
   name,
   loaded,
+  seen,
   onLoad,
   onError,
   children,
@@ -163,12 +201,18 @@ function GeneratedPhoto({
   src: string;
   name: string;
   loaded: boolean;
+  seen?: boolean;
   onLoad(): void;
   onError(): void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
-    <div className="image-generation-photo" data-loaded={loaded} aria-busy={!loaded}>
+    <div
+      className="image-generation-photo"
+      data-loaded={loaded}
+      data-seen={seen || undefined}
+      aria-busy={!loaded}
+    >
       <RemoteImage src={src} name={name} onLoad={onLoad} onError={onError} />
       {!loaded && (
         <div className="image-generation-loading">
@@ -194,23 +238,41 @@ function ImageGenerationCard({
   statusInActions: boolean;
   multiple: boolean;
 }) {
-  const { ref, ready } = useNearViewport<HTMLElement>();
-  const [state, setState] = useState<GenerationViewState>({ busy: true, canQuery: false });
+  const cacheKey = generationCacheKey(endpoint, being, job);
+  const cachedSnapshot = readSettledGeneration(cacheKey);
+  const { ref, ready } = useNearViewport<HTMLElement>(Boolean(cachedSnapshot));
+  const [state, setState] = useState<GenerationViewState>(() =>
+    cachedSnapshot
+      ? { snapshot: cachedSnapshot, busy: false, canQuery: false }
+      : { busy: true, canQuery: false },
+  );
+  const [refreshAttempt, setRefreshAttempt] = useState(0);
   const [imageAttempt, setImageAttempt] = useState(0);
-  const [loadedImages, setLoadedImages] = useState<Record<string, number>>({});
+  const [loadedImages, setLoadedImages] = useState<Record<string, number>>(() => {
+    if (!cachedSnapshot || cachedSnapshot.status !== 'succeeded') return {};
+    const initial: Record<string, number> = {};
+    for (const output of cachedSnapshot.outputs) {
+      if (seenGenerationImages.has(output.view_url)) initial[output.view_url] = 0;
+    }
+    return initial;
+  });
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const watcher = useRef<ReturnType<typeof watchImageGeneration> | null>(null);
   const query = useContext(GenerationQueryContext) ?? imageGenerationQuery;
   useEffect(() => {
     if (!ready) return;
+    if (refreshAttempt === 0 && readSettledGeneration(cacheKey)) return;
     setFailedImage(null);
-    const current = watchImageGeneration(job, query(endpoint, being), setState);
+    const current = watchImageGeneration(job, query(endpoint, being), (next) => {
+      rememberSettledGeneration(cacheKey, next.snapshot);
+      setState(next);
+    });
     watcher.current = current;
     return () => {
       current.stop();
       watcher.current = null;
     };
-  }, [job, endpoint, being, ready, query]);
+  }, [job, endpoint, being, ready, query, cacheKey, refreshAttempt]);
   const snapshot = state.snapshot;
   useEffect(() => {
     report(job.client_request_id, snapshot);
@@ -258,7 +320,15 @@ function ImageGenerationCard({
         },
       }
     : state.canQuery || (snapshot?.status === 'succeeded' && !outputs.length)
-      ? { label: t('checkStatusAgain'), disabled: state.busy, run: () => watcher.current?.retry() }
+      ? {
+          label: t('checkStatusAgain'),
+          disabled: state.busy,
+          run: () => {
+            settledGenerationSnapshots.delete(cacheKey);
+            if (watcher.current) watcher.current.retry();
+            else setRefreshAttempt((n) => n + 1);
+          },
+        }
       : undefined;
   const status = !active && ((ready && (!outputs.length || imageFailed)) || state.notice) && (
     <ChatStatusRow
@@ -279,7 +349,8 @@ function ImageGenerationCard({
     document.documentElement.dataset.chatHost === 'desktop';
   const photos = outputs.map(({ view_url: src }, index) => {
     const key = `${src}:${imageAttempt}`;
-    const loaded = loadedImages[src] === imageAttempt;
+    const alreadySeen = seenGenerationImages.has(src);
+    const loaded = loadedImages[src] === imageAttempt || (imageAttempt === 0 && alreadySeen);
     const download = loaded && (
       <ImageGenerationDownload
         key={key}
@@ -296,11 +367,13 @@ function ImageGenerationCard({
           src={src}
           name={job.title}
           loaded={loaded}
-          onLoad={() =>
+          seen={alreadySeen}
+          onLoad={() => {
+            rememberSeenGenerationImage(src);
             setLoadedImages((previous) =>
               previous[src] === imageAttempt ? previous : { ...previous, [src]: imageAttempt },
-            )
-          }
+            );
+          }}
           onError={() => setFailedImage(src)}
         >
           {!grouped && download}
@@ -330,7 +403,7 @@ function ImageGenerationCard({
           {grouped && photos.map(({ download }) => download)}
         </>
       ) : (
-        active && (
+        (active || !ready) && (
           <div
             className="image-generation-placeholder"
             data-active={active}
@@ -342,10 +415,12 @@ function ImageGenerationCard({
                   ? 'running'
                   : 'queued'
             }
-            aria-busy="true"
+            aria-busy={active || undefined}
           >
-            <GenerationDither />
-            <span className="image-generation-progress" role="progressbar" aria-label={label} />
+            {active && <GenerationDither />}
+            {active && (
+              <span className="image-generation-progress" role="progressbar" aria-label={label} />
+            )}
           </div>
         )
       )}
@@ -385,7 +460,16 @@ const ImageGenerationMessage = memo(
   }) {
     useLocale();
 
-    const [completed, setCompleted] = useState<Record<string, GenerationSnapshot | undefined>>({});
+    const [completed, setCompleted] = useState<Record<string, GenerationSnapshot | undefined>>(
+      () => {
+        const initial: Record<string, GenerationSnapshot | undefined> = {};
+        for (const job of receipt.jobs) {
+          const cached = readSettledGeneration(generationCacheKey(endpoint, receipt.being_id, job));
+          if (cached) initial[job.client_request_id] = cached;
+        }
+        return initial;
+      },
+    );
     const report = useCallback(
       (key: string, value: GenerationSnapshot | undefined) =>
         setCompleted((previous) =>

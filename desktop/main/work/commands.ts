@@ -309,7 +309,12 @@ type WorkAction = readonly [
 ];
 
 const examples = localized(() =>
-  workToolExamples(t('taskTitleExample'), t('taskGoalExample'), t('followUpExample')),
+  workToolExamples(
+    t('goalExample'),
+    t('taskTitleExample'),
+    t('taskGoalExample'),
+    t('followUpExample'),
+  ),
 );
 
 const item_id = 'work_example';
@@ -327,11 +332,7 @@ const workCliGroups = localized(
           plan: ['plan', t('planGoalHelp'), { input: {} }],
           list: ['goals', t('listGoalsHelp'), { input: {} }],
           get: ['goal <goal_id>', t('getGoalHelp'), { input: { goal_id } }],
-          create: [
-            'create-goal --input',
-            t('createGoalHelp'),
-            { input: { title: t('goalExample') } },
-          ],
+          create: ['create-goal --input', t('createGoalHelp'), examples()['goal.create']],
           update: [
             'update-goal --input',
             t('updateGoalHelp'),

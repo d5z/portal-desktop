@@ -18,7 +18,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AppModel } from '../models/app';
 import { useModel } from '../../shared/hooks/use-model';
-import { UpdateProgress } from './update-progress';
+import { UpdateMenu, UpdateProgress } from './update-progress';
 import { PortalStatus, portalStatus, portalDisplayName } from '../../portal/status';
 import { GettingStarted } from './getting-started';
 import { SceneCreationForm } from './scene-creation-form';
@@ -91,8 +91,6 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const sceneTitle = app.chatSceneTitle(scene?.scene_id);
   const sessions = app.snapshot?.chatSessions ?? [];
   const canCreateScene = app.canCreateChatScene;
-  const checkingUpdate = app.updates.checking || app.updates.state?.phase === 'checking';
-  const updateActivity = app.updates.state?.activity;
   const localStatus = portalStatus(app.snapshot);
   const downloadUpdate = () => {
     toggle(false, true);
@@ -156,9 +154,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
           label={t('refreshBeingChat')}
           disabled={!app.chatSource || app.chatLoading}
           aria-busy={app.chatLoading}
-          onClick={() => {
-            if (app.snapshot) app.applySnapshot(app.snapshot, true);
-          }}
+          onClick={app.refreshChat}
         >
           <Icon name="refresh" />
         </IconButton>
@@ -195,7 +191,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
               const button = (event.target as Element).closest('button');
               if (
                 button &&
-                button.id !== 'check-updates' &&
+                button.dataset.updateChannel === undefined &&
                 button !== helpButton.current &&
                 button !== backButton.current
               )
@@ -291,39 +287,16 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                             ›
                           </span>
                         </button>
-                        <button
-                          id="check-updates"
-                          disabled={
-                            checkingUpdate ||
-                            Boolean(updateActivity && updateActivity.phase !== 'ready')
-                          }
-                          onClick={() => {
-                            if (updateActivity?.phase === 'ready') {
-                              toggle(false, true);
-                              void app.run(() => app.api.installUpdate());
-                            } else if (app.updates.state?.phase === 'available') {
-                              downloadUpdate();
-                            } else void app.updates.check();
+                        <UpdateMenu
+                          state={app.updates.state}
+                          checking={app.updates.checking}
+                          onCheck={(channel) => void app.updates.check(channel)}
+                          onDownload={downloadUpdate}
+                          onInstall={() => {
+                            toggle(false, true);
+                            void app.run(() => app.api.installUpdate());
                           }}
-                        >
-                          <Icon name="menu-update" className="options-icon" />
-                          <span>
-                            {updateActivity?.phase === 'ready'
-                              ? t('installUpdate')
-                              : updateActivity
-                                ? updateActivity.phase === 'installing'
-                                  ? t('installing')
-                                  : t('downloadingUpdate')
-                                : checkingUpdate
-                                  ? t('checkingForUpdates')
-                                  : app.updates.state?.phase === 'available'
-                                    ? t('downloadUpdate')
-                                    : t('checkForUpdates')}
-                          </span>
-                          {app.updates.state?.phase === 'available' && (
-                            <small>v{app.updates.state.latestVersion}</small>
-                          )}
-                        </button>
+                        />
                         <button
                           type="button"
                           id="open-changelog"

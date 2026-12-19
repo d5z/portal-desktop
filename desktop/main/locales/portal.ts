@@ -187,6 +187,30 @@ export const messages = {
     en: '{message} Selecting Use Client Portal will stop the identified service and its supervisor.',
     zh: '{message} 点击「使用客户端 Portal」将关闭已识别的旧服务及其守护程序。',
   },
+  workspaceNotEmpty: {
+    en: 'Choose an empty folder to copy your files. The original files are unchanged.',
+    zh: '迁移需要空目录。请选择空文件夹，原文件已保留。',
+  },
+  workspaceChanged: {
+    en: 'The folders differ. Check for changes and retry with an empty folder. Originals are preserved.',
+    zh: '两份目录内容不一致，请核对改动后使用空目录重试。原件已保留。',
+  },
+  workspaceNested: {
+    en: 'Choose a folder outside the current working directory.',
+    zh: '请选择当前工作目录以外的文件夹。',
+  },
+  workspaceTargetChanged: {
+    en: 'The selected folder no longer points to the migration destination. Restore the original path before retrying.',
+    zh: '所选目录已不再指向迁移目标，请恢复原路径后重试。',
+  },
+  workspaceConfigInvalid: {
+    en: 'Could not read the Portal configuration. The working directory was not changed.',
+    zh: '无法读取 Portal 配置，工作目录未更改。',
+  },
+  externalWorkspace: {
+    en: 'The working directory is set in the external Portal configuration.',
+    zh: '请在外部 Portal 配置文件中修改工作目录。',
+  },
   invalidSettings: { en: 'Invalid settings.', zh: '无效的设置。' },
   invalidEnabled: { en: 'Invalid subagent activation state', zh: '无效的 subagent 开关状态' },
   invalidModelSource: { en: 'Invalid subagent model source', zh: '无效的 subagent 模型来源' },

@@ -46,9 +46,10 @@ const historicalSetup = process.env.PORTAL_DESKTOP_BASELINE_SETUP;
 if (process.env.PORTAL_DESKTOP_REQUIRE_HISTORICAL_BASELINE === '1') {
   assert(historicalSetup && process.env.PORTAL_DESKTOP_BASELINE_VERSION, 'Release validation requires a verified historical installer and version.');
 }
+// Artifact builds need a valid older fixture even when the new patch number is zero.
 const previous = historicalSetup
   ? (process.env.PORTAL_DESKTOP_BASELINE_VERSION || path.basename(historicalSetup).match(/^portal-desktop-(\d+\.\d+\.\d+)-windows-x64-Setup\.exe$/)?.[1])
-  : pkg.version.replace(/\d+$/, value => String(Number(value) - 1));
+  : '0.0.1';
 assert(previous, 'Specify PORTAL_DESKTOP_BASELINE_VERSION for a historical installer with a nonstandard filename.');
 assert.match(previous, /^\d+\.\d+\.\d+$/);
 const packaged = path.dirname(await desktopExecutable());
@@ -56,7 +57,8 @@ const bundle = await json(path.join(packaged, 'resources/runtime-bundle.json'));
 const make = path.resolve(process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out', 'make/nsis');
 const setups = (await readdir(make)).filter(name => /setup\.exe$/i.test(name));
 assert.equal(setups.length, 1, 'Build the current Setup with pnpm run make first.');
-const setup = path.join(make, setups[0]), asset = `portal-desktop-${pkg.version}-windows-x64-Setup.exe`;
+const releaseVersion = bundle.releaseVersion ?? pkg.version;
+const setup = path.join(make, setups[0]), asset = `portal-desktop-${releaseVersion}-windows-x64-Setup.exe`;
 const sums = `${sha(await readFile(setup))}  ${asset}\n`;
 const installation = await isolateWindowsInstallation(root);
 const env = { ...installation.environment, PORTAL_DESKTOP_USER_DATA: profile };
@@ -123,7 +125,7 @@ try {
   await writeFile(path.join(unpacked, 'package.json'), JSON.stringify({ ...oldPackage, version: previous }));
   await asar.createPackage(unpacked, appAsar);
   asar.uncache(appAsar);
-  await writeFile(path.join(baseline, 'resources/runtime-bundle.json'), JSON.stringify({ ...bundle, clientVersion: previous, id: sha('baseline:' + bundle.id) }));
+  await writeFile(path.join(baseline, 'resources/runtime-bundle.json'), JSON.stringify({ ...bundle, clientVersion: previous, releaseVersion: previous, id: sha('baseline:' + bundle.id) }));
   const baselineOutput = path.join(root, 'baseline-setup');
   await buildWindowsInstaller(baseline, baselineOutput, previous, false);
   baselineSetup = path.join(baselineOutput, `portal-desktop-${previous}-windows-x64-Setup.exe`);
@@ -167,7 +169,7 @@ try {
   await writeFile(path.join(profile, 'retained.txt'), 'Keep user profile');
   const requestLog = path.join(root, 'release-requests.log');
   await app.evaluate(interceptRelease, {
-    version: pkg.version, asset, sums, file: setup, requests: requestLog,
+    version: releaseVersion, asset, sums, file: setup, requests: requestLog,
     repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
   });
   const exited = new Promise(resolve => app.process().once('exit', resolve));
@@ -224,8 +226,9 @@ try {
   await assertSingleClientWindow(upgradedPid);
   assert.equal((await json(path.join(service.root, '.portal-connection-status.json'))).pid, state.pid);
   const requests = (await readFile(requestLog, 'utf8')).trim().split('\n');
-  assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
-  console.log(`PASS: ${previous} → ${pkg.version}, Release/checksum/Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
+  if (historicalSetup && requests[0] === 'latest') assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
+  else assert.deepEqual(requests, ['updates', 'installer']);
+  console.log(`PASS: ${previous} → ${pkg.version}, verified Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
   // A user can also open Setup while the client is still running. Exercise
   // NSIS's graceful prepare hook, not just the already-stopped update path.
   const priorClient = upgradedPid, priorPortal = state.pid;

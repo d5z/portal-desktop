@@ -131,8 +131,8 @@ export async function saveTask(
     if (ctx.startingItems.has(endpoint + ':' + id)) throw new AgentError(t('startingEdit'), 409);
     if (
       (item.runIds.length || item.workspace) &&
-      fields.isolated !== undefined &&
-      !!item.isolated !== fields.isolated
+      (!!item.isolated !== !!fields.isolated ||
+        !!item.useWorkDirectory !== !!fields.useWorkDirectory)
     )
       throw new AgentError(t('workspaceLocked'), 409);
     const assigningProject = !item.projectId && !!fields.projectId;

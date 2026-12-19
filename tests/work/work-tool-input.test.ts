@@ -102,6 +102,23 @@ it('accepts every /work example at the same boundary used by Portal', () => {
   }
 });
 
+it('explains both missing goal title and misplaced list scope without supplying a write', () => {
+  const input = { request_id: 'qa_goal', scope: 'scene' };
+  expect.assertions(3);
+  try {
+    workCliCommand({ operation: 'goal.create', input }, true);
+  } catch (error) {
+    expect(JSON.parse((error as Error).message)).toMatchObject({
+      error: 'invalid_parameter', field: 'title', message: expect.stringMatching(/input\.title.*scope.*request_id/),
+      suggested_call: { operation: 'goal.create.help' },
+    });
+  }
+  expect(() => call('goal.create', { ...input, title: 'Report' })).toThrow(/"field":"scope"/);
+  expect(call('goal.create', { request_id: input.request_id, title: 'Report' })).toMatchObject({
+    workInput: { request_id: 'qa_goal', title: 'Report' },
+  });
+});
+
 it('makes input errors actionable without guessing or resending a write', () => {
   expect.assertions(9);
   for (const [name, input, field] of [

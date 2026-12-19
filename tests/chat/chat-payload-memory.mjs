@@ -81,10 +81,13 @@ try {
         reads: window.stepReads,
       };
     });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const first = await stats();
   assert.equal(first.total, 80);
   assert.equal(first.retained, 0);
   assert.ok(first.resident <= 40);
+  assert.ok(first.mounted > 0 && first.mounted < 10,
+    'Release the initial measurement rows before the reader starts scrolling');
   // Search jumps reinsert cached context outside the live window.
   await page.evaluate(async () => {
     const { runtime } = window.session;
@@ -313,6 +316,8 @@ try {
 
   // Exercise the desktop coordinator as well as the mounted bubbles. A small
   // DOM alone does not prevent a background fetch for every historical file.
+  // Also include an older unresolved supplemental audio attachment to ensure it
+  // neither traps upward pagination nor refetches its transcript on remount.
   const desktop = await browser.newPage({ viewport: { width: 1080, height: 860 } });
   desktop.on('pageerror', (error) => errors.push(error.message));
   await desktop.addInitScript(() => {
@@ -320,18 +325,65 @@ try {
     window.fetch = (url, init) => request(String(url).replace('beings://chat/', '/'), init);
   });
   const details = [];
+  const delayedFiles = Promise.withResolvers();
+  let transcriptFetches = 0;
+  const supplementalAudioId = 'msg_' + 'f'.repeat(64);
   const files = rows.map((row, i) => i % 2 ? row : {
     ...row, content: '[attachment-message:v1:msg_' + String(row.seq).padStart(64, '0') + ']',
   });
   await desktop.route('**/api/history**', (route) => {
-    const after = Number(new URL(route.request().url()).searchParams.get('after'));
-    return route.fulfill({ json: { messages: files.filter(row => row.seq > after) } });
+    const params = new URL(route.request().url()).searchParams;
+    const afterParam = params.get('after');
+    const limit = Number(params.get('limit') || 100);
+    const matches = afterParam === null
+      ? files.slice(-limit)
+      : files.filter(row => row.seq > Number(afterParam)).slice(0, limit);
+    return route.fulfill({ json: { messages: matches } });
   });
+  await desktop.route('**/api/attachments/att_voice/parsed**', (route) => {
+    transcriptFetches++;
+    return route.fulfill({ json: {
+      attachment_id: 'att_voice',
+      parse_result_id: 'res_voice',
+      segments: [{ text: '早期语音附件转写正文' }],
+      next_cursor: null,
+    } });
+  });
+  await desktop.route('**/api/local-downloads**', (route) =>
+    route.fulfill({ json: { downloaded: false } }));
+  const supplementalAudio = {
+    version: 1,
+    message_id: supplementalAudioId,
+    channel: 'weixin',
+    scene_id: 'memory',
+    scene_label: 'Memory',
+    created_at: 1,
+    delivery_status: 'pending',
+    parts: [{
+      type: 'attachment',
+      attachment_id: 'att_voice',
+      name: 'voice-note.mp3',
+      mime: 'audio/mpeg',
+      size: 4096,
+      parse_status: 'ready',
+      parse_result_id: 'res_voice',
+    }],
+  };
   await desktop.route('**/api/attachment-messages**', (route) => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1);
-    if (id === 'attachment-messages') return route.fulfill({ json: { messages: [] } });
+    if (id === 'attachment-messages')
+      return route.fulfill({ json: { messages: [supplementalAudio], next_cursor: null } });
+    if (id === supplementalAudioId) return route.fulfill({ json: supplementalAudio });
     const seq = Number(id.slice(4));
     details.push(seq);
+    if (seq === 393) return delayedFiles.promise.then(() => route.fulfill({ json: {
+      version: 1, message_id: id, channel: 'portal', scene_id: 'memory', created_at: 1,
+      delivery_status: 'accepted',
+      parts: Array.from({ length: 4 }, (_, i) => ({
+        type: 'attachment', attachment_id: 'att_doc_' + i, name: 'doc-' + i + '.pdf',
+        mime: 'application/pdf', size: 1200, parse_status: 'ready',
+      })),
+    } }));
     return route.fulfill({ json: {
       version: 1, message_id: id, channel: 'portal', scene_id: 'memory', created_at: 1,
       delivery_status: 'accepted', parts: [{ type: 'text', text: 'attachment body ' + seq }],
@@ -340,17 +392,82 @@ try {
   const desktopUrl = new URL(url);
   desktopUrl.searchParams.set('history_scope', 'https://example.invalid/memory');
   desktopUrl.searchParams.set('desktop_probe', '1');
-  desktopUrl.searchParams.set('history_limit', String(count));
+  desktopUrl.searchParams.set('history_limit', '100');
   await desktop.goto(desktopUrl.href);
   await desktop.waitForFunction(() => {
     const state = window.session?.state;
-    return state?.desktop && state.items.length === 80 &&
+    return state?.desktop &&
+      state.items.some(row => row.id === 'attachment-' + 'msg_' + 'f'.repeat(64)) &&
       state.items.find(row => row.historySeq === 399)?.attachmentViews?.length;
   });
+  assert.equal(await desktop.locator('.attachment-audio-card').count(), 0,
+    'Leading supplemental audio must stay behind unloaded older Heart pages');
   assert.ok(details.length < 40, 'Do not fetch attachments outside the initial window');
   assert.ok(!details.includes(1));
+  // Hold the file list until its placeholder straddles the reading boundary.
+  const placeholder = desktop.locator('[data-history-seq="393"] .attachment-fallback');
   await desktop.locator('#messages').hover();
-  for (let i = 0; i < count / 20 && !(await desktop.locator('[data-history-seq="1"]').count()); i++) {
+  for (let step = 0; step < 10 && !(await placeholder.count()); step++) {
+    await desktop.mouse.wheel(0, -350);
+    await desktop.waitForTimeout(60);
+  }
+  await placeholder.waitFor();
+  await placeholder.evaluate(async node => {
+    const el = node.closest('#messages');
+    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top
+      - parseFloat(getComputedStyle(el).scrollPaddingTop) + 12;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const next = desktop.locator('[data-history-seq="394"]');
+  const y = await next.evaluate(node => node.getBoundingClientRect().top);
+  // Probe beyond the 18 retained neighbours but inside the body prefetch window.
+  assert.equal(await desktop.locator('[data-history-seq="371"]').count(), 0);
+  const wasPrefetched = details.includes(371);
+  delayedFiles.resolve();
+  await desktop.locator('[data-history-seq="393"] .attachment-card').nth(3).waitFor();
+  const shift = await next.evaluate(async (node, y) => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return node.getBoundingClientRect().top - y;
+  }, y);
+  console.log('Late file card shift', shift, {wasPrefetched});
+  assert.ok(Math.abs(shift) < 1, 'A late file list must not move the next visible reply');
+  assert.ok(wasPrefetched, 'Read nearby file metadata before mounting its bubble');
+  const roundTrip = await desktop.locator('#messages').evaluate(async el => {
+    const tick = () => new Promise(requestAnimationFrame);
+    const reply = () => el.querySelector('[data-history-seq="394"]');
+    const before = reply().getBoundingClientRect().top;
+    for (const delta of [-210, 210, -210, 210, -210, 210]) {
+      for (let i = 0; i < 30; i++) {
+        el.scrollTop += delta;
+        await tick();
+      }
+      await tick();
+      if (delta < 0 && reply()) throw new Error('Expected the file and reply to unmount');
+    }
+    return reply().getBoundingClientRect().top - before;
+  });
+  console.log('File scroll round trip', roundTrip);
+  assert.equal(details.filter(seq => seq === 393).length, 1, 'Share the pending read and reuse its result on remount');
+  assert.ok(Math.abs(roundTrip) < 3, 'Remounting file cards should preserve the reading position');
+  await desktop.evaluate(() => {
+    window.skeletonMounts = 0;
+    const target = document.querySelector('#messages');
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (node instanceof Element && (node.matches('.scene-loading-bubble') || node.querySelector('.scene-loading-bubble')))
+            window.skeletonMounts++;
+    }).observe(target, { childList: true, subtree: true });
+  });
+  // Scroll gently across the cached archived page boundary first: pre-hydration must reveal real rows without skeletons.
+  await desktop.locator('#messages').hover();
+  for (let step = 0; step < 6; step++) {
+    await desktop.mouse.wheel(0, -420);
+    await desktop.waitForTimeout(60);
+  }
+  assert.equal(await desktop.evaluate(() => window.skeletonMounts), 0,
+    'Cached page expansion must pre-hydrate bodies without flashing skeleton bubbles');
+  for (let i = 0; i < count / 10 && !(await desktop.locator('[data-history-seq="1"]').count()); i++) {
     await desktop.mouse.wheel(0, -1000000);
     await desktop.waitForTimeout(130);
   }
@@ -358,6 +475,23 @@ try {
   await desktop.waitForFunction(() =>
     window.session.state.items.find(row => row.historySeq === 1)?.attachmentViews?.length);
   assert.equal(details.filter(seq => seq === 1).length, 1);
+  // Once Heart history reaches seq 1, the older supplemental audio card and its transcript appear cleanly.
+  await desktop.mouse.wheel(0, -1000000);
+  await desktop.locator('.attachment-audio-card').waitFor();
+  await desktop.getByText('早期语音附件转写正文', { exact: true }).waitFor();
+  assert.equal(transcriptFetches, 1);
+  // Scroll far enough down to unmount the virtualized audio row, then return: transcript must reuse memory cache.
+  for (let step = 0; step < 8 && await desktop.locator('.attachment-audio-card').count(); step++) {
+    await desktop.mouse.wheel(0, 1200);
+    await desktop.waitForTimeout(60);
+  }
+  assert.equal(await desktop.locator('.attachment-audio-card').count(), 0);
+  for (let step = 0; step < 10 && !(await desktop.locator('.attachment-audio-card').count()); step++) {
+    await desktop.mouse.wheel(0, -1200);
+    await desktop.waitForTimeout(60);
+  }
+  await desktop.getByText('早期语音附件转写正文', { exact: true }).waitFor();
+  assert.equal(transcriptFetches, 1, 'Remounting an audio card must reuse its cached transcript without refetching');
   await desktop.close();
 
   // Every even sequence belongs to another scene. Those gaps must not hide
@@ -402,6 +536,58 @@ try {
   );
   assert.ok(scans < 20, `Should reuse the intervening scene information, saw ${scans} scans`);
   await mixed.close();
+
+  // Restoring tool rows used to move the prefetch boundary back and forth
+  // even after the last wheel event. A stable bubble alone can hide that loop.
+  rows = rows.map(({ seq, at }) => ({
+    seq, at, scene_id: 'memory', role: seq % 2 ? 'user' : 'being',
+    content: 'row ' + seq + (seq % 5 === 1 ? '\n\nparagraph'.repeat(20) : ''),
+  }));
+  const tools = await browser.newPage({ viewport: { width: 1100, height: 680 } });
+  tools.on('pageerror', (error) => errors.push(error.message));
+  await tools.goto(url.href);
+  await tools.waitForFunction(() => window.session?.state.items.length === 80);
+  await tools.evaluate(() => {
+    document.querySelector('.chat-root').dataset.chatLayout = 'flow';
+    const { state } = window.session;
+    for (const item of [...state.items]) {
+      if (item.role !== 'user') continue;
+      state.items.splice(state.items.indexOf(item) + 1, 0, {
+        kind: 'run', id: 'run-' + item.id, progressMessageId: item.id, sceneId: item.sceneId,
+        start: 1, end: 1001, status: 'done', label: 'done', hint: '', arg: '',
+        entries: [{ type: 'tool', name: 'memory-tool', done: true, arg: 'input', result: 'output' }],
+      });
+    }
+    state.changed();
+  });
+  await tools.waitForFunction(() => {
+    const runs = window.session.state.items.filter(item => item.kind === 'run');
+    return runs.length > 0 && runs.length < 20;
+  });
+  const transcript = tools.locator('#messages');
+  await transcript.hover();
+  await tools.mouse.wheel(0, -22);
+  await tools.waitForFunction(() =>
+    Number(document.querySelector('[data-history-seq="400"]')?.closest('[data-index]').dataset.index) > 40);
+  const settled = await transcript.evaluate(async el => {
+    const tick = () => new Promise(requestAnimationFrame);
+    const scroll = el.scrollTo.bind(el);
+    let writes = 0;
+    el.scrollTo = (...args) => {
+      writes++;
+      scroll(...args);
+    };
+    const anchor = el.querySelector('[data-history-seq="396"]');
+    const before = anchor.getBoundingClientRect().top;
+    el.scrollTop -= 850;
+    for (let i = 0; i < 12; i++) await tick();
+    const initial = writes;
+    for (let i = 0; i < 16; i++) await tick();
+    return { idleWrites: writes - initial, shift: anchor.getBoundingClientRect().top - before };
+  });
+  assert.ok(Math.abs(settled.shift - 850) < 2, JSON.stringify(settled));
+  assert.equal(settled.idleWrites, 0, 'Tool restoration must settle after scrolling stops');
+  await tools.close();
   assert.deepEqual(errors, []);
   console.log('PASS body eviction, reverse read, tool detail demand, reopen and scene switch', {
     first,

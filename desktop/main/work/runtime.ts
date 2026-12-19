@@ -10,7 +10,13 @@ import { openBlockers } from './queries/tasks';
 import type { WorkNetwork } from './network';
 import type { RunSubmission } from './runs/requests';
 
-export type WorkEndpoint = { directory: string; pid?: number; endpoint: string };
+export type WorkEndpoint = {
+  directory: string;
+  workspace?: string;
+  workspaceOwner?: string;
+  pid?: number;
+  endpoint: string;
+};
 export type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
 export type LaunchTransport = RunVersions & {
   submission?: RunSubmission;
@@ -102,6 +108,8 @@ export class WorkState {
       projectDirectory,
       (endpoint) => host.onChanged?.(endpoint),
       (endpoint) => this.items.read(endpoint),
+      () => current().workspace ?? path.dirname(projectDirectory),
+      () => current().workspaceOwner,
     );
   }
 }

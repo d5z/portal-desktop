@@ -5,6 +5,10 @@ import { standaloneChat } from '../support/standalone-chat.mjs';
 
 const assets = await standaloneChat();
 const messageId = 'msg_' + 'a'.repeat(64);
+const photos = [
+  { id: 'msg_' + 'b'.repeat(64), name: 'portrait', width: 45, height: 960 },
+  { id: 'msg_' + 'c'.repeat(64), name: 'landscape', width: 960, height: 45 },
+];
 const scene = 'media';
 const receipt = (id) =>
   JSON.stringify({
@@ -37,6 +41,13 @@ const messages = [
   scene_id: scene,
   at: new Date().toISOString(),
 }));
+for (const photo of photos) {
+  messages.push({
+    ...messages[0],
+    seq: messages.length + 1,
+    content: '[attachment-message:v1:' + photo.id + ']',
+  });
+}
 const server = createServer((request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
   const json = (value) => {
@@ -59,6 +70,27 @@ const server = createServer((request, response) => {
     response.writeHead(204);
     return response.end();
   }
+  const photo = photos.find(({ id }) => pathname === '/api/attachment-messages/' + id);
+  if (photo)
+    return json({
+      version: 1,
+      message_id: photo.id,
+      channel: 'portal',
+      scene_id: scene,
+      created_at: Date.now(),
+      delivery_status: 'accepted',
+      parts: [
+        {
+          type: 'attachment',
+          attachment_id: 'att_' + photo.name,
+          mime: 'image/png',
+          name: photo.name + '.png',
+          size: 8000,
+          parse_status: 'ready',
+        },
+        { type: 'text', text: '查看里面有啥' },
+      ],
+    });
   if (pathname === '/api/attachment-messages/' + messageId)
     return json({
       version: 1,
@@ -118,6 +150,25 @@ try {
     window.fetch = (url, init) =>
       request(typeof url === 'string' ? url.replace('beings://chat/', '/') : url, init);
   });
+  const release = Promise.withResolvers();
+  await page.route('**/api/attachments/*/content?*', async (route) => {
+    const photo = photos.find(({ name }) =>
+      route
+        .request()
+        .url()
+        .includes('/att_' + name + '/'),
+    );
+    if (!photo) return route.continue();
+    await release.promise;
+    const png = await page.evaluate(({ width, height }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').fillRect(0, 0, width, height);
+      return canvas.toDataURL().split(',')[1];
+    }, photo);
+    await route.fulfill({ contentType: 'image/png', body: Buffer.from(png, 'base64') });
+  });
   let loading;
   await page.route('**/photo.svg?gen_loading', (route) => {
     loading = route;
@@ -144,9 +195,49 @@ try {
     Object.defineProperty(audio, 'duration', { value: 120 });
     audio.dispatchEvent(new Event('loadedmetadata'));
   });
+  const geometry = () =>
+    page.locator('.attachment-image-card').evaluateAll((cards) =>
+      cards.map((card) => {
+        const tile = card.firstElementChild.getBoundingClientRect();
+        const caption = card
+          .closest('.attachment-message')
+          .querySelector('.attachment-caption')
+          .getBoundingClientRect();
+        return [tile.width, tile.height, caption.top - tile.top, caption.right - tile.right];
+      }),
+    );
+  await page.locator('.attachment-image-skeleton').nth(1).waitFor();
+  const before = await geometry();
+  release.resolve();
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('.attachment-image-thumbnail img')].filter(
+        (img) => img.naturalWidth,
+      ).length === 2,
+  );
+  assert.deepEqual(await geometry(), before);
+  assert.deepEqual(
+    before.map((row) => row.slice(0, 2)),
+    [
+      [80, 80],
+      [80, 80],
+    ],
+  );
   const failures = [];
   for (const width of [1100, 375, 320]) {
     await page.setViewportSize({ width, height: 1800 });
+    assert.deepEqual(await geometry(), before);
+    assert.deepEqual(
+      await page
+        .locator('.attachment-image-thumbnail img')
+        .evaluateAll((images) =>
+          images.map((img) => [img.clientWidth, img.clientHeight, getComputedStyle(img).objectFit]),
+        ),
+      [
+        [78, 78, 'cover'],
+        [78, 78, 'cover'],
+      ],
+    );
     const cards = await page
       .locator('.message-push-bubble .image-generation-grid')
       .evaluateAll((nodes) =>

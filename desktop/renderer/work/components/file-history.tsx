@@ -269,7 +269,7 @@ function VersionDiff({
           </span>
         )}
         {previewOnly && (
-          <LocalFileLink path={current.file.path}>
+          <LocalFileLink path={current.file.path} snapshotUrl={current.file.snapshotUrl}>
             {t('openVDeliveryversion', { deliveryVersion })}
           </LocalFileLink>
         )}
@@ -285,12 +285,12 @@ function VersionDiff({
           }}
         >
           {!previewOnly && (
-            <LocalFileLink path={current.file.path}>
+            <LocalFileLink path={current.file.path} snapshotUrl={current.file.snapshotUrl}>
               {t('openVDeliveryversion', { deliveryVersion })}
             </LocalFileLink>
           )}
           {from && (
-            <LocalFileLink path={from.file.path}>
+            <LocalFileLink path={from.file.path} snapshotUrl={from.file.snapshotUrl}>
               {t('openVDeliveryversion', { deliveryVersion: from.run.deliveryVersion })}
             </LocalFileLink>
           )}

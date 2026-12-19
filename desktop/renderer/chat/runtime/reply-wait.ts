@@ -72,6 +72,10 @@ export function createReplyWait(
     if (!turn.pendingReply) return;
     if (turn.pendingReply.phase !== 'queued') turn.pendingReply.diagnostics.boundary = boundary;
     if (settlePendingReply()) return;
+    if (turn.pendingReply.workLoopStopped && boundary !== 'message-stop') {
+      finishPendingReply();
+      return;
+    }
     // Heart can end a breath during a scene switch without emitting a reply.
     // Keep the submitted request unresolved instead of showing a success check.
     turn.pendingReply.phase = 'reply';
@@ -80,13 +84,13 @@ export function createReplyWait(
   }
   function finishPendingReply(answer?: Message, idle = false) {
     if (!turn.pendingReply) return;
-    const failed = !answer;
+    const outcome = answer ? 'done' : turn.pendingReply.workLoopStopped ? 'error' : 'timeout';
     logReplyWait(
-      failed ? 'timeout' : 'replied',
+      outcome === 'done' ? 'replied' : outcome === 'error' ? 'work-loop-stopped' : 'timeout',
       turn.pendingReply,
-      failed ? (idle ? 'server-idle' : 'deadline') : undefined,
+      outcome === 'timeout' ? (idle ? 'server-idle' : 'deadline') : undefined,
     );
-    turn.timedOutReply = failed && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
+    turn.unresolvedReply = !answer && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
     turn.pendingReply = null;
     stopCatchUpWatcher();
     activityLog.finishReasoning();
@@ -95,12 +99,17 @@ export function createReplyWait(
       turn.run.entries = snapshotActivity();
       turn.run.end = Date.now();
       turn.run.waitingForReply = false;
-      turn.run.replyWait = failed ? turn.timedOutReply?.reply.diagnostics : undefined;
-      turn.run.replyConfirmed = !failed;
-      turn.run.outcome = failed ? 'timeout' : 'done';
-      turn.run.status = turn.run.outcome;
-      turn.run.label = failed ? t('waitTimedOutResultUnconfirmed') : t('replied');
-      turn.run.hint = idle ? t('idleTimeout') : failed ? t('replyTimeout') : '';
+      turn.run.replyWait =
+        outcome === 'timeout' ? turn.unresolvedReply?.reply.diagnostics : undefined;
+      turn.run.replyConfirmed = !!answer;
+      turn.run.status = turn.run.outcome = outcome;
+      if (outcome === 'error') {
+        turn.run.label = t('workLoopStopped');
+        turn.run.hint = t('checkWorkReceipts');
+      } else {
+        turn.run.label = answer ? t('replied') : t('waitTimedOutResultUnconfirmed');
+        turn.run.hint = answer ? '' : idle ? t('idleTimeout') : t('replyTimeout');
+      }
     }
     turn.settled = true;
     changed();
@@ -146,7 +155,7 @@ export function createReplyWait(
       activityLog.finishReasoning();
       run.entries = snapshotActivity();
     }
-    turn.timedOutReply = null;
+    turn.unresolvedReply = null;
     turn.settled = true;
     run.stopHistorySeq = marker?.historySeq;
     markStoppedRun(run, marker?.stopMarker ? t('stopped') : t('replacedByANewConversation'));
@@ -313,11 +322,11 @@ export function createReplyWait(
     if (settlePendingReply()) return;
     if (
       !turn.pendingReply &&
-      turn.timedOutReply &&
-      turn.run === turn.timedOutReply.run &&
-      turn.run.outcome === 'timeout'
+      turn.unresolvedReply &&
+      turn.run === turn.unresolvedReply.run &&
+      (turn.run.outcome === 'timeout' || turn.run.outcome === 'error')
     ) {
-      const answer = findReplyResult(turn.timedOutReply.reply);
+      const answer = findReplyResult(turn.unresolvedReply.reply);
       if (!answer) return;
       if (answer.kind === 'separator') return interruptPendingReply(answer);
       // Only reconcile the latest unresolved request. A newer send clears
@@ -332,8 +341,8 @@ export function createReplyWait(
       turn.run.label = t('replied');
       turn.run.hint = '';
       turn.run.replyWait = undefined;
-      logReplyWait('late-reply', turn.timedOutReply.reply);
-      turn.timedOutReply = null;
+      logReplyWait('late-reply', turn.unresolvedReply.reply);
+      turn.unresolvedReply = null;
       changed();
     }
   }

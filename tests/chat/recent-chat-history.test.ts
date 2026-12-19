@@ -21,6 +21,12 @@ const fixture = (rows: any[], pageSize = 500) => {
 };
 
 describe('recent scene questions', () => {
+  it('includes captions but no image bytes in recent questions', async () => {
+    const image = {type: 'image', media_type: 'image/png', data: 'YWJj'};
+    const { reader } = fixture([{...row(1), content: [{type:'text', text:'caption'}, image]}, {...row(2), content:[image]}]);
+    expect(await reader.read(endpoint)).toMatchObject([{seq:1,content:'caption'}]);
+  });
+
   it('finds the latest 100 questions even when the latest 500 records are autonomous replies', async () => {
     const rows = [...Array.from({ length: 120 }, (_, i) => row(i + 1)),
       ...Array.from({ length: 500 }, (_, i) => ({ ...row(i + 121), role: 'being' })),

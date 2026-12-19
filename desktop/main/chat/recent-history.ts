@@ -1,5 +1,6 @@
 import { t } from '../locales/chat';
 import type { RecentChatMessage } from '../../shared/chat/scenes';
+import { historyText } from '../../shared/chat/content';
 import { isHistoryQuestion } from '../../shared/chat/history';
 import type { ChatProxy } from './proxy';
 
@@ -12,7 +13,8 @@ type HistoryState = {
   pending?: Promise<RecentChatMessage[]>;
 };
 
-type HistoryRow = Pick<RecentChatMessage, 'seq' | 'role' | 'content'> & {
+type HistoryRow = Pick<RecentChatMessage, 'seq' | 'role'> & {
+  content: unknown;
   at?: string;
   scene_id?: string;
   scene_label?: string;
@@ -117,19 +119,25 @@ export class RecentChatHistory {
         (row) => row && Number.isSafeInteger(row.seq) && row.seq > state.cursor,
       );
       if (!advanced.length) throw new Error(t('historyPaginationStalledTryAgainLater'));
-      const questions: RecentChatMessage[] = advanced.filter(isHistoryQuestion).map((row) => ({
-        seq: row.seq,
-        role: 'user',
-        content: row.content.slice(0, 64000),
-        at: typeof row.at === 'string' ? row.at : '',
-        scene_id: typeof row.scene_id === 'string' ? row.scene_id : '',
-        scene_label:
-          typeof row.scene_label === 'string'
-            ? row.scene_label
-            : typeof row.scene_meta?.scene_label === 'string'
-              ? row.scene_meta.scene_label
-              : '',
-      }));
+      const questions: RecentChatMessage[] = [];
+      for (const row of advanced) {
+        if (row.role !== 'user') continue;
+        const content = historyText(row.content);
+        if (!content || !isHistoryQuestion({ ...row, content })) continue;
+        questions.push({
+          seq: row.seq,
+          role: 'user',
+          content: content.slice(0, 64000),
+          at: typeof row.at === 'string' ? row.at : '',
+          scene_id: typeof row.scene_id === 'string' ? row.scene_id : '',
+          scene_label:
+            typeof row.scene_label === 'string'
+              ? row.scene_label
+              : typeof row.scene_meta?.scene_label === 'string'
+                ? row.scene_meta.scene_label
+                : '',
+        });
+      }
       state.questions = [
         ...new Map([...state.questions, ...questions].map((row) => [row.seq, row])).values(),
       ]

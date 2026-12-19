@@ -1,4 +1,6 @@
+import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
+import { historyText, imageMessageId } from '../../../shared/chat/content';
 import { attachmentMessageId } from '../../../shared/chat/guide';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
@@ -18,6 +20,7 @@ export interface HistoryMessage {
   scene_id?: string;
   scene_label?: string;
   attachmentRef?: string;
+  missingImage?: boolean;
   connectorRecords?: ChatConnectorRecord[];
   proactive?: boolean;
 }
@@ -35,6 +38,7 @@ export function mergeHistoryRow(
   };
   const ref = incoming.attachmentRef ?? previous?.attachmentRef;
   if (row.role === 'user' && ref) row.attachmentRef = ref;
+  else if (incoming.missingImage || previous?.missingImage) row.missingImage = true;
   const proactive = incoming.proactive ?? previous?.proactive;
   if (typeof proactive === 'boolean') row.proactive = proactive;
   for (const key of ['at', 'from', 'type', 'scene_id', 'scene_label'] as const) {
@@ -55,12 +59,7 @@ export function normalizeHistoryRows(
   const rows = new Map<number, HistoryMessage>();
   if (!Array.isArray(messages)) return [];
   for (const message of messages) {
-    if (
-      !message ||
-      !Number.isSafeInteger(Number(message.seq)) ||
-      Number(message.seq) <= 0 ||
-      typeof message.content !== 'string'
-    )
+    if (!message || !Number.isSafeInteger(Number(message.seq)) || Number(message.seq) <= 0)
       continue;
     // Breath markers in the history protocol need not carry a chat role.
     const role =
@@ -70,11 +69,27 @@ export function normalizeHistoryRows(
           ? 'system'
           : null;
     if (!role) continue;
+    const content =
+      role === 'user' || typeof message.content === 'string'
+        ? historyText(message.content)
+        : undefined;
+    if (content === undefined) continue;
     const ref =
       message.scene_meta?.client_ref ?? (includeLocalRecords ? message.attachmentRef : undefined);
     const attachmentRef =
-      typeof ref === 'string' && attachmentMessageId.test(ref) ? ref : undefined;
-    const row = mergeHistoryRow(rows.get(Number(message.seq)), { ...message, role, attachmentRef });
+      typeof ref === 'string' && (attachmentMessageId.test(ref) || imageMessageId.test(ref))
+        ? ref
+        : undefined;
+    const row = mergeHistoryRow(rows.get(Number(message.seq)), {
+      ...message,
+      role,
+      content,
+      attachmentRef,
+      missingImage:
+        role === 'user' &&
+        !attachmentRef &&
+        (Array.isArray(message.content) || (includeLocalRecords && message.missingImage === true)),
+    });
     if (includeLocalRecords && message.connectorRecords)
       row.connectorRecords = message.connectorRecords;
     rows.set(row.seq, row);
@@ -162,6 +177,39 @@ export class HistoryCache {
   hasStored(seq: number) {
     return this.stored.has(seq);
   }
+  private images = new ImagePreviewCache<{ name: string; blob: Blob }[]>(48);
+  private rememberImages(scene: string, ref: string, images: { name: string; blob: Blob }[]) {
+    if (this.closed) return;
+    const bytes = images.reduce((sum, image) => sum + image.blob.size, 0);
+    this.images.set(`${scene}\0${ref}`, images, bytes);
+  }
+  peekImages(scene: string, ref: string) {
+    return this.images.get(`${scene}\0${ref}`);
+  }
+  // Keep image bytes out of the transcript, pagination and full-text search.
+  async saveImages(scene: string, ref: string, images: { name: string; blob: Blob }[]) {
+    const db = await this.open();
+    if (!db || this.closed) return false;
+    const tx = db.transaction('meta', 'readwrite');
+    tx.objectStore('meta').put({ key: ['images', scene, ref], images });
+    await transactionDone(tx);
+    this.rememberImages(scene, ref, images);
+    return true;
+  }
+
+  async readImages(scene: string, ref: string): Promise<{ name: string; blob: Blob }[]> {
+    const cached = this.peekImages(scene, ref);
+    if (cached) return cached;
+    const db = await this.open();
+    if (!db || this.closed) return [];
+    const tx = db.transaction('meta', 'readonly');
+    const result = tx.objectStore('meta').get(['images', scene, ref]);
+    await transactionDone(tx);
+    const found: { name: string; blob: Blob }[] = result.result?.images ?? [];
+    this.rememberImages(scene, ref, found);
+    return found;
+  }
+
   async readMessages(seqs: number[]) {
     const db = await this.open();
     if (!db || this.closed) return [];
@@ -556,6 +604,7 @@ export class HistoryCache {
     this.committed.clear();
     this.stored.clear();
     this.skipped.clear();
+    this.images.clear();
     this.database?.close();
     this.database = null;
   }

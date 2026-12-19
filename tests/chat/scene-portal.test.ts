@@ -21,6 +21,22 @@ describe('scene Portal identity', () => {
     logs: [],
   };
 
+  it('validates Heart image blocks before forwarding the native content body', async () => {
+    const proxy = new ChatProxy(() => connection, async (_url, init) =>
+      Response.json(JSON.parse(String(init?.body))), a);
+    const send = (body: object) => proxy.handle(new Request('beings://chat/api/chat/stream', {
+      method: 'POST', body: JSON.stringify(body),
+    }));
+    const image = {type:'image',media_type:'image/png',data:'YWJj'};
+    const content = [{type:'text',text:'看图'},image];
+    const result = await send({content,scene_id:'other',scene_meta:{attachment_sources:[{token:'local'}]}});
+    expect(await result.json()).toEqual({...a,content});
+    for (const body of [
+      {content:[]}, {content,message:'duplicate'}, {content:[{...image,data:'data:image/png;base64,YWJj'}]},
+      {content:[{...image,media_type:'text/plain'}]}, {content:[{type:'image',url:'https://fixture.test'}]},
+    ]) expect((await send(body)).status).toBe(400);
+  });
+
   it('uses the launched identity and status, drops stale bindings for another Being', () => {
     const bound = withScenePortal(a, portal, connection.endpoint)!;
     expect(bound.scene_meta).toMatchObject({ portal_name: 'laptop', portal_status: 'connected' });
@@ -83,6 +99,14 @@ describe('scene Portal identity', () => {
 
   const ref = 'f203f66f-eecc-4ac4-becc-b29fedd9dd73';
   const row = { role: 'user', scene_id: a.scene_id, content: 'Prepare notes' };
+
+  it('resolves a Work origin from structured image history with an inline source marker', async () => {
+    const messages = [{ ...row, seq: 9, scene_meta: { client_ref: 'img_' + crypto.randomUUID(), guide: '事项消息标识 ' + ref + '。' },
+      content: [{type:'text', text:'task'}, {type:'image', media_type:'image/png', data:'YWJj'}] }];
+    const proxy = new ChatProxy(() => connection, async () => Response.json({ messages }));
+    expect(await proxy.workChatSource(connection.endpoint, a.scene_id, ref, new AbortController().signal))
+      .toEqual({ sceneId: a.scene_id, seq: 9 });
+  });
 
   it('resolves a Work origin by its hidden reference and scene, including identical visible requests', async () => {
     const content = '做同一件事\n\n[客户端斜杠功能上下文]\n事项消息标识 ' + ref + '。';

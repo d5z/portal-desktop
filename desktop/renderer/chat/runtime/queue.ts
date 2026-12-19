@@ -10,13 +10,14 @@ export interface SavedSceneSend {
   /** Stable ordering within the local outbox. Older rows fall back to createdAt. */
   order?: number;
   phase: 'queued' | 'preparing' | 'sending' | 'failed';
+  previewEpoch?: string | null;
   error?: string;
   errorLocale?: import('../../../shared/i18n').Locale;
   attachment?: import('../attachments/services/attachments').AttachmentTransfer;
   sendOptions?: ChatSendOptions;
 }
 
-/** Separate from history: these messages have not been acknowledged by Heart. */
+/** Keeps pending sends and acknowledged image bytes awaiting local preview storage. */
 export class SceneQueueStore {
   private database?: Promise<IDBDatabase>;
   private memory = new Map<string, SavedSceneSend>();

@@ -5,9 +5,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { workResultFileResource } from '../../desktop/shared/work/location';
 import { localFileReference } from '../../desktop/shared/files/local';
 import { LocalFilePreviews } from '../../desktop/main/app/local-file-preview';
-import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-link';
+import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-context';
+import { LocalFileLink } from '../../desktop/renderer/shared/components/local-file-link';
 import { Markdown } from '../../desktop/renderer/shared/components/markdown';
 import { stripClientMessageContext } from '../../desktop/renderer/chat/services/local-file-context';
 
@@ -32,6 +34,47 @@ describe('local file references', () => {
     expect(path).toBe('/tmp/100%25.html');
     expect(localFileReference(path)).toBe(path);
     expect(localFileReference('/tmp/demo%20page.html', true)).toBe('/tmp/demo page.html');
+  });
+  it('keeps Work list cards connected to the viewer when the link component reloads', async () => {
+    const modulePath = '../../desktop/renderer/shared/components/local-file-link.tsx?update';
+    const updated: { LocalFileLink: typeof LocalFileLink } = await import(modulePath);
+    expect(updated.LocalFileLink).not.toBe(LocalFileLink);
+    for (const Link of [LocalFileLink, updated.LocalFileLink]) {
+      const link = createElement(Link, { path: '/workspace/report.md', listCard: { name: 'report.md' } });
+      const html = renderToStaticMarkup(createElement(LocalFileAction.Provider, { value: vi.fn() }, link));
+      expect(html).not.toContain('disabled');
+      expect(renderToStaticMarkup(link)).toContain('disabled');
+    }
+  });
+  it('only activates exact Work file URLs in desktop messages and waits for a click', () => {
+    const base = 'beings://desktop/api/work/';
+    const resource = 'results/agent_codex_report%3Aturn/files/0';
+    const url = base + resource;
+    expect(workResultFileResource(url)).toBe(resource);
+    expect(workResultFileResource(url.replace('%3A', ':'))).toBe(resource.replace('%3A', ':'));
+    for (const invalid of [
+      url.replace('desktop', 'chat'), url.replace('desktop', 'desktop@other'),
+      url.replace('%3A', '%2F'), url + '?view=detail', url + '/../1', url + '#fragment',
+      base + 'results/read/files/0', base + 'results/report', base + 'items/report/files/0',
+    ]) expect(workResultFileResource(invalid)).toBeUndefined();
+    const open = vi.fn();
+    const message = createElement(Markdown, { chat: true, content: `- [完整报告](${url})` });
+    const html = renderToStaticMarkup(createElement(LocalFileAction.Provider, { value: open }, message));
+    expect(html).toContain('class="chat-local-file-link">完整报告</button>');
+    expect(html).not.toContain('href=');
+    expect(open).not.toHaveBeenCalled();
+    expect(renderToStaticMarkup(message)).not.toMatch(/<button|<a /);
+  });
+  it('resolves inline paths inside an archived report only against its own delivery', () => {
+    const message = createElement(Markdown, {
+      content: '`../data.csv` [unlisted](/workspace/current.txt) `missing.csv`',
+      fileLinks: new Map([['../data.csv', 'beings://desktop/api/work/results/report/files/1']]),
+    });
+    const html = renderToStaticMarkup(createElement(LocalFileAction.Provider, { value: vi.fn() }, message));
+    expect(html).toContain('class="chat-local-file-link">../data.csv</button>');
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain('unlisted');
+    expect(html).toContain('missing.csv');
   });
   it('keeps paths inert until the host confirms availability, preserving ordinary web links', () => {
     const markdown = createElement(Markdown, { chat: true, content: '[预览](</tmp/页面 demo.html>) 和 `/tmp/report.md` [网络](https://example.com/a.html)' });

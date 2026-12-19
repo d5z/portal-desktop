@@ -3,12 +3,20 @@ import type { WorkGoal, WorkItem, WorkPlanFields, WorkStage } from './domain';
 import { workToolExamples } from './tool-examples';
 import type { WorkProject } from './types';
 
-const examples = workToolExamples('写说明', '交付手册', '补充摘要');
+const examples = workToolExamples('交付文档', '写说明', '交付手册', '补充摘要');
+const example = (operation: keyof typeof examples) =>
+  JSON.stringify({ operation, ...examples[operation] });
 export const workCommandHint = [
-  '用 portal_work 处理事项。替换示例值。查 task.create.help。查询只读。',
-  ...Object.entries(examples).map(([operation, args]) => JSON.stringify({ operation, ...args })),
-  '本对话用 scene，写入省略 scope。待处理用 task.attention，规划用 goal.plan。要求填 goal，task_id 取 latest_run.id。',
-  '授权后才开工或续发。request_id 唯一，重试不变。超时先查 task.create-status、run.status 或 run.request-status。',
+  '用 portal_work 处理事项。替换示例值。scope 仅查列表。',
+  example('task.list'),
+  example('task.get'),
+  '创建必填 input.title，勿带 scope。参数错查 goal.create.help、task.create.help 再改。',
+  example('goal.create'),
+  example('task.create'),
+  'task.update 改要求填 goal。task_id 取 latest_run.id。',
+  example('run.start'),
+  example('run.send'),
+  '授权才开工或续发。request_id 唯一，重试不变。超时查 task.create-status、run.status、run.request-status。',
 ].join('\n');
 export const workPageHint = '用户和你正并排查看事项。';
 export const workDispatchReply =

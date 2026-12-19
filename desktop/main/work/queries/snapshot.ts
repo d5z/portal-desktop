@@ -1,3 +1,4 @@
+import { workResultFileUrl } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import path from 'node:path';
 import type { SceneTask } from '../../../shared/subagent/tasks';
@@ -230,10 +231,49 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const associated = nativeSourceScenes(data);
   const blockerReasons = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
   const resultsById = new Map(data.results.map((result) => [result.id, result]));
+  const runDirectories = new Map(
+    [...snapshot.tasks, ...tasks].map((task) => [task.id, task.workdir]),
+  );
   const items = savedItems.map((item) => {
     const result = resultsById.get(item.executions?.at(-1)?.resultId || '');
+    // Earlier ledgers first recorded a workdir when collecting the outcome.
+    if (!item.executionDirectory && item.runIds.length) {
+      const directory =
+        item.workspace?.directory || runDirectories.get(item.runIds.at(-1)!) || result?.workdir;
+      if (directory)
+        item = {
+          ...item,
+          executionDirectory: {
+            directory,
+            source: item.workspace
+              ? 'worktree'
+              : ctx.projects.ownsExecutionDirectory(snapshot.endpoint, directory)
+                ? 'managed'
+                : 'project',
+          },
+        };
+    }
     if (result) item = { ...item, latestCallback: portalCallbackState(result, item, data.results) };
     if (blockerReasons.has(item.id)) item = { ...item, reason: blockerReasons.get(item.id) };
+    if (item.executions?.some((run) => run.files?.length))
+      item = {
+        ...item,
+        executions: item.executions.map((run) => {
+          const files = resultsById.get(run.resultId)?.files;
+          if (!files || !run.files) return run;
+          return {
+            ...run,
+            files: run.files.map((file) => {
+              const index = files.findIndex(
+                (row) => row.path === file.path && row.source === file.source,
+              );
+              return index < 0
+                ? file
+                : { ...file, snapshotUrl: workResultFileUrl(run.resultId, index) };
+            }),
+          };
+        }),
+      };
     return withCurrentLaunch(ctx, snapshot.endpoint, item);
   });
   const internalReady = !!snapshot.subagentReady;
@@ -245,11 +285,18 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const recentArtifacts = new Map<string, WorkRecentArtifact>();
   const deliveries = data.results.filter((result) => result.files?.length).sort(compareWorkResults);
   for (const result of deliveries) {
-    for (const file of result.files || []) {
+    for (const [index, file] of (result.files || []).entries()) {
       // Keep the recent list for finished deliverables. The run still holds every archived file.
-      if (!isRecentWorkArtifact(file.name) || recentArtifacts.has(file.path)) continue;
-      recentArtifacts.set(file.path, {
-        file: { path: file.path, name: file.name, source: file.source },
+      // Content-addressed snapshots can be shared by distinct source files.
+      const key = JSON.stringify([file.source, file.path]);
+      if (!isRecentWorkArtifact(file.name) || recentArtifacts.has(key)) continue;
+      recentArtifacts.set(key, {
+        file: {
+          path: file.path,
+          name: file.name,
+          source: file.source,
+          snapshotUrl: workResultFileUrl(result.id, index),
+        },
         resultId: result.id,
         taskId: result.taskId,
         workItemId: result.workItemId,
@@ -291,7 +338,12 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       const result = resultId ? resultsById.get(resultId) : latestByItem.get(item.id);
       const summary = result?.summary.trim() || '';
       const archived = result?.files || execution?.files || [];
-      const files = archived.map(({ path, name, source }) => ({ path, name, source }));
+      const files = archived.map(({ path, name, source, snapshotUrl }, index) => ({
+        path,
+        name,
+        source,
+        snapshotUrl: result?.files ? workResultFileUrl(result.id, index) : snapshotUrl,
+      }));
       const artifacts = item.artifacts.filter(
         (value) => !archived.some((file) => file.source === value || file.path === value),
       );
@@ -324,6 +376,10 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   }
   return {
     ...snapshot,
+    workspace: {
+      ...ctx.projects.workspaceSetting(snapshot.endpoint),
+      managedRoot: ctx.projects.managedRoot(snapshot.endpoint),
+    },
     items,
     splits: workSplitViews(
       data.splits?.filter((row) => row.targetIds.length),

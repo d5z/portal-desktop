@@ -29,6 +29,7 @@ export interface MarkdownProps {
   message?: boolean;
   richCode?: boolean;
   renderText?: (text: string) => ReactNode;
+  fileLinks?: ReadonlyMap<string, string>;
   renderLocalImage?: (path: string, alt: string) => ReactNode;
   leadingContent?: ReactNode;
   previewMarkdownCode?: boolean;
@@ -55,12 +56,13 @@ export function renderMarkdown(
     intelligentUI,
     streaming,
     previewLocalFile,
+    fileLinks,
     blockCache,
   }: Omit<MarkdownProps, 'content'> & {
     messageLayout: boolean;
     renderPreview: (content: string, streaming: boolean) => ReactNode;
     streaming: boolean;
-    previewLocalFile: boolean;
+    previewLocalFile?: (reference: string) => void;
     blockCache: WeakMap<Token, CachedBlock>;
   },
 ) {
@@ -68,6 +70,7 @@ export function renderMarkdown(
     onPlace,
     renderText,
     previewLocalFile,
+    fileLinks,
     richCode,
   });
   const firstContentToken = tokens.find((token) => token.type !== 'space');

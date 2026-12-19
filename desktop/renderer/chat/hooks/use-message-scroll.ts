@@ -66,6 +66,7 @@ export function useMessageScroll(
   const observedTop = useRef<number | null>(null),
     frame = useRef(0);
   const touchY = useRef(0);
+  const remainder = useRef(0);
   const reading = useRef<{
     id: string | undefined;
     node: Element;
@@ -82,48 +83,70 @@ export function useMessageScroll(
     }
     const top = el.getBoundingClientRect().top;
     const boundary = top + parseFloat(getComputedStyle(el).scrollPaddingTop) + 1;
-    let node: Element | undefined =
-      ordered.current[
-        firstAfter(
-          ordered.current.length,
-          boundary,
-          (index) => ordered.current[index].getBoundingClientRect().bottom,
-        )
-      ];
-    const id =
-      node?.getAttribute('data-message-id') ?? node?.getAttribute('data-row-id') ?? undefined;
+    const rows = ordered.current;
+    const index = firstAfter(rows.length, boundary, (i) => rows[i].getBoundingClientRect().bottom);
+    let row = rows[index];
+    let node: Element | undefined = row;
     // Anchor the visible block inside a long reply, not its offscreen beginning.
+    // Treat media/attachment cards as atomic boxes so hidden <audio> elements or
+    // horizontal flex controls never corrupt vertical block lookup.
+    const atomicSelector =
+      'p,pre,li,h1,h2,h3,h4,h5,h6,blockquote,table,hr,button,img,video,audio,canvas,.attachment-audio-card,.attachment-card,.attachment-image-card,.photo-grid,[data-slot="file-card"]';
     if (node?.hasAttribute('data-message-id') && node.getBoundingClientRect().top < boundary) {
       let anchor: Element = node.querySelector('.message-bubble-body') || node;
-      while (
-        anchor.children.length &&
-        !anchor.matches('p,pre,li,h1,h2,h3,h4,h5,h6,button,img,video,canvas')
-      ) {
+      while (anchor.children.length && !anchor.matches(atomicSelector)) {
         const children: HTMLCollection = anchor.children;
-        const child: Element | undefined =
-          children[
-            firstAfter(
-              children.length,
-              boundary,
-              (index) => children[index].getBoundingClientRect().bottom,
-            )
-          ];
+        let child: Element | undefined;
+        if (children.length > 16) {
+          const candidate =
+            children[
+              firstAfter(
+                children.length,
+                boundary,
+                (index) => children[index].getBoundingClientRect().bottom,
+              )
+            ];
+          if (candidate && candidate.getBoundingClientRect().height > 0) child = candidate;
+        }
+        if (!child) {
+          for (let index = 0; index < children.length; index++) {
+            const rect = children[index].getBoundingClientRect();
+            if (rect.height > 0 && rect.bottom > boundary) {
+              child = children[index];
+              break;
+            }
+          }
+        }
         if (!child) break;
         anchor = child;
       }
-      node = anchor;
+      // A clipped placeholder is replaced when the attachment list arrives.
+      // Preserve the next visible reply instead of anchoring to transient DOM.
+      const next = rows[index + 1];
+      if (
+        next &&
+        anchor.closest('.attachment-fallback, .attachment-deferred') &&
+        next.getBoundingClientRect().top <
+          (composer.current?.getBoundingClientRect().top ?? top + el.clientHeight)
+      ) {
+        row = next;
+        node = next;
+      } else node = anchor;
     }
+    const id =
+      row?.getAttribute('data-message-id') ?? row?.getAttribute('data-row-id') ?? undefined;
     const offset = node ? node.getBoundingClientRect().top - top : el.clientHeight;
     reading.current =
       node && offset < el.clientHeight
         ? { id, node, offset, scrollTop: el.scrollTop, width: el.clientWidth }
         : null;
-  }, [container, scrollLock]);
+  }, [container, composer, scrollLock]);
   const releaseAnchor = useCallback(() => {
     // Explicit navigation replaces both the reading position and any pending
     // programmatic scroll event, before its highlight/history render commits.
     pending.current = null;
     reading.current = null;
+    remainder.current = 0;
     observedTop.current = null;
   }, []);
   const layout = useCallback(
@@ -133,15 +156,17 @@ export function useMessageScroll(
       const floor = Math.max(0, el.scrollHeight - el.clientHeight);
       // Like Harness, record our writes separately from reader movement. Browser
       // clamping after shrink and delayed scroll events must not cancel following.
-      const moved =
-        observedTop.current !== null &&
-        Math.abs(el.scrollTop - Math.min(observedTop.current, floor)) > 0.5;
+      const delta =
+        observedTop.current === null ? 0 : el.scrollTop - Math.min(observedTop.current, floor);
+      const moved = Math.abs(delta) > 0.5;
       const saved = reading.current;
       const reflow = saved && saved.width !== el.clientWidth;
       if (moved && !reflow) {
-        scrollLock.current = floor - el.scrollTop <= 2;
+        // Even a one-pixel upward gesture releases the live tail.
+        scrollLock.current = delta > 0 && floor - el.scrollTop <= 2;
       }
       if (scrollLock.current) {
+        remainder.current = 0;
         if (follow || !moved) el.scrollTop = floor;
       } else if (saved?.node.isConnected) {
         // Content-space movement excludes concurrent user scrolling. Native
@@ -158,8 +183,12 @@ export function useMessageScroll(
           el.getBoundingClientRect().top -
           saved.offset +
           (reflow || clamped ? 0 : el.scrollTop - saved.scrollTop);
-        if (Math.abs(shift) > 0.5) el.scrollTop += shift;
-      }
+        // scrollTop can round to device pixels. Carry only the unapplied
+        // fraction so repeated row measurements don't accumulate drift.
+        const target = Math.max(0, Math.min(floor, el.scrollTop + shift + remainder.current));
+        if (Math.abs(target - el.scrollTop) > 0.5) el.scrollTop = target;
+        remainder.current = target - el.scrollTop;
+      } else remainder.current = 0;
       observedTop.current = el.scrollTop;
       remember();
       publish();
@@ -191,8 +220,11 @@ export function useMessageScroll(
   function commitRange(start: number, end: number, beforeShift?: number) {
     // Only the virtualizer's prefix shift belongs to the anchor. The user
     // may also have scrolled since the last recorded position.
-    if (beforeShift !== undefined && reading.current && container.current)
-      reading.current.scrollTop += container.current.scrollTop - beforeShift;
+    if (beforeShift !== undefined && container.current) {
+      const shift = container.current.scrollTop - beforeShift;
+      if (reading.current) reading.current.scrollTop += shift;
+      if (observedTop.current !== null) observedTop.current += shift;
+    }
     remaining.current = 0;
     for (let i = end; i < items.length; i++) if (items[i].kind === 'message') remaining.current++;
     ordered.current = items.slice(start, end).flatMap((item) => {
@@ -309,7 +341,7 @@ export function useMessageScroll(
       remember();
     },
     onWheel(event: WheelEvent) {
-      if (event.deltaY >= 0) return;
+      if (event.deltaY >= 0 || !scrollLock.current) return;
       scrollLock.current = false;
       remember();
     },
@@ -318,7 +350,7 @@ export function useMessageScroll(
     },
     onTouchMove(event: TouchEvent) {
       const y = event.touches[0].clientY;
-      if (y > touchY.current) {
+      if (y > touchY.current && scrollLock.current) {
         scrollLock.current = false;
         remember();
       }

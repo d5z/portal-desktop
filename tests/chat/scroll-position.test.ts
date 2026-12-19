@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {firstAfter, limitOverscan} from '../../desktop/renderer/chat/models/scroll-position';
+import {firstAfter, limitOverscan, retainMountedRows} from '../../desktop/renderer/chat/models/scroll-position';
 
 describe('ordered message boundaries',()=>{
   it('counts messages below the viewport, including a partially visible last bubble',()=>{
@@ -31,5 +31,23 @@ describe('variable-height conversation overscan', () => {
     expect(limitOverscan(rows, {startIndex: 37, endIndex: 37}, 800)).toEqual(rows.slice(6));
     expect(limitOverscan(rows, null, 0)).toBe(rows);
     expect(limitOverscan(rows, {startIndex: 33, endIndex: 34}, 100000)).toBe(rows);
+  });
+});
+
+describe('recently mounted conversation rows', () => {
+  const rows = Array.from({length: 49}, (_, index) => ({index, key: 'row-' + index, size: 40}));
+  const active = limitOverscan(rows, {startIndex: 22, endIndex: 25}, 800);
+  it('limits new work to five neighbours and reuses only contiguous connected rows', () => {
+    expect(active).toEqual(rows.slice(17, 31));
+    const mounted = new Map(rows.slice(10, 35).map(row => [row.key, {isConnected: true}]));
+    mounted.get('row-14')!.isConnected = false;
+    mounted.delete('row-33');
+    expect(retainMountedRows(rows, active, mounted, 40)).toEqual(rows.slice(15, 33));
+    expect(retainMountedRows(rows, active, new Map(), 40)).toEqual(active);
+  });
+  it('bounds retained rows and never trims the active viewport', () => {
+    const mounted = new Map(rows.map(row => [row.key, {isConnected: true}]));
+    expect(retainMountedRows(rows, active, mounted, 40)).toEqual(rows.slice(4, 44));
+    expect(retainMountedRows(rows, active, mounted, 10)).toEqual(active);
   });
 });

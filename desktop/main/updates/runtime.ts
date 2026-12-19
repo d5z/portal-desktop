@@ -24,6 +24,7 @@ export interface RuntimeBundle {
   schema: 1;
   id: string;
   clientVersion: string;
+  releaseVersion?: string;
   portalVersion: string;
   sha256: string;
   taskRuntimeId?: string;
@@ -44,17 +45,6 @@ export interface RuntimeUpdateResult {
   portalVersion?: string;
 }
 export const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-export function compareVersions(left: string, right: string) {
-  const parse = (value: string) => {
-    const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value);
-    if (!match) throw new Error(t('invalidStableVersion'));
-    return match.slice(1).map(Number);
-  };
-  const a = parse(left),
-    b = parse(right);
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
-  return 0;
-}
 export async function loadRuntimeBundle(
   resources: string,
 ): Promise<{ bundle: RuntimeBundle; binary: string }> {
@@ -63,17 +53,13 @@ export async function loadRuntimeBundle(
   const bundle = await readPortalJson<RuntimeBundle>(manifest, invalidManifest);
   if (
     bundle.schema !== 1 ||
+    !/^v?\d+\.\d+\.\d+$/.test(bundle.portalVersion) ||
     bundle.platform !== process.platform ||
     bundle.arch !== process.arch ||
     !/^[a-f0-9]{64}$/.test(bundle.sha256) ||
     !/^[a-f0-9]{64}$/.test(bundle.id)
   )
     throw Object.assign(new Error(invalidManifest), { path: manifest });
-  try {
-    compareVersions(bundle.portalVersion, bundle.portalVersion);
-  } catch (cause) {
-    throw Object.assign(new Error(invalidManifest, { cause }), { path: manifest });
-  }
   const binary = path.join(resources, portalBinaryName());
   if (digest(await readFile(binary)) !== bundle.sha256)
     throw Object.assign(new Error(t('bundleVerificationFailed')), { path: binary });

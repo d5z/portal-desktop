@@ -1,6 +1,6 @@
 import { t } from '../../locales/app';
 import type { DesktopAPI } from '../../../shared/types';
-import type { UpdateState } from '../../../shared/host/system';
+import type { UpdateChannel, UpdateState } from '../../../shared/host/system';
 
 type UpdateAPI = Pick<DesktopAPI, 'onUpdate' | 'updateState' | 'checkUpdates' | 'downloadUpdate'>;
 
@@ -12,7 +12,7 @@ export class ClientUpdates {
   ) {}
 
   state?: UpdateState;
-  checking = false;
+  checking?: UpdateChannel;
   private revision = 0;
 
   start() {
@@ -40,13 +40,13 @@ export class ClientUpdates {
     };
   }
 
-  async check() {
+  async check(channel: UpdateChannel) {
     if (this.checking || this.state?.phase === 'checking' || this.state?.activity) return;
-    this.checking = true;
+    this.checking = channel;
     ++this.revision;
     this.changed();
     try {
-      const state = await this.api.checkUpdates();
+      const state = await this.api.checkUpdates(channel);
       if (!this.state?.activity) this.state = state;
       if (state.phase !== 'available') this.toast(state.message);
     } catch (error) {
@@ -62,12 +62,17 @@ export class ClientUpdates {
       }
       this.toast(error);
     } finally {
-      this.checking = false;
+      this.checking = undefined;
       this.changed();
     }
   }
   async download() {
-    if (this.state?.phase !== 'available' || !this.state.latestVersion || this.state.activity)
+    if (
+      this.checking ||
+      this.state?.phase !== 'available' ||
+      !this.state.latestVersion ||
+      this.state.activity
+    )
       return;
     const activity: NonNullable<UpdateState['activity']> = {
       phase: 'metadata',
@@ -76,7 +81,7 @@ export class ClientUpdates {
     this.state = { ...this.state, activity };
     this.changed();
     try {
-      await this.api.downloadUpdate();
+      await this.api.downloadUpdate(activity.version);
     } catch (error) {
       this.toast(error);
     } finally {

@@ -17,7 +17,7 @@
   --chat-attachment-width: 300px;
   --chat-recorded-audio-width: 279px;
   --chat-attachment-gap: 6px;
-  --chat-attachment-photo-height: 196px;
+  --chat-image-tile-size: 80px;
   --chat-media-card-surface: var(--chat-attachment-surface);
   --chat-sent-audio-surface: color-mix(in srgb, var(--chat-link) 9%, var(--chat-reply-surface));
   --chat-file-width: 300px;
@@ -32,7 +32,6 @@
   --chat-image-grid-gap: var(--space-sm);
   --chat-image-grid-row-height: 104px;
   --chat-image-grid-min-column: 144px;
-  --chat-generation-preview-ratio: 4 / 3;
   --chat-menu-inset: var(--space-xs);
   --chat-menu-row-radius: calc(var(--chat-menu-radius) - var(--chat-menu-inset));
   --chat-table-divider-neutral: color-mix(in srgb, var(--chat-edge) 40%, transparent);

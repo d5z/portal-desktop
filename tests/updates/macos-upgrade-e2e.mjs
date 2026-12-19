@@ -41,7 +41,8 @@ const candidate = path.join(out, name, `${pkg.productName}.app`);
 const archive = path.join(out, 'make/zip/darwin', process.arch, `${name}-${pkg.version}.zip`);
 const dmg = path.join(out, 'make', `${pkg.productName}-${pkg.version}-${process.arch}.dmg`);
 const expectedBundle = JSON.parse(await readFile(path.join(candidate, 'Contents/Resources/runtime-bundle.json'), 'utf8'));
-const archiveBytes = await readFile(archive), asset = `portal-desktop-${pkg.version}-macos-${process.arch}.zip`;
+const releaseVersion = expectedBundle.releaseVersion ?? pkg.version;
+const archiveBytes = await readFile(archive), asset = `portal-desktop-${releaseVersion}-macos-${process.arch}.zip`;
 const sums = `${sha(archiveBytes)}  ${asset}\n`;
 const previousVersion = pkg.version.replace(/\d+$/, number => String(Number(number) - 1));
 assert.notEqual(previousVersion, pkg.version);
@@ -111,7 +112,7 @@ try {
   info.ElectronAsarIntegrity = { 'Resources/app.asar': { algorithm: 'SHA256', hash: sha(asar.getRawHeader(appAsar).headerString) } };
   await writeFile(infoPath, JSON.stringify(info));
   await execute('/usr/bin/plutil', ['-convert', 'xml1', infoPath]);
-  await writeFile(path.join(current, 'Contents/Resources/runtime-bundle.json'), JSON.stringify({ ...expectedBundle, clientVersion: previousVersion, id: sha('previous-fixture:' + expectedBundle.id) }));
+  await writeFile(path.join(current, 'Contents/Resources/runtime-bundle.json'), JSON.stringify({ ...expectedBundle, clientVersion: previousVersion, releaseVersion: previousVersion, id: sha('previous-fixture:' + expectedBundle.id) }));
   const entitlement = path.join(root, 'entitlements.plist');
   await writeFile(entitlement, (await execute('/usr/bin/codesign', ['--display', '--entitlements', ':-', candidate])).stdout);
   for (let attempt = 0; ; attempt++) {
@@ -153,7 +154,7 @@ try {
   await writeFile(path.join(profile, 'user-file.txt'), 'Keep user data');
   const requestLog = path.join(root, 'release-requests.log');
   await app.evaluate(interceptRelease, {
-    version: pkg.version, asset, sums, file: archive, requests: requestLog,
+    version: releaseVersion, asset, sums, file: archive, requests: requestLog,
     repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
   });
   const exited = new Promise(resolve => app.process().once('exit', resolve));
@@ -172,6 +173,10 @@ try {
     if (status?.pid && status.pid !== before.portal.pid && status.state === 'connected') { ownedPortalPids.add(status.pid); return status; }
   });
   await until('installation commits', async () => !(await readdir(profile)).includes('client-install.json'));
+  await until('successful update removes its download', async () => {
+    const entries = await readdir(path.join(profile, 'client-updates'), { recursive: true });
+    return !entries.some(file => path.basename(file) === asset);
+  });
   const after = await readJSON(path.join(profile, 'connection.json'));
   for (const key of ['endpoint', 'being', 'workspace', 'portalName', 'portalConfigPath', 'portalEnvironmentPath', 'backgroundEnabled', 'autoStart', 'allowExec', 'kitsEnabled', 'permissionMode']) assert.deepEqual(after.settings[key], before.settings[key], key);
   assert.equal(sha(await readFile(after.settings.portalBinary)), expectedBundle.sha256);
@@ -196,8 +201,8 @@ try {
   assert.equal((await readJSON(path.join(profile, '.portal-connection-status.json'))).pid, status.pid);
   await execute('/usr/bin/codesign', ['--verify', '--deep', '--strict', current]);
   const requests = (await readFile(requestLog, 'utf8')).trim().split('\n');
-  assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
-  console.log(`PASS: DMG installation → ${previousVersion} → ${pkg.version}; GitHub Release check/ZIP download/check/replace/relaunch; original config and files retained; exact bundled Portal ${status.pid} belongs to new client ${upgradedPid}; old guardian disabled; file/exec/tool list verified; no duplicate or restart loop.`);
+  assert.deepEqual(requests, ['updates', 'installer']);
+  console.log(`PASS: DMG installation → ${previousVersion} → ${pkg.version}; Desktop update check/ZIP download/check/replace/relaunch; original config and files retained; exact bundled Portal ${status.pid} belongs to new client ${upgradedPid}; old guardian disabled; file/exec/tool list verified; no duplicate or restart loop.`);
   passed = true;
 } catch (error) {
   console.error('Native upgrade failed. Isolated artifacts:', root, error);

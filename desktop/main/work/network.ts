@@ -2,6 +2,7 @@ import { t } from '../locales/work';
 import { t as sharedText } from '../../shared/locales/work';
 import { pluginWorkGoals, pluginWorkTasks } from './plugin-views';
 import path from 'node:path';
+import { isActiveTaskStatus } from '../../shared/subagent/tasks';
 import type { SceneTask, SceneTaskSnapshot, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { LocalFileRevealResult } from '../../shared/files/local';
 import type { PermissionMode } from '../../shared/security';
@@ -17,8 +18,9 @@ import {
   type WorkResult,
 } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
-import { workRequestIdPattern } from '../../shared/work/location';
+import { workRequestIdPattern, workResultPath } from '../../shared/work/location';
 import type { WorkItems } from './items';
+import { migrateWorkDirectories } from './migration';
 import type { AgentBridge } from '../agent-bridge/registry';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import type { AgentSessionLaunch } from '../agent-bridge/types';
@@ -48,7 +50,7 @@ import { executionDirectory } from './runs/sessions';
 import { sessionRequest, subagentRequest } from './routes/sessions';
 import { type WorkEndpoint, workErrorResponse, WorkState } from './runtime';
 import { agentRequest, importRequest } from './routes/agents';
-import { workResultPath, resultRequest } from './routes/results';
+import { resultRequest } from './routes/results';
 
 const workSessionPath =
   /^\/api\/work\/sessions\/((?:sub_|agent_)[a-zA-Z0-9_-]{1,160})(?:\/(open|track))?$/;
@@ -59,6 +61,7 @@ const workAgentPath =
 
 const workPaths = new Set([
   subagentUploadPath,
+  '/api/work/workspace',
   '/api/work/attention',
   '/api/work/progress',
   '/api/work/blockers',
@@ -101,10 +104,67 @@ export class WorkNetwork {
     livePermissionMode: boolean,
     sceneId?: string,
   ) => Promise<boolean>;
+  chooseWorkspace!: () => Promise<string | null>;
   chooseProject!: () => Promise<string | null>;
   sceneIds: () => string[] = () => [];
   chatSending: () => boolean = () => false;
   private readonly state: WorkState;
+  private mutations = 0;
+  private workspacePaused = false;
+
+  async pauseForWorkspaceChange() {
+    const ctx = this.state;
+    if (this.workspacePaused || this.mutations || ctx.startingItems.size || ctx.runRequests.busy)
+      throw new AgentError(t('workspaceBusy'), 409);
+    this.workspacePaused = true;
+    const release = () => {
+      this.workspacePaused = false;
+    };
+    try {
+      await Promise.all(ctx.resultJobs.values());
+      const { endpoint } = ctx.current();
+      const data = await ctx.items.readAfterWrites(endpoint);
+      const internal = await this.readTasks();
+      const native = data.pending.length
+        ? await this.bridge?.selectedTasks(
+            data.pending.map((entry) => entry.taskId),
+            { strict: true },
+          )
+        : [];
+      const active = [...internal.tasks, ...(native || [])].filter((task) =>
+        isActiveTaskStatus(task.status),
+      );
+      if (active.length) throw new AgentError(t('workspaceActive', { count: active.length }), 409);
+      if (
+        ctx.startingItems.size ||
+        ctx.runRequests.busy ||
+        (internal.endpoint && internal.endpoint !== endpoint)
+      )
+        throw new AgentError(t('workspaceBusy'), 409);
+      // Collect finished files while the old paths and executor are still available.
+      // Publishing is separate because it can dispatch queued tasks.
+      if (endpoint) await runResultPhase(ctx, ctx.current(), 'collect');
+      ctx.checkRequest(endpoint);
+      return release;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  async migrateWorkspace(endpoint: string, from: string, to: string) {
+    const { items, projects } = this.state;
+    const previous = projects.managedRoot(endpoint, from);
+    const next = projects.managedRoot(endpoint, to);
+    await items.update(
+      endpoint,
+      async (data) => {
+        await migrateWorkDirectories(data, previous, next);
+        await projects.rememberMigration(endpoint, from, to);
+      },
+      false,
+    );
+  }
 
   constructor(
     private shellURL: () => string,
@@ -161,21 +221,26 @@ export class WorkNetwork {
       !this.sceneIds().includes(sceneId)
     )
       throw new AgentError(t('sourceChanged'), 409);
-    const snapshot = await this.snapshot();
-    if (
-      !snapshot.agents?.some(
-        (agent) => agent.id === executor && agent.available && agent.canExecute !== false,
+    if (this.workspacePaused) throw new AgentError(t('workspaceBusy'), 409);
+    this.mutations++;
+    try {
+      const snapshot = await this.snapshot();
+      if (
+        !snapshot.agents?.some(
+          (agent) => agent.id === executor && agent.available && agent.canExecute !== false,
+        )
       )
-    )
-      throw new AgentError(t('executorUnavailable'), 409);
-    if (endpoint !== this.state.current().endpoint) throw new AgentError(t('beingChanged'), 409);
-    if (projectId !== undefined) {
-      const project = snapshot.projects.find((row) => row.id === projectId);
-      if (!project || project.directory || !/^proj_[0-9a-f-]{36}$/.test(project.id))
-        throw new AgentError(t('projectMissing'), 409);
-      return this.state.projects.allocateExecutionDirectory(endpoint, project.id);
+        throw new AgentError(t('executorUnavailable'), 409);
+      if (endpoint !== this.state.current().endpoint) throw new AgentError(t('beingChanged'), 409);
+      if (projectId !== undefined) {
+        const project = snapshot.projects.find((row) => row.id === projectId);
+        if (!project || project.directory || !/^proj_[0-9a-f-]{36}$/.test(project.id))
+          throw new AgentError(t('projectMissing'), 409);
+      }
+      return await this.state.projects.allocateExecutionDirectory(endpoint, projectId);
+    } finally {
+      this.mutations--;
     }
-    return this.state.projects.allocateExecutionDirectory(endpoint);
   }
 
   saveSplit(...args: Parameters<WorkItems['saveSplit']>) {
@@ -184,9 +249,9 @@ export class WorkNetwork {
 
   async collectResults() {
     const runtime = this.state.current();
-    if (!runtime.endpoint) return;
+    if (!runtime.endpoint || this.workspacePaused) return;
     await runResultPhase(this.state, runtime, 'collect');
-    await runResultPhase(this.state, runtime, 'publishResults');
+    if (!this.workspacePaused) await runResultPhase(this.state, runtime, 'publishResults');
   }
 
   matches(pathname: string) {
@@ -221,6 +286,9 @@ export class WorkNetwork {
     if (!endpoint || request.headers.get('X-Being-Endpoint') !== endpoint)
       return new Response(null, { status: 409, headers });
     if (request.method !== 'POST') return new Response(null, { status: 405, headers });
+    if (this.workspacePaused)
+      return Response.json({ error: t('workspaceBusy') }, { status: 409, headers });
+    this.mutations++;
     try {
       const url = new URL(request.url);
       const sceneId = request.headers.get('X-Work-Scene');
@@ -296,6 +364,8 @@ export class WorkNetwork {
             headers: { ...headers, 'Content-Type': error.contentType },
           })
         : Response.json({ error: (error as Error).message }, { status: 502, headers });
+    } finally {
+      this.mutations--;
     }
   }
 
@@ -321,7 +391,34 @@ export class WorkNetwork {
       request.headers.get('X-Being-Endpoint') !== runtime.endpoint
     )
       return Response.json({ error: t('connectionChanged') }, { status: 409, headers });
+    const mutation = request.method !== 'GET';
+    if (mutation && this.workspacePaused)
+      return Response.json({ error: t('workspaceBusy') }, { status: 409, headers });
+    if (mutation) this.mutations++;
     try {
+      if (url.pathname === '/api/work/workspace') {
+        const { endpoint } = runtime;
+        if (request.method === 'POST') {
+          const input = await request.json().catch(() => null);
+          if (
+            !input ||
+            Object.keys(input).length !== 1 ||
+            !['choose', 'reset'].includes(input.action)
+          )
+            throw new AgentError(t('invalidProjectRequest'), 400);
+          const owner = runtime.workspaceOwner;
+          const selected = input.action === 'choose' ? await this.chooseWorkspace() : null;
+          const check = () => {
+            ctx.checkRequest(endpoint, request.signal);
+            if (ctx.current().workspaceOwner !== owner)
+              throw new AgentError(t('beingChanged'), 409);
+          };
+          check();
+          if (selected || input.action === 'reset')
+            await ctx.projects.changeWorkspace(endpoint, selected, check);
+        } else if (request.method !== 'GET') return new Response(null, { status: 405, headers });
+        return Response.json(ctx.projects.workspaceSetting(endpoint), { headers });
+      }
       if (url.pathname === subagentUploadPath) {
         if (request.method !== 'POST') return new Response(null, { status: 405, headers });
         if (!this.sceneIds().includes(url.searchParams.get('scene_id') || ''))
@@ -470,6 +567,8 @@ export class WorkNetwork {
       return await subagentRequest(ctx, request, runtime, headers, url);
     } catch (error) {
       return workErrorResponse(error, headers);
+    } finally {
+      if (mutation) this.mutations--;
     }
   }
 }

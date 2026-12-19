@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {HistoryCache} from '../../desktop/renderer/chat/history/history-cache';
 import {ChatState} from '../../desktop/renderer/chat/models/chat';
 import {createChatRuntime} from '../support/scene-runtime';
 import {SceneQueueStore, type SavedSceneSend} from '../../desktop/renderer/chat/runtime/queue';
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.stubGlobal('location',new URL('beings://chat/?history_scope='+encodeURIComponent(endpoint)+'&scene_id=room'));
   vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{chatHost:'desktop'}}}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
   vi.stubGlobal('requestAnimationFrame',(fn:()=>void)=>setTimeout(fn,16));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
+  vi.spyOn(HistoryCache.prototype,'saveImages').mockResolvedValue(true);
   vi.spyOn(SceneQueueStore.prototype,'write').mockImplementation(async row=>{if(typeof row==='string')rows.delete(row);else rows.set(row.id,structuredClone(row));});
   vi.spyOn(SceneQueueStore.prototype,'read').mockImplementation(async ()=>structuredClone([...rows.values()]));
   vi.stubGlobal('fetch',vi.fn(async (input:string,init:RequestInit={})=>{
@@ -41,6 +43,222 @@ beforeEach(() => {
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
 async function start(){const state=new ChatState();const runtime=createChatRuntime(state);const starting=runtime.start();await vi.advanceTimersByTimeAsync(50);await starting;await vi.advanceTimersByTimeAsync(0);return {state,runtime};}
 describe('desktop attachment queue and echo',()=>{
+  it('matches a same-caption image receipt by its client reference after a rejection', async () => {
+    const {state,runtime}=await start();
+    try {
+      sendStatus=400;
+      await runtime.send('caption',[{...file(),name:'A.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(0);
+      sendStatus=202;
+      await runtime.send('caption',[{...file(),name:'B.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(0);
+      history=[{seq:1,role:'user',content:'caption',scene_id:'room',scene_meta:posts[1].scene_meta}];
+      const refreshing=runtime.refreshHistory(); await vi.advanceTimersByTimeAsync(50); await refreshing;
+      expect(state.items.find(i=>i.kind==='message' && i.historySeq===1)).toMatchObject({
+        queued:false,attachmentRef:posts[1].scene_meta.client_ref,attachmentUploads:[{name:'B.png'}],
+      });
+      expect(state.items.find(i=>i.kind==='message' && i.queued)).toMatchObject({
+        attachmentRef:posts[0].scene_meta.client_ref,attachmentUploads:[{name:'A.png'}],
+      });
+    } finally {runtime.dispose();}
+  });
+
+  it('keeps image-only Web messages after reload even with caption-only history', async()=>{
+    vi.stubGlobal('location',new URL('https://fixture.test/?scene_id=room'));
+    const current=await start();
+    try {
+      await current.runtime.send('',[{...file(),name:'A.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(posts[0].scene_meta.client_ref).toMatch(/^img_/);
+      history=[{seq:1,role:'user',scene_id:'room',content:'',scene_meta:posts[0].scene_meta},
+        {seq:2,role:'user',scene_id:'room',content:posts[0].content}];
+    } finally {current.runtime.dispose();}
+    const next=await start();
+    try {
+      const items=next.state.items.filter(i=>i.kind==='message' && i.role==='user');
+      expect(items).toMatchObject([{historySeq:1,attachmentRef:posts[0].scene_meta.client_ref},{historySeq:2}]);
+    } finally {next.runtime.dispose();}
+  });
+
+  it('does not persist previews for rejected Web photos',async()=>{
+    vi.stubGlobal('location',new URL('https://fixture.test/?scene_id=room'));
+    const store=vi.mocked(HistoryCache.prototype.saveImages);
+    sendStatus=400;
+    const {runtime}=await start();
+    try {
+      await runtime.send('',[{...file(),name:'photo.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(posts).toHaveLength(1);
+      expect(store).not.toHaveBeenCalled();
+    } finally {runtime.dispose();}
+  });
+
+  it('reconciles a queued Web photo interrupted after admission without a caption', async()=>{
+    const store=vi.mocked(HistoryCache.prototype.saveImages);
+    vi.stubGlobal('location',new URL('https://fixture.test/?scene_id=room'));
+    const key=crypto.randomUUID(), ref='img_'+key;
+    rows.set(key,{id:key,endpoint:location.origin,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
+      files:[{...file(),name:'photo.png',type:'image/png'}]});
+    history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
+    const {state,runtime}=await start();
+    try {
+      expect(store).toHaveBeenCalledWith('room',ref,[{name:'photo.png',blob:expect.any(Blob)}]);
+      expect(rows.size).toBe(0);
+      expect(state.sendWillQueue).toBe(false);
+      expect(posts).toHaveLength(0);
+    } finally {runtime.dispose();}
+  });
+
+  it('retains an admitted photo when its first preview write fails and only retries storage', async()=>{
+    const blob=new Blob(['abc'],{type:'image/png'});
+    vi.stubGlobal('FileReader',class {
+      result='data:image/png;base64,YWJj';
+      onloadend=()=>{};
+      readAsDataURL(){this.onloadend();}
+    });
+    const store=vi.mocked(HistoryCache.prototype.saveImages).mockResolvedValue(false);
+    const current=await start();
+    try {
+      await current.runtime.send('',[{name:'photo.png',type:blob.type,size:blob.size,base64:'',blob}]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([...rows.values()]).toMatchObject([{attachment:{delivery:'accepted'},files:[{blob:expect.any(Blob)}]}]);
+      expect(current.state.items.find(i=>i.kind==='message' && i.role==='user')).toMatchObject({
+        queued:false,queueNotice:expect.any(String),attachmentUploads:[{blob:expect.any(Blob)}],
+      });
+    } finally {current.runtime.dispose();}
+    store.mockResolvedValue(true);
+    const next=await start();
+    try {
+      expect(store).toHaveBeenCalledTimes(2);
+      expect(rows.size).toBe(0);
+      expect(posts).toHaveLength(1);
+    } finally {next.runtime.dispose();}
+  });
+
+  it('keeps acknowledged bytes until preview storage recovers without blocking or resending', async()=>{
+    const key=crypto.randomUUID(), ref='img_'+key;
+    const blob=new Blob(['abc'],{type:'image/png'});
+    const store=vi.mocked(HistoryCache.prototype.saveImages).mockResolvedValue(false);
+    rows.set(key,{id:key,endpoint,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
+      attachment:{delivery:'sending'},files:[{name:'photo.png',type:blob.type,size:blob.size,base64:'',blob}]});
+    history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
+    const current=await start();
+    try {
+      expect(rows.get(key)?.attachment?.delivery).toBe('accepted');
+      expect(current.state.items.find(i=>i.kind==='message' && i.historySeq===1)).toMatchObject({
+        queueNotice:expect.any(String),attachmentUploads:[{blob:expect.any(Blob)}],
+      });
+      expect(current.state.sendWillQueue).toBe(false);
+    } finally {current.runtime.dispose();}
+    store.mockResolvedValue(true);
+    history=[];
+    const next=await start();
+    try {
+      expect(store).toHaveBeenLastCalledWith('room',ref,[{name:'photo.png',blob:expect.any(Blob)}]);
+      expect(rows.size).toBe(0);
+      expect(posts).toHaveLength(0);
+    } finally {next.runtime.dispose();}
+  });
+
+  it('rejects an oversized combined image request before reading files or clearing the draft',async()=>{
+    const {state,runtime}=await start();
+    const read=vi.fn();
+    vi.stubGlobal('FileReader',class {readAsArrayBuffer=read;abort(){}});
+    try {
+      state.draft='draft';
+      runtime.handleFiles([{name:'a.png',type:'image/png',size:50*1024*1024},
+        {name:'b.png',type:'image/png',size:50*1024*1024}] as File[]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(state.files).toHaveLength(1);
+      expect(state.draft).toBe('draft');
+      expect(posts).toHaveLength(0);
+    } finally {runtime.dispose();}
+  });
+
+  it('leaves locally failed serialization retryable without starting a POST', async()=>{
+    const {state,runtime}=await start();
+    try {
+      const stringify=JSON.stringify;
+      vi.spyOn(JSON,'stringify').mockImplementation((body,...args:any[])=>{
+        if (body?.content?.[0]?.type==='image') throw new RangeError('Invalid string length');
+        return stringify(body,...args);
+      });
+      await runtime.send('',[{...file(),name:'a.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(posts).toHaveLength(0);
+      expect([...rows.values()][0].phase).toBe('failed');
+      expect(state.items.some(i=>i.kind==='message' && i.retry)).toBe(true);
+    } finally {runtime.dispose();}
+  });
+
+  it.each(['描述图片', ''])('sends ordered images directly to Heart with caption "%s"', async text => {
+    const {state, runtime} = await start();
+    try {
+      const files = [
+        {...file(), name:'first.png', type:'image/png'},
+        {...file(), name:'second.jpg', type:'image/jpeg', base64:'ZGVm'},
+      ];
+      await runtime.send(text,files);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].content).toEqual([
+        ...(text ? [{type:'text',text}] : []),
+        {type:'image',media_type:'image/png',data:'YWJj'},
+        {type:'image',media_type:'image/jpeg',data:'ZGVm'},
+      ]);
+      expect(posts[0].message).toBeUndefined();
+      expect(posts[0].attachments).toBeUndefined();
+      expect(posts[0].scene_meta.client_ref).toMatch(/^img_/);
+      expect(posts[0].scene_meta.guide).not.toMatch(/解析资料|first.png|second.jpg/);
+      expect(requests.filter(path=>path.startsWith('/api/attachments') || path.startsWith('/api/media-jobs'))).toEqual([]);
+      expect(rows.size).toBe(0);
+      history=[{seq:1,role:'user',content:text,scene_meta:posts[0].scene_meta,scene_id:'room'}];
+      const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
+      expect(state.items.filter(m=>m.kind==='message' && m.role==='user'))
+        .toMatchObject([{historySeq:1, attachmentRef:posts[0].scene_meta.client_ref}]);
+    } finally {runtime.dispose();}
+  });
+
+  it('recovers a preview from an interrupted acknowledgement without resending', async () => {
+    const key = crypto.randomUUID();
+    const ref = 'img_' + key;
+    const blob = new Blob(['abc'], {type:'image/png'});
+    const store = vi.mocked(HistoryCache.prototype.saveImages);
+    rows.set(key, {
+      id:key,endpoint,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
+      attachment:{delivery:'sending'},
+      files:[{name:'photo.png',type:blob.type,size:blob.size,base64:'',blob}],
+    });
+    history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
+    const {runtime}=await start();
+    try {
+      expect(store).toHaveBeenCalledWith('room',ref,[{name:'photo.png',blob:expect.any(Blob)}]);
+      expect(rows.size).toBe(0);
+      expect(posts).toHaveLength(0);
+    } finally {runtime.dispose();}
+  });
+
+  it('keeps rejected images for retry without falling back to parsing',async()=>{
+    sendStatus=400;
+    const {state,runtime}=await start();
+    try {
+      await runtime.send('retry',[{...file(),name:'a.webp',type:'image/webp'}]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rows.size).toBe(1);
+      const message=state.items.find(item=>item.kind==='message' && item.retry);
+      if(message?.kind!=='message')throw new Error('Missing retry');
+      sendStatus=202;
+      await message.retry!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(posts).toHaveLength(2);
+      expect(posts[1].content).toEqual(posts[0].content);
+      expect(posts[1].scene_meta.client_ref).toBe(posts[0].scene_meta.client_ref);
+      expect(parseForces).toEqual([]);
+      expect(rows.size).toBe(0);
+    }finally{runtime.dispose();}
+  });
+
   it('does not fetch the whole attachment history to reconcile the current turn', async () => {
     delivery = 'accepted';
     history = Array.from({ length: 250 }, (_, i) => ({
