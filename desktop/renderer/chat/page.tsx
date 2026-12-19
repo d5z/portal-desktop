@@ -133,8 +133,22 @@ export function ChatView({
     return () => clearTimeout(timer);
   }, [state.banner, toastHosted]);
   const { viewport, narrow, nativeTouch } = useChatViewport(mobileWeb, !!state.host);
-  const scrollLock = useRef(true);
-  const flow = useChatFlow(view, scrollLock.current);
+  const lockValue = useRef(true);
+  const [following, setFollowing] = useState(true);
+  const scrollLock = useMemo(
+    () => ({
+      get current() {
+        return lockValue.current;
+      },
+      set current(next: boolean) {
+        if (lockValue.current === next) return;
+        lockValue.current = next;
+        setFollowing(next);
+      },
+    }),
+    [],
+  );
+  const flow = useChatFlow(view, following);
   const { workState, progress, timelineItems, historyWindow, groupedMessages } = flow;
   const statuses = runLabels();
   const workRows = useMemo(
@@ -441,6 +455,7 @@ export function ChatView({
                       {!toastHosted && <Toast message={connectionNotice} />}
                       <ChatIndex
                         items={visibleTimeline}
+                        revision={state.historyRevision}
                         container={messages}
                         elements={messageElements}
                         reader={reader}

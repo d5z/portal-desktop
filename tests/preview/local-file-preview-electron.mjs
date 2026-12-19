@@ -104,6 +104,10 @@ try {
   const chat = page.locator('#chat-frame');
   const card = chat.getByRole('button', {name:'预览文件：八字排盘工具.html', exact:true});
   await card.waitFor();
+  const cardSize = button => button.evaluate(node => {
+    const {width, height} = node.closest('[data-slot="file-card"]').getBoundingClientRect();
+    return {width, height};
+  });
   const assertUnavailableLinkStyle = async button => {
     await button.waitFor();
     const appearance = await button.evaluate(node => {
@@ -228,6 +232,7 @@ try {
   if (process.env.LOCAL_FILE_CARD_SCREENSHOT) {
     await chat.locator('.message.being .content').screenshot({path:process.env.LOCAL_FILE_CARD_SCREENSHOT});
   }
+  const originalSize = await cardSize(card);
   await card.click();
   const preview = page.frameLocator('iframe[title="HTML 文件预览"]');
   await preview.getByRole('heading', {name:'当前对话生成的页面'}).waitFor();
@@ -237,7 +242,9 @@ try {
   await page.getByRole('button', {name: '刷新', exact: true}).click();
   await page.getByRole('alert').filter({hasText: missingReason}).waitFor();
   await card.waitFor({state: 'detached'});
-  await assertUnavailableLinkStyle(chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true}));
+  const deleted = chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true});
+  await assertUnavailableLinkStyle(deleted);
+  assert.deepEqual(await cardSize(deleted), originalSize, 'Deletion must keep the same card size');
   assert.match(await chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true}).getAttribute('title'), new RegExp(missingReason));
   assert.equal(await chat.locator('[data-local-file]').evaluateAll((nodes, file) => nodes.filter(node => node.dataset.localFile === file).length, file), 0);
   await writeFile(file, document('当前对话生成的页面'));
@@ -245,6 +252,7 @@ try {
   await preview.getByRole('heading', {name: '当前对话生成的页面'}).waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await card.waitFor();
+  assert.deepEqual(await cardSize(card), originalSize, 'Recovery must keep the same card size');
   // Boolean false from the legacy main/preload still invalidates the card.
   await page.getByRole('button', {name: '刷新', exact: true}).hover();
   await page.evaluate(file => window.fixtureFiles.dispatchEvent(new CustomEvent(file,{detail:false})), file);
@@ -285,7 +293,7 @@ try {
   await preview.getByRole('heading', {name:'同一文件修改完成'}).waitFor();
   assert.equal(await chat.getByRole('button', {name:'预览文件：missing.html',exact:true}).count(),0);
   assert.equal(await chat.locator('[data-local-file]').count(),2);
-  await chat.getByText('missing.html',{exact:true}).click({button:'right'});
+  await chat.getByRole('button', {name: '查看文件问题：missing.html', exact: true}).click({button:'right'});
   await page.getByRole('menuitem',{name:'预览文件'}).waitFor({state:'hidden'});
   await page.keyboard.press('Escape');
   await page.locator('.client-file-viewer').waitFor({state:'detached'});

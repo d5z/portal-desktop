@@ -1,8 +1,4 @@
-import {
-  BeingFileCover,
-  HomeFilePreview,
-  useDeliveryViewport,
-} from '../../../shared/components/being-file-cover';
+import { HomeFilePreview } from '../../../shared/components/being-file-cover';
 import { MAX_HOME_PREVIEW } from '../../../../shared/home/api';
 import { t } from '../../../shared/locales/attachments';
 import { t as commonText } from '../../../shared/locales/common';
@@ -16,10 +12,10 @@ import {
 } from '../../../shared/components/attachment-download';
 import { AttachmentDetails } from './details';
 import { postFilePreview } from '../../../shared/services/file-preview-bridge';
+
 export function AttachmentFilePreview({
   part,
   endpoint,
-  showExcerpt,
 }: {
   part: AttachmentPart;
   showExcerpt?: boolean;
@@ -40,10 +36,6 @@ export function AttachmentFilePreview({
   useAttachmentDownloadBridge(endpoint, part.attachment_id);
   const extension = part.name.split('.').pop()?.toLowerCase() || '';
   const supported = ['pdf', 'txt', 'md', 'csv', 'json', 'docx', 'xlsx', 'pptx'].includes(extension);
-  const inline =
-    showExcerpt &&
-    document.documentElement.dataset.chatHost === 'desktop' &&
-    (supported || ['ts', 'js', 'html', 'py', 'css'].includes(extension));
   const remotePreview =
     previews &&
     supported &&
@@ -146,185 +138,32 @@ export function AttachmentFilePreview({
     }
   }
   return (
-    <>
-      <AttachmentDownload
-        cover={
-          inline
-            ? (downloaded) =>
-                downloaded && previews && extension !== 'docx' && part.size <= MAX_HOME_PREVIEW ? (
-                  <LocalCover
-                    key={JSON.stringify([endpoint, part.attachment_id])}
-                    part={part}
-                    endpoint={endpoint}
-                    extension={extension}
-                    busy={busy}
-                    open={supported ? () => void preview() : undefined}
-                  />
-                ) : (
-                  part.parse_status === 'ready' &&
-                  part.parse_result_id && (
-                    <FileExcerpt
-                      key={JSON.stringify([endpoint, part.attachment_id, part.parse_result_id])}
-                      endpoint={endpoint}
-                      id={part.attachment_id}
-                      result={part.parse_result_id}
-                      extension={extension}
-                      open={downloaded && supported ? () => void preview() : remotePreview}
-                      busy={busy}
-                      name={part.name}
-                    />
-                  )
-                )
-            : undefined
-        }
-        onDownloaded={() => setError('')}
-        endpoint={endpoint}
-        id={part.attachment_id}
-        name={part.name}
-        file={{ size: part.size, mime: part.mime, parseFailed: part.parse_status === 'failed' }}
-        remotePreview={remotePreview}
-        onPreview={supported ? () => void preview() : undefined}
-        previewing={busy}
-        previewFailure={
-          error ? { detail: error, run: () => void preview(retryRemote.current) } : undefined
-        }
-        details={
-          part.parse_result_id
-            ? (dismissMenu) => (
-                <AttachmentDetails
-                  key={JSON.stringify([endpoint, part.attachment_id, part.parse_result_id])}
-                  part={part}
-                  endpoint={endpoint}
-                  dismissMenu={dismissMenu}
-                />
-              )
-            : undefined
-        }
-      >
-        {commonText('downloadOriginal')}
-      </AttachmentDownload>
-    </>
-  );
-}
-
-// Fetch only the first parsed page of a visible file. The original still opens on demand.
-function FileExcerpt({
-  endpoint,
-  id,
-  result,
-  extension,
-  open,
-  busy,
-  name,
-}: {
-  open?: () => void;
-  busy: boolean;
-  name: string;
-  endpoint: string;
-  id: string;
-  result: string;
-  extension: string;
-}) {
-  const [text, setText] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    void parsedPage(endpoint, id, result, null, controller.signal).then(
-      (page) => {
-        if (!controller.signal.aborted)
-          setText(
-            page.segments
-              .map((segment) => segment.text.slice(0, 480))
-              .join('\n')
-              .trim()
-              .slice(0, 480),
-          );
-      },
-      () => {
-        /* The original file remains available without a summary. */
-      },
-    );
-    return () => controller.abort();
-  }, [endpoint, id, result]);
-  if (!text) return null;
-  if (open)
-    return (
-      <button
-        className="file-excerpt"
-        data-format={extension}
-        type="button"
-        disabled={busy}
-        aria-label={commonText('previewFileName', { name })}
-        tabIndex={-1}
-        onClick={open}
-      >
-        {text}
-      </button>
-    );
-  return (
-    <div className="file-excerpt" data-format={extension} aria-hidden="true">
-      {text}
-    </div>
-  );
-}
-
-function LocalCover({
-  part,
-  endpoint,
-  extension,
-  busy,
-  open,
-}: {
-  part: AttachmentPart;
-  endpoint: string;
-  extension: string;
-  busy: boolean;
-  open?: () => void;
-}) {
-  const { ref, visible } = useDeliveryViewport<HTMLDivElement>();
-  const [blob, setBlob] = useState<Blob>();
-  const [count, report] = useState<number>();
-  const id = part.attachment_id;
-  useEffect(() => {
-    if (!visible) {
-      setBlob(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    void fetch(
-      'beings://chat/api/local-downloads?' +
-        new URLSearchParams({ endpoint, id, action: 'content' }),
-      { signal: controller.signal },
-    )
-      .then((response) => (response.ok ? response.blob() : undefined))
-      .then((value) => {
-        if (!controller.signal.aborted) setBlob(value);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setBlob(undefined);
-      });
-    return () => controller.abort();
-  }, [visible, endpoint, id]);
-  return (
-    <div ref={ref} className="attachment-local-cover">
-      {visible && blob && count !== 0 && (
-        <>
-          <BeingFileCover
-            file={{ path: id, name: part.name, size: part.size }}
-            blob={blob}
-            ext={extension}
-            count={count}
-            report={report}
-          />
-          {open && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={open}
-              aria-label={commonText('previewFileName', { name: part.name })}
-            />
-          )}
-        </>
-      )}
-    </div>
+    <AttachmentDownload
+      onDownloaded={() => setError('')}
+      endpoint={endpoint}
+      id={part.attachment_id}
+      name={part.name}
+      file={{ size: part.size, mime: part.mime, parseFailed: part.parse_status === 'failed' }}
+      remotePreview={remotePreview}
+      onPreview={supported ? () => void preview() : undefined}
+      previewing={busy}
+      previewFailure={
+        error ? { detail: error, run: () => void preview(retryRemote.current) } : undefined
+      }
+      details={
+        part.parse_result_id
+          ? (dismissMenu) => (
+              <AttachmentDetails
+                key={JSON.stringify([endpoint, part.attachment_id, part.parse_result_id])}
+                part={part}
+                endpoint={endpoint}
+                dismissMenu={dismissMenu}
+              />
+            )
+          : undefined
+      }
+    >
+      {commonText('downloadOriginal')}
+    </AttachmentDownload>
   );
 }

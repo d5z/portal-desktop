@@ -47,7 +47,7 @@
       :has(> .markdown-image-group):not(:has(> :not(.markdown-image-group))),
       :has(> p.markdown-image-only:only-child)
     ) {
-    width: var(--chat-attachment-width);
+    width: var(--chat-image-tile-size);
     max-width: 100%;
     padding: 0;
     background: transparent;
@@ -168,45 +168,8 @@
 
   #messages
     .message
-    .message-bubble-body
-    .content
-    > .markdown-image-only
-    > [data-slot='image-thumbnail'],
-  #messages .message .attachment-image-upload [data-slot='image-thumbnail'],
-  #messages
-    .message
-    .message-image-group
-    :is([data-slot='image-thumbnail'], .attachment-image-thumbnail),
-  #messages .message .attachment-image-card .attachment-image-thumbnail {
-    display: block;
-    box-sizing: border-box;
-    width: min(var(--chat-attachment-width), 100%);
-    height: auto;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: var(--chat-bubble-radius);
-    overflow: hidden;
-    background: transparent;
-
-    img {
-      display: block;
-      width: auto;
-      height: auto;
-      max-width: 100%;
-      max-height: var(--chat-image-max-height);
-      margin-inline: auto;
-      border: 0;
-      border-radius: inherit;
-    }
-  }
-
-  #messages
-    .message
     :is(.attachment-image-card, .markdown-image-only)
     > :is(.attachment-image-thumbnail, [data-slot='image-thumbnail']) {
-    width: fit-content;
-    max-width: 100%;
     margin-inline-end: auto;
   }
 
@@ -268,6 +231,7 @@
     img {
       width: 100%;
       height: 100%;
+      aspect-ratio: auto;
       max-height: none;
       object-fit: cover;
     }
@@ -286,49 +250,30 @@
 
   #messages .message .generated-image-group .message-image-stack {
     > .image-generation-photo {
-      height: auto;
+      height: var(--chat-image-grid-row-height);
+      aspect-ratio: auto;
     }
 
     [data-slot='image-thumbnail'] {
-      width: fit-content;
-      height: auto;
+      width: 100%;
+      height: 100%;
     }
 
     img {
-      width: auto;
-      height: auto;
-      max-height: var(--chat-image-max-height);
+      width: 100%;
+      height: 100%;
+      max-height: none;
+      object-fit: cover;
     }
   }
 
   #messages .message .attachment-image-skeleton {
-    width: min(var(--chat-attachment-width), 100%) !important;
-    height: 196px !important;
-    border-radius: var(--chat-bubble-radius);
     background: var(--chat-being-bubble);
   }
 
-  #messages
-    .message
-    .attachment-message:not(:has(.message-image-group))
-    :is(.attachment-card-host, .attachment-image-card):has(
-      .attachment-image-skeleton,
-      .attachment-image-thumbnail
-    ) {
-    width: min(var(--chat-attachment-width), 100%);
-  }
-
-  #messages
-    .message.user
-    .attachment-message
-    > div
-    > .attachment-card-host
-    > .attachment-image-card {
+  #messages .message :is(.message-image-group, .photo-grid .photo-cell) .attachment-image-skeleton {
     width: 100%;
-  }
-
-  #messages .message .message-image-group .attachment-image-skeleton {
-    height: 100% !important;
+    height: 100%;
   }
 }
 

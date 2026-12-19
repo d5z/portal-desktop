@@ -104,10 +104,88 @@ export function createTranscriptMemory(
         before ? cancelled : undefined,
       );
       if (!rows || !active()) return null;
+      const seqs = rows.map((row) => row.seq).filter(Boolean);
+      const runs = seqs.length ? await reads.cache.activity.readRuns(seqs).catch(() => null) : null;
+      if (!active()) return null;
       owner.revealHistory(rows);
+      if (runs) {
+        const revealed = new Set(seqs);
+        let attached = false;
+        for (const anchor of [...state.items]) {
+          if (anchor.kind !== 'message' || !anchor.historySeq || !revealed.has(anchor.historySeq))
+            continue;
+          inspected.add(anchor);
+          const linked = runs
+            .get(anchor.historySeq)
+            ?.filter((run) => !state.items.some((item) => item.id === run.id));
+          if (!linked?.length) continue;
+          for (const run of linked) run.progressMessageId = anchor.id;
+          state.items.splice(
+            state.items.indexOf(anchor) + (anchor.role === 'user' ? 1 : 0),
+            0,
+            ...linked,
+          );
+          attached = true;
+        }
+        if (attached) state.changed();
+      }
       return rows.length;
     } finally {
       if (paging === request) paging = undefined;
+    }
+  }
+
+  async function hydrateTranscript(ids: string[], signal = lifetime) {
+    if (!ids.length || signal.aborted || lifetime.aborted) return;
+    const reads = currentView();
+    const wanted = new Set(ids);
+    const active = () => !signal.aborted && reads.current() && !state.historyLoading;
+    const missing = state.items.filter(
+      (item): item is Message =>
+        item.kind === 'message' && !!item.archived && !!item.historySeq && wanted.has(item.id),
+    );
+    const anchors = state.items.filter(
+      (item): item is Message =>
+        item.kind === 'message' && !!item.historySeq && wanted.has(item.id) && !inspected.has(item),
+    );
+    if (!missing.length && !anchors.length) return;
+    const [bodies, runs] = await Promise.all([
+      missing.length
+        ? readBodies(reads.cache, missing).catch(() => new Map<number, string>())
+        : new Map<number, string>(),
+      anchors.length
+        ? reads.cache.activity.readRuns(anchors.map((item) => item.historySeq!)).catch(() => null)
+        : null,
+    ]);
+    if (!active()) return;
+    let restored = false;
+    if (runs)
+      for (const anchor of anchors) {
+        if (!state.items.includes(anchor)) continue;
+        inspected.add(anchor);
+        const linked = runs
+          .get(anchor.historySeq!)
+          ?.filter((run) => !state.items.some((item) => item.id === run.id));
+        if (!linked?.length) continue;
+        for (const run of linked) run.progressMessageId = anchor.id;
+        state.items.splice(
+          state.items.indexOf(anchor) + (anchor.role === 'user' ? 1 : 0),
+          0,
+          ...linked,
+        );
+        restored = true;
+      }
+    for (const message of missing) {
+      if (!message.archived || !state.items.includes(message)) continue;
+      const text = bodies.get(message.historySeq!);
+      message.text = text ?? '';
+      message.historyContentError = text === undefined;
+      message.archived = false;
+      restored = true;
+    }
+    if (restored) {
+      if (reads.keep) for (const id of wanted) reads.keep.add(id);
+      state.changed();
     }
   }
 
@@ -239,6 +317,7 @@ export function createTranscriptMemory(
   }
   return {
     observeTranscript,
+    hydrateTranscript,
     loadOlderHistory,
     dispose() {
       controller.abort();

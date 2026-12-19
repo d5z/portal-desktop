@@ -289,3 +289,8 @@ export function attachmentMessageReader(endpoint: string, request: AttachmentReq
 export function releaseAttachmentMessageReader(endpoint: string, reader: AttachmentMessages) {
   if (readers.get(endpoint) === reader) readers.delete(endpoint);
 }
+export function hasCachedAttachmentMessages(endpoint: string, ids: string[]) {
+  if (!ids.length) return false;
+  const cache = readers.get(endpoint)?.cache;
+  return !!cache && ids.every((id) => cache.has(id));
+}

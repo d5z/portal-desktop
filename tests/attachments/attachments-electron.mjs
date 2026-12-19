@@ -335,6 +335,10 @@ try {
   await page.reload();
   await page.waitForFunction(()=>performance.getEntriesByName('loom:ready').length>0);
   await page.waitForFunction(()=>document.querySelector('img[alt="direct.png"]')?.naturalWidth>0);
+  assert.deepEqual(await page.locator('img[alt="direct.png"]').evaluate(img => {
+    const tile = img.closest('button');
+    return [tile.offsetWidth, tile.offsetHeight, getComputedStyle(img).objectFit];
+  }), [80, 80, 'cover']);
   assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),sendCount);
   assert.deepEqual(errors,[]); console.log('PASS Electron attachment upload, recovery, image preview and live chat scroll/paint stability');
 } finally {await application?.close();await rm(directory,{recursive:true,force:true});}

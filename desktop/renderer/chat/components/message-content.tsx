@@ -10,10 +10,19 @@ import { t as commonText } from '../../shared/locales/common';
 import { AttachmentImageUpload } from '../attachments/components/image-upload';
 import { attachmentProcessing } from '../attachments/components/processing';
 import { formatBytes } from '../../shared/lib/format-bytes';
-import { useContext, Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import {
+  useContext,
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { Message } from '../models/chat';
 import {
   attachmentMessageReader,
+  hasCachedAttachmentMessages,
   messageReferences,
   type AttachmentMessage,
 } from '../attachments/services/messages';
@@ -161,52 +170,85 @@ export function originalMessageText(message: Message) {
   );
 }
 function DirectImages({ message, imageCache }: AttachmentMessageProps) {
-  const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
-  const [selected, select] = useState<string>();
   const { attachmentRef, sceneId, attachmentUploads } = message;
-  useEffect(() => {
+  const scopeKey = `${sceneId ?? ''}\0${attachmentRef ?? ''}`;
+  const cached = useMemo(() => {
     const live = attachmentUploads?.flatMap((file) =>
       file.direct && file.blob ? [{ name: file.name, blob: file.blob }] : [],
     );
+    if (live?.length) return live;
+    return attachmentRef ? imageCache?.peekImages(sceneId ?? '', attachmentRef) : [];
+  }, [attachmentUploads, attachmentRef, imageCache, sceneId]);
+  const [fetched, setFetched] = useState<{
+    key: string;
+    files: { name: string; blob: Blob }[];
+  }>();
+  const files = cached ?? (fetched?.key === scopeKey ? fetched.files : undefined);
+  const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
+  const [selected, select] = useState<string>();
+  useEffect(() => {
+    if (cached !== undefined) return;
+    if (!attachmentRef || !imageCache) {
+      setFetched({ key: scopeKey, files: [] });
+      return;
+    }
     let active = true;
-    const urls: string[] = [];
-    const show = (files: { name: string; blob: Blob }[]) => {
-      if (!active) return;
-      setImages(
-        files.map((file) => {
-          const src = URL.createObjectURL(file.blob);
-          urls.push(src);
-          return { ...file, src };
-        }),
-      );
-    };
-    if (live?.length) show(live);
-    else if (attachmentRef && imageCache)
-      void imageCache.readImages(sceneId ?? '', attachmentRef).then(show, () => show([]));
-    else show([]);
+    void imageCache.readImages(sceneId ?? '', attachmentRef).then(
+      (loaded) => {
+        if (active) setFetched({ key: scopeKey, files: loaded });
+      },
+      () => {
+        if (active) setFetched({ key: scopeKey, files: [] });
+      },
+    );
     return () => {
       active = false;
-      urls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [attachmentRef, sceneId, attachmentUploads, imageCache]);
-  if (!images) return null;
-  if (!images.length)
+  }, [attachmentRef, sceneId, imageCache, cached, scopeKey]);
+  useLayoutEffect(() => {
+    if (!files?.length) {
+      setImages(files ? [] : undefined);
+      return;
+    }
+    const next = files.map((file) => ({ ...file, src: URL.createObjectURL(file.blob) }));
+    setImages(next);
+    return () => {
+      next.forEach((item) => URL.revokeObjectURL(item.src));
+    };
+  }, [files]);
+  if (!files) {
+    return imageMessageId.test(attachmentRef ?? '') ? (
+      <AttachmentImageUpload src="" name={t('attachmentMessage')} />
+    ) : null;
+  }
+  if (!files.length)
     return imageMessageId.test(attachmentRef ?? '') ? (
       <small>{commonText('unableToLoadImage')}</small>
     ) : null;
-  const photos = images.map((image) => (
-    <AttachmentImageUpload
-      key={image.src}
-      {...image}
-      open={images.length > 1 ? () => select(image.src) : undefined}
-    />
-  ));
+  const resolved =
+    images &&
+    images.length === files.length &&
+    images.every((item, i) => item.blob === files[i].blob)
+      ? images
+      : undefined;
+  const photos = files.map((file, index) => {
+    const src = resolved?.[index]?.src ?? '';
+    return (
+      <AttachmentImageUpload
+        key={`${scopeKey}:${index}`}
+        name={file.name}
+        blob={file.blob}
+        src={src}
+        open={files.length > 1 && src ? () => select(src) : undefined}
+      />
+    );
+  });
   return (
     <>
       {photos.length > 1 ? <PhotoGrid photos={photos} /> : photos}
-      {selected && (
+      {selected && resolved && (
         <RemoteImageGalleryPreview
-          items={images}
+          items={resolved}
           initialSrc={selected}
           onClose={() => select(undefined)}
         />
@@ -223,10 +265,13 @@ export function AttachmentMessageContent({
   endpoint = message.attachmentEndpoint || '',
   cacheScope = endpoint,
 }: AttachmentMessageProps & { endpoint?: string; cacheScope?: string }) {
-  const { ref, ready } = useNearViewport<HTMLDivElement>(
-    !!message.attachmentUploads?.length || !!message.attachmentViews?.length,
-  );
   const direct = message.missingImage || imageMessageId.test(message.attachmentRef ?? '');
+  const cached =
+    direct ||
+    hasCachedAttachmentMessages(cacheScope, messageReferences(message.text, message.attachmentRef));
+  const { ref, ready } = useNearViewport<HTMLDivElement>(
+    !!message.attachmentUploads?.length || !!message.attachmentViews?.length || cached,
+  );
   return (
     <div ref={ref} className="attachment-message-host">
       {ready && direct ? (

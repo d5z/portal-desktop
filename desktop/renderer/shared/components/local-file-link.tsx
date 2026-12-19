@@ -158,7 +158,29 @@ export function LocalFileLink({
         />
       </>
     );
-  if (!preview || availability.path !== path || availability.ready !== true) {
+  const ready = availability.path === path && availability.ready === true;
+  const showIssue = () => (snapshotPath ? void open() : preview?.(path));
+  // Virtual rows remount while scrolling. A filename alone would collapse the card on every check.
+  if (card && preview)
+    return (
+      <>
+        {confirmSnapshot}
+        <FileCard
+          path={path}
+          name={name}
+          localPath={ready ? path : null}
+          className="chat-local-file-card"
+          disabled={!ready && !reason}
+          title={reason || t('previewInClientPath', { path })}
+          openLabel={reason ? t('viewFileIssueName', { name }) : undefined}
+          onPointerEnter={
+            !ready && !snapshotPath ? () => setCheck((value) => value + 1) : undefined
+          }
+          onOpen={reason ? showIssue : () => void open()}
+        />
+      </>
+    );
+  if (!preview || !ready) {
     const value = inlineCode ? children : card ? name : children;
     if (reason)
       return (
@@ -171,7 +193,7 @@ export function LocalFileLink({
             data-local-file={unavailable ? path : undefined}
             title={reason}
             aria-label={t('viewFileIssueName', { name })}
-            onClick={() => (snapshotPath ? void open() : preview?.(path))}
+            onClick={showIssue}
           >
             {value}
             {unavailable?.(reason)}
@@ -180,17 +202,6 @@ export function LocalFileLink({
       );
     return <span onPointerEnter={() => setCheck((value) => value + 1)}>{value}</span>;
   }
-  if (card)
-    return (
-      <FileCard
-        path={path}
-        name={name}
-        localPath={path}
-        className="chat-local-file-card"
-        title={t('previewInClientPath', { path })}
-        onOpen={() => void open()}
-      />
-    );
   return (
     <button
       type="button"

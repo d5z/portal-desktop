@@ -116,6 +116,25 @@ export function createSceneRuntime(
     };
   }
   const messageViews = attachmentMessageReader(cacheScope, attachmentRequest());
+  // Only warm metadata. Mounted cards share the reader's in-flight requests
+  // and remain responsible for reporting failures and updating transfer state.
+  const warming = new Set<string>();
+  const queuedViews = new Set<string>();
+  function warmViews() {
+    for (const id of queuedViews) {
+      if (disposed || warming.size >= 3) break;
+      queuedViews.delete(id);
+      if (warming.has(id) || messageViews.cache.has(id)) continue;
+      warming.add(id);
+      void messageViews
+        .get(id)
+        .catch(() => {})
+        .finally(() => {
+          warming.delete(id);
+          warmViews();
+        });
+    }
+  }
   let attachmentDiscoveryAt = 0,
     attachmentSyncPending = false;
   // History can replace a row or reconcile an echo in place. Key parsed footers
@@ -198,8 +217,8 @@ export function createSceneRuntime(
           });
       }
       state.items = attachmentTimeline(state.items);
-      // The viewport reads settled history. Only the latest question, pending
-      // deliveries and live transfers need reconciliation without a mounted row.
+      // Prefetch only reads metadata. Reconcile delivery status for the latest
+      // question, pending deliveries and live transfers even when unmounted.
       const latest = state.items.findLast(
         (item) =>
           item.kind === 'message' &&
@@ -692,7 +711,30 @@ export function createSceneRuntime(
     importLegacyHistory: () => owner.runtime.importLegacyHistory(),
     historySearchCache: () => owner.runtime.historySearchCache(),
     revealHistory: (rows) => owner.runtime.revealHistory(rows),
-    observeTranscript: transcript.observeTranscript,
+    observeTranscript(ids, following) {
+      const stop = transcript.observeTranscript(ids, following);
+      if (!desktopAttachments) return stop;
+      const nearby = new Set(ids);
+      queuedViews.clear();
+      for (const item of state.items) {
+        if (
+          item.kind !== 'message' ||
+          item.role !== 'user' ||
+          !item.historySeq ||
+          item.archived ||
+          item.attachmentViews?.length ||
+          !nearby.has(item.id)
+        )
+          continue;
+        for (const id of attachmentIds(item)) queuedViews.add(id);
+      }
+      warmViews();
+      return () => {
+        queuedViews.clear();
+        stop();
+      };
+    },
+    hydrateTranscript: transcript.hydrateTranscript,
     loadOlderHistory: transcript.loadOlderHistory,
     loadHistoryTarget: (...args) => owner.runtime.loadHistoryTarget(...args),
     rememberConnectorRecord: (...args) => owner.runtime.rememberConnectorRecord(...args),

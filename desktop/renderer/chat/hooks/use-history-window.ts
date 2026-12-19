@@ -20,6 +20,7 @@ export function useHistoryWindow(
   scope: string,
   following: boolean,
   loadOlder: (before: number | undefined, signal: AbortSignal) => Promise<number | null>,
+  prepare?: (ids: string[], signal: AbortSignal) => Promise<void>,
 ) {
   const [windows, setWindows] = useState<Record<string, string>>({});
   const [exhausted, setExhausted] = useState<Record<string, string>>({});
@@ -36,43 +37,81 @@ export function useHistoryWindow(
       boundary.current = undefined;
     };
   }, [scope]);
-  const start = historyWindowStart(items, following ? undefined : windows[scope]);
+  const firstHistoryIndex = items.findIndex((item) => item.kind === 'message' && !!item.historySeq);
+  const firstHistory = firstHistoryIndex >= 0 ? items[firstHistoryIndex] : undefined;
+  const firstHistorySeq = firstHistory?.kind === 'message' ? firstHistory.historySeq : undefined;
+  const exhaustedId = firstHistory?.id ?? items[0]?.id;
+  const isExhausted = !!exhaustedId && exhausted[scope] === exhaustedId;
+  // Supplemental gateway rows (e.g. older unresolved audio attachments) carry
+  // no Heart sequence. Withhold leading ones while older Heart pages remain so
+  // they neither appear out of context above recent turns nor trap paging at 0.
+  let floor = 0;
+  if (firstHistory && firstHistorySeq !== 1 && !isExhausted && firstHistoryIndex > 0) {
+    while (floor < firstHistoryIndex) {
+      const entry = items[floor];
+      if (entry.kind !== 'message' || entry.historySeq || !entry.id.startsWith('attachment-'))
+        break;
+      floor++;
+    }
+  }
+  const start = Math.max(floor, historyWindowStart(items, following ? undefined : windows[scope]));
   // Save a stable boundary without dropping the user's reading position as messages arrive.
-  if (items.length && windows[scope] !== items[start].id)
+  if (items[start] && windows[scope] !== items[start].id)
     setWindows((old) => ({ ...old, [scope]: items[start].id }));
   async function more() {
-    if (request.current || (start === 0 && exhausted[scope] && exhausted[scope] === items[0]?.id))
+    if (request.current || boundary.current || (start <= floor && (!firstHistory || isExhausted)))
       return;
-    if (start > 0) {
-      // Commit an in-memory page directly; toggling loading true/false in one
-      // event is batched away by React and would leave the page unrevealed.
-      setWindows((old) => ({
-        ...old,
-        [scope]: items[Math.max(0, start - HISTORY_WINDOW_PAGE)].id,
-      }));
+    if (start > floor) {
+      const anchorId = items[start]?.id;
+      const nextStart = Math.max(floor, start - HISTORY_WINDOW_PAGE);
+      const slice = items.slice(nextStart, start);
+      if (!prepare || !slice.some((item) => item.kind === 'message' && item.archived)) {
+        // Commit a resident page directly; toggling loading true/false in one
+        // event is batched away by React and would leave the page unrevealed.
+        setWindows((old) => ({ ...old, [scope]: items[nextStart].id }));
+        return;
+      }
+      const controller = new AbortController();
+      request.current = controller;
+      try {
+        await prepare(
+          slice.flatMap((item) =>
+            item.kind === 'message' ? item.sourceMessageIds || [item.id] : [],
+          ),
+          controller.signal,
+        );
+      } finally {
+        if (request.current === controller) request.current = null;
+      }
+      if (controller.signal.aborted) return;
+      const current = latest.current;
+      const anchorIndex = anchorId ? current.findIndex((item) => item.id === anchorId) : start;
+      const next =
+        current[Math.max(floor, (anchorIndex >= 0 ? anchorIndex : start) - HISTORY_WINDOW_PAGE)];
+      if (next) setWindows((old) => ({ ...old, [scope]: next.id }));
       return;
     }
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
-    const first = items.find((item) => item.kind === 'message' && item.historySeq);
-    const count = await loadOlder(
-      first?.kind === 'message' ? first.historySeq : undefined,
-      controller.signal,
-    );
+    const count = await loadOlder(firstHistorySeq, controller.signal);
     if (controller.signal.aborted) return;
     request.current = null;
     setLoading(false);
-    if (count === 0) setExhausted((old) => ({ ...old, [scope]: items[0]?.id }));
-    if (count) boundary.current = items[0]?.id;
+    if (count === 0) {
+      if (exhaustedId) setExhausted((old) => ({ ...old, [scope]: exhaustedId }));
+      if (latest.current[0]) setWindows((old) => ({ ...old, [scope]: latest.current[0].id }));
+    }
+    if (count) boundary.current = firstHistory?.id;
   }
   useLayoutEffect(() => {
     if (loading || !boundary.current) return;
     const oldIndex = items.findIndex((item) => item.id === boundary.current);
     boundary.current = undefined;
-    const next = items[Math.max(0, oldIndex - HISTORY_WINDOW_PAGE)];
+    if (oldIndex < 0) return;
+    const next = items[Math.max(floor, oldIndex - HISTORY_WINDOW_PAGE)];
     if (next) setWindows((old) => ({ ...old, [scope]: next.id }));
-  }, [items, loading, scope]);
+  }, [items, loading, scope, floor]);
   function reveal(id: string) {
     const index = latest.current.findIndex((item) => item.id === id);
     if (index >= 0)
@@ -87,7 +126,7 @@ export function useHistoryWindow(
     request.current = null;
     setLoading(false);
     boundary.current = undefined;
-    const first = latest.current[Math.max(0, latest.current.length - HISTORY_WINDOW_PAGE)];
+    const first = latest.current[Math.max(floor, latest.current.length - HISTORY_WINDOW_PAGE)];
     if (first) setWindows((old) => (old[scope] === first.id ? old : { ...old, [scope]: first.id }));
   }
   return {
@@ -96,6 +135,6 @@ export function useHistoryWindow(
     reveal,
     toLatest,
     loading,
-    hasMore: start > 0 || !exhausted[scope] || exhausted[scope] !== items[0]?.id,
+    hasMore: start > floor || (!!firstHistory && !isExhausted),
   };
 }

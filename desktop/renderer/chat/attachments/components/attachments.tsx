@@ -1,12 +1,12 @@
 import { t } from '../../../shared/locales/attachments';
 import { t as commonText } from '../../../shared/locales/common';
-import { imagePreviewSize, rememberImageSize } from '../services/image-preview-size';
 import { AttachmentFilePreview } from './file-preview';
 import { AttachmentImage } from './image';
 import { AttachmentAudio } from './audio';
 import { AttachmentDownload } from '../../../shared/components/attachment-download';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import type { AttachmentPart } from '../services/messages';
+import { ImagePreviewCache } from '../services/image-preview-cache';
 import { attachmentContentURL } from '../services/view';
 import { useNearViewport } from '../../../shared/hooks/use-near-viewport';
 import { ChatStatusRow } from '../../../shared/components/chat-status-row';
@@ -32,6 +32,17 @@ export function attachmentProgress(part: AttachmentPart) {
     )[part.parse_status] || t('waitingToProcess')
   );
 }
+const seenAttachmentCards = new Set<string>();
+const cachedAttachmentImageBlobs = new ImagePreviewCache<Blob>(64);
+function rememberSeenCard(key: string) {
+  seenAttachmentCards.delete(key);
+  seenAttachmentCards.add(key);
+  if (seenAttachmentCards.size > 400) {
+    const oldest = seenAttachmentCards.values().next().value;
+    if (oldest !== undefined) seenAttachmentCards.delete(oldest);
+  }
+}
+
 export function AttachmentCard({
   part,
   endpoint,
@@ -45,7 +56,13 @@ export function AttachmentCard({
   processing?: ReactNode;
   showExcerpt?: boolean;
 }) {
-  const { ref, ready } = useNearViewport<HTMLDivElement>(!!localImage);
+  const cardKey = `${endpoint}\0${part.attachment_id}`;
+  const { ref, ready } = useNearViewport<HTMLDivElement>(
+    !!localImage || seenAttachmentCards.has(cardKey),
+  );
+  useEffect(() => {
+    if (ready) rememberSeenCard(cardKey);
+  }, [ready, cardKey]);
   return (
     <div ref={ref} className="attachment-card-host">
       {ready ? (
@@ -58,13 +75,17 @@ export function AttachmentCard({
       ) : part.mime.startsWith('image/') ? (
         <div
           className="attachment-image-placeholder attachment-image-skeleton"
-          style={imagePreviewSize(endpoint, part.attachment_id)}
           role="status"
           aria-label={t('imageName', { name: part.name })}
           aria-busy="true"
         />
       ) : (
-        <div className="attachment-deferred">{part.name}</div>
+        <div
+          className="attachment-deferred"
+          data-file={!part.mime.startsWith('audio/') || undefined}
+        >
+          {part.name}
+        </div>
       )}
       {processing}
     </div>
@@ -81,13 +102,25 @@ function LoadedAttachmentCard({
   endpoint: string;
   localImage?: { src: string; blob: Blob };
 }) {
+  const cacheKey = `${endpoint}\0${part.attachment_id}`;
   const [imageBlob, setImageBlob] = useState<Blob>();
   const [preview, setPreview] = useState(''),
     [previewError, setPreviewError] = useState('');
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const image = /^image\/(png|jpeg|gif|webp)$/.test(part.mime);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!image || localImage) return;
+    const hit = cachedAttachmentImageBlobs.get(cacheKey);
+    if (!hit) return;
+    const url = URL.createObjectURL(hit);
+    setImageBlob(hit);
+    setPreview(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [cacheKey, image, localImage, previewAttempt]);
+  useEffect(() => {
+    if (!image || localImage || cachedAttachmentImageBlobs.get(cacheKey)) return;
     const controller = new AbortController();
     let url = '';
     void fetch(attachmentContentURL(endpoint, part.attachment_id, true), {
@@ -99,17 +132,12 @@ function LoadedAttachmentCard({
         const blob = await r.blob();
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        // Decode before swapping the skeleton, so the image never has zero height.
+        // Keep the skeleton visible until the first frame is ready.
         const decoded = new Image();
         decoded.src = url;
         await decoded.decode();
         if (controller.signal.aborted) return;
-        rememberImageSize(
-          endpoint,
-          part.attachment_id,
-          decoded.naturalWidth,
-          decoded.naturalHeight,
-        );
+        cachedAttachmentImageBlobs.set(cacheKey, blob, blob.size);
         setImageBlob(blob);
         setPreview(url);
       })
@@ -120,7 +148,7 @@ function LoadedAttachmentCard({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [endpoint, part.attachment_id, image, localImage, previewAttempt]);
+  }, [cacheKey, endpoint, part.attachment_id, image, localImage, previewAttempt]);
   if (showExcerpt !== false && part.mime.startsWith('audio/'))
     return <AttachmentAudio part={part} endpoint={endpoint} />;
   if (image)
@@ -133,15 +161,9 @@ function LoadedAttachmentCard({
             name={part.name}
             endpoint={endpoint}
             id={part.attachment_id}
-            onImageLoad={(img) =>
-              rememberImageSize(endpoint, part.attachment_id, img.naturalWidth, img.naturalHeight)
-            }
           />
         ) : previewError ? (
-          <div
-            className="attachment-image-failure"
-            style={imagePreviewSize(endpoint, part.attachment_id)}
-          >
+          <div className="attachment-image-failure">
             <ChatStatusRow
               title={previewError}
               detail={part.name}
@@ -150,6 +172,7 @@ function LoadedAttachmentCard({
               retry={{
                 label: t('reloadImage'),
                 run: () => {
+                  cachedAttachmentImageBlobs.delete(cacheKey);
                   setPreviewError('');
                   setPreviewAttempt((n) => n + 1);
                 },
@@ -168,7 +191,6 @@ function LoadedAttachmentCard({
         ) : (
           <div
             className="attachment-image-placeholder attachment-image-skeleton"
-            style={imagePreviewSize(endpoint, part.attachment_id)}
             role="status"
             aria-label={t('loadingImageName', { name: part.name })}
             aria-busy="true"

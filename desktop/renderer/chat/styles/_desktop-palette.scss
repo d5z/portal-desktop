@@ -379,51 +379,18 @@
     }
   }
 
-  .message.user .attachment-image-card .attachment-image-thumbnail {
-    display: grid;
-    width: 320px;
-    height: auto;
-    min-height: 0;
-    padding: 12px;
-    border: 0;
-    border-radius: var(--radius-card);
-    background: var(--chat-sent);
-
-    img {
-      width: 100%;
-      max-width: 100%;
-      height: 104px;
-      border-radius: var(--radius-sm);
-      object-fit: cover;
-    }
-  }
-
-  .message.user
-    :is(.attachment-image-skeleton, .attachment-image-card > .attachment-image-placeholder),
-  .message.user .attachment-image-failure {
-    // The cached dimensions belong to the uncropped preview on other hosts.
-    width: min(320px, 100%) !important;
-    height: var(--chat-attachment-photo-height) !important;
-    border-radius: var(--chat-bubble-radius);
-  }
-
   .attachment-image-failure {
     display: grid;
     place-items: center;
     background: var(--chat-media-card-surface);
   }
 
-  #messages .message .attachment-image-upload {
-    width: min(320px, 100%);
-    border-radius: var(--chat-bubble-radius);
-
-    > div {
-      inset: auto 8px 8px;
-      padding: 5px 8px;
-      border-radius: var(--radius-sm);
-      background: rgb(25 25 27 / 78%);
-      font: 400 var(--font-caption) / 16px var(--font-sans);
-    }
+  #messages .message .attachment-image-upload-status {
+    inset: auto 8px 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    background: rgb(25 25 27 / 78%);
+    font: 400 var(--font-caption) / 16px var(--font-sans);
   }
 
   #input-area #input-row #input {
@@ -658,21 +625,6 @@
 
     @media (hover: none) {
       width: var(--touch-target);
-    }
-  }
-
-  .message.being
-    .message-bubble-body:has(
-      > .image-generation-answer
-        > .image-generation-message[data-count='1']:only-child
-        .image-generation-images
-        > .image-generation-photo[data-loaded='true']:only-child
-    ) {
-    width: fit-content;
-    max-width: min(var(--chat-attachment-width), 100%);
-
-    .image-generation-grid {
-      grid-template-columns: minmax(0, 1fr);
     }
   }
 

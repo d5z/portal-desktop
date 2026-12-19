@@ -214,6 +214,18 @@
   white-space: nowrap;
 }
 
+.chat-local-file-card [data-slot='file-card-open']:not([data-local-file]) {
+  // The shell dims disabled buttons. Remounting should not flash pending cards.
+  &:disabled {
+    opacity: 1;
+  }
+
+  &:enabled {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
 // Preserve specificity against the task preview's generic button styles.
 button.chat-local-file-link[data-local-file],
 button.chat-local-file-link:not([data-local-file]) {

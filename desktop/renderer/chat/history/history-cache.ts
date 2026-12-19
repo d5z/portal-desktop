@@ -1,3 +1,4 @@
+import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
 import { historyText, imageMessageId } from '../../../shared/chat/content';
 import { attachmentMessageId } from '../../../shared/chat/guide';
@@ -176,6 +177,15 @@ export class HistoryCache {
   hasStored(seq: number) {
     return this.stored.has(seq);
   }
+  private images = new ImagePreviewCache<{ name: string; blob: Blob }[]>(48);
+  private rememberImages(scene: string, ref: string, images: { name: string; blob: Blob }[]) {
+    if (this.closed) return;
+    const bytes = images.reduce((sum, image) => sum + image.blob.size, 0);
+    this.images.set(`${scene}\0${ref}`, images, bytes);
+  }
+  peekImages(scene: string, ref: string) {
+    return this.images.get(`${scene}\0${ref}`);
+  }
   // Keep image bytes out of the transcript, pagination and full-text search.
   async saveImages(scene: string, ref: string, images: { name: string; blob: Blob }[]) {
     const db = await this.open();
@@ -183,16 +193,21 @@ export class HistoryCache {
     const tx = db.transaction('meta', 'readwrite');
     tx.objectStore('meta').put({ key: ['images', scene, ref], images });
     await transactionDone(tx);
+    this.rememberImages(scene, ref, images);
     return true;
   }
 
   async readImages(scene: string, ref: string): Promise<{ name: string; blob: Blob }[]> {
+    const cached = this.peekImages(scene, ref);
+    if (cached) return cached;
     const db = await this.open();
     if (!db || this.closed) return [];
     const tx = db.transaction('meta', 'readonly');
     const result = tx.objectStore('meta').get(['images', scene, ref]);
     await transactionDone(tx);
-    return result.result?.images ?? [];
+    const found: { name: string; blob: Blob }[] = result.result?.images ?? [];
+    this.rememberImages(scene, ref, found);
+    return found;
   }
 
   async readMessages(seqs: number[]) {
@@ -589,6 +604,7 @@ export class HistoryCache {
     this.committed.clear();
     this.stored.clear();
     this.skipped.clear();
+    this.images.clear();
     this.database?.close();
     this.database = null;
   }

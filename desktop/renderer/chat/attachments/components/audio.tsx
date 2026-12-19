@@ -141,13 +141,18 @@ export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endp
           {t('transcribing')}
         </div>
       )}
-      {transcript && (
-        <div className="attachment-audio-transcript">
-          <div className="attachment-transcript" aria-label={t('transcriptForName', { name })}>
-            <p>{transcript}</p>
+      {!transcriptError &&
+        Boolean(transcript || (part.parse_status === 'ready' && part.parse_result_id)) && (
+          <div className="attachment-audio-transcript">
+            <div
+              className="attachment-transcript"
+              aria-label={t('transcriptForName', { name })}
+              title={transcript || undefined}
+            >
+              <p>{transcript || '…'}</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
       {transcriptError ? (
         <ChatStatusRow
           title={t('unableToLoadTranscript')}

@@ -67,6 +67,7 @@ export function DeliveryCard({
       className={styles.delivery}
       ref={ref}
       data-compact={compact || undefined}
+      data-audio={(!compact && audio && !large) || undefined}
       data-format={ext}
       data-slot="file-card"
     >
@@ -89,8 +90,7 @@ export function DeliveryCard({
         <>
           {!compact &&
             preview &&
-            !failed &&
-            (blob ? (
+            (blob && !failed ? (
               <BeingFileCover blob={blob} file={file} ext={ext} count={count} report={report} />
             ) : (
               <div className={styles.cover} />

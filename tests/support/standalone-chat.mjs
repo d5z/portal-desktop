@@ -3,7 +3,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from '../../scripts/renderer-build.mjs';
 
-export async function standaloneChat(directory, { inspectSession = false } = {}) {
+export async function standaloneChat(
+  directory,
+  { inspectSession = false, localFilePreview = false } = {},
+) {
   const { outputFiles } = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -15,6 +18,7 @@ export async function standaloneChat(directory, { inspectSession = false } = {})
       import {IntelligentUIExamples} from './desktop/renderer/chat/components/intelligent-ui-examples';
       import {ChatApp, ChatView} from './desktop/renderer/chat/page';
       import {useChatSession} from './desktop/renderer/chat/hooks/use-chat-session';
+      import {LocalFileAction,requestLocalFilePreview} from './desktop/renderer/shared/components/local-file-link';
       import {ChatHost} from './desktop/renderer/shared/services/chat-host';
       const host = new URLSearchParams(location.search).has('desktop_probe')
         ? new ChatHost(location.href, { ready() {} }) : undefined;
@@ -23,7 +27,7 @@ export async function standaloneChat(directory, { inspectSession = false } = {})
         window.session=session;
         return session ? <ChatView {...session} keywordNavigation mobileWeb={false}/> : null;
       }
-      createRoot(document.getElementById('root')).render(<StrictMode>${inspectSession ? '<SessionProbe/>' : '<ChatApp inlineExamples={IntelligentUIExamples}/>'}</StrictMode>);
+      createRoot(document.getElementById('root')).render(<StrictMode><LocalFileAction.Provider value={${localFilePreview ? 'requestLocalFilePreview' : 'undefined'}}>${inspectSession ? '<SessionProbe/>' : '<ChatApp inlineExamples={IntelligentUIExamples}/>'}</LocalFileAction.Provider></StrictMode>);
     `,
     },
     bundle: true,

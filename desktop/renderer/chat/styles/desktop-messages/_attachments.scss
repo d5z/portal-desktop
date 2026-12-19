@@ -71,17 +71,6 @@
     }
   }
 
-  .message.user .attachment-image-card .attachment-image-thumbnail {
-    padding: 2px;
-    border-radius: var(--chat-bubble-radius);
-
-    img {
-      height: calc(var(--chat-attachment-photo-height) - var(--space-xs));
-      border: 0;
-      border-radius: var(--radius-card);
-    }
-  }
-
   .attachment-audio-card {
     border: 0;
     border-radius: var(--chat-bubble-radius);

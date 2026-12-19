@@ -15,6 +15,11 @@
     height: auto;
   }
 
+  img[data-sized] {
+    width: min(100%, calc(var(--img-w) * 1px));
+    aspect-ratio: var(--img-w) / var(--img-h);
+  }
+
   &:focus-visible {
     @include mixins.focus-ring(currentColor, 4px);
   }

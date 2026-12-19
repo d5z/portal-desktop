@@ -1,12 +1,9 @@
 import { useContext, useEffect, useState } from 'react';
 import type { BeingFile } from '../../../shared/files/being';
 import { ImageViewer } from './image-viewer';
-import {
-  HomeFilePreview,
-  useDeliveryFile,
-  useDeliveryURL,
-  useDeliveryViewport,
-} from './being-file-cover';
+import { HomeFilePreview, useDeliveryFile, useDeliveryURL } from './being-file-cover';
+import { useNearViewport } from '../hooks/use-near-viewport';
+import { readImageDimensions, rememberImageDimensions } from '../lib/image-dimensions';
 import { t } from '../locales/common';
 import { formatBytes } from '../lib/format-bytes';
 import download from '../assets/delivery/download.svg';
@@ -14,8 +11,11 @@ import finder from '../assets/delivery/finder.svg';
 import styles from './being-files.module.scss';
 
 function Thumbnail({ file }: { file: BeingFile }) {
-  const { ref, visible } = useDeliveryViewport<HTMLCanvasElement>();
-  const { blob, error } = useDeliveryFile(file, visible);
+  const sizeKey = `${file.path}\0${file.sha256 ?? ''}\0${file.size ?? ''}`;
+  const [size, setSize] = useState(() => readImageDimensions('delivery', sizeKey));
+  const known = readImageDimensions('delivery', sizeKey) ?? size;
+  const { ref, ready } = useNearViewport<HTMLCanvasElement>(Boolean(known));
+  const { blob, error } = useDeliveryFile(file, ready);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!blob) return;
@@ -25,9 +25,13 @@ function Thumbnail({ file }: { file: BeingFile }) {
         const canvas = ref.current;
         if (current && canvas) {
           const ratio = Math.min(1, 600 / image.width, 600 / image.height);
-          canvas.width = Math.max(1, Math.round(image.width * ratio));
-          canvas.height = Math.max(1, Math.round(image.height * ratio));
-          canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const width = Math.max(1, Math.round(image.width * ratio));
+          const height = Math.max(1, Math.round(image.height * ratio));
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext('2d')?.drawImage(image, 0, 0, width, height);
+          rememberImageDimensions('delivery', sizeKey, width, height);
+          setSize({ width, height });
         }
         image.close();
       })
@@ -37,10 +41,15 @@ function Thumbnail({ file }: { file: BeingFile }) {
     return () => {
       current = false;
     };
-  }, [blob, ref]);
+  }, [blob, ref, sizeKey]);
   return (
     <>
-      <canvas ref={ref} aria-hidden="true" />
+      <canvas
+        ref={ref}
+        width={known?.width ?? 300}
+        height={known?.height ?? 200}
+        aria-hidden="true"
+      />
       {(error || failed) && <span>{file.name}</span>}
     </>
   );
