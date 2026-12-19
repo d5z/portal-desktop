@@ -93,7 +93,10 @@ export function macInstallerScript(
   candidate: string,
   backup: string,
   profile?: string,
+  version?: string,
 ) {
+  if (version !== undefined && !updateChannel(version)) throw new Error(t('invalidVersion'));
+  const status = quote(JSON.stringify({ stage: '%s', version }) + '\\n');
   const launch = `/usr/bin/open${profile ? ` --env ${quote(`PORTAL_DESKTOP_USER_DATA=${profile}`)}` : ''} -n ${quote(current)}`;
   return `#!/bin/sh
 set -eu
@@ -102,7 +105,7 @@ cancel_file=\${2:-}
 status_file=\${3:-}
 state() {
   printf '%s\\n' "$1"
-  [ -z "$status_file" ] || printf '{"stage":"%s"}\\n' "$1" > "$status_file"
+  [ -z "$status_file" ] || printf ${status} "$1" > "$status_file"
 }
 active() {
   if [ -n "$cancel_file" ] && [ -e "$cancel_file" ]; then state cancelled; exit 1; fi
@@ -237,6 +240,7 @@ try {
   # ensures the standard NSIS launch never creates a second client.
   Start-Process -FilePath $installed -WindowStyle Normal
   Write-InstallState 'completed'
+  Remove-Item -LiteralPath ${ps(setup)} -Force -ErrorAction SilentlyContinue
 } catch {
   $failure=$_
   Write-InstallState 'failed' $failure.Exception.Message
@@ -262,7 +266,8 @@ export async function stageInstaller(
   options.signal?.throwIfAborted();
   const current = process.platform === 'darwin' ? await macInstallLocation(executable) : undefined;
   const name = assetName(version),
-    root = path.join(directory, 'client-updates', randomUUID());
+    id = randomUUID(),
+    root = path.join(directory, 'client-updates', id);
   await mkdir(root, { recursive: true, mode: 0o700 });
   let stage: string | undefined;
   const discard = async () => {
@@ -286,7 +291,7 @@ export async function stageInstaller(
     options.onProgress?.({ phase: 'preparing' });
     let script: string, scriptFile: string;
     if (process.platform === 'darwin') {
-      stage = path.join(path.dirname(current!), `.portal-desktop-update-${randomUUID()}`);
+      stage = path.join(path.dirname(current!), `.portal-desktop-update-${id}`);
       await mkdir(stage, { mode: 0o700 });
       // Expanding the signed client and bundled runtime can exceed 30 seconds on Intel Macs.
       await command('/usr/bin/ditto', ['-xk', installer, stage], undefined, 120_000);
@@ -300,6 +305,7 @@ export async function stageInstaller(
         candidate,
         path.join(stage, 'Previous.app'),
         process.env.PORTAL_DESKTOP_USER_DATA ? directory : undefined,
+        version,
       );
       scriptFile = path.join(root, 'install.sh');
     } else {

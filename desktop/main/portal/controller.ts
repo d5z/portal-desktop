@@ -2,10 +2,19 @@ import { showConfirmation } from '../app/confirmation';
 import { t } from '../locales/portal';
 import { sendDesktopEvent } from '../app/events';
 import { app, net, type BrowserWindow } from 'electron';
-import { access, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { access, readFile, realpath } from 'node:fs/promises';
 import { removeFile as rm, writeFileAtomically } from '../platform/file-operations';
 import path from 'node:path';
 import type { SaveSettings } from '../../shared/types';
+import {
+  clearWorkspaceChange,
+  verifyWorkspaceTarget,
+  copyWorkspace,
+  setManagedWorkspace,
+  recordWorkspaceChange,
+  type WorkspaceChange,
+} from './workspace';
 import { BackgroundPoll } from '../app/background-poll';
 import { type ClientErrorLog } from '../app/error-log';
 import type { MutationQueue } from '../app/mutations';
@@ -42,6 +51,9 @@ export async function createPortalController(options: {
   mutations: MutationQueue;
   proxy: ChatProxy;
   startupNotice?: string;
+  pauseWork?(): Promise<() => void>;
+  migrateWork?(endpoint: string, from: string, to: string): Promise<void>;
+  workspaceChanged?(endpoint: string): void;
   window(): BrowserWindow | null;
   isQuitting(): boolean;
   reusePreviousConfig(): Promise<void>;
@@ -303,17 +315,48 @@ export async function createPortalController(options: {
       };
     }
     const previous = { ...store.settings };
+    const previousRoot = store.workspaceRoot;
+    const changesWorkspace = input.workspace !== previous.workspace;
+    if (changesWorkspace && !store.managedPortalConfig) throw new Error(t('externalWorkspace'));
+    if (
+      input.workspaceChange !== undefined &&
+      (!changesWorkspace ||
+        input.workspaceChange?.from !== previous.workspace ||
+        typeof input.workspaceChange.copy !== 'boolean' ||
+        input.portalConfigPath !== previous.portalConfigPath ||
+        !store.connection ||
+        input.connectionLink)
+    )
+      throw new Error(t('invalidSettings'));
     const previousConnection = store.savedConnection;
     const previousDirectLoom = store.directLoom;
     const previousPortalRunning = portal.managing;
-    let modelBackup: { path: string; contents: string | null } | undefined;
-    let modelWritten = false,
+    const releaseWork =
+      changesWorkspace && previousConnection ? await options.pauseWork?.() : undefined;
+    let change: WorkspaceChange | undefined;
+    let committedEndpoint: string | undefined;
+    const commit = async (connection: Connection) => {
+      if (change) await verifyWorkspaceTarget(change, store.settings.workspace);
+      await store.save(store.settings, true, connection);
+      if (!change) return;
+      if (change.copy) await options.migrateWork?.(connection.endpoint, change.from, change.to);
+      committedEndpoint = connection.endpoint;
+      await clearWorkspaceChange(directory).catch((error) =>
+        errorLog.report('workspace-cleanup', error),
+      );
+    };
+    let configBackup: { path: string; contents: string | null } | undefined;
+    let workspaceWritten = false,
+      modelWritten = false,
       restartAttempted = false;
     let resumeService: BackgroundPortal['installedService'] = null;
     try {
       // Stage the candidate in memory while model verification and Portal
       // takeover are still reversible. SettingsStore commits the connection
       // file only after this transaction reaches a successful start.
+      if (changesWorkspace && previousConnection) {
+        store.stageWorkspace();
+      }
       await store.save(input, false);
       errorLog.info(
         'portal-settings',
@@ -339,13 +382,43 @@ export async function createPortalController(options: {
       if (home && changesModel && !homeCanStart) throw new Error(t('subagentAuthUnavailable'));
       if (!home && input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
-      if (changesModel) {
+      if (changesWorkspace && previousConnection?.endpoint === connection.endpoint) {
+        const from = previousRoot;
+        const to = await realpath(store.settings.workspace);
+        const profile = createHash('sha256').update(connection.endpoint).digest('hex');
+        const copy = !!input.workspaceChange?.copy;
+        change = {
+          profile,
+          owner: store.workspaceOwner,
+          from,
+          to,
+          copy,
+          previous: previous.workspace,
+          workspace: store.settings.workspace,
+        };
+        const retry = await recordWorkspaceChange(directory, change);
+        if (copy) {
+          if (background.installedService && (await background.refresh()).enabled) {
+            resumeService = background.installedService;
+            await background.disable();
+          }
+          restartAttempted = true;
+          await portal.stop();
+          await copyWorkspace(from, to, retry);
+        }
+      }
+      if (changesModel || changesWorkspace) {
         const file = store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
         const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
           throw error;
         });
-        modelBackup = { path: file, contents };
+        configBackup = { path: file, contents };
+        if (changesWorkspace && contents !== null) {
+          if (!store.managedPortalConfig) throw new Error(t('externalWorkspace'));
+          await setManagedWorkspace(file, contents, store.settings.workspace);
+          workspaceWritten = true;
+        }
       }
       if (input.subagentSetup || input.subagentProfile || input.subagentInherit === true) {
         const configPath = await saveSubagentPreferences(
@@ -373,12 +446,12 @@ export async function createPortalController(options: {
         }
         if (homeCanStart) {
           restartAttempted = true;
-          await startHomeConnection(connection, 'manual', true, changesModel);
+          await startHomeConnection(connection, 'manual', !change?.copy, changesModel);
         }
-        await store.save(store.settings, true, connection);
+        await commit(connection);
         return;
       }
-      await takeover.run(store.connection!, 'manual', async (replacing) => {
+      const started = await takeover.run(store.connection!, 'manual', async (replacing) => {
         restartAttempted = true;
         // Discovery may import an old configuration during takeover. The switches
         // explicitly saved in this operation must take precedence over that file.
@@ -389,7 +462,7 @@ export async function createPortalController(options: {
         };
         // The settings transaction owns the TOML. Keep the old job stopped
         // until either the candidate is ready or the old TOML is back in place.
-        if (modelBackup && background.installedService && (await background.refresh()).enabled) {
+        if (configBackup && background.installedService && (await background.refresh()).enabled) {
           resumeService = background.installedService;
           await background.disable();
         }
@@ -405,6 +478,10 @@ export async function createPortalController(options: {
         await startClientPortal(replacing, true);
       });
       await publishCurrentPortal();
+      if (changesWorkspace && previousConnection) {
+        if (!started) throw new Error(t('startupPaused'));
+        await commit(connection);
+      }
       errorLog.info(
         'portal-settings',
         JSON.stringify({
@@ -423,13 +500,19 @@ export async function createPortalController(options: {
           restartAttempted,
         }),
       );
-      if (modelBackup && (modelWritten || input.subagentEnabled !== undefined)) {
+      if (
+        configBackup &&
+        (workspaceWritten ||
+          (changesWorkspace && configBackup.contents === null) ||
+          modelWritten ||
+          input.subagentEnabled !== undefined)
+      ) {
         if (restartAttempted) {
           if (portal.managing) await portal.stop();
           if (background.state.enabled) await background.disable();
         }
-        if (modelBackup.contents === null) await rm(modelBackup.path, { force: true });
-        else await writeFileAtomically(modelBackup.path, modelBackup.contents);
+        if (configBackup.contents === null) await rm(configBackup.path, { force: true });
+        else await writeFileAtomically(configBackup.path, configBackup.contents);
       }
       store.directLoom = previousDirectLoom;
       if (previousConnection) await store.save(previous, true, previousConnection);
@@ -440,12 +523,14 @@ export async function createPortalController(options: {
       options.connectionChanged();
       if (
         restartAttempted &&
-        modelBackup &&
         previousPortalRunning &&
-        previousConnection?.homeAccountId
+        previousConnection &&
+        (previousConnection.homeAccountId || change)
       ) {
         try {
-          await launchHomePortal(previousConnection, modelBackup.contents !== null);
+          if (previousConnection.homeAccountId)
+            await launchHomePortal(previousConnection, !!configBackup?.contents);
+          else await startClientPortal(false, true);
           if (await takeover.clearRuntimeFailure(previousConnection)) startupNotice = undefined;
         } catch (restoreError) {
           errorLog.report('subagent-model-rollback', restoreError);
@@ -456,6 +541,10 @@ export async function createPortalController(options: {
         await background.waitReady(resumeService);
       }
       throw error;
+    } finally {
+      if (changesWorkspace && previousConnection) store.endWorkspaceChange();
+      releaseWork?.();
+      if (committedEndpoint) options.workspaceChanged?.(committedEndpoint);
     }
   };
   const launchHomePortal = async (connection: Connection, preparedModel = false) => {

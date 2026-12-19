@@ -32,15 +32,9 @@ export function registerDesktopUpdates(options: {
       errorLog.report('update-check', error);
     },
   );
-  let updateDownload: AbortController | undefined;
+  let updateDownload: { controller: AbortController; pending: Promise<void> } | undefined;
   let updateHandoff: Awaited<ReturnType<typeof stageInstaller>> | undefined;
-  const downloadUpdate = async (expectedVersion?: string) => {
-    if (updateDownload || updateHandoff || updates.state.activity) return;
-    if (!isPackagedClient()) throw new Error(t('developmentBuild'));
-    // Own the attempt before awaiting metadata; concurrent IPC calls otherwise
-    // share the check but each stage a different installer afterwards.
-    const controller = new AbortController();
-    updateDownload = controller;
+  const downloadUpdate = async (controller: AbortController, expectedVersion?: string) => {
     let lastProgress = 0;
     try {
       const state = updates.state.phase === 'available' ? updates.state : await updates.check();
@@ -98,7 +92,6 @@ export function registerDesktopUpdates(options: {
       updates.setActivity();
       throw error;
     } finally {
-      updateDownload = undefined;
       getWindow()?.setProgressBar(-1);
     }
   };
@@ -119,11 +112,33 @@ export function registerDesktopUpdates(options: {
     }
   };
   handle('beings:check-updates', (channel) => updates.check(channel));
-  handle('beings:download-update', downloadUpdate);
+  handle('beings:download-update', async (expectedVersion) => {
+    if (updateDownload || updateHandoff || updates.state.activity) return;
+    if (!isPackagedClient()) throw new Error(t('developmentBuild'));
+    const controller = new AbortController();
+    updateDownload = { controller, pending: downloadUpdate(controller, expectedVersion) };
+    try {
+      await updateDownload.pending;
+    } finally {
+      updateDownload = undefined;
+    }
+  });
   handle('beings:install-update', installUpdate);
   handle('beings:cancel-update', () => {
-    updateDownload?.abort();
+    updateDownload?.controller.abort();
   });
   handle('beings:update-state', () => updates.state);
-  return updates;
+  // A normal quit loses the in-memory handoff. An installer shutdown must keep it.
+  const discardPending = async () => {
+    if (updates.state.activity?.phase === 'installing') return;
+    updateDownload?.controller.abort();
+    // Metadata has no files to release. Its abort check prevents staging later.
+    if (updates.state.activity) await updateDownload?.pending;
+    if (updateHandoff) {
+      await updateHandoff.discard();
+      updateHandoff = undefined;
+      updates.setActivity();
+    }
+  };
+  return { updates, discardPending };
 }

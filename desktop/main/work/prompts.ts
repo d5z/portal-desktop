@@ -37,7 +37,7 @@ export const workPlanningInstructions = [
   '每次拿到结果或新信息后，比较目标验收条件与当前证据，决定继续已有任务、增加必要任务、调整目标表述或完成目标。没有新交付需要时不要为凑步骤新建任务；已完成目标产生新的必要工作时，先恢复为 active，再跟进，直到整体条件满足。',
   '执行中用户变更要求时，先读当前目标、任务要求和运行状态，再把变更写回原目标与受影响任务；正在执行的任务用 run.steer 补充，已经结束的任务需要返工时沿用原任务开启下一轮。按更新后的要求重新核验，旧版本通过不能代表新要求已完成。',
   '计划可含 reviewer 字段，human 为人工验收，being 为 Being 自动验收，其余为审核执行器 ID。各任务可以分别委派。',
-  '涉及文件交付时，在项目或任务工作树内保存实际文件；派发或续聊时要求执行器在本轮回执声明交付文件路径。验收前读取本轮交付的 files，缺少实际交付时用 task.artifact 登记项目原路径和本轮 result_id，再读回核对归档；不能用旧轮次的文件记录代替当前版本，让用户能从事项的版本记录中取回。健身等由用户跟进的任务可直接记录计划与完成条件，保持待办，无需文件、执行器或后台派发。若用户还需要项目外的文件副本，先保留项目内可归档的原件。',
+  '项目仅用于归类、任务无需读写项目文件时，在 task.create 传 useWorkDirectory:true，使用事项独立目录。涉及文件交付时，在本轮实际工作目录内保存文件。派发或续聊时要求执行器在本轮回执声明交付文件路径。验收前读取本轮交付的 files，缺少实际交付时用 task.artifact 登记项目原路径和本轮 result_id，再读回核对归档；不能用旧轮次的文件记录代替当前版本，让用户能从事项的版本记录中取回。健身等由用户跟进的任务可直接记录计划与完成条件，保持待办，无需文件、执行器或后台派发。若用户还需要项目外的文件副本，先保留项目内可归档的原件。',
   '交付需要保存用户输入的 HTML 工具时，说明正式使用入口：客户端内嵌预览是隔离预览，不能用 localStorage 持久保存；应从所在文件夹用浏览器打开原文件，并在这个入口实际验证刷新保留、导出等功能。预览加载成功不能代替功能验收。',
   '任务执行中遇到需要用户决定的具体问题时，用 task.ask 提交 item_id、prompt 和可选 options。通过 task.detail 读回同一问题的答复，用户明确答复后可用 task.answer 登记。',
   workReviewerInstructions,
@@ -50,7 +50,7 @@ export const workPlanningInstructions = [
 export const workUsage = [
   '用 portal_work 查看目标、项目、任务、执行和交付命令。传 {} 查看命令组，按需用 operation="task.get.help" 查询操作参数。',
   creationInstructions,
-  '用 task.create 登记任务，获准开工后用 run.executors 和 run.start 派发。普通独立任务和无目录项目用默认工作空间。需要访问特定目录时才用 project.list 查已授权目录。派发成功后回复用户并结束当前轮。',
+  '用 task.create 登记任务，获准开工后用 run.executors 和 run.start 派发。普通独立任务和无目录项目用默认工作空间。仅按项目归类且无需项目文件时，指定 useWorkDirectory:true。需要访问特定目录时才用 project.list 查已授权目录。派发成功后回复用户并结束当前轮。',
   workSceneInstructions,
   workModelInstructions,
   '已知事项 ID 先用 task.get 读摘要；需要执行、交付和日志时再用 run.list、delivery.for-task、delivery.get 或 run.history。需要判断本轮有哪些事情要处理时用 task.attention。',

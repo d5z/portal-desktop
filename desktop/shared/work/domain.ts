@@ -166,14 +166,37 @@ export interface WorkPlanVersion extends WorkPlanFields {
   source: 'user' | 'being';
 }
 
+export interface WorkDirectory {
+  directory: string;
+  source: 'portal' | 'custom' | 'project' | 'worktree' | 'managed';
+}
+
+export const worktreeFolderName = '.being-worktrees';
+
+// A project assigned after the first run only groups the task. Reuse its directory.
+export function workDirectoryMode(
+  fields: Pick<WorkItemFields, 'isolated' | 'useWorkDirectory'>,
+  project?: string,
+  previous?: WorkDirectory,
+) {
+  if (fields.isolated) return 'isolated';
+  if (fields.useWorkDirectory || !project || (previous && previous.source !== 'project'))
+    return 'managed';
+  return 'shared';
+}
+
 export interface WorkDeliveryFile {
+  /** Read-only preview reference derived from a result and its original file order. */
+  snapshotUrl?: string;
   source: string;
   path: string;
   name: string;
   sha256: string;
   bytes: number;
 }
-export type WorkFileReference = Pick<WorkDeliveryFile, 'path' | 'name'> & { source?: string };
+export type WorkFileReference = Pick<WorkDeliveryFile, 'path' | 'name' | 'snapshotUrl'> & {
+  source?: string;
+};
 
 export interface WorkTaskDelivery {
   summary: string;
@@ -221,6 +244,7 @@ export interface WorkItemFields extends WorkPlanFields {
   /** Omitted on existing tasks. Only an explicit false disables completion notifications. */
   notifyBeing?: boolean;
   isolated?: boolean;
+  useWorkDirectory?: boolean;
   title: string;
   description: string;
   projectId: string;
@@ -290,6 +314,8 @@ export interface WorkAssignee {
 }
 
 export interface WorkItem extends WorkItemFields {
+  /** Last admitted directory, retained across executor catalog cleanup. */
+  executionDirectory?: WorkDirectory;
   /** Snapshot of the most recently finished run, independent of result pagination. */
   latestCallback?: WorkResult['portalCallback'];
   /** Derived from the open blocker when reading a snapshot. */
@@ -710,6 +736,7 @@ export function workGoalEvidence(goal: WorkGoal, tasks: WorkItem[], items: WorkI
 }
 
 interface WorkLaunchRecovery {
+  executionDirectory?: WorkDirectory;
   inputs?: WorkInputVersion[];
   key: string;
   executor: string;
@@ -886,6 +913,8 @@ export interface WorkBlocker {
 export interface WorkResult {
   runPolicy?: import('./executor').WorkRunPolicy;
   workdir?: string;
+  /** Original base for absolute links embedded in an immutable delivery. */
+  archivedWorkdir?: string;
   id: string;
   taskId: string;
   sceneId: string;

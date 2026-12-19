@@ -234,7 +234,7 @@ export function WorkProjectOverview({
                         {summary && <p>{summary}</p>}
                         {files.slice(0, 2).map((file) => (
                           <LocalFileLink
-                            key={file.path}
+                            key={file.source || file.path}
                             {...workFileTarget(file, historical)}
                             listCard={{ name: file.name }}
                           />

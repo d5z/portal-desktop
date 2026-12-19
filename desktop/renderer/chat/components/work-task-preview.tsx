@@ -181,7 +181,7 @@ export function WorkTaskPreview({
                     role="list"
                   >
                     {result.files.map((file) => (
-                      <li key={file.path}>
+                      <li key={file.source || file.path}>
                         <WorkArtifactFile file={file} />
                       </li>
                     ))}

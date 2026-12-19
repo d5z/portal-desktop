@@ -1,6 +1,7 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  workResultFile: { en: 'Work result file', zh: '事项成果文件' },
   localPreviewUnavailable: {
     en: 'Local file preview is unavailable in this client.',
     zh: '当前客户端不支持本地文件预览。',
@@ -15,6 +16,7 @@ export const messages = {
     en: 'Content preview · Original formatting may differ',
     zh: '内容预览 · 不保留原版排版',
   },
+  archiveEntries: { en: 'Archive contents', zh: '压缩包文件清单' },
   originalFilePreview: { en: 'Original file preview', zh: '原文件预览' },
   previewUnsaved: {
     en: 'Changes in this preview won’t be saved. To save your input, open the original in a browser.',

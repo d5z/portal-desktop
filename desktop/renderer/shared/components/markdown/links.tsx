@@ -1,6 +1,7 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { marked, type Tokens, type Token } from 'marked';
 import { homeFileReference } from '../../../../shared/files/being';
+import { workResultFileResource } from '../../../../shared/work/location';
 import { localFileReference } from '../../../../shared/files/local';
 import {
   placeFromURL,
@@ -14,6 +15,19 @@ import { HomeFileLink } from '../being-files';
 import { LocalFileLink } from '../local-file-link';
 import { HighlightedCode } from './highlight';
 import { safeLink, unescapeText } from './text';
+
+// Match only keys supplied by the delivery. Preserve leading parent references
+// for reports nested below their sibling files.
+function deliveryLinkKey(reference: string) {
+  const parts: string[] = [];
+  const file = reference.replaceAll('\\', '/');
+  for (const part of file.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
+    else parts.push(part);
+  }
+  return (file.startsWith('/') ? '/' : '') + parts.join('/');
+}
 
 export const WorkTaskTitles = createContext<(() => Promise<Record<string, string>>) | undefined>(
   undefined,
@@ -72,11 +86,13 @@ export function createMarkdownLinks(
     onPlace,
     renderText,
     previewLocalFile,
+    fileLinks,
     richCode,
   }: {
     onPlace?: (target: PlaceTarget) => void;
     renderText?: (text: string) => ReactNode;
-    previewLocalFile: boolean;
+    fileLinks?: ReadonlyMap<string, string>;
+    previewLocalFile?: (reference: string) => void;
     richCode?: boolean;
   },
 ) {
@@ -155,9 +171,18 @@ export function createMarkdownLinks(
       plain(text)
     );
   }
+  function snapshotLink(url: string | undefined, label: ReactNode) {
+    if (!url || !previewLocalFile) return label;
+    return (
+      <button type="button" className="chat-local-file-link" onClick={() => previewLocalFile(url)}>
+        {label}
+      </button>
+    );
+  }
   function code(value: string, language?: string): ReactNode {
     const local =
       previewLocalFile && language === undefined ? localFileReference(value) : undefined;
+    if (local && fileLinks) return snapshotLink(fileLinks.get(deliveryLinkKey(local)), value);
     if (local)
       return (
         <LocalFileLink path={local} inlineCode>
@@ -186,9 +211,14 @@ export function createMarkdownLinks(
 
   function link(link: Tokens.Link, render: (tokens: Token[], decorate: boolean) => ReactNode) {
     const destination = unescapeText(link.href);
+    const local = previewLocalFile ? localFileReference(destination, true) : undefined;
+    // A snapshot has no live filesystem fallback, even for an empty manifest.
+    if (local && fileLinks)
+      return snapshotLink(fileLinks.get(deliveryLinkKey(local)), render(link.tokens, false));
+    if (workResultFileResource(destination))
+      return snapshotLink(destination, render(link.tokens, false));
     const href = safeLink(destination),
       target = onPlace ? placeFromURL(link.href) : null;
-    const local = previewLocalFile ? localFileReference(destination, true) : undefined;
     const homeFile = homeFileReference(destination);
     return target?.view === 'work' ? (
       <button

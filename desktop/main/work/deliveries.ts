@@ -18,7 +18,9 @@ export async function archiveWorkDeliveries(
   const plainPath = summary.trim();
   const paths = new Set(path.isAbsolute(plainPath) ? [plainPath] : []);
   const declared = new Set<string>();
-  const extension = /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg|zip|css|js)$/i;
+  const standalone = new Set<string>();
+  const extension =
+    /\.(?:html?|md|markdown|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|jpe?g|gif|webp|svg|zip|css|[jt]sx?|py|rs|ya?ml|log|sh|sql)$/i;
   // Pi can hand back workspace-relative paths on their own lines without Markdown.
   const recordLines = (text: string, target: Set<string>) => {
     for (const line of text.split('\n')) {
@@ -49,7 +51,7 @@ export async function archiveWorkDeliveries(
       if (prefix.test(text)) {
         recordLines(text.replace(prefix, ''), declared);
         marked.walkTokens(token.tokens!, recordDeclared);
-      } else recordLines(text, paths);
+      } else recordLines(text, standalone);
     }
     if (token.type === 'table') {
       for (const [key, value] of token.rows) {
@@ -73,7 +75,9 @@ export async function archiveWorkDeliveries(
       )
     ).filter((file) => file !== undefined);
   // Only infer filenames when the reply has no declared deliverables or usable links.
-  const explicit = await save(new Set([...declared, ...links]));
+  const explicit = await save(
+    new Set([...declared, ...links, ...(declared.size ? [] : standalone)]),
+  );
   const files = explicit.length || declared.size ? explicit : await save(paths);
   return [...new Map(files.map((file) => [file.source, file])).values()];
 }

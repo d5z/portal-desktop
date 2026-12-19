@@ -3,6 +3,32 @@
   color: var(--text);
 }
 
+.workspace {
+  margin-bottom: var(--space-md);
+
+  output {
+    display: block;
+    margin-top: 6px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+}
+
+.workspaceActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@container (max-width: 560px) {
+  .workspace > div {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 8px;
+  }
+}
+
 .toolbar,
 .inspector header {
   display: flex;

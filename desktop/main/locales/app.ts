@@ -16,6 +16,20 @@ export const messages = {
     en: "Couldn't check the background Portal. Try again later.",
     zh: '后台 Portal 状态读取失败，请稍后重试。',
   },
+  cancel: { en: 'Cancel', zh: '取消' },
+  clearCache: { en: 'Clear cache', zh: '清理缓存' },
+  webCacheSize: {
+    en: 'Clear about {size} MB of network cache and the code cache for the client and built-in browser?',
+    zh: '清理客户端和内置浏览器的网络缓存（约 {size} MB）及代码缓存？',
+  },
+  cachePreserved: {
+    en: 'Code cache is excluded from the estimate. Sign-ins, offline site data, chats, tasks and files are kept.',
+    zh: '估算大小不含代码缓存。保留登录状态、网页离线数据、对话、事项和文件。',
+  },
+  removeInstallers: {
+    en: 'Also remove downloaded installers for this and earlier versions ({count} files, {size} MB)',
+    zh: '同时删除当前及更早版本的安装包（{count} 个，共 {size} MB）',
+  },
   downloadSettingsChooseAFolder: {
     en: 'Download settings · Choose a folder',
     zh: '下载设置 · 选择保存位置',
@@ -291,6 +305,7 @@ export const messages = {
     zh: '图片数据无效，无法复制。',
   },
   addProjectFolder: { en: 'Add project folder', zh: '添加项目目录' },
+  chooseWorkWorkspace: { en: 'Choose Work workspace', zh: '选择事项工作区' },
   chooseBeingWorkingDirectory: { en: 'Choose Being working directory', zh: '选择 Being 工作目录' },
   saveTheWorkingDirectoryFirst: {
     en: 'Save the working directory first.',

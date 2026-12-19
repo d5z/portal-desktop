@@ -3,6 +3,7 @@ import { codexDirectoryProjectId, directoryProject } from '../agent-bridge/proje
 import { createHash, randomUUID } from 'node:crypto';
 import { access, constants, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { Workspaces } from './workspaces';
 import { writeWorkJson } from './persist';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkProjectRules } from '../../shared/work/domain';
@@ -84,30 +85,62 @@ type PreparedProjectDirectory = Awaited<ReturnType<typeof prepareWorkProjectDire
 
 /** Work projects belong to one Being. Imported project metadata carries no directory permission. */
 export class WorkProjects {
+  private readonly folders: Workspaces;
   private writing: Promise<unknown> = Promise.resolve();
   constructor(
     private directory: string,
     private onSaved?: (endpoint: string) => void,
     private workData?: (endpoint: string) => Promise<WorkData>,
-  ) {}
-  private file(endpoint: string) {
-    return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`);
+    private workspace: () => string = () => path.dirname(directory),
+    owner?: () => string | undefined,
+  ) {
+    this.folders = new Workspaces(path.join(directory, 'workspaces.json'), workspace, owner);
   }
-  private get executionRoot() {
+  private profile(endpoint: string) {
+    return createHash('sha256').update(endpoint).digest('hex');
+  }
+  private file(endpoint: string) {
+    return path.join(this.directory, `${this.profile(endpoint)}.json`);
+  }
+  private get legacyRoot() {
     return path.join(this.directory, 'execution');
   }
-  private executionProfile(endpoint: string) {
-    return path.join(this.executionRoot, createHash('sha256').update(endpoint).digest('hex'));
+  workspaceSetting(endpoint: string) {
+    return this.folders.current(this.profile(endpoint));
+  }
+  managedRoot(endpoint: string, workspace = this.workspaceSetting(endpoint).directory) {
+    return path.join(workspace, 'Work', this.profile(endpoint));
+  }
+  async rememberMigration(endpoint: string, from: string, to: string) {
+    await this.folders.save(this.profile(endpoint), [from, to]);
+  }
+  async changeWorkspace(endpoint: string, selected: string | null, check: () => void) {
+    const directory = await resolveExecutionDirectory(selected ?? this.workspace());
+    this.requireProjectDirectory(directory);
+    check();
+    await this.prepareManagedDirectory(directory, this.profile(endpoint));
+    await this.folders.save(this.profile(endpoint), [directory], {
+      selected: selected !== null ? directory : undefined,
+      check,
+    });
+    this.onSaved?.(endpoint);
   }
   isManagedDirectory(directory: string) {
-    return !!directory && !!directoryProject([{ directory: this.executionRoot }], directory);
+    return (
+      !!directory &&
+      (!!directoryProject([{ directory: this.legacyRoot }], directory) ||
+        this.folders.contains(directory))
+    );
   }
   ownsExecutionDirectory(endpoint: string, directory: string) {
-    return (
-      workDirectoryKey(path.dirname(directory)) ===
-        workDirectoryKey(this.executionProfile(endpoint)) &&
-      /^(?:work|session|proj)_[0-9a-f-]{36}$/.test(path.basename(directory))
-    );
+    if (!/^(?:work|session|proj)_[0-9a-f-]{36}$/.test(path.basename(directory))) return false;
+    const profile = this.profile(endpoint);
+    const parent = workDirectoryKey(path.dirname(directory));
+    if (parent === workDirectoryKey(path.join(this.legacyRoot, profile))) return true;
+    for (const root of this.folders.roots(profile)) {
+      if (parent === workDirectoryKey(path.join(root, 'Work', profile))) return true;
+    }
+    return false;
   }
   // A Portal process can start outside its workspace only in this Being's
   // managed directory or under a project explicitly registered on this device.
@@ -123,16 +156,22 @@ export class WorkProjects {
     return !!directoryProject(await this.registered(endpoint), resolved);
   }
   async allocateExecutionDirectory(endpoint: string, id = 'session_' + randomUUID()) {
-    const profile = this.executionProfile(endpoint);
-    const directory = path.join(profile, id);
+    const workspace = this.workspaceSetting(endpoint).directory;
+    const profile = this.profile(endpoint);
+    const directory = await this.prepareManagedDirectory(workspace, profile, id);
+    await this.folders.save(profile, [workspace]);
+    return directory;
+  }
+  private async prepareManagedDirectory(workspace: string, profile: string, id?: string) {
+    let directory = workspace;
     // Check each component before descending so a replaced directory cannot redirect creation.
     try {
-      const parent = path.dirname(this.directory);
-      const base = await realpath(parent);
-      for (const folder of [this.directory, this.executionRoot, profile, directory]) {
-        await mkdir(folder, { recursive: true, mode: 0o700 });
-        const expected = path.join(base, path.relative(parent, folder));
-        if (workDirectoryKey(await realpath(folder)) !== workDirectoryKey(expected))
+      if (workDirectoryKey(await realpath(workspace)) !== workDirectoryKey(workspace))
+        throw new AgentError(t('defaultDirectoryMoved'), 403);
+      for (const part of id ? ['Work', profile, id] : ['Work', profile]) {
+        directory = path.join(directory, part);
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        if (workDirectoryKey(await realpath(directory)) !== workDirectoryKey(directory))
           throw new AgentError(t('defaultDirectoryMoved'), 403);
       }
     } catch (error) {

@@ -267,7 +267,7 @@ export function WorkProjectMaterials({
                         <div className={material.deliveryFiles}>
                           {run.files.map((file) => (
                             <WorkArtifactFile
-                              key={file.path}
+                              key={file.source || file.path}
                               file={file}
                               historical={run !== workLatestDelivery(owner)}
                             />

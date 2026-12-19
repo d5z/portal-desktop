@@ -260,6 +260,17 @@ export const messages = {
     zh: '在历史对话列表开头显示「新建对话」。',
   },
   other: { en: 'Other', zh: '其他' },
+  localCache: { en: 'Local cache', zh: '本地缓存' },
+  cacheDescription: {
+    en: 'Clear web caches and optionally remove older installers.',
+    zh: '清理网页缓存，可选择一并删除旧安装包。',
+  },
+  clearCache: { en: 'Clear cache', zh: '清理缓存' },
+  cacheCleared: { en: 'Cache cleared.', zh: '缓存已清理。' },
+  cacheClearFailed: {
+    en: 'Cache cleanup incomplete. Try again.',
+    zh: '缓存清理未完成，请重试。',
+  },
   downloadLocation: { en: 'Download location', zh: '下载位置' },
   chooseAFolderOnYourFirst: {
     en: 'Choose a folder on your first download',
@@ -331,13 +342,35 @@ export const messages = {
   localPortalName: { en: 'Local Portal name', zh: '本机 Portal 名称' },
   workingDirectory: { en: 'Working directory', zh: '工作目录' },
   workingDirectoryHelp: {
-    en: 'Default directory Being accesses through the local Portal.',
-    zh: 'Being 通过本机 Portal 访问的默认目录。',
+    en: 'Portal default. New tasks use the Work subfolder unless a separate workspace or project folder is set.',
+    zh: 'Portal 默认目录。新事项使用其中的 Work 子目录，单独设置的事项工作区和项目目录优先。',
+  },
+  migrateWorkspaceTitle: {
+    en: 'Copy existing files to the new working directory?',
+    zh: '将旧工作目录的内容迁移到新目录吗？',
+  },
+  migrateWorkspaceHelp: {
+    en: 'On save, copy all files, including hidden files, into an empty folder. Verified task folders move with the workspace. Originals, linked projects and existing executor sessions stay in place. To leave files where they are, choose Change directory only.',
+    zh: '选择迁移后，保存时会将全部内容（含隐藏文件）复制到新目录。新目录须为空。核验后，独立事项改用新目录。保留原件，已绑定的项目、Git 工作树和原执行器会话沿用原路径。',
+  },
+  workspacePaths: {
+    en: 'Current folder\n{from}\n\nNew folder\n{to}',
+    zh: '旧工作目录\n{from}\n\n新工作目录\n{to}',
+  },
+  copyWorkspace: { en: 'Copy files', zh: '迁移内容' },
+  switchWorkspaceOnly: { en: 'Change directory only', zh: '仅更改目录' },
+  workspaceCopyPending: {
+    en: 'Saving will copy existing files and keep the originals.',
+    zh: '保存后迁移现有内容，保留原件。',
+  },
+  workspaceSwitchPending: {
+    en: 'Saving will change the directory without copying files.',
+    zh: '保存后仅更改目录，不迁移文件。',
   },
   chooseFolder: { en: 'Choose…', zh: '选择…' },
   existingConfig: {
-    en: 'Using {portalConfigPath}. This file controls the working directory, commands, screenshots, and extensions. Edit it and restart Portal to apply changes.',
-    zh: '沿用现有配置：{portalConfigPath}。工作目录、命令、截图及扩展工具以该文件为准；在原配置中修改后重启 Portal 生效。',
+    en: 'The working directory comes from {portalConfigPath}. Edit that file and restart the client, or choose a separate Work workspace in Executor connections.',
+    zh: '工作目录由外部配置文件 {portalConfigPath} 指定。可修改该文件后重启客户端，或在「执行器连接」单独选择事项工作区。',
   },
   runtimeAndTools: { en: 'Runtime and tools', zh: '运行与工具' },
   backgroundMode: {

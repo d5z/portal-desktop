@@ -156,13 +156,14 @@ export function useMessageScroll(
       const floor = Math.max(0, el.scrollHeight - el.clientHeight);
       // Like Harness, record our writes separately from reader movement. Browser
       // clamping after shrink and delayed scroll events must not cancel following.
-      const moved =
-        observedTop.current !== null &&
-        Math.abs(el.scrollTop - Math.min(observedTop.current, floor)) > 0.5;
+      const delta =
+        observedTop.current === null ? 0 : el.scrollTop - Math.min(observedTop.current, floor);
+      const moved = Math.abs(delta) > 0.5;
       const saved = reading.current;
       const reflow = saved && saved.width !== el.clientWidth;
       if (moved && !reflow) {
-        scrollLock.current = floor - el.scrollTop <= 2;
+        // Even a one-pixel upward gesture releases the live tail.
+        scrollLock.current = delta > 0 && floor - el.scrollTop <= 2;
       }
       if (scrollLock.current) {
         remainder.current = 0;
@@ -219,8 +220,11 @@ export function useMessageScroll(
   function commitRange(start: number, end: number, beforeShift?: number) {
     // Only the virtualizer's prefix shift belongs to the anchor. The user
     // may also have scrolled since the last recorded position.
-    if (beforeShift !== undefined && reading.current && container.current)
-      reading.current.scrollTop += container.current.scrollTop - beforeShift;
+    if (beforeShift !== undefined && container.current) {
+      const shift = container.current.scrollTop - beforeShift;
+      if (reading.current) reading.current.scrollTop += shift;
+      if (observedTop.current !== null) observedTop.current += shift;
+    }
     remaining.current = 0;
     for (let i = end; i < items.length; i++) if (items[i].kind === 'message') remaining.current++;
     ordered.current = items.slice(start, end).flatMap((item) => {
@@ -337,7 +341,7 @@ export function useMessageScroll(
       remember();
     },
     onWheel(event: WheelEvent) {
-      if (event.deltaY >= 0) return;
+      if (event.deltaY >= 0 || !scrollLock.current) return;
       scrollLock.current = false;
       remember();
     },
@@ -346,7 +350,7 @@ export function useMessageScroll(
     },
     onTouchMove(event: TouchEvent) {
       const y = event.touches[0].clientY;
-      if (y > touchY.current) {
+      if (y > touchY.current && scrollLock.current) {
         scrollLock.current = false;
         remember();
       }

@@ -136,6 +136,7 @@ export function App({ model }: { model: AppModel }) {
         <HomeFileViewer api={app.api.home} scope={app.chatSource} onNotice={app.toast}>
           <CodeClipboard.Provider value={app.api.copyText}>
             <AttachmentFileViewer
+              workRequest={app.work.workRequest}
               scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`}
             >
               <DshPluginSurfaces />

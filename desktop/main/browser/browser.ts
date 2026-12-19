@@ -4,6 +4,8 @@ import { browserAddress, browserURL } from './url';
 import { redact } from '../chat/connection';
 import type { BrowserAction, BrowserBounds, BrowserState } from '../../shared/host/window';
 
+export const browserPartition = 'persist:beings-browser';
+
 export class ClientBrowser {
   state: BrowserState = {
     open: false,
@@ -49,7 +51,7 @@ export class ClientBrowser {
   }
   private create() {
     if (this.view) return this.view;
-    const browserSession = session.fromPartition('persist:beings-browser');
+    const browserSession = session.fromPartition(browserPartition);
     browserSession.setPermissionRequestHandler((_contents, _permission, callback) =>
       callback(false),
     );

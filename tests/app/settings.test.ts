@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
@@ -27,7 +27,14 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
     expect(JSON.stringify(store.settings)).not.toContain('private-test-credential');
     const disk = await readFile(path.join(dir, 'connection.json'), 'utf8');
     expect(disk).not.toContain('private-test-credential'); expect(disk).not.toContain('relay-secret');
+    const alias = path.join(dir, 'linked workspace');
+    const target = await realpath(store.settings.workspace);
+    await symlink(target, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    await store.save({ ...store.settings, workspace: alias });
+    expect(store.workspaceRoot).toBe(target);
     const reopened = new SettingsStore(dir, storage, process.execPath); await reopened.load();
+    expect(reopened.settings.workspace).toBe(alias);
+    expect(reopened.workspaceRoot).toBe(target);
     expect(reopened.connection?.relaySecret).toBe('relay-secret');
     expect(reopened.settings.allowExec).toBe(true);
     expect(reopened.settings.kitsEnabled).toBe(true);

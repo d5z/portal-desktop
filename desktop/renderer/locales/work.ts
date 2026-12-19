@@ -1,6 +1,17 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  expectedDirectory: { en: 'Expected folder', zh: '预计工作目录' },
+  actualDirectory: { en: 'Last run folder', zh: '执行目录' },
+  portalDefault: { en: 'Portal default', zh: 'Portal 默认目录' },
+  managedFolder: { en: 'Existing task folder', zh: '已有事项目录' },
+  taskSubfolder: { en: 'A new task folder under {root}', zh: '在 {root} 下为任务创建独立目录' },
+  workWorkspace: { en: 'Work workspace', zh: '事项工作区' },
+  workWorkspaceHelp: {
+    en: 'New tasks and sessions for this Being use the Work subfolder. Existing runs, linked projects and Git worktrees keep their folders.',
+    zh: '当前 Being 的新任务和会话保存在此目录的 Work 子文件夹。已执行的任务、已绑定目录的项目和 Git 工作树沿用原位置。',
+  },
+  usePortalWorkspace: { en: 'Use Portal default', zh: '恢复 Portal 默认目录' },
   taskPlanEditor: { en: 'Task orchestration', zh: '任务编排' },
   planTemplates: { en: 'Templates', zh: '编排模板' },
   templateName: { en: 'Template name', zh: '模板名称' },

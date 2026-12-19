@@ -6,8 +6,8 @@ import styles from './work-artifact-file.module.scss';
 
 export function workFileTarget(file: WorkFileReference, historical = false) {
   return !historical && file.source && file.source !== file.path
-    ? { path: file.source, snapshotPath: file.path }
-    : { path: file.path };
+    ? { path: file.source, snapshotPath: file.path, snapshotUrl: file.snapshotUrl }
+    : { path: file.path, snapshotUrl: file.snapshotUrl };
 }
 
 export function WorkArtifactFile({

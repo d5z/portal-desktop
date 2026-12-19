@@ -8,7 +8,7 @@ import {WebSocketServer} from 'ws';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {constants} from 'node:fs';
-import {cp,mkdtemp,mkdir,readFile,readdir,realpath,writeFile,rm} from 'node:fs/promises';
+import {cp,mkdtemp,mkdir,readFile,readdir,realpath,rename,writeFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -18,8 +18,9 @@ import {createRequire} from 'node:module';
 const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'subagent-native-')));
 const modelModule=path.join(root,'model-settings.cjs');
 await build({stdin:{contents:`export * from './desktop/main/subagent/setup';
-export {taskRuntimeHint} from './desktop/main/portal/config';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:modelModule});
-const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,taskRuntimeHint}=createRequire(import.meta.url)(modelModule);
+export {taskRuntimeHint} from './desktop/main/portal/config';
+export {copyWorkspace, setManagedWorkspace} from './desktop/main/portal/workspace';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:modelModule});
+const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,taskRuntimeHint,copyWorkspace,setManagedWorkspace}=createRequire(import.meta.url)(modelModule);
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
@@ -39,7 +40,7 @@ if (defaultWorkDirectoryOnly) {
  openWorkNetwork=()=>{
   const endpoint=desktopEndpoint;
   const scene='subagent-test-scene';
-  const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,endpoint,pid:child.pid}));
+  const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,workspace,endpoint,pid:child.pid}));
   network.sceneIds=()=>[scene];
   network.subagentModels=async()=>subagentModelGroups(await readSubagentConfig(root,{endpoint,portalConfigPath:configFile}),['hosted-a','hosted-b']);
   network.readTasks=async()=>({endpoint,subagentReady:true,tasks:publicSceneTasks(
@@ -52,7 +53,7 @@ if (defaultWorkDirectoryOnly) {
   return network;
  };
 }
-const workspace=path.join(root,'中文 workspace');await mkdir(workspace);
+let workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
 const compactionOnly=process.argv.includes('--compaction-only');
@@ -576,8 +577,15 @@ else await writeFile(registration,JSON.stringify({port,token:'test-approval'}));
 const until=async(fn,ms=30000)=>{const end=Date.now()+ms;while(Date.now()<end){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+diagnostics.slice(-5000));};
 const rpc=(method,params,meta)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(Error('RPC timed out '+method));},20000);pending.set(id,{resolve,reject,timer});relay.send(JSON.stringify({jsonrpc:'2.0',id,method,params,meta}));});
 const call=async(name,args={},scene='subagent-test-scene')=>{const r=await rpc('tools/call',{name,arguments:args,_meta:{scene_id:scene}});assert.notEqual(r.isError,true,JSON.stringify(r));return JSON.parse(r.content[0].text);};
+async function stopPortal(signal='SIGTERM'){
+ if(!child)return;
+ const done=once(child,'exit');
+ child.kill(signal);
+ await done;
+ child=undefined;
+}
 async function start(mode='full-access',signal='SIGTERM'){
- if(child){const done=once(child,'exit');child.kill(signal);await done;}
+ await stopPortal(signal);
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
@@ -657,10 +665,15 @@ async function runDefaultWorkDirectoryCases() {
   post('work/items/'+grouped.id+'/runs',{scene_id,executor:'internal',request_id:'first'}),
  ]);
  assert.match(runAReceipt.task_id,/^sub_/);
+ const alternate=path.join(root,'外部 工作区');
+ await mkdir(alternate);
+ workNetwork.chooseWorkspace=async()=>alternate;
+ assert.deepEqual(await post('work/workspace',{action:'choose'}),{directory:alternate,custom:true});
  workNetwork=openWorkNetwork();
  try {
   const live=await workNetwork.snapshot();
   assert.equal(live.tasks.find(task=>task.id===runAReceipt.task_id)?.status,'running');
+  await assert.rejects(workNetwork.pauseForWorkspaceChange(), /正在运行|running|active/i);
   assert.deepEqual(live.items.find(item=>item.id===itemA.id).runIds,[runAReceipt.task_id]);
  } finally { releaseWorkDirectory(); }
  const receipts=[runAReceipt,runBReceipt,groupedReceipt];
@@ -680,7 +693,10 @@ async function runDefaultWorkDirectoryCases() {
   [[itemA.id,first.id],[itemB.id,second.id],[grouped.id,third.id]].sort());
  for (const [task,content] of [[first,'Independent work A'],[second,'Independent work B'],[third,'Work in a project without a folder']]){
   const result=snapshot.results.entries.find(entry=>entry.taskId===task.id);
+  assert.equal(path.dirname(path.dirname(task.workdir)),path.join(workspace,'Work'));
   assert.equal(result.files[0].source,path.join(task.workdir,'report.txt'));
+  assert.equal(await readFile(result.files[0].source,'utf8'),content);
+  assert.equal(path.dirname(path.dirname(result.files[0].path)),path.join(root,'work-projects','deliveries'));
   const download=await workNetwork.handle(new Request('beings://desktop/api/work/results/'+result.id+'/files/0',{
    headers:{'X-Being-Endpoint':desktopEndpoint},
   }));
@@ -704,6 +720,14 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish(session)).status,'done');
  const standalone=(await workNetwork.snapshot()).tasks.find(task=>task.id===session.task_id);
  assert.notEqual(standalone.workdir,first.workdir);
+ assert.equal(path.dirname(path.dirname(standalone.workdir)),path.join(alternate,'Work'));
+ assert.equal(await readFile(path.join(standalone.workdir,'report.txt'),'utf8'),'Independent work B');
+ assert.deepEqual(await post('work/workspace',{action:'reset'}),{directory:workspace,custom:false});
+ workNetwork=openWorkNetwork();
+ await workNetwork.collectResults();
+ const archived=(await workNetwork.snapshot()).results.entries.find(row=>row.taskId===standalone.id);
+ assert.equal(await readFile(archived.files[0].path,'utf8'),'Independent work B');
+ console.log('PASS live Work root switch, external folder, reset, reload and archived original (real Portal + Pi)');
  assert.equal(standalone.projectId,undefined);
  assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-a');
  console.log('PASS persisted Desktop profiles, concurrent Work assignments, follow-up switch and default (real Portal + Pi)');
@@ -768,6 +792,8 @@ async function runDefaultWorkDirectoryCases() {
  console.log('PASS two clarification turns preserve v1 across Work restarts, then resume the same Pi session for v2');
 
  workDirectoryGate=new Promise(resolve=>{releaseWorkDirectory=resolve;});
+ workNetwork.chooseWorkspace=async()=>alternate;
+ assert.deepEqual(await post('work/workspace',{action:'choose'}),{directory:alternate,custom:true});
  const occupied=await Promise.all(Array.from({length:6},()=>post('subagent/tasks',{brief:'CASE:workDirectoryA',scene_id})));
  const extra=await post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary});
  const submit=()=>workNetwork.context('run '+JSON.stringify({scene_id,item_id:extra.id,executor:'internal',request_id:'waiting'}),undefined,scene_id).then(JSON.parse);
@@ -797,6 +823,40 @@ async function runDefaultWorkDirectoryCases() {
  const accepted=await post('work/items/'+extra.id+'/acceptance',{resultId:result.resultId,expectedVersion:result.planVersion});
  assert.equal(accepted.stage,'done');
  console.log('PASS 6/6 Work overflow, persisted queue, one automatic launch and acceptance (real Portal + Pi)');
+ // Change the inherited Portal root while the Work override remains selected.
+ const old=workspace;
+ const release=await workNetwork.pauseForWorkspaceChange();
+ try {
+  await stopPortal();
+  workspace=path.join(root,'迁移后的 workspace');
+  await mkdir(workspace);
+  await copyWorkspace(old,workspace);
+  await setManagedWorkspace(configFile,await readFile(configFile,'utf8'),workspace);
+  await start();
+  await workNetwork.migrateWorkspace(desktopEndpoint,old,workspace);
+ } finally { release(); }
+ await rename(old,old+'-offline');
+ workNetwork=openWorkNetwork();
+ const moved=await workNetwork.snapshot();
+ const expected=path.join(workspace,path.relative(old,third.workdir));
+ assert.equal(moved.workspace.directory,alternate);
+ assert.equal(moved.items.find(row=>row.id===grouped.id).executionDirectory.directory,expected);
+ assert.equal(moved.items.find(row=>row.id===extra.id).executionDirectory.directory,done.executionDirectory.directory);
+ const movedReport=moved.results.entries.find(row=>row.taskId===third.id).files[0];
+ assert.equal(movedReport.source,path.join(expected,'report.txt'));
+ assert.equal(await readFile(movedReport.path,'utf8'),'Work in a project without a folder');
+ steps.workDirectoryProject=[['portal_file_edit',{path:'report.txt',old_text:'Work in a project without a folder',new_text:'Revised after migration'}]];
+ const retry=await post('work/items/'+grouped.id+'/runs',{scene_id,executor:'internal',request_id:'post-move'});
+ assert.equal((await finish(retry)).status,'done');
+ await workNetwork.collectResults();
+ const afterMove=await workNetwork.snapshot();
+ assert.equal(afterMove.tasks.find(task=>task.id===retry.task_id).workdir,expected);
+ assert.equal(await readFile(movedReport.source,'utf8'),'Revised after migration');
+ assert.equal(await readFile(movedReport.path,'utf8'),'Work in a project without a folder');
+ assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).deliveryVersion,2);
+ assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).files[0].source,movedReport.source);
+ assert.deepEqual((await readdir(root)).filter(name=>name===path.basename(old)),[]);
+ console.log('PASS Portal restart, original offline, migrated task rerun, independent override and archived bytes');
  report.cases.push({name:'work-default-directory',status:'done'});
 }
 async function runBudgetCases() {

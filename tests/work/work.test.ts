@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, readFile, realpath, writeFile, rm, symlink, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, realpath, rename, writeFile, rm, symlink, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkNetwork } from '../../desktop/main/work/network';
@@ -22,13 +22,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('runs independent tasks in separate persistent directories and starts standalone internal sessions', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-default-directory-')));
+  let workspace = path.join(directory, '我的工作区');
+  await mkdir(workspace);
   let endpoint = 'first-being';
   const scene = 'scene-main';
   const tasks: SceneTask[] = [];
   const posts: { brief: string; workdir: string }[] = [];
   const dispatchKeys: string[] = [];
   const open = () => {
-    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async (_url, init) => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, workspace, endpoint, pid: 7 }), async (_url, init) => {
       const body = JSON.parse(String(init?.body));
       posts.push(body);
       const key = new Headers(init?.headers).get('X-Work-Launch')!;
@@ -68,7 +70,11 @@ it('runs independent tasks in separate persistent directories and starts standal
     for (const result of results) expect(result.status, await result.text()).toBe(201);
     expect(incoming).toHaveBeenCalledTimes(2);
     expect(new Set(posts.map(row => row.workdir)).size).toBe(2);
-    for (const row of posts) expect(await readFile(path.join(row.workdir, 'result.txt'), 'utf8')).toBe(row.brief);
+    for (const row of posts) {
+      expect(path.dirname(path.dirname(row.workdir))).toBe(path.join(workspace, 'Work'));
+      expect(await readFile(path.join(row.workdir, 'result.txt'), 'utf8')).toBe(row.brief);
+    }
+    await expect(stat(path.join(directory, 'work-projects', 'execution'))).rejects.toMatchObject({ code: 'ENOENT' });
 
     const restarted = open();
     const replay = await start(restarted, independent.id, { dispatch_id: dispatchId });
@@ -84,11 +90,146 @@ it('runs independent tasks in separate persistent directories and starts standal
     const session = await post(restarted, 'subagent/tasks', { brief: 'Standalone', scene_id: scene });
     expect(session.status, await session.text()).toBe(201);
     expect(new Set(posts.map(row => row.workdir)).size).toBe(3);
+    // A completed task outlives the executor catalog and a change of default folder.
+    const firstRun = tasks.find(task => task.workdir?.endsWith(independent.id))!;
+    Object.assign(firstRun, { status: 'done', endedAt: Date.now() });
+    restarted.readDetails = async () => [{ taskId: firstRun.id, steps: [{ kind: 'message', at: Date.now(), output: 'result.txt' }] }];
+    await restarted.collectResults();
+    tasks.splice(tasks.indexOf(firstRun), 1);
+    await expect(restarted.pauseForWorkspaceChange()).rejects.toThrow('正在运行');
+    const lastRun = tasks.find(task=>task.workdir?.endsWith(grouped.id))!;
+    Object.assign(lastRun, {status:'done',endedAt:Date.now()});
+    restarted.readDetails = async () => [{ taskId:lastRun.id,steps:[{ kind:'message',at:Date.now(),output:'result.txt' }] }];
+    for (const task of tasks) task.status = 'done';
+    const resume = await restarted.pauseForWorkspaceChange();
+    expect((await post(restarted, 'subagent/tasks', {brief:'paused', scene_id:scene})).status).toBe(409);
+    const source = workspace;
+    workspace = path.join(directory,'migrated');
+    await mkdir(workspace);
+    await (await import('../../desktop/main/portal/workspace')).copyWorkspace(source, workspace);
+    // A partially restored destination must not commit only the directories that survived.
+    const copied = firstRun.workdir!.replace(source, workspace);
+    await rename(copied, copied + '-offline');
+    await expect(restarted.migrateWorkspace(endpoint, source, workspace)).rejects.toMatchObject({ status: 409 });
+    expect((await restarted.snapshot()).items?.find(row => row.id === grouped.id)?.executionDirectory?.directory).toBe(lastRun.workdir);
+    await rename(copied + '-offline', copied);
+    await restarted.migrateWorkspace(endpoint, source, workspace);
+    await restarted.migrateWorkspace(endpoint, source, workspace);
+    resume();
+    await rename(source,source+'-offline');
+    const relocated = copied;
+    const after = await restarted.snapshot();
+    expect(after.items?.find(row => row.id === independent.id)?.executionDirectory).toEqual({ directory:relocated,source:'portal' });
+    // Last run finished just before the migration barrier and had not been collected.
+    expect(after.results?.entries.find(row=>row.taskId===lastRun.id)?.files?.[0].source)
+      .toBe(path.join(lastRun.workdir!.replace(source,workspace),'result.txt'));
+    const file = after.results?.entries.find(row=>row.taskId===firstRun.id)?.files?.[0];
+    expect(after.results?.entries.find(row=>row.taskId===firstRun.id)?.archivedWorkdir).toBe(firstRun.workdir);
+    expect(file?.source).toBe(path.join(relocated,'result.txt'));
+    expect(await readFile(file!.source,'utf8')).toBe(await readFile(file!.path,'utf8'));
+    const otherWorkspace = path.join(directory, 'second workspace');
+    await mkdir(otherWorkspace);
+    restarted.chooseWorkspace = async () => otherWorkspace;
+    expect((await post(restarted, 'work/workspace', { action: 'choose' })).status).toBe(200);
+    const projectDir=path.join(directory,'project');
+    await mkdir(projectDir);
+    const linked=await (await post(restarted,'subagent/projects',{name:'Organize only',directory:projectDir})).json();
+    // Organizing an existing task must not move its files into the project.
+    const assigned = await restarted.handle(new Request('beings://desktop/api/work/items/' + independent.id, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
+      body: JSON.stringify({ projectId: linked.id }),
+    }));
+    expect(assigned.ok, await assigned.text()).toBe(true);
+    const nextRun = await start(open(), independent.id, { request_id: 'new-run' });
+    expect(nextRun.status, await nextRun.clone().text()).toBe(201);
+    expect(posts.at(-1)?.workdir).toBe(relocated);
+    const task=await (await post(restarted,'work/items',{title:'No project files',projectId:linked.id,useWorkDirectory:true})).json();
+    expect((await start(restarted,task.id,{request_id:'managed-group'})).status).toBe(201);
+    expect(posts.at(-1)?.workdir).toBe(path.join((await restarted.snapshot()).workspace!.managedRoot,task.id));
+    expect(posts.at(-1)?.workdir).toContain(otherWorkspace);
+    expect((await post(restarted,'work/items',{title:'Invalid',projectId:linked.id,useWorkDirectory:true,isolated:true})).status).toBe(400);
     endpoint = 'second-being';
-    expect(JSON.parse(await restarted.context('directory ' + JSON.stringify(posts[0].workdir))).allowed).toBe(false);
-    expect((await post(restarted, 'subagent/tasks', { brief: 'Wrong Being', scene_id: scene, workdir: posts[0].workdir })).status).toBe(403);
+    expect(JSON.parse(await restarted.context('directory ' + JSON.stringify(relocated))).allowed).toBe(false);
+    expect((await post(restarted, 'subagent/tasks', { brief: 'Wrong Being', scene_id: scene, workdir: relocated })).status).toBe(403);
     expect((await restarted.snapshot()).tasks).toEqual([]);
-    expect(posts).toHaveLength(3);
+    expect(posts).toHaveLength(5);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('keeps old managed sessions scoped and follows workspace changes without redirecting through links', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-folders-')));
+  let workspace = path.join(root, 'first');
+  const records = path.join(root, 'work-projects');
+  const projects = new WorkProjects(records, undefined, undefined, () => workspace);
+  try {
+    await mkdir(workspace);
+    const first = await projects.allocateExecutionDirectory('one');
+    const legacy = path.join(records, 'execution', path.basename(path.dirname(first)), path.basename(first));
+    await mkdir(legacy, { recursive: true });
+    expect(await projects.permitsWorkdir('one', legacy)).toBe(true);
+    expect(await projects.permitsWorkdir('two', legacy)).toBe(false);
+    expect(projects.isManagedDirectory(path.join(workspace, 'Work', 'existing project'))).toBe(false);
+    workspace = path.join(root, 'second');
+    await mkdir(workspace);
+    expect(await projects.permitsWorkdir('one', first)).toBe(true);
+    const reopened = new WorkProjects(records, undefined, undefined, () => workspace);
+    expect(await reopened.permitsWorkdir('one', first)).toBe(true);
+    expect(await reopened.permitsWorkdir('two', first)).toBe(false);
+    expect(await reopened.permitsWorkdir('one', path.dirname(first))).toBe(false);
+    expect(reopened.isManagedDirectory(first)).toBe(true);
+    const second = await projects.allocateExecutionDirectory('one');
+    expect(path.dirname(path.dirname(second))).toBe(path.join(workspace, 'Work'));
+    expect(await projects.permitsWorkdir('two', second)).toBe(false);
+    const outside = path.join(root, 'outside');
+    await mkdir(outside);
+    await symlink(outside, path.join(path.dirname(second), path.basename(first)), process.platform === 'win32' ? 'junction' : 'dir');
+    await expect(projects.allocateExecutionDirectory('one', path.basename(first))).rejects.toMatchObject({ status: 403 });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('changes only the current Being’s Work root through the folder picker, survives reload and resets', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'workspace-setting-')));
+  const workspace = path.join(directory, 'portal');
+  const selected = path.join(directory, '团队 文件');
+  let endpoint = 'one';
+  let owner = 'a'.repeat(64);
+  const open = () => new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory, workspace, workspaceOwner:owner }));
+  let network = open();
+  const setting = (body?: object) => network.handle(new Request('beings://desktop/api/work/workspace', {
+    method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
+  }));
+  try {
+    await mkdir(workspace);
+    await mkdir(selected);
+    expect(await (await setting()).json()).toEqual({ directory: workspace, custom: false });
+    network.chooseWorkspace = async () => selected;
+    expect((await setting({ action: 'choose', directory: '/tmp' })).status).toBe(400);
+    expect(await (await setting({ action: 'choose' })).json()).toEqual({ directory: selected, custom: true });
+    network = open();
+    expect(await (await setting()).json()).toEqual({ directory: selected, custom: true });
+    owner = 'b'.repeat(64);
+    expect(await (await setting()).json()).toEqual({ directory: workspace, custom: false });
+    network.chooseWorkspace = async () => { owner='a'.repeat(64); return workspace; };
+    expect((await setting({action:'choose'})).status).toBe(409);
+    expect(await (await setting()).json()).toEqual({ directory: selected, custom:true });
+    endpoint = 'two';
+    expect(await (await setting()).json()).toEqual({ directory: workspace, custom: false });
+    endpoint = 'one';
+    network.chooseWorkspace = async () => null;
+    expect((await (await setting({ action: 'choose' })).json()).directory).toBe(selected);
+    network.chooseWorkspace = async () => path.join(directory, 'missing');
+    expect((await setting({ action: 'choose' })).status).toBe(404);
+    const linked = path.join(directory, 'linked');
+    await mkdir(linked);
+    await symlink(workspace, path.join(linked, 'Work'), process.platform === 'win32' ? 'junction' : 'dir');
+    network.chooseWorkspace = async () => linked;
+    expect((await setting({ action: 'choose' })).status).toBe(403);
+    expect((await (await setting()).json()).directory).toBe(selected);
+    network.chooseWorkspace = async () => { endpoint = 'two'; return workspace; };
+    expect((await setting({ action: 'choose' })).status).toBe(409);
+    endpoint = 'one';
+    expect((await (await setting()).json()).directory).toBe(selected);
+    expect(await (await setting({ action: 'reset' })).json()).toEqual({ directory: workspace, custom: false });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -107,7 +248,7 @@ it('reports directory failures before dispatch and safely retries the same reque
     await Promise.all(['.portal-ready.json', '.portal-work.json'].map(file => writeFile(path.join(directory, file),
       JSON.stringify({ pid: 2, nonce: 'fixture', port: 9000, token: 'fixture' }))));
     const item = await (await post('work/items', { title: 'Retry' })).json();
-    const pathToExecution = path.join(directory, 'work-projects', 'execution');
+    const pathToExecution = path.join(directory, 'Work');
     await writeFile(pathToExecution, 'A file is blocking directory creation');
     const run = { scene_id: scene, executor: 'internal', request_id: 'same-request' };
     const resource = 'work/items/' + item.id + '/runs';
@@ -266,7 +407,9 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     await request(network, 'work/imports', { projectIds: [], taskIds: ['agent_codex_manual', 'agent_codex_linked'] });
     expect((await network.snapshot()).importedTaskIds).toEqual(['agent_codex_manual']);
     const submit = (brief: string) => network.context('start ' + JSON.stringify({ executor: 'codex', workdir: directory, brief }), undefined, 'scene-main');
-    const nativeDirectory = await network.prepareSessionDirectory(endpoint, 'scene-main', 'codex');
+    const preparing = network.prepareSessionDirectory(endpoint, 'scene-main', 'codex');
+    await expect(network.pauseForWorkspaceChange()).rejects.toMatchObject({status:409});
+    const nativeDirectory = await preparing;
     const nativeStart = (cwd = nativeDirectory) => network.native(new Request('beings://codex/thread/start', {
       method: 'POST', headers: { 'X-Being-Endpoint': endpoint }, body: JSON.stringify({ cwd }),
     }));
@@ -579,7 +722,9 @@ it('renames projects by ID without changing directories, relationships, or rules
       { ...project, name: 'Shared name', rules: { executor: 'internal', instruction: 'Keep this rule' } },
       { ...plain, name: 'Shared name' },
     ]);
-    expect(snapshot.items).toEqual([{ ...item, runIds: [session.id] }, child]);
+    expect(snapshot.items).toEqual([{ ...item, runIds: [session.id], executionDirectory: {directory, source:'project'} }, child]);
+    // Reading an old task can resolve the execution path without rewriting its ledger.
+    expect((await new WorkItems(path.join(root,'work-projects','items')).read(endpoint)).items).toEqual([{ ...item, runIds: [session.id] }, child]);
     expect(snapshot.tasks[0]).toMatchObject({ id: session.id, workdir: directory, projectId: project.id });
     expect(await (await api('subagent/tasks/' + session.id)).json()).toMatchObject({ taskId: session.id });
     const runs = await (await api('work/items/' + item.id + '/runs?view=summary')).json();

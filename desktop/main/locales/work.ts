@@ -1,6 +1,14 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  workspaceBusy: {
+    en: 'Work is running or the workspace is changing. Retry when it finishes.',
+    zh: '事项正在执行或工作目录正在切换，请在完成后重试。',
+  },
+  workspaceActive: {
+    en: '{count} runs are active. Wait for them to finish before changing the workspace.',
+    zh: '还有 {count} 个执行正在运行或排队，请在完成后再切换工作目录。',
+  },
   prerequisiteChanged: {
     en: 'A prerequisite delivery changed. Check its version before starting.',
     zh: '前置交付已变化，请核对版本后再启动。',

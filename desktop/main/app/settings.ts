@@ -1,5 +1,5 @@
 import { t } from '../locales/app';
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile, stat } from 'node:fs/promises';
 import {
   renameFile as rename,
   removeFile as rm,
@@ -7,6 +7,14 @@ import {
 } from '../platform/file-operations';
 import path from 'node:path';
 import os from 'node:os';
+import {
+  configuredWorkspace,
+  clearWorkspaceChange,
+  verifyWorkspaceTarget,
+  readWorkspaceChange,
+  setManagedWorkspace,
+  type WorkspaceChange,
+} from '../portal/workspace';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { parse } from 'smol-toml';
 import { homeConnection, parseConnection, type Connection } from '../chat/connection';
@@ -36,16 +44,43 @@ async function readHomeConfig(file: string, endpoint: string) {
     const document = parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
     const { inherited_from } = privateSubagent(document);
     if (document.subagent && (inherited_from === undefined || inherited_from === endpoint))
-      return { valid: true, bytes };
+      return { valid: true, bytes, workspace: configuredWorkspace(document, file) };
   } catch {
     // TOML diagnostics can contain model keys. Preserve the original bytes privately.
   }
   return { valid: false, bytes };
 }
 
+function homeOwner(connection: Connection) {
+  return createHash('sha256')
+    .update(JSON.stringify([connection.homeAccountId, connection.endpoint]))
+    .digest('hex');
+}
+
+const defaultWorkspace = () => path.join(os.homedir(), 'portal-desktop Workspace');
+
 export class SettingsStore {
   private storedConnection: Connection | null = null;
   connectionAllowed = true;
+  private published?: { settings: Settings; root: string };
+  stageWorkspace() {
+    this.published = { settings: this.snapshotSettings, root: this.workspaceRoot };
+  }
+  endWorkspaceChange() {
+    this.published = undefined;
+  }
+  private pendingWorkspace?: WorkspaceChange;
+  async resumeWorkspaceChange(
+    migrate: (endpoint: string, from: string, to: string) => Promise<void>,
+  ) {
+    const change = this.pendingWorkspace;
+    const connection = this.savedConnection;
+    if (!change || !connection) return;
+    await verifyWorkspaceTarget(change, this.settings.workspace);
+    await migrate(connection.endpoint, change.from, change.to);
+    await clearWorkspaceChange(this.directory);
+    this.pendingWorkspace = undefined;
+  }
   directLoom = false;
   get savedConnection() {
     return this.storedConnection;
@@ -57,15 +92,28 @@ export class SettingsStore {
     this.storedConnection = value;
   }
   get snapshotSettings(): Settings {
+    if (this.published) return { ...this.published.settings };
     const connection = this.connection;
     return {
       ...this.settings,
+      managedPortalConfig: this.managedPortalConfig,
       endpoint: connection?.endpoint ?? '',
       being: connection?.being ?? '',
       hasToken: !!connection,
     };
   }
+  get managedPortalConfig() {
+    const file = this.settings.portalConfigPath;
+    return (
+      !file || file === path.join(this.directory, 'desktop-portal.toml') || this.isHomeConfig(file)
+    );
+  }
   settings: Settings;
+  // Preserve the user's chosen path in settings, but compare executor paths on disk.
+  private resolvedWorkspace?: string;
+  get workspaceRoot() {
+    return this.published?.root ?? this.resolvedWorkspace ?? this.settings.workspace;
+  }
   previousPortalBinary?: string;
   constructor(
     private directory: string,
@@ -76,7 +124,7 @@ export class SettingsStore {
       endpoint: '',
       being: '',
       hasToken: false,
-      workspace: path.join(os.homedir(), 'portal-desktop Workspace'),
+      workspace: defaultWorkspace(),
       portalBinary: binary,
       portalName: `portal-desktop-${os
         .hostname()
@@ -89,17 +137,23 @@ export class SettingsStore {
       permissionMode: 'supervised',
     };
   }
+  get workspaceOwner() {
+    return this.savedConnection?.homeAccountId ? homeOwner(this.savedConnection) : undefined;
+  }
   private isHomeConfig(file: string) {
     return /^home-portal-[\da-f]{64}\.toml$/i.test(path.relative(this.directory, file));
   }
   async prepareHomeConfig(connection: Connection, settings: Settings, savedPath?: string) {
-    const owner = createHash('sha256')
-      .update(JSON.stringify([connection.homeAccountId, connection.endpoint]))
-      .digest('hex');
+    const owner = homeOwner(connection);
     const config = path.join(this.directory, `home-portal-${owner}.toml`);
     const existing = await readHomeConfig(config, connection.endpoint);
     if (existing) {
-      if (existing.valid) return config;
+      if (existing.valid) {
+        // Restore the account's own directory on startup or when switching Beings.
+        if (existing.workspace && (savedPath || settings.portalConfigPath !== config))
+          settings.workspace = existing.workspace;
+        return config;
+      }
       await writeFileAtomically(`${config}.${randomUUID()}.bak`, existing.bytes);
     } else if (
       savedPath === path.join(this.directory, 'desktop-portal.toml') &&
@@ -138,6 +192,27 @@ export class SettingsStore {
       hasToken: true,
     };
     settings.permissionMode = permissionMode(saved.settings.permissionMode);
+    // connection.json is the commit point. A crash can leave the staged TOML ahead of it.
+    this.pendingWorkspace = undefined;
+    const change = await readWorkspaceChange(this.directory);
+    const owner = connection.homeAccountId ? homeOwner(connection) : undefined;
+    if (
+      change &&
+      change.owner === owner &&
+      change.profile === createHash('sha256').update(connection.endpoint).digest('hex')
+    ) {
+      if (change.workspace === settings.workspace && change.copy) this.pendingWorkspace = change;
+      if (change.previous === settings.workspace) {
+        const file = settings.portalConfigPath || path.join(this.directory, 'desktop-portal.toml');
+        if (this.isHomeConfig(file) || file === path.join(this.directory, 'desktop-portal.toml')) {
+          const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') throw error;
+          });
+          if (contents)
+            await setManagedWorkspace(file, contents, settings.workspace, change.workspace);
+        }
+      }
+    }
     // A path persisted by an older client is only a hint. If it was removed or
     // is no longer valid TOML, fall back to the configuration generated from
     // the current client settings instead of failing Portal startup.
@@ -152,11 +227,14 @@ export class SettingsStore {
     else if (settings.portalConfigPath) {
       try {
         const source = await readFile(settings.portalConfigPath, 'utf8');
-        parse(source.replace(/^\uFEFF/, ''));
+        const config = parse(source.replace(/^\uFEFF/, ''));
+        settings.workspace =
+          configuredWorkspace(config, settings.portalConfigPath) ?? settings.workspace;
       } catch {
         settings.portalConfigPath = undefined;
       }
     }
+    this.resolvedWorkspace = await realpath(settings.workspace).catch(() => undefined);
     this.connection = connection;
     this.directLoom = secrets.directLoom === true;
     this.settings = settings;
@@ -169,6 +247,8 @@ export class SettingsStore {
   }
   async forgetConnection() {
     this.connection = null;
+    this.resolvedWorkspace = undefined;
+    this.pendingWorkspace = undefined;
     this.previousPortalBinary = undefined;
     this.directLoom = false;
     this.settings = {
@@ -176,6 +256,7 @@ export class SettingsStore {
       endpoint: '',
       being: '',
       hasToken: false,
+      workspace: defaultWorkspace(),
       portalConfigPath: undefined,
     };
     await rm(path.join(this.directory, 'connection.json'), { force: true });
@@ -192,19 +273,13 @@ export class SettingsStore {
         throw error;
       }
       const config = parse(raw.replace(/^\uFEFF/, ''));
-      const security = config.security as Record<string, unknown> | undefined;
       const tools = config.tools as Record<string, unknown> | undefined;
-      const workspace = config.workspace ?? security?.workspace_root;
-      const expand = (value: string) =>
-        value === '~'
-          ? os.homedir()
-          : /^[~][\\/]/.test(value)
-            ? path.join(os.homedir(), value.slice(2))
-            : value;
       const connection =
         !this.connection && typeof config.connect === 'string' && config.connect.trim()
           ? parseConnection(config.connect)
           : null;
+      const folder = configuredWorkspace(config, file) ?? this.settings.workspace;
+      this.resolvedWorkspace = await realpath(folder).catch(() => undefined);
       this.settings = {
         ...this.settings,
         portalConfigPath: file,
@@ -213,9 +288,7 @@ export class SettingsStore {
         /^[a-zA-Z0-9_-]{1,80}$/.test(config.name)
           ? { portalName: config.name }
           : {}),
-        ...(typeof workspace === 'string' && workspace
-          ? { workspace: path.resolve(path.dirname(file), expand(workspace)) }
-          : {}),
+        workspace: folder,
         ...(typeof tools?.exec === 'boolean' ? { allowExec: tools.exec } : {}),
         ...(typeof config.kits_enabled === 'boolean' ? { kitsEnabled: config.kits_enabled } : {}),
         ...(connection
@@ -254,14 +327,19 @@ export class SettingsStore {
         input.portalEnvironmentPath.includes('\0'))
     )
       throw new Error(t('invalidPortalPath'));
-    await mkdir(input.workspace, { recursive: true });
-    if (!(await stat(input.workspace)).isDirectory()) throw new Error(t('directoryRequired'));
     const next: Settings = {
       endpoint: connection.endpoint,
       being: connection.being,
       hasToken: true,
       permissionMode: mode,
-      workspace: input.workspace,
+      workspace:
+        connection.homeAccountId &&
+        this.savedConnection &&
+        (connection.homeAccountId !== this.savedConnection.homeAccountId ||
+          connection.endpoint !== this.savedConnection.endpoint) &&
+        input.workspace === this.settings.workspace
+          ? defaultWorkspace()
+          : input.workspace,
       portalBinary: this.binary,
       portalName: input.portalName,
       autoStart: input.autoStart,
@@ -273,6 +351,19 @@ export class SettingsStore {
     };
     if (connection.homeAccountId)
       next.portalConfigPath = await this.prepareHomeConfig(connection, next);
+    else if (next.portalConfigPath && next.portalConfigPath !== this.settings.portalConfigPath) {
+      const file = next.portalConfigPath;
+      let document;
+      try {
+        document = parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+      } catch {
+        throw new Error(t('missingPortalConfig'));
+      }
+      next.workspace = configuredWorkspace(document, file) ?? next.workspace;
+    }
+    await mkdir(next.workspace, { recursive: true });
+    if (!(await stat(next.workspace)).isDirectory()) throw new Error(t('directoryRequired'));
+    const resolvedWorkspace = await realpath(next.workspace);
     const { hasToken: _, ...publicSettings } = next;
     const credential = this.storage
       .encryptString(
@@ -293,7 +384,9 @@ export class SettingsStore {
         ),
       )
       .toString('base64');
-    if (persist) {
+    // Nested Portal startup saves may update the candidate only. The controller
+    // supplies the verified connection explicitly at commit or rollback.
+    if (persist && (!this.published || candidate)) {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       const temporary = path.join(this.directory, 'connection.json.tmp');
       const fullAccessProof =
@@ -314,6 +407,8 @@ export class SettingsStore {
         { mode: 0o600 },
       );
       await rename(temporary, path.join(this.directory, 'connection.json'));
+      // Work must not allocate tasks in a staged or partially copied workspace.
+      this.resolvedWorkspace = resolvedWorkspace;
     }
     this.connection = connection;
     this.settings = next;

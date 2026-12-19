@@ -69,7 +69,23 @@ export async function runWorkResults({ app, page, root }) {
     workdir: root, summary: '复盘报告已写入指定路径。\n\n[展览复盘](./展览复盘.md)' };
   const noise = Array.from({ length: 55 }, (_, i) => ({ ...base, id: `result-${i}`, at: at - i - 1,
     title: '历史记录 ' + i, summary: '执行结束', read: true }));
-  await app.evaluate((_, entries) => globalThis.seedWorkResults(entries), [older, newest, text, fileOnly, failed, cancelled, linked, ...noise]);
+  const archivedReport = path.join(path.dirname(notesPath), '报告.md');
+  const archivedData = path.join(path.dirname(files[0].path), '明细.csv');
+  await writeFile(archivedReport, '[查看明细](./明细.csv)');
+  await writeFile(archivedData, '数据\n归档值');
+  const reportSource = path.join(root, 'project', '报告.md');
+  const dataSource = path.join(root, 'project', '明细.csv');
+  await writeFile(dataSource, '数据\n当前值');
+  // Two different source folders share the same immutable Markdown bytes.
+  const secondData = path.join(path.dirname(notesPath), '另一份.csv');
+  await writeFile(secondData, '数据\n第二份归档');
+  const fixture = { ...newest, id: 'preview-only:turn', files: [
+    { name:'明细.csv', source:dataSource, path:archivedData },
+    { name:'报告.md', source:reportSource, path:archivedReport },
+    { name:'报告.md', source:path.join(root,'second','报告.md'), path:archivedReport },
+    { name:'明细.csv', source:path.join(root,'second','明细.csv'), path:secondData },
+  ] };
+  await app.evaluate((_, entries) => globalThis.seedWorkResults(entries), [fixture]);
   await page.evaluate(() => window.workApp.work.refresh());
 
   const navigation = page.getByRole('navigation', { name: '事项视图', exact: true });
@@ -78,6 +94,27 @@ export async function runWorkResults({ app, page, root }) {
   await entry.click();
   await page.getByRole('heading', { name: '成果', exact: true }).waitFor();
   const results = page.getByRole('region', { name: '工作对话', exact: true }).getByRole('region', { name: '成果', exact: true });
+  const archivedButtons = results.getByRole('button', { name: /^(?:预览文件|查看文件问题)：报告\.md$/ });
+  await archivedButtons.first().waitFor();
+  assert.equal(await archivedButtons.count(),2);
+  for (const [index,viaMenu] of [[0,true],[0,false],[1,true],[1,false]]) {
+    const archivedButton = archivedButtons.nth(index);
+    if (viaMenu) {
+      await archivedButton.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '预览归档快照' }).click();
+    } else {
+      await archivedButton.click();
+      await page.getByRole('button', { name: '使用快照', exact:true }).click();
+    }
+    const panel = page.getByRole('complementary', { name: '文件预览：报告.md', exact: true });
+    await panel.getByRole('button', { name:'查看明细', exact:true }).click();
+    await page.getByRole('cell', { name: index ? '第二份归档' : '归档值', exact:true }).waitFor();
+    await page.getByRole('button', { name:'关闭文件预览', exact:true }).click();
+  }
+  assert.equal(await page.evaluate(() => window.workApp.work.snapshot.results.entries[0].read), undefined);
+  console.log('PASS identical reports open their own archived CSV via menu and missing-original fallback, preserving unread status');
+  await app.evaluate((_, entries) => globalThis.seedWorkResults(entries), [older, newest, text, fileOnly, failed, cancelled, linked, ...noise]);
+  await page.evaluate(() => window.workApp.work.refresh());
   const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
   const searchButton = sidebar.getByRole('button', { name: '搜索', exact: true });
   const search = sidebar.getByRole('searchbox', { name: '搜索事项', exact: true });

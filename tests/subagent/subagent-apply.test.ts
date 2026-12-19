@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -528,4 +529,159 @@ it('keeps a manually disabled Home runtime disabled when changing the default mo
     subagentProfile: { action: 'default', id, endpoint: home.endpoint } });
   expect(await controller.subagentConfig()).toMatchObject({ enabled: false, model: custom.model });
   expect(start).toHaveBeenCalledTimes(2);
+});
+
+it('resets a new Home binding and restores the first account on return', async () => {
+  const { controller, store, bind, home, file } = await homeFixture();
+  await bind();
+  const privateFolder = path.join(path.dirname(file), 'account one');
+  await controller.save({ ...store.settings, workspace: privateFolder });
+  await bind({ ...home, homeAccountId: 'different-account' });
+  expect(store.settings.workspace).toBe(path.join(os.homedir(), 'portal-desktop Workspace'));
+  expect(parse(await readFile(store.settings.portalConfigPath!, 'utf8')).workspace).toBe(store.settings.workspace);
+  await bind();
+  expect(store.settings.workspace).toBe(privateFolder);
+});
+
+it('recognizes a committed copy after interruption only for the owning Home binding', async () => {
+  const { controller, store, bind, file, home } = await homeFixture();
+  await bind();
+  const root = path.dirname(file);
+  const previous = store.settings.workspace;
+  const workspace = path.join(root,'committed');
+  await controller.save({ ...store.settings, workspace });
+  const record = {
+    owner: store.workspaceOwner, profile: createHash('sha256').update(home.endpoint).digest('hex'),
+    from: previous, to: store.workspaceRoot, previous, workspace, copy:true,
+  };
+  const journal = path.join(root,'workspace-change.json');
+  await writeFile(journal,JSON.stringify(record));
+  await store.load();
+  const migrate = vi.fn().mockRejectedValueOnce(new Error('disk full')).mockResolvedValue(undefined);
+  await expect(store.resumeWorkspaceChange(migrate)).rejects.toThrow('disk full');
+  expect(JSON.parse(await readFile(journal,'utf8'))).toEqual(record);
+  await store.load();
+  await store.resumeWorkspaceChange(migrate);
+  expect(migrate).toHaveBeenLastCalledWith(home.endpoint, record.from,record.to);
+  expect(await readdir(root)).not.toContain('workspace-change.json');
+  await writeFile(journal,JSON.stringify({...record,to:path.join(root,'other')}));
+  await store.load();
+  await expect(store.resumeWorkspaceChange(migrate)).rejects.toThrow('迁移目标');
+  expect(await readdir(root)).toContain('workspace-change.json');
+  await writeFile(journal,JSON.stringify({...record, owner:'0'.repeat(64)}));
+  await store.load();
+  await store.resumeWorkspaceChange(migrate);
+  expect(migrate).toHaveBeenCalledTimes(2);
+});
+
+it('stops the writer first, rolls back staged paths and retries only an identical copy', async () => {
+  const { controller, store, bind, file, ready, stop } = await homeFixture();
+  await bind();
+  const root = path.dirname(file), source = path.join(root,'first'), target = path.join(root,'second');
+  await controller.save({ ...store.settings, workspace: source });
+  await writeFile(path.join(source, 'report.txt'), 'before');
+  stop.mockImplementationOnce(async () => { await writeFile(path.join(source,'report.txt'),'final'); return {} as never; });
+  const migrate = () => controller.save({ ...store.settings, workspace:target, workspaceChange:{from:source,copy:true} });
+  ready.mockImplementationOnce(async () => {
+    expect(store.snapshotSettings.workspace).toBe(source);
+    const fresh = new SettingsStore(root,{isEncryptionAvailable:()=>true,encryptString:v=>Buffer.from(v),decryptString:v=>v.toString()},'/unused/portal');
+    await fresh.load();
+    expect(fresh.settings.workspace).toBe(source);
+    throw Error('not ready');
+  });
+  await expect(migrate()).rejects.toThrow('not ready');
+  expect(await readFile(path.join(target,'report.txt'),'utf8')).toBe('final');
+  await writeFile(path.join(target, 'report.txt'), 'user edit');
+  await expect(migrate()).rejects.toThrow('不一致');
+  expect(await readFile(path.join(target,'report.txt'),'utf8')).toBe('user edit');
+  await writeFile(path.join(target, 'report.txt'), 'final');
+  await migrate();
+  await store.load();
+  expect(store.settings.workspace).toBe(target);
+  expect(await readdir(root)).not.toContain('workspace-change.json');
+});
+
+it('changes the managed Home workspace, copies only on request and reloads the same model and directory', async () => {
+  const { controller, store, bind, add, start, file } = await homeFixture();
+  await bind();
+  await add();
+  const config = store.settings.portalConfigPath!;
+  expect(store.snapshotSettings.managedPortalConfig).toBe(true);
+  const profiles = (await controller.subagentConfig()).profiles;
+  const source = path.join(path.dirname(file), '旧 目录');
+  const target = path.join(path.dirname(file), '新 目录');
+  await controller.save({ ...store.settings, workspace: source });
+  expect(await readdir(source)).toEqual([]);
+  await mkdir(path.join(source, 'Work', 'task'), { recursive: true });
+  await writeFile(path.join(source, 'Work', 'task', '测试.md'), 'report');
+  await writeFile(path.join(source, '.hidden'), 'hidden');
+  await controller.save({ ...store.settings, workspace: target, workspaceChange: { from: source, copy: true } });
+  for (const folder of [source, target]) {
+    expect(await readFile(path.join(folder, 'Work', 'task', '测试.md'), 'utf8')).toBe('report');
+    expect(await readFile(path.join(folder, '.hidden'), 'utf8')).toBe('hidden');
+  }
+  expect(start.mock.calls.at(-1)?.[0].workspace).toBe(target);
+  expect(parse(await readFile(config,'utf8')).workspace).toBe(target);
+  await store.load();
+  expect(store.settings.workspace).toBe(target);
+  expect(store.settings).not.toHaveProperty('workspaceChange');
+  expect((await controller.subagentConfig()).profiles).toEqual(profiles);
+});
+
+it('rejects stale, overlapping and occupied migration folders before restart and restores the Home configuration on failure', async () => {
+  const { controller, store, bind, stop, ready, file } = await homeFixture();
+  await bind();
+  const source = path.join(path.dirname(file), 'original');
+  await controller.save({ ...store.settings, workspace: source });
+  stop.mockClear();
+  const config = store.settings.portalConfigPath!;
+  const before = await readFile(config, 'utf8');
+  const target = path.join(path.dirname(file), 'occupied');
+  await mkdir(target);
+  await writeFile(path.join(target,'report.md'), 'other');
+  await writeFile(path.join(source,'report.md'), 'original');
+  const migrate = (workspace: string, from = source) => controller.save({ ...store.settings, workspace, workspaceChange: { from, copy: true } });
+  await expect(migrate(target, '/stale')).rejects.toThrow();
+  await expect(migrate(target)).rejects.toThrow('空目录');
+  await expect(migrate(path.join(source,'child'))).rejects.toThrow('以外');
+  expect(stop).not.toHaveBeenCalled();
+  expect(await readFile(path.join(target,'report.md'), 'utf8')).toBe('other');
+  ready.mockRejectedValueOnce(new Error('startup failed'));
+  await expect(migrate(path.join(path.dirname(file),'failed'))).rejects.toThrow('startup failed');
+  expect(await readFile(config,'utf8')).toBe(before);
+  await store.load();
+  expect(store.settings.workspace).toBe(source);
+  expect(await readFile(path.join(source,'report.md'), 'utf8')).toBe('original');
+});
+
+it('respects the workspace from an external configuration across restarts', async () => {
+  const { controller, store, file } = await fixture();
+  const external = path.join(path.dirname(file), 'imported.toml');
+  await writeFile(external,'workspace = "./files"\n');
+  await store.save({ ...store.settings, portalConfigPath: external });
+  expect(store.snapshotSettings.managedPortalConfig).toBe(false);
+  await expect(controller.save({ ...store.settings, workspace:path.join(path.dirname(file),'other') })).rejects.toThrow('外部');
+  expect(await readFile(external,'utf8')).toBe('workspace = "./files"\n');
+  await writeFile(external,'workspace = "./changed"\n');
+  await store.load();
+  expect(store.settings.workspace).toBe(path.join(path.dirname(file),'changed'));
+});
+
+it('preserves an invalid Home TOML during rollback recovery and rebuilds from committed settings', async () => {
+  const { store, bind, file, home } = await homeFixture();
+  await bind();
+  const root = path.dirname(file);
+  const config = store.settings.portalConfigPath!;
+  const previous = store.settings.workspace;
+  const workspace = path.join(root, 'uncommitted');
+  await writeFile(path.join(root, 'workspace-change.json'), JSON.stringify({
+    owner: store.workspaceOwner, profile: createHash('sha256').update(home.endpoint).digest('hex'),
+    from: store.workspaceRoot, to: workspace, previous, workspace, copy: true,
+  }));
+  const invalid = '[subagent]\napi_key="incomplete';
+  await writeFile(config, invalid);
+  await store.load();
+  expect(parse(await readFile(config, 'utf8')).workspace).toBe(previous);
+  const backup = (await readdir(root)).find(name => name.startsWith(path.basename(config)) && name.endsWith('.bak'));
+  expect(await readFile(path.join(root, backup!), 'utf8')).toBe(invalid);
 });

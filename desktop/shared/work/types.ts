@@ -1,5 +1,10 @@
 import type { SceneTask, SceneTaskSnapshot } from '../subagent/tasks';
 
+export interface WorkWorkspace {
+  directory: string;
+  custom: boolean;
+}
+
 export interface WorkProject {
   executor?: string;
   nativeId?: string;
@@ -21,6 +26,7 @@ export interface WorkImportCatalog extends WorkImportSelection {
   agents: NonNullable<WorkSnapshot['agents']>;
 }
 export interface WorkSnapshot extends SceneTaskSnapshot {
+  workspace?: WorkWorkspace & { managedRoot: string };
   splits?: import('./split').WorkSplitView[];
   projects: WorkProject[];
   goals?: import('./domain').WorkGoal[];

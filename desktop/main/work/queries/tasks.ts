@@ -1,5 +1,5 @@
 import type { WorkProject } from '../../../shared/work/types';
-import { workPageLimit } from '../../../shared/work/location';
+import { workPageLimit, workResultFileUrl } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import {
@@ -84,7 +84,9 @@ export function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
     dependsOn: item.dependsOn,
     goalIds: item.goalIds || [],
     workspace: item.workspace,
+    executionDirectory: item.executionDirectory,
     isolated: item.isolated,
+    useWorkDirectory: item.useWorkDirectory,
     parentId: parentId || undefined,
     acceptedDeliveryVersion,
     work_url: `beings://work/${id}`,
@@ -388,7 +390,13 @@ export async function sceneProgress(
         at: result.at,
         status: result.status,
         summary: result.summary.slice(0, 1200),
-        files: result.files?.map(({ name, path, source }) => ({ name, path, source })) || [],
+        files:
+          result.files?.map(({ name, path, source }, index) => ({
+            name,
+            path,
+            source,
+            snapshotUrl: workResultFileUrl(result.id, index),
+          })) || [],
       },
     };
   });

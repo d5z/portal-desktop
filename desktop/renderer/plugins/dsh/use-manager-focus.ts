@@ -30,6 +30,8 @@ export function useManagerFocus(open: boolean, close: () => void, id = 'third-pa
       );
     const focus = requestAnimationFrame(() => controls()[0]?.focus());
     const keyboard = (event: KeyboardEvent) => {
+      // A nested native dialog owns Escape and its own tab order.
+      if (dialog.querySelector('dialog:modal')) return;
       // A plugin's fullscreen preview/editor owns its own keyboard interaction.
       const bounds = dialog.getBoundingClientRect();
       const top = document.elementFromPoint(

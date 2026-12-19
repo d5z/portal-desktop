@@ -173,6 +173,10 @@ try {
     if (status?.pid && status.pid !== before.portal.pid && status.state === 'connected') { ownedPortalPids.add(status.pid); return status; }
   });
   await until('installation commits', async () => !(await readdir(profile)).includes('client-install.json'));
+  await until('successful update removes its download', async () => {
+    const entries = await readdir(path.join(profile, 'client-updates'), { recursive: true });
+    return !entries.some(file => path.basename(file) === asset);
+  });
   const after = await readJSON(path.join(profile, 'connection.json'));
   for (const key of ['endpoint', 'being', 'workspace', 'portalName', 'portalConfigPath', 'portalEnvironmentPath', 'backgroundEnabled', 'autoStart', 'allowExec', 'kitsEnabled', 'permissionMode']) assert.deepEqual(after.settings[key], before.settings[key], key);
   assert.equal(sha(await readFile(after.settings.portalBinary)), expectedBundle.sha256);

@@ -337,7 +337,7 @@ export function useWorkSidebar(
         label: t('files'),
         rows: results.flatMap((result) =>
           result.files.map((file) => ({
-            id: result.id + ':' + file.path,
+            id: file.snapshotUrl || result.id + ':' + file.path,
             title: file.name,
             icon: 'file' as const,
             description: [
@@ -347,7 +347,8 @@ export function useWorkSidebar(
             ]
               .filter(Boolean)
               .join(' · '),
-            open: () => openSearchHit(() => openSearchResult(result.id, file.path)),
+            open: () =>
+              openSearchHit(() => openSearchResult(result.id, file.snapshotUrl || file.path)),
           })),
         ),
       },
@@ -386,7 +387,10 @@ export function useWorkSidebar(
     work.results.selectedId = filePath ? '' : id;
     setSearchResult({ id, filePath });
     work.changed();
-    if (filePath) previewResultFile?.(filePath);
+    if (filePath) {
+      previewResultFile?.(filePath);
+      return;
+    }
     void work.results
       .markRead(work.results.entries.find((result) => result.id === id))
       .catch(app.toastError);

@@ -49,6 +49,25 @@ it('archives a workdir file when the entire reply is its absolute path', async (
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it('includes standalone companion files beside a linked report', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-companions-')));
+  try {
+    for (const name of ['report.md', 'data.csv', 'input.txt']) await writeFile(path.join(root, name), name);
+    const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, '[报告](report.md)\n\ndata.csv\n\n参考 `input.txt`。');
+    expect(files.map(file => file.name)).toEqual(['report.md', 'data.csv']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('archives standalone script, data and image paths from a mixed delivery', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-mixed-')));
+  try {
+    const names = ['calculate_fee.py', 'rate.txt', 'fee.json', '核对.ts', '结果截图.jpg'];
+    for (const name of names) await writeFile(path.join(root, name), name);
+    const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, names.join('\n'));
+    expect(files.map(file => file.name)).toEqual(names);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it('keeps every version of the relative Office paths in a Pi result and a mixed deliverables list', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-office-')));
   const names = ['现金流 2026.xlsx', '季度说明.docx', '管理层 汇报.pptx'];
@@ -470,7 +489,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect((await request(itemPath, 'PATCH', { stage: 'done' })).status).toBe(200);
     expect((await request(`subagent/projects/${project.id}`, 'PATCH', { goalId: '', expectedGoalId: goal.id })).status).toBe(200);
     const directDelivery = (await network.snapshot()).goalTaskDeliveries?.[item.id];
-    expect(directDelivery?.files).toEqual(v2.files?.map(({ name, path, source }) => ({ name, path, source })));
+    expect(directDelivery?.files).toEqual(v2.files?.map(({ name, path, source },index) => ({ name, path, source, snapshotUrl: 'beings://desktop/api/work/results/' + encodeURIComponent(v2.resultId) + '/files/' + index })));
     expect(directDelivery?.acceptance).toMatchObject({ accepted: true });
     expect(await (await directLink(false)).json()).toMatchObject({ id: item.id, goalIds: [] });
     expect((await network.snapshot()).goalTaskDeliveries?.[item.id]).toBeUndefined();

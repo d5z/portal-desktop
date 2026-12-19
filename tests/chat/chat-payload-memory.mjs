@@ -536,6 +536,58 @@ try {
   );
   assert.ok(scans < 20, `Should reuse the intervening scene information, saw ${scans} scans`);
   await mixed.close();
+
+  // Restoring tool rows used to move the prefetch boundary back and forth
+  // even after the last wheel event. A stable bubble alone can hide that loop.
+  rows = rows.map(({ seq, at }) => ({
+    seq, at, scene_id: 'memory', role: seq % 2 ? 'user' : 'being',
+    content: 'row ' + seq + (seq % 5 === 1 ? '\n\nparagraph'.repeat(20) : ''),
+  }));
+  const tools = await browser.newPage({ viewport: { width: 1100, height: 680 } });
+  tools.on('pageerror', (error) => errors.push(error.message));
+  await tools.goto(url.href);
+  await tools.waitForFunction(() => window.session?.state.items.length === 80);
+  await tools.evaluate(() => {
+    document.querySelector('.chat-root').dataset.chatLayout = 'flow';
+    const { state } = window.session;
+    for (const item of [...state.items]) {
+      if (item.role !== 'user') continue;
+      state.items.splice(state.items.indexOf(item) + 1, 0, {
+        kind: 'run', id: 'run-' + item.id, progressMessageId: item.id, sceneId: item.sceneId,
+        start: 1, end: 1001, status: 'done', label: 'done', hint: '', arg: '',
+        entries: [{ type: 'tool', name: 'memory-tool', done: true, arg: 'input', result: 'output' }],
+      });
+    }
+    state.changed();
+  });
+  await tools.waitForFunction(() => {
+    const runs = window.session.state.items.filter(item => item.kind === 'run');
+    return runs.length > 0 && runs.length < 20;
+  });
+  const transcript = tools.locator('#messages');
+  await transcript.hover();
+  await tools.mouse.wheel(0, -22);
+  await tools.waitForFunction(() =>
+    Number(document.querySelector('[data-history-seq="400"]')?.closest('[data-index]').dataset.index) > 40);
+  const settled = await transcript.evaluate(async el => {
+    const tick = () => new Promise(requestAnimationFrame);
+    const scroll = el.scrollTo.bind(el);
+    let writes = 0;
+    el.scrollTo = (...args) => {
+      writes++;
+      scroll(...args);
+    };
+    const anchor = el.querySelector('[data-history-seq="396"]');
+    const before = anchor.getBoundingClientRect().top;
+    el.scrollTop -= 850;
+    for (let i = 0; i < 12; i++) await tick();
+    const initial = writes;
+    for (let i = 0; i < 16; i++) await tick();
+    return { idleWrites: writes - initial, shift: anchor.getBoundingClientRect().top - before };
+  });
+  assert.ok(Math.abs(settled.shift - 850) < 2, JSON.stringify(settled));
+  assert.equal(settled.idleWrites, 0, 'Tool restoration must settle after scrolling stops');
+  await tools.close();
   assert.deepEqual(errors, []);
   console.log('PASS body eviction, reverse read, tool detail demand, reopen and scene switch', {
     first,

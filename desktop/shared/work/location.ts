@@ -8,6 +8,21 @@ export const workRequestId = new RegExp('^' + workRequestIdPattern + '$');
 export const workPageLimit = 20;
 export const workSessionId = /^(?:sub_|agent_)[A-Za-z0-9_-]{1,160}$/;
 export const workResultId = /^[A-Za-z0-9_:-]{1,320}$/;
+export const workResultPath =
+  /^\/api\/work\/results\/(?!read(?:\/|$))((?:[A-Za-z0-9_:-]|%3[Aa]){1,320})(?:\/files\/(\d+))?$/;
+
+export function workResultFileUrl(resultId: string, index: number) {
+  return `beings://desktop/api/work/results/${encodeURIComponent(resultId)}/files/${index}`;
+}
+
+// Only file URLs issued by Work are previewable. Keep the result ID encoded for the GET.
+export function workResultFileResource(value: unknown): string | undefined {
+  const origin = 'beings://desktop';
+  if (typeof value !== 'string' || value.length > 4096 || !value.startsWith(origin)) return;
+  const path = value.slice(origin.length);
+  if (workResultPath.exec(path)?.[2] !== undefined) return path.slice('/api/work/'.length);
+}
+
 const projectId = /^(?:proj_|codex_project_|deepseek_project_)[A-Za-z0-9_-]{1,160}$/;
 export const isWorkProjectId = (id: string) => projectId.test(id);
 

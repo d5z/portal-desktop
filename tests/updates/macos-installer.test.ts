@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { build } from 'esbuild';
 import os from 'node:os';
@@ -7,6 +7,7 @@ import path from 'node:path';
 import { command } from '../../desktop/main/portal/command';
 import { launchMacInstaller, macInstallerScript, stageInstaller } from '../../desktop/main/updates/manual-installer';
 import { macInstallLocation, validateMacApp } from '../../desktop/main/updates/mac-package';
+import { pruneCompletedUpdates } from '../../desktop/main/updates/installer-cache';
 import { digest } from '../../desktop/main/updates/runtime';
 
 // Filesystem failure cases need no developer private key. Trust policy is
@@ -135,10 +136,48 @@ mac('stages a signed ZIP without touching the installed app or profile; cancella
   const handoff = await stageInstaller(profile, '0.1.4-rc.2', artifact, path.join(current, 'Contents/MacOS/Portal Desktop'), fetcher);
   expect((await readdir(path.dirname(current))).some(name => name.startsWith('.portal-desktop-update-'))).toBe(true);
   expect(await readFile(path.join(current, 'Contents/Info.plist'))).toEqual(old);
+  const stagedFiles = await readdir(path.join(profile, 'client-updates'), { recursive: true });
+  expect(stagedFiles.some(name => name.endsWith('install.sh'))).toBe(true);
+  expect(stagedFiles.some(name => name.endsWith('.zip'))).toBe(true);
   await handoff.discard();
   expect(await readdir(path.dirname(current))).toEqual(['Portal Desktop.app']);
   expect(await readdir(path.join(profile, 'client-updates'))).toEqual([]);
   expect(await readFile(path.join(profile, 'connection.json'), 'utf8')).toBe('unchanged encrypted fixture');
+}, nativeTimeout);
+
+mac('removes ZIPs after a successful restart and retains the most recent signed rollback app', async () => {
+  const root = await temporary(), profile = path.join(root, 'profile');
+  const current = await appFixture(path.join(root, 'installed'), '0.1.1');
+  const updates = path.join(profile, 'client-updates');
+  const backups: string[] = [];
+  for (const version of ['0.1.2', '0.1.3']) {
+    const candidate = await appFixture(path.join(root, version), version);
+    const { artifact, fetcher } = await archiveFixture(root, candidate);
+    await stageInstaller(profile, version, artifact, path.join(current, 'Contents/MacOS/Portal Desktop'), fetcher);
+    const id = (await readdir(updates)).find(id => !backups.includes(id))!;
+    backups.push(id);
+    const attempt = path.join(updates, id);
+    const stage = path.join(path.dirname(current), '.portal-desktop-update-' + id);
+    const archive = path.join(attempt, 'portal-desktop-' + version + '-macos-' + process.arch + '.zip');
+    const status = path.join(attempt, 'install-test.json');
+    const script = (await readFile(path.join(attempt, 'install.sh'), 'utf8'))
+      .replace('while kill -0 ' + process.pid, 'while false')
+      .replaceAll('/usr/bin/open', '/usr/bin/true');
+    await writeFile(path.join(attempt, 'launch.sh'), script);
+    await command('/bin/sh', [path.join(attempt, 'launch.sh'), '', '', status]);
+    expect(JSON.parse(await readFile(status, 'utf8'))).toEqual({ stage: 'completed', version });
+    await utimes(status, backups.length, backups.length);
+    await pruneCompletedUpdates(profile, '0.1.1', current);
+    expect(await readFile(archive)).toHaveLength(artifact.size);
+    await pruneCompletedUpdates(profile, version, current);
+    await expect(readFile(archive)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readdir(stage)).toEqual(['Previous.app']);
+    expect(await readFile(status, 'utf8')).toContain('completed');
+  }
+  expect(await readdir(path.dirname(current))).toEqual(expect.arrayContaining([
+    'Portal Desktop.app', '.portal-desktop-update-' + backups[1],
+  ]));
+  expect(await readdir(path.dirname(current))).not.toContain('.portal-desktop-update-' + backups[0]);
 }, nativeTimeout);
 
 mac('rejects corrupt downloads, modified UI, wrong versions and missing executables before installation', async () => {

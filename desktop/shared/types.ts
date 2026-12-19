@@ -7,6 +7,8 @@ import type { SystemAPI } from './host/system';
 import type { PortalAPI, PortalState, BackgroundState } from './host/portal';
 import type { ToolLibraryAPI } from './host/tools';
 export interface Settings {
+  /** Reported by the main process. A config path alone does not imply an import. */
+  managedPortalConfig?: boolean;
   permissionMode?: import('./security').PermissionMode;
   endpoint: string;
   being: string;
@@ -23,6 +25,7 @@ export interface Settings {
 }
 
 export interface SaveSettings {
+  workspaceChange?: { from: string; copy: boolean };
   permissionMode?: import('./security').PermissionMode;
   subagentEnabled?: boolean;
   subagentSetup?: SubagentSetup;

@@ -4,7 +4,7 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AgentError } from '../agent-bridge/protocol';
-import { workDirectoryKey, type WorkItem } from '../../shared/work/domain';
+import { workDirectoryKey, worktreeFolderName, type WorkItem } from '../../shared/work/domain';
 
 const exec = promisify(execFile);
 
@@ -56,7 +56,7 @@ async function openTaskWorktree(project: string, item: WorktreeTask) {
     .slice(0, 32)
     .replace(/^-|-$/g, '');
   const branch = item.workspace?.branch || `being/${label || 'task'}-${item.id.slice(-12)}`;
-  const parent = path.join(project, '.being-worktrees');
+  const parent = path.join(project, worktreeFolderName);
   const directory = path.join(parent, item.id);
   const registered = (await git('worktree', 'list', '--porcelain', '-z'))
     .split('\0\0')

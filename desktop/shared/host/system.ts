@@ -69,6 +69,7 @@ export interface SystemAPI {
   cancelUpdate(): Promise<void>;
   updateState(): Promise<UpdateState>;
   onUpdate(callback: (state: UpdateState) => void): () => void;
+  clearClientCache(): Promise<boolean>;
   diagnostics(): Promise<DiagnosticReport>;
   openLogs(): Promise<void>;
   collectLogs(): Promise<string>;

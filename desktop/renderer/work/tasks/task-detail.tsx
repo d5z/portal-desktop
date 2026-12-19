@@ -155,9 +155,10 @@ export function WorkTaskDetail({
     notice: summaryNotice,
   } = useDeliverySummary(work, shownDelivery?.resultId);
   const directory =
-    item.workspace?.directory ||
-    itemProject?.directory ||
     latestResult?.workdir ||
+    item.executionDirectory?.directory ||
+    item.workspace?.directory ||
+    (!item.useWorkDirectory && itemProject?.directory) ||
     runs.find((run) => run.directory)?.directory;
   const prerequisites = workPrerequisites(item, items);
   const launchNotice = dispatchStatus(item, dispatch);

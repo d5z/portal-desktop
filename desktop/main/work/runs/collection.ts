@@ -225,8 +225,11 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           const directory =
             runs.get(result.taskId)?.workdir ||
             runs.get(root)?.workdir ||
+            item?.executionDirectory?.directory ||
             item?.workspace?.directory ||
-            projects.find((row) => row.id === item?.projectId)?.directory;
+            (item?.useWorkDirectory
+              ? undefined
+              : projects.find((row) => row.id === item?.projectId)?.directory);
           result.workdir = directory;
           if (
             !directory ||

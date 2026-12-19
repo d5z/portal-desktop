@@ -141,6 +141,7 @@ export interface DesktopRequests {
   'beings:logs': Desktop['openLogs'];
   'beings:collect-logs': Desktop['collectLogs'];
   'beings:portal-log-reference': Desktop['portalLogReference'];
+  'beings:clear-client-cache': Desktop['clearClientCache'];
   'beings:diagnostics': Desktop['diagnostics'];
   'beings:diagnostics-export': Desktop['exportDiagnostics'];
 }

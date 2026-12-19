@@ -351,6 +351,7 @@ const api: DesktopAPI = {
   openLogs: () => invoke('beings:logs'),
   collectLogs: () => invoke('beings:collect-logs'),
   portalLogReference: () => invoke('beings:portal-log-reference'),
+  clearClientCache: () => invoke('beings:clear-client-cache'),
   diagnostics: () => invoke('beings:diagnostics'),
   exportDiagnostics: () => invoke('beings:diagnostics-export'),
   onPortal: subscribe('beings:portal-state'),

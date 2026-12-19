@@ -5,10 +5,15 @@ import { t } from '../../locales/preview';
 import { t as commonText } from '../../shared/locales/common';
 import { ErrorIndicator } from '../../shared/components/error-indicator';
 import { DrawerPresence } from '../../shared/components/workspace-drawer';
-import { LocalFileAction, LocalFilePreviewOpen } from '../../shared/components/local-file-link';
+import {
+  LocalFileAction,
+  LocalFileDirectory,
+  LocalFilePreviewOpen,
+} from '../../shared/components/local-file-context';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
+import { workResultFileResource } from '../../../shared/work/location';
 import { localFileReference } from '../../../shared/files/local';
 import {
   checkLocalFiles,
@@ -24,6 +29,7 @@ import { useEffect, useState, useCallback, useRef, type RefObject, type ReactNod
 import { PptxPreview } from './pptx-preview';
 import { AttachmentDownload } from '../../shared/components/attachment-download';
 import { Markdown } from '../../shared/components/markdown';
+import { localArchiveText } from '../lib/local-archive';
 import { validFilePreview } from '../lib/file-preview-data';
 import { TextFile, FileImage } from './file-preview-content';
 type FileView = {
@@ -32,6 +38,7 @@ type FileView = {
   extension: string;
   blob?: Blob;
   text?: string;
+  links?: ReadonlyMap<string, string>;
   segments?: { label: string; text: string }[];
   endpoint: string;
   path?: string;
@@ -40,38 +47,63 @@ type FileView = {
 };
 export function AttachmentFileViewer({
   frame = noChatFrame,
+  workRequest,
   children,
   scope,
 }: {
+  workRequest?: (resource: string) => Promise<{ path: string; links?: [string, string][] }>;
   frame?: RefObject<HTMLIFrameElement | null>;
   children?: ReactNode;
   scope?: string;
 }) {
   const host = useContext(ChatHostContext);
   const [file, setFile] = useState<FileView | null>(null);
-  const [localPath, setLocalPath] = useState<string | null>(null),
+  const [localReference, setLocalReference] = useState<string | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [source, setSource] = useState(false);
   const [localOpenerPort, setLocalOpenerPort] = useState<MessagePort>();
   const [revealError, setRevealError] = useState('');
-  const [revealable, setRevealable] = useState(false);
+  const [revealPath, setRevealPath] = useState<string>();
   const sequence = useRef(0);
   const localOpener = useRef<HTMLElement | null>(null);
   const loadLocal = useCallback(
-    async (path: string, openerPort?: MessagePort) => {
+    async (reference: string, openerPort?: MessagePort) => {
       const ticket = ++sequence.current;
       setRevealError('');
-      setRevealable(false);
+      setRevealPath(undefined);
+      setLocalOpenerPort(openerPort);
+      setLocalReference(reference);
+      setFile(null);
+      setError('');
+      setBusy(true);
+      setSource(false);
+      const resource = workResultFileResource(reference);
+      let path = reference;
+      let links: FileView['links'];
+      if (resource) {
+        try {
+          if (!workRequest) throw new Error(t('localPreviewUnavailable'));
+          const result = await workRequest(resource);
+          if (ticket !== sequence.current) return;
+          const archived = localFileReference(result.path);
+          if (!archived) throw new Error(t('fileMissingUnreadableOrUnsupported'));
+          path = archived;
+          links = new Map(result.links);
+        } catch (error) {
+          if (ticket !== sequence.current) return;
+          setBusy(false);
+          setError(
+            error instanceof Error ? error.message : t('fileMissingUnreadableOrUnsupported'),
+          );
+          return;
+        }
+      }
       const available = await checkLocalFiles(window.beings, [path]);
       if (ticket !== sequence.current) return;
-      setLocalOpenerPort(openerPort);
-      setRevealable(
-        available[0] === true || available[0] === 'unsupported' || available[0] === 'too-large',
-      );
+      if (available[0] === true || available[0] === 'unsupported' || available[0] === 'too-large')
+        setRevealPath(path);
       if (available?.[0] !== true) {
-        setFile(null);
-        setLocalPath(path);
         setBusy(false);
         setError(localFileUnavailableMessage(available[0]));
         const target = frame.current;
@@ -89,12 +121,6 @@ export function AttachmentFileViewer({
           );
         return;
       }
-      setLocalPath(path);
-      setFile(null);
-      setError('');
-      setBusy(true);
-      setSource(false);
-      setRevealError('');
       try {
         if (!window.beings.previewLocalFile) throw new Error(t('localPreviewUnavailable'));
         const result = await window.beings.previewLocalFile(path);
@@ -102,12 +128,18 @@ export function AttachmentFileViewer({
           void window.beings.releaseLocalFilePreview?.(result.id);
           return;
         }
+        const { bytes, extension, ...metadata } = result;
+        const archive = extension === 'docx' || extension === 'zip';
         setFile({
-          ...result,
+          ...metadata,
+          links,
+          extension,
           endpoint: '',
-          blob: result.bytes
-            ? new Blob([new Uint8Array(result.bytes)], { type: result.mime })
-            : undefined,
+          text: bytes && archive ? localArchiveText(bytes, extension) : result.text,
+          blob:
+            bytes && !archive
+              ? new Blob([new Uint8Array(bytes)], { type: result.mime })
+              : undefined,
         });
         homeRecentFiles.recordLocal(result);
       } catch {
@@ -116,7 +148,7 @@ export function AttachmentFileViewer({
         if (ticket === sequence.current) setBusy(false);
       }
     },
-    [frame],
+    [frame, workRequest],
   );
   const openLocal = useCallback(
     (path: string) => {
@@ -129,7 +161,7 @@ export function AttachmentFileViewer({
   useEffect(() => {
     sequence.current++;
     setFile(null);
-    setLocalPath(null);
+    setLocalReference(null);
     setBusy(false);
     setError('');
   }, [scope]);
@@ -149,7 +181,7 @@ export function AttachmentFileViewer({
   const close = useCallback(() => {
     sequence.current++;
     setFile(null);
-    setLocalPath(null);
+    setLocalReference(null);
     setBusy(false);
     setError('');
   }, []);
@@ -193,7 +225,7 @@ export function AttachmentFileViewer({
         return;
       }
       if (data.type === 'beings:local-file-preview') {
-        const path = localFileReference(data.path);
+        const path = workResultFileResource(data.path) ? data.path : localFileReference(data.path);
         if (path) {
           void loadLocal(path, event.ports[0]);
         }
@@ -201,7 +233,7 @@ export function AttachmentFileViewer({
       }
       if (!validFilePreview(data)) return;
       sequence.current++;
-      setLocalPath(null);
+      setLocalReference(null);
       setBusy(false);
       setError('');
       setSource(false);
@@ -235,27 +267,32 @@ export function AttachmentFileViewer({
     },
     [frame, host, file],
   );
-  const name = file?.name || localPath?.split(/[\\/]/).pop() || '';
+  const resultFile = workResultFileResource(localReference);
+  const localPath = file?.path || (resultFile ? undefined : localReference);
+  const name =
+    file?.name || (resultFile ? t('workResultFile') : localPath?.split(/[\\/]/).pop()) || '';
   const html = !!file && ['html', 'htm'].includes(file.extension);
   const reveal = async () => {
-    if (!localPath) return;
+    if (!revealPath) return;
     const ticket = sequence.current;
-    const message = await revealLocalFile(window.beings, file?.path || localPath);
+    const message = await revealLocalFile(window.beings, file?.path || revealPath);
     if (ticket === sequence.current) setRevealError(message);
   };
   return (
     <LocalFileAction.Provider value={openLocal}>
-      <LocalFilePreviewOpen.Provider value={!!localPath}>{children}</LocalFilePreviewOpen.Provider>
-      <DrawerPresence open={!!(file || localPath)}>
-        {(file || localPath) && (
+      <LocalFilePreviewOpen.Provider value={!!localReference}>
+        {children}
+      </LocalFilePreviewOpen.Provider>
+      <DrawerPresence open={!!(file || localReference)}>
+        {(file || localReference) && (
           <FilePreviewPanel
-            key={localPath || file?.id}
+            key={localReference ? 'local' : file?.id}
             name={name}
-            path={file?.path || localPath || undefined}
+            path={localPath || undefined}
             onClose={close}
             portal
-            openerElement={localPath && !localOpenerPort ? localOpener.current : undefined}
-            openerPort={localPath ? localOpenerPort : file?.openerPort}
+            openerElement={localReference && !localOpenerPort ? localOpener.current : undefined}
+            openerPort={localReference ? localOpenerPort : file?.openerPort}
             actions={
               <>
                 {file && (
@@ -265,12 +302,12 @@ export function AttachmentFileViewer({
                     onChange={setSource}
                   />
                 )}
-                {localPath && (
+                {localReference && (
                   <IconButton
                     className="file-preview-icon"
                     label={commonText('refresh')}
                     disabled={busy}
-                    onClick={() => void loadLocal(localPath, localOpenerPort)}
+                    onClick={() => void loadLocal(localReference, localOpenerPort)}
                   >
                     <Icon
                       name="refresh-library"
@@ -282,7 +319,7 @@ export function AttachmentFileViewer({
                     />
                   </IconButton>
                 )}
-                {localPath && revealable && (
+                {localReference && revealPath && (
                   <IconButton
                     className="file-preview-icon"
                     label={t('showInFolder')}
@@ -301,7 +338,7 @@ export function AttachmentFileViewer({
               </>
             }
           >
-            {file && !localPath && (
+            {file && !localReference && (
               <div className="client-file-actions">
                 <span>
                   {file.segments
@@ -319,7 +356,15 @@ export function AttachmentFileViewer({
                 </AttachmentDownload>
               </div>
             )}
-            {localPath && html && !source && (
+            {localReference && file?.extension === 'docx' && (
+              <div className="client-file-actions">
+                {t('contentPreviewOriginalFormattingMayDiffer')}
+              </div>
+            )}
+            {localReference && file?.extension === 'zip' && (
+              <div className="client-file-actions">{t('archiveEntries')}</div>
+            )}
+            {localReference && html && !source && (
               <div className="client-file-actions file-preview-notice">
                 <Icon
                   name="chat-info"
@@ -332,7 +377,7 @@ export function AttachmentFileViewer({
                 <span>{t('previewUnsaved')}</span>
               </div>
             )}
-            {localPath && revealError && (
+            {localReference && revealError && (
               <ErrorIndicator
                 description={revealError}
                 retry={{ label: t('reopenContainingFolder'), run: () => void reveal() }}
@@ -348,8 +393,11 @@ export function AttachmentFileViewer({
                 <ErrorIndicator
                   description={error}
                   retry={
-                    localPath
-                      ? { label: t('retry'), run: () => void loadLocal(localPath, localOpenerPort) }
+                    localReference
+                      ? {
+                          label: t('retry'),
+                          run: () => void loadLocal(localReference, localOpenerPort),
+                        }
                       : undefined
                   }
                 />
@@ -382,7 +430,20 @@ export function AttachmentFileViewer({
                       </section>
                     ))
                   ) : (
-                    <TextFile source={source} extension={file.extension} text={file.text || ''} />
+                    <LocalFileDirectory.Provider value={file.path?.replace(/[^\\/]+$/, '')}>
+                      <LocalFileAction.Provider
+                        value={
+                          file.path ? (path) => void loadLocal(path, localOpenerPort) : openLocal
+                        }
+                      >
+                        <TextFile
+                          fileLinks={file.links}
+                          source={source}
+                          extension={file.extension}
+                          text={file.text || ''}
+                        />
+                      </LocalFileAction.Provider>
+                    </LocalFileDirectory.Provider>
                   )}
                 </div>
               ))}

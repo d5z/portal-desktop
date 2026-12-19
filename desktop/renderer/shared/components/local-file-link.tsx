@@ -1,7 +1,9 @@
 import { t } from '../locales/common';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { LocalFileAction, LocalFileDirectory } from './local-file-context';
 import { ConfirmationDialog } from './confirmation-dialog';
 import { FileCard, type FileCardMenu } from './file-card';
+import { workResultFileResource } from '../../../shared/work/location';
 import { localFileReference, resolveLocalFilePath } from '../../../shared/files/local';
 import { checkLocalFile, localFileChanges } from '../services/local-file-availability';
 import {
@@ -11,13 +13,12 @@ import {
 } from '../services/local-file-check';
 import { postFilePreview } from '../services/file-preview-bridge';
 
-export const LocalFileAction = createContext<((path: string) => void) | undefined>(undefined);
-export const LocalFilePreviewOpen = createContext(false);
-export const LocalFileDirectory = createContext<string | undefined>(undefined);
+export { LocalFileAction, LocalFilePreviewOpen, LocalFileDirectory } from './local-file-context';
 
 export function LocalFileLink({
   path: reference,
   snapshotPath,
+  snapshotUrl,
   children,
   card = false,
   listCard,
@@ -28,6 +29,7 @@ export function LocalFileLink({
 }: {
   path: string;
   snapshotPath?: string;
+  snapshotUrl?: string;
   children?: ReactNode;
   card?: boolean;
   listCard?: {
@@ -120,7 +122,7 @@ export function LocalFileLink({
       setAvailability({ path, ready });
       if (ready === 'missing' && snapshotPath && snapshotPath !== path)
         setFallback({ source: path, snapshot: snapshotPath, action });
-      else action(path);
+      else action(action === preview && !snapshotPath && snapshotUrl ? snapshotUrl : path);
     } finally {
       if (opening.current === operation) opening.current = null;
     }
@@ -137,7 +139,10 @@ export function LocalFileLink({
         }}
         onAnswer={({ response }) => {
           setFallback(undefined);
-          if (response === 1) fallback.action(fallback.snapshot);
+          if (response === 1)
+            fallback.action(
+              fallback.action === preview && snapshotUrl ? snapshotUrl : fallback.snapshot,
+            );
         }}
       />
     );
@@ -217,6 +222,6 @@ export function LocalFileLink({
 }
 
 export function requestLocalFilePreview(path: string) {
-  const reference = localFileReference(path);
+  const reference = workResultFileResource(path) ? path : localFileReference(path);
   if (reference) postFilePreview({ type: 'beings:local-file-preview', path: reference });
 }

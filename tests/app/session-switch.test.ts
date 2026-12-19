@@ -96,6 +96,17 @@ function connectionDraft(overrides: Partial<DesktopAPI>) {
   return app;
 }
 
+it('keeps the live chat and its unsent draft when migrating the same Being’s workspace', async () => {
+  const next = snapshot('first');
+  next.settings.workspace = '/first-edited';
+  const app = connectionDraft({ save: async () => next });
+  const source = app.chatSource;
+  app.editForm('workspaceChange', { from: '/workspace', copy: true });
+  await app.saveSettings();
+  expect(app.snapshot?.settings.workspace).toBe('/first-edited');
+  expect(app.chatSource).toBe(source);
+});
+
 it.each(['saving settings', 'switching Being'])(
   'clears a prior Portal startup error after %s',
   async (action) => {
