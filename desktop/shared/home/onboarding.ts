@@ -16,7 +16,13 @@ export const accountMethods: Record<string, string> = {
 export type Access =
   | { stage: 'restricted'; reason?: string; redeem: boolean; paused: boolean }
   | { stage: 'waiting' | 'failed' | 'account'; position?: number; order?: string; error?: string }
-  | { stage: 'letter' | 'ready'; being: string; name: string; version: string }
+  | {
+      stage: 'letter' | 'ready';
+      being: string;
+      name: string;
+      version: string;
+      readAt: number | null;
+    }
   | { stage: 'error' };
 export type AccountRequest = (path: string, body?: object) => Promise<unknown>;
 function record(data: unknown): Record<string, unknown> {
@@ -76,12 +82,13 @@ export async function accountAccess(
     throw Error('Invalid first use');
   return {
     stage: first.requires_read && !first.read_at ? 'letter' : 'ready',
+    readAt: first.read_at == null ? null : Date.parse(first.read_at),
     being: id,
     name: typeof being.display_name === 'string' ? being.display_name : id,
     version: required(first.version),
   };
 }
-function validDate(value: unknown) {
+function validDate(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 export function letterContent(data: unknown, being: string, version: string) {

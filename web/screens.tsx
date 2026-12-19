@@ -287,7 +287,17 @@ export function MobileNavigation({
     </nav>
   );
 }
-export function ChatWelcome({ connect, logo }: { connect(): void; logo: string }) {
+export function ChatWelcome({
+  connect,
+  logo,
+  disabled = false,
+  notice,
+}: {
+  connect(): void;
+  logo: string;
+  disabled?: boolean;
+  notice?: string;
+}) {
   return (
     <div id="welcome" className="welcome-login">
       <div className="welcome-intro">
@@ -295,7 +305,11 @@ export function ChatWelcome({ connect, logo }: { connect(): void; logo: string }
         <h1>{t('welcomeTitle')}</h1>
         <p>{t('welcomeHint')}</p>
       </div>
-      <button className="welcome-connect welcome-login-button" onClick={connect}>
+      <button
+        className="welcome-connect welcome-login-button"
+        disabled={disabled}
+        onClick={connect}
+      >
         <span>{t('myBeing')}</span>
         <span className="welcome-connect-arrow" aria-hidden="true">
           <Glyph
@@ -304,9 +318,15 @@ export function ChatWelcome({ connect, logo }: { connect(): void; logo: string }
             height="16"
             fill="none"
             stroke="currentColor"
+            strokeWidth="1.25"
           />
         </span>
       </button>
+      {notice && (
+        <p className="welcome-notice" role="status">
+          {notice}
+        </p>
+      )}
     </div>
   );
 }

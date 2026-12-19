@@ -4,7 +4,8 @@ import { loadDeployment } from './deployment';
 import './language';
 import { WebFilePreviews } from './file-previews';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
-import { useEffect } from 'react';
+import { LetterArchive, type LetterEntry } from '../desktop/renderer/chat/components/letter-card';
+import { useEffect, useState } from 'react';
 import { ConnectorCardRenderer } from '../desktop/renderer/chat/components/connector-card';
 import { WebConnectorCard, WebConnectorSession } from './connector-cards';
 import { GenerationQueryContext } from '../desktop/renderer/chat/components/image-generation';
@@ -86,14 +87,57 @@ if (connection) {
   );
 }
 
+const revision = new URL(location.href).searchParams.get('revision');
 function WebChat() {
+  const [entry, setEntry] = useState<LetterEntry | null>(null);
+  useEffect(() => {
+    if (!portal || !revision || parent === window) return;
+    const receive = (event: MessageEvent) => {
+      const data = event.data;
+      if (
+        event.source !== parent ||
+        event.origin !== location.origin ||
+        data?.revision !== revision ||
+        data.type !== 'beings:letter'
+      )
+        return;
+      const next = data.entry;
+      if (next === null) setEntry(null);
+      else if (
+        Number.isSafeInteger(next?.at) &&
+        next.at > 0 &&
+        next.at <= 8.64e15 &&
+        typeof next.unread === 'boolean'
+      )
+        setEntry({ at: next.at, unread: next.unread });
+    };
+    window.addEventListener('message', receive);
+    parent.postMessage({ type: 'beings:letter-request', revision }, location.origin);
+    return () => window.removeEventListener('message', receive);
+  }, []);
+
   const language = useLocale();
   useEffect(() => {
     document.title = t('beingChat');
   }, [language]);
   return connection ? (
     portal ? (
-      <ChatApp connection={connection} mobileWeb inlineExamples={IntelligentUIExamples} />
+      <LetterArchive.Provider
+        value={
+          entry === null
+            ? null
+            : {
+                ...entry,
+                open: () =>
+                  parent.postMessage(
+                    { type: 'beings:open-letter', revision, ...entry },
+                    location.origin,
+                  ),
+              }
+        }
+      >
+        <ChatApp connection={connection} mobileWeb inlineExamples={IntelligentUIExamples} />
+      </LetterArchive.Provider>
     ) : (
       <WebConnectorSession connection={connection}>
         <ConnectorCardRenderer.Provider value={WebConnectorCard}>

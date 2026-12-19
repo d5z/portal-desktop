@@ -1,4 +1,7 @@
-import { HomeAccess } from '../shared/components/home-access';
+import { StartupScreen } from '../shared/components/startup-screen';
+import { HOME_BASE_URL } from '../../shared/home/api';
+import { LetterArchive } from '../chat/components/letter-card';
+import { HomeAccess, useLetterPrompt } from '../shared/components/home-access';
 import type { ToolApprovalView } from '../../shared/security';
 import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/app';
@@ -147,12 +150,28 @@ export function App({ model }: { model: AppModel }) {
       clearInterval(timer);
     };
   }, [app, account?.authenticated, access?.stage]);
+  useEffect(() => {
+    if (access?.stage === 'ready' && access.readAt !== null && app.rereading) {
+      app.rereading = false;
+      app.changed();
+    }
+  }, [app, access?.stage === 'ready' ? access.readAt : null]);
+  const { prompt, dismiss, entry } = useLetterPrompt(
+    access,
+    account?.authenticated ? account.accountId : undefined,
+    HOME_BASE_URL,
+  );
+  const openLetter = () => {
+    app.rereading = true;
+    app.changed();
+  };
   const gate =
-    account?.authenticated && access && (access.stage !== 'ready' || app.rereading) ? (
+    account?.authenticated && access && (access.stage !== 'ready' || prompt || app.rereading) ? (
       <HomeAccess
         key={JSON.stringify([
           account.contextVersion,
           access.stage,
+          'readAt' in access && access.readAt,
           'being' in access && access.being,
           'version' in access && access.version,
         ])}
@@ -160,6 +179,7 @@ export function App({ model }: { model: AppModel }) {
         close={
           access.stage === 'ready'
             ? () => {
+                dismiss();
                 app.rereading = false;
                 app.changed();
               }
@@ -203,49 +223,26 @@ export function App({ model }: { model: AppModel }) {
               <AttachmentImageViewer
                 key={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}`}
               />
-              <section
-                id="startup-screen"
-                className="startup-screen"
-                aria-busy={app.startup === 'loading'}
-                aria-label={t('startingApp')}
+              <StartupScreen
+                desktopStartup
+                label={t('startingApp')}
+                loading={app.startup === 'loading'}
                 hidden={app.startup === 'ready'}
+                message={
+                  app.startup === 'error'
+                    ? t('couldntLoadSettingsTryAgainExisting')
+                    : t('startupLoading')
+                }
               >
-                <div className="startup-content">
-                  <img
-                    className="town-logo-light"
-                    src={logo}
-                    alt="Portal Desktop"
-                    width={56}
-                    height={56}
-                  />
-                  <img
-                    className="town-logo-dark"
-                    src={logoWhite}
-                    alt="Portal Desktop"
-                    width={56}
-                    height={56}
-                  />
-                  <span
-                    id="startup-spinner"
-                    className="startup-spinner"
-                    aria-hidden="true"
-                    hidden={app.startup !== 'loading'}
-                  />
-                  <p id="startup-message" role="status">
-                    {app.startup === 'error'
-                      ? t('couldntLoadSettingsTryAgainExisting')
-                      : t('startupLoading')}
-                  </p>
-                  <button
-                    id="startup-retry"
-                    className="secondary"
-                    hidden={app.startup !== 'error'}
-                    onClick={() => void app.initialize()}
-                  >
-                    {commonText('retry')}
-                  </button>
-                </div>
-              </section>
+                <button
+                  id="startup-retry"
+                  className="secondary"
+                  hidden={app.startup !== 'error'}
+                  onClick={() => void app.initialize()}
+                >
+                  {commonText('retry')}
+                </button>
+              </StartupScreen>
               <main id="client-main" hidden={app.startup !== 'ready'}>
                 <div className="workspace-body">
                   {app.api.platform === 'darwin' && (
@@ -400,7 +397,20 @@ export function App({ model }: { model: AppModel }) {
                           data-theme={app.colorScheme}
                         >
                           <ChatApprovalSlot.Provider value={setApprovalSlot}>
-                            {host && <DesktopConversation key={source} host={host} />}
+                            {host && (
+                              <LetterArchive.Provider
+                                value={
+                                  account?.authenticated &&
+                                  entry &&
+                                  (account.desktopAccess === 'home' ||
+                                    account.desktopAccess === 'linked')
+                                    ? { ...entry, open: openLetter }
+                                    : null
+                                }
+                              >
+                                <DesktopConversation key={source} host={host} />
+                              </LetterArchive.Provider>
+                            )}
                           </ChatApprovalSlot.Provider>
                         </div>
                         <Companion model={app.workspace} />

@@ -12,7 +12,7 @@
 @use './styles/portal';
 @use '../shared/styles/forms' as shared-forms;
 @use './styles/forms';
-@use './styles/startup';
+@use '../shared/styles/startup';
 @use './styles/browser';
 @use './styles/diagnostics';
 @use '../town/styles' as town;

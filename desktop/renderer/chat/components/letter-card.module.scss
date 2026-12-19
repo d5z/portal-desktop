@@ -1,0 +1,88 @@
+.card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 100%;
+  margin: 16px 0;
+  padding: 14px 18px;
+  color: var(--dialogue-ink);
+  background: var(--dialogue-card);
+  border: 1px solid var(--dialogue-edge);
+  border-radius: 18px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  strong {
+    font-size: 15px;
+    font-weight: 550;
+  }
+  .unread,
+  time {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    opacity: 0.72;
+  }
+  @media (hover: hover) {
+    &:hover {
+      border-color: var(--dialogue-edge);
+      background: color-mix(in srgb, var(--dialogue-card) 96%, #ed7952);
+      box-shadow: 0 4px 14px rgb(67 31 18 / 7%);
+    }
+  }
+  &:focus-visible {
+    outline: 2px solid var(--dialogue-ink);
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      background-color 160ms,
+      box-shadow 160ms;
+    .envelope {
+      transition: transform 180ms ease-out;
+    }
+    @media (hover: hover) {
+      &:hover .envelope {
+        transform: translateY(-2px) rotate(-1deg);
+      }
+    }
+  }
+}
+.envelope {
+  position: relative;
+  width: clamp(58px, 12vw, 90px);
+  aspect-ratio: 1.59;
+  flex: none;
+  border-radius: 3px;
+  transform: rotate(-3deg);
+  background:
+    linear-gradient(32deg, transparent 47%, #91342655 49%, transparent 51%) left bottom / 51% 80%
+      no-repeat,
+    linear-gradient(-32deg, transparent 47%, #91342655 49%, transparent 51%) right bottom / 51% 80%
+      no-repeat,
+    #c9553b;
+  box-shadow: 0 3px 6px #40130026;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#f68a62, #e36243);
+    clip-path: polygon(0 0, 100% 0, 100% 16%, 50% 66%, 0 16%);
+  }
+}
+
+.card .unread {
+  opacity: 1;
+  font-weight: 500;
+}
+.card[data-unread] .envelope::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ed5738;
+  border: 2px solid var(--dialogue-card);
+}

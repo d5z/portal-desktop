@@ -1,5 +1,6 @@
+import { StartupScreen } from '../desktop/renderer/shared/components/startup-screen';
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { HomeAccess } from '../desktop/renderer/shared/components/home-access';
+import { HomeAccess, useLetterPrompt } from '../desktop/renderer/shared/components/home-access';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import {
   PortalError,
@@ -12,6 +13,17 @@ import {
   type Portal,
 } from './portal';
 import { WebApp } from './page';
+import { ChatWelcome } from './screens';
+import { RailIcon } from '../desktop/renderer/shared/icons/rail';
+import { Icon as WebIcon } from '../desktop/renderer/shared/icons/web';
+import { t as commonText } from '../desktop/renderer/shared/locales/common';
+import { useWebAppearance } from './appearance';
+import { t } from './locales';
+import { t as portalText } from '../desktop/renderer/locales/portal';
+import { Icon } from '../desktop/renderer/shared/icons/icon';
+import logo from '../resources/branding/logo.png';
+import logoWhite from '../resources/branding/logo-white.png';
+import welcome from './portal-welcome.module.scss';
 import type { InstallController } from './install';
 import styles from '../desktop/renderer/shared/components/home-access.module.scss';
 
@@ -27,13 +39,21 @@ export function PortalEntry({
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
+  const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const flight = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const identity = useRef('');
   const message = zh ? '暂时无法确认登录状态，请稍后重试。' : 'Session unavailable. Please retry.';
+  const connectionError = (err: unknown) =>
+    err instanceof PortalError && err.status === 404
+      ? zh
+        ? '本站登录服务尚未启用。'
+        : 'Portal login is not enabled.'
+      : message;
   const refresh = async () => {
     if (busy) return;
+    setChecking(true);
     flight.current?.abort();
     const ctrl = (flight.current = new AbortController());
     try {
@@ -52,13 +72,7 @@ export function PortalEntry({
       setError('');
     } catch (err) {
       if (!ctrl.signal.aborted) {
-        setError(
-          err instanceof PortalError && err.status === 404
-            ? zh
-              ? '本站登录服务尚未启用。'
-              : 'Portal login is not enabled.'
-            : message,
-        );
+        setError(connectionError(err));
         if (!(
           err instanceof TypeError ||
           (err instanceof DOMException && err.name === 'TimeoutError') ||
@@ -66,6 +80,8 @@ export function PortalEntry({
         ))
           setSession(undefined);
       }
+    } finally {
+      if (!ctrl.signal.aborted) setChecking(false);
     }
   };
   const current = useRef(refresh);
@@ -118,6 +134,7 @@ export function PortalEntry({
   const action = async () => {
     if (busy) return;
     setBusy(true);
+    setChecking(false);
     setError('');
     flight.current?.abort();
     const ctrl = (flight.current = new AbortController());
@@ -133,15 +150,20 @@ export function PortalEntry({
       setSession(null);
       setReading(false);
       location.replace(returnPath(portal, result.redirect_uri || portal.base));
-    } catch {
+    } catch (err) {
       if (!ctrl.signal.aborted) {
-        setError(message);
+        if (!session) sessionStorage.removeItem(sessionChannel(portal));
+        setError(connectionError(err));
         setBusy(false);
         if (session) setSession(undefined);
       }
     }
   };
   const access = session?.access;
+  useEffect(() => {
+    setReading(false);
+  }, [access?.stage === 'ready' ? access.readAt : null]);
+  const { prompt, dismiss, entry } = useLetterPrompt(access, session?.user, portal.home);
   const connection = useMemo(
     () =>
       session && access?.stage === 'ready'
@@ -177,15 +199,17 @@ export function PortalEntry({
             key={connection.endpoint}
             installation={installation}
             account={connection}
+            letterEntry={entry}
             logout={() => void action()}
             reread={() => setReading(true)}
           />
         )}
-        {(!connection || reading) && (
+        {(!connection || prompt || reading) && (
           <HomeAccess
             key={JSON.stringify([
               session.user,
               access.stage,
+              'readAt' in access && access.readAt,
               'being' in access && access.being,
               'version' in access && access.version,
             ])}
@@ -204,26 +228,118 @@ export function PortalEntry({
             }
             refresh={() => void refresh()}
             logout={() => void action()}
-            close={connection ? () => setReading(false) : undefined}
+            close={
+              connection
+                ? () => {
+                    dismiss();
+                    setReading(false);
+                  }
+                : undefined
+            }
           />
         )}
       </>
     );
   return (
-    <main className={styles.screen}>
-      <section>
-        <h1>Being Home</h1>
-        {error && <p role="alert">{error}</p>}
-        {session === null ? (
-          <button disabled={busy} onClick={() => void action()}>
-            {zh ? '登录 Being Home' : 'Sign in to Being Home'}
+    <PortalWelcome
+      initialCheck={session === undefined}
+      checking={checking}
+      busy={busy}
+      error={error}
+      connect={() => void action()}
+      refresh={() => void refresh()}
+    />
+  );
+}
+
+function PortalWelcome({
+  initialCheck,
+  checking,
+  busy,
+  error,
+  connect,
+  refresh,
+}: {
+  initialCheck: boolean;
+  checking: boolean;
+  busy: boolean;
+  error: string;
+  connect(): void;
+  refresh(): void;
+}) {
+  const [notice, setNotice] = useState('');
+  const appearance = useWebAppearance(setNotice);
+  const status = busy
+    ? t('connecting')
+    : checking
+      ? portalText('syncingStatus')
+      : t('notConnected');
+  if (initialCheck && checking && !error) return <StartupScreen message={status} />;
+  return (
+    <div className={`web-login ${welcome.shell}`}>
+      <nav className={`ios-sidebar ${welcome.rail}`} aria-label={t('mainNavigation')}>
+        <button
+          className="web-monogram"
+          aria-label={t('myBeing')}
+          onClick={connect}
+          disabled={busy}
+        >
+          B
+        </button>
+        <button
+          className="web-options-trigger"
+          aria-label={commonText('settings')}
+          popoverTarget="web-settings-menu"
+        >
+          <RailIcon name="settings" />
+        </button>
+        <div id="web-settings-menu" className="web-rail-popover options-menu" popover="auto">
+          <button
+            popoverTarget="web-settings-menu"
+            popoverTargetAction="hide"
+            onClick={connect}
+            disabled={busy}
+          >
+            <WebIcon name="link" size={16} />
+            {t('myBeing')}
           </button>
-        ) : error ? (
-          <button onClick={() => void refresh()}>{zh ? '重试' : 'Retry'}</button>
-        ) : (
-          <p role="status">{zh ? '正在确认登录状态…' : 'Checking session…'}</p>
-        )}
-      </section>
-    </main>
+          <button
+            popoverTarget="web-settings-menu"
+            popoverTargetAction="hide"
+            onClick={() =>
+              void appearance.setTheme(appearance.colorScheme === 'dark' ? 'light' : 'dark')
+            }
+          >
+            <WebIcon name={appearance.colorScheme === 'dark' ? 'sun' : 'moon'} size={16} />
+            {t(appearance.colorScheme === 'dark' ? 'switchToLightMode' : 'switchToDarkMode')}
+          </button>
+        </div>
+      </nav>
+      <main className={welcome.page}>
+        <header className={welcome.header}>
+          <div className={welcome.status} role="status">
+            <strong>Being</strong>
+            <span>{status}</span>
+          </div>
+          <button
+            type="button"
+            className="web-chat-refresh"
+            aria-busy={checking}
+            aria-label={t('refreshHome')}
+            title={t('refreshHome')}
+            onClick={refresh}
+            disabled={checking || busy}
+          >
+            <Icon name="refresh" />
+          </button>
+        </header>
+        <ChatWelcome
+          connect={connect}
+          disabled={busy}
+          logo={appearance.colorScheme === 'dark' ? logoWhite : logo}
+          notice={error || notice}
+        />
+      </main>
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
 import { defaultThemes } from '../desktop/shared/theme';
 import { BeingOrb } from '../desktop/renderer/app/components/being-orb';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
@@ -79,11 +80,13 @@ const wideWorkspace = window.matchMedia('(min-width: 1024px)');
 export function WebApp({
   installation,
   account,
+  letterEntry,
   logout,
   reread,
 }: {
   installation: InstallController;
   account?: WebConnection;
+  letterEntry?: LetterEntry | null;
   logout?: () => void;
   reread?: () => void;
 }) {
@@ -132,6 +135,7 @@ export function WebApp({
       connection={connection}
       logout={logout}
       reread={reread}
+      letterEntry={letterEntry}
       setConnection={setConnection}
       appearance={appearance}
       toast={toast}
@@ -141,6 +145,7 @@ export function WebApp({
 }
 
 function Workspace({
+  letterEntry,
   installation,
   connection,
   setConnection,
@@ -152,6 +157,7 @@ function Workspace({
 }: {
   installation: InstallController;
   connection: WebConnection;
+  letterEntry?: LetterEntry | null;
   logout?: () => void;
   reread?: () => void;
   setConnection(value: WebConnection | null): void;
@@ -380,7 +386,12 @@ function Workspace({
     town.show(view, route.id);
     town.changed();
   }, [route, resources, town]);
+  const sendLetter = () => {
+    if (connection.portalFetch) post({ type: 'beings:letter', entry: letterEntry ?? null });
+  };
+  useEffect(sendLetter, [letterEntry?.at, letterEntry?.unread]);
   const sendPreferences = () => {
+    sendLetter();
     post({ type: 'beings:appearance', theme, palette });
     post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
     post({ type: 'beings:history-limit', limit: chatHistoryLimit });
@@ -418,6 +429,15 @@ function Workspace({
       data.revision !== revisionRef.current
     )
       return;
+    if (data.type === 'beings:letter-request') sendLetter();
+    if (
+      data.type === 'beings:open-letter' &&
+      connection.portalFetch &&
+      letterEntry != null &&
+      data.at === letterEntry.at &&
+      data.unread === letterEntry.unread
+    )
+      reread?.();
     if (data.type === 'beings:chat-refreshed' && data.id === refreshRef.current) {
       setRefreshId('');
       if (data.ok === false) notify(t('refreshFailed'));

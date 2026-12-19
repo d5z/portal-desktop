@@ -30,3 +30,20 @@
 .startup-content button {
   -webkit-app-region: no-drag;
 }
+
+.startup-overlay {
+  z-index: 10000;
+  overflow: auto;
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+}
+
+html:not([data-theme='dark']) .startup-content .town-logo-dark,
+html[data-theme='dark'] .startup-content .town-logo-light {
+  display: none;
+}

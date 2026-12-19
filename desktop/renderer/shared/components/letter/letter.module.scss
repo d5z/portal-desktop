@@ -1,0 +1,24 @@
+@font-face {
+  font-family: LetterSong;
+  src: url('./LetterSong.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: Garamond;
+  src: url('./Garamond.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+.dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: none;
+  padding: 0;
+  background: #f6efea;
+  color-scheme: light;
+  -webkit-app-region: no-drag;
+}

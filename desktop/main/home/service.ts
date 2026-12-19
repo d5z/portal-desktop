@@ -468,7 +468,7 @@ export class HomeService {
         return new Response(null, { status: 403 });
       if (
         request.method === 'POST' &&
-        (access.stage !== 'letter' ||
+        (access.readAt !== null ||
           input?.being_id !== access.being ||
           input.version !== access.version)
       )

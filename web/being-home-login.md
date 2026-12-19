@@ -1,5 +1,9 @@
 # Portal Web 与 Desktop 登录
 
+## 展示站登录入口
+
+本机展示站的登录入口由独立 Node 服务处理。服务在后台使用已登记的 Portal 基址发起登录，校验授权地址后将浏览器重定向到 DEV Home。展示站与 Web 使用同一回环主机，端口不同，浏览器可携带登录事务 Cookie 回到 Web 的 `auth/callback`。部署到不同主机时应由 Web 同源服务处理登录重定向。浏览器访问授权地址后，由 Hydra 为本次登录生成 `login_challenge` 并跳转至 `auth/login`。Home 返回 `portal_disabled` 时在展示站提示，不跳转到账号中心或 Web 首页。
+
 ## 本机联调
 
 本机通过忽略文件 `.portal-home.local.json` 中的 `{"environment":"dev"}` 同时切换 Desktop 和 Web 开发环境。重新启动开发进程后生效。Desktop 使用 `pnpm run start`，原生回调端口固定为 47831。Web 开发服务器和构建后的 Node 服务均已挂载 Portal 代理，二选一启动。

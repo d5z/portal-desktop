@@ -440,3 +440,9 @@ Desktop, Web and the DSH compatibility layer use the same [locale runtime](../de
 - `pnpm run check` checks types, localization, architecture, lint rules and formatting after `pnpm install --frozen-lockfile`. 插件 SDK 的公开声明单独执行严格类型检查，无需构建 Portal 或安装签名证书。
 - [Architecture tests](../tests/architecture.test.ts) check local synchronous import cycles and layer boundaries. 类型依赖和异步加载不计入同步环。跨进程检查仍覆盖类型导入和动态导入。检查也覆盖跨功能私有样式和事项执行层对 HTTP 路由的反向调用。
 - [Contributing](../CONTRIBUTING.md) lists targeted checks. [开发约定](../AGENTS.md)列出需要真实客户端验证的场景。
+
+### 首次来信
+
+Desktop 和 Web 共用 [首次使用判定](../desktop/shared/home/onboarding.ts) 和 [信封组件](../desktop/renderer/shared/components/letter/envelope.tsx)。Home 的 `GET /v1/me/first-use` 返回 `read_at` 为空时自动展示来信。`requires_read` 决定是否必须读完，存量账号可选择稍后再读。两端按账号、Being 和版本隔离实例，重读使用同一组件。选择「稍后再读」或首次确认已读后，按 Home 环境、账号、Being 和来信版本在本地保存首次入列时间。主对话在分页前合并一条独立信封记录，已读状态取自 Home，重读或再次推迟不改变位置。记录不占用服务端消息编号，不发送给模型。推迟时间不跨设备同步。
+
+取信与信封组件加载并行进行，期间两端复用启动加载页。正文取自 `GET /v1/me/initial-letter`。仅首次阅读时点击「我读完了」才向 `POST /v1/me/initial-letter/read` 提交原始 `being_id` 和 `version`。确认后重新查询首次使用状态，失败时也复查以处理回执丢失。拆封、收起、切换语言和跳过动画均不写入进度。

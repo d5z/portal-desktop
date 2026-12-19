@@ -1,0 +1,115 @@
+.shell {
+  display: flex;
+  box-sizing: border-box;
+  padding: 3px 2px 6px 0;
+  background: color-mix(in srgb, var(--workspace-panel) 86%, var(--text));
+}
+
+.shell .rail {
+  flex: 0 0 63px;
+  grid-template-rows: 1fr auto;
+  padding: 44px 3px 0 0;
+
+  :global(.web-options-trigger) svg {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+.page {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--ios-card) 85%, transparent);
+  background: var(--workspace-panel, var(--bg));
+
+  :global(#welcome) {
+    box-sizing: border-box;
+    justify-content: safe center;
+    padding-block: calc(24px + env(safe-area-inset-top))
+      calc(clamp(24px, 8vh, 80px) + env(safe-area-inset-bottom));
+    @media (max-height: 540px) {
+      padding-block: 84px 24px;
+    }
+  }
+  :global(.welcome-connect-arrow) {
+    color: var(--workspace-panel, var(--bg));
+  }
+  :global(.welcome-notice) {
+    color: var(--secondary);
+    margin: 16px 0 0;
+    font-size: 13px;
+    text-align: center;
+    @media (min-height: 540px) {
+      position: absolute;
+      bottom: calc(20px + env(safe-area-inset-bottom));
+    }
+  }
+}
+
+.header {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  padding-top: calc(11px + env(safe-area-inset-top));
+  background: var(--workspace-panel, var(--bg));
+  button {
+    position: absolute;
+    right: calc(20px + env(safe-area-inset-right));
+    top: calc(11px + env(safe-area-inset-top));
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--secondary);
+    background: transparent;
+    &:enabled:hover {
+      background: var(--hover);
+    }
+    &:disabled {
+      opacity: 0.45;
+    }
+  }
+}
+
+.status {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 20px;
+  border-radius: 32px;
+  background: var(--ios-card);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 9%);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--secondary);
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 550;
+    &::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      background: var(--secondary);
+      border-radius: 50%;
+    }
+  }
+}
+
+@media (max-width: 760px) {
+  .shell {
+    padding: 0;
+  }
+  .page {
+    border: 0;
+    border-radius: 0;
+  }
+}

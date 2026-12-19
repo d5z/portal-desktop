@@ -1,4 +1,6 @@
+import { letterRowId } from '../models/letter-history';
 import type { ApprovalReceipt } from '../../shared/components/chat-host';
+import { LetterArchive, LetterCard } from './letter-card';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t as activityText } from '../../shared/locales/activity';
 import { t } from '../../locales/chat';
@@ -219,6 +221,7 @@ export function ChatMessages({
       ? state.workSplits?.progress
       : undefined;
   const isMainChat = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
+  const archive = useContext(LetterArchive);
   const inferredPushes =
     isMainChat && state.currentScene.sceneId
       ? inferredPushMessages(timelineItems, state.currentScene.sceneId)
@@ -843,7 +846,9 @@ export function ChatMessages({
     >
       {(item, index, size) => (
         <>
-          {item.kind === 'message' && item.archived ? (
+          {item.id === letterRowId ? (
+            archive && <LetterCard {...archive} />
+          ) : item.kind === 'message' && item.archived ? (
             <div
               className={item.role === 'user' ? 'scene-loading-sent' : 'scene-loading-reply'}
               aria-busy="true"

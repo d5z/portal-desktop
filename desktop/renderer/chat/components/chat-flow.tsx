@@ -1,3 +1,5 @@
+import { LetterArchive } from './letter-card';
+import { withLetterHistory, letterRowId } from '../models/letter-history';
 import { ChatApprovalSlot, type ApprovalReceipt } from '../../shared/components/chat-host';
 import {
   useCallback,
@@ -35,8 +37,11 @@ export function useChatFlow({ state, runtime }: ChatViewProps, following: boolea
       state.showSbsMessages,
     ),
   );
+  const letter = useContext(LetterArchive);
+  const main = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
+  const history = state.historyLoading ? [] : placeReplyActivity(timelineItems);
   const historyWindow = useHistoryWindow(
-    state.historyLoading ? [] : placeReplyActivity(timelineItems),
+    main && letter && !state.historyLoading ? withLetterHistory(history, letter.at) : history,
     JSON.stringify([
       state.historyEpoch,
       state.historyScope,
@@ -221,7 +226,7 @@ export function ChatFlow({
         {!state.historyLoading &&
           !state.historyRefreshing &&
           !state.historyLoadFailed &&
-          !visibleItems.some((item) => item.kind === 'message') &&
+          !visibleItems.some((item) => item.kind === 'message' || item.id === letterRowId) &&
           !state.thinking && (
             <div className="chat-scope-empty" role="status">
               {homeChat ? t('firstMessageHint') : t('noChatHistoryYet')}
