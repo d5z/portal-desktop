@@ -7,16 +7,25 @@ export const HOME_SCHEME = HOME_DEV ? 'being-app-dev' : 'being-app';
 const homeLocation = new URL(HOME_BASE_URL);
 export const HOME_ORIGIN = homeLocation.origin;
 export const HOME_PATH_PREFIX = homeLocation.pathname.replace(/\/$/, '');
-export function resolveHomeResource(value: string): URL {
+export function resolveHomeResource(value: string, base = homeLocation): URL {
+  const prefix = base.pathname.replace(/\/$/, '');
   if (
     value.startsWith('/') &&
     !value.startsWith('//') &&
-    HOME_PATH_PREFIX &&
-    value !== HOME_PATH_PREFIX &&
-    !value.startsWith(HOME_PATH_PREFIX + '/')
+    prefix &&
+    value !== prefix &&
+    !value.startsWith(prefix + '/')
   )
-    return new URL(HOME_PATH_PREFIX + value, HOME_ORIGIN);
-  return new URL(value, HOME_BASE_URL + '/');
+    return new URL(prefix + value, base.origin);
+  return new URL(value, base.origin + prefix + '/');
+}
+export function homeConnectorIcon(url: string | null | undefined, base = homeLocation) {
+  if (!url) return null;
+  try {
+    return resolveHomeResource(url, base).href;
+  } catch {
+    return null;
+  }
 }
 export interface HomeHeart {
   configured: boolean;

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { appMethods } from './app-routes';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { homeBase, siteBase } from '../desktop/shared/home/environment';
@@ -87,8 +88,10 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
       req.url = '/' + path + url.search;
       return next();
     }
-    if (!routes.has(path)) return fail(404);
-    if (routes.get(path) !== req.method) return fail(405);
+    const methods: readonly string[] = routes.has(path) ? [routes.get(path)!] : appMethods(path);
+    if (!methods.length) return fail(404);
+    if (!methods.includes(req.method || '')) return fail(405);
+    const write = req.method === 'POST' || req.method === 'PUT';
     const callback = path === 'auth/callback';
     if (
       (callback &&
@@ -97,7 +100,7 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
       (!callback &&
         (req.headers['x-being-portal'] !== portal.href ||
           (req.headers.origin && req.headers.origin !== portal.origin) ||
-          (req.method === 'POST' && req.headers.origin !== portal.origin) ||
+          (write && req.headers.origin !== portal.origin) ||
           ((path.startsWith('api/') || path === 'auth/logout') &&
             !req.headers['x-being-expected-user'])))
     )
@@ -116,7 +119,7 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
         headers,
         redirect: 'manual',
         signal: controller.signal,
-        ...(req.method === 'POST' ? { body: Readable.toWeb(req), duplex: 'half' } : {}),
+        ...(write ? { body: Readable.toWeb(req), duplex: 'half' } : {}),
       } as RequestInit);
       const cookies = response.headers.getSetCookie();
       if (cookies.length) res.setHeader('Set-Cookie', cookies);

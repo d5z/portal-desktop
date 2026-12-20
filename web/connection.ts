@@ -3,6 +3,7 @@ import { loadDeployment } from './deployment';
 import { readCredential, writeCredential } from './credential-storage';
 export interface WebConnection {
   beingId?: string;
+  portalAccount?: { portal: import('./portal').Portal; user: string };
   portalFetch?: (input: string, init: RequestInit) => Promise<Response>;
   api: string;
   token: string;

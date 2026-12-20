@@ -232,6 +232,13 @@
     margin: 20px 0 0;
 
     --segment-padding: 4px;
+
+    // Keep each label inside its third of the sliding selection track.
+    > button {
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
   .web-home-content {
     padding: 24px 0 4px;
@@ -418,14 +425,40 @@
 .web-catalog-error {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--dialogue-edge);
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 12px;
   border-radius: var(--radius-lg);
-  background: var(--control);
+  background: var(--dialogue-paper);
   color: var(--secondary);
   font-size: var(--font-sm);
+
+  > span,
+  > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  > div {
+    margin-inline-start: auto;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  a {
+    color: var(--text);
+    text-decoration: none;
+    padding-block: 10px;
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .being-computer-presence[data-loading='true'] {

@@ -10,7 +10,7 @@ import type {
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { t as home } from '../desktop/renderer/locales/home';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
-import { homeRequest, identity, installURL } from './home';
+import { appRequest, appIdentity, installURL } from './home';
 import type { WebConnection } from './connection';
 import { t } from './locales';
 
@@ -36,7 +36,8 @@ export function AppTools({
   useEffect(() => {
     let timer: number;
     async function load(attempt: number) {
-      const detail = await homeRequest<HomeAppDetail>(
+      const detail = await appRequest<HomeAppDetail>(
+        scope.connection,
         '/v1/me/app-catalog/' + encodeURIComponent(kit.release_id),
         signal,
       );
@@ -45,9 +46,17 @@ export function AppTools({
       const results = await Promise.all(
         detail.app.installation_ids.map(async (id) => {
           const [install, access, tools] = await Promise.all([
-            homeRequest<HomeConnectorInstallation>(root(id), signal),
-            homeRequest<HomeConnectorBeingAccess>(root(id) + '/being-access', signal),
-            homeRequest<HomeConnectorTool[]>(root(id) + '/connector-tools', signal),
+            appRequest<HomeConnectorInstallation>(scope.connection, root(id), signal),
+            appRequest<HomeConnectorBeingAccess>(
+              scope.connection,
+              root(id) + '/being-access',
+              signal,
+            ),
+            appRequest<HomeConnectorTool[]>(
+              scope.connection,
+              root(id) + '/connector-tools',
+              signal,
+            ),
           ]);
           if (
             install.id !== id ||
@@ -94,7 +103,7 @@ export function AppTools({
     setBusy(true);
     setError('');
     try {
-      const me = await identity(scope.connection, signal);
+      const me = await appIdentity(scope.connection, signal);
       if (me.user.id !== scope.account || me.being?.id !== scope.profile) throw Error();
       const input: HomeConnectorToolChange = {
         component_id: tool.component_id,
@@ -107,7 +116,8 @@ export function AppTools({
         enabled: !tool.enabled,
         confirm_write: !tool.enabled && !tool.read_only,
       };
-      const next = await homeRequest<HomeConnectorTool>(
+      const next = await appRequest<HomeConnectorTool>(
+        scope.connection,
         root(id) + '/connector-tools',
         signal,
         'PUT',
@@ -137,7 +147,7 @@ export function AppTools({
       <div className="home-sections">
         <button onClick={back}>‹ {common('back')}</button>
         <strong>{kit.name}</strong>
-        <a href={installURL(kit.release_id)} rel="noreferrer" target="_blank">
+        <a href={installURL(scope.connection, kit.release_id)} rel="noreferrer" target="_blank">
           {t('manageApp')} ↗
         </a>
       </div>

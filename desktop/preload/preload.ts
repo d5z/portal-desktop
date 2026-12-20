@@ -4,7 +4,7 @@ import { invoke, subscribe } from './ipc';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopAPI } from '../shared/types';
 import {
-  resolveHomeResource,
+  homeConnectorIcon,
   CONNECTOR_NETWORK_ROUTES,
   type ConnectorOperation,
   type HomeConnectorAPI,
@@ -76,20 +76,12 @@ async function connectorRequest(
         : t('connectorRequestFailedHttpStatus', { status: response.status }),
     );
   if (operation === 'lifecycle') return { accepted: true };
-  const icon = (url: string | null | undefined) => {
-    if (!url) return null;
-    try {
-      return resolveHomeResource(url).href;
-    } catch {
-      return null;
-    }
-  };
   if (operation === 'catalog' || operation === 'legacy-catalog') {
     const page = value as import('../shared/home/api').HomeConnectorCatalogPage;
     if (!page || !Array.isArray(page.items)) throw new Error(t('invalidAppCatalogResponse'));
     return {
       ...page,
-      items: page.items.map((item) => ({ ...item, icon_url: icon(item.icon_url) })),
+      items: page.items.map((item) => ({ ...item, icon_url: homeConnectorIcon(item.icon_url) })),
     };
   }
   if (operation === 'app-detail') {
@@ -104,9 +96,9 @@ async function connectorRequest(
           !Array.isArray(detail.connector.methods))
     )
       throw new Error(t('invalidAppDetailsResponse'));
-    detail.app.icon_url = icon(detail.app.icon_url);
+    detail.app.icon_url = homeConnectorIcon(detail.app.icon_url);
     if (detail.kind === 'cloud_connector')
-      detail.connector.icon_url = icon(detail.connector.icon_url);
+      detail.connector.icon_url = homeConnectorIcon(detail.connector.icon_url);
     return detail;
   }
   return value;

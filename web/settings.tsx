@@ -1,5 +1,8 @@
 import { lazy, Suspense, useState, useRef, useEffect } from 'react';
-import { baseSettingsTabs } from '../desktop/renderer/app/components/settings-tabs';
+import {
+  baseSettingsTabs,
+  pluginSettingsTab,
+} from '../desktop/renderer/app/components/settings-tabs';
 import { AppearanceSettings } from '../desktop/renderer/app/components/appearance-settings';
 import { ShortcutSettings } from '../desktop/renderer/app/components/shortcut-settings';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
@@ -15,6 +18,7 @@ import { t } from '../desktop/renderer/locales/app';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { t as web } from './locales';
 import { saveLanguage } from './language';
+import { GroveDirectory } from './grove-directory';
 import { HomePanel } from './home-panel';
 import type { WebConnection } from './connection';
 import { InstallApp } from './install-app';
@@ -72,15 +76,25 @@ export function WebSettings({
     return () => media.removeEventListener('change', sync);
   }, []);
   useEffect(() => {
-    if (!query)
-      document.getElementById('settings-tab-' + selected)?.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-      });
+    const tab = document.getElementById('settings-tab-' + selected);
+    if (!tab || query) return;
+    const reveal = () =>
+      tab.scrollIntoView({ block: 'nearest', inline: compact ? 'center' : 'nearest' });
+    reveal();
+    const bar = tab.closest('[role="tablist"]');
+    if (!compact || !bar) return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(bar);
+    observer.observe(tab);
+    return () => observer.disconnect();
   }, [compact, selected, query]);
-  const tabs = baseSettingsTabs().filter(
+  const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
     (item) => item.id !== 'portal' && item.id !== 'work-agents',
   );
+  const shortLabels: Record<string, string> = {
+    appearance: t('appearance'),
+    shortcuts: web('shortcuts'),
+  };
   const matches = tabs.filter((item) =>
     item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
@@ -151,6 +165,7 @@ export function WebSettings({
               )}
               <button
                 role="tab"
+                aria-label={label}
                 id={'settings-tab-' + id}
                 aria-selected={selected === id}
                 aria-controls={'settings-panel-' + id}
@@ -162,7 +177,7 @@ export function WebSettings({
                 onClick={() => choose(id)}
               >
                 <Icon name={icon} />
-                {label}
+                {compact && !query ? (shortLabels[id] ?? label) : label}
               </button>
             </div>
           ))}
@@ -240,11 +255,13 @@ export function WebSettings({
                   ]}
                 />
               )}
-              {selected === 'apps' && <HomePanel embedded connection={connection} close={close} />}
+              {selected === 'apps' && (
+                <HomePanel embedded town={town} connection={connection} close={close} />
+              )}
+              {selected === 'plugins' && <GroveDirectory town={town} plugins />}
               {selected === 'general' && (
                 <>
                   <section className="settings-group general-settings-group">
-                    <h3>{t('other')}</h3>
                     <div className="settings-section-card">
                       <SettingsItem label={t('displayLanguage')} htmlFor="web-language">
                         <select
@@ -271,11 +288,6 @@ export function WebSettings({
                           ))}
                         </select>
                       </SettingsItem>
-                    </div>
-                  </section>
-                  <section className="settings-group general-settings-group">
-                    <h3>{t('system')}</h3>
-                    <div className="settings-section-card">
                       <SettingsItem
                         label={t('autonomousWake')}
                         description={t(

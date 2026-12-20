@@ -30,27 +30,26 @@ export function InstallApp({ controller }: { controller: InstallController }) {
       <section className="settings-group general-settings-group">
         <h3>{t('quickAccess')}</h3>
         <div className="settings-section-card">
-          <button
-            className="settings-page-link"
-            onClick={() => void install()}
-            disabled={state.installed || state.busy}
-          >
-            <span className="ios-row-copy">
-              <strong>{state.installed ? t('installedOnThisDevice') : title}</strong>
-              <small>
-                {state.installed
-                  ? t('installedLocation')
-                  : state.busy
-                    ? t('confirmInYourBrowser')
-                    : t('quickAccessHint')}
-              </small>
-            </span>
-            {state.installed ? (
-              <span className="ios-row-value">{t('installed')}</span>
-            ) : (
+          {state.installed ? (
+            <div className="settings-item">
+              <span className="settings-item-copy">
+                <strong className="settings-item-label">{t('installedOnThisDevice')}</strong>
+                <small>{t('installedLocation')}</small>
+              </span>
+            </div>
+          ) : (
+            <button
+              className="settings-page-link"
+              onClick={() => void install()}
+              disabled={state.busy}
+            >
+              <span className="ios-row-copy">
+                <strong>{title}</strong>
+                <small>{state.busy ? t('confirmInYourBrowser') : t('quickAccessHint')}</small>
+              </span>
               <Icon name="chevron" size={16} />
-            )}
-          </button>
+            </button>
+          )}
         </div>
       </section>
       {notice && !state.installed && (
@@ -77,7 +76,7 @@ export function InstallApp({ controller }: { controller: InstallController }) {
           <div className="web-install-preview">
             <img src="./icons/app-192.png" alt={t('beingsTownAppIcon')} />
             <div>
-              <strong>Beings Town</strong>
+              <strong>Being</strong>
               <p>{t('keepYourChatsAndTownNearby')}</p>
             </div>
           </div>

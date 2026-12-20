@@ -1,6 +1,28 @@
 import { translator } from '../desktop/shared/i18n';
 
 export const messages = {
+  pluginDesktop: {
+    en: 'Browse public plugins here. Use the desktop client to import, install, run or manage plugins.',
+    zh: '这里展示公开插件。导入、安装、运行和管理本机插件请使用桌面客户端。',
+  },
+  shortcuts: { en: 'Shortcuts', zh: '快捷键' },
+  searchPlugins: { en: 'Search plugins', zh: '搜索插件' },
+  grovePlugins: { en: 'Grove plugins', zh: 'Grove 插件' },
+  groveLoadFailed: { en: 'Could not load Grove.', zh: '暂时无法读取 Grove 市集。' },
+  noGroveItems: { en: 'No matching items', zh: '暂无匹配的内容' },
+  desktopOnly: { en: 'Use Desktop', zh: '请用客户端' },
+  localAppsNote: {
+    en: 'Use the desktop client to check or install apps on this computer.',
+    zh: '查看本机安装状态或安装本地应用，请使用桌面客户端。',
+  },
+  installationsUnavailable: {
+    en: 'Installation details are unavailable.',
+    zh: '安装详情暂时无法加载',
+  },
+  cloudCatalogUnavailable: {
+    en: 'Cloud apps are temporarily unavailable.',
+    zh: '云端应用暂时无法加载',
+  },
   homeApps: { en: 'Apps', zh: '应用' },
   cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
   homeMismatch: {
@@ -139,8 +161,8 @@ export const messages = {
     zh: '在 Safari 顶部菜单中选择「文件 → 添加到程序坞」。',
   },
   confirmTheNameIsBeingsTown: {
-    en: 'Confirm the name is Beings Town, then choose Add.',
-    zh: '确认名称为 Beings Town，然后点「添加」。',
+    en: 'Confirm the name is Being, then choose Add.',
+    zh: '确认名称为 Being，然后点「添加」。',
   },
   openThisPageInABrowser: {
     en: 'Open this page in a browser such as Chrome.',
@@ -160,8 +182,8 @@ export const messages = {
     zh: '点击地址栏的安装图标，或在浏览器菜单中找到「安装应用」。',
   },
   installedHint: {
-    en: 'Once installed, open Beings Town from your app list.',
-    zh: '确认安装后，即可从系统应用列表打开 Beings Town。',
+    en: 'Once installed, open Being from your app list.',
+    zh: '确认安装后，即可从系统应用列表打开 Being。',
   },
   quickAccess: { en: 'Quick access', zh: '快捷访问' },
   installedOnThisDevice: { en: 'Installed on this device', zh: '已添加到设备' },
@@ -171,9 +193,8 @@ export const messages = {
   },
   confirmInYourBrowser: { en: 'Confirm in your browser…', zh: '请在浏览器中确认…' },
   quickAccessHint: { en: 'Tap the icon to return to Town', zh: '轻点图标，随时回到小镇' },
-  installed: { en: 'Installed', zh: '已添加' },
   closeInstallationInstructions: { en: 'Close installation instructions', zh: '关闭添加说明' },
-  beingsTownAppIcon: { en: 'Beings Town app icon', zh: 'Beings Town 应用图标' },
+  beingsTownAppIcon: { en: 'Being app icon', zh: 'Being 应用图标' },
   keepYourChatsAndTownNearby: {
     en: 'Keep your chats and Town nearby.',
     zh: '你的对话与小镇，随手可达。',

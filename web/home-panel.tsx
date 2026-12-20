@@ -1,6 +1,6 @@
 import {
   ConnectorCatalog,
-  ConnectorSearch,
+  ConnectorToolbar,
 } from '../desktop/renderer/connectors/components/connector-catalog';
 import { t as homeText } from '../desktop/renderer/locales/home';
 import { beingTabs } from '../desktop/renderer/app/components/workspace-options';
@@ -13,11 +13,14 @@ import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'rea
 import type { HomeOperation } from '../desktop/shared/home/api';
 import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
 import { ComputerPresence } from '../desktop/renderer/home/components/computer-presence';
-import { hasRemoteRuntime } from '../desktop/renderer/connectors/models/catalog';
+import { GroveDirectory } from './grove-directory';
+import type { TownModel } from '../desktop/renderer/town/models/town';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import type { WebConnection } from './connection';
 import {
+  appHome,
+  appIdentity,
   catalog,
   computerStatus,
   homeRequest,
@@ -39,11 +42,13 @@ export function HomePanel({
   openApps,
   overlay = false,
   onSectionChange,
+  town,
   embedded = false,
 }: {
   profile?: ReactNode;
   actions?: ReactNode;
   openApps?(): void;
+  town?: TownModel;
   embedded?: boolean;
   overlay?: boolean;
   onSectionChange?(): void;
@@ -150,7 +155,7 @@ export function HomePanel({
               <WebLibrary connection={connection} onConnect={() => selectSection('computer')} />
             </Suspense>
           ) : section === 'apps' ? (
-            <Apps connection={connection} />
+            <Apps key={connection.endpoint} connection={connection} town={town} />
           ) : me?.being && me.computer_enabled ? (
             <Computer profile={me.being.id} account={me.user.id} connection={connection} />
           ) : (
@@ -188,9 +193,12 @@ export function HomePanel({
   );
 }
 
-function Apps({ connection }: { connection: WebConnection }) {
+function Apps({ connection, town }: { connection: WebConnection; town?: TownModel }) {
+  const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'local' | 'cloud'>('all');
+  const [missing, setMissing] = useState(false);
   const [selected, setSelected] = useState<HomeConnectorCatalogItem>();
   const [query, setQuery] = useState('');
+  const search = missing ? '' : query;
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<
     { account: string; profile: string } & Awaited<ReturnType<typeof catalog>>
@@ -198,6 +206,7 @@ function Apps({ connection }: { connection: WebConnection }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   useEffect(() => {
+    if (missing) return;
     const controller = new AbortController();
     const { signal } = controller;
     setLoading(true);
@@ -206,9 +215,14 @@ function Apps({ connection }: { connection: WebConnection }) {
     const timer = setTimeout(
       async () => {
         try {
-          const me = await identity(connection, signal);
-          const result = await catalog(signal, query);
-          if (!signal.aborted) setPage({ ...result, account: me.user.id, profile: me.being!.id });
+          const me = await appIdentity(connection, signal);
+          const result = await catalog(connection, signal, search);
+          if (signal.aborted) return;
+          setPage({ ...result, account: me.user.id, profile: me.being!.id });
+          if (!result.kits) {
+            setMissing(true);
+            setError(t('cloudCatalogUnavailable'));
+          } else if (!result.installationsAvailable) setError(t('installationsUnavailable'));
         } catch (e) {
           if (!signal.aborted)
             setError(
@@ -220,13 +234,13 @@ function Apps({ connection }: { connection: WebConnection }) {
           if (!signal.aborted) setLoading(false);
         }
       },
-      query ? 250 : 0,
+      search ? 250 : 0,
     );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, revision, connection]);
+  }, [search, missing, revision, connection]);
   if (selected && page)
     return (
       <AppTools
@@ -235,33 +249,79 @@ function Apps({ connection }: { connection: WebConnection }) {
         back={() => setSelected(undefined)}
       />
     );
+  const added =
+    missing && page && runtimeFilter === 'all'
+      ? page.installations.filter(
+          (item) =>
+            item.desired_state !== 'removed' &&
+            item.kit_id.toLowerCase().includes(query.trim().toLowerCase()),
+        )
+      : [];
   const connect = (kit: HomeConnectorCatalogItem) => {
-    window.open(installURL(kit.release_id), '_blank', 'noopener,noreferrer');
+    window.open(installURL(connection, kit.release_id), '_blank', 'noopener,noreferrer');
   };
-  const load = () => setRevision((value) => value + 1);
+  const load = () => {
+    setMissing(false);
+    setRevision((value) => value + 1);
+  };
   return (
     <div className="connector-settings">
-      <div className="connector-toolbar">
-        <ConnectorSearch query={query} setQuery={setQuery} load={load} catalogLoading={loading} />
-      </div>
+      <ConnectorToolbar
+        runtimeFilter={runtimeFilter}
+        setRuntimeFilter={setRuntimeFilter}
+        query={query}
+        setQuery={setQuery}
+        load={load}
+        catalogLoading={loading}
+      />
+      {runtimeFilter === 'local' && <p className="field-help">{t('localAppsNote')}</p>}
       {loading && <p role="status">{homeText('loadingGroup')}</p>}
-      {error && (
+      {error && runtimeFilter !== 'local' && (
         <div className="web-catalog-error" role="alert">
-          <span>{error}</span>
-          <button className="secondary" onClick={load}>
-            {common('retry')}
-          </button>
+          <span>
+            <Glyph className="connector-line-icon" name="info-20" aria-hidden="true" />
+            {error}
+          </span>
+          <div>
+            {page && (
+              <a href={appHome(connection)} target="_blank" rel="noreferrer">
+                {t('openHome')} ↗
+              </a>
+            )}
+            <button className="secondary" onClick={load}>
+              {common('retry')}
+            </button>
+          </div>
         </div>
       )}
-      {page && (
+      {added.length > 0 && (
+        <section className="connector-group">
+          <h3>{homeText('addedLength', { length: added.length })}</h3>
+          <div className="connector-grid">
+            {added.map((item) => (
+              <a
+                key={item.id}
+                className="connector-card is-clickable"
+                href={installURL(connection, item.root_release_id)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <strong>{item.kit_id}</strong> {t('manageApp')} ↗
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+      {missing && town && runtimeFilter === 'all' && <GroveDirectory town={town} query={query} />}
+      {page?.kits && (
         <ConnectorCatalog
-          catalog={page.kits.items
-            .filter(hasRemoteRuntime)
-            .map((kit) => ({ ...kit, local_install: null }))}
+          catalog={page.kits.items}
+          localUnavailable={t('desktopOnly')}
           installations={page.installations}
+          installationsAvailable={page.installationsAvailable}
           catalogQuery={query}
           catalogEnabled={!!page.kits.enabled}
-          runtimeFilter="all"
+          runtimeFilter={runtimeFilter}
           showEmpty
           localKits={[]}
           localKitsReady={false}
@@ -269,6 +329,7 @@ function Apps({ connection }: { connection: WebConnection }) {
           prepareBusy={false}
           onClear={() => setQuery('')}
           onOpen={(kit) =>
+            page.profile &&
             kit.installation_ids.some((id) =>
               page.installations.some((item) => item.id === id && item.desired_state !== 'removed'),
             )
@@ -276,7 +337,6 @@ function Apps({ connection }: { connection: WebConnection }) {
               : connect(kit)
           }
           onConnect={connect}
-          onInstallLocal={connect}
         />
       )}
     </div>

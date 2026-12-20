@@ -1,5 +1,5 @@
 import { useLocale } from '../../shared/hooks/use-locale';
-import { baseSettingsTabs } from './settings-tabs';
+import { baseSettingsTabs, pluginSettingsTab } from './settings-tabs';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -65,15 +65,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   }, [app]);
   const open = app.clientSettingsOpen || Boolean(app.settingsRoute);
   const settingsTabs = app.api.dshPlugins
-    ? [
-        ...baseSettingsTabs(),
-        {
-          id: 'plugins',
-          label: t('plugins'),
-          group: 'extensions',
-          icon: 'settings-plugins' as const,
-        },
-      ]
+    ? [...baseSettingsTabs(), pluginSettingsTab()]
     : baseSettingsTabs();
   const [tabQuery, setTabQuery] = useState('');
   const normalizedTabQuery = tabQuery.trim().toLocaleLowerCase();

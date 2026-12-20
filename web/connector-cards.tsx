@@ -140,7 +140,7 @@ function createSession(
             tab.close();
             return card;
           }
-          let destination = installURL(action.releaseId);
+          let destination = installURL(connection, action.releaseId);
           if (action.kind === 'reauthorize') {
             const preview = await client.resources.request<HomeConnectorPreview>(
               context,
@@ -254,7 +254,7 @@ export function WebConnectorCard(props: Props) {
         <a
           target="_blank"
           rel="noreferrer"
-          href={connect ? installURL(action.releaseId) : HOME_BASE_URL}
+          href={connect ? installURL(connection, action.releaseId) : HOME_BASE_URL}
         >
           {t('openHome')} ↗
         </a>

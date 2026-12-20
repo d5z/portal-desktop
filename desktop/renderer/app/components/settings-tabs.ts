@@ -26,3 +26,10 @@ export const baseSettingsTabs = localized(() => [
   { id: 'general', label: t('general'), group: 'workspace', icon: 'menu-settings' as const },
   { id: 'apps', label: t('apps'), group: 'extensions', icon: 'web-grid' as const },
 ]);
+
+export const pluginSettingsTab = localized(() => ({
+  id: 'plugins',
+  label: t('plugins'),
+  group: 'extensions',
+  icon: 'settings-plugins' as const,
+}));

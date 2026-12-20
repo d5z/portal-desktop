@@ -33,6 +33,7 @@
   }
 
   .ios-tabbar button {
+    min-width: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -151,10 +152,17 @@
     max-width: 100%;
   }
 
+  .web-town .ui-segments,
   .web-town #town-tabs {
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     overscroll-behavior-x: contain;
+  }
+
+  .web-town .ui-segments > button {
+    flex-shrink: 0;
+    min-height: 44px;
   }
 
   .web-town .feed-controls .feed-summary {
@@ -290,6 +298,7 @@
     overflow: hidden;
   }
   .ios-tabbar button span {
+    min-width: 0;
     max-width: 100%;
     overflow: hidden;
     white-space: nowrap;

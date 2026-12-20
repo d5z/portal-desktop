@@ -1,3 +1,5 @@
+import { appMethods } from './app-routes';
+import { PortalError, portalRequest } from './portal';
 import { loadDeployment } from './deployment';
 import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
 import {
@@ -13,6 +15,8 @@ import {
   type HomeConnectorInstallationPage,
   matchesHomeHeart,
   connectorListQuery,
+  CONNECTOR_NETWORK_ROUTES,
+  homeConnectorIcon,
   type HomeHeart,
   type HomeConnectorCatalogPage,
   type HomeComputer,
@@ -20,8 +24,10 @@ import {
 import { readConnection, type WebConnection } from './connection';
 import { t } from './locales';
 
-export const installURL = (release: string) =>
-  HOME_BASE_URL + '/#kit-connector/' + encodeURIComponent(release);
+export const appHome = (connection: WebConnection) =>
+  connection.portalAccount?.portal.home ?? HOME_BASE_URL + '/';
+export const installURL = (connection: WebConnection, release: string) =>
+  appHome(connection) + '#kit-connector/' + encodeURIComponent(release);
 
 export type HomeIdentity = {
   user: { id: string };
@@ -66,13 +72,14 @@ export async function homeRequest<T>(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const value = await response.json();
-  if (!response.ok)
+  if (!response.ok) {
+    const value = await response.json().catch(() => null);
     throw Object.assign(Error(t('homeUnavailable')), {
       status: response.status,
       code: value?.error,
     });
-  return value;
+  }
+  return response.json();
 }
 
 export async function identity(connection: WebConnection, signal: AbortSignal) {
@@ -90,14 +97,69 @@ export async function identity(connection: WebConnection, signal: AbortSignal) {
   return { ...me, computer_enabled: me.computer_enabled && computerAvailable(me.lifecycle) };
 }
 
-export async function catalog(signal: AbortSignal, query: string) {
-  async function pages<T>(op: 'catalog' | 'installations', path: string) {
-    const load = (after?: string) =>
-      homeRequest<{ items: T[]; next_after: string | null; enabled?: boolean }>(
-        path + '?' + connectorListQuery(op, { q: query, after }),
-        signal,
-      );
-    const first = await load();
+export async function appIdentity(connection: WebConnection, signal: AbortSignal) {
+  const account = connection.portalAccount;
+  if (!account) return identity(connection, signal);
+  const me = await portalRequest(account.portal, 'api/v1/me', signal, account.user);
+  if (
+    !connection.beingId ||
+    me?.user?.id !== account.user ||
+    me.being?.being_id !== connection.beingId
+  )
+    throw Error(t('homeMismatch'));
+  // Home's being_id identifies the chat. Connector grants use the separate profile id.
+  const profile = me.being.id;
+  return { user: { id: account.user }, being: { id: typeof profile === 'string' ? profile : '' } };
+}
+
+export function appRequest<T>(
+  connection: WebConnection,
+  path: string,
+  signal: AbortSignal,
+  method = 'GET',
+  body?: unknown,
+): Promise<T> {
+  const account = connection.portalAccount;
+  if (!account) return homeRequest<T>(path, signal, method, body);
+  const route = 'api' + path;
+  if (!appMethods(route.split('?')[0]).some((allowed) => allowed === method))
+    throw Error(t('homeUnavailable'));
+  return portalRequest(account.portal, route, signal, account.user, body, method);
+}
+
+export async function catalog(connection: WebConnection, signal: AbortSignal, query: string) {
+  async function pages<T>(op: 'catalog' | 'installations') {
+    let path = CONNECTOR_NETWORK_ROUTES[op].path.slice('/api'.length);
+    const load = async (after?: string) => {
+      const params = '?' + connectorListQuery(op, { q: query, after });
+      const request = () =>
+        appRequest<{ items: T[]; next_after: string | null; enabled?: boolean }>(
+          connection,
+          path + params,
+          signal,
+        );
+      try {
+        return await request();
+      } catch (error) {
+        if (
+          op !== 'catalog' ||
+          after ||
+          !(
+            error instanceof Error &&
+            'status' in error &&
+            (error.status === 404 || error.status === 405)
+          )
+        )
+          throw error;
+        path = CONNECTOR_NETWORK_ROUTES['legacy-catalog'].path.slice('/api'.length);
+        return request();
+      }
+    };
+    const first = await load().catch((error) => {
+      if (error instanceof PortalError && error.status === 404) return null;
+      throw error;
+    });
+    if (!first) return null;
     let after = first.next_after;
     while (after) {
       const next = await load(after);
@@ -107,13 +169,17 @@ export async function catalog(signal: AbortSignal, query: string) {
     return first;
   }
   const [kits, installed] = await Promise.all([
-    pages<HomeConnectorCatalogPage['items'][number]>('catalog', '/v1/me/app-catalog'),
-    pages<HomeConnectorInstallationPage['items'][number]>(
-      'installations',
-      '/v1/me/kit-installations',
-    ),
+    pages<HomeConnectorCatalogPage['items'][number]>('catalog'),
+    pages<HomeConnectorInstallationPage['items'][number]>('installations'),
   ]);
-  return { kits, installations: installed.items };
+  if (kits) {
+    const base = new URL(appHome(connection));
+    kits.items = kits.items.map((item) => ({
+      ...item,
+      icon_url: homeConnectorIcon(item.icon_url, base),
+    }));
+  }
+  return { kits, installations: installed?.items ?? [], installationsAvailable: !!installed };
 }
 
 export async function listFiles(path: string, signal: AbortSignal) {

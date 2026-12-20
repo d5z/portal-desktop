@@ -47,13 +47,14 @@ export async function portalRequest(
   path: string,
   signal: AbortSignal,
   user?: string,
-  body?: object,
+  body?: unknown,
+  method = body ? 'POST' : 'GET',
 ) {
   const headers = new Headers({ 'X-Being-Portal': portal.base });
   if (user) headers.set('X-Being-Expected-User', user);
   if (body) headers.set('Content-Type', 'application/json');
   const response = await fetch(new URL(path, portal.base), {
-    method: body ? 'POST' : 'GET',
+    method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
@@ -130,6 +131,7 @@ export function portalConnection(
     endpoint,
     name: access.name,
     beingId: access.being,
+    portalAccount: { portal, user },
     api,
     token: '',
     relaySecret: '',

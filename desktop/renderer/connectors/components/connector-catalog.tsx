@@ -17,7 +17,7 @@ export function ConnectorToolbar({
   setQuery,
   load,
   catalogLoading,
-}: Catalog['toolbar']) {
+}: Omit<Catalog['toolbar'], 'load'> & { load(): void }) {
   return (
     <div className="connector-toolbar">
       <SegmentedTabs
@@ -88,8 +88,11 @@ export function ConnectorSearch({
 
 type CardActions = Pick<
   Catalog['list'],
-  'localKits' | 'localKitsReady' | 'prepareBusy' | 'preparingSourceId' | 'onInstallLocal'
+  'localKits' | 'localKitsReady' | 'prepareBusy' | 'preparingSourceId'
 > & {
+  installationsAvailable?: boolean;
+  localUnavailable?: string;
+  onInstallLocal?: Catalog['list']['onInstallLocal'];
   pendingConnection?: string;
   onOpen: (kit: HomeConnectorCatalogItem) => void;
   onConnect: (kit: HomeConnectorCatalogItem) => void;
@@ -100,11 +103,12 @@ export function ConnectorCatalog({
   catalogQuery,
   catalogEnabled,
   installations,
+  installationsAvailable = true,
   runtimeFilter,
   onClear,
   showEmpty,
   ...actions
-}: Catalog['list'] & CardActions) {
+}: Omit<Catalog['list'], 'onInstallLocal'> & CardActions) {
   const installedKits: HomeConnectorCatalogItem[] = [];
   const usedKits: HomeConnectorCatalogItem[] = [];
   const availableKits: HomeConnectorCatalogItem[] = [];
@@ -115,7 +119,10 @@ export function ConnectorCatalog({
   for (const kit of catalog) {
     if (runtimeFilter === 'local' && !localSourceId(kit)) continue;
     if (runtimeFilter === 'cloud' && !hasRemoteRuntime(kit)) continue;
-    if (kit.installation_ids.some((id) => installed.has(id)) || localKitFor(kit, actions.localKits))
+    if (
+      kit.installation_ids.some((id) => !installationsAvailable || installed.has(id)) ||
+      localKitFor(kit, actions.localKits)
+    )
       installedKits.push(kit);
     else if (!catalogEnabled || kit.availability !== 'listed') unavailableKits.push(kit);
     else if (isLocalKit(kit) && kit.local_install?.used_before) usedKits.push(kit);
@@ -163,6 +170,7 @@ function ConnectorGroup({
   kits,
   connected = false,
   pendingConnection,
+  localUnavailable,
   localKits,
   localKitsReady,
   prepareBusy,
@@ -186,12 +194,17 @@ function ConnectorGroup({
         {kits.map((kit) => {
           const isConnecting = pendingConnection === kit.release_id;
           const local = localKitFor(kit, localKits);
-          const localOnly = isLocalKit(kit);
+          const localOnly = isLocalKit(kit) && !(localUnavailable && hasRemoteRuntime(kit));
+          const blocked = localOnly && !local && !onInstallLocal;
           const preparing =
             preparingSourceId !== undefined && preparingSourceId === localSourceId(kit);
           const action =
             localOnly && !local
-              ? { label: commonText('install'), onClick: onInstallLocal, icon: false }
+              ? {
+                  label: localUnavailable || commonText('install'),
+                  onClick: onInstallLocal,
+                  icon: false,
+                }
               : connected || local
                 ? { label: t('manageApps'), onClick: onOpen, icon: true }
                 : { label: t('connect'), onClick: onConnect, icon: false };
@@ -202,7 +215,7 @@ function ConnectorGroup({
               : disabled
                 ? t('unavailable')
                 : action.label;
-          const open = disabled ? undefined : () => onOpen(kit);
+          const open = disabled || blocked ? undefined : () => onOpen(kit);
           return (
             <article
               className={`connector-card${open ? ' is-clickable' : ''}`}
@@ -237,7 +250,7 @@ function ConnectorGroup({
                     {local.problem ? t('localFileError') : t('installedLocally')}
                   </small>
                 )}
-                {!local && kit.local_install?.used_before && (
+                {!localUnavailable && !local && kit.local_install?.used_before && (
                   <small className="connector-local-status">
                     {t('previouslyUsedNotInstalledHere')}
                   </small>
@@ -251,6 +264,7 @@ function ConnectorGroup({
                 title={actionLabel}
                 disabled={
                   disabled ||
+                  blocked ||
                   isConnecting ||
                   preparing ||
                   (prepareBusy && localOnly && !local) ||
@@ -259,7 +273,7 @@ function ConnectorGroup({
                 aria-busy={isConnecting || preparing}
                 onClick={(event) => {
                   event.stopPropagation();
-                  action.onClick(kit);
+                  action.onClick?.(kit);
                 }}
               >
                 {isConnecting || preparing ? (
