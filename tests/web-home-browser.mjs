@@ -189,7 +189,7 @@ async function run(browser) {
     await p.bringToFront();
     await dock.locator('.dialog-heading .close').click();
     await dock.waitFor({ state: 'hidden' });
-    for (const width of [1260, 390, 320]) {
+    for (const width of [1260, 1024, 820, 768, 390, 320]) {
       await p.setViewportSize({ width, height: 760 });
       await p.waitForTimeout(250);
       await f.locator('#input').click();
@@ -210,9 +210,58 @@ async function run(browser) {
           metrics.card <= 1,
       );
     }
-    bad = true;
+    await p.locator('.ios-tabbar button').last().click();
+    const settings = p.locator('#client-settings-dialog[open]');
+    const body = settings.locator('.settings-inline-body');
+    assert(
+      await settings.locator('.settings-tabs').evaluate(
+        (node) => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+      ),
+    );
+    for (const tab of ['town', 'models', 'appearance', 'shortcuts', 'general', 'apps']) {
+      await settings.locator('#settings-tab-' + tab).click();
+      await settings.locator('#settings-panel-' + tab).waitFor();
+      assert(
+        await body.evaluate(
+          (node) => node.clientHeight > 0 && node.scrollWidth <= node.clientWidth + 1,
+        ),
+        tab,
+      );
+    }
+    await settings.locator('.connector-card').filter({ hasText: kit.name }).click();
+    await sw.waitFor();
+    assert((await sw.boundingBox()).width >= 44);
+    assert(await body.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+    await settings.locator('#close-client-settings').click();
+    await settings.waitFor({ state: 'hidden' });
     await p.locator('.web-home-trigger').click();
-    await p.locator('.web-home .web-catalog-error').filter({ hasText: /Being/ }).first().waitFor();
+    const drawer = p.locator('#web-home-dialog[open]');
+    await drawer.waitFor();
+    assert.equal((await drawer.boundingBox()).width, 320);
+    await drawer.getByRole('tab').nth(1).click();
+    await drawer.locator('#web-home-content').getByRole('tab').nth(1).click();
+    const file = drawer.getByText('file.txt', { exact: true }).first();
+    await file.click();
+    const preview = drawer.locator('.file-preview-panel');
+    await preview.locator('.file-preview-toolbar button').last().click();
+    await preview.waitFor({ state: 'hidden' });
+    await file.waitFor();
+    bad = true;
+    await drawer.getByRole('tab').nth(2).click();
+    await p.setViewportSize({ width: 820, height: 1024 });
+    assert.equal((await drawer.boundingBox()).width, 420);
+    await p.setViewportSize({ width: 1180, height: 820 });
+    await drawer.waitFor({ state: 'hidden' });
+    assert.equal(await tabs.nth(2).getAttribute('aria-selected'), 'true');
+    await p.setViewportSize({ width: 390, height: 844 });
+    await drawer.waitFor();
+    await drawer.getByRole('tab').first().click();
+    await drawer.locator('.web-being-group').last().getByRole('button').first().click();
+    await p
+      .locator('#client-settings-dialog .web-catalog-error')
+      .filter({ hasText: /Being/ })
+      .first()
+      .waitFor();
     assert.equal(await p.locator('.connector-card').count(), 0);
     assert.deepEqual(errors, []);
     console.log('PASS', browser.name());

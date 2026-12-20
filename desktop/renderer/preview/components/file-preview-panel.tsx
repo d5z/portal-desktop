@@ -26,10 +26,11 @@ export function FilePreviewPanel({
   onClose: () => void;
   actions?: ReactNode;
   children: ReactNode;
-  portal?: boolean;
+  portal?: boolean | HTMLDialogElement;
   openerPort?: MessagePort;
   openerElement?: HTMLElement | null;
 }) {
+  const dialog = typeof portal === 'boolean' ? null : portal;
   const panel = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -38,10 +39,13 @@ export function FilePreviewPanel({
   useLayoutEffect(() => {
     const opener = openerElement ?? (document.activeElement as HTMLElement | null);
     const current = panel.current;
-    if (openerPort || openerElement || opener?.matches('iframe#chat-frame'))
+    if (dialog || openerPort || openerElement || opener?.matches('iframe#chat-frame'))
       current?.focus({ preventScroll: true });
     const keyboard = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (dialog ? !dialog.contains(document.activeElement) : document.querySelector('dialog[open]'))
+        return;
+      if (dialog) event.preventDefault();
       event.stopImmediatePropagation();
       close.current();
     };
@@ -60,7 +64,7 @@ export function FilePreviewPanel({
         openerPort?.close();
       });
     };
-  }, [openerElement, openerPort]);
+  }, [dialog, openerElement, openerPort]);
   const content = (
     <WorkspaceDrawer
       ref={panel}
@@ -115,7 +119,7 @@ export function FilePreviewPanel({
     </WorkspaceDrawer>
   );
   return portal
-    ? createPortal(content, document.querySelector('.workspace-body') || document.body)
+    ? createPortal(content, dialog || document.querySelector('.workspace-body') || document.body)
     : content;
 }
 

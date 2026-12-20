@@ -20,6 +20,8 @@ import { messageTimeLabel, fullMessageTime } from '../lib/message-time';
 import { positionActionMenu } from '../lib/action-menu-position';
 import { isContextMenuShortcut } from '../shortcuts';
 
+type MenuMode = 'context' | 'more' | 'compact';
+
 export type MessageInfo = {
   text: string;
   time?: number;
@@ -37,7 +39,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         anchorLeft: number;
         anchorTop: number;
         copyText: string;
-        more: boolean;
+        mode: MenuMode;
       })
     | null
   >(null);
@@ -76,9 +78,13 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
     (
       opener: HTMLElement,
       info: MessageInfo,
-      { point, more = false }: { point?: { x: number; y: number }; more?: boolean } = {},
+      { point, mode = 'context' }: { point?: { x: number; y: number }; mode?: MenuMode } = {},
     ) => {
-      if (more && current.current?.opener === opener && menu.current?.matches(':popover-open')) {
+      if (
+        mode !== 'context' &&
+        current.current?.opener === opener &&
+        menu.current?.matches(':popover-open')
+      ) {
         close(true);
         return true;
       }
@@ -91,7 +97,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         opener.contains(selection.focusNode)
           ? selection.toString()
           : '';
-      const copyText = more ? '' : selected || info.text;
+      const copyText = mode === 'more' ? '' : selected || info.text;
       if (!copyText && !info.hasExtraActions && !info.conversationJSON) return false;
       ++revision.current;
       setError('');
@@ -105,7 +111,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         anchorTop: rect.top,
         portal: opener.closest<HTMLElement>('dialog[open]') || document.body,
         copyText,
-        more,
+        mode,
         x: point?.x ?? rect.left + Math.min(24, rect.width),
         y: point?.y ?? rect.top + Math.min(24, rect.height),
       });
@@ -152,14 +158,14 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
       )
         close();
     },
-    context?.more ? context.opener : undefined,
+    context?.mode !== 'context' ? context?.opener : undefined,
   );
   useLayoutEffect(() => {
     const node = menu.current;
     if (!node || !context) return;
     node.showPopover();
     const place = () => {
-      if (context.more) {
+      if (context.mode !== 'context') {
         positionActionMenu(context.opener, node);
         return;
       }
@@ -285,7 +291,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
     }
   };
   const timestamp =
-    context && !context.more ? fullMessageTime(context.time, context.fallbackTime) : '';
+    context && context.mode !== 'more' ? fullMessageTime(context.time, context.fallbackTime) : '';
   const shortTime =
     context?.time !== undefined && Number.isFinite(new Date(context.time).getTime())
       ? messageTimeLabel(context.time)
@@ -306,7 +312,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         style={{ left: context.x, top: context.y }}
         inert={closing}
         aria-hidden={closing || undefined}
-        data-extra-actions={context.more || undefined}
+        data-extra-actions={context.mode === 'more' || undefined}
         data-attachment-glide
       >
         <span className="glide-select__pill" aria-hidden="true" />

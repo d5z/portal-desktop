@@ -374,7 +374,7 @@ export function ChatView({
                         />
                       )}
                       <ChatFlow
-                        view={view}
+                        view={{ ...view, compactActions: !!viewport && viewport.width <= 760 }}
                         flow={flow}
                         layout={layout}
                         currentSceneName={currentSceneName}

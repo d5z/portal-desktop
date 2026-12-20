@@ -6,20 +6,6 @@
   margin: 0;
 }
 
-.ios-header-avatar {
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  position: relative;
-  display: grid;
-  place-items: center;
-  background: var(--ios-card);
-  border: 1px solid var(--ios-separator);
-  border-radius: var(--radius-lg);
-}
-
 .web-chat-refresh[aria-busy='true'] svg {
   animation: web-refresh-spin 1s linear infinite;
 }
@@ -34,22 +20,6 @@
   .web-chat-refresh[aria-busy='true'] svg {
     animation: none;
   }
-}
-
-.ios-header-avatar img {
-  display: block;
-  width: 26px;
-  height: 26px;
-  object-fit: contain;
-}
-
-.ios-header-avatar .web-dot {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--ios-bg);
 }
 
 .ios-round-button,

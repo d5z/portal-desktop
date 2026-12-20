@@ -152,6 +152,11 @@ function Library({
   const list = view === 'list';
   const tabId = useId();
   const library = useRef<HTMLDivElement>(null);
+  // A native modal makes everything outside it inert, including body portals.
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  useLayoutEffect(() => {
+    setDialog(library.current?.closest('dialog') ?? null);
+  }, []);
   const fileSearch = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<FileMenu>();
@@ -716,9 +721,9 @@ function Library({
               </DropdownMenuMotion>
             )}
           </AnimatePresence>,
-          document.body,
+          dialog ?? document.body,
         )}
-        {active && <HomeFilePanel store={store} />}
+        {active && <HomeFilePanel store={store} dialog={dialog} />}
         {active && <WarmTooltipAnchors rootRef={library} appearance={libraryTooltipAppearance} />}
       </div>
     </WarmTooltipGroup>

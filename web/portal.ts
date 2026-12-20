@@ -129,6 +129,7 @@ export function portalConnection(
   return {
     endpoint,
     name: access.name,
+    beingId: access.being,
     api,
     token: '',
     relaySecret: '',
@@ -158,6 +159,7 @@ export function portalConnection(
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
       }
       const headers = new Headers({ 'X-Being-Portal': portal.base, 'X-Being-Expected-User': user });
+      if (route === '/api/chat/stream') headers.set('Accept', 'text/event-stream');
       if (init.body) headers.set('Content-Type', 'application/json');
       const response = await fetch(input, {
         ...init,

@@ -119,3 +119,52 @@ it("sends pairing directly without domain detection or an API connectivity probe
     town.dispose();
   }
 });
+
+it("pairs through the active Portal session using the Being ID and isolates accounts", async () => {
+  const { fetcher } = setup();
+  const portalFetch = vi.fn(async (_url: string, _init: RequestInit) =>
+    new Response('event: text\ndata: {"text":"AB3XY9"}\n\nevent: message_stop\ndata: {}\n\n', {
+      headers: { "Content-Type": "text/event-stream" },
+    }),
+  );
+  const account = {
+    api: "https://site.test/api/v1/me/heart/chat",
+    endpoint: "https://site.test/account/first/willow",
+    name: "柳树",
+    beingId: "willow",
+    token: "",
+    relaySecret: "",
+    portalFetch,
+  };
+  fetcher.mockResolvedValueOnce(
+    Response.json({ ok: true, token: "fixture-town-token-123", being_id: "willow" }),
+  );
+  const town = createTownAPI(account);
+  try {
+    expect((await town.api.townAuth()).chatBeing).toBe("willow");
+    await town.api.autoPairTown({
+      requestId: "11111111-2222-4333-8444-555555555555",
+      beingId: "willow",
+    });
+    expect(portalFetch).toHaveBeenCalledWith(
+      account.api + "/api/chat/stream",
+      expect.objectContaining({ method: "POST" }),
+    );
+    const payload = JSON.parse(String(portalFetch.mock.calls[0][1].body));
+    expect(payload.scene_id).toMatch(/^town-pair-/);
+    expect(payload).not.toHaveProperty("session_id");
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://beings.town/api/client/pair/confirm",
+      expect.objectContaining({ body: JSON.stringify({ being_id: "willow", code: "AB3XY9" }) }),
+    );
+    expect((await town.api.townAuth()).configured).toBe(true);
+  } finally {
+    town.dispose();
+  }
+  const other = createTownAPI({ ...account, endpoint: "https://site.test/account/second/willow" });
+  try {
+    expect((await other.api.townAuth()).configured).toBe(false);
+  } finally {
+    other.dispose();
+  }
+});

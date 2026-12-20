@@ -63,9 +63,17 @@ export const messages = {
     en: 'Your identity changed. Start pairing again.',
     zh: '连接身份已改变，请重新开始配对。',
   },
+  pairConfirmFailed: {
+    en: 'Got a pairing code, but Town confirmation failed. {reason}',
+    zh: '已取得配对码，Town 确认失败。{reason}',
+  },
+  pairConfirmTimeout: {
+    en: 'Got a pairing code, but Town confirmation timed out.',
+    zh: '已取得配对码，等待 Town 确认超时。',
+  },
   pairingTimeout: {
-    en: 'Automatic pairing timed out after 90 seconds. Pair manually.',
-    zh: '90 秒内未完成自动配对，请使用手动配对。',
+    en: 'No pairing code received from Being within 90 seconds. Pair manually.',
+    zh: '90 秒内未收到 Being 返回的配对码，请使用手动配对。',
   },
   automaticPairingCanceled: { en: 'Automatic pairing canceled.', zh: '自动配对已取消。' },
   connectYourBeingInTheWeb: {

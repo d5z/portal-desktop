@@ -2,6 +2,7 @@ import { t } from './locales';
 import { loadDeployment } from './deployment';
 import { readCredential, writeCredential } from './credential-storage';
 export interface WebConnection {
+  beingId?: string;
   portalFetch?: (input: string, init: RequestInit) => Promise<Response>;
   api: string;
   token: string;

@@ -72,6 +72,9 @@ export function TownAuth({
           </div>
         )}
         <div className="dialog-body">
+          <p id="town-auth-error" className="form-error" role="alert">
+            {town.pairing.error}
+          </p>
           {!summary && (
             <>
               <p className="connection-description">
@@ -220,9 +223,6 @@ export function TownAuth({
               </details>
             </>
           )}
-          <p id="town-auth-error" className="form-error" role="alert">
-            {town.pairing.error}
-          </p>
           <div
             className="town-connection-state"
             hidden={!town.pairing.status && !town.pairing.configured}

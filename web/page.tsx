@@ -3,6 +3,7 @@ import { defaultThemes } from '../desktop/shared/theme';
 import { BeingOrb } from '../desktop/renderer/app/components/being-orb';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { t as appText } from '../desktop/renderer/locales/app';
+import { SplitChatToggle } from '../desktop/renderer/shared/components/split-chat-toggle';
 import { WebSettings } from './settings';
 import { useWebAppearance } from './appearance';
 import { useShortcutBindings } from '../desktop/renderer/shared/shortcuts';
@@ -75,7 +76,7 @@ const readRoute = () => {
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
   };
 };
-const wideWorkspace = window.matchMedia('(min-width: 1024px)');
+const workspaceSize = () => (innerWidth >= 1024 ? 'wide' : innerWidth > 760 ? 'tablet' : 'phone');
 
 export function WebApp({
   installation,
@@ -171,20 +172,23 @@ function Workspace({
     const settingsOpen = page.view === 'settings';
     return { route: settingsOpen ? { view: 'chat', id: undefined } : page, settingsOpen };
   });
-  const [showHome, setShowHome] = useState(false);
-  const [wide, setWide] = useState(wideWorkspace.matches);
-  const [collapsed, setCollapsed] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(true);
+  const [size, setSize] = useState(workspaceSize);
+  const wide = size === 'wide';
+  // Only an explicitly opened or used panel follows the user into overlay mode.
+  const [homeOpen, setHomeOpen] = useState<boolean>();
   const homeTrigger = useRef<HTMLButtonElement>(null);
-  const docked = wide && route.view === 'chat';
-  const panelOpen = docked && !collapsed;
+  const panelOpen = route.view === 'chat' && (wide || !settingsOpen) && (homeOpen ?? wide);
   useEffect(() => {
-    const resize = () => {
-      setWide(wideWorkspace.matches);
-      setShowHome(false);
-    };
-    wideWorkspace.addEventListener('change', resize);
-    return () => wideWorkspace.removeEventListener('change', resize);
+    const resize = () => setSize(workspaceSize());
+    window.addEventListener('resize', resize);
+    resize();
+    return () => window.removeEventListener('resize', resize);
   }, []);
+  const closeHome = () => {
+    setHomeOpen(wide ? false : undefined);
+    homeTrigger.current?.focus();
+  };
   const [pairPrompt, setPairPrompt] = useState<string>();
   useEffect(() => {
     void loadTownConnection()
@@ -294,7 +298,7 @@ function Workspace({
     navigate(view);
   };
   useEffect(() => {
-    setShowHome(false);
+    setHomeOpen(undefined);
     setDisplayName('');
     setStatus('connecting');
     setChatSource('');
@@ -325,7 +329,7 @@ function Workspace({
     }
   }, [connection]);
   const [resources] = useState(() => {
-    const transport = createTownAPI();
+    const transport = createTownAPI(connection.portalFetch ? connection : undefined);
     const scenes = new SceneStore();
     const town = new TownModel(
       transport.api,
@@ -533,7 +537,8 @@ function Workspace({
   const title = places().find(([key]) => key === route.view)?.[1] || t('chat');
   const activeTab = primaryTab(route.view);
   const home = tabs().some((tab) => tab.view === route.view);
-  const themedLogo = theme === 'dark' ? logoWhite : logo;
+  const canSplit = wide && !home;
+  const split = canSplit && splitOpen;
   const connectionLabel =
     status === 'offline'
       ? t('notConnected')
@@ -546,6 +551,7 @@ function Workspace({
       ? sharedText('mainChat')
       : currentScene?.scene_meta.scene_label;
   const openSettings = (tab: string) => {
+    if (!wide && panelOpen) closeHome();
     setSettingsTab(tab);
     navigate('settings');
   };
@@ -580,9 +586,12 @@ function Workspace({
         searchOpen={searchOpen}
         search={openSearch}
       />
-      <main className="web-main">
+      <main className="web-main" data-split={split || undefined}>
         <header className={`ios-header${route.view === 'chat' ? ' compact' : ''}`}>
           <div>
+            {canSplit && (
+              <SplitChatToggle expanded={split} onToggle={() => setSplitOpen(!splitOpen)} />
+            )}
             {!home && (
               <button
                 className="ios-back"
@@ -622,11 +631,12 @@ function Workspace({
             {route.view === 'chat' && (
               <button
                 ref={homeTrigger}
-                aria-expanded={docked ? panelOpen : showHome}
+                aria-expanded={panelOpen}
+                aria-haspopup={wide ? undefined : 'dialog'}
                 className="web-home-trigger"
                 aria-label="Being Home"
                 title="Being Home"
-                onClick={() => (docked ? setCollapsed(!collapsed) : setShowHome(true))}
+                onClick={() => (panelOpen ? closeHome() : setHomeOpen(true))}
               >
                 <Glyph name="person" />
               </button>
@@ -634,22 +644,15 @@ function Workspace({
             {route.view === 'chat' && (
               <button
                 className="ios-round-button ios-mobile-chat-menu"
+                aria-haspopup="dialog"
+                aria-expanded={chatActions}
                 aria-label={t('moreChatActions')}
                 onClick={() => setChatActions(true)}
               >
                 <Icon name="more" />
               </button>
             )}
-            {route.view === 'chat' ? (
-              <button
-                className="ios-header-avatar"
-                aria-label={commonText('settings')}
-                onClick={() => openSettings('general')}
-              >
-                <img src={themedLogo} alt="" />
-                <span className={`web-dot ${status === 'online' ? 'online' : ''}`} />
-              </button>
-            ) : route.view === 'town' ? (
+            {route.view === 'chat' ? null : route.view === 'town' ? (
               <button
                 className="ios-round-button"
                 aria-label={t('connectTown')}
@@ -669,9 +672,10 @@ function Workspace({
           </div>
         </header>
         <section
+          id="chat-view"
           className="web-chat"
           aria-busy={sceneSwitching}
-          hidden={route.view !== 'chat'}
+          hidden={route.view !== 'chat' && !split}
           aria-label={t('beingChat')}
         >
           {sceneGroup && sceneGroup.scenes.length > 1 && (
@@ -713,7 +717,7 @@ function Workspace({
             />
           )}
           {route.view === 'discover' && <DiscoverHome navigate={navigate} />}
-          <div className="web-town" hidden={home}>
+          <div id={size === 'phone' ? undefined : 'place-panel'} className="web-town" hidden={home}>
             <div className="ios-detail-description">
               {route.view === 'kits'
                 ? t('marketplaceIntro')
@@ -727,10 +731,9 @@ function Workspace({
       {panelOpen && (
         <HomePanel
           connection={connection}
-          close={() => {
-            setCollapsed(true);
-            homeTrigger.current?.focus();
-          }}
+          overlay={!wide}
+          onSectionChange={() => setHomeOpen(true)}
+          close={closeHome}
           profile={
             <BeingOrb
               key={sceneGroup?.active}
@@ -777,7 +780,12 @@ function Workspace({
                 {commonText('modelSettings')}
                 <Glyph name="chat-chevron-right" />
               </button>
-              <button onClick={() => post({ type: 'beings:chat-action', action: 'privacy' })}>
+              <button
+                onClick={() => {
+                  if (!wide) closeHome();
+                  post({ type: 'beings:chat-action', action: 'privacy' });
+                }}
+              >
                 <Glyph name="lucide-shield-check" />
                 {appText('privacy')}
                 <Glyph name="chat-chevron-right" />
@@ -804,9 +812,6 @@ function Workspace({
       {!(settingsOpen && settingsTab === 'town') && (
         <TownAuth model={town} pairPrompt={pairPrompt} />
       )}
-      {showHome && !docked && (
-        <HomePanel connection={connection} close={() => setShowHome(false)} />
-      )}
       <TownComposer model={town} />
       <Dialog
         open={chatActions}
@@ -824,6 +829,16 @@ function Workspace({
           />
         </div>
         <div className="ios-action-list">
+          <button
+            disabled={Boolean(refreshId) || sceneSwitching || !chatSource}
+            onClick={() => {
+              setChatActions(false);
+              refreshChat();
+            }}
+          >
+            <Glyph name="refresh" />
+            {refreshId ? t('refreshingChat') : t('refreshChat')}
+          </button>
           <button
             onClick={() => {
               setChatActions(false);
@@ -850,6 +865,26 @@ function Workspace({
           >
             <Icon name="info" />
             {t('aboutBeing')}
+          </button>
+          {reread && (
+            <button
+              onClick={() => {
+                setChatActions(false);
+                reread();
+              }}
+            >
+              <Glyph name="menu-help" />
+              {document.documentElement.lang.startsWith('zh') ? '重读来信' : 'Read letter again'}
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setChatActions(false);
+              (logout ?? signOut)();
+            }}
+          >
+            <Glyph name="menu-sign-out" />
+            {appText('signOut')}
           </button>
         </div>
       </Dialog>

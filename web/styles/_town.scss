@@ -1,19 +1,19 @@
 .web-town {
   container-type: inline-size;
   container-name: stage;
-  max-width: 1200px;
-  margin: auto;
+  min-width: 0;
 }
 
 .ios-detail-description {
-  padding: 20px 32px 0;
+  padding: 12px 18px 0;
   color: var(--ios-secondary);
   font-size: var(--font-sm);
   line-height: var(--lh-relaxed);
 }
 
 .web-town .town-content {
-  padding: 24px 32px;
+  max-width: none;
+  padding: 14px 18px;
 }
 
 .web-town #town-view {
@@ -120,8 +120,8 @@ dialog .dialog-footer {
 
 dialog button.primary,
 .web-town button.primary {
-  background: var(--ios-blue);
-  color: #fff;
+  background: var(--dialogue-primary);
+  color: var(--dialogue-on-primary);
   border-radius: var(--radius-compact);
 }
 
@@ -137,4 +137,84 @@ dialog button.primary,
   background: #333e;
   border-radius: var(--radius-compact);
   font-size: var(--font-sm);
+}
+
+.web-town .town-toolbar,
+.web-town .town-toolbar-utilities {
+  flex-wrap: wrap;
+}
+
+.web-town #town-search {
+  min-width: min(150px, 100%);
+}
+
+@media (min-width: 1024px) {
+  .web-main[data-split] {
+    display: grid;
+    grid-template-columns: clamp(320px, 36%, 640px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 8px;
+    background: transparent;
+    border: none;
+
+    .web-chat {
+      grid-area: 1 / 1 / 3 / 2;
+      min-width: 0;
+      overflow: hidden;
+      background: var(--ios-bg);
+      border: 1px solid var(--workspace-panel-border);
+      border-radius: 20px;
+    }
+    .ios-header,
+    .ios-scroll-page {
+      grid-column: 2;
+      min-width: 0;
+      background: var(--ios-bg);
+      border: 1px solid var(--workspace-panel-border);
+    }
+    .ios-header {
+      border-radius: 20px 20px 0 0;
+    }
+    .ios-scroll-page {
+      border-top: 0;
+      border-radius: 0 0 20px 20px;
+    }
+  }
+
+  .web-main .split-chat-toggle {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    &:hover {
+      background: var(--hover);
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+    }
+  }
+}
+
+@media (min-width: 761px) {
+  #place-panel.web-town {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+
+    #town-view:not(.paginated-view) {
+      overflow: auto;
+    }
+    #town-view {
+      flex: 1;
+      min-height: 0;
+    }
+    &:has(.paginated-view) .ios-detail-description {
+      display: none;
+    }
+  }
 }

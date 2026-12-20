@@ -182,10 +182,11 @@ export interface ChatViewProps {
   bridge: ChatBridge;
   keywordNavigation: boolean;
   mobileWeb: boolean;
+  compactActions?: boolean;
 }
 
 export function ChatMessages({
-  view: { state, runtime, bridge, keywordNavigation, mobileWeb },
+  view: { state, runtime, bridge, keywordNavigation, mobileWeb, compactActions },
   timelineItems,
   history,
   receipts,
@@ -622,7 +623,7 @@ export function ChatMessages({
                   )
                 }
                 copy={
-                  info.text && (
+                  !compactActions && info.text && (
                     <CopyMessage appearance="chat" text={info.text} copy={bridge.copyText} />
                   )
                 }
@@ -670,7 +671,7 @@ export function ChatMessages({
                           messageMenu.showMenu(
                             event.currentTarget,
                             { ...info, hasExtraActions },
-                            { more: true },
+                            { mode: compactActions ? 'compact' : 'more' },
                           )
                         }
                       >
@@ -835,6 +836,7 @@ export function ChatMessages({
       cancelledConnectorCards,
       keywordNavigation,
       mobileWeb,
+      compactActions,
       bridge,
       runtime,
     }),
@@ -848,6 +850,7 @@ export function ChatMessages({
       cancelledConnectorCards,
       keywordNavigation,
       mobileWeb,
+      compactActions,
       bridge,
       runtime,
     ],

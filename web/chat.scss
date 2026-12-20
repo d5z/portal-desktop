@@ -81,7 +81,9 @@ dialog.web-file-dialog {
     width: 100%;
     flex: 1;
     border: none;
+    min-height: 0;
     > iframe {
+      min-height: 0;
       flex: 1;
       width: 100%;
       border: 0;
@@ -89,6 +91,109 @@ dialog.web-file-dialog {
     > :is([role='alert'], [role='status']) {
       margin: auto;
       padding: 20px;
+    }
+  }
+}
+
+// The frame can be narrow even when the outer workspace has three columns.
+@media (max-width: 640px), (pointer: coarse) {
+  #app #composer-dock #input-area {
+    --chat-prompt-text-size: max(16px, var(--font-sm));
+    --chat-prompt-control-size: 44px;
+    --chat-prompt-inset: 7px;
+    #input-row :is(#input, [data-slot='composer-highlight']) {
+      font-size: var(--chat-prompt-text-size);
+    }
+  }
+  dialog.web-file-dialog[open] {
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    > header {
+      flex-shrink: 0;
+      padding: 4px 8px 4px 16px;
+      gap: 4px;
+      button {
+        min-height: 44px;
+        min-width: 44px;
+      }
+    }
+  }
+}
+
+// Keep the action trigger beside the bubble. The compact menu owns copy and time.
+@media (max-width: 760px) {
+  :root[data-chat-host='desktop'] #app #messages {
+    --chat-turn-gap: 14px;
+    --chat-message-group-gap: 10px;
+    --composer-reading-gap: 24px;
+    padding-inline: 14px;
+
+    .message:is(.user, .being) .message-bubble-row {
+      flex-wrap: nowrap;
+      column-gap: 2px;
+      .message-bubble-body {
+        min-width: 0;
+        flex-shrink: 1;
+      }
+      .message-action-space {
+        flex: 0 0 44px;
+        margin: 0;
+        align-self: flex-end;
+      }
+      .message-hover-time {
+        display: none;
+      }
+      .message-more {
+        width: 44px;
+        height: 44px;
+        color: var(--chat-secondary);
+      }
+    }
+  }
+
+  #app #composer-dock #input-area #pending-files.active {
+    margin-inline: 2px;
+  }
+
+  #app #composer-dock #pending-files .pending-file:not(.pending-file-image) {
+    max-width: min(100%, 320px);
+    .pending-file-content {
+      padding-right: 0;
+      padding-left: 6px;
+      gap: 4px;
+    }
+    .pending-file-label strong > span:first-child {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .pending-file-label strong {
+      font-size: 13px;
+      align-items: end;
+    }
+    .remove {
+      flex: 0 0 40px;
+      width: 40px;
+      height: 44px;
+    }
+  }
+}
+
+@media (max-height: 400px) and (max-width: 760px) {
+  :root[data-chat-host='desktop'] #app {
+    --chat-composer-bottom: 4px;
+    #messages {
+      --composer-reading-gap: 10px;
+    }
+    #composer-dock #input-area {
+      --chat-prompt-inset: 3px;
     }
   }
 }

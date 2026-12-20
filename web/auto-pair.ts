@@ -28,12 +28,13 @@ export class WebTownPairing {
       throw new Error(t('invalidPairingRequest'));
     if (this.attempt) throw new Error(t('pairingInProgressWaitForIt'));
     const connection = this.options.connection();
-    if (!connection?.token) throw new Error(t('connectBeforePairing'));
-    if (connection.name !== input.beingId) throw new Error(t('beingChanged'));
+    if (!connection?.portalFetch && !connection?.token) throw new Error(t('connectBeforePairing'));
+    if ((connection.beingId ?? connection.name) !== input.beingId) throw new Error(t('beingChanged'));
     const attempt = { id: input.requestId, controller: new AbortController() };
     this.attempt = attempt;
     const generation = this.options.generation();
     let timedOut = false;
+    let confirming = false;
     const timer = setTimeout(() => {
       timedOut = true;
       attempt.controller.abort();
@@ -58,21 +59,25 @@ export class WebTownPairing {
         { endpoint: resolved.api, token: connection.token },
         input.requestId,
         attempt.controller.signal,
-        this.options.fetcher,
+        resolved.portalFetch ?? this.options.fetcher,
         'town-web',
         prompt,
       );
       current();
+      confirming = true;
       const paired = await this.options.pair(
-        { beingId: connection.name, code },
+        { beingId: input.beingId, code },
         attempt.controller.signal,
       );
+      confirming = false;
       current();
       // Storage is synchronous: cancellation cannot interrupt a half-save.
       this.options.save(paired);
     } catch (error) {
-      if (timedOut) throw new Error(t('pairingTimeout'));
+      if (timedOut) throw new Error(t(confirming ? 'pairConfirmTimeout' : 'pairingTimeout'));
       if (attempt.controller.signal.aborted) throw new Error(t('automaticPairingCanceled'));
+      if (confirming && error instanceof Error)
+        throw new Error(t('pairConfirmFailed', { reason: error.message }));
       throw error;
     } finally {
       clearTimeout(timer);

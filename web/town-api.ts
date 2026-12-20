@@ -2,7 +2,7 @@ import { t } from './locales';
 import { TownClient, TOWN_ORIGIN, townRoute } from '../desktop/shared/town/client';
 import { TownLive } from '../desktop/shared/town/live';
 import type { TownServices, TownLiveState } from '../desktop/shared/town/types';
-import { readConnection, deploymentConnection } from './connection';
+import { readConnection, deploymentConnection, type WebConnection } from './connection';
 import { WebTownPairing } from './auto-pair';
 import { readCredential, writeCredential } from './credential-storage';
 import {
@@ -15,7 +15,8 @@ import {
 const KEY = 'town-web:town';
 type Credential = { token: string; beingId: string; display: string };
 const empty = (): Credential => ({ token: '', beingId: '', display: '' });
-export function createTownAPI(): { api: TownServices; dispose(): void } {
+export function createTownAPI(account?: WebConnection): { api: TownServices; dispose(): void } {
+  const chatConnection = account ? () => account : readConnection;
   let credential = empty();
   let storageKey = KEY;
   let disposed = false;
@@ -53,7 +54,7 @@ export function createTownAPI(): { api: TownServices; dispose(): void } {
   };
   const pairing = new WebTownPairing({
     prompt: async () => pairingPrompt(await connection),
-    connection: readConnection,
+    connection: chatConnection,
     resolve: deploymentConnection,
     generation: () => live.state.generation,
     pair: (input, signal) => client.pair(input, signal),
@@ -105,12 +106,14 @@ export function createTownAPI(): { api: TownServices; dispose(): void } {
     reconnectTown: async () => live.restart(),
     townAuth: async () => {
       await ready;
+      const chat = chatConnection();
+      const chatBeing = chat?.beingId ?? chat?.name;
       return {
         configured: Boolean(credential.token),
         beingId: live.state.beingId || credential.beingId,
         display: live.state.display || credential.display,
-        chatBeing: readConnection()?.name,
-        suggestedBeingId: readConnection()?.name,
+        chatBeing,
+        suggestedBeingId: chatBeing,
       };
     },
     pairTown: async (input) => {
@@ -148,9 +151,12 @@ export function createTownAPI(): { api: TownServices; dispose(): void } {
   const ready = connection.then((target) => {
     if (disposed) return;
     storageKey = townCredentialKey(target);
+    // Portal endpoints include both the account and Being identities.
+    if (account) storageKey += ':' + account.endpoint;
     try {
       // Only migrate legacy credentials for the original same-origin gateway.
-      const legacy = target.townOrigin === TOWN_ORIGIN && target.apiBase === location.origin;
+      const legacy =
+        !account && target.townOrigin === TOWN_ORIGIN && target.apiBase === location.origin;
       const saved = readCredential(storageKey) as Credential | null;
       const previous = legacy ? (readCredential(KEY) as Credential | null) : null;
       const restored = saved || previous;

@@ -15,15 +15,22 @@ const FileContent = lazy(() =>
 export function HomeFilePanel({
   store,
   openerPort,
+  dialog,
 }: {
   store: HomeLibrary;
   openerPort?: MessagePort;
+  dialog?: HTMLDialogElement | null;
 }) {
   const model = useModel(store);
   return (
     <DrawerPresence open={!!model.selected}>
       {model.selected && (
-        <SelectedFilePanel key={model.selected.path} model={model} openerPort={openerPort} />
+        <SelectedFilePanel
+          key={model.selected.path}
+          model={model}
+          openerPort={openerPort}
+          dialog={dialog}
+        />
       )}
     </DrawerPresence>
   );
@@ -31,16 +38,18 @@ export function HomeFilePanel({
 function SelectedFilePanel({
   model,
   openerPort,
+  dialog,
 }: {
   model: HomeLibrary;
   openerPort?: MessagePort;
+  dialog?: HTMLDialogElement | null;
 }) {
   const [source, setSource] = useState(false);
   const selected = model.selected!;
   if (selected.type === 'directory')
     return (
       <FilePreviewPanel
-        portal
+        portal={dialog ?? true}
         name={selected.name}
         path={selected.path}
         onClose={() => model.closePreview()}
@@ -84,7 +93,7 @@ function SelectedFilePanel({
   const extension = selected.name.split('.').pop()?.toLowerCase() || '';
   return (
     <FilePreviewPanel
-      portal
+      portal={dialog ?? true}
       name={selected.name}
       path={selected.path}
       onClose={() => model.closePreview()}

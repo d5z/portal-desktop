@@ -145,9 +145,13 @@ export const messages = {
     en: 'Town SSE: {failure}. Reconnecting. You can still read loaded content. Trace ID: {traceId}',
     zh: 'Town SSE {failure}，正在重连；已加载内容仍可阅读。 Trace ID：{traceId}',
   },
+  pairChatHttpError: {
+    en: 'Could not request a pairing code from Being (HTTP {status}).',
+    zh: '向 Being 请求配对码失败（HTTP {status}）。',
+  },
   pairCodeUnavailable: {
-    en: 'Could not get a pairing code from this chat. Pair manually.',
-    zh: '无法通过当前 Being 对话取得配对码，请使用手动配对。',
+    en: 'Being did not return a chat stream. Pair manually.',
+    zh: 'Being 未返回对话流，请使用手动配对。',
   },
   pairReplyInvalid: {
     en: 'The Being returned an invalid response. Pair manually.',

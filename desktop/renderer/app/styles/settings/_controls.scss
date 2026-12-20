@@ -525,14 +525,14 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .settings-inline-body button.primary:not(:disabled, [aria-disabled='true'], .danger) {
+  .settings-inline-body button.primary:not(.danger) {
     background: var(--dialogue-primary);
     color: var(--dialogue-on-primary);
     border-color: transparent;
-    &:hover {
+    &:hover:not(:disabled, [aria-disabled='true']) {
       background: var(--dialogue-hover);
     }
-    &:active {
+    &:active:not(:disabled, [aria-disabled='true']) {
       background: var(--dialogue-pressed);
     }
   }

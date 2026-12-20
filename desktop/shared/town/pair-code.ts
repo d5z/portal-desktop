@@ -12,12 +12,12 @@ export async function requestTownPairCode(
   connection: { endpoint: string; token: string },
   requestId: string,
   signal: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
   client = 'portal-desktop',
   prompt = townPairPrompt(),
 ): Promise<string> {
   const url = new URL(connection.endpoint + '/api/chat/stream');
-  url.searchParams.set('token', connection.token);
+  if (connection.token) url.searchParams.set('token', connection.token);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const abortRead = () => {
     void reader?.cancel().catch(() => {});
@@ -31,7 +31,8 @@ export async function requestTownPairCode(
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: prompt,
-        session_id: 'town-pair-' + requestId,
+        // Match the first Portal chat turn: send a scene without inventing a resume session.
+        ...(connection.token && { session_id: 'town-pair-' + requestId }),
         scene_id: 'town-pair-' + requestId,
         // i18n-ignore: stable scene label in the Heart pairing request.
         scene_meta: { client, scene_label: 'Town 配对' },
@@ -43,7 +44,9 @@ export async function requestTownPairCode(
       !response.headers.get('content-type')?.includes('text/event-stream')
     ) {
       await response.body?.cancel();
-      throw new PairingError(t('pairCodeUnavailable'));
+      throw new PairingError(
+        response.ok ? t('pairCodeUnavailable') : t('pairChatHttpError', { status: response.status }),
+      );
     }
     reader = response.body.getReader();
     signal.addEventListener('abort', abortRead, { once: true });

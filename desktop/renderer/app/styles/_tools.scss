@@ -142,16 +142,6 @@
   font-size: var(--font-ui);
 }
 
-/* Remote details already sit inside the catalog's scroll pane. */
-#place-panel .kit-catalog .tools-library .catalog-detail > .catalog-detail {
-  padding: 0;
-  border: 0;
-  min-height: 0;
-  max-height: none;
-  overflow: visible;
-  scrollbar-gutter: auto;
-}
-
 @container stage (max-width: 570px) {
   #place-panel .kit-catalog .plugin-library .catalog-split {
     grid-template-columns: minmax(0, 1fr);

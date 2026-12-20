@@ -37,12 +37,16 @@ export function HomePanel({
   details,
   actions,
   openApps,
+  overlay = false,
+  onSectionChange,
   embedded = false,
 }: {
   profile?: ReactNode;
   actions?: ReactNode;
   openApps?(): void;
   embedded?: boolean;
+  overlay?: boolean;
+  onSectionChange?(): void;
   details?: ReactNode;
   connection: WebConnection;
   close: () => void;
@@ -62,6 +66,7 @@ export function HomePanel({
       setMe(undefined);
       setError('');
     }
+    onSectionChange?.();
     setSection(next);
   };
   useEffect(() => {
@@ -99,7 +104,7 @@ export function HomePanel({
         </div>
       )}
       <div className="dialog-body">
-        {details ? (
+        {details && (
           <>
             {profile}
             <SegmentedTabs
@@ -115,23 +120,6 @@ export function HomePanel({
               }))}
             />
           </>
-        ) : (
-          !embedded && (
-            <div className="home-sections">
-              <SegmentedTabs
-                label={appText('beingInfoSections')}
-                choice
-                value={section === 'profile' ? 'apps' : section}
-                onChange={selectSection}
-                options={[
-                  { value: 'apps', label: t('homeApps') },
-                  { value: 'library', label: appText('library') },
-                  { value: 'computer', label: t('cloudComputer') },
-                ]}
-              />
-              {needsHome && refreshButton}
-            </div>
-          )
         )}
         <div
           className="web-home-content"
@@ -183,12 +171,18 @@ export function HomePanel({
     </>
   );
   if (embedded) return <div className="web-home-inline">{content}</div>;
-  return details ? (
+  return !overlay ? (
     <aside className="web-home web-home-docked" aria-labelledby="web-home-title">
       {content}
     </aside>
   ) : (
-    <Dialog open onClose={close} aria-labelledby="web-home-title" className="web-home">
+    <Dialog
+      open
+      id="web-home-dialog"
+      onClose={close}
+      aria-labelledby="web-home-title"
+      className="web-home web-home-docked"
+    >
       {content}
     </Dialog>
   );

@@ -256,3 +256,13 @@
   line-height: 36px;
   color: var(--secondary);
 }
+
+/* Remote details already sit inside the catalog's scroll pane. */
+#town-view.kit-catalog .tools-library .catalog-detail > .catalog-detail {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}

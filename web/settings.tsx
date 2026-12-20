@@ -71,6 +71,13 @@ export function WebSettings({
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
   }, []);
+  useEffect(() => {
+    if (!query)
+      document.getElementById('settings-tab-' + selected)?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+      });
+  }, [compact, selected, query]);
   const tabs = baseSettingsTabs().filter(
     (item) => item.id !== 'portal' && item.id !== 'work-agents',
   );
@@ -122,6 +129,9 @@ export function WebSettings({
           <button
             className="close"
             disabled={busy}
+            ref={(button) => {
+              if (button) button.autofocus = compact || matchMedia('(pointer: coarse)').matches;
+            }}
             id="close-client-settings"
             aria-label={t('closeSettings')}
             onClick={close}
