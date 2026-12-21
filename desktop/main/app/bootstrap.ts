@@ -3,6 +3,7 @@ import { t } from '../locales/app';
 import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { clearClientCache } from './cache';
+import { rememberClientProfile } from './profile';
 import { registerConfirmationIpc } from './confirmation';
 import { chatCacheScope } from '../../shared/chat/history';
 import { parseConnection } from '../chat/connection';
@@ -142,7 +143,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     shellURL,
     errorLog,
     exclusive,
-    canCleanup: () => Boolean(portal),
+    canCleanup: () => Boolean(proxy),
     cleanup: cleanupForQuit,
     resumeAfterFailedShutdown,
     cancelPairing: () => cancelTownPairing?.(),
@@ -194,14 +195,25 @@ export function createDesktopApplication(options: DesktopOptions) {
     const configuration = await loadDesktopConfiguration(errorLog, runtime);
     const { directory, binary, secretStorage, reusePreviousConfig } = configuration;
     let { startupNotice } = configuration;
+    let profileLoaded = startupNotice === undefined;
     store = configuration.store;
     const homeClient = new HomeClient(directory, secretStorage, (url) => shell.openExternal(url));
     try {
       await homeClient.load();
     } catch (error) {
+      profileLoaded = false;
       errorLog.report('home-account', error);
       homeClient.desktopLoginRequired = true;
     }
+    portal = new PortalSupervisor(directory);
+    background = new BackgroundPortal(directory);
+    const chat = await createDesktopChat({ directory, store, portal, background, errorLog });
+    proxy = chat.proxy;
+    const chatSessions = chat.sessions;
+    // Validate the local stores before pinning the profile, but pin it before
+    // signed-out Home cleanup can remove the connection used to select it.
+    if (!process.env.PORTAL_DESKTOP_USER_DATA && profileLoaded && chatSessions)
+      await rememberClientProfile(directory);
     const restoringHomeBinding =
       homeClient.authenticated && store.savedConnection?.homeAccountId === homeClient.accountId;
     if (homeClient.desktopRelinkRequired && !restoringHomeBinding)
@@ -269,9 +281,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       process.platform === 'win32' ? 'node.exe' : 'node',
     );
     kitInstaller = new KitInstaller(downloadFetch, runtime);
-    portal = new PortalSupervisor(directory);
     portal.on('log', (line) => errorLog.info('portal-output', line));
-    background = new BackgroundPortal(directory);
     background.onCandidateDiagnostics = (root, logs) =>
       errorLog.info('portal-rollback-candidate', JSON.stringify({ root, logs }));
     background.onCleanupError = (target, outcome, error) => {
@@ -292,9 +302,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       portal.state = { phase: 'error', message: startupNotice, logs: [] };
     }
     if (!background.state.supported) store.settings.backgroundEnabled = false;
-    const chat = await createDesktopChat({ directory, store, portal, background, errorLog });
-    proxy = chat.proxy;
-    const chatSessions = chat.sessions;
     const assets = options.assets;
     const desktopPlugins = createDesktopPlugins({
       directory,

@@ -21,3 +21,11 @@
 macOS 的兼容 ZIP 由同一份 Being.app 单独签名，保留旧更新器检查的内部可执行文件名。普通 DMG 和 ZIP 使用 Being。旧客户端原位替换后，菜单与窗口立即显示 Being。下次安装新版时，默认的 Portal Desktop.app 才改为 Being.app。若已有同名应用或用户改过目录名，则仍原位更新。新应用启动失败时恢复原有路径。
 
 Windows 安装程序沿用原有 GUID。覆盖旧安装时，保留用户对快捷方式的取舍，将原来指向本次安装的登录启动项改为 `Being.exe`，并额外提供旧更新器调用的 `portal-desktop.exe` 入口。新装与后续更新只保留 `Being.exe`。两端沿用原有用户目录、凭据和签名身份。
+
+## 本地数据验收
+
+从 Portal Desktop 0.1.21 升级到 Being 时，Electron 内部名称仍为 `portal-desktop`。旧版本默认使用 `appData/portal-desktop`，仅当连接文件只在 `appData/Beings` 中时沿用后者。更名不会创建 `appData/Being`。会话列表和 Chromium 历史缓存共用[选中的数据目录](work-storage.md#先定位目录)。
+
+分别从这两个目录原地升级，检查已登录状态下的凭据、主对话 ID 和自建会话，再退出登录并重启，核对目录未变。还要验证升级前已经退出登录的情况。用同一账号重新登录后检查原会话和历史。若两个目录都已有数据，保留原件，手动恢复前分别备份并核对账号、Being、环境和历史版本。启动过程不自动合并两份数据。
+
+运行 `pnpm test tests/app/client-profile.test.ts tests/app/main-startup.test.ts tests/updates` 检查目录选择、存储身份和更新流程。用 `node tests/updates/update-recovery-electron.mjs --windowed-en` 检查旧版安装记录的恢复。
