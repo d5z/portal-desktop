@@ -436,7 +436,7 @@ export function ChatMessages({
       item.role === 'being' &&
       (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
     const themePreview =
-      !mobileWeb && state.desktop && state.embedded && item.role === 'being' && !item.streaming
+      (mobileWeb || state.desktop) && state.embedded && item.role === 'being' && !item.streaming
         ? extractBeingThemePreview(item.text)
         : undefined;
     const attachment = hasAttachmentMessage(item);
@@ -812,9 +812,8 @@ export function ChatMessages({
                   ) : (
                     <p role="status">{t('invalidTheme')}</p>
                   ))}
-                {!state.desktop && cards}
               </MessageHoverRow>
-              {state.desktop && cards}
+              {cards}
             </ImageMessageTime.Provider>
           )}
         </div>

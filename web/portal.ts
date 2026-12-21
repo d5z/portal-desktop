@@ -49,7 +49,7 @@ export class PortalError extends Error {
     super('Portal ' + status);
   }
 }
-export async function portalRequest(
+async function portalResponse(
   portal: Portal,
   path: string,
   signal: AbortSignal,
@@ -79,7 +79,22 @@ export async function portalRequest(
       typeof data?.error === 'string' ? data.error : undefined,
     );
   }
+  return response;
+}
+
+export async function portalRequest(...args: Parameters<typeof portalResponse>) {
+  const response = await portalResponse(...args);
+  if (!response) return null;
   return response.status === 204 ? {} : response.json();
+}
+
+export function portalFileContent(portal: Portal, user: string, path: string, signal: AbortSignal) {
+  return portalResponse(
+    portal,
+    'api/v1/me/files/content?' + new URLSearchParams({ path }),
+    signal,
+    user,
+  );
 }
 export async function login(portal: Portal, signal: AbortSignal) {
   const { authorization_url } = await portalRequest(portal, 'auth/login', signal, undefined, {

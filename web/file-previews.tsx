@@ -1,6 +1,6 @@
 import { downloadBlob } from '../desktop/renderer/shared/services/attachment-transport';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { HOME_BASE_URL, type HomeFilePreview as FileData } from '../desktop/shared/home/api';
+import { type HomeFilePreview as FileData } from '../desktop/shared/home/api';
 import {
   HomeFileContent,
   OfficeCover,
@@ -15,7 +15,7 @@ import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { deliveryPreview } from '../desktop/renderer/shared/services/delivery-preview';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import type { WebConnection } from './connection';
-import { readFile } from './home';
+import { appHome, readFile } from './home';
 import { t } from './locales';
 
 export function WebFilePreviews({
@@ -52,7 +52,7 @@ export function WebFilePreviews({
       OfficeCover,
       scope: connection.endpoint,
       identityKey: connection.name,
-      showDirectory: () => window.open(HOME_BASE_URL, '_blank', 'noopener,noreferrer'),
+      showDirectory: () => window.open(appHome(connection), '_blank', 'noopener,noreferrer'),
     };
   }, [connection]);
   async function open(path: string, action = 'preview') {
@@ -113,7 +113,7 @@ export function WebFilePreviews({
             {opened.error ? (
               <div role="alert">
                 <p>{opened.error}</p>
-                <a href={HOME_BASE_URL} target="_blank" rel="noreferrer">
+                <a href={appHome(connection)} target="_blank" rel="noreferrer">
                   {t('openHome')} ↗
                 </a>
               </div>

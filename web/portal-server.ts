@@ -41,6 +41,7 @@ export function webSettings(dev: boolean, env = process.env, vite = false) {
 export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof webSettings>) {
   if (!sites.length) return;
   const routes = new Map<string, string>([
+    ['api/v1/me/files/content', 'GET'],
     ['auth/session', 'GET'],
     ['auth/login', 'POST'],
     ['auth/logout', 'POST'],

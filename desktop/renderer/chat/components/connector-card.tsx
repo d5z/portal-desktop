@@ -230,9 +230,11 @@ export function ConnectorCard({
       savedRecord?.name ??
       (action?.kind === 'connector_tool_enablement' || action?.kind === 'dev_feishu_tool_lookup'
         ? action.export
-        : isReauthorization
-          ? t('reauthorize')
-          : t('toolPermissions'));
+        : isConnection
+          ? t('connectApp')
+          : isReauthorization
+            ? t('reauthorize')
+            : t('toolPermissions'));
     const card: ChatConnectorCardState | undefined = expired
       ? { ...(current || { name: fallback, description: '' }), status: 'expired' }
       : current;
@@ -455,7 +457,7 @@ export function ConnectorCard({
   }, [results, cancelled, historySeq, nextExpiry]);
 
   if (cards.length === 0) return null;
-  if (!grouped && !cards.some((item) => item.card) && (isConnection || !failed)) {
+  if (!grouped && !cards.some((item) => item.card) && !failed) {
     const savedRecord = cards[0].savedRecord;
     return savedRecord ? <ConnectorRecord record={savedRecord} bridge={bridge} /> : null;
   }

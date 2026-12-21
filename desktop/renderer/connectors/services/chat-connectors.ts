@@ -26,6 +26,7 @@ import type { AppModel } from '../../app/models/app';
 import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
 
 export type BrowserConnectorClient = Pick<AppModel, 'chatReauthorizationIntents'> & {
+  verifyPortalBeing?: () => Promise<boolean>;
   resources: ConnectorResources;
   connection: { endpoint: string; being: string };
 };
@@ -126,6 +127,11 @@ async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
     reads.set(key, request);
     return request;
   };
+  // Portal endpoints identify an account and Being, not the underlying Heart origin.
+  if (browser && app.verifyPortalBeing) {
+    if (!(await app.verifyPortalBeing()) || !current()) return null;
+    return { resources, context, get };
+  }
   const heart = await get<HomeHeart>('heart');
   const matchingBeing = homeChat
     ? heart.configured && !heart.conflicted && !!home.chatBeingId

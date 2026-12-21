@@ -245,6 +245,11 @@ export function chatConnectorAction(value: unknown): ChatConnectorAction | undef
   };
 }
 
+function parseConnectionReference(value: unknown): ConnectionAction | undefined {
+  const release = typeof value === 'string' ? connection.exec(value)?.[1] : undefined;
+  if (release) return { kind: 'connect', releaseId: release.toLowerCase() };
+}
+
 export function connectorToolResults(
   names: readonly string[],
   results: readonly unknown[],
@@ -281,10 +286,6 @@ export function connectorToolResults(
       payloads.find((payload) => typeof payload[field] === 'string')?.[field] ??
       sources.map((source) => prefix.exec(source)?.[1]).find((value) => value !== undefined)
     );
-  };
-  const parseConnectionReference = (value: unknown): ConnectionAction | undefined => {
-    const release = typeof value === 'string' ? connection.exec(value)?.[1] : undefined;
-    if (release) return { kind: 'connect', releaseId: release.toLowerCase() };
   };
   const canEnable = names.some((name) =>
     ['kit_prepare_tool_enablement', 'kit_search_tools', 'kit_list_installed'].includes(name),
@@ -331,9 +332,26 @@ export function connectorToolResults(
   return cards;
 }
 
-/** Only a reply made entirely of install links can substitute for a tool result. */
+/** A standalone install reference can suggest a listed app. Never authorize or enable from text. */
 export function connectorInstallReply(text: string): ConnectionAction | undefined {
-  const parts = text.trim().split(/\s*\r?\n\s*/);
+  const reply = text.trim();
+  const json = /^`{3}(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n`{3}$/i.exec(reply)?.[1] ?? reply;
+  if (json.trimStart().startsWith('{') && json.includes('_connector_action_v1')) {
+    try {
+      const payload = object(JSON.parse(json));
+      const action = object(payload._connector_action_v1);
+      if (
+        Object.keys(payload).length === 1 &&
+        Object.keys(action).length === 2 &&
+        action.kind === 'connect'
+      )
+        return parseConnectionReference(action.reference);
+    } catch {
+      // Incomplete or malformed JSON remains ordinary message content.
+    }
+    return;
+  }
+  const parts = reply.split(/\s*\r?\n\s*/);
   const releases = new Set<string>();
   for (const part of parts) {
     const target =
