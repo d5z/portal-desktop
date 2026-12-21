@@ -763,6 +763,7 @@ function Workspace({
       </main>
       {panelOpen && (
         <HomePanel
+          signOut={logout ?? signOut}
           connection={connection}
           overlay={!wide}
           onSectionChange={() => setHomeOpen(true)}

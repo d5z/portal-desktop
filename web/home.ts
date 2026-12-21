@@ -1,3 +1,4 @@
+import { desktopURL, type DesktopTicket } from './desktop-ticket';
 import { appMethods, computerMethod } from './app-routes';
 import { PortalError, portalRequest } from './portal';
 import { loadDeployment } from './deployment';
@@ -303,7 +304,7 @@ export async function openComputer(
   computer: HomeComputer,
   signal: AbortSignal,
 ) {
-  const ticket = await computerRequest<{ ticket: string; connect_url: string; expires_at: string }>(
+  const ticket = await computerRequest<DesktopTicket>(
     connection,
     '/v1/me/computer/desktop-ticket',
     signal,
@@ -312,8 +313,7 @@ export async function openComputer(
   );
   const latest = await computerRequest<HomeComputer>(connection, '/v1/me/computer', signal);
   signal.throwIfAborted();
-  const base = appHome(connection);
-  const url = new URL(ticket.connect_url, base);
+  const url = desktopURL(appHome(connection), ticket);
   if (
     (!connection.portalAccount && !currentConnection(connection)) ||
     latest.status !== 'running' ||
@@ -321,15 +321,8 @@ export async function openComputer(
     latest.id !== computer.id ||
     latest.generation !== computer.generation ||
     latest.being_profile_id !== computer.being_profile_id ||
-    url.origin + url.pathname !== new URL('desktop/connect', base).href ||
-    url.hash ||
-    url.username ||
-    url.password ||
-    !ticket.ticket ||
-    url.searchParams.get('ticket') !== ticket.ticket ||
-    [...url.searchParams.keys()].join() !== 'ticket' ||
-    !(Date.parse(ticket.expires_at) > Date.now())
+    !url
   )
     throw Error(t('homeMismatch'));
-  return url.href;
+  return url;
 }

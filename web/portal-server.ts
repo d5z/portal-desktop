@@ -1,3 +1,4 @@
+export { attachComputerStream } from './computer-stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { appMethods, computerMethod } from './app-routes';
 import { Readable } from 'node:stream';

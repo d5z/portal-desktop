@@ -24,13 +24,13 @@ export async function copyRendererLicenses(output) {
   }
 }
 
-export async function writeWebLicenses(output, result) {
+export async function writeWebLicenses(output, result, serverModules = []) {
   const project = ['LICENSE', 'NOTICE'];
   const thirdParty = 'THIRD-PARTY-LICENSES.txt';
   for (const file of project) await copyFile(file, path.join(output, file));
   await copyRendererLicenses(output);
   const outputs = (Array.isArray(result) ? result : [result]).flatMap(bundle => bundle.output);
-  await writeThirdPartyLicenses(path.join(output, thirdParty), viteModules(outputs));
+  await writeThirdPartyLicenses(path.join(output, thirdParty), [...viteModules(outputs), ...serverModules]);
   return [...project, ...Object.keys(rendererLicenses), thirdParty];
 }
 

@@ -65,6 +65,7 @@ export const messages = {
     zh: '当前 Being 尚未开启云电脑。',
   },
   computerOff: { en: 'Not initialized', zh: '尚未初始化' },
+  previewFailed: { en: 'Preview unavailable', zh: '预览连接失败' },
   computerReady: { en: 'Running · Ready to connect', zh: '运行中 · 可以连接' },
   computerFailed: {
     en: 'Check pop-up permissions and refresh the computer status before retrying.',
