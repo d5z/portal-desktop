@@ -180,8 +180,8 @@ try {
       badge.top >= viewport.top && badge.bottom <= viewport.bottom;
   }), 'Older history loading status must appear at the top boundary when reached');
   olderPage.resolve();
-  await loading.waitFor({state:'detached'});
-  assert.equal(await messages.getAttribute('aria-busy'), 'false');
+  // A second prefetch can start between separate badge and aria-busy reads.
+  await frame.locator('#messages[aria-busy="false"]:not(:has(.history-page-loading))').waitFor();
   // Only wheel input. Cross the initial page and the cold-cache boundary.
   const seen=new Set();
   let peak=0;
