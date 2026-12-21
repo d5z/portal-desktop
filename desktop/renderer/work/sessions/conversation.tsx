@@ -339,6 +339,7 @@ export function WorkConversation({
                     <div className={styles.userMessage}>
                       <ChatMessageMarkdown
                         sent
+                        inlineFileLinks
                         content={draft}
                         className={styles.bubble}
                         onPlace={openPlace}

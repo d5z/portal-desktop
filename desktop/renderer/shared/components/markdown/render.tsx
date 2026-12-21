@@ -30,6 +30,7 @@ export interface MarkdownProps {
   richCode?: boolean;
   renderText?: (text: string) => ReactNode;
   fileLinks?: ReadonlyMap<string, string>;
+  inlineFileLinks?: boolean;
   renderLocalImage?: (path: string, alt: string) => ReactNode;
   leadingContent?: ReactNode;
   previewMarkdownCode?: boolean;
@@ -57,6 +58,7 @@ export function renderMarkdown(
     streaming,
     previewLocalFile,
     fileLinks,
+    inlineFileLinks,
     blockCache,
   }: Omit<MarkdownProps, 'content'> & {
     messageLayout: boolean;
@@ -71,6 +73,7 @@ export function renderMarkdown(
     renderText,
     previewLocalFile,
     fileLinks,
+    inlineFileLinks,
     richCode,
   });
   const firstContentToken = tokens.find((token) => token.type !== 'space');

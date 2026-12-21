@@ -84,7 +84,13 @@ export const WorkTurn = memo(
           </div>
         )}
         {text && (
-          <ChatMessageMarkdown sent content={text} className={styles.bubble} onPlace={onPlace} />
+          <ChatMessageMarkdown
+            sent
+            inlineFileLinks
+            content={text}
+            className={styles.bubble}
+            onPlace={onPlace}
+          />
         )}
       </div>
     );
@@ -156,6 +162,8 @@ export const WorkTurn = memo(
           arg: '',
           waitingForReply: !settledBlock && statusUnknown,
           status: settledBlock ? 'done' : status,
+          outcome:
+            !settledBlock && (status === 'error' || status === 'stopped') ? status : undefined,
           entries,
         }}
       />
@@ -242,9 +250,13 @@ export const WorkTurn = memo(
         {!active && !statusUnknown && task.status !== 'done' && !task.error && (
           <p className={styles.hint}>{workStatus[task.status]}</p>
         )}
-        {detail && !active && !statusUnknown && !steps.some((step) => step.kind === 'message') && (
-          <p className={styles.hint}>{t('noReplyHint')}</p>
-        )}
+        {detail &&
+          !active &&
+          !statusUnknown &&
+          !task.error &&
+          !steps.some((step) => step.kind === 'message') && (
+            <p className={styles.hint}>{t('noReplyHint')}</p>
+          )}
       </>
     );
     return (

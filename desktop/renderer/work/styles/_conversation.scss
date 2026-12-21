@@ -132,10 +132,14 @@
 .userMessage {
   @include chat-file-card.sent-colors;
 
-  --local-file-link-color: var(--theme-on-accent, var(--neutral-0));
-  --chat-message-surface: var(--chat-sent);
-  --chat-message-foreground: var(--theme-on-accent, var(--neutral-0));
-  --chat-message-inset: var(--chat-blue-inset);
+  --chat-message-surface: var(--dialogue-primary);
+  --chat-message-foreground: var(--dialogue-on-primary);
+  --local-file-link-color: var(--chat-message-foreground);
+  --chat-message-inset: color-mix(
+    in srgb,
+    var(--chat-message-surface),
+    var(--chat-message-foreground) 12%
+  );
 
   display: flex;
   flex-direction: column;

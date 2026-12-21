@@ -21,6 +21,17 @@ export async function runMessageLayout(page, output) {
   await reply.locator('pre').waitFor();
   const draft = chat.locator('#input');
   await draft.fill('补一个回归测试');
+  const bubbleColors = (el) => {
+    const { color, backgroundColor } = getComputedStyle(el);
+    return { color, backgroundColor };
+  };
+  const sent = chat.locator('.message.user .content');
+  const colors = {};
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(theme => window.workApp.setTheme(theme), theme);
+    await page.locator('#chat-frame[data-theme="' + theme + '"]').waitFor();
+    colors[theme] = await sent.evaluate(bubbleColors);
+  }
   const bubble = await reply.boundingBox();
   assert.ok(bubble.width <= 645, JSON.stringify(bubble));
   assert(await reply.locator('pre').evaluate((el) => el.scrollWidth > el.clientWidth));
@@ -120,6 +131,19 @@ export async function runMessageLayout(page, output) {
   const work = await workReply.evaluate(measure);
   checkFlow(work);
   assert(work.width > 760);
+  const request = page.getByLabel('你的消息', { exact: true }).locator('.chat-message-body');
+  const link = request.getByRole('button', { name: '发运清单', exact: true });
+  await link.waitFor();
+  await workReply.getByRole('button', { name: '预览文件：Work preview.html', exact: true }).waitFor();
+  assert.equal(await request.locator('[data-slot="file-card"]').count(), 0);
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(theme => window.workApp.setTheme(theme), theme);
+    await page.locator('html[data-theme="' + theme + '"]').waitFor({ state: 'attached' });
+    assert.deepEqual(await request.evaluate(bubbleColors), colors[theme]);
+    assert.equal((await link.evaluate(bubbleColors)).color, colors[theme].color);
+    assert.equal((await request.locator('code').evaluate(bubbleColors)).color, colors[theme].color);
+    await request.screenshot({ path: path.join(output, 'work-request-' + theme + '.png') });
+  }
   await capture('message-flow-work');
   const mountedWork = await workReply.elementHandle();
   await page.evaluate(() => window.workApp.openClientSettings());
@@ -128,5 +152,15 @@ export async function runMessageLayout(page, output) {
   assert.equal(await mountedWork.evaluate((el) => getComputedStyle(el).maxWidth), '70%');
   assert(Math.abs((await switchLayout(flow, mountedWork)) - work.width) < 1);
   assert(await group.isVisible());
+  await page.keyboard.press('Escape');
+  await group.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await request.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await link.focus();
+  assert((await request.evaluate(measure)).overflow <= 1);
+  await capture('message-flow-work-narrow');
+  await link.press('Enter');
+  await page.frameLocator('iframe[title="HTML 文件预览"]').getByRole('heading', { name: '工作报告预览' }).waitFor();
+  await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
   console.log('PASS message layout, keyboard, draft, reload, narrow code and Work');
 }
