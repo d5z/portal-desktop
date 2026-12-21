@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SplitChatToggle } from '../desktop/renderer/shared/components/split-chat-toggle';
 import { framePoint, keyModifiers } from '../desktop/renderer/home/input';
 import type { BrowserState, BrowserInput } from '../desktop/shared/home/viewer';
@@ -43,17 +43,20 @@ export default function ComputerPreview({
   const [control, setControl] = useState<BrowserState>();
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState(false);
-  function command(action: 'claim' | 'release' | 'renew' | 'input', input?: BrowserInput) {
-    const socket = channel.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    if (action === 'claim' || action === 'release') setWaiting(true);
-    socket.send(JSON.stringify({ action, input }));
-  }
-  function giveBack() {
+  const command = useCallback(
+    (action: 'claim' | 'release' | 'renew' | 'input', input?: BrowserInput) => {
+      const socket = channel.current;
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      if (action === 'claim' || action === 'release') setWaiting(true);
+      socket.send(JSON.stringify({ action, input }));
+    },
+    [],
+  );
+  const giveBack = useCallback(() => {
     command('release');
     setControl(undefined);
     setProblem(false);
-  }
+  }, [command]);
   function point(event: React.MouseEvent) {
     const el = screen.current?.querySelector('canvas,img');
     if (!el || !control) return;
@@ -78,12 +81,12 @@ export default function ComputerPreview({
     };
   }, [active]);
   const native = control?.view_mode === 'native';
-  function collapse() {
+  const collapse = useCallback(() => {
     if (!panel.current?.hasAttribute('data-computer-expanded')) return;
     giveBack();
     setLayout('preview');
     requestAnimationFrame(() => expandButton.current?.focus({ preventScroll: true }));
-  }
+  }, [giveBack]);
   useEffect(() => {
     const target = screen.current!;
     const url = new URL('api/v1/me/computer/preview', portal);
@@ -221,7 +224,7 @@ export default function ComputerPreview({
       clearTimeout(retry);
       release?.();
     };
-  }, [portal, user, id, generation, profile, revision]);
+  }, [portal, user, id, generation, profile, revision, command, giveBack, collapse]);
   return (
     <section
       ref={panel}

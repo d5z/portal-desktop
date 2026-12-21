@@ -22,7 +22,9 @@ export function selectWindowsBaseline(releases, current) {
     .sort((a, b) => compare(b.tag_name, a.tag_name))[0];
   if (!previous) throw new Error('No published historical release; a generated baseline cannot validate a release upgrade.');
   const version = previous.tag_name.slice(1);
-  const asset = `portal-desktop-${version}-windows-x64-Setup.exe`;
+  const suffix = `-${version}-windows-x64-Setup.exe`;
+  const asset = previous.assets?.some(item => item.name === 'Being' + suffix)
+    ? 'Being' + suffix : 'portal-desktop' + suffix;
   for (const name of [asset, 'SHA256SUMS.txt']) {
     if (previous.assets?.filter(item => item.name === name).length !== 1) throw new Error(`Historical release ${previous.tag_name} is missing a unique ${name}`);
   }

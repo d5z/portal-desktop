@@ -326,9 +326,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                             }}
                           >
                             <Icon name="menu-help" className="options-icon" />
-                            {document.documentElement.lang.startsWith('zh')
-                              ? '重读来信'
-                              : 'Read letter again'}
+                            {commonText('rereadLetter')}
                           </button>
                         )}
                         {app.api.home && (app.homeState?.authenticated || hasToken) && (

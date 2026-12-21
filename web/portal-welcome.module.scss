@@ -10,7 +10,7 @@
   grid-template-rows: 1fr auto;
   padding: 44px 3px 0 0;
 
-  :global(.web-options-trigger) svg {
+  .settingsTrigger svg {
     width: 28px;
     height: 28px;
   }
@@ -34,10 +34,10 @@
       padding-block: 84px 24px;
     }
   }
-  :global(.welcome-connect-arrow) {
+  .connectArrow {
     color: var(--workspace-panel, var(--bg));
   }
-  :global(.welcome-notice) {
+  .notice {
     color: var(--secondary);
     margin: 16px 0 0;
     font-size: 13px;
@@ -118,6 +118,7 @@
         padding-block: calc(92px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
       }
     }
+
     border: 0;
     border-radius: 0;
   }

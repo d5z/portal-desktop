@@ -1,5 +1,5 @@
 import { workInputReceipt } from '../../desktop/shared/work/prompts';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replay
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-antigravity-')));
   const cli = path.join(directory, 'agy');
   const endpoint = 'fixture';
+  const denied = 'Your current account is not eligible for Gemini Code Assist for individuals because it is not currently available in your location.';
   const initialPrompt = '任务：ACP task\n' + workInputReceipt;
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
   const adapter = new GeminiAdapter(path.join(directory, 'sessions'), '', undefined, [directory, path.dirname(process.execPath)]);
@@ -46,7 +47,7 @@ createInterface({input:process.stdin}).on('line', line => {
     return emit({id:running,result:{stopReason:'end_turn'}});
   }
   const reply = result => emit({id,result});
-  if (method === 'initialize') return reply({protocolVersion:1});
+  if (method === 'initialize') return reply({protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true}}});
   if (method === 'session/new' || method === 'session/resume') {
     resumed = method === 'session/resume';
     if (resumed && params.sessionId !== nativeId) process.exit(43);
@@ -61,13 +62,33 @@ createInterface({input:process.stdin}).on('line', line => {
   }
   if (method === 'session/load') {
     if (params.sessionId !== nativeId || params.cwd !== process.cwd()) process.exit(45);
-    for (const [sessionUpdate,text] of [['user_message_chunk',${JSON.stringify(initialPrompt)}],['agent_message_chunk','Native ACP history']])
+    const fs = require('node:fs');
+    const textInput = fs.existsSync('first-input') ? fs.readFileSync('first-input','utf8') : ${JSON.stringify(initialPrompt)};
+    const history = [['user_message_chunk',textInput],['agent_message_chunk','Native ACP history']];
+    if (fs.existsSync('denied-history') && !fs.existsSync('first-input')) {
+      history.push(['user_message_chunk','denied'],['agent_message_chunk','⚠ ' + ${JSON.stringify(denied)}]);
+      history.push(['user_message_chunk','external'],['agent_message_chunk','⚠ PERMISSION_DENIED (code 403): Access denied']);
+    }
+    for (const [sessionUpdate,text] of history)
       emit({method:'session/update',params:{sessionId:nativeId,update:{sessionUpdate,content:{type:'text',text}}}});
     return reply({});
   }
   if (method === 'session/prompt') {
     if (params.sessionId !== nativeId || params.prompt[0].type !== 'text') process.exit(44);
     if (config[0].currentValue !== 'gemini-example' || config[1].currentValue !== 'high') process.exit(47);
+    if (params.prompt[0].text.startsWith('inspect')) {
+      const fs = require('node:fs');
+      if (!resumed) fs.writeFileSync('first-input',params.prompt[0].text);
+      const image = params.prompt[1];
+      if (image?.type !== 'image' || image.mimeType !== 'image/png' || image.data !== 'AQID') process.exit(51);
+      const files = params.prompt[0].text.split('\\n').filter(line=>line.startsWith('{')).map(line=>JSON.parse(line).path);
+      if (files.length !== 3 || files.slice(1).map(file=>fs.readFileSync(file,'utf8')).join() !== 'first,second') process.exit(52);
+      if (params.prompt[0].text.startsWith('inspect retry') && !fs.existsSync('retry-input')) {
+        fs.writeFileSync('retry-input',params.prompt[0].text);
+        return reply({stopReason:'refusal'});
+      }
+      if (fs.existsSync('retry-input') && fs.readFileSync('retry-input','utf8') !== params.prompt[0].text) process.exit(53);
+    }
     if (params.prompt[0].text === 'ask') {
       if (process.argv.includes('--dangerously-skip-permissions')) process.exit(48);
       running=id;
@@ -76,6 +97,15 @@ createInterface({input:process.stdin}).on('line', line => {
     if (!process.argv.includes('--dangerously-skip-permissions')) process.exit(50);
     if (params.prompt[0].text === 'hold') { running = id; return; }
     const update = update => emit({method:'session/update',params:{sessionId:nativeId,update}});
+    if (params.prompt[0].text === 'denied') {
+      for (const text of ['\\n⚠ ', ${JSON.stringify(denied)}, '\\n'])
+        update({sessionUpdate:'agent_message_chunk',messageId:'warning',content:{type:'text',text}});
+      return reply({stopReason:'end_turn'});
+    }
+    if (params.prompt[0].text === 'discuss') {
+      update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'The server said HTTP 403 Forbidden. Example: ⚠ ' + ${JSON.stringify(denied)}}});
+      return reply({stopReason:'end_turn'});
+    }
     update({sessionUpdate:'tool_call',toolCallId:'tool-1',title:'read'});
     update({sessionUpdate:'tool_call_update',toolCallId:'tool-1',status:'completed',rawOutput:'ready'});
     for (const text of [resumed?'Resumed ':'New ','ACP answer'])
@@ -119,6 +149,66 @@ createInterface({input:process.stdin}).on('line', line => {
     expect(await active.json()).toEqual({ task_id, openInWork: true });
     expect((await request(`${resource}/cancel`, {})).status).toBe(200);
     expect((await turn()).task.status).toBe('cancelled');
+    expect((await request(`${resource}/messages`, { message: 'denied' })).status).toBe(200);
+    const failure = { status: 'failed', error: 'HTTP 403 · ' + denied };
+    await vi.waitFor(async () => expect((await turn()).task).toMatchObject(failure));
+    expect((await turn()).steps).toMatchObject([{kind:'started',input:'denied'}]);
+    const id = task_id.slice('agent_agv_'.length);
+    const file = path.join(directory, 'sessions', id + '.json');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved.turns.at(-1).task).toMatchObject(failure);
+    expect((await adapter.list(new Set([id]))).tasks[0]).toMatchObject({ ...failure, resultPreview: undefined });
+    network.bridge.invalidate();
+    await network.collectResults();
+    const receipt = (await network.snapshot()).results?.entries.find(row => row.id === saved.turns.at(-1).task.id);
+    expect(receipt).toMatchObject({status: 'failed', summary: failure.error});
+    expect(receipt?.files).toBeUndefined();
+    // A session saved by the old client should also reopen as failed.
+    const old = saved.turns.at(-1);
+    old.task.status = 'done';
+    delete old.task.error;
+    old.steps.push({kind: 'message', phase: 'final_answer', output: '⚠ ' + denied});
+    await writeFile(file, JSON.stringify(saved));
+    expect((await turn()).task).toMatchObject(failure);
+    await writeFile(path.join(directory, 'denied-history'), '');
+    const history = (await (await request(route, undefined, 'POST')).json()).detail.turns;
+    expect(history.at(-2)).toMatchObject({task: {...failure, id:old.task.id}, steps:[{kind:'started'}]});
+    expect(history.at(-1)).toMatchObject({
+      task:{status:'failed', error:'PERMISSION_DENIED (code 403): Access denied'}, steps:[{kind:'started'}],
+    });
+    expect((await request(`${resource}/messages`, { message: 'discuss' })).status).toBe(200);
+    await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'));
+    expect((await turn()).steps.at(-1).output).toContain('HTTP 403 Forbidden');
+    network.chooseFiles = async () => [
+      new File([Uint8Array.of(1,2,3)], '图片.png', {type:'image/png'}),
+      new File(['first'], '报告 1.txt'), new File(['second'], '报告 1.txt'),
+    ];
+    const attached = JSON.parse(await network.context('start-with-files', undefined, 'scene', {
+      project_id: project.id, executor: 'agv', modelSelection: {model:'gemini-example-high'}, message: 'inspect',
+    }));
+    const attachedResource = 'subagent/tasks/' + attached.task_id;
+    const attachedTurn = async () => (await (await request(attachedResource)).json()).turns.at(-1);
+    await vi.waitFor(async () => expect((await attachedTurn()).task.status).toBe('done'));
+    expect((await attachedTurn()).steps[0]).toMatchObject({input: 'inspect', attachments: [
+      {type:'localImage',name:'图片.png'}, {type:'file',name:'报告 1.txt'}, {type:'file',name:'报告 1.txt'},
+    ]});
+    const replay = await (await request('work/sessions/' + attached.task_id + '/open', undefined, 'POST')).json();
+    expect(replay.detail.turns).toHaveLength(1);
+    expect(replay.detail.turns[0].steps[0]).toEqual((await attachedTurn()).steps[0]);
+    expect(replay.detail.turns[0].steps[1].output).toBe('Native ACP history');
+    network.bridge.invalidate();
+    await network.context('send-with-files', undefined, 'scene', {task_id:attached.task_id, message:'inspect retry'});
+    await vi.waitFor(async () => expect((await attachedTurn()).task.status).toBe('failed'));
+    const failedInput = (await attachedTurn()).steps[0];
+    const textCopy = path.join(path.dirname(failedInput.attachments[0].path), '2-报告 1.txt');
+    await writeFile(textCopy, 'other');
+    expect((await request(attachedResource + '/retry', {})).status).toBe(409);
+    await rm(textCopy);
+    expect((await request(attachedResource + '/retry', {})).status).toBe(409);
+    await writeFile(textCopy, 'first');
+    expect((await request(attachedResource + '/retry', {})).status).toBe(201);
+    await vi.waitFor(async () => expect((await attachedTurn()).steps.at(-1).output).toBe('Resumed ACP answer'));
+    expect((await attachedTurn()).steps[0]).toMatchObject({input:'inspect retry', attachments:failedInput.attachments});
     adapter.confirmApproval=vi.fn(async()=>true);
     await network.bridge.setPermission('agv','ask');
     expect((await request(`${resource}/messages`,{message:'ask'})).status).toBe(200);
@@ -155,11 +245,19 @@ const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('0.32.1'); process.exit(0); }
 if (!args.includes('stream-json') || !args.includes('yolo')) process.exit(42);
 const message = readFileSync(0, 'utf8');
+if (message.includes('legacy.txt')) {
+  const file = JSON.parse(message.trim().split('\\n').at(-1)).path;
+  if (readFileSync(file, 'utf8') !== 'legacy content') process.exit(52);
+}
 if (message === 'auth error') { console.error('Please set an Auth method in fixture-private-path'); process.exit(41); }
 const session = '7657508f-c2ed-4be6-b98c-4a77681f71d0';
 const emit = event => console.log(JSON.stringify({ timestamp: new Date().toISOString(), ...event }));
 emit({ type: 'init', session_id: session });
-if (message === 'wait') { setInterval(() => {}, 1000); }
+if (message === 'denied') {
+  emit({ type: 'error', severity: 'error', message: 'HTTP 403 Forbidden' });
+  emit({ type: 'result', status: 'success' });
+}
+else if (message === 'wait') { setInterval(() => {}, 1000); }
 else {
   emit({ type: 'tool_use', tool_id: 'read-1', tool_name: 'read_file', parameters: { cwd: process.cwd() } });
   emit({ type: 'tool_result', tool_id: 'read-1', status: 'success', output: 'fixture' });
@@ -174,7 +272,7 @@ else {
     const connections = await request('work/agents');
     expect(connections.status).toBe(200);
     expect(await connections.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'agv', available: true, canExecute: true,
-      capabilities: { historyImport: false, steer: false } })]));
+      capabilities: { historyImport: false, steer: false, attachments: 'file' } })]));
     const imports = await request('work/imports');
     expect(imports.status).toBe(200);
     expect((await imports.json()).agents).toEqual([]);
@@ -200,10 +298,17 @@ else {
     expect((await request(`${resource}/messages`, { message: 'continue' })).status).toBe(200);
     await vi.waitFor(async () => expect((await lastTurn()).steps.at(-1)?.output).toBe('Resumed AGV result'));
     await vi.waitFor(async () => expect((await lastTurn()).task.status).toBe('done'));
+    network.chooseFiles = async () => [new File(['legacy content'], 'legacy.txt')];
+    network.bridge.invalidate();
+    await network.context('send-with-files', undefined, 'scene', {task_id});
+    await vi.waitFor(async () => expect((await lastTurn()).task.status).toBe('done'));
+    expect((await lastTurn()).steps[0]).toMatchObject({input:'请查看附件。', attachments:[{type:'file',name:'legacy.txt'}]});
     expect((await request(`${resource}/messages`, { message: 'wait' })).status).toBe(200);
     expect((await request(`${resource}/cancel`, {})).status).toBe(200);
     expect((await lastTurn()).task.status).toBe('cancelled');
 
+    expect((await request(`${resource}/messages`, { message: 'denied' })).status).toBe(200);
+    await vi.waitFor(async () => expect((await lastTurn()).task).toMatchObject({status:'failed',error:'HTTP 403 Forbidden'}));
     expect((await request(`${resource}/messages`, { message: 'auth error' })).status).toBe(200);
     await vi.waitFor(async () => expect((await lastTurn()).task).toMatchObject({ status: 'failed', error: '请在终端先登录 gemini，再重试此事项。' }));
     expect((await request('work/agents/agv', { enabled: false }, 'PATCH')).status).toBe(200);

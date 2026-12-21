@@ -149,12 +149,16 @@ export class UpdateChecker {
         throw new Error('Unexpected desktop update channel');
       }
       const asset = release.artifact;
+      const expectedName = assetName(version, this.platform, this.arch);
+      // The API can retain its historical asset keys during the rename.
+      // Neither the remote filename nor a redirect becomes a local path.
+      const legacyName = expectedName.replace(/^Being-/, 'portal-desktop-');
       if (
         !asset ||
         asset.platform !== this.platform ||
         asset.arch !== this.arch ||
         asset.kind !== (this.platform === 'darwin' ? 'archive' : 'installer') ||
-        asset.name !== assetName(version, this.platform, this.arch) ||
+        (asset.name !== expectedName && asset.name !== legacyName) ||
         !Number.isSafeInteger(asset.size) ||
         asset.size <= 0 ||
         asset.size > 1024 ** 3 ||

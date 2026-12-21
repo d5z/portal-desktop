@@ -15,7 +15,10 @@ export function updateNotificationShortcutIcon(
     writeShortcutLink(file: string, operation: 'update', options: ShortcutDetails): boolean;
   },
 ) {
-  const file = path.join(appData, 'Microsoft/Windows/Start Menu/Programs/Portal Desktop.lnk');
+  const file = path.join(
+    appData,
+    `Microsoft/Windows/Start Menu/Programs/${installer.executableName}.lnk`,
+  );
   let shortcut: ShortcutDetails;
   try {
     shortcut = shell.readShortcutLink(file);

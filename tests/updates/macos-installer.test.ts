@@ -27,13 +27,13 @@ async function temporary() {
   directories.push(root); return root;
 }
 async function appFixture(root: string, version: string, releaseVersion?: string) {
-  const app = path.join(root, 'Portal Desktop.app'), contents = path.join(app, 'Contents');
+  const app = path.join(root, 'Being.app'), contents = path.join(app, 'Contents');
   await mkdir(path.join(contents, 'MacOS'), { recursive: true });
   await mkdir(path.join(contents, 'Resources'));
   // System binaries can be arm64e; compile the same architecture as the client.
   const source = path.join(root, 'fixture.c');
   await writeFile(source, 'int main(void) { return 0; }\n');
-  const executable = path.join(contents, 'MacOS/Portal Desktop');
+  const executable = path.join(contents, 'MacOS/Being');
   await command('/usr/bin/clang', ['-arch', process.arch === 'x64' ? 'x86_64' : process.arch, source, '-o', executable]);
   await rm(source);
   const engine = path.join(contents, 'Resources/heart-portal');
@@ -43,7 +43,7 @@ async function appFixture(root: string, version: string, releaseVersion?: string
     clientVersion: version, releaseVersion, portalVersion: '0.8.2', platform: process.platform, arch: process.arch, sha256: digest(await readFile(engine)) }));
   await writeFile(path.join(contents, 'Resources/app.asar'), 'fixture UI');
   const plist = path.join(contents, 'Info.plist');
-  await writeFile(plist, JSON.stringify({ CFBundleIdentifier: 'town.beings.portal-desktop', CFBundleExecutable: 'Portal Desktop',
+  await writeFile(plist, JSON.stringify({ CFBundleIdentifier: 'town.beings.portal-desktop', CFBundleExecutable: 'Being',
     CFBundlePackageType: 'APPL', CFBundleShortVersionString: version, CFBundleVersion: version }));
   await command('/usr/bin/plutil', ['-convert', 'xml1', plist]);
   await command('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', app]);
@@ -133,14 +133,14 @@ mac('stages a signed ZIP without touching the installed app or profile; cancella
   const old = await readFile(path.join(current, 'Contents/Info.plist'));
   const { artifact, fetcher } = await archiveFixture(root, candidate);
   await expect(validateMacApp(candidate, '0.1.4-rc.1')).rejects.toThrow();
-  const handoff = await stageInstaller(profile, '0.1.4-rc.2', artifact, path.join(current, 'Contents/MacOS/Portal Desktop'), fetcher);
+  const handoff = await stageInstaller(profile, '0.1.4-rc.2', artifact, path.join(current, 'Contents/MacOS/Being'), fetcher);
   expect((await readdir(path.dirname(current))).some(name => name.startsWith('.portal-desktop-update-'))).toBe(true);
   expect(await readFile(path.join(current, 'Contents/Info.plist'))).toEqual(old);
   const stagedFiles = await readdir(path.join(profile, 'client-updates'), { recursive: true });
   expect(stagedFiles.some(name => name.endsWith('install.sh'))).toBe(true);
   expect(stagedFiles.some(name => name.endsWith('.zip'))).toBe(true);
   await handoff.discard();
-  expect(await readdir(path.dirname(current))).toEqual(['Portal Desktop.app']);
+  expect(await readdir(path.dirname(current))).toEqual(['Being.app']);
   expect(await readdir(path.join(profile, 'client-updates'))).toEqual([]);
   expect(await readFile(path.join(profile, 'connection.json'), 'utf8')).toBe('unchanged encrypted fixture');
 }, nativeTimeout);
@@ -153,12 +153,12 @@ mac('removes ZIPs after a successful restart and retains the most recent signed 
   for (const version of ['0.1.2', '0.1.3']) {
     const candidate = await appFixture(path.join(root, version), version);
     const { artifact, fetcher } = await archiveFixture(root, candidate);
-    await stageInstaller(profile, version, artifact, path.join(current, 'Contents/MacOS/Portal Desktop'), fetcher);
+    await stageInstaller(profile, version, artifact, path.join(current, 'Contents/MacOS/Being'), fetcher);
     const id = (await readdir(updates)).find(id => !backups.includes(id))!;
     backups.push(id);
     const attempt = path.join(updates, id);
     const stage = path.join(path.dirname(current), '.portal-desktop-update-' + id);
-    const archive = path.join(attempt, 'portal-desktop-' + version + '-macos-' + process.arch + '.zip');
+    const archive = path.join(attempt, 'Being-' + version + '-macos-' + process.arch + '.zip');
     const status = path.join(attempt, 'install-test.json');
     const script = (await readFile(path.join(attempt, 'install.sh'), 'utf8'))
       .replace('while kill -0 ' + process.pid, 'while false')
@@ -175,7 +175,7 @@ mac('removes ZIPs after a successful restart and retains the most recent signed 
     expect(await readFile(status, 'utf8')).toContain('completed');
   }
   expect(await readdir(path.dirname(current))).toEqual(expect.arrayContaining([
-    'Portal Desktop.app', '.portal-desktop-update-' + backups[1],
+    'Being.app', '.portal-desktop-update-' + backups[1],
   ]));
   expect(await readdir(path.dirname(current))).not.toContain('.portal-desktop-update-' + backups[0]);
 }, nativeTimeout);
@@ -186,12 +186,12 @@ mac('rejects corrupt downloads, modified UI, wrong versions and missing executab
   for (const failure of ['digest', 'ui', 'version', 'executable', 'engine']) {
     const candidate = await appFixture(path.join(root, failure), failure === 'version' ? '0.1.5' : '0.1.4');
     if (failure === 'ui') await writeFile(path.join(candidate, 'Contents/Resources/app.asar'), 'modified UI');
-    if (failure === 'executable') await rm(path.join(candidate, 'Contents/MacOS/Portal Desktop'));
+    if (failure === 'executable') await rm(path.join(candidate, 'Contents/MacOS/Being'));
     if (failure === 'engine') await writeFile(path.join(candidate, 'Contents/Resources/heart-portal'), 'corrupted engine');
     const { artifact, fetcher } = await archiveFixture(root, candidate, failure === 'digest');
     await expect(stageInstaller(path.join(root, 'profile'), '0.1.4', artifact,
-      path.join(current, 'Contents/MacOS/Portal Desktop'), fetcher)).rejects.toThrow();
-    expect(await readdir(path.dirname(current))).toEqual(['Portal Desktop.app']);
+      path.join(current, 'Contents/MacOS/Being'), fetcher)).rejects.toThrow();
+    expect(await readdir(path.dirname(current))).toEqual(['Being.app']);
     expect(await readdir(path.join(root, 'profile/client-updates'))).toEqual([]);
     await expect(validateMacApp(current, '0.1.3')).resolves.toMatchObject({ clientVersion: '0.1.3' });
   }
@@ -200,10 +200,10 @@ mac('rejects corrupt downloads, modified UI, wrong versions and missing executab
 mac('rejects translocated and read-only install locations before starting a download', async () => {
   const root = await temporary();
   const translocated = await appFixture(path.join(root, 'AppTranslocation/test'), '0.1.4');
-  await expect(macInstallLocation(path.join(translocated, 'Contents/MacOS/Portal Desktop'))).rejects.toThrow('应用程序');
+  await expect(macInstallLocation(path.join(translocated, 'Contents/MacOS/Being'))).rejects.toThrow('应用程序');
   const current = await appFixture(path.join(root, 'read-only'), '0.1.4');
   await chmod(path.dirname(current), 0o500);
-  try { await expect(macInstallLocation(path.join(current, 'Contents/MacOS/Portal Desktop'))).rejects.toThrow('不可写'); }
+  try { await expect(macInstallLocation(path.join(current, 'Contents/MacOS/Being'))).rejects.toThrow('不可写'); }
   finally { await chmod(path.dirname(current), 0o700); }
 }, nativeTimeout);
 
@@ -233,5 +233,32 @@ mac('waits for the old process, replaces once and restores the old app on move o
       expect((await readFile(calls, 'utf8')).trim().split('\n')).toEqual(scenario === 'success' ? ['new'] : scenario === 'launch-failure' ? ['new', 'old'] : ['old']);
       if (scenario === 'success') expect(await readFile(path.join(backup, 'version'), 'utf8')).toBe('old');
     } finally { old.kill(); child.kill(); }
+  }
+}, nativeTimeout);
+
+mac('renames the default legacy bundle on the next update and preserves both rollback and existing Being installations', async () => {
+  for (const scenario of ['success', 'conflict', 'rollback']) {
+    const root = await temporary();
+    const current = path.join(root, 'Portal Desktop.app'), next = path.join(root, 'Being.app');
+    const candidate = path.join(root, 'Candidate.app'), backup = path.join(root, 'Previous.app');
+    await mkdir(current); await mkdir(candidate);
+    await writeFile(path.join(current, 'version'), 'old');
+    await writeFile(path.join(candidate, 'version'), 'new');
+    if (scenario === 'conflict') { await mkdir(next); await writeFile(path.join(next, 'version'), 'other'); }
+    const script = path.join(root, 'install.sh');
+    const body = macInstallerScript(99999999, current, candidate, backup)
+      .replaceAll('/usr/bin/open', scenario === 'rollback' ? '/usr/bin/false' : '/usr/bin/true');
+    await writeFile(script, body);
+    if (scenario === 'rollback') {
+      await expect(command('/bin/sh', [script])).rejects.toThrow();
+      expect(await readFile(path.join(current, 'version'), 'utf8')).toBe('old');
+      expect(await readdir(root)).not.toContain('Being.app');
+    } else {
+      await command('/bin/sh', [script]);
+      expect(await readFile(path.join(backup, 'version'), 'utf8')).toBe('old');
+      expect(await readFile(path.join(next, 'version'), 'utf8')).toBe(scenario === 'conflict' ? 'other' : 'new');
+      if (scenario === 'conflict') expect(await readFile(path.join(current, 'version'), 'utf8')).toBe('new');
+      else expect(await readdir(root)).not.toContain('Portal Desktop.app');
+    }
   }
 }, nativeTimeout);

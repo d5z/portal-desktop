@@ -3,7 +3,12 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachmentAPI, attachComputerStream, portalServer, webSettings } from './attachment-api.mjs';
+import {
+  attachmentAPI,
+  attachComputerStream,
+  portalServer,
+  webSettings,
+} from './attachment-api.mjs';
 import { createProxy } from './proxy.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');

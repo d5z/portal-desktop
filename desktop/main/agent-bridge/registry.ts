@@ -9,7 +9,7 @@ import type {
   WorkRunPolicy,
 } from '../../shared/work/executor';
 import { AgentError, agentTaskId } from './protocol';
-import type { AgentAdapter, AgentDescriptor, AgentSnapshot } from './types';
+import type { AgentAdapter, AgentDescriptor, AgentFile, AgentSnapshot } from './types';
 import { workExecutionDisabled } from './permissions';
 
 // A live status is optional for Work summaries. Leave time for the caller to
@@ -286,12 +286,20 @@ export class AgentBridge {
     modelSelection?: WorkModelSelection,
     onCreated?: (nativeId: string, policy?: WorkRunPolicy) => Promise<void>,
     managedWorkspace?: boolean,
+    files?: AgentFile[],
   ) {
     const adapter = this.adapter(executor);
     if (!this.executionEnabled(executor)) throw new AgentError(workExecutionDisabled(), 403);
     const nativeId =
-      onCreated || managedWorkspace
-        ? await adapter.start(directory, message, modelSelection, onCreated, managedWorkspace)
+      onCreated || managedWorkspace || files
+        ? await adapter.start(
+            directory,
+            message,
+            modelSelection,
+            onCreated,
+            managedWorkspace,
+            ...(files ? [files] : []),
+          )
         : await adapter.start(directory, message, modelSelection);
     this.invalidate();
     return { task_id: agentTaskId(executor, nativeId) };
@@ -299,9 +307,14 @@ export class AgentBridge {
   async read(task: Pick<SceneTask, 'executor' | 'nativeId'>) {
     return this.adapter(task.executor!).read(task.nativeId!);
   }
-  async send(task: SceneTask, message: string, replayTurnId?: string) {
+  async send(task: SceneTask, message: string, replayTurnId?: string, files?: AgentFile[]) {
     if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled(), 403);
-    const turn = await this.adapter(task.executor!).send(task.nativeId!, message, replayTurnId);
+    const turn = await this.adapter(task.executor!).send(
+      task.nativeId!,
+      message,
+      replayTurnId,
+      ...(files ? [files] : []),
+    );
     this.invalidate();
     return turn;
   }

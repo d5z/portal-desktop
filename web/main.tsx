@@ -2,6 +2,7 @@ import { enablePortalMode } from './connection';
 import { PortalEntry } from './portal-entry';
 import { loadDeployment } from './deployment';
 import './language';
+import { t as appText } from '../desktop/renderer/locales/app';
 import { createRoot } from 'react-dom/client';
 import { WebApp } from './page';
 import './styles.scss';
@@ -21,5 +22,5 @@ try {
     ),
   );
 } catch {
-  root.render(<button onClick={() => location.reload()}>重新加载 / Reload</button>);
+  root.render(<button onClick={() => location.reload()}>{appText('reload')}</button>);
 }

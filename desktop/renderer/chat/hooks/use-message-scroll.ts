@@ -239,7 +239,9 @@ export function useMessageScroll(
     const target = pending.current && elements.current.get(pending.current.id);
     if (target && pending.current) {
       const { show } = pending.current;
-      pending.current = null;
+      // The estimated jump may have anchored a placeholder before the
+      // requested bubble mounted. Its position must not undo the final jump.
+      releaseAnchor();
       show(target);
     }
     // Preserve a surviving anchor before the next scroll event. On large

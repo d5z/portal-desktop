@@ -68,7 +68,7 @@ try {
         return Response.json({ update_available: true, release: {
           version: '99.0.0-rc.2', tag: 'v99.0.0-rc.2', channel: 'rc',
           artifact: { asset_id: 'fixture', platform: process.platform, arch: process.arch,
-            name: mac ? 'portal-desktop-99.0.0-rc.2-macos-' + process.arch + '.zip' : 'portal-desktop-99.0.0-rc.2-windows-x64-Setup.exe',
+            name: mac ? 'Being-99.0.0-rc.2-macos-' + process.arch + '.zip' : 'Being-99.0.0-rc.2-windows-x64-Setup.exe',
             kind: mac ? 'archive' : 'installer', size: 42, sha256: 'a'.repeat(64),
             download_url: 'https://beings.town/api/v1/desktop/releases/v99.0.0-rc.2/assets/fixture/download' },
         } });

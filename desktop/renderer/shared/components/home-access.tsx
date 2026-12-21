@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useEffectEvent, useCallback } from 'react';
 import {
   invitation,
   letterContent,
@@ -6,6 +6,8 @@ import {
   type Access,
   type AccountRequest,
 } from '../../../shared/home/onboarding';
+import { t } from '../locales/home-access';
+import { t as commonText } from '../locales/common';
 import { useLocale } from '../hooks/use-locale';
 import { StartupScreen } from './startup-screen';
 import styles from './home-access.module.scss';
@@ -33,15 +35,18 @@ export function useLetterPrompt(
   const stored = useMemo(() => (key ? storedLetterTime(key) : undefined), [key]);
   const readAt = access?.stage === 'ready' ? access.readAt : null;
   const at = record?.key === key ? record.at : stored;
-  function remember(time: number) {
-    const first = storedLetterTime(key) ?? time;
-    try {
-      localStorage.setItem(key, String(first));
-    } catch {
-      // Keep the row available in this tab if storage is disabled.
-    }
-    setRecord({ key, at: first });
-  }
+  const remember = useCallback(
+    (time: number) => {
+      const first = storedLetterTime(key) ?? time;
+      try {
+        localStorage.setItem(key, String(first));
+      } catch {
+        // Keep the row available in this tab if storage is disabled.
+      }
+      setRecord({ key, at: first });
+    },
+    [key],
+  );
   useEffect(() => {
     if (!key) return;
     if (at === undefined && readAt !== null) remember(readAt);
@@ -52,12 +57,16 @@ export function useLetterPrompt(
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, [key, at, readAt]);
+  }, [key, at, readAt, remember]);
   const placed = at ?? readAt;
   const prompt = !!key && placed === null;
+  const entry = useMemo(
+    () => (key && placed !== null ? { at: placed, unread: readAt === null } : null),
+    [key, placed, readAt],
+  );
   return {
     prompt,
-    entry: key && placed !== null ? { at: placed, unread: readAt === null } : null,
+    entry,
     dismiss: () => {
       if (prompt) remember(Date.now());
     },
@@ -87,7 +96,7 @@ export function HomeAccess({
   const [confirming, setConfirming] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'' | 'confirmation' | 'invitation'>('');
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -102,8 +111,7 @@ export function HomeAccess({
     try {
       await task();
     } catch {
-      if (alive.current)
-        setError(zh ? '暂时无法确认，请重试。' : 'Unable to confirm. Please retry.');
+      if (alive.current) setError('confirmation');
     } finally {
       if (alive.current) {
         setBusy(false);
@@ -123,25 +131,26 @@ export function HomeAccess({
     });
   }
   // Both hosts key HomeAccess by account, Being, stage and letter version.
+  const loadInitialLetter = useEffectEvent(loadLetter);
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void loadLetter();
+    void loadInitialLetter();
   }, []);
 
   const controls = (
     <footer>
       {close ? (
-        <button onClick={close}>{zh ? '返回对话' : 'Back to chat'}</button>
+        <button onClick={close}>{t('backToChat')}</button>
       ) : (
         <>
           <button disabled={busy} onClick={refresh}>
-            {zh ? '刷新' : 'Refresh'}
+            {commonText('refresh')}
           </button>
-          <button onClick={manage}>{zh ? '用户中心' : 'Account'}</button>
+          <button onClick={manage}>{t('account')}</button>
           <button disabled={busy} onClick={logout}>
-            {zh ? '退出登录' : 'Sign out'}
+            {t('signOut')}
           </button>
         </>
       )}
@@ -150,9 +159,9 @@ export function HomeAccess({
 
   if (confirming) {
     return (
-      <StartupScreen message={zh ? '正在同步阅读状态…' : 'Syncing reading status…'}>
+      <StartupScreen message={t('syncReadingStatus')}>
         <button className="secondary" onClick={refresh}>
-          {zh ? '刷新' : 'Refresh'}
+          {commonText('refresh')}
         </button>
       </StartupScreen>
     );
@@ -160,14 +169,11 @@ export function HomeAccess({
 
   if (access.stage === 'letter' || access.stage === 'ready') {
     if (!loaded) {
-      if (!error) return <StartupScreen message={zh ? '正在取信…' : 'Loading your letter…'} />;
+      if (!error) return <StartupScreen message={t('loadingLetter')} />;
       return (
-        <StartupScreen
-          loading={false}
-          message={zh ? '暂时无法取信，请重试。' : 'Could not load your letter. Please retry.'}
-        >
+        <StartupScreen loading={false} message={t('loadLetterFailed')}>
           <button className="secondary" onClick={() => void loadLetter()}>
-            {zh ? '重新取信' : 'Retry'}
+            {t('retryLetter')}
           </button>
           {controls}
         </StartupScreen>
@@ -200,18 +206,12 @@ export function HomeAccess({
   }
 
   const title = {
-    error: zh ? '暂时无法确认' : 'Unable to confirm access',
+    error: t('accessUnavailable'),
     restricted:
-      access.stage === 'restricted' && access.paused
-        ? zh
-          ? '资格已暂停'
-          : 'Access paused'
-        : zh
-          ? '需要邀请资格'
-          : 'Invitation required',
-    account: zh ? '请在用户中心核对档案或关联 Being' : 'Check your profile or link a Being',
-    waiting: zh ? '正在准备你的 Being' : 'Preparing your Being',
-    failed: zh ? '开通未成功' : 'Setup failed',
+      access.stage === 'restricted' && access.paused ? t('accessPaused') : t('invitationRequired'),
+    account: t('checkProfile'),
+    waiting: t('preparingBeing'),
+    failed: t('setupFailed'),
   };
   return (
     <main className={styles.screen}>
@@ -226,11 +226,7 @@ export function HomeAccess({
                   event.preventDefault();
                   const value = invitation(code);
                   if (!value) {
-                    setError(
-                      zh
-                        ? '请输入包含字母和数字的六位有效邀请码。'
-                        : 'Enter a valid six-character invitation code.',
-                    );
+                    setError('invitation');
                     return;
                   }
                   void act(async () => {
@@ -239,26 +235,28 @@ export function HomeAccess({
                 }}
               >
                 <input
-                  aria-label={zh ? '邀请码' : 'Invitation code'}
-                  placeholder={zh ? '六位邀请码' : 'Invitation code'}
+                  aria-label={t('invitationCode')}
+                  placeholder={t('invitationPlaceholder')}
                   autoComplete="off"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                 />
-                <button disabled={busy}>{zh ? '兑换邀请码' : 'Redeem'}</button>
+                <button disabled={busy}>{t('redeem')}</button>
               </form>
             )}
           </>
         )}
         {access.stage === 'waiting' && access.position != null && (
           <p>
-            {zh ? '排队位置' : 'Queue position'} · {access.position}
+            {t('queuePosition')} · {access.position}
           </p>
         )}
         {access.stage === 'failed' && (
           <p>{[access.order, access.error].filter(Boolean).join(' · ')}</p>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">{t(error === 'invitation' ? 'invalidInvitation' : 'confirmFailed')}</p>
+        )}
         {controls}
       </section>
     </main>

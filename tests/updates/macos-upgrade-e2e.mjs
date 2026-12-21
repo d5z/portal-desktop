@@ -27,7 +27,7 @@ async function until(label, predicate, timeout = 45_000) {
 async function clients() {
   const { stdout } = await execute('/bin/ps', ['-axo', 'pid=,comm=']);
   return stdout.split('\n').flatMap(line => {
-    const match = /^\s*(\d+)\s+(.+\/Contents\/MacOS\/Portal Desktop)$/.exec(line);
+    const match = /^\s*(\d+)\s+(.+\/Contents\/MacOS\/Being)$/.exec(line);
     return match ? [{ pid: Number(match[1]), executable: match[2] }] : [];
   });
 }
@@ -42,13 +42,13 @@ const archive = path.join(out, 'make/zip/darwin', process.arch, `${name}-${pkg.v
 const dmg = path.join(out, 'make', `${pkg.productName}-${pkg.version}-${process.arch}.dmg`);
 const expectedBundle = JSON.parse(await readFile(path.join(candidate, 'Contents/Resources/runtime-bundle.json'), 'utf8'));
 const releaseVersion = expectedBundle.releaseVersion ?? pkg.version;
-const archiveBytes = await readFile(archive), asset = `portal-desktop-${releaseVersion}-macos-${process.arch}.zip`;
+const archiveBytes = await readFile(archive), asset = `Being-${releaseVersion}-macos-${process.arch}.zip`;
 const sums = `${sha(archiveBytes)}  ${asset}\n`;
 const previousVersion = pkg.version.replace(/\d+$/, number => String(Number(number) - 1));
 assert.notEqual(previousVersion, pkg.version);
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "portal-upgrade 中文 ' ")));
 const profile = path.join(root, 'profile'), workspace = path.join(root, 'workspace'), kits = path.join(root, 'kits');
-const current = path.join(root, 'Applications/Portal Desktop.app'), executable = path.join(current, 'Contents/MacOS/Portal Desktop');
+const current = path.join(root, 'Applications/Being.app'), executable = path.join(current, 'Contents/MacOS/Being');
 let app, upgradedPid, relay, nextId = 0, passed = false, mountedDevice;
 const mount = path.join(root, 'mounted');
 const ownedPortalPids = new Set(), pending = new Map();

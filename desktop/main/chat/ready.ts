@@ -1,3 +1,4 @@
+import { chatHttpFailure, chatNetworkFailure } from '../../shared/chat/network';
 import { t } from '../locales/chat';
 import type { Connection } from './connection';
 import { upstreamRequest } from './proxy';
@@ -14,6 +15,8 @@ export async function verifyBeingConnection(
     route: string;
     status?: number;
     stage: string;
+    failure?: string;
+    code?: string;
     durationMs: number;
     ok: boolean;
   }) => void,
@@ -21,6 +24,9 @@ export async function verifyBeingConnection(
   if (!connection) throw new Error(t('beingMissing'));
   const request = upstreamRequest(new Request('beings://chat/api/status'), connection);
   const started = Date.now();
+  const signal = AbortSignal.timeout(8000);
+  let failure: string | undefined;
+  let code: string | undefined;
   let stage = 'request',
     statusCode: number | undefined,
     ok = false;
@@ -30,13 +36,18 @@ export async function verifyBeingConnection(
       redirect: 'error',
       credentials: 'omit',
       cache: 'no-store',
-      signal: AbortSignal.timeout(8000),
+      signal,
     });
     statusCode = response.status;
     stage = 'http';
-    if (response.status === 401 || response.status === 403)
-      throw new BeingStatusError(t('invalidCredentials'));
-    if (!response.ok || !response.body) throw new BeingStatusError(t('beingOffline'));
+    if (!response.ok) {
+      failure = chatHttpFailure(response.status);
+      if (failure === 'credentials') throw new BeingStatusError(t('invalidCredentials'));
+      if (failure === 'forbidden') throw new BeingStatusError(t('beingForbidden'));
+      if (failure === 'timeout') throw new BeingStatusError(t('beingTimeout'));
+      throw new BeingStatusError(t('beingOffline'));
+    }
+    if (!response.body) throw new BeingStatusError(t('invalidStatus'));
     stage = 'response-body';
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -64,14 +75,20 @@ export async function verifyBeingConnection(
     ok = true;
   } catch (error) {
     // Never surface a URL containing the saved token from network errors.
-    if (error instanceof BeingStatusError) throw error;
-    throw new Error(t('connectionUnverified'));
+    if (error instanceof BeingStatusError || error instanceof SyntaxError) {
+      failure ??= 'invalid-response';
+      throw error instanceof BeingStatusError ? error : new BeingStatusError(t('invalidStatus'));
+    }
+    ({ failure, code } = chatNetworkFailure(error, signal));
+    throw new Error(failure === 'timeout' ? t('beingTimeout') : t('connectionUnverified'));
   } finally {
     diagnostic?.({
       endpoint: connection.endpoint,
       route: '/api/status',
       status: statusCode,
       stage,
+      failure,
+      code,
       durationMs: Date.now() - started,
       ok,
     });

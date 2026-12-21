@@ -98,9 +98,14 @@ try {
   assert.equal(await msg('外部记录').count(), 0);
   await page.locator('#web-tab-computer').click();
   await button('启动云电脑').click();
-  await button('打开桌面').waitFor();
-  await button('停止云电脑').click();
-  await button('停止云电脑').click();
+  await page.getByRole('region', { name: '电脑实时视口' }).waitFor();
+  await button('电脑更多操作').click();
+  page.once('dialog', async dialog => {
+    assert.equal(dialog.type(), 'confirm');
+    assert.match(dialog.message(), /停止云电脑/);
+    await dialog.accept();
+  });
+  await button('停止电脑…').click();
   await button('启动云电脑').waitFor();
   console.log('Portal computer status, ensure, polling and stop passed');
   await picker.click();

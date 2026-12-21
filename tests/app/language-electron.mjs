@@ -40,6 +40,7 @@ try {
     const tag = english ? 'en-US' : 'zh-CN';
     await page.locator('#options-trigger').waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), tag);
+    assert.equal(await page.title(), 'Being');
     async function checkMenu(english) {
       if (process.platform === 'win32') return;
       const menu = await app.evaluate(({ Menu }) => Object.fromEntries(
@@ -47,6 +48,7 @@ try {
           item.label, item.submenu?.items.map(child => child.label),
         ]),
       ));
+      if (process.platform === 'darwin') assert(menu.Being.includes(english ? 'About Being' : '关于 Being'));
       const commands = english
         ? { Edit: 'Copy', View: 'Zoom In', Window: 'Minimize', Help: 'Check for Updates…' }
         : { 编辑: '复制', 视图: '放大', 窗口: '最小化', 帮助: '检查更新…' };

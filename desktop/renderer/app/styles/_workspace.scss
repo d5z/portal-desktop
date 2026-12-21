@@ -543,6 +543,12 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   min-height: 0;
   height: 0;
   border-radius: var(--panel-radius);
+
+  // Keep the edge blur rounded while the drawer resizes the chat frame.
+  > .chat-root,
+  > .chat-root > #app {
+    border-radius: inherit;
+  }
 }
 
 /* One navigation rail and one shared resize affordance across auxiliary panels. */

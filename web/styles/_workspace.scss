@@ -464,7 +464,7 @@
 // Share the desktop panel contents with the tablet drawer and phone page.
 dialog#web-home-dialog[open] {
   position: fixed;
-  inset: var(--web-viewport-offset, 0px) 0 auto auto;
+  inset: var(--web-viewport-offset, 0) 0 auto auto;
   margin: 0;
   width: min(420px, 100%);
   max-width: 100%;
@@ -522,6 +522,7 @@ dialog#web-home-dialog[open] {
     @media (max-width: 760px) {
       left: env(safe-area-inset-left);
     }
+
     width: auto;
     z-index: 2;
     border: none;
@@ -566,7 +567,9 @@ dialog#web-home-dialog[open] {
 
 @media (min-width: 1024px) {
   .web-app:has(> .web-home-docked [data-computer-expanded='wide']) {
-    > .web-main { display: none; }
+    > .web-main {
+      display: none;
+    }
     > .web-home-docked {
       flex: 1;
       margin-inline-start: 0;

@@ -20,6 +20,14 @@ export type AgentTurn = ({ turnId: string } | { requestId: string }) & {
 };
 export type AgentSessionLaunch =
   { kind: 'codex'; threadId: string } | { kind: 'work'; detail?: SubagentTaskDetail };
+/** Temporary uploads are available until start or send returns. */
+export interface AgentFile {
+  name: string;
+  filename: string;
+  mediaType?: string;
+  size: number;
+  sha256: string;
+}
 export interface AgentCliTurn {
   program: string;
   args: string[];
@@ -62,8 +70,14 @@ export interface AgentAdapter {
     modelSelection?: WorkModelSelection,
     onCreated?: (nativeId: string, policy?: WorkRunPolicy) => Promise<void>,
     managedWorkspace?: boolean,
+    files?: AgentFile[],
   ): Promise<string>;
-  send(id: string, message: string, replayTurnId?: string): Promise<AgentTurn | void>;
+  send(
+    id: string,
+    message: string,
+    replayTurnId?: string,
+    files?: AgentFile[],
+  ): Promise<AgentTurn | void>;
   steer?(id: string, message: string): Promise<void>;
   cancel(id: string): Promise<void>;
   connect?(): Promise<void>;

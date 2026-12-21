@@ -341,14 +341,20 @@ export function workSessionTransport(
     message: string,
   ) => {
     const images = files.filter((file) => workImageMime.test(file.type));
-    const uploads = files.filter((file) => !workImageMime.test(file.type));
+    const internal = executor === 'internal';
+    const uploads = internal ? files.filter((file) => !workImageMime.test(file.type)) : files;
+    checkWorkFiles('file', files);
     checkWorkFiles('image', images);
     const error = sessionPromptError(action, new TextEncoder().encode(message).byteLength, uploads);
     if (error) throw new Error(t('workRequestFailed', { status: 400, value: error }));
-    const attachments = await workPromptImages(images, dataURL);
+    const attachments = internal ? await workPromptImages(images, dataURL) : [];
     const fileReceipts: string[] = [];
     for (const file of uploads) {
       const query = new URLSearchParams({ filename: file.name, scene_id: sceneId ?? '' });
+      if (!internal) {
+        query.set('executor', executor);
+        if (workImageMime.test(file.type)) query.set('mediaType', file.type);
+      }
       const response = await transport(`beings://desktop${subagentUploadPath}?${query}`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/octet-stream' },

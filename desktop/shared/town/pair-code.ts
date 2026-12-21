@@ -45,7 +45,9 @@ export async function requestTownPairCode(
     ) {
       await response.body?.cancel();
       throw new PairingError(
-        response.ok ? t('pairCodeUnavailable') : t('pairChatHttpError', { status: response.status }),
+        response.ok
+          ? t('pairCodeUnavailable')
+          : t('pairChatHttpError', { status: response.status }),
       );
     }
     reader = response.body.getReader();

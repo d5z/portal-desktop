@@ -1,6 +1,8 @@
 import { translator } from '../../../shared/i18n';
 
 export const messages = {
+  beingBrand: { en: 'Being', zh: 'Being' },
+  rereadLetter: { en: 'Read letter again', zh: '重读来信' },
   deliveryFolder: { en: 'Folder · View contents', zh: '文件夹 · 查看内容' },
   deliveryPages: { en: '{count} pages', zh: '{count} 页' },
   deliverySheets: { en: '{count} sheets', zh: '{count} 个工作表' },

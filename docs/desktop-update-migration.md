@@ -1,0 +1,23 @@
+# Being 桌面客户端更新过渡
+
+[版本映射](../desktop/github-migration.json)仅用于最后一次 GitHub 更新。GitHub 标签 `v0.1.22` 指向候选版 `0.1.22-rc.4`。接口里的 `v0.1.22` 只代表真正的正式版，不能用这个标签向接口登记候选版。
+
+| 已安装版本 | 检查入口 | 更新服务应提供的版本和文件 |
+| --- | --- | --- |
+| 通过 GitHub 检查的 0.1.21 及更早版本 | GitHub Releases latest | 数字标签 `v0.1.22`、`portal-desktop-0.1.22-…` 和同一份发布中的 `SHA256SUMS.txt` |
+| 0.1.22 RC 1 至 RC 3 | 桌面接口，`channel=rc` | 固定返回 `v0.1.22-rc.4`，使用 `portal-desktop-0.1.22-rc.4-…` |
+| 0.1.22 RC 4 及后续 RC | 桌面接口，`channel=rc` | 更高的 RC，使用对应版本的 `Being-…` |
+| 正式版 0.1.22 及以后、Beta | 桌面接口，分别为 `stable`、`beta` | 仅返回同通道更高的版本 |
+
+## 发布
+
+1. 使用[发布工作流](../.github/workflows/release.yml)生成同一批签名包。需要 Windows 审核时，在[审核完成的工作流](../.github/workflows/publish-existing.yml)中取最终产物。GitHub 保留数字文件名的兼容下载，正常下载链接使用 Being。后续版本只通过桌面接口发布，保留 GitHub 的最后一次迁移入口。
+2. 将工作流产物 `desktop-api-v0.1.22-rc.4` 中的三个兼容文件登记到接口的 RC 4 版本。macOS 使用 `portal-desktop-0.1.22-rc.4-macos-{arm64,x64}.zip`，Windows 使用 `portal-desktop-0.1.22-rc.4-windows-x64-Setup.exe`。大小取对应文件的实际字节数，SHA-256 取该目录的校验清单。工作流只生成接口用的文件，不会修改线上服务。
+3. 在发布后续 RC 前，在服务端按 `current_version` 保留 RC 1 至 RC 3 的过渡规则。旧版只接受旧文件名，不能直接跳过 RC 4。旧 RC 即使请求 `stable` 也应返回 `update_available: false`，避免切换通道。没有符合条件的版本时，同样返回无更新。
+4. 核对 `GET /api/v1/desktop/updates?platform=darwin&arch=arm64&current_version=0.1.22-rc.3&channel=rc`，再分别替换为 Intel Mac 和 Windows x64。检查返回的版本、通道、文件名、大小、校验和和下载地址。用 RC 4 重查应看不到自身。用正式版重查不应收到 RC。客户端下载地址必须为 `https://beings.town/api/v1/desktop/releases/{tag}/assets/{asset_id}/download`。
+
+## 安装与恢复
+
+macOS 的兼容 ZIP 由同一份 Being.app 单独签名，保留旧更新器检查的内部可执行文件名。普通 DMG 和 ZIP 使用 Being。旧客户端原位替换后，菜单与窗口立即显示 Being。下次安装新版时，默认的 Portal Desktop.app 才改为 Being.app。若已有同名应用或用户改过目录名，则仍原位更新。新应用启动失败时恢复原有路径。
+
+Windows 安装程序沿用原有 GUID。覆盖旧安装时，保留用户对快捷方式的取舍，将原来指向本次安装的登录启动项改为 `Being.exe`，并额外提供旧更新器调用的 `portal-desktop.exe` 入口。新装与后续更新只保留 `Being.exe`。两端沿用原有用户目录、凭据和签名身份。

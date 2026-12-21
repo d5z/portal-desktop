@@ -6,7 +6,10 @@ import { GuideDelivery, fitsInlineGuide } from '../../shared/chat/guide';
 import { portalGuide } from '../../shared/chat/portal-context';
 import type { Connection } from './connection';
 
-export function sceneKey(connection: Connection, sceneId: string) {
+export function sceneKey(
+  connection: Pick<Connection, 'endpoint' | 'homeAccountId'>,
+  sceneId: string,
+) {
   return JSON.stringify([connection.endpoint, connection.homeAccountId, sceneId]);
 }
 

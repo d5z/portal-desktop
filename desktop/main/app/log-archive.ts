@@ -27,7 +27,7 @@ export async function createLogArchive(options: {
   await mkdir(options.destination, { recursive: true });
   const file = path.join(
     options.destination,
-    `Portal-Desktop-logs-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.zip`,
+    `Being-logs-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.zip`,
   );
   const temporary = file + '.tmp';
   const output = await open(temporary, 'wx', 0o600);

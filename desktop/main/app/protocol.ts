@@ -8,6 +8,7 @@ import path from 'node:path';
 import { privacyRoute } from '../../shared/home/privacy';
 import { connectorResourceMethods } from '../../shared/home/connectors';
 import { HOME_CHAT_PATH } from '../../shared/home/api';
+import { chatFailureHeader } from '../../shared/chat/network';
 import { chatRoutes } from '../chat/proxy';
 import { homeChatMethods } from '../home/chat';
 import { attachmentRoute } from '../chat/attachments';
@@ -170,7 +171,7 @@ export function createLocalRequestHandler(
       resultHeaders.append('Vary', 'Origin');
       resultHeaders.set(
         'Access-Control-Expose-Headers',
-        'Content-Range, Content-Disposition, X-History-Epoch',
+        `Content-Range, Content-Disposition, X-History-Epoch, ${chatFailureHeader}`,
       );
       return new Response(response.body, {
         status: response.status,

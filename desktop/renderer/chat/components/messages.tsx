@@ -623,7 +623,8 @@ export function ChatMessages({
                   )
                 }
                 copy={
-                  !compactActions && info.text && (
+                  !compactActions &&
+                  info.text && (
                     <CopyMessage appearance="chat" text={info.text} copy={bridge.copyText} />
                   )
                 }

@@ -58,7 +58,7 @@ try {
   await window.loadURL('beings://chat/?scene_id='+scene.scene_id+'&scene_label='+encodeURIComponent(scene.scene_meta.scene_label)+'&history_scope='+encodeURIComponent(connection.endpoint));
  }).catch(error=>{require('node:fs').writeFileSync('/tmp/town-live-start-error.log',error.message);app.exit(1);});
  `},bundle:true,platform:'node',external:['electron'],outfile:path.join(directory,'main.cjs')});
- await writeFile(path.join(directory,'package.json'),JSON.stringify({name:'portal-desktop',productName:'Portal Desktop',main:'main.cjs'}));
+ await writeFile(path.join(directory,'package.json'),JSON.stringify({name:'portal-desktop',productName:'Being',main:'main.cjs'}));
  app=await electron.launch({args:[directory]});
  app.process().stderr.on('data',data=>{const text=String(data);if(/Error|exception|fatal/i.test(text))console.log(text.replace(/https?:[^\s]+/g,'[url]'));});
  const page=await app.firstWindow();page.setDefaultTimeout(20000);await page.locator('#input').waitFor();

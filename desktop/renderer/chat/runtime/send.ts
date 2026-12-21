@@ -1,3 +1,4 @@
+import type { chatResponseFailure } from '../../../shared/chat/network';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import type { StreamContext, StreamOptions } from './types';
 import { imagePreviews } from '../attachments/services/image-previews';
@@ -12,6 +13,25 @@ import type { createComposerDraft } from './composer-draft';
 import type { createTranscript } from './transcript';
 import type { createReplyWait } from './reply-wait';
 import type { createHistorySync } from '../history/sync';
+
+function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, status: number) {
+  switch (failure) {
+    case 'timeout':
+      return t('sendTimeout');
+    case 'network':
+      return t('sendNetworkError');
+    case 'credentials':
+      return t('invalidCredentialsReconnectToBeing');
+    case 'forbidden':
+      return t('sendForbidden');
+    case 'disconnected':
+      return t('connectBeforeSending');
+    case 'client':
+      return t('chatUnavailable');
+    case 'http':
+      if (status >= 500) return t('sendServiceError', { status });
+  }
+}
 
 type StreamSendOptions = ChatSendOptions & {
   guide?: string;
@@ -165,7 +185,13 @@ export function createMessageSender(
     }));
   }
   function markInlineFiles(message: Message | null | undefined, accepted: boolean) {
-    if (state.desktop || message?.attachmentRef || !message?.attachmentUploads || message.attachmentViews?.length) return;
+    if (
+      state.desktop ||
+      message?.attachmentRef ||
+      !message?.attachmentUploads ||
+      message.attachmentViews?.length
+    )
+      return;
     for (const file of message.attachmentUploads)
       file.progress = {
         phase: accepted ? 'complete' : 'failed',
@@ -244,17 +270,22 @@ export function createMessageSender(
     } catch (e) {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
       markInlineFiles(localMessage, false);
-      console.warn('splice send failed:', e);
-      if (!sendOptions.attachmentDelivery)
-        addMessageNotice(t('deliveryUnconfirmedCheckHistory'), localMessage);
+      if (!sendOptions.attachmentDelivery && !lifetime.aborted)
+        addMessageNotice(
+          e instanceof Error && e.name === 'TimeoutError'
+            ? '⚠ ' + t('sendTimeout')
+            : t('deliveryUnconfirmedCheckHistory'),
+          localMessage,
+        );
       return;
     }
+    const failure = transport.responseFailure(res);
     if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
+        res.ok ? 'accepted' : res.status >= 500 || failure === 'cancelled' ? 'unknown' : 'failed',
       );
     if (res.status === 202 || (res.ok && res.body)) {
       // Follow-ups may be admitted out of order. Only a newer accepted send
@@ -319,8 +350,13 @@ export function createMessageSender(
       return;
     }
     res.body?.cancel().catch(() => {});
-    if (!sendOptions.attachmentDelivery)
-      addMessageNotice(t('serviceUnavailableWarning'), localMessage);
+    if (!sendOptions.attachmentDelivery && !lifetime.aborted && failure !== 'cancelled') {
+      const failureHint = sendFailureHint(failure, res.status);
+      addMessageNotice(
+        failureHint ? '⚠ ' + failureHint : t('serviceUnavailableWarning'),
+        localMessage,
+      );
+    }
   }
 
   async function send(
@@ -497,6 +533,14 @@ export function createMessageSender(
         turn.pendingReply = null;
         return releasePost();
       }
+      if (e instanceof Error && e.name === 'TimeoutError') {
+        clearFetchRetryStatus();
+        turn.pendingReply = null;
+        stopCatchUpWatcher();
+        addMessageNotice('⚠ ' + t('sendTimeout'), localMessage);
+        setStatus('error');
+        return releasePost();
+      }
       handleStreamError(e, msg, filesToSend, guide, localMessage);
       finalizeSendCleanup();
       return;
@@ -511,12 +555,13 @@ export function createMessageSender(
       res.body?.cancel().catch(() => {});
       return;
     }
+    const failure = transport.responseFailure(res);
     if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
       await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
+        res.ok ? 'accepted' : res.status >= 500 || failure === 'cancelled' ? 'unknown' : 'failed',
       );
     // Both recording delivery and reading an error body can outlive this POST.
     const error =
@@ -531,6 +576,10 @@ export function createMessageSender(
     // A newer 202 can still need this POST's SSE reader, but owns the wait.
     if (request < admitted && (res.status === 202 || !res.ok || !res.body)) {
       res.body?.cancel().catch(() => {});
+      return releasePost();
+    }
+    if (failure === 'cancelled') {
+      turn.pendingReply = null;
       return releasePost();
     }
     if (workRequest && res.status >= 500) return reconcileWork();
@@ -555,7 +604,8 @@ export function createMessageSender(
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {
-        const reason = error.trim() || t('serviceUnavailable');
+        const reason =
+          sendFailureHint(failure, res.status) || error.trim() || t('serviceUnavailable');
         if (state.desktop && !workRequest && res.status < 500)
           addSendFailureMessage(msg, filesToSend, guide, localMessage, reason);
         else addMessageNotice('⚠ ' + reason, localMessage);

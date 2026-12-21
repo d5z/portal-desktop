@@ -1,3 +1,4 @@
+import { t } from '../locales/common';
 import type { ReactNode } from 'react';
 import logo from '../../../../resources/branding/logo.png';
 import logoWhite from '../../../../resources/branding/logo-white.png';
@@ -26,8 +27,14 @@ export function StartupScreen({
       hidden={hidden}
     >
       <div className="startup-content">
-        <img className="town-logo-light" src={logo} alt="Being" width={56} height={56} />
-        <img className="town-logo-dark" src={logoWhite} alt="Being" width={56} height={56} />
+        <img className="town-logo-light" src={logo} alt={t('beingBrand')} width={56} height={56} />
+        <img
+          className="town-logo-dark"
+          src={logoWhite}
+          alt={t('beingBrand')}
+          width={56}
+          height={56}
+        />
         <span
           id={desktopStartup ? 'startup-spinner' : undefined}
           className="startup-spinner"

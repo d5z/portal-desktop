@@ -1,4 +1,4 @@
-:global(.being-computer-screen):has(> .preview) {
+div:has(> .preview) {
   position: relative;
   > :not(.preview) {
     display: none;
@@ -32,6 +32,7 @@ section.preview {
     }
     &[data-control='true'] .viewport {
       pointer-events: auto;
+
       // Keep noVNC in view-only mode. The viewport sends validated Home input.
       > * {
         pointer-events: none;
@@ -83,7 +84,7 @@ section.preview {
     svg {
       width: 20px;
       height: 20px;
-      stroke: currentColor;
+      stroke: currentcolor;
     }
   }
   .bar {
@@ -136,7 +137,7 @@ section.preview {
     svg {
       width: 16px;
       height: 16px;
-      stroke: currentColor;
+      stroke: currentcolor;
     }
   }
   @media (hover: hover) {

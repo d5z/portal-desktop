@@ -85,7 +85,12 @@ if (messageLayout) {
     {seq:1,scene_id:'scene-main',role:'user',content:'查一下导出报告时偶发的空指针异常。'},
     {seq:2,scene_id:'scene-main',role:'being',from:'final',content:report},
   );
-  details.sub_report.steps.at(-1).output = report;
+  details.sub_report.steps[0].input = [
+    '任务：多仓发运核对',
+    '按订单号去重，排除取消，核算各仓净量和总净量。',
+    '请生成 `汇总报告.md`（正文中必须有相对链接 [发运清单](<results/Work preview.html>)），并附上核对结果。',
+  ].join('\n');
+  details.sub_report.steps.at(-1).output = report + '\n\n[发运清单](<results/Work preview.html>)';
 }
 const server=createServer(async(req,res)=>{
   let body=''; for await(const chunk of req) body+=chunk;
@@ -2801,6 +2806,7 @@ workTest: try {
   await directRow.click();
   await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'查看执行',exact:true}).click();
   await page.waitForFunction(()=>window.workApp.work.selectedId==='sub_failed' && window.workApp.work.details.some(detail=>detail.taskId==='sub_failed'));
+  await page.locator('[data-turn-id="sub_failed"] .run-activity[data-outcome="error"]').waitFor();
   await openAllTasks();
   await openSidebar();
   await goalsView.click();

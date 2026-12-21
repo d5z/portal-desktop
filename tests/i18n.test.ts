@@ -395,7 +395,7 @@ test('client copy lives in feature catalogs', () => {
   const fixedLabels = new Set([
     'Beings Town',
     'Being Home',
-    'Portal Desktop',
+    'Being',
     'Town',
     'Plugin',
     'plugin',

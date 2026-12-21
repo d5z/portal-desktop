@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { mountEnvelope, type EnvelopeActions } from './motion';
 import template from './paper.html?raw';
-import css from './paper.css?raw';
+import css from './paper.scss?inline';
+import { t } from '../../locales/home-access';
 import styles from './letter.module.scss';
 
 export default function Envelope(actions: EnvelopeActions) {
@@ -39,7 +40,7 @@ export default function Envelope(actions: EnvelopeActions) {
     <dialog
       ref={dialog}
       className={styles.dialog}
-      aria-label={actions.english ? 'Your letter' : '初始来信'}
+      aria-label={t('letterTitle')}
       onCancel={(event) => event.preventDefault()}
     >
       <div />

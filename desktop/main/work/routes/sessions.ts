@@ -304,7 +304,7 @@ export async function subagentRequest(
           task.sceneId || request.headers.get('X-Work-Scene') || '',
           message || '',
           request,
-          last.task.id,
+          { retryTurnId: last.task.id },
         );
         return Response.json({ task_id: task.id }, { status: 201, headers });
       }
@@ -312,7 +312,11 @@ export async function subagentRequest(
     if (task.executor) {
       if (action === 'cancel') await ctx.host.bridge!.cancel(task);
       else {
-        if (input?.attachments !== undefined || input?.file_receipts !== undefined)
+        if (
+          input.attachments !== undefined ||
+          (input.file_receipts !== undefined &&
+            (action !== 'messages' || ctx.host.bridge?.hasNative(task.executor)))
+        )
           throw new AgentError(t('nativeAttachmentRequired'), 400);
         if (typeof input?.message !== 'string' || !input.message.trim())
           return Response.json({ error: t('enterAFollowUpMessage') }, { status: 400, headers });
@@ -327,9 +331,7 @@ export async function subagentRequest(
             task.sceneId || request.headers.get('X-Work-Scene') || '',
             input.message,
             request,
-            undefined,
-            questionId,
-            submission,
+            { questionId, submission, fileReceipts: input.file_receipts },
           );
         }
       }

@@ -151,10 +151,14 @@ export async function continueNative(
   sceneId: string,
   message: string,
   request: Request,
-  retryTurnId?: string,
-  questionId?: string,
-  submission?: RunSubmission,
+  options: {
+    retryTurnId?: string;
+    questionId?: string;
+    submission?: RunSubmission;
+    fileReceipts?: unknown;
+  },
 ) {
+  const { retryTurnId, questionId, submission, fileReceipts } = options;
   await withContinuation(
     ctx,
     endpoint,
@@ -165,9 +169,17 @@ export async function continueNative(
         : continuationVersions(owner, goal, request);
       if (!retryTurnId) message = followUpMessage(message, answers);
       ctx.checkRequest(endpoint, request.signal);
-      await submission?.admit();
       const submittedAt = Date.now();
-      const turn: AgentTurn | void = await ctx.host.bridge!.send(task, message, retryTurnId);
+      const turn = await ctx.uploads.submit(
+        endpoint,
+        sceneId,
+        task.executor!,
+        fileReceipts,
+        async (files) => {
+          await submission?.admit();
+          return ctx.host.bridge!.send(task, message, retryTurnId, files);
+        },
+      );
       const pending = {
         taskId: task.id,
         sceneId,

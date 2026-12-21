@@ -1,3 +1,4 @@
+import { chatNetworkFailure, chatResponseFailure } from '../../../shared/chat/network';
 import { messageMarker } from '../attachments/services/messages';
 import {
   GuideDelivery,
@@ -23,6 +24,8 @@ export function createChatTransport(
   const homeSession = state.desktop ? params.get('home_session') : null;
   const portalFetch = options.connection?.portalFetch;
   const homeChat = homeSession !== null || !!portalFetch;
+  const responseFailure = (response: Response) =>
+    chatResponseFailure(response, state.desktop && !homeChat);
   const API_URL = state.desktop
     ? 'beings://chat'
     : options.connection?.api || params.get('api') || location.origin;
@@ -72,7 +75,8 @@ export function createChatTransport(
       const meta = payload.scene_meta;
       const guide: string = meta.guide ?? '';
       const start = guide.indexOf(attachmentContextHeading + '\n');
-      const caption = payload.message ?? (payload.content?.[0]?.type === 'text' ? payload.content[0].text : '');
+      const caption =
+        payload.message ?? (payload.content?.[0]?.type === 'text' ? payload.content[0].text : '');
       if (start >= 0 && (!caption || !fitsInlineGuide(guide))) {
         const text = [caption, guide.slice(start), messageMarker(meta.client_ref)]
           .filter(Boolean)
@@ -127,16 +131,21 @@ export function createChatTransport(
         traceNetwork('response', {
           path,
           status: response.status,
+          failure: responseFailure(response),
           durationMs: Date.now() - startedAt,
         });
       if (response.ok) pending?.accept();
       report?.(response.ok);
       return response;
     } catch (error) {
+      const { failure, code } = chatNetworkFailure(error, signal);
       if (traced)
-        traceNetwork('network-error', {
+        traceNetwork(failure === 'cancelled' ? 'cancelled' : 'network-error', {
           path,
+          failure,
           kind: error instanceof Error ? error.name : undefined,
+          code,
+          durationMs: Date.now() - startedAt,
         });
       report?.(false);
       throw error;
@@ -232,6 +241,7 @@ export function createChatTransport(
   return {
     browserScenePayload,
     sendRequest,
+    responseFailure,
     apiUrl,
     fetch,
     prefetch,

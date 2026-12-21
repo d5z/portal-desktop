@@ -36,7 +36,7 @@ jobs:
           [[ "$ACTOR_ID" == "$REVIEWER" ]]
           [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]]
           target=$(jq -ber '.[] | select(.platform == "win32") | .target' scripts/release-targets.json)
-          base="$(jq -br .name package.json)-${RELEASE_TAG#v}-$target"
+          base="$(jq -br .productName package.json)-${RELEASE_TAG#v}-$target"
           gh release download "$RELEASE_TAG" --dir approved --pattern "$base-Setup.exe" --pattern "$base.zip"
       - name: Verify Windows packages
         env:
@@ -89,12 +89,12 @@ jobs:
               ("target", "legacy") as $key |
               select(([$targets[0][] | "build (\(.[$key]))"] - $passed) == []) |
               ($targets[0][] | select(.platform == "win32") | .[$key]) as $windows |
-              "ARTIFACT_KEY=\($key)", "WINDOWS_ARTIFACT=portal-desktop-\($windows)"
+              "ARTIFACT_KEY=\($key)", "WINDOWS_ARTIFACT=Being-\($windows)"
             ' >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: portal-desktop-*
+          pattern: Being-*
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
@@ -108,6 +108,16 @@ jobs:
           set -euo pipefail
           mv "artifacts/$WINDOWS_ARTIFACT" original-windows
           mv approved "artifacts/$WINDOWS_ARTIFACT"
+      - name: Stage the RC update feed from the same approved builds
+        run: node scripts/stage-release.mjs artifacts api-release "v$(jq -r .releaseVersion desktop/github-migration.json)" "$ARTIFACT_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-api-v0.1.22-rc.4
+          path: api-release/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 30
       - name: Validate and publish all paired artifacts
         env:
           REVIEWED: ${{ needs.verify-windows.result }}
@@ -130,8 +140,8 @@ jobs:
             if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
               node -e 'if (!require("./existing-release.json").isDraft) throw new Error("Refusing to replace a published release")'
             else
-              gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop 0.1.22 RC 4" --notes-file release-notes.md
+              gh release create "$RELEASE_TAG" --verify-tag --draft --title "Being 0.1.22 RC 4" --notes-file release-notes.md
             fi
             gh release upload "$RELEASE_TAG" release/* --clobber
           fi
-          gh release edit "$RELEASE_TAG" --title "Portal Desktop 0.1.22 RC 4" --notes-file release-notes.md --prerelease=false --draft=false --latest
+          gh release edit "$RELEASE_TAG" --title "Being 0.1.22 RC 4" --notes-file release-notes.md --prerelease=false --draft=false --latest

@@ -43,7 +43,9 @@ export function FilePreviewPanel({
       current?.focus({ preventScroll: true });
     const keyboard = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (dialog ? !dialog.contains(document.activeElement) : document.querySelector('dialog[open]'))
+      if (
+        dialog ? !dialog.contains(document.activeElement) : document.querySelector('dialog[open]')
+      )
         return;
       if (dialog) event.preventDefault();
       event.stopImmediatePropagation();

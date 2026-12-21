@@ -98,9 +98,6 @@ dialog.web-file-dialog {
 // The frame can be narrow even when the outer workspace has three columns.
 @media (max-width: 640px), (pointer: coarse) {
   #app #composer-dock #input-area {
-    --chat-prompt-text-size: max(16px, var(--font-sm));
-    --chat-prompt-control-size: 44px;
-    --chat-prompt-inset: 7px;
     #input-row :is(#input, [data-slot='composer-highlight']) {
       font-size: var(--chat-prompt-text-size);
     }
@@ -127,14 +124,16 @@ dialog.web-file-dialog {
 
 // Keep the action trigger beside the bubble. The compact menu owns copy and time.
 @media (max-width: 760px) {
+  .chat-root[data-chat-layout='bubble'] #app #messages .message-bubble-row {
+    flex-wrap: nowrap;
+  }
+
   :root[data-chat-host='desktop'] #app #messages {
-    --chat-turn-gap: 14px;
-    --chat-message-group-gap: 10px;
     --composer-reading-gap: 24px;
+
     padding-inline: 14px;
 
     .message:is(.user, .being) .message-bubble-row {
-      flex-wrap: nowrap;
       column-gap: 2px;
       .message-bubble-body {
         min-width: 0;
@@ -191,9 +190,6 @@ dialog.web-file-dialog {
     --chat-composer-bottom: 4px;
     #messages {
       --composer-reading-gap: 10px;
-    }
-    #composer-dock #input-area {
-      --chat-prompt-inset: 3px;
     }
   }
 }

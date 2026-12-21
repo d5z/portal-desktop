@@ -15,14 +15,25 @@ import { agvExecutor, type ExecutorPermission } from '../../shared/work/executor
 import { windowsExecutable } from '../platform/windows';
 import { requireExternalExecution } from './permissions';
 import { AgentError, agentTaskId } from './protocol';
-import type { AgentAdapter, AgentCliTurn } from './types';
+import {
+  cliAttachments,
+  cliPrompt,
+  stageCliFiles,
+  verifyReplayFiles,
+  type CliFile,
+} from './attachments';
+import type { AgentAdapter, AgentCliTurn, AgentFile } from './types';
 import {
   antigravityProcessEnvironment,
   probeWorkCLI,
   workCLILoginCommand,
   workCLIPath,
 } from './cli';
-import { loadAntigravityHistory, startAntigravityTurn } from './antigravity-acp';
+import {
+  loadAntigravityHistory,
+  startAntigravityTurn,
+  takeAntigravityFailure,
+} from './antigravity-acp';
 
 type GeminiEvent = { timestamp: string } & (
   | { type: 'init'; session_id: string }
@@ -44,6 +55,7 @@ type Session = {
   geminiId?: string;
   model?: string;
   turns: NonNullable<SubagentTaskDetail['turns']>;
+  files?: Record<string, CliFile[]>;
 };
 type ActiveRun = { session?: Session; stop?: () => void; done?: Promise<void> };
 
@@ -131,6 +143,7 @@ export class GeminiAdapter implements AgentAdapter {
       available,
       canExecute,
       capabilities: {
+        attachments: 'file' as const,
         steer: false,
         historyImport: false,
         ...(command?.cli === 'agy' && { models: true }),
@@ -194,6 +207,17 @@ export class GeminiAdapter implements AgentAdapter {
       },
     );
     const session = JSON.parse(raw) as Session;
+    // Correct older ACP receipts on read without rewriting the user's history.
+    if (session.cli === 'agy') {
+      for (const { task, steps } of session.turns) {
+        if (task.status !== 'done') continue;
+        const error = takeAntigravityFailure(steps);
+        if (error) {
+          task.status = 'failed';
+          task.error = error;
+        }
+      }
+    }
     const last = session.turns.at(-1)!;
     if (last.task.status === 'running') {
       last.task.status = 'interrupted';
@@ -236,7 +260,10 @@ export class GeminiAdapter implements AgentAdapter {
           nativeOpen: canReplay
             ? { label: t('openAntigravitySession'), target: 'history' as const }
             : { label: t('openExecutionChat'), target: 'work' as const },
-          resultPreview: steps.findLast((step) => step.kind === 'message')?.output,
+          resultPreview:
+            last.status === 'done'
+              ? steps.findLast((step) => step.kind === 'message')?.output
+              : undefined,
         },
       ];
     });
@@ -267,29 +294,35 @@ export class GeminiAdapter implements AgentAdapter {
     for (const [index, steps] of history.entries()) {
       const message = steps[0]?.input;
       const matched = session.turns.findIndex(
-        ({ task }, position) => position >= next && task.userMessage === message,
+        ({ task }, position) =>
+          position >= next &&
+          cliPrompt(task.userMessage ?? '', session.files?.[task.id] ?? []) === message,
       );
+      const error = takeAntigravityFailure(steps);
       const answer = steps.findLast((step) => step.kind === 'message');
-      if (answer) answer.phase = 'final_answer';
-      if (matched >= 0) {
-        turns.push(...session.turns.slice(next, matched), {
-          task: session.turns[matched].task,
-          steps,
-        });
+      const saved = session.turns[matched];
+      const task: SceneTask = saved?.task ?? {
+        id: `${taskId}:history-${index}`,
+        executor: this.id,
+        nativeId: id,
+        sceneId: last.sceneId,
+        workdir: last.workdir,
+        createdAt: steps[0]?.at ?? last.createdAt,
+        status: error ? 'failed' : answer ? 'done' : 'interrupted',
+        error,
+        userMessage: message,
+      };
+      if (saved) {
+        if (saved.steps[0]?.attachments?.length) steps[0] = saved.steps[0];
+        turns.push(...session.turns.slice(next, matched));
         next = matched + 1;
-      } else {
-        const task: SceneTask = {
-          id: `${taskId}:history-${index}`,
-          executor: this.id,
-          nativeId: id,
-          sceneId: last.sceneId,
-          workdir: last.workdir,
-          createdAt: steps[0]?.at ?? last.createdAt,
-          status: answer ? 'done' : 'interrupted',
-          userMessage: message,
-        };
-        turns.push({ task, steps });
+        if (error && task.status === 'done') {
+          task.status = 'failed';
+          task.error = error;
+        }
       }
+      if (answer && task.status === 'done') answer.phase = 'final_answer';
+      turns.push({ task, steps });
     }
     turns.push(...session.turns.slice(next));
     return { kind: 'work' as const, detail: { taskId, steps: [], turns } };
@@ -300,28 +333,40 @@ export class GeminiAdapter implements AgentAdapter {
     message: string,
     modelSelection?: WorkModelSelection,
     onCreated?: (id: string) => Promise<void>,
+    _managedWorkspace?: boolean,
+    files?: AgentFile[],
   ) {
     const id = randomUUID();
-    await this.submit(id, message, directory, undefined, onCreated, modelSelection?.model);
+    await this.submit(id, message, {
+      directory,
+      onCreated,
+      model: modelSelection?.model,
+      uploads: files,
+    });
     return id;
   }
 
-  send(id: string, message: string, replayTurnId?: string) {
-    return this.submit(id, message, undefined, replayTurnId);
+  send(id: string, message: string, replayTurnId?: string, files?: AgentFile[]) {
+    return this.submit(id, message, { replayTurnId, uploads: files });
   }
 
   private async submit(
     id: string,
     message: string,
-    directory?: string,
-    replayTurnId?: string,
-    onCreated?: (id: string) => Promise<void>,
-    model?: string,
+    input: {
+      directory?: string;
+      replayTurnId?: string;
+      onCreated?: (id: string) => Promise<void>;
+      model?: string;
+      uploads?: AgentFile[];
+    },
   ) {
+    const { directory, replayTurnId, onCreated, model, uploads } = input;
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.active.has(id)) throw new AgentError(t('sessionRunning', { name: this.name }), 409);
     const active: ActiveRun = {};
     this.active.set(id, active);
+    let discardFiles: (() => Promise<void>) | undefined;
     try {
       const session: Session = directory ? { turns: [], model } : await this.load(id);
       const last = session.turns.at(-1)?.task;
@@ -353,12 +398,26 @@ export class GeminiAdapter implements AgentAdapter {
         brief: message.split('\n', 1)[0],
         userMessage: message,
       };
+      checkPermission();
+      const staged = uploads?.length
+        ? await stageCliFiles(workdir, turnId, message, uploads)
+        : undefined;
+      discardFiles = staged?.cleanup;
+      const files =
+        staged?.files ?? (replayTurnId ? session.files?.[replayTurnId] : undefined) ?? [];
+      if (replayTurnId && files.length) await verifyReplayFiles(workdir, files);
       const steps: SubagentStep[] = [{ at: createdAt, kind: 'started', input: message }];
+      if (files.length) {
+        (session.files ??= {})[task.id] = files;
+        steps[0].attachments = cliAttachments(workdir, files);
+      }
       session.turns.push({ task, steps });
       active.session = session;
       if (directory) await mkdir(this.directory, { recursive: true, mode: 0o700 });
       const recordRun = async () => {
+        checkPermission();
         await this.save(id, session);
+        discardFiles = undefined;
         await onCreated?.(id);
       };
       if (!session.model) await recordRun();
@@ -369,7 +428,7 @@ export class GeminiAdapter implements AgentAdapter {
         cwd: workdir,
         env: this.environment(cli),
         existingId: session.geminiId,
-        message,
+        message: cliPrompt(message, files),
         steps,
         onSession: async (nativeId: string) => {
           const changed = session.geminiId !== nativeId;
@@ -383,6 +442,7 @@ export class GeminiAdapter implements AgentAdapter {
         cli === 'agy'
           ? startAntigravityTurn({
               ...options,
+              files,
               model: session.model,
               checkPermission,
               ask: ask
@@ -408,7 +468,7 @@ export class GeminiAdapter implements AgentAdapter {
         .then(async ({ status, error }) => {
           const finished = { task: { ...task, status, error, endedAt: Date.now() }, steps };
           const answer = steps.findLast((step) => step.kind === 'message');
-          if (answer) answer.phase = 'final_answer';
+          if (answer && status === 'done') answer.phase = 'final_answer';
           // Publish completion when the next turn can resume the saved session.
           await this.save(id, { ...session, turns: [...session.turns.slice(0, -1), finished] });
         })
@@ -419,6 +479,7 @@ export class GeminiAdapter implements AgentAdapter {
       return { turnId };
     } finally {
       if (!active.done) this.active.delete(id);
+      await discardFiles?.();
     }
   }
 
@@ -539,7 +600,11 @@ export class GeminiAdapter implements AgentAdapter {
     const done = new Promise<number | null>((resolve) => child.once('close', resolve)).then(
       async (code) => {
         await sessionSaved;
-        const status = cancelled ? 'cancelled' : code === 0 && success ? 'done' : 'failed';
+        const status = cancelled
+          ? 'cancelled'
+          : code === 0 && success && !failure
+            ? 'done'
+            : 'failed';
         const error =
           status === 'failed'
             ? failure || (authenticationRequired ? t('signInGemini') : t('geminiIncomplete'))

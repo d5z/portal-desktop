@@ -41,6 +41,15 @@ type Session = {
   projections?: { values: Record<string, any> };
 };
 type RecordEntry = { event: { type: string; seq: number; time: number; data: any } };
+
+function deepseekTurnStatus(reason: {
+  kind: string;
+  error?: { message: string };
+}): SceneTask['status'] {
+  if (reason.kind === 'error' || reason.error) return 'failed';
+  return reason.kind === 'completed' ? 'done' : 'interrupted';
+}
+
 export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTaskDetail {
   const taskId = agentTaskId('deepseek', id);
   const turns: NonNullable<SubagentTaskDetail['turns']> = [];
@@ -118,12 +127,7 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
       });
     if (type === 'turn/end') {
       turn.task.endedAt = at;
-      turn.task.status =
-        data.reason.kind === 'completed'
-          ? 'done'
-          : data.reason.kind === 'error'
-            ? 'failed'
-            : 'interrupted';
+      turn.task.status = deepseekTurnStatus(data.reason);
       turn.task.error = data.reason.error?.message;
     }
   }
@@ -596,13 +600,13 @@ export class DeepSeekAdapter implements AgentAdapter {
           const end = [...page.records]
             .reverse()
             .find((record) => record.event.type === 'turn/end');
-          const reason = end?.event.data.reason.kind;
+          const reason = end?.event.data.reason;
           if (reason)
             this.summaries.set(session.sessionId, {
               revision,
-              status:
-                reason === 'completed' ? 'done' : reason === 'error' ? 'failed' : 'interrupted',
+              status: deepseekTurnStatus(reason),
             });
+          else this.summaries.delete(session.sessionId);
         }),
     );
     return {
@@ -633,7 +637,7 @@ export class DeepSeekAdapter implements AgentAdapter {
           nativeOpen: { label: t('openDeepSeekSession'), target: 'work' },
           status: session.running
             ? 'running'
-            : this.summaries.get(session.sessionId)?.status || 'done',
+            : this.summaries.get(session.sessionId)?.status || 'unknown',
           brief:
             session.projections?.values.title?.text ||
             session.projections?.values.title ||
@@ -680,13 +684,16 @@ export class DeepSeekAdapter implements AgentAdapter {
     return sessionId;
   }
   async steer(id: string, message: string) {
-    await this.send(id, message, undefined, 'steer');
+    await this.submit(id, message, 'steer');
   }
-  async send(
+  send(id: string, message: string, replayTurnId?: string) {
+    return this.submit(id, message, 'queue', replayTurnId);
+  }
+  private async submit(
     id: string,
     message: string,
+    mode: 'queue' | 'steer',
     replayTurnId?: string,
-    mode: 'queue' | 'steer' = 'queue',
   ) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.starting.has(id)) throw new AgentError(t('submitting'), 409);

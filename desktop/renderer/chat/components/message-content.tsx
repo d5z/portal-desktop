@@ -18,6 +18,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import type { Message } from '../models/chat';
@@ -49,21 +50,24 @@ export const isPreviewImage = (mime = '') => chatImageMime.test(mime);
 function renderAttachmentRuns<T>(
   items: T[],
   isImage: (item: T) => boolean,
-  render: (item: T, index: number) => ReactNode,
+  render: (item: T, index: number) => ReactElement,
   keepHidden = false,
 ) {
-  // Preserve the upload index. The thumbnail URL belongs to that original slot.
-  const photos: ReactNode[] = [];
-  const files: ReactNode[] = [];
-  items.forEach((item, index) => {
-    (isImage(item) ? photos : files).push(render(item, index));
-  });
-  return (
-    <>
-      {photos.length > 1 ? <PhotoGrid photos={photos} keepHidden={keepHidden} /> : photos}
-      <AttachmentRows rows={files} />
-    </>
-  );
+  // Group adjacent items only. Thumbnail URLs use the original upload index.
+  const groups: ReactNode[] = [];
+  for (let index = 0; index < items.length;) {
+    const image = isImage(items[index]);
+    const rows: ReactElement[] = [];
+    do {
+      rows.push(render(items[index], index));
+      index++;
+    } while (index < items.length && isImage(items[index]) === image);
+    if (rows.length === 1) groups.push(rows[0]);
+    else if (image)
+      groups.push(<PhotoGrid key={rows[0].key} photos={rows} keepHidden={keepHidden} />);
+    else groups.push(<AttachmentRows key={rows[0].key} rows={rows} />);
+  }
+  return groups;
 }
 export function hasAttachmentMessage(message: Message) {
   return (

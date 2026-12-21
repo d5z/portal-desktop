@@ -7,7 +7,9 @@ import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { ignoreMacSigningFile } from './scripts/mac-signing';
-import { useLocalMacSigning } from './scripts/release-tag.mjs';
+import { makeMacMigrationArchive } from './scripts/mac-migration';
+import migration from './desktop/github-migration.json';
+import { buildRelease, useLocalMacSigning } from './scripts/release-tag.mjs';
 import { developmentElectron } from './scripts/development-electron';
 import signing from './desktop/macos-signing.json';
 import windowsInstaller from './desktop/windows-installer.json';
@@ -17,7 +19,7 @@ import pkg from './package.json';
 import electronChecksums from 'electron/checksums.json';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
-const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
+const macWindowModule = path.resolve('resources/macos-window.node');
 const extraResource = [
   binary,
   path.resolve('LICENSE'),
@@ -30,7 +32,7 @@ const extraResource = [
   path.resolve('resources/node-bin'),
   ...bundledPluginDirectories(path.resolve('plugins')).values(),
 ];
-if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
+if (process.platform === 'darwin') extraResource.push(macWindowModule);
 if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
 const rendererName = 'main_window';
 const macLocalTest = process.platform === 'darwin' && useLocalMacSigning();
@@ -59,7 +61,7 @@ const config: ForgeConfig = {
     // Packager also derives macOS's display name from its executable name.
     executableName: process.platform === 'darwin' ? pkg.productName : windowsInstaller.executableName,
     appBundleId: signing.clientIdentifier,
-    protocols: [{ name: 'Being App', schemes: ['being-app'] }],
+    protocols: [{ name: pkg.productName, schemes: ['being-app'] }],
     ...(process.platform === 'darwin' ? {
       osxSign: macSignOptions,
       // Match Heart Portal: Developer ID + hardened runtime + timestamp;
@@ -74,7 +76,7 @@ const config: ForgeConfig = {
       const nodeHeaders = path.resolve(path.dirname(realpathSync(process.execPath)), '../include/node');
       execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
         '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit',
-        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-floating-window.m', '-o', macFloatingWindow,
+        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-window.m', '-o', macWindowModule,
       ], { stdio: 'inherit' });
     },
     preStart: async () => {
@@ -102,6 +104,13 @@ const config: ForgeConfig = {
     },
     postMake: async (_forgeConfig, makeResults) => {
       if (process.platform === 'darwin') {
+        if (buildRelease().version === migration.releaseVersion) {
+          const result = makeResults.find(item => item.artifacts.some(file => file.endsWith('.dmg')));
+          if (!result || result.arch !== process.arch) throw new Error('Migration requires a native macOS build.');
+          const out = path.resolve(_forgeConfig.outDir || 'out');
+          const app = path.join(out, `${pkg.productName}-darwin-${result.arch}`, `${pkg.productName}.app`);
+          result.artifacts.push(await makeMacMigrationArchive(app, path.join(out, 'make'), macIdentity));
+        }
         for (const dmg of makeResults.flatMap(result => result.artifacts).filter(file => file.endsWith('.dmg'))) {
           execFileSync('/usr/bin/codesign', ['--force', '--sign', macIdentity, '--identifier', macDmgIdentifier,
             ...(macLocalTest ? ['--timestamp=none'] : ['--timestamp']),

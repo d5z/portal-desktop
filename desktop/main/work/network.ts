@@ -421,10 +421,32 @@ export class WorkNetwork {
       }
       if (url.pathname === subagentUploadPath) {
         if (request.method !== 'POST') return new Response(null, { status: 405, headers });
-        if (!this.sceneIds().includes(url.searchParams.get('scene_id') || ''))
+        const scene = url.searchParams.get('scene_id') || '';
+        if (!this.sceneIds().includes(scene))
           throw new AgentError(t('currentConversationRequired'), 400);
         if (request.headers.get('Content-Type') !== 'application/octet-stream' || !request.body)
           throw new AgentError(t('uploadAttachmentsAsBinaryData'), 415);
+        const executor = url.searchParams.get('executor');
+        if (executor !== null) {
+          const agent = await this.bridge?.descriptor(executor);
+          if (
+            !agent?.available ||
+            agent.canExecute === false ||
+            this.bridge?.hasNative(executor) ||
+            !agent.capabilities?.attachments ||
+            (agent.capabilities.attachments === 'image' && !url.searchParams.has('mediaType'))
+          )
+            throw new AgentError(t('executorAttachmentsUnsupported'), 409);
+          const receipt = await ctx.uploads.upload(
+            runtime.endpoint,
+            scene,
+            executor,
+            url.searchParams,
+            request,
+          );
+          ctx.checkRequest(runtime.endpoint, request.signal);
+          return Response.json(receipt, { headers });
+        }
         return await portalRequest(
           ctx,
           runtime,

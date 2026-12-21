@@ -150,12 +150,13 @@ export function App({ model }: { model: AppModel }) {
       clearInterval(timer);
     };
   }, [app, account?.authenticated, access?.stage]);
+  const letterReadAt = access?.stage === 'ready' ? access.readAt : null;
   useEffect(() => {
-    if (access?.stage === 'ready' && access.readAt !== null && app.rereading) {
+    if (letterReadAt !== null && app.rereading) {
       app.rereading = false;
       app.changed();
     }
-  }, [app, access?.stage === 'ready' ? access.readAt : null]);
+  }, [app, letterReadAt]);
   const { prompt, dismiss, entry } = useLetterPrompt(
     access,
     account?.authenticated ? account.accountId : undefined,
@@ -288,14 +289,14 @@ export function App({ model }: { model: AppModel }) {
                             <img
                               className="welcome-logo town-logo-light"
                               src={logo}
-                              alt="Portal Desktop"
+                              alt="Being"
                               width={88}
                               height={88}
                             />
                             <img
                               className="welcome-logo town-logo-dark"
                               src={logoWhite}
-                              alt="Portal Desktop"
+                              alt="Being"
                               width={88}
                               height={88}
                             />

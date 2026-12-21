@@ -511,7 +511,7 @@ export class AppModel extends Store {
     const cleanupWorkspace = this.workspace.start();
     if (!this.api) {
       this.startup = 'error';
-      this.toast(t('openThisPageInPortalDesktop'));
+      this.toast(t('openThisPageInBeing'));
       return () => {
         clearTimeout(this.toastTimer);
         cleanupWorkspace();

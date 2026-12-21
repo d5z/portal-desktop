@@ -1,13 +1,9 @@
-// Being-Letter-09. Canvas textures and all motion state belong to this mount.
-const chineseLetter = `致你和 Being
-你们好。
-我们原本想在这封信里，向你介绍 Being，也向 Being 介绍你。
-可是，我们认识的 Being，还没有遇见过你。
-以后你们会聊些什么，一起做些什么，又会给彼此带来怎样的变化，我们也很好奇。
-所以，还是由你们自己认识彼此吧。
-祝初见愉快，
-Being 团队`;
+import { localeRuntime, subscribeLocale } from '../../../../shared/i18n';
+import { t as commonText } from '../../locales/common';
+import { t as letterText } from '../../locales/home-access';
+import chineseLetter from './Being-Letter-09.zh.txt?raw';
 
+// Being-Letter-09. Canvas textures and all motion state belong to this mount.
 function paper(root) {
   let seed = 1304;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -374,26 +370,23 @@ export function mountEnvelope(root, actions) {
   let english = actions.english,
     disposed = false,
     saving = false;
-  const label = (zh, en) => (actions.english ? en : zh);
   const tools = ['refresh', 'manage', 'logout'];
   for (const id of tools) $(id).onclick = actions[id];
-  $('refresh').textContent = label('刷新', 'Refresh');
-  $('manage').textContent = label('用户中心', 'Account');
-  $('logout').textContent = label('退出登录', 'Sign out');
-  later.textContent = actions.reread
-    ? label('返回对话', 'Back to chat')
-    : label('稍后再读', 'Read later');
-  skip.textContent = label('跳过动画', 'Skip animation');
   web.tabIndex = -1;
-  web.setAttribute('aria-label', label('初次见面', 'Welcome'));
-  pull.setAttribute('aria-label', label('向左撕开封条或点按拆信', 'Pull left or tap to open'));
-  $('foldLabel').textContent = label('收起', 'Close');
-  close.title = actions.reread
-    ? label('收起信件', 'Close letter')
-    : label('收起并标为已读', 'Close and mark as read');
-  close.setAttribute('aria-label', close.title);
-  const instruction = label('向左撕开封条', 'Pull the strip to the left');
-  hint.textContent = instruction;
+  function updateLabels() {
+    $('refresh').textContent = commonText('refresh');
+    $('manage').textContent = letterText('account');
+    $('logout').textContent = letterText('signOut');
+    later.textContent = letterText(actions.reread ? 'backToChat' : 'readLater');
+    skip.textContent = letterText('skipAnimation');
+    web.setAttribute('aria-label', letterText('welcome'));
+    pull.setAttribute('aria-label', letterText('openLetter'));
+    $('foldLabel').textContent = letterText('fold');
+    close.title = letterText(actions.reread ? 'closeLetter' : 'closeAndMarkRead');
+    close.setAttribute('aria-label', close.title);
+    hint.textContent = letterText(torn ? 'keepPulling' : 'pullLeft');
+    if (message.textContent) message.textContent = letterText('confirmFailed');
+  }
   // Keep the fold between paragraphs, with short closing lines together.
   function typeset() {
     const lines = (english ? actions.letter.en : chineseLetter)
@@ -432,7 +425,7 @@ export function mountEnvelope(root, actions) {
         return div;
       }),
     );
-    language.textContent = english ? '中文' : 'English';
+    language.textContent = localeRuntime.language(english ? 'zh' : 'en').label;
     web.scrollTop = 0;
   }
   typeset();
@@ -475,6 +468,8 @@ export function mountEnvelope(root, actions) {
     compact = false,
     lastFold = null,
     previousTear = false;
+  updateLabels();
+  const unsubscribe = subscribeLocale(updateLabels);
   // Both faces live on a single composited sheet. The projection is shared,
   // including when the user catches and scrubs the turn.
   function measure() {
@@ -604,7 +599,7 @@ export function mountEnvelope(root, actions) {
     pull.classList.toggle('peeled', pulled);
     hint.style.opacity = drag || state === 'moving' ? 0 : 1;
     if (previousTear !== pulled) {
-      hint.textContent = pulled ? label('继续向左撕开', 'Keep pulling left') : instruction;
+      hint.textContent = letterText(pulled ? 'keepPulling' : 'pullLeft');
       previousTear = pulled;
     }
     const t = (pressure = reduce() ? 0 : load);
@@ -934,7 +929,7 @@ export function mountEnvelope(root, actions) {
       if (disposed) return;
       saving = false;
       close.disabled = language.disabled = false;
-      message.textContent = label('暂时无法确认，请重试。', 'Could not confirm. Please retry.');
+      message.textContent = letterText('confirmFailed');
       resize();
       close.focus();
       actions.refresh();
@@ -986,6 +981,7 @@ export function mountEnvelope(root, actions) {
   });
   return () => {
     disposed = true;
+    unsubscribe();
     stopMotion();
     prefs.removeEventListener('change', resize);
     window.removeEventListener('resize', resize);

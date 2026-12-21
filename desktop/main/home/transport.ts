@@ -11,7 +11,7 @@ export type HomeViewerLog = (
 ) => void;
 export class ViewerExpired extends Error {}
 export function validateInput(value: unknown, state: BrowserState): BrowserInput {
-  return validateBrowserInput(value, state, t);
+  return validateBrowserInput(value, state, (key) => t(key));
 }
 /** Private desktop-cookie protocol. Only this trusted layer can see credentials. */
 export class HomeTransport {

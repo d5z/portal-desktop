@@ -55,12 +55,12 @@ export const messages = {
     zh: '无法识别当前 macOS 应用目录。',
   },
   moveToApplications: {
-    en: 'Move Portal Desktop to Applications. Open it from there to update.',
-    zh: '请先将 Portal Desktop 放入“应用程序”文件夹，再从该位置打开并更新。',
+    en: 'Move Being to Applications. Open it from there to update.',
+    zh: '请先将 Being 放入“应用程序”文件夹，再从该位置打开并更新。',
   },
   appReadOnly: {
-    en: 'Move Portal Desktop to a writable Applications folder and try again. The original service is still running.',
-    zh: '当前应用目录不可写。请将 Portal Desktop 移到可写的应用程序目录后重试，原服务未停止。',
+    en: 'Move Being to a writable Applications folder and try again. The original service is still running.',
+    zh: '当前应用目录不可写。请将 Being 移到可写的应用程序目录后重试，原服务未停止。',
   },
   identityMismatch: {
     en: 'The package version or app ID does not match.',

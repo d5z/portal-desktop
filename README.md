@@ -1,4 +1,4 @@
-# Portal Desktop
+# Being
 
 English · [简体中文](README_CN.md) · [Download](https://github.com/d5z/portal-desktop/releases) · [Release notes](desktop/RELEASE_NOTES.md)
 
@@ -88,7 +88,7 @@ Start with the [architecture guide](docs/architecture.md#english) to find the co
 
 ## License and attribution
 
-Portal Desktop, the Grove plugin SDK and [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) use the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [Heart Portal's notices](https://github.com/d5z/heart-portal/blob/main/NOTICE) for attribution and historical licenses. The [brand guidelines](BRAND_GUIDELINES.md#english) cover naming plugins, forks and enterprise builds.
+Being, the Grove plugin SDK and [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) use the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [Heart Portal's notices](https://github.com/d5z/heart-portal/blob/main/NOTICE) for attribution and historical licenses. The [brand guidelines](BRAND_GUIDELINES.md#english) cover naming plugins, forks and enterprise builds.
 
 Bundled components retain their own terms. [React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) and [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) include Commons Clause restrictions on distributing the components themselves. See also the [Lucide icon](desktop/renderer/shared/icons/lucide.LICENSE) and [font](desktop/renderer/chat/assets/fonts/OFL.txt) licenses.
 

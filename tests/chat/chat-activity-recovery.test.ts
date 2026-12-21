@@ -309,6 +309,23 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
   } finally {f.runtime.dispose();}
 });
 
+it.each(['Web', 'Home'])('ignores desktop proxy headers on a %s authentication failure', async client => {
+  const home = client === 'Home';
+  if (home) vi.stubGlobal('location', new URL('beings://chat/?home_session=1&scene_id=room'));
+  const f = await fixture(home ? '/v1/me/heart/chat' : '');
+  try {
+    f.setPost(() => new Response('private response', {
+      status: 401, headers: { 'X-Portal-Chat-Error': 'cancelled' },
+    }));
+    await f.runtime.send('hello');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.posts).toHaveLength(1);
+    expect(f.state.items).toContainEqual(expect.objectContaining({
+      kind: 'message', role: 'system', text: expect.stringContaining('连接凭据无效，请重新连接 Being。'),
+    }));
+  } finally { f.runtime.dispose(); }
+});
+
 it('clears a terminal scene error when the next turn starts', async () => {
   const activity = vi.fn();
   const f = await fixture('', { onSceneActivity: activity });

@@ -8,6 +8,7 @@ export const styleEntries = [
   'desktop/renderer/app/styles.scss',
   'desktop/renderer/chat/document.scss',
   'desktop/renderer/shared/components/workspace-drawer.scss',
+  'desktop/renderer/shared/components/letter/paper.scss',
   'desktop/renderer/home/home-viewer.scss',
   'desktop/renderer/plugins/dsh/styles.scss',
   'web/styles.scss',

@@ -22,7 +22,13 @@ export const messages = {
     en: 'Cloud apps are temporarily unavailable.',
     zh: '云端应用暂时无法加载',
   },
-  homeApps: { en: 'Apps', zh: '应用' },
+  sessionUnavailable: {
+    en: 'Session unavailable. Please retry.',
+    zh: '暂时无法确认登录状态，请稍后重试。',
+  },
+  loginDisabled: { en: 'Portal login is not enabled.', zh: '本站登录服务尚未启用。' },
+  loginCancelled: { en: 'Login cancelled', zh: '登录已取消' },
+  loginIncomplete: { en: 'Login incomplete', zh: '登录未完成' },
   computerRouteUnavailable: {
     en: 'Cloud computer is unavailable on this site. Try the desktop client.',
     zh: '本站暂时无法访问云电脑，请使用桌面客户端。',
@@ -39,7 +45,6 @@ export const messages = {
     en: 'Could not save the conversation list in this browser.',
     zh: '无法在此浏览器保存对话列表。',
   },
-  cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
   homeMismatch: {
     en: 'Check that Home and this chat are connected to the same Being.',
     zh: '请确认 Home 与当前对话连接的是同一个 Being。',
@@ -65,19 +70,12 @@ export const messages = {
   },
   computerOff: { en: 'Not initialized', zh: '尚未初始化' },
   previewFailed: { en: 'Preview unavailable', zh: '预览连接失败' },
-  computerReady: { en: 'Running · Ready to connect', zh: '运行中 · 可以连接' },
   computerFailed: {
     en: 'Check pop-up permissions and refresh the computer status before retrying.',
     zh: '请检查浏览器弹窗权限，刷新云电脑状态后重试。',
   },
   openComputer: { en: 'Open desktop', zh: '打开桌面' },
   wakeComputer: { en: 'Start computer', zh: '启动云电脑' },
-  stopComputer: { en: 'Stop computer', zh: '停止云电脑' },
-  stopWarning: {
-    en: 'Stopping interrupts running tasks. Stop this cloud computer?',
-    zh: '停止将中断正在执行的任务，确认停止这台云电脑吗？',
-  },
-  keepRunning: { en: 'Keep running', zh: '继续运行' },
   welcomeTitle: { en: 'Start with an idea', zh: '从一个想法开始' },
   welcomeHint: {
     en: 'Connect your Being to continue the conversation.',

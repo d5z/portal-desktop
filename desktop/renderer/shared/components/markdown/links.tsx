@@ -87,11 +87,13 @@ export function createMarkdownLinks(
     renderText,
     previewLocalFile,
     fileLinks,
+    inlineFileLinks,
     richCode,
   }: {
     onPlace?: (target: PlaceTarget) => void;
     renderText?: (text: string) => ReactNode;
     fileLinks?: ReadonlyMap<string, string>;
+    inlineFileLinks?: boolean;
     previewLocalFile?: (reference: string) => void;
     richCode?: boolean;
   },
@@ -249,7 +251,7 @@ export function createMarkdownLinks(
     ) : homeFile ? (
       <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink>
     ) : local ? (
-      <LocalFileLink path={local} card>
+      <LocalFileLink path={local} card={!inlineFileLinks}>
         {render(link.tokens, false)}
       </LocalFileLink>
     ) : (

@@ -180,7 +180,7 @@ try {
   ]) {
     const payload = {
       message,
-      ...transport.browserScenePayload(state.currentScene, guide, messageId),
+      ...transport.browserScenePayload(state.currentScene, guide, context),
     };
     let sent;
     globalThis.fetch = async (url, init) => {
@@ -194,6 +194,7 @@ try {
       () => {},
     );
     assert.equal(sent.scene_meta.client_ref, messageId);
+    assert.equal(sent.scene_meta.attachment_sources, undefined);
     assert.equal(sent.scene_id, 'web-test');
     assert(!sent.attachments);
     assert(sent.message && sent.message.startsWith(message));

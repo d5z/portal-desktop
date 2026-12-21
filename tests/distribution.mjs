@@ -49,12 +49,15 @@ assert.ok(declarations.includes(JSON.parse(sdk['package.json']).types), 'SDK typ
 for (const name of declarations) {
   assert.ok(sdk[name] && readFileSync('plugins/sdk/' + name).equals(sdk[name]), `SDK needs the current ${name}`);
 }
+const serverFiles = ['README.md', 'being-home-login.md', 'server.mjs', 'proxy.mjs'];
 assert.deepEqual(Object.keys(server).filter(name => !name.startsWith('public/')).sort(), [
-  ...webNotices, 'package.json', 'README.md', 'server.mjs', 'proxy.mjs',
+  ...webNotices, 'package.json', ...serverFiles, 'attachment-api.mjs',
 ].sort());
-for (const name of ['server.mjs', 'proxy.mjs']) {
+for (const name of serverFiles) {
   assert.ok(readFileSync('web/' + name).equals(server[name]), `Web server needs the current ${name}`);
 }
+assert.ok(readFileSync('out/web/attachment-api.mjs').equals(server['attachment-api.mjs']), 'Web server needs the bundled attachment API');
+assert.ok(readFileSync('web/being-home-login.md').equals(site['being-home-login.md']), 'Static site needs the login guide');
 
 // Resolve each Vite entry from the delivered archive, including deployments under a subdirectory.
 const base = new URL('https://example.org/town/');

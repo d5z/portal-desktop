@@ -1,3 +1,4 @@
+import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { t } from './locales';
 import { useState, useSyncExternalStore } from 'react';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
@@ -76,7 +77,7 @@ export function InstallApp({ controller }: { controller: InstallController }) {
           <div className="web-install-preview">
             <img src="./icons/app-192.png" alt={t('beingsTownAppIcon')} />
             <div>
-              <strong>Being</strong>
+              <strong>{commonText('beingBrand')}</strong>
               <p>{t('keepYourChatsAndTownNearby')}</p>
             </div>
           </div>

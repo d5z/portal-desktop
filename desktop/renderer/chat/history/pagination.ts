@@ -35,9 +35,20 @@ export async function readHistoryPage(
   if (!fetchPage) return cached;
   if (!cached.length) advance(forward ? before : (window.after ?? 0));
 
-  // Only cross a hole after verifying it. Return a shorter page if the
-  // nearest cached rows already make progress, leaving the hole for next time.
+  // A restored page can predate the server's entire response. Check its
+  // oldest edge once instead of revealing a single cached row per request.
+  if (!forward && cached.length && gaps.length > 1 && gaps[0].before === before) {
+    const batch = await fetchPage(cached[0].seq, pageSize);
+    if (!active()) return null;
+    if (!batch) return navigator.onLine === false ? cached : null;
+    if (batch.length && batch[0].seq >= before) return cached;
+  }
+
+  // A forward response can cross several gaps. Reuse that evidence only
+  // within this scan so that future backfills remain visible.
+  let nextRemote = 0;
   for (const gap of gaps) {
+    if (forward && gap.before <= nextRemote) continue;
     const adjacent = cached.filter((row) =>
       forward ? row.seq <= gap.after : row.seq >= gap.before,
     );
@@ -54,6 +65,7 @@ export async function readHistoryPage(
         const batch = await fetchPage(after, pageSize);
         if (!active()) return null;
         if (!batch) return cached.length && navigator.onLine === false ? cached : null;
+        if (forward) nextRemote = batch[0]?.seq ?? 0;
         const rows = batch.filter((row) => row.seq > after && row.seq < gap.before);
         if (rows.length) {
           page.push(...rows);

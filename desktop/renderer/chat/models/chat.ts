@@ -260,8 +260,10 @@ export class ChatState extends ChatEnvironment {
       this.sbsVisibility.set(
         key,
         saved === 'true' ||
-          (saved !== 'false' && (!this.currentScene.sceneId ||
-            (this.params.has('portal_session') && this.currentScene.sceneId === this.mainSceneId))),
+          (saved !== 'false' &&
+            (!this.currentScene.sceneId ||
+              (this.params.has('portal_session') &&
+                this.currentScene.sceneId === this.mainSceneId))),
       );
     }
     return this.sbsVisibility.get(key)!;

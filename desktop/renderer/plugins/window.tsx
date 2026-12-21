@@ -48,7 +48,7 @@ export function PluginWindow({ api }: { api: PluginWindowAPI }) {
     <main className="plugin-window-shell">
       <header className="topbar plugin-window-topbar">
         <strong>{info?.title || commonText('clientPlugins')}</strong>
-        <span>Portal Desktop</span>
+        <span>Being</span>
         <button
           className="secondary"
           disabled={returning}

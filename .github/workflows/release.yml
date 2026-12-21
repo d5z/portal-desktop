@@ -235,7 +235,7 @@ jobs:
       - name: Upload desktop packages and runtime manifest
         uses: actions/upload-artifact@v4
         with:
-          name: portal-desktop-${{ matrix.target }}
+          name: Being-${{ matrix.target }}
           path: |
             client/out/make/
             client/resources/runtime-bundle.json
@@ -256,7 +256,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: portal-desktop-*
+          pattern: Being-*
       - name: Verify all three packages against the full release tag
         env:
           VERSION_TAG: ${{ needs.preflight.outputs.tag }}
@@ -280,9 +280,21 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: portal-desktop-*
+          pattern: Being-*
       - name: Validate all three platform packages and stage checksums
         run: node scripts/stage-release.mjs artifacts release v0.1.22 target --github-migration
+      - name: Stage the RC update feed from the same approved builds
+        if: vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == ''
+        run: node scripts/stage-release.mjs artifacts api-release "v$(jq -r .releaseVersion desktop/github-migration.json)" target
+      - uses: actions/upload-artifact@v4
+        if: vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == ''
+        with:
+          name: desktop-api-v0.1.22-rc.4
+          path: api-release/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 30
       - name: Prepare the draft and publish when complete
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
@@ -294,7 +306,7 @@ jobs:
           if [[ -n "$WINDOWS_REVIEWER" ]] && gh release view "$RELEASE_TAG" --json isDraft,isPrerelease > draft.json; then
             jq -e '.isDraft and (.isPrerelease | not)' draft.json >/dev/null
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop 0.1.22 RC 4" --notes-file desktop/RELEASE_NOTES.md
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Being 0.1.22 RC 4" --notes-file desktop/RELEASE_NOTES.md
           fi
           if [[ -n "$WINDOWS_REVIEWER" ]]; then
             echo "Draft ready for reviewed Windows packages. Build run $GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"
