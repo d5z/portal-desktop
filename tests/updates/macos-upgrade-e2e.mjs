@@ -225,6 +225,9 @@ try {
   for (const waiter of pending.values()) clearTimeout(waiter.timer);
   for (const client of wss.clients) client.terminate();
   wss.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-  await pause(500);
-  if (passed) await rm(root, { recursive: true, force: true });
+  if (passed) {
+    await until('upgraded client exits before profile removal', async () =>
+      !(await clients()).some(p => p.pid === upgradedPid && p.executable === executable));
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 }
