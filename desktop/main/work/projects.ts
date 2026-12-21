@@ -91,10 +91,9 @@ export class WorkProjects {
     private directory: string,
     private onSaved?: (endpoint: string) => void,
     private workData?: (endpoint: string) => Promise<WorkData>,
-    private workspace: () => string = () => path.dirname(directory),
-    owner?: () => string | undefined,
+    readonly workspace: () => string = () => path.dirname(directory),
   ) {
-    this.folders = new Workspaces(path.join(directory, 'workspaces.json'), workspace, owner);
+    this.folders = new Workspaces(path.join(directory, 'workspaces.json'), workspace);
   }
   private profile(endpoint: string) {
     return createHash('sha256').update(endpoint).digest('hex');
@@ -105,25 +104,11 @@ export class WorkProjects {
   private get legacyRoot() {
     return path.join(this.directory, 'execution');
   }
-  workspaceSetting(endpoint: string) {
-    return this.folders.current(this.profile(endpoint));
-  }
-  managedRoot(endpoint: string, workspace = this.workspaceSetting(endpoint).directory) {
+  managedRoot(endpoint: string, workspace = this.workspace()) {
     return path.join(workspace, 'Work', this.profile(endpoint));
   }
   async rememberMigration(endpoint: string, from: string, to: string) {
     await this.folders.save(this.profile(endpoint), [from, to]);
-  }
-  async changeWorkspace(endpoint: string, selected: string | null, check: () => void) {
-    const directory = await resolveExecutionDirectory(selected ?? this.workspace());
-    this.requireProjectDirectory(directory);
-    check();
-    await this.prepareManagedDirectory(directory, this.profile(endpoint));
-    await this.folders.save(this.profile(endpoint), [directory], {
-      selected: selected !== null ? directory : undefined,
-      check,
-    });
-    this.onSaved?.(endpoint);
   }
   isManagedDirectory(directory: string) {
     return (
@@ -156,19 +141,14 @@ export class WorkProjects {
     return !!directoryProject(await this.registered(endpoint), resolved);
   }
   async allocateExecutionDirectory(endpoint: string, id = 'session_' + randomUUID()) {
-    const workspace = this.workspaceSetting(endpoint).directory;
+    const workspace = this.workspace();
     const profile = this.profile(endpoint);
-    const directory = await this.prepareManagedDirectory(workspace, profile, id);
-    await this.folders.save(profile, [workspace]);
-    return directory;
-  }
-  private async prepareManagedDirectory(workspace: string, profile: string, id?: string) {
     let directory = workspace;
     // Check each component before descending so a replaced directory cannot redirect creation.
     try {
       if (workDirectoryKey(await realpath(workspace)) !== workDirectoryKey(workspace))
         throw new AgentError(t('defaultDirectoryMoved'), 403);
-      for (const part of id ? ['Work', profile, id] : ['Work', profile]) {
+      for (const part of ['Work', profile, id]) {
         directory = path.join(directory, part);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         if (workDirectoryKey(await realpath(directory)) !== workDirectoryKey(directory))
@@ -181,6 +161,7 @@ export class WorkProjects {
         500,
       );
     }
+    await this.folders.save(profile, [workspace]);
     return directory;
   }
   private requireProjectDirectory(directory: string) {

@@ -9,6 +9,14 @@ export const messages = {
   grovePlugins: { en: 'Grove plugins', zh: 'Grove 插件' },
   groveLoadFailed: { en: 'Could not load Grove.', zh: '暂时无法读取 Grove 市集。' },
   noGroveItems: { en: 'No matching items', zh: '暂无匹配的内容' },
+  subagentDesktop: {
+    en: 'Configure local subagent models in the desktop app.',
+    zh: '请在桌面客户端配置本机 subagent 模型。',
+  },
+  modelDirectRequired: {
+    en: 'Being Home is connected. Use Desktop with a direct Being connection to change models.',
+    zh: 'Being Home 已连接。请在桌面客户端直连 Being 后更换模型。',
+  },
   desktopOnly: { en: 'Use Desktop', zh: '请用客户端' },
   localAppsNote: {
     en: 'Use the desktop client to check or install apps on this computer.',

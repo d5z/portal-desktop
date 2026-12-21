@@ -377,7 +377,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   return {
     ...snapshot,
     workspace: {
-      ...ctx.projects.workspaceSetting(snapshot.endpoint),
+      directory: ctx.projects.workspace(),
       managedRoot: ctx.projects.managedRoot(snapshot.endpoint),
     },
     items,

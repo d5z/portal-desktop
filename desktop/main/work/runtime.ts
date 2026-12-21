@@ -14,7 +14,6 @@ import type { RunSubmission } from './runs/requests';
 export type WorkEndpoint = {
   directory: string;
   workspace?: string;
-  workspaceOwner?: string;
   pid?: number;
   endpoint: string;
 };
@@ -111,7 +110,6 @@ export class WorkState {
       (endpoint) => host.onChanged?.(endpoint),
       (endpoint) => this.items.read(endpoint),
       () => current().workspace ?? path.dirname(projectDirectory),
-      () => current().workspaceOwner,
     );
   }
 }

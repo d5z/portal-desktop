@@ -376,7 +376,6 @@ export function createDesktopApplication(options: DesktopOptions) {
         return {
           directory: state.runtimePath || directory,
           workspace: store.workspaceRoot,
-          workspaceOwner: store.workspaceOwner,
           endpoint,
           pid: state.beingEndpoint === endpoint ? state.pid : undefined,
         };
@@ -519,13 +518,6 @@ export function createDesktopApplication(options: DesktopOptions) {
         signal,
         livePermissionMode,
       });
-    };
-    workNetwork.chooseWorkspace = async () => {
-      const result = await dialog.showOpenDialog(lifecycle.window!, {
-        title: t('chooseWorkWorkspace'),
-        properties: ['openDirectory', 'createDirectory'],
-      });
-      return result.canceled ? null : result.filePaths[0];
     };
     workNetwork.chooseProject = async () => {
       showWindow();

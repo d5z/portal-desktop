@@ -24,6 +24,8 @@ const bundle = await build({
       import { portalConnection } from './web/portal';
       import { readFile } from './web/home';
       import { appMethods } from './web/app-routes';
+      import { webConnectorCards } from './web/connector-replies';
+      import { createChatTransport } from './desktop/renderer/chat/runtime/transport';
       import { connectorCards } from './desktop/renderer/chat/models/connector-cards';
       import { connectorToolResults, connectorInstallReply } from './desktop/shared/chat/connectors';
       const connection = portalConnection({base: '${base}', home: '${home}', direct:true}, 'user',
@@ -34,8 +36,44 @@ const bundle = await build({
       const reply = {...scene, id:'reply',kind:'message',role:'being',text};
       const actions = connectorToolResults(['kit_market_search'], [{items:[payload]}], []);
       const run = {...scene, kind:'run',id:'run', end:1,entries:[{connectorActions:actions}]};
-      const cards = items => connectorCards(items, scene).get('reply');
-      const entries = [...cards([reply])].map(([key,value]) => ({key,...value}));
+      const cards = items => webConnectorCards(items, scene).cards.get('reply');
+      const intro = 'Found **GitHub Connector v1.2.0**. Please connect.';
+      const mixed = intro+'\\n\\n'+JSON.stringify(payload);
+      window.checkReplies = () => {
+        const inspect = (value,props={}) => {
+          const model = webConnectorCards([{...reply,text:value,...props}],scene);
+          return [model.cards.get('reply')?.size ?? 0,model.bodies.get('reply') ?? null];
+        };
+        return {
+          desktopMixed: connectorCards([{...reply,text:mixed}],scene).size,
+          desktopTool: connectorCards([run,{...reply,text:mixed}],scene).get('reply').size,
+          desktopStandalone: connectorCards([reply],scene).get('reply').size,
+          plain: inspect(mixed),
+          fenced: inspect(intro+'\\r\\n\\r\\n'+text),
+          only: inspect(text),
+          duplicate: cards([run,{...reply,text:mixed}]).size,
+          partial: inspect(mixed,{persistedFrom:'partial'}),
+          user: inspect(mixed,{role:'user'}),
+          wrongHome: inspect(mixed.replace('being-home-dev/','being-home/')),
+          incomplete: inspect(mixed.slice(0,-2)),
+          extra: inspect(mixed+'\\nMore text'),
+          example: inspect('Example: '+JSON.stringify(payload)),
+          foreignScene: inspect(mixed,{sceneId:'b'}),
+          pending: inspect(mixed,{streaming:true}),
+          badKind: inspect(mixed.replace('"connect"','"enable_tool"')),
+          saved: inspect(mixed,{connectorRecords:[{kind:'connect',key:'connect:${release}',status:'cancelled'}]}),
+        };
+      };
+      window.checkGuide = async () => {
+        const transport = createChatTransport(
+          {params:new URLSearchParams(),soul:{},currentScene:scene},
+          {connection},new AbortController().signal,{});
+        for (const hint of ['', 'existing', 'existing', 'a'.repeat(900)]) {
+          const body = JSON.stringify({message:'hello',...transport.browserScenePayload(scene,hint)});
+          await transport.sendRequest({method:'POST',body,signal:new AbortController().signal},false,()=>{});
+        }
+      };
+      const entries = [...cards([{...reply,text:mixed}])].map(([key,value]) => ({key,...value}));
       window.verify = () => [
         actions.length, entries.length, cards([run,reply]).size,
         cards([run,{...reply,text:'Gmail'}]).size,
@@ -70,6 +108,7 @@ try {
   page.setDefaultTimeout(4000);
   let being = 'other';
   const requests = [];
+  const sends = [];
   await page.route('**/*', async (route) => {
     const req = route.request();
     if (req.url() === base)
@@ -79,10 +118,20 @@ try {
         headers: {
           'Access-Control-Allow-Origin': new URL(base).origin,
           'Access-Control-Allow-Credentials': 'true',
-          'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User',
+          'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User, Content-Type',
         },
       });
     const path = req.url().slice((home + 'portal/api/v1/me').length);
+    if (path === '/heart/chat/api/chat/stream') {
+      sends.push(req.postDataJSON());
+      return route.fulfill({
+        headers: {
+          'Access-Control-Allow-Origin': new URL(base).origin,
+          'Access-Control-Allow-Credentials': 'true',
+        },
+        json: {},
+      });
+    }
     requests.push([
       req.method(),
       path,
@@ -131,6 +180,33 @@ try {
     'POST',
     0,
   ]);
+  const intro = 'Found **GitHub Connector v1.2.0**. Please connect.';
+  assert.deepEqual(await page.evaluate(() => window.checkReplies()), {
+    plain: [1, intro],
+    fenced: [1, intro],
+    only: [1, ''],
+    duplicate: 1,
+    partial: [0, null],
+    user: [0, null],
+    wrongHome: [0, null],
+    incomplete: [0, null],
+    extra: [0, null],
+    example: [0, null],
+    foreignScene: [0, null],
+    pending: [0, null],
+    badKind: [0, null],
+    saved: [1, intro],
+    desktopMixed: 0,
+    desktopTool: 1,
+    desktopStandalone: 1,
+  });
+  await page.evaluate(() => window.checkGuide());
+  const hint = '应用工具 being-home-dev kit_search_tools。';
+  assert.deepEqual(
+    sends.map((send) => send.scene_meta.guide),
+    [hint, hint + '\nexisting', undefined, 'a'.repeat(900)],
+  );
+  assert.ok(sends.every((send) => send.message === 'hello'));
   const card = page.locator('.chat-connector-card');
   await card.locator('button').waitFor();
   assert.equal(requests.length, 1);

@@ -22,19 +22,12 @@ export function TaskDirectory({
   const actual = item?.executionDirectory;
   const mode = workDirectoryMode(fields, project, actual);
   const source =
-    actual?.source ??
-    (mode === 'isolated'
-      ? 'worktree'
-      : mode === 'shared'
-        ? 'project'
-        : workspace?.custom
-          ? 'custom'
-          : 'portal');
+    actual?.source ?? (mode === 'isolated' ? 'worktree' : mode === 'shared' ? 'project' : 'portal');
   const label = {
     worktree: t('separateGitWorktree'),
     project: t('sharedProjectFolder'),
     managed: t('managedFolder'),
-    custom: t('workWorkspace'),
+    custom: t('managedFolder'),
     portal: t('portalDefault'),
   }[source];
   let directory = actual?.directory || item?.workspace?.directory;

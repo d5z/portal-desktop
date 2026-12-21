@@ -127,10 +127,8 @@ it('runs independent tasks in separate persistent directories and starts standal
     expect(after.results?.entries.find(row=>row.taskId===firstRun.id)?.archivedWorkdir).toBe(firstRun.workdir);
     expect(file?.source).toBe(path.join(relocated,'result.txt'));
     expect(await readFile(file!.source,'utf8')).toBe(await readFile(file!.path,'utf8'));
-    const otherWorkspace = path.join(directory, 'second workspace');
-    await mkdir(otherWorkspace);
-    restarted.chooseWorkspace = async () => otherWorkspace;
-    expect((await post(restarted, 'work/workspace', { action: 'choose' })).status).toBe(200);
+    workspace = path.join(directory, 'second workspace');
+    await mkdir(workspace);
     const projectDir=path.join(directory,'project');
     await mkdir(projectDir);
     const linked=await (await post(restarted,'subagent/projects',{name:'Organize only',directory:projectDir})).json();
@@ -146,7 +144,7 @@ it('runs independent tasks in separate persistent directories and starts standal
     const task=await (await post(restarted,'work/items',{title:'No project files',projectId:linked.id,useWorkDirectory:true})).json();
     expect((await start(restarted,task.id,{request_id:'managed-group'})).status).toBe(201);
     expect(posts.at(-1)?.workdir).toBe(path.join((await restarted.snapshot()).workspace!.managedRoot,task.id));
-    expect(posts.at(-1)?.workdir).toContain(otherWorkspace);
+    expect(posts.at(-1)?.workdir).toContain(workspace);
     expect((await post(restarted,'work/items',{title:'Invalid',projectId:linked.id,useWorkDirectory:true,isolated:true})).status).toBe(400);
     endpoint = 'second-being';
     expect(JSON.parse(await restarted.context('directory ' + JSON.stringify(relocated))).allowed).toBe(false);
@@ -187,49 +185,32 @@ it('keeps old managed sessions scoped and follows workspace changes without redi
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('changes only the current Being’s Work root through the folder picker, survives reload and resets', async () => {
-  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'workspace-setting-')));
+it('ignores legacy Work selections and retains access to the original Being’s task folders', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-legacy-')));
   const workspace = path.join(directory, 'portal');
   const selected = path.join(directory, '团队 文件');
-  let endpoint = 'one';
-  let owner = 'a'.repeat(64);
-  const open = () => new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory, workspace, workspaceOwner:owner }));
-  let network = open();
-  const setting = (body?: object) => network.handle(new Request('beings://desktop/api/work/workspace', {
-    method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
-  }));
+  const records = path.join(directory, 'work-projects');
+  const file = path.join(records, 'workspaces.json');
+  const endpoint = 'one';
+  const open = () => new WorkProjects(records, undefined, undefined, () => workspace);
   try {
     await mkdir(workspace);
     await mkdir(selected);
-    expect(await (await setting()).json()).toEqual({ directory: workspace, custom: false });
-    network.chooseWorkspace = async () => selected;
-    expect((await setting({ action: 'choose', directory: '/tmp' })).status).toBe(400);
-    expect(await (await setting({ action: 'choose' })).json()).toEqual({ directory: selected, custom: true });
-    network = open();
-    expect(await (await setting()).json()).toEqual({ directory: selected, custom: true });
-    owner = 'b'.repeat(64);
-    expect(await (await setting()).json()).toEqual({ directory: workspace, custom: false });
-    network.chooseWorkspace = async () => { owner='a'.repeat(64); return workspace; };
-    expect((await setting({action:'choose'})).status).toBe(409);
-    expect(await (await setting()).json()).toEqual({ directory: selected, custom:true });
-    endpoint = 'two';
-    expect(await (await setting()).json()).toEqual({ directory: workspace, custom: false });
-    endpoint = 'one';
-    network.chooseWorkspace = async () => null;
-    expect((await (await setting({ action: 'choose' })).json()).directory).toBe(selected);
-    network.chooseWorkspace = async () => path.join(directory, 'missing');
-    expect((await setting({ action: 'choose' })).status).toBe(404);
-    const linked = path.join(directory, 'linked');
-    await mkdir(linked);
-    await symlink(workspace, path.join(linked, 'Work'), process.platform === 'win32' ? 'junction' : 'dir');
-    network.chooseWorkspace = async () => linked;
-    expect((await setting({ action: 'choose' })).status).toBe(403);
-    expect((await (await setting()).json()).directory).toBe(selected);
-    network.chooseWorkspace = async () => { endpoint = 'two'; return workspace; };
-    expect((await setting({ action: 'choose' })).status).toBe(409);
-    endpoint = 'one';
-    expect((await (await setting()).json()).directory).toBe(selected);
-    expect(await (await setting({ action: 'reset' })).json()).toEqual({ directory: workspace, custom: false });
+    const old = await new WorkProjects(records, undefined, undefined, () => selected).allocateExecutionDirectory(endpoint);
+    const profile = path.basename(path.dirname(old));
+    await writeFile(file, JSON.stringify({
+      [profile]: { roots: [selected], selected, selectedByOwner: { ['a'.repeat(64)]: selected } },
+    }));
+    const projects = open();
+    const session = await projects.allocateExecutionDirectory(endpoint);
+    expect(path.dirname(session)).toBe(path.join(workspace, 'Work', profile));
+    expect(JSON.parse(await readFile(file, 'utf8'))[profile]).toEqual({ roots: [selected, workspace] });
+    const reopened = open();
+    expect(await reopened.permitsWorkdir(endpoint, old)).toBe(true);
+    expect(await reopened.permitsWorkdir('two', old)).toBe(false);
+    expect(await reopened.permitsWorkdir(endpoint, selected)).toBe(false);
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, workspace, endpoint }));
+    expect(network.matches('/api/work/workspace')).toBe(false);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

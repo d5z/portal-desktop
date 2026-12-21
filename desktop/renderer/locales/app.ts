@@ -342,8 +342,8 @@ export const messages = {
   localPortalName: { en: 'Local Portal name', zh: '本机 Portal 名称' },
   workingDirectory: { en: 'Working directory', zh: '工作目录' },
   workingDirectoryHelp: {
-    en: 'Portal default. New tasks use the Work subfolder unless a separate workspace or project folder is set.',
-    zh: 'Portal 默认目录。新事项使用其中的 Work 子目录，单独设置的事项工作区和项目目录优先。',
+    en: 'New tasks and sessions use the Work subfolder of this directory by default. Linked projects and Git worktrees keep their own folders.',
+    zh: '新任务和会话默认使用此目录下的 Work 子文件夹。已绑定目录的项目和 Git 工作树沿用各自的目录。',
   },
   migrateWorkspaceTitle: {
     en: 'Copy existing files to the new working directory?',
@@ -369,8 +369,8 @@ export const messages = {
   },
   chooseFolder: { en: 'Choose…', zh: '选择…' },
   existingConfig: {
-    en: 'The working directory comes from {portalConfigPath}. Edit that file and restart the client, or choose a separate Work workspace in Executor connections.',
-    zh: '工作目录由外部配置文件 {portalConfigPath} 指定。可修改该文件后重启客户端，或在「执行器连接」单独选择事项工作区。',
+    en: 'The working directory comes from {portalConfigPath}. Edit that file and restart the client.',
+    zh: '工作目录由外部配置文件 {portalConfigPath} 指定。可修改该文件后重启客户端。',
   },
   runtimeAndTools: { en: 'Runtime and tools', zh: '运行与工具' },
   backgroundMode: {
