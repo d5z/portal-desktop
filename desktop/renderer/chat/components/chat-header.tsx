@@ -100,11 +100,13 @@ export function ChatHeader({
 function LegacyHistoryImport({ runtime }: { runtime: ChatRuntime }) {
   const [available, setAvailable] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [result, setResult] = useState<Awaited<ReturnType<ChatRuntime['importLegacyHistory']>>>();
   const [failed, setFailed] = useState(false);
   const { confirm, cancel, dialog } = useConfirmation();
   useEffect(() => {
     let current = true;
     setAvailable(false);
+    setResult(undefined);
     void runtime
       .legacyHistoryAvailable()
       .then((available) => {
@@ -116,6 +118,17 @@ function LegacyHistoryImport({ runtime }: { runtime: ChatRuntime }) {
       cancel();
     };
   }, [runtime, cancel]);
+  if (result)
+    return (
+      <div className="chat-legacy-import">
+        <span role="status">
+          {result.importedCount ? t('historyImported', result) : t('historyAlreadyPresent', result)}
+        </span>
+        <button type="button" onClick={() => setResult(undefined)}>
+          {commonText('close')}
+        </button>
+      </div>
+    );
   if (!available) return null;
   const importHistory = async () => {
     const cache = runtime.historySearchCache();
@@ -128,8 +141,10 @@ function LegacyHistoryImport({ runtime }: { runtime: ChatRuntime }) {
     setImporting(true);
     setFailed(false);
     try {
-      await runtime.importLegacyHistory();
+      const counts = await runtime.importLegacyHistory();
+      if (cache !== runtime.historySearchCache()) return;
       setAvailable(false);
+      setResult(counts);
     } catch {
       setFailed(true);
     } finally {

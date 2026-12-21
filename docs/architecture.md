@@ -63,6 +63,8 @@ flowchart TD
 
 [历史缓存](../desktop/renderer/chat/history/history-cache.ts)保留 Home 和已关联 Loom 账号的完整范围。开发环境的 `home:dev:`、`loom:dev:` 与正式环境的 `home:`、`loom:` 分别保存消息、同步游标、图片预览和历史版本。开发环境不会自动读取同名的正式库。旧版未标记环境的账号库需单独核实来源、账号、Being 和历史版本后再恢复，只补缺失记录，保留目标游标。向上翻页遇到多个序号缺口时，如果从本地页最早一条之后查到的首条远端记录已越过整页，就直接显示该页。正向补读只在本次扫描内跳过已核对的空区间。运行 `node tests/chat/history-cache.mjs` 验证隔离、重开和补读。
 
+旧聊天导入只在同一历史版本的旧库中存在当前账号库缺少的 `seq` 时提示。确认归属后按写入时的实际数据去重，显示新增和跳过的数量。等待期间同步已补齐时提示无需导入。
+
 参考 DeepSeek Harness 的[客户端目录](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client)和[状态归属规则](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/AGENTS.md)，Town 在现有进程目录内按功能组织代码。页面组合各部分，局部交互跟随组件，共享状态跟随所属实例。拆分时先确认谁负责创建、更新和释放资源。
 
 | Harness 目录 | Town 对应模块 | 职责 |
@@ -350,6 +352,8 @@ Intelligent UI shows available content as it streams. A completed reply offers A
 On first open, the desktop [storage migration](../desktop/renderer/chat/history/migrate.ts) reads the former `beings://chat` origin through a temporary hidden frame. It copies only missing records in batches, preserves account and scene scopes, and starts chat after the final commit. A retry keeps the original data intact. Run `node tests/chat/desktop-history-migration.mjs` against a packaged build to verify offline history and restart.
 
 The [history cache](../desktop/renderer/chat/history/history-cache.ts) keeps the full Home or linked Loom scope. Development scopes (`home:dev:` and `loom:dev:`) have separate messages, cursors, image previews and epochs from production. Development never falls back to a production account database. Before recovering an unmarked account database, verify its environment, account, Being and epoch. Add only missing rows and retain the destination cursor. When a local page has several gaps and the first remote row after its oldest entry is already beyond the page, backward pagination can show the entire page. Forward reads reuse verified gaps only within the same scan. Run `node tests/chat/history-cache.mjs` to verify isolation, reopening and gap recovery.
+
+Offer legacy chat import only when the current account cache lacks a message sequence from the same epoch. After ownership confirmation, report inserted and skipped counts from the committed transaction. If sync filled the gaps in the meantime, tell the user no import was needed.
 
 The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat component and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
 

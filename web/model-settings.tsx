@@ -36,7 +36,7 @@ export default function WebModelSettings(props: ModelProps) {
               value={target}
               options={(['Heart', 'subagent'] as const).map((value) => ({
                 value,
-                label: value === 'Heart' ? portalText('beingModel') : 'subagent',
+                label: value === 'Heart' ? portalText('beingModel') : webText('subagent'),
                 disabled: busy,
                 id: id + value,
                 controls: id + value + '-panel',
@@ -67,7 +67,7 @@ export default function WebModelSettings(props: ModelProps) {
           hidden={target !== 'subagent'}
         >
           <div className="settings-section-card">
-            <SettingsItem label="subagent" description={webText('subagentDesktop')}>
+            <SettingsItem label={webText('subagent')} description={webText('subagentDesktop')}>
               {null}
             </SettingsItem>
           </div>

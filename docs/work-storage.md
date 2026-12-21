@@ -6,11 +6,15 @@
 
 | 符号 | 含义与定位方式 |
 | --- | --- |
-| `D` | [客户端数据目录](../desktop/main/app/profile.ts)。显式 `PORTAL_DESKTOP_USER_DATA` 优先。默认是 Electron 的 `appData/portal-desktop`，macOS 为 `~/Library/Application Support/portal-desktop`。仅旧目录有连接文件时继续使用 `appData/Beings`。 |
+| `D` | [客户端数据目录](../desktop/main/app/profile.ts)。显式 `PORTAL_DESKTOP_USER_DATA` 优先。新安装默认使用 Electron 的 `appData/portal-desktop`，macOS 为 `~/Library/Application Support/portal-desktop`。升级时也检查旧目录 `appData/Beings`。 |
 | `B` | `SHA-256(endpoint)` 的小写十六进制值。按保存的 Being 地址原文计算。相同地址共用事项历史。 |
 | `H` | Home 配置的标识，取 `SHA-256(JSON.stringify([homeAccountId, endpoint]))`。同一地址下不同 Home 账号各有自己的 Portal 配置和默认工作目录。 |
 | `W` | 当前 Being 的 Portal 实际工作目录。新任务和独立会话默认使用其 `Work` 子目录。 |
 | `S` | 内置执行器的状态目录。按 TOML 的 `[subagent].state_dir` 或 Portal 的默认身份目录计算，并和[运行状态](../desktop/main/portal/status.ts)核对。默认位于 `~/.heart-portal/subagent/<16 位标识>`。 |
+
+未显式指定目录时，客户端沿用带有 `.desktop-profile` 标记的目录。首次从 0.1.21 升级时沿用原连接文件的选择规则。两个目录都没有连接文件时，先查安装恢复记录 `client-install.json`，再查当前环境的 Home 会话、登录标记或本地会话文件。这些会话文件只用于判断目录是否用过，主对话和自建会话权重相同。同一优先级下沿用 `portal-desktop`。正式环境使用 `home-session.json`，开发环境使用 `home-session-dev.json`。
+
+配置、Home 和会话目录读取成功后，客户端才在所选目录写入标记。退出登录时保留标记。显式指定的数据目录不参与默认目录选择，也不写入标记。跨目录恢复须手动处理。
 
 路径中的散列用于寻址。账本可能包含任务正文、摘要、文件位置和对话引用。散列不能加密数据。具有同一个系统用户权限的进程仍能读取本地文件。
 

@@ -171,15 +171,15 @@ try {
     const bob = new HistoryCache(bobId, 'epoch-1');
     await legacy.write([{ seq: 1, role: 'user', content: 'old' }, { seq: 2, role: 'being', content: 'previous' }], 2);
     await alice.write([{ seq: 2, role: 'being', content: 'current' }], 1);
-    const before = await legacy.legacyImportAvailable(aliceId);
+    const before = await legacy.legacyImportAvailable(aliceId, alice);
     const cancelled = await bob.importLegacy(legacy, bobId, () => false).then(() => false, () => true);
-    await alice.importLegacy(legacy, aliceId, () => true);
-    const otherAvailable = await legacy.legacyImportAvailable(bobId);
+    const counts = await alice.importLegacy(legacy, aliceId, () => true);
+    const otherAvailable = await legacy.legacyImportAvailable(bobId, bob);
     const denied = await bob.importLegacy(legacy, bobId, () => true).then(() => false, () => true);
     localStorage.setItem(historyCacheDatabaseName(aliceId) + ':epoch', 'epoch-2');
     const reopened = new HistoryCache(aliceId);
     const result = {
-      before, cancelled, otherAvailable, denied,
+      before, cancelled, otherAvailable, denied, counts,
       complete: await alice.legacyImportComplete(), alice: await alice.read(),
       source: (await legacy.read()).messages.map(row => row.content),
       bob: await bob.read(), next: await reopened.read(), epoch: reopened.epoch,
@@ -189,9 +189,37 @@ try {
   });
   assert.deepEqual(migration, {
     before: true, cancelled: true, otherAvailable: false, denied: true, complete: true,
+    counts: { importedCount: 1, skippedCount: 1 },
     alice: { lastSeq: 1, messages: [{ seq: 1, role: 'user', content: 'old' }, { seq: 2, role: 'being', content: 'current' }] },
     source: ['old', 'previous'], bob: null, next: null, epoch: 'epoch-2',
   });
   console.log('PASS: legacy import preserves source, current rows and cursor, rejects a second account and isolates the next history epoch.');
+  const overlap = await page.evaluate(async () => {
+    const { HistoryCache } = HistoryCacheModule;
+    const endpoint = location.origin + '/legacy-overlap';
+    const target = 'loom:alice:' + encodeURIComponent(endpoint);
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      seq: i + 1, role: 'user', content: String(i + 1),
+    }));
+    const results = [];
+    for (const epoch of ['partial', 'synced']) {
+      const legacy = new HistoryCache(endpoint, epoch);
+      const cache = new HistoryCache(target, epoch);
+      await legacy.write(rows.slice(0, 300), 300);
+      await cache.write(rows.slice(100), 500);
+      const before = await legacy.legacyImportAvailable(target, cache);
+      if (epoch === 'synced') await cache.write(rows.slice(0, 100), 500);
+      const visible = await legacy.legacyImportAvailable(target, cache);
+      const counts = await cache.importLegacy(legacy, target, () => true);
+      results.push({ before, visible, counts, complete: await cache.legacyImportComplete() });
+      legacy.close();
+      cache.close();
+    }
+    return results;
+  });
+  assert.deepEqual(overlap, [
+    { before: true, visible: true, counts: { importedCount: 100, skippedCount: 200 }, complete: true },
+    { before: true, visible: false, counts: { importedCount: 0, skippedCount: 300 }, complete: true },
+  ]);
   console.log('PASS: real IndexedDB unions pages by seq, preserves scene metadata, retains 260 rows across reopen and loads all 220 old-scene rows.');
 } finally { await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

@@ -6,8 +6,10 @@ import { promisify } from 'node:util';
 
 const [tag] = process.argv.slice(2);
 const releaseTag = parseReleaseTag(tag);
-if (releaseTag.channel !== 'stable' || releaseTag.version === migration.base)
-  throw new Error('Only stable releases publish a GitHub changelog');
+const isMigration = releaseTag.version === migration.releaseVersion;
+if (!isMigration && (releaseTag.channel !== 'stable' || releaseTag.version === migration.base))
+  throw new Error('Only stable releases or the exact migration RC publish a GitHub changelog');
+const githubTag = isMigration ? 'v' + migration.base : tag;
 
 const { GH_REPO, CHANGELOG_KEY } = process.env;
 const base = 'https://beings.town';
@@ -23,11 +25,12 @@ const packages = platforms.flatMap(({ label, platform, installer, format }) => [
   { label: `${label} ZIP`, file: `${platform}.zip` },
 ]);
 
-const release = await gh('api', `repos/${GH_REPO}/releases/tags/${tag}`);
-if (release.draft || release.prerelease) throw new Error(`GitHub Release ${tag} is not public and stable`);
+const release = await gh('api', `repos/${GH_REPO}/releases/tags/${githubTag}`);
+if (release.draft || release.prerelease || release.tag_name !== githubTag)
+  throw new Error(`GitHub Release ${githubTag} is not a public release`);
 const notes = release.body;
 const downloads = packages.map(({ label, file }) => {
-  const name = `${pkg.productName}-${tag.slice(1)}-${file}`;
+  const name = `${pkg.productName}-${githubTag.slice(1)}-${file}`;
   const asset = release.assets.find(asset => asset.name === name && asset.state === 'uploaded');
   if (!asset) throw new Error(`GitHub Release ${tag} is missing ${name}`);
   return `- [${label}](${asset.browser_download_url})`;

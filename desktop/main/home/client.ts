@@ -5,7 +5,8 @@ import { createServer, type ServerResponse } from 'node:http';
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { SecretStorage } from '../app/settings';
-import { HOME_BASE_URL, HOME_DEV, type HomeOperation } from '../../shared/home/api';
+import { homeSessionFile } from '../app/profile';
+import { HOME_BASE_URL, type HomeOperation } from '../../shared/home/api';
 import {
   HOME_CALLBACK,
   HOME_CLIENT,
@@ -103,7 +104,7 @@ export class HomeClient {
     return !!this.cancelAuth;
   }
   private get file() {
-    return path.join(this.directory, HOME_DEV ? 'home-session-dev.json' : 'home-session.json');
+    return path.join(this.directory, homeSessionFile);
   }
   async load() {
     const marker = await readFile(this.file + '.desktop-login', 'utf8').catch((error) => {

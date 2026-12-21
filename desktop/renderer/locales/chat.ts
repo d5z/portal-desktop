@@ -830,6 +830,14 @@ export const messages = {
     zh: '此设备有该 Being 的旧聊天记录。',
   },
   importingHistory: { en: 'Importing…', zh: '正在导入…' },
+  historyImported: {
+    en: 'Imported {importedCount} messages and skipped {skippedCount} duplicates. Scroll up in the relevant chat to see older messages.',
+    zh: '已新增 {importedCount} 条消息，跳过 {skippedCount} 条重复消息。可在对应对话中向上滚动查看旧消息。',
+  },
+  historyAlreadyPresent: {
+    en: 'All messages are already here. No import needed. Skipped {skippedCount} duplicates.',
+    zh: '所有聊天记录均已存在，无需导入。已跳过 {skippedCount} 条重复消息。',
+  },
   historyImportFailed: {
     en: 'Could not import older chats. Try again.',
     zh: '暂时无法导入旧聊天记录，请重试。',

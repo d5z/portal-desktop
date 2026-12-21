@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -26,6 +26,53 @@ vi.mock('../../desktop/main/app/tray', () => ({ installApplicationMenu: vi.fn(),
 vi.mock('../../desktop/main/app/window', () => ({ createMainWindow: vi.fn() }));
 // Native taskbar workers are covered separately; this fixture has no real HWND.
 vi.mock('../../desktop/main/app/taskbar-icons', () => ({ installWindowsTaskbarIcons: vi.fn() }));
+
+it.each([undefined, 'connection.json', 'home-session.json', 'chat-scene.json', 'chat-sessions.json'])(
+  'only remembers a readable 0.1.21 profile (invalid file: %s)',
+  async invalid => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    const root = await mkdtemp(path.join(os.tmpdir(), 'portal-upgrade-'));
+    const directory = path.join(root, 'Beings');
+    fixture.directory = directory;
+    fixture.windows = [];
+    vi.stubEnv('PORTAL_DESKTOP_USER_DATA', undefined);
+    vi.stubGlobal('MAIN_WINDOW_VITE_DEV_SERVER_URL', undefined);
+    const { app, dialog, nativeTheme } = await import('electron');
+    const { SettingsStore } = await import('../../desktop/main/app/settings');
+    const { DesktopLifecycle } = await import('../../desktop/main/app/lifecycle');
+    vi.spyOn(app, 'getPath').mockImplementation(name => name === 'appData' ? root : directory);
+    vi.spyOn(SettingsStore.prototype, 'reusePortalConfig').mockResolvedValue();
+    vi.spyOn(DesktopLifecycle.prototype, 'openWhenReady').mockImplementation(() => {});
+    try {
+      await mkdir(directory);
+      await writeFile(path.join(directory, 'chat-scene.json'), '{"scene_id":"desktop-original"}');
+      if (invalid) await writeFile(path.join(directory, invalid), '{');
+      await import('../../desktop/main/main');
+      await fixture.startup;
+      expect(dialog.showErrorBox).not.toHaveBeenCalled();
+      expect(app.setPath).toHaveBeenCalledWith('userData', directory);
+      expect(app.setPath).toHaveBeenCalledWith('sessionData', directory);
+      const marker = readFile(path.join(directory, '.desktop-profile'), 'utf8');
+      if (invalid) {
+        await expect(marker).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await readFile(path.join(directory, invalid), 'utf8')).toBe('{');
+      } else {
+        expect(await marker).toBe('');
+      }
+    } finally {
+      app.emit('before-quit', { preventDefault() {} });
+      await vi.waitFor(() => expect(app.quit).toHaveBeenCalled());
+      app.emit('will-quit');
+      nativeTheme.removeAllListeners();
+      app.removeAllListeners();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it.each(['normal', 'manual installer', 'test build update', 'quit after download'] as const)('initializes one usable window and allows it to close during %s shutdown', async shutdown => {
   vi.resetModules();
@@ -70,6 +117,12 @@ it.each(['normal', 'manual installer', 'test build update', 'quit after download
     releaseSettings();
     await fixture.startup;
     expect(dialog.showErrorBox).not.toHaveBeenCalled();
+    // The Being display name must not change the credential identity or split
+    // the scene directory from Chromium's local history.
+    expect(app.setName).toHaveBeenCalledWith('portal-desktop');
+    expect(app.setPath).toHaveBeenCalledWith('userData', fixture.directory);
+    expect(app.setPath).toHaveBeenCalledWith('sessionData', fixture.directory);
+    await expect(readFile(path.join(fixture.directory, '.desktop-profile'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect({ earlyWindows, protocolReadyAtCreation }).toEqual({ earlyWindows: 0, protocolReadyAtCreation: [true] });
     app.emit('second-instance', {}, ['portal-desktop.exe']);
     app.emit('activate');

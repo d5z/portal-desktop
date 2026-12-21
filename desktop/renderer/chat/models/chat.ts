@@ -340,7 +340,7 @@ export interface ChatRuntime {
   loadOlderHistory(before?: number, signal?: AbortSignal): Promise<number | null>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   legacyHistoryAvailable(): Promise<boolean>;
-  importLegacyHistory(): Promise<void>;
+  importLegacyHistory(): Promise<{ importedCount: number; skippedCount: number }>;
   historySearchCache(): import('../history/history-cache').HistoryCache;
   refreshHistory(): Promise<void>;
   refreshOnRegainedAttention(): Promise<void>;
