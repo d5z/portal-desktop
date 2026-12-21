@@ -487,7 +487,12 @@ export function createChatBridge(state: ChatState) {
           const current = () =>
             !disposed && request === selectionRequest && state.currentScene.sceneId === sceneId;
           selectingScene = runtime.selectScene(
-            { sceneId, sceneLabel: data.scene.scene_meta.scene_label, strict: true },
+            {
+              sceneId,
+              sceneLabel: data.scene.scene_meta.scene_label,
+              // Only the main Web Home conversation owns legacy rows without a scene.
+              strict: !(state.params.has('portal_session') && sceneId === state.mainSceneId),
+            },
             data.scope === 'all' ? 'all' : 'current',
           );
           void selectingScene

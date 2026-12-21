@@ -23,3 +23,8 @@ const routes = (
 export function appMethods(path: string) {
   return routes.filter((route) => route.pattern.test(path)).map((route) => route.method);
 }
+
+export function computerMethod(path: string) {
+  if (/^api\/v1\/me\/computer(?:\/browser|\/operations\/[A-Za-z0-9_-]+)?$/.test(path)) return 'GET';
+  if (/^api\/v1\/me\/computer\/(ensure|stop|desktop-ticket)$/.test(path)) return 'POST';
+}

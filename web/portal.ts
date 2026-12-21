@@ -38,7 +38,10 @@ export function returnPath(portal: Portal, value: string) {
   return target.pathname + (query.size ? '?' + query : '') + hash;
 }
 export class PortalError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    public code?: string,
+  ) {
     super('Portal ' + status);
   }
 }
@@ -49,8 +52,10 @@ export async function portalRequest(
   user?: string,
   body?: unknown,
   method = body ? 'POST' : 'GET',
+  key?: string,
 ) {
   const headers = new Headers({ 'X-Being-Portal': portal.base });
+  if (key) headers.set('Idempotency-Key', key);
   if (user) headers.set('X-Being-Expected-User', user);
   if (body) headers.set('Content-Type', 'application/json');
   const response = await fetch(new URL(path, portal.base), {
@@ -63,7 +68,13 @@ export async function portalRequest(
     signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
   });
   if (response.status === 401 && path === 'auth/session') return null;
-  if (!response.ok) throw new PortalError(response.status);
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new PortalError(
+      response.status,
+      typeof data?.error === 'string' ? data.error : undefined,
+    );
+  }
   return response.status === 204 ? {} : response.json();
 }
 export async function login(portal: Portal, signal: AbortSignal) {

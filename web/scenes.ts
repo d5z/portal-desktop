@@ -51,3 +51,33 @@ export function loadScenes(
   }
   return { ...group, active: main.scene_id, scope: 'current' };
 }
+
+// Reload the local directory before edits so a second tab's additions survive.
+export function editScenes(
+  endpoint: string,
+  active: string,
+  change: { create: string } | { remove: string },
+  storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage,
+): WebScenes {
+  const group = loadScenes(endpoint, storage);
+  if ('create' in change) {
+    const name = change.create.trim();
+    if (!name || name.length > 128 || /[\u0000-\u001f]/.test(name))
+      throw Error(t('invalidSceneName'));
+    if (group.scenes.length >= 500) throw Error(t('sceneLimit'));
+    const scene = make(name);
+    group.scenes.push(scene);
+    group.active = scene.scene_id;
+  } else {
+    const index = group.scenes.findIndex((scene) => scene.scene_id === change.remove);
+    if (index <= 0) throw Error(t('couldntLoadChats'));
+    group.scenes.splice(index, 1);
+    if (group.scenes.some((scene) => scene.scene_id === active)) group.active = active;
+  }
+  try {
+    storage.setItem(key(endpoint), JSON.stringify(group));
+  } catch {
+    throw Error(t('sceneSaveFailed'));
+  }
+  return group;
+}

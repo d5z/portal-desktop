@@ -24,6 +24,22 @@ export const messages = {
     zh: '云端应用暂时无法加载',
   },
   homeApps: { en: 'Apps', zh: '应用' },
+  computerRouteUnavailable: {
+    en: 'Cloud computer is unavailable on this site. Try the desktop client.',
+    zh: '本站暂时无法访问云电脑，请使用桌面客户端。',
+  },
+  invalidSceneName: {
+    en: 'Enter a conversation name of up to 128 characters.',
+    zh: '请输入 1 至 128 个字符的对话名称。',
+  },
+  sceneLimit: {
+    en: 'Remove a conversation before creating another.',
+    zh: '已达到对话数量上限，请先移除一个对话。',
+  },
+  sceneSaveFailed: {
+    en: 'Could not save the conversation list in this browser.',
+    zh: '无法在此浏览器保存对话列表。',
+  },
   cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
   homeMismatch: {
     en: 'Check that Home and this chat are connected to the same Being.',

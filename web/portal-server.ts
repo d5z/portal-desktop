@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { appMethods } from './app-routes';
+import { appMethods, computerMethod } from './app-routes';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { homeBase, siteBase } from '../desktop/shared/home/environment';
@@ -88,7 +88,8 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
       req.url = '/' + path + url.search;
       return next();
     }
-    const methods: readonly string[] = routes.has(path) ? [routes.get(path)!] : appMethods(path);
+    const method = routes.get(path) ?? computerMethod(path);
+    const methods: readonly string[] = method ? [method] : appMethods(path);
     if (!methods.length) return fail(404);
     if (!methods.includes(req.method || '')) return fail(405);
     const write = req.method === 'POST' || req.method === 'PUT';
@@ -111,6 +112,9 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
       const value = req.headers[key];
       if (typeof value === 'string') headers.set(key, value);
     }
+    const key = req.headers['idempotency-key'];
+    if (write && computerMethod(path) && typeof key === 'string')
+      headers.set('Idempotency-Key', key);
     const controller = new AbortController();
     res.once('close', () => controller.abort());
     try {

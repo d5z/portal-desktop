@@ -96,8 +96,8 @@ export const messages = {
   deleteConversation: { en: 'Delete conversation', zh: '删除对话' },
   deleteConversationHeading: { en: 'Delete conversation?', zh: '删除对话？' },
   removeLocalHistory: {
-    en: 'Remove “{name}” from this device’s history list. Messages remain available in the history for all conversations.',
-    zh: '将从本机历史对话列表移除「{name}」。消息仍可在全部对话的历史记录中查看。',
+    en: 'Remove “{name}” from this device’s history list. This does not delete messages from the server.',
+    zh: '将从本机历史对话列表移除「{name}」。服务器上的消息会保留。',
   },
   cancel: { en: 'Cancel', zh: '取消' },
   deleting: { en: 'Deleting…', zh: '删除中…' },

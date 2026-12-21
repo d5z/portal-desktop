@@ -12,6 +12,7 @@ import { t as common } from '../desktop/renderer/shared/locales/common';
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
 import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
+import { PortalError } from './portal';
 import { ComputerPresence } from '../desktop/renderer/home/components/computer-presence';
 import { GroveDirectory } from './grove-directory';
 import type { TownModel } from '../desktop/renderer/town/models/town';
@@ -23,8 +24,8 @@ import {
   appIdentity,
   catalog,
   computerStatus,
-  homeRequest,
-  identity,
+  computerRequest,
+  computerIdentity,
   installURL,
   openComputer,
   type HomeIdentity,
@@ -79,7 +80,7 @@ export function HomePanel({
     const controller = new AbortController();
     setMe(undefined);
     setError('');
-    void identity(connection, controller.signal)
+    void computerIdentity(connection, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setMe(value);
       })
@@ -157,7 +158,12 @@ export function HomePanel({
           ) : section === 'apps' ? (
             <Apps key={connection.endpoint} connection={connection} town={town} />
           ) : me?.being && me.computer_enabled ? (
-            <Computer profile={me.being.id} account={me.user.id} connection={connection} />
+            <Computer
+              key={connection.endpoint}
+              profile={me.being.id}
+              account={me.user.id}
+              connection={connection}
+            />
           ) : (
             <ComputerScreen
               name={connection.name}
@@ -387,6 +393,7 @@ function Computer({
   const [busy, setBusy] = useState(false);
   const [stop, setStop] = useState(false);
   const [pending, setPending] = useState<HomeOperation>();
+  const [retry, setRetry] = useState(0);
   const intent = useRef<{ kind: string; key: string } | null>(null);
   const [controller] = useState(() => new AbortController());
   const { signal } = controller;
@@ -397,7 +404,8 @@ function Computer({
     async function poll() {
       try {
         if (pending) {
-          const operation = await homeRequest<HomeOperation>(
+          const operation = await computerRequest<HomeOperation>(
+            connection,
             '/v1/me/computer/operations/' + encodeURIComponent(pending.id),
             signal,
           );
@@ -409,13 +417,25 @@ function Computer({
             if (operation.status === 'failed') setError(t('computerFailed'));
           }
         }
-        const next = await computerStatus(profile, signal);
+        const next = await computerStatus(connection, profile, signal);
         if (!disposed) {
           setData(next);
-          setError((previous) => (previous === t('homeUnavailable') ? '' : previous));
+          setError((previous) => (previous === t('computerFailed') ? previous : ''));
         }
-      } catch {
-        if (!disposed) setError(t('homeUnavailable'));
+      } catch (failure) {
+        if (disposed) return;
+        setData(undefined);
+        if (failure instanceof PortalError && [401, 403, 404, 405, 409].includes(failure.status)) {
+          setError(
+            t(
+              failure.status === 404 || failure.status === 405
+                ? 'computerRouteUnavailable'
+                : 'homeUnavailable',
+            ),
+          );
+          return;
+        }
+        setError(t('homeUnavailable'));
       }
       if (!disposed) timer = window.setTimeout(poll, 5000);
     }
@@ -424,7 +444,7 @@ function Computer({
       disposed = true;
       clearTimeout(timer);
     };
-  }, [profile, signal, busy, pending]);
+  }, [connection, profile, signal, busy, pending, retry]);
   useEffect(() => () => controller.abort(), [controller]);
   async function act(kind: 'ensure' | 'stop' | 'open') {
     if (!data || busy || pending) return;
@@ -434,9 +454,9 @@ function Computer({
     const tab = kind === 'open' ? window.open('about:blank', '_blank') : null;
     if (tab) tab.opener = null;
     try {
-      const me = await identity(connection, signal);
+      const me = await computerIdentity(connection, signal);
       if (me.user.id !== account || me.being?.id !== profile || !me.computer_enabled) throw Error();
-      const latest = await computerStatus(profile, signal);
+      const latest = await computerStatus(connection, profile, signal);
       if (
         latest.computer?.id !== data.computer?.id ||
         latest.computer?.generation !== data.computer?.generation ||
@@ -448,7 +468,8 @@ function Computer({
         tab.location.replace(await openComputer(connection, latest.computer, signal));
       } else {
         if (intent.current?.kind !== kind) intent.current = { kind, key: crypto.randomUUID() };
-        const queued = await homeRequest<{ operation: HomeOperation }>(
+        const queued = await computerRequest<{ operation: HomeOperation }>(
+          connection,
           '/v1/me/computer/' + kind,
           signal,
           'POST',
@@ -478,13 +499,15 @@ function Computer({
       running={running}
       loading={busy || !!pending || (!data && !error)}
       status={
-        pending || busy
-          ? t('connecting')
-          : data?.ready
-            ? t('computerReady')
-            : !data || running
-              ? error || t('connecting')
-              : t('computerOff')
+        !data && error
+          ? error
+          : pending || busy
+            ? t('connecting')
+            : data?.ready
+              ? t('computerReady')
+              : !data || running
+                ? error || t('connecting')
+                : t('computerOff')
       }
       controls={
         running &&
@@ -495,6 +518,17 @@ function Computer({
         )
       }
     >
+      {!data && error && (
+        <button
+          className="being-computer-primary"
+          onClick={() => {
+            setError('');
+            setRetry((n) => n + 1);
+          }}
+        >
+          {common('retry')}
+        </button>
+      )}
       {data && error && <p role="alert">{error}</p>}
       {stop ? (
         <>
