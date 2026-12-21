@@ -120,8 +120,9 @@ try {
   const card = chat.getByRole('button', {name:'预览文件：八字排盘工具.html', exact:true});
   await card.waitFor();
   const cardSize = button => button.evaluate(node => {
-    const {width, height} = node.closest('[data-slot="file-card"]').getBoundingClientRect();
-    return {width, height};
+    // Compare layout pixels, independent of subpixel rounding during hover.
+    const card = node.closest('[data-slot="file-card"]');
+    return { width: card.offsetWidth, height: card.offsetHeight };
   });
   const assertUnavailableLinkStyle = async button => {
     await button.waitFor();
