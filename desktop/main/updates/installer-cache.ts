@@ -1,6 +1,7 @@
 import { lstat, readdir, readFile, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { gt } from 'semver';
+import migration from '../../github-migration.json';
 import signing from '../../macos-signing.json';
 import { removeFile } from '../platform/file-operations';
 import { verifyMacSignature } from './mac-signature';
@@ -60,10 +61,14 @@ async function* updateAttempts(directory: string, current: string) {
         /^portal-desktop-(.+)-(?:macos-(?:arm64|x64)\.zip|windows-x64-Setup\.exe)$/.exec(
           entry.name,
         )?.[1];
+      // The old GitHub helper records completion without a version. Its numeric
+      // filename would otherwise sort above the RC it just installed.
+      const migrated =
+        completed && version === migration.base && current === migration.releaseVersion;
       if (
         version &&
         updateChannel(version) &&
-        (target ? version === target : !gt(version, current))
+        (target ? version === target : migrated || !gt(version, current))
       )
         files.push(path.join(folder, entry.name));
     }

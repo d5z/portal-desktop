@@ -32,10 +32,6 @@ export const messages = {
     zh: '发现新版本。可手动下载并升级客户端、Portal 和守护程序。',
   },
   noUpdate: { en: 'No update is available.', zh: '当前没有可用更新。' },
-  stableOffered: {
-    en: 'No update on this channel. Select Check for stable updates to switch to the stable release.',
-    zh: '本渠道暂无更新。可选择「检查正式版更新」查看正式版。',
-  },
   invalidChannel: {
     en: 'This update channel is unavailable for the installed version.',
     zh: '当前安装的版本不支持此更新渠道。',

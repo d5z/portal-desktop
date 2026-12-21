@@ -53,7 +53,7 @@ import { TownCredentials } from '../town/credentials';
 import { TOWN_ORIGIN, TownClient, type TownRequestEvent } from '../../shared/town/client';
 import { registerTownIpc } from '../town/ipc';
 import { TownLive } from '../../shared/town/live';
-import type { UpdateChannel } from '../../shared/host/system';
+import { clientVersion } from './branding';
 import { pruneCompletedUpdates } from '../updates/installer-cache';
 import { registerDesktopUpdates } from '../updates/desktop';
 import { loadAppearance } from './appearance';
@@ -278,7 +278,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       errorLog.report('portal-runtime-cleanup', error, undefined, {
         outcome,
         target,
-        clientVersion: app.getVersion(),
+        clientVersion: clientVersion(),
       });
     };
     try {
@@ -744,9 +744,9 @@ export function createDesktopApplication(options: DesktopOptions) {
         await dshPlugins?.refreshModelCompatibility();
       },
     });
-    const showUpdates = (channel: UpdateChannel) => {
+    const showUpdates = () => {
       showWindow();
-      void updates.check(channel);
+      void updates.check();
     };
     const stopLocale = appearance.registerIpc(
       handle,
@@ -761,7 +761,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         desktopPlugins.windows.updateLocale(language);
         dshPlugins?.updateLocale(language);
         desktopHome.refreshAppearance();
-        installApplicationMenu(showWindow, showUpdates, updates.state.channels);
+        installApplicationMenu(showWindow, showUpdates);
         if (lifecycle.tray) updateTrayMenu(lifecycle.tray, showWindow);
       },
     );
@@ -809,7 +809,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);
     app.once('will-quit', () => clearInterval(workResultsTimer));
-    installApplicationMenu(showWindow, showUpdates, updates.state.channels);
+    installApplicationMenu(showWindow, showUpdates);
     lifecycle.tray = createApplicationTray(showWindow);
     lifecycle.openWhenReady();
     const window = lifecycle.window;

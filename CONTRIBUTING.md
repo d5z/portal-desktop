@@ -123,21 +123,29 @@ The [tag workflow](.github/workflows/release.yml) builds the tagged commit and i
 
 [标签构建](.github/workflows/release.yml)使用标签提交和锁定的 Heart Portal 版本。先推送子模块改动，再更新客户端引用。标签用 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N`，各段数字不能有前导零，基础版本须与 `package.json` 一致。用首次通过预检的推送运行编号重试构建。请勿在 PR 中提交证书或令牌。
 
-Only `v0.1.22` can create the final GitHub Release. It keeps Developer ID signing and the existing Windows review. [Complete publication](.github/workflows/publish-existing.yml) accepts only that version and requires three successful native builds in a single run on the tagged commit. Rerun the original push or dispatch from the original tag to keep that option.
+The final GitHub Release `v0.1.22` delivers [0.1.22 RC 4](desktop/github-migration.json) to clients through 0.1.21. Those clients only accept a numeric Latest release with the prerelease flag off. The [workflow](.github/workflows/release.yml) sets `PORTAL_DESKTOP_GITHUB_MIGRATION=1` for this tag alone. The native version stays numeric. The application and runtime manifest carry `0.1.22-rc.4`. Both publication paths use `--github-migration` to verify that exact build and generate numeric filenames and checksums. Keep this release as Latest and reserve RC 4 for it.
 
-仅 `v0.1.22` 创建最后一个 GitHub Release，保留 Developer ID 签名和现有 Windows 审核。启用审核时先生成草稿，审核人通过[完成发布](.github/workflows/publish-existing.yml)提交构建运行编号和 Windows 审核摘要。该流程固定使用 `v0.1.22`，要求在标签提交上同一次运行的三个原生构建全部成功。如需重建该版本，请重跑原始推送或从原标签触发重试。
+GitHub 最后一次发布使用 `v0.1.22`，实际安装 [0.1.22 RC 4](desktop/github-migration.json)。构建、发布校验和客户端迁移共用这一版本。0.1.21 及更早的更新器只识别数字版本，拒绝标为预发布的版本。发布标题和说明须明确写出 RC 4。旧客户端升级前显示 0.1.22，安装后设置菜单显示 RC 4。此标签专用于迁移，保持 Latest，禁止用正式版覆盖或移动标签。后续 RC 从 `v0.1.22-rc.5` 开始。
+
+Keep Developer ID signing and the Windows review. [Complete publication](.github/workflows/publish-existing.yml) requires three successful native builds in one run on the tagged commit. Rebuild from the original push or retry using its run ID. When review is enabled, supply the reviewed Windows digest and use the numeric filenames from the release draft.
+
+保留 Developer ID 签名和 Windows 审核。启用审核时先生成草稿，审核人通过[完成发布](.github/workflows/publish-existing.yml)提交构建运行编号和 Windows 审核摘要。该流程要求在标签提交上同一次运行的三个原生构建全部成功。重建时重跑首次推送，或用原推送运行编号重试。两个发布入口都用 `node scripts/stage-release.mjs artifacts release v0.1.22 target --github-migration` 核验包内外清单的 `releaseVersion` 为 `0.1.22-rc.4`，仅对 GitHub 使用数字文件名并重新生成 SHA256SUMS.txt。
+
+Build stable 0.1.22 independently in GitLab with `CI_COMMIT_TAG=v0.1.22` and the migration flag unset. Keep the two repositories' tags independent. Register stable artifacts only in the desktop service. Never import the numeric GitHub release as stable.
+
+正式版 0.1.22 在 GitLab 独立构建，使用 `CI_COMMIT_TAG=v0.1.22`，不设置迁移变量。两个仓库的同名标签独立管理，请勿互相同步。正式版使用独立的发布说明、签名包和校验清单，只登记到桌面更新服务的 `stable` 渠道。禁止将 GitHub 迁移包按数字标签导入正式渠道。
 
 For beta, RC and later stable tags, GitHub builds, tests and retains three artifacts for 30 days. Download `portal-desktop-macos-arm64`, `portal-desktop-macos-x64` and `portal-desktop-windows-x64` from the same successful run. Each contains the installer, ZIP and runtime manifest. macOS uses ad-hoc signatures for tests. Sign and rebuild the distribution packages in GitLab before uploading to OSS and registering the assets and release notes together.
 
 Beta、RC 和后续正式版只做构建、测试和制品校验。GitLab 从同一次成功运行下载上面的三份 Artifacts，保留各自目录名。每份包含 `out/make/` 下的安装包和 ZIP，以及 `resources/runtime-bundle.json`。macOS 临时签名仅供测试。GitLab 用 `node scripts/release-tag.mjs "$CI_COMMIT_TAG"` 核对标签，原生安装包使用数字基础版本，清单的 `releaseVersion` 记录完整版本。签名改变 Portal 二进制后，重新生成并同步包内外清单，再签应用、重打 ZIP 和安装包并验签。用 `node scripts/stage-release.mjs artifacts release "$CI_COMMIT_TAG" target` 汇总签名后的 10 个制品并计算校验和，再上传 OSS，随构建提交的 `desktop/RELEASE_NOTES.md` 一次登记。GitHub 不再单独推送更新日志。
 
-The [desktop updater](desktop/main/updates/checker.ts) calls `GET https://beings.town/api/v1/desktop/updates` with `platform`, `arch`, the installed `current_version` without the leading `v`, and `channel`. Stable clients only check stable. Beta and RC clients offer separate checks for their own channel and stable in the settings menu and under Help on macOS. Startup uses the installed channel. Background checks follow the last selection until restart. Each check keeps the installed version including its suffix and accepts a newer release only on the selected channel. A negative response ends the check. On failure the client keeps its version and reports the error. Both paths avoid GitHub.
+The [desktop updater](desktop/main/updates/checker.ts) calls `GET https://beings.town/api/v1/desktop/updates` with `platform`, `arch`, the complete installed `current_version` without the leading `v`, and `channel`. RC, Beta and stable each accept only newer versions on their own channel. The service must filter by channel before comparing versions and return no update when that channel has no newer build. The client rejects cross-channel recommendations and never falls back to GitHub.
 
-[客户端更新](desktop/main/updates/checker.ts)只查询生产环境的公开 `updates` 接口。正式版只查正式版。Beta 和 RC 的设置菜单及 macOS「帮助 → 检查更新」提供本渠道和正式版两个选项。启动时默认查安装包所属渠道，本次运行的定时检查沿用最近选择。选择正式版时只把 `channel` 改为 `stable`，`current_version` 保留已安装版本的完整后缀。只下载所选渠道中更高的版本，切换时清除旧的下载入口。安装正式版后只查 `stable`。接口返回无更新时结束检查，查询失败时保留当前版本并提示重试。下载从返回的 `download_url` 进入，跟随 302，校验实际字节数和 SHA-256。重试时重新请求下载入口，不保存签名地址。
+[客户端更新](desktop/main/updates/checker.ts)按安装版本固定渠道。启动、定时、设置菜单和 macOS 帮助菜单使用同一规则。服务端应先筛选平台、架构和渠道，再比较完整版本号。本渠道没有新版时返回 `update_available: false`，不回退到正式版。客户端拒绝跨渠道请求。若旧服务向 RC 或 Beta 推荐正式版，客户端显示本渠道无更新并清除下载入口。查询失败时保留当前版本，重试时重新请求下载入口。下载跟随 302，校验实际字节数和 SHA-256。设置菜单在版本号旁显示 RC 或 Beta 和序号，正式版仅显示数字版本。诊断日志记录完整版本号。
 
-Clients such as 0.1.20 and 0.1.21 can migrate through the final GitHub Release `v0.1.22` or a manual installation. Native upgrade tests intercept HTTPS locally. Current clients request update metadata and then the installer. Older Windows baselines may request GitHub release metadata, checksums and the installer.
+Native tests intercept HTTPS locally. The historical Windows baseline requests GitHub release metadata, checksums and the numeric installer. The macOS fixture and current clients request desktop update metadata and then the installer. Run `node tests/updates/update-progress.mjs` for the menu and `node tests/updates/update-recovery-electron.mjs --windowed-en` for IPC and retry.
 
-已安装的 0.1.20 和 0.1.21 仍从 GitHub 获取更新。通过最后一个 GitHub Release `v0.1.22` 迁移，或手动安装新版本。macOS 和 Windows 升级测试在本地拦截 HTTPS，新客户端依次请求更新信息和安装包。历史 Windows 客户端仍可走 GitHub 版本查询、校验清单和安装包下载。
+原生升级测试在本地拦截 HTTPS。历史 Windows 客户端通过 GitHub 获取版本、校验清单和数字文件名安装包，重启后核对完整 RC 版本和渠道。macOS 使用修改过基础版本的本地测试包验证更新、替换与重启。运行 `node tests/updates/update-progress.mjs` 检查版本标签和键盘操作，运行 `node tests/updates/update-recovery-electron.mjs --windowed-en` 验证跨渠道拒绝和重试。
 
 [Release targets](scripts/release-targets.json) define the build matrix and artifact names. Change `runner` when updating the CI image. Keep `target` stable for downloads and `legacy` for validating historical builds.
 

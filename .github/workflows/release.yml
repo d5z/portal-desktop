@@ -151,6 +151,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run make
         env:
+          PORTAL_DESKTOP_GITHUB_MIGRATION: ${{ needs.preflight.outputs.publish == 'true' && '1' || '0' }}
           PORTAL_DESKTOP_RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
           PORTAL_DESKTOP_MAC_LOCAL_TEST: ${{ needs.preflight.outputs.publish == 'true' && '0' || '1' }}
       - name: Save completed Windows Node build
@@ -281,7 +282,7 @@ jobs:
           path: artifacts
           pattern: portal-desktop-*
       - name: Validate all three platform packages and stage checksums
-        run: node scripts/stage-release.mjs artifacts release v0.1.22 target
+        run: node scripts/stage-release.mjs artifacts release v0.1.22 target --github-migration
       - name: Prepare the draft and publish when complete
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
@@ -293,7 +294,7 @@ jobs:
           if [[ -n "$WINDOWS_REVIEWER" ]] && gh release view "$RELEASE_TAG" --json isDraft,isPrerelease > draft.json; then
             jq -e '.isDraft and (.isPrerelease | not)' draft.json >/dev/null
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file desktop/RELEASE_NOTES.md
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop 0.1.22 RC 4" --notes-file desktop/RELEASE_NOTES.md
           fi
           if [[ -n "$WINDOWS_REVIEWER" ]]; then
             echo "Draft ready for reviewed Windows packages. Build run $GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"

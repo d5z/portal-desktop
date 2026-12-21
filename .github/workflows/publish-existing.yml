@@ -113,7 +113,7 @@ jobs:
           REVIEWED: ${{ needs.verify-windows.result }}
         run: |
           set -euo pipefail
-          node scripts/stage-release.mjs artifacts release "${RELEASE_TAG#v}" "$ARTIFACT_KEY"
+          node scripts/stage-release.mjs artifacts release "$RELEASE_TAG" "$ARTIFACT_KEY" --github-migration
           git show "refs/tags/$RELEASE_TAG:desktop/RELEASE_NOTES.md" > release-notes.md
           if [[ "$REVIEWED" == success ]]; then
             id=$(gh release view "$RELEASE_TAG" --json databaseId,isDraft,isPrerelease | jq -er 'select(.isDraft and (.isPrerelease | not)) | .databaseId')
@@ -130,8 +130,8 @@ jobs:
             if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
               node -e 'if (!require("./existing-release.json").isDraft) throw new Error("Refusing to replace a published release")'
             else
-              gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file release-notes.md
+              gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop 0.1.22 RC 4" --notes-file release-notes.md
             fi
             gh release upload "$RELEASE_TAG" release/* --clobber
           fi
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh release edit "$RELEASE_TAG" --title "Portal Desktop 0.1.22 RC 4" --notes-file release-notes.md --prerelease=false --draft=false --latest

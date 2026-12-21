@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import migration from '../desktop/github-migration.json' with { type: 'json' };
 import pkg from '../package.json' with { type: 'json' };
 
 export function parseReleaseTag(tag, expectedBase) {
@@ -12,16 +13,30 @@ export function parseReleaseTag(tag, expectedBase) {
   return { tag, version: tag.slice(1), base, channel };
 }
 
+// The final GitHub feed must look numeric to clients through 0.1.21.
+// Only this workflow builds a preview from a numeric tag. GitLab keeps its own stable tag.
+export function githubMigration(tag) {
+  if (tag !== 'v' + migration.base) throw new Error('The GitHub migration requires v' + migration.base);
+  const release = parseReleaseTag('v' + migration.releaseVersion, migration.base);
+  if (release.channel !== 'rc') throw new Error('The GitHub migration requires an RC build');
+  return release;
+}
+
 export function buildRelease() {
   const tag = process.env.CI_COMMIT_TAG || process.env.PORTAL_DESKTOP_RELEASE_TAG || `v${pkg.version}`;
-  return parseReleaseTag(tag, pkg.version);
+  const release = parseReleaseTag(tag, pkg.version);
+  if (process.env.PORTAL_DESKTOP_GITHUB_MIGRATION === '1') {
+    if (process.env.CI_COMMIT_TAG) throw new Error('The GitHub migration cannot be used in GitLab');
+    return githubMigration(process.env.PORTAL_DESKTOP_RELEASE_TAG);
+  }
+  return release;
 }
 
 export function useLocalMacSigning() {
   if (process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST !== '1') return false;
   const tag = process.env.PORTAL_DESKTOP_RELEASE_TAG;
   const ref = process.env.GITHUB_REF;
-  if (tag === 'v0.1.22' || (ref?.startsWith('refs/tags/') && ref !== `refs/tags/${tag}`)) {
+  if (tag === 'v' + migration.base || (ref?.startsWith('refs/tags/') && ref !== `refs/tags/${tag}`)) {
     throw new Error('Ad-hoc signing requires a matching artifact-only tag or an untagged test build.');
   }
   return true;

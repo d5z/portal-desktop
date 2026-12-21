@@ -33,7 +33,7 @@ try {
     bundle: true, platform: 'node', format: 'cjs', external: ['electron'], loader: { '.py': 'text', '.ps1': 'text' },
     banner: desktopFixtureBanner,
     define: { PORTAL_DESKTOP_DEV_ASSETS: JSON.stringify(assets), MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined', MAIN_WINDOW_VITE_NAME: '"main_window"',
-      PORTAL_DESKTOP_BUILD: '"logs-test"', PORTAL_DESKTOP_UPDATE_REPOSITORY: '"fixture/repo"' },
+      'process.env.PORTAL_DESKTOP_RELEASE_SUFFIX': '"-beta.12"', PORTAL_DESKTOP_BUILD: '"logs-test"', PORTAL_DESKTOP_UPDATE_REPOSITORY: '"fixture/repo"' },
   });
   await build({ entryPoints: ['desktop/preload/preload.ts'], outfile: path.join(buildDirectory, 'preload.js'),
     bundle: true, platform: 'node', format: 'cjs', external: ['electron'] });
@@ -46,6 +46,7 @@ try {
   const page = await app.firstWindow(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('#options-trigger').click();
+  await page.locator('#client-version').getByText('Beta 12', { exact: true }).waitFor();
   await page.getByRole('button', { name: '收集日志', exact: true }).click();
   await page.getByText('日志已打包，已在下载文件夹中显示。', { exact: true }).waitFor();
   const file = await app.evaluate(() => globalThis.revealedArchive);
@@ -54,6 +55,7 @@ try {
   const files = unzipSync(await readFile(file));
   assert.match(strFromU8(files['client/client-errors.log']), /fixture client failure/);
   assert.match(strFromU8(files['client/client-runtime.log']), /\[client-start\]/);
+  assert.match(strFromU8(files['client/client-runtime.log']), /version=\d+\.\d+\.\d+-beta\.12 /);
   const completeLog = strFromU8(files['client/client-runtime.log.previous']);
   assert(completeLog.startsWith('first client startup\n'));
   assert(completeLog.endsWith('last client event\n'));

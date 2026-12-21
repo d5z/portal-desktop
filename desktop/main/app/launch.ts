@@ -3,7 +3,7 @@ import { app } from 'electron';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLIENT_NAME } from './branding';
+import { CLIENT_NAME, clientVersion } from './branding';
 import { clientUserData } from './profile';
 import { windowsAppId } from './windows-identity';
 
@@ -16,7 +16,11 @@ export let userData: string;
 try {
   app.setName(CLIENT_ID);
   if (process.platform === 'win32') app.setAppUserModelId(windowsAppId(app.isPackaged));
-  app.setAboutPanelOptions({ applicationName: CLIENT_NAME });
+  app.setAboutPanelOptions({
+    applicationName: CLIENT_NAME,
+    applicationVersion: clientVersion(),
+    version: '',
+  });
   userData = clientUserData(() => app.getPath('appData'), process.env.PORTAL_DESKTOP_USER_DATA);
   app.setPath('userData', userData);
   app.setPath('sessionData', userData);

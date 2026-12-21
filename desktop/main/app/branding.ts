@@ -1,6 +1,11 @@
+import { app } from 'electron';
 import { nativeResource } from './resources';
 
 export const CLIENT_NAME = 'Portal Desktop';
+
+export function clientVersion() {
+  return app.getVersion() + (process.env.PORTAL_DESKTOP_RELEASE_SUFFIX || '');
+}
 
 export function brandingPath(file: string) {
   return nativeResource('branding', file);

@@ -1,3 +1,4 @@
+import { clientVersion } from './branding';
 import { t } from '../locales/app';
 import { app, dialog, net, shell, type BrowserWindow } from 'electron';
 import { access, writeFile } from 'node:fs/promises';
@@ -103,7 +104,7 @@ export function registerDiagnosticsIpc(options: {
         detail: townLive.state.message,
       });
     return {
-      version: app.getVersion(),
+      version: clientVersion(),
       build: options.build,
       platform: `${process.platform}/${process.arch}`,
       pid: process.pid,
@@ -127,7 +128,7 @@ export function registerDiagnosticsIpc(options: {
     if (!store.connectionAllowed) throw new Error(t('signInToTheHomeAccount'));
     const state = { ...portal.state, logs: [...portal.state.logs] };
     await errorLog.exportSnapshot(state.logs, {
-      version: app.getVersion(),
+      version: clientVersion(),
       platform: `${process.platform}/${process.arch}`,
       capturedAt: new Date().toISOString(),
       workspace: store.settings.workspace,
@@ -153,7 +154,7 @@ export function registerDiagnosticsIpc(options: {
     return {
       endpoint: connection.endpoint,
       text: portalLogText({
-        version: app.getVersion(),
+        version: clientVersion(),
         platform: `${process.platform}/${process.arch}`,
         portal: state,
         errors,
@@ -215,7 +216,7 @@ export function registerDiagnosticsIpc(options: {
 export function startResourceMonitor(errorLog: ClientErrorLog) {
   errorLog.info(
     'client-start',
-    `version=${app.getVersion()} platform=${process.platform}/${process.arch} pid=${process.pid}`,
+    `version=${clientVersion()} platform=${process.platform}/${process.arch} pid=${process.pid}`,
   );
   app.on('child-process-gone', (_event, details) =>
     errorLog.report('child-process-gone', JSON.stringify(details)),

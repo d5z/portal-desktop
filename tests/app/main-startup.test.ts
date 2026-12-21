@@ -124,6 +124,7 @@ it.each(['normal', 'manual installer', 'test build update', 'quit after download
       }
     });
     if (shutdown === 'test build update' || shutdown === 'quit after download') {
+      expect(app.setAboutPanelOptions).toHaveBeenCalledWith(expect.objectContaining({ applicationVersion: '0.1.6-beta.2' }));
       const installer = await import('../../desktop/main/updates/manual-installer');
       const handoff = Object.assign(vi.fn(async () => {}), { discard: vi.fn(async () => {}) });
       const stage = vi.spyOn(installer, 'stageInstaller').mockResolvedValue(handoff);

@@ -13,22 +13,22 @@ afterEach(async () => { for (const root of directories.splice(0)) await rm(root,
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 // Publication assembles the three native CI artifacts on Linux using Python ZIP
 // inspection; no Windows setup or disk image is executed by these tests.
-async function releaseFixture(releaseVersion?: string) {
+async function releaseFixture(releaseVersion?: string, clientVersion = '0.1.4') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-release-assets-'));
   directories.push(root);
   const input = path.join(root, 'artifacts');
   for (const { target, platform, arch } of targets) {
     const directory = path.join(input, 'portal-desktop-' + target); await mkdir(directory, { recursive: true });
     const engine = Buffer.from(`fixture ${platform} ${arch}`);
-    const bundle = Buffer.from(JSON.stringify({ schema: 1, clientVersion: '0.1.4', releaseVersion, platform, arch, sha256: sha(engine) }));
+    const bundle = Buffer.from(JSON.stringify({ schema: 1, clientVersion, releaseVersion, platform, arch, sha256: sha(engine) }));
     await writeFile(path.join(directory, 'runtime-bundle.json'), bundle);
     await execute('python3', ['-c', 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z:\n z.writestr("App/resources/runtime-bundle.json",sys.argv[2])\n z.writestr("App/resources/heart-portal"+sys.argv[3],sys.argv[4])',
       path.join(directory, 'app.zip'), bundle.toString(), platform === 'win32' ? '.exe' : '', engine.toString()]);
     if (platform === 'win32') await writeFile(path.join(directory, 'App Setup.exe'), 'fixture setup');
     else await writeFile(path.join(directory, 'App.dmg'), `fixture signed disk image ${arch}`);
   }
-  const stage = (name: string, layout?: 'target' | 'legacy', version = '0.1.4') => execute(process.execPath, [
-    'scripts/stage-release.mjs', input, path.join(root, name), version, ...(layout ? [layout] : []),
+  const stage = (name: string, layout?: 'target' | 'legacy', version = clientVersion, migration = false) => execute(process.execPath, [
+    'scripts/stage-release.mjs', input, path.join(root, name), version, ...(layout ? [layout] : []), ...(migration ? ['--github-migration'] : []),
   ]);
   return { root, input, stage };
 }
@@ -49,6 +49,25 @@ it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Wi
     .map(async name => `${sha(await readFile(path.join(output, name)))}  ${name}`));
   expect(sums).toBe(expected.join('\n') + '\n');
   await expect(stage('release')).rejects.toThrow('must be empty');
+});
+
+it.skipIf(process.platform === 'win32')('stages the exact RC 4 build with the old updater filenames and matching checksums only on GitHub', async () => {
+  const { root, stage } = await releaseFixture('0.1.22-rc.4', '0.1.22');
+  await stage('github', 'target', 'v0.1.22', true);
+  const output = path.join(root, 'github');
+  const sums = (await readFile(path.join(output, 'SHA256SUMS.txt'), 'utf8')).trim().split('\n');
+  for (const { target, platform } of targets) {
+    const name = 'portal-desktop-0.1.22-' + target + (platform === 'win32' ? '-Setup.exe' : '.zip');
+    expect(sums).toContain(sha(await readFile(path.join(output, name))) + '  ' + name);
+    expect(JSON.parse(await readFile(path.join(output, 'runtime-bundle-' + target + '.json'), 'utf8')))
+      .toMatchObject({ clientVersion: '0.1.22', releaseVersion: '0.1.22-rc.4' });
+  }
+  await expect(stage('stable', 'target')).rejects.toThrow('Mismatched');
+  await expect(stage('later', 'target', 'v0.1.23', true)).rejects.toThrow('migration requires');
+  for (const version of ['0.1.22', '0.1.22-beta.1', '0.1.22-rc.3']) {
+    const other = await releaseFixture(version, '0.1.22');
+    await expect(other.stage('github', 'target', 'v0.1.22', true)).rejects.toThrow('Mismatched');
+  }
 });
 
 it.skipIf(process.platform === 'win32').each(['beta.2', 'rc.1'])('stages %s packages only under their embedded release version', async suffix => {

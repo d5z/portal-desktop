@@ -47,7 +47,8 @@ it('automatically removes only completed downloads after the installed version c
     }
     await pruneCompletedUpdates(profile, '0.1.22-rc.1');
     expect(await readFile(files.get('completed')!, 'utf8')).toBe('package');
-    await pruneCompletedUpdates(profile, '0.1.22');
+    await pruneCompletedUpdates(profile, '0.1.22-rc.4');
+    await expect(readFile(files.get('completed')!, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     await pruneCompletedUpdates(profile, '0.1.22');
     for (const [stage, file] of files) {
       if (stage === 'completed') await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });

@@ -44,3 +44,24 @@ it.each(['refs/tags/v0.1.22', 'refs/heads/main'])('requires a release signature 
   vi.stubEnv('PORTAL_DESKTOP_MAC_LOCAL_TEST', '0');
   expect(useLocalMacSigning()).toBe(false);
 });
+
+it('uses the numeric GitHub tag only for the RC migration and keeps GitLab stable', async () => {
+  vi.stubEnv('CI_COMMIT_TAG', undefined);
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', 'v0.1.22');
+  vi.stubEnv('PORTAL_DESKTOP_GITHUB_MIGRATION', '1');
+  vi.doMock('../../package.json', () => ({ default: { version: '0.1.22' } }));
+  vi.resetModules();
+  try {
+    const { buildRelease } = await import('../../scripts/release-tag.mjs');
+    expect(buildRelease()).toEqual({ tag: 'v0.1.22-rc.4', base: '0.1.22', version: '0.1.22-rc.4', channel: 'rc' });
+    vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', 'v0.1.22-beta.1');
+    expect(() => buildRelease()).toThrow('migration requires v0.1.22');
+    vi.stubEnv('CI_COMMIT_TAG', 'v0.1.22');
+    expect(() => buildRelease()).toThrow('GitLab');
+    vi.stubEnv('PORTAL_DESKTOP_GITHUB_MIGRATION', undefined);
+    expect(buildRelease().channel).toBe('stable');
+  } finally {
+    vi.doUnmock('../../package.json');
+    vi.resetModules();
+  }
+});

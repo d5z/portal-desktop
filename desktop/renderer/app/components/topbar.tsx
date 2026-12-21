@@ -18,7 +18,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AppModel } from '../models/app';
 import { useModel } from '../../shared/hooks/use-model';
-import { UpdateMenu, UpdateProgress } from './update-progress';
+import { ClientVersion, UpdateMenu, UpdateProgress } from './update-progress';
 import { PortalStatus, portalStatus, portalDisplayName } from '../../portal/status';
 import { GettingStarted } from './getting-started';
 import { SceneCreationForm } from './scene-creation-form';
@@ -343,9 +343,11 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                           </button>
                         )}
                         <span id="client-version" aria-label={t('currentVersion')}>
-                          {app.updates.state?.currentVersion
-                            ? `v${app.updates.state.currentVersion}`
-                            : t('loadingVersion')}
+                          {app.updates.state?.currentVersion ? (
+                            <ClientVersion version={app.updates.state.currentVersion} />
+                          ) : (
+                            t('loadingVersion')
+                          )}
                         </span>
                       </div>
                     ) : (
