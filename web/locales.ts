@@ -13,6 +13,11 @@ export const messages = {
     en: 'Configure local subagent models in the desktop app.',
     zh: '请在桌面客户端配置本机 subagent 模型。',
   },
+  phoneModelHelp: {
+    en: 'You can chat through Being Home. To change models, connect directly to Being in the desktop app.',
+    zh: '当前通过 Being Home 聊天。如需更换模型，请在桌面客户端直连 Being。',
+  },
+  homeVerified: { en: 'Being Home is connected.', zh: 'Being Home 已连接。' },
   modelDirectRequired: {
     en: 'Being Home is connected. Use Desktop with a direct Being connection to change models.',
     zh: 'Being Home 已连接。请在桌面客户端直连 Being 后更换模型。',
@@ -272,7 +277,6 @@ export const messages = {
   backToValue: { en: 'Back to {value}', zh: '返回{value}' },
   refreshingChat: { en: 'Refreshing chat', zh: '正在刷新对话' },
   refreshChat: { en: 'Refresh chat', zh: '刷新对话' },
-  moreChatActions: { en: 'More chat actions', zh: '更多对话操作' },
   connectTown: { en: 'Connect Town', zh: '连接 Town' },
   switchToDarkMode: { en: 'Switch to dark mode', zh: '切换深色主题' },
   switchToLightMode: { en: 'Switch to light mode', zh: '切换浅色主题' },
@@ -283,8 +287,6 @@ export const messages = {
     en: 'Tools and apps built by the community.',
     zh: '社区共同创造的工具与应用。',
   },
-  chatOptions: { en: 'Chat options', zh: '对话选项' },
-  closeChatOptions: { en: 'Close chat options', zh: '关闭对话选项' },
   closeSearch: { en: 'Close search', zh: '关闭搜索' },
   searchMessages: { en: 'Search messages', zh: '搜索对话内容' },
   searchChatHistory: { en: 'Search chat history…', zh: '搜索对话记录…' },
@@ -331,7 +333,12 @@ export const messages = {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
     zh: '无法读取此 Being 的对话目录，请检查浏览器存储后重试。',
   },
-  bottomNavigation: { en: 'Bottom navigation', zh: '底部导航' },
+  conversations: { en: 'Conversations', zh: '我的对话' },
+  quickChatHint: { en: 'Tap the icon to return to your chats', zh: '轻点图标，继续对话' },
+  standaloneChatHint: {
+    en: 'If needed, reconnect to Being when you open the app from your Home Screen.',
+    zh: '首次从主屏幕打开时，如未连接，请重新连接 Being。',
+  },
   mainNavigation: { en: 'Main navigation', zh: '主导航' },
   newsRulesAndEventsAroundTown: {
     en: 'News, rules, and events around Town',

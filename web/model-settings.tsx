@@ -16,7 +16,13 @@ import { appIdentity } from './home';
 import { t as webText } from './locales';
 import { deploymentConnection, type WebConnection } from './connection';
 
-function HomeModelAccess({ connection }: { connection: WebConnection }) {
+function HomeModelAccess({
+  connection,
+  compact,
+}: {
+  connection: WebConnection;
+  compact?: boolean;
+}) {
   const [status, setStatus] = useState<'idle' | 'checking' | 'verified' | 'failed'>('idle');
   useEffect(() => {
     if (status !== 'checking') return;
@@ -32,10 +38,12 @@ function HomeModelAccess({ connection }: { connection: WebConnection }) {
     return () => controller.abort();
   }, [connection, status]);
   return (
-    <div className="settings-section-card">
+    <div className="settings-section-card home-model-access">
       <SettingsItem
-        label={portalText('modelSettingsUnavailable')}
-        description={portalText('youCanChatOverThisConnection')}
+        label={compact ? portalText('beingModel') : portalText('modelSettingsUnavailable')}
+        description={
+          compact ? webText('phoneModelHelp') : portalText('youCanChatOverThisConnection')
+        }
       >
         <button
           type="button"
@@ -46,7 +54,9 @@ function HomeModelAccess({ connection }: { connection: WebConnection }) {
           {portalText(status === 'checking' ? 'checking' : 'checkConnection')}
         </button>
       </SettingsItem>
-      {status === 'verified' && <p role="status">{webText('modelDirectRequired')}</p>}
+      {status === 'verified' && (
+        <p role="status">{webText(compact ? 'homeVerified' : 'modelDirectRequired')}</p>
+      )}
       {status === 'failed' && <p role="alert">{webText('homeUnavailable')}</p>}
     </div>
   );
@@ -54,7 +64,8 @@ function HomeModelAccess({ connection }: { connection: WebConnection }) {
 
 export default function WebModelSettings(props: ModelProps) {
   const { connection, onBusy } = props;
-  const [target, setTarget] = useState<'Heart' | 'subagent'>('Heart');
+  const [selection, setTarget] = useState<'Heart' | 'subagent'>('Heart');
+  const target = props.compact ? 'Heart' : selection;
   const [busy, setBusy] = useState(false);
   const id = useId();
   useEffect(() => onBusy(busy), [busy, onBusy]);
@@ -64,26 +75,28 @@ export default function WebModelSettings(props: ModelProps) {
   return (
     <div id="subagent-model-panel" className="embedded-model-settings">
       <aside id="settings-panel" aria-label={t('modelSettings')}>
-        <div className="model-target-header">
-          <SegmentedTabs
-            className="model-targets"
-            label={portalText('modelToConfigure')}
-            value={target}
-            options={(['Heart', 'subagent'] as const).map((value) => ({
-              value,
-              label: value === 'Heart' ? portalText('beingModel') : 'subagent',
-              disabled: busy,
-              id: id + value,
-              controls: id + value + '-panel',
-            }))}
-            onChange={setTarget}
-          />
-        </div>
+        {!props.compact && (
+          <div className="model-target-header">
+            <SegmentedTabs
+              className="model-targets"
+              label={portalText('modelToConfigure')}
+              value={target}
+              options={(['Heart', 'subagent'] as const).map((value) => ({
+                value,
+                label: value === 'Heart' ? portalText('beingModel') : 'subagent',
+                disabled: busy,
+                id: id + value,
+                controls: id + value + '-panel',
+              }))}
+              onChange={setTarget}
+            />
+          </div>
+        )}
         <div
           className="model-target-content"
-          role="tabpanel"
+          role={props.compact ? undefined : 'tabpanel'}
           id={id + 'Heart-panel'}
-          aria-labelledby={id + 'Heart'}
+          aria-labelledby={props.compact ? undefined : id + 'Heart'}
           hidden={target !== 'Heart'}
         >
           {direct ? (
@@ -94,7 +107,11 @@ export default function WebModelSettings(props: ModelProps) {
               onDetailChange={target === 'Heart' ? props.onDetailChange : undefined}
             />
           ) : (
-            <HomeModelAccess key={connection.endpoint} connection={connection} />
+            <HomeModelAccess
+              compact={props.compact}
+              key={connection.endpoint}
+              connection={connection}
+            />
           )}
         </div>
         <div
@@ -116,6 +133,7 @@ export default function WebModelSettings(props: ModelProps) {
 }
 
 type ModelProps = {
+  compact?: boolean;
   connection: WebConnection;
   close(): void;
   onDetailChange?: (detail: SettingsDetail | null) => void;

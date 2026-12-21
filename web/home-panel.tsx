@@ -255,11 +255,13 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
   }, [search, missing, revision, connection]);
   if (selected && page)
     return (
-      <AppTools
-        kit={selected}
-        scope={{ connection, account: page.account, profile: page.profile }}
-        back={() => setSelected(undefined)}
-      />
+      <div data-no-swipe>
+        <AppTools
+          kit={selected}
+          scope={{ connection, account: page.account, profile: page.profile }}
+          back={() => setSelected(undefined)}
+        />
+      </div>
     );
   const added =
     missing && page && runtimeFilter === 'all'
@@ -289,13 +291,13 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       {runtimeFilter === 'local' && <p className="field-help">{t('localAppsNote')}</p>}
       {loading && <p role="status">{homeText('loadingGroup')}</p>}
       {error && runtimeFilter !== 'local' && (
-        <div className="web-catalog-error" role="alert">
+        <div className="web-catalog-error" data-empty={!page || undefined} role="alert">
           <span>
             <Glyph className="connector-line-icon" name="info-20" aria-hidden="true" />
             {error}
           </span>
           <div>
-            {page && (
+            {(page || connection.portalAccount) && (
               <a href={appHome(connection)} target="_blank" rel="noreferrer">
                 {t('openHome')} ↗
               </a>
@@ -339,7 +341,10 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
           localKitsReady={false}
           preparingSourceId={undefined}
           prepareBusy={false}
-          onClear={() => setQuery('')}
+          onClear={() => {
+            setQuery('');
+            setRuntimeFilter('all');
+          }}
           onOpen={(kit) =>
             page.profile &&
             kit.installation_ids.some((id) =>

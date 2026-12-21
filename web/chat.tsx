@@ -1,3 +1,4 @@
+import { useSwipe } from './swipe';
 import { inspectPortal, portalConnection, sessionChannel } from './portal';
 import { bindBrowserAttachments } from '../desktop/renderer/shared/services/attachment-transport';
 import { loadDeployment } from './deployment';
@@ -91,6 +92,10 @@ if (connection) {
 
 const revision = new URL(location.href).searchParams.get('revision');
 function WebChat() {
+  useSwipe('#messages', !!revision && parent !== window, () => {
+    if (innerWidth <= 760 || matchMedia('(pointer:coarse) and (max-height:480px)').matches)
+      parent.postMessage({ type: 'beings:mobile-navigation', revision }, location.origin);
+  });
   const [entry, setEntry] = useState<LetterEntry | null>(null);
   useEffect(() => {
     if (!portal || !revision || parent === window) return;

@@ -3,14 +3,6 @@
     display: none;
   }
 
-  .ios-mobile-chat-menu {
-    display: grid;
-  }
-
-  :root[data-keyboard='true'] .ios-tabbar {
-    display: none;
-  }
-
   .ios-header {
     min-height: 56px;
     padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
@@ -20,44 +12,6 @@
   .ios-header h1 {
     font-size: var(--font-xl);
     font-weight: 650;
-  }
-
-  .ios-tabbar {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    flex-shrink: 0;
-    background: var(--ios-card);
-    border-top: 1px solid var(--ios-separator);
-    padding: 4px 8px max(4px, env(safe-area-inset-bottom));
-    z-index: 20;
-  }
-
-  .ios-tabbar button {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    gap: 3px;
-    min-height: 49px;
-    padding: 3px 2px;
-    border-radius: 0;
-    color: var(--secondary);
-    font-size: var(--font-2xs);
-    line-height: var(--lh-heading);
-  }
-
-  .ios-tabbar button.active {
-    color: var(--ios-blue);
-    font-weight: 500;
-  }
-
-  .ios-tabbar button.active svg {
-    stroke-width: 2;
-  }
-
-  .ios-tabbar button:hover {
-    background: transparent;
   }
 
   .ios-content {
@@ -213,12 +167,6 @@
     min-height: 44px;
   }
 
-  #ios-chat-actions {
-    margin-top: auto;
-    margin-bottom: max(12px, env(safe-area-inset-bottom));
-    width: calc(100vw - 24px);
-  }
-
   .web-toast {
     bottom: calc(75px + env(safe-area-inset-bottom));
   }
@@ -252,25 +200,6 @@
   .ios-header-actions {
     flex-shrink: 0;
   }
-  #ios-chat-actions .ios-action-list {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    svg {
-      width: 20px;
-      height: 20px;
-      fill: none;
-      stroke: currentcolor;
-      stroke-width: 1.7;
-    }
-    button {
-      padding-block: 14px;
-      min-height: 48px;
-      &:last-child {
-        color: var(--error);
-      }
-    }
-  }
   :root[data-keyboard='true'] dialog[open]:has(> .dialog-heading, > form) {
     top: var(--web-viewport-offset, 0);
     bottom: auto;
@@ -296,16 +225,6 @@
     white-space: nowrap;
     overflow: hidden;
   }
-  .ios-tabbar button span {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .ios-action-list button:last-child {
-    margin-top: 8px;
-  }
   dialog#web-search[open] {
     width: 100%;
     max-width: 100%;
@@ -324,14 +243,6 @@
 }
 
 @media (max-height: 480px) and (max-width: 760px) {
-  .ios-tabbar {
-    padding-block: 0 env(safe-area-inset-bottom);
-  }
-  .ios-tabbar button {
-    min-height: 44px;
-    flex-direction: row;
-    gap: 6px;
-  }
   .ios-header {
     padding-block: env(safe-area-inset-top) 0;
     min-height: 44px;
