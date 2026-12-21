@@ -1,3 +1,5 @@
+import { CHAT_HOME_PLACE } from '../desktop/shared/chat/connectors';
+import { fitsInlineGuide } from '../desktop/shared/chat/guide';
 import type { WebDeployment } from './deployment';
 import type { WebConnection } from './connection';
 import {
@@ -191,7 +193,23 @@ export function portalConnection(
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
       }
       const headers = new Headers({ 'X-Being-Portal': portal.base, 'X-Being-Expected-User': user });
-      if (route === '/api/chat/stream') headers.set('Accept', 'text/event-stream');
+      if (route === '/api/chat/stream') {
+        headers.set('Accept', 'text/event-stream');
+        if (typeof init.body === 'string') {
+          const payload = JSON.parse(init.body);
+          const guide = payload.scene_meta?.guide;
+          // GuideDelivery omits unchanged hints. Only amend an explicit replacement.
+          if (typeof guide === 'string') {
+            // i18n-ignore: Home tool hint for the model, matching Desktop's portalGuide.
+            const hint = `应用工具 ${CHAT_HOME_PLACE} kit_search_tools。`;
+            const next = guide ? hint + '\n' + guide : hint;
+            if (fitsInlineGuide(next)) {
+              payload.scene_meta.guide = next;
+              init = { ...init, body: JSON.stringify(payload) };
+            }
+          }
+        }
+      }
       if (init.body) headers.set('Content-Type', 'application/json');
       const response = await fetch(input, {
         ...init,

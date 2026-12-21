@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -26,6 +27,9 @@ import {
 import type { WebConnection } from './connection';
 import { appHome, appIdentity, appRequest, currentConnection, installURL } from './home';
 import { t } from './locales';
+import { PortalError } from './portal';
+
+class CatalogUnavailable extends Error {}
 
 type Props = ComponentProps<typeof ConnectorCard>;
 type Session = { bridge: Props['bridge']; active: () => boolean };
@@ -70,7 +74,19 @@ function createSession(
           const me = await appIdentity(connection, signal);
           if (me.user.id !== account || !active()) throw Error(t('homeMismatch'));
         }
-        return appRequest<T>(connection, path, signal, method, body);
+        try {
+          return await appRequest<T>(connection, path, signal, method, body);
+        } catch (error) {
+          // Only offer a Home handoff after the account and Being have been verified.
+          if (
+            connection.portalAccount &&
+            path.startsWith('/v1/me/app-catalog/') &&
+            (error instanceof TypeError ||
+              (error instanceof PortalError && [404, 405].includes(error.status)))
+          )
+            throw new CatalogUnavailable();
+          throw error;
+        }
       },
     },
   };
@@ -134,8 +150,7 @@ function createSession(
         return enableChatConnectorBatch(client, items, active).catch(() => undefined);
       },
       async connectorCard(action, operation) {
-        if (operation === 'read')
-          return runChatConnectorAction(client, action, operation, active).catch(() => undefined);
+        if (operation === 'read') return runChatConnectorAction(client, action, operation, active);
         if (
           !active() ||
           (action.kind !== 'connect' && action.kind !== 'reauthorize') ||
@@ -255,8 +270,54 @@ export function WebConnectorSession({
 export function WebConnectorCard(props: Props) {
   const session = useContext(SessionContext);
   const connection = useContext(WebConnectionContext);
-  if (session?.active()) return <ConnectorCard {...props} bridge={session.bridge} />;
   const action = props.entries[0]?.action;
+  const [handoff, setHandoff] = useState<{ session: Session; release: string }>();
+  const bridge = useMemo<Props['bridge'] | undefined>(
+    () =>
+      session && {
+        ...session.bridge,
+        async connectorCard(item, operation) {
+          try {
+            const result = await session.bridge.connectorCard(item, operation);
+            if (session.active() && item.kind === 'connect') setHandoff(undefined);
+            // Preserve Desktop's distinction between a rejected action and a failed read.
+            return result;
+          } catch (error) {
+            if (session.active() && item.kind === 'connect')
+              setHandoff(
+                error instanceof CatalogUnavailable
+                  ? { session, release: item.releaseId }
+                  : undefined,
+              );
+            return undefined;
+          }
+        },
+      },
+    [session],
+  );
+  if (session?.active() && bridge) {
+    const showHome =
+      connection &&
+      !props.cancelled &&
+      action?.kind === 'connect' &&
+      handoff?.session === session &&
+      handoff.release === action.releaseId;
+    return (
+      <>
+        <ConnectorCard {...props} bridge={bridge} />
+        {showHome && (
+          <a
+            className="web-connector-home"
+            href={installURL(connection, action.releaseId)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('openHome')} ↗
+          </a>
+        )}
+      </>
+    );
+  }
   if (!action) return <ConnectorCard {...props} />;
   if (connection?.portalAccount) return null;
   const connect = action.kind === 'connect';

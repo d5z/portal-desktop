@@ -22,6 +22,7 @@ import {
 } from '../../../shared/chat/connectors';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
 import { Icon } from '../../shared/icons/icon';
+import type { connectorCards } from '../models/connector-cards';
 import type { ChatBridge } from '../services/bridge';
 
 type CardKind = ChatConnectorRecord['kind'];
@@ -629,6 +630,10 @@ export function ConnectorCard({
   );
 }
 
-export const ConnectorCardRenderer = createContext<ComponentType<
-  ComponentProps<typeof ConnectorCard>
-> | null>(null);
+export const ConnectorCardRenderer = createContext<{
+  Card: ComponentType<ComponentProps<typeof ConnectorCard>>;
+  prepare: (...args: Parameters<typeof connectorCards>) => {
+    cards: ReturnType<typeof connectorCards>;
+    bodies: Map<string, string>;
+  };
+} | null>(null);

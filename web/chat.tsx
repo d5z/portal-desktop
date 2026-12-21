@@ -7,6 +7,7 @@ import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import { LetterArchive, type LetterEntry } from '../desktop/renderer/chat/components/letter-card';
 import { useEffect, useState } from 'react';
 import { ConnectorCardRenderer } from '../desktop/renderer/chat/components/connector-card';
+import { webConnectorCards } from './connector-replies';
 import { WebConnectorCard, WebConnectorSession } from './connector-cards';
 import { GenerationQueryContext } from '../desktop/renderer/chat/components/image-generation';
 import { browserGenerationQuery } from './generation';
@@ -19,6 +20,7 @@ import '../desktop/renderer/chat/document.scss';
 import 'highlight.js/styles/github-dark.min.css';
 import './chat.scss';
 
+const connectorRenderer = { Card: WebConnectorCard, prepare: webConnectorCards };
 const root = createRoot(document.getElementById('root')!);
 const { portal } = await loadDeployment();
 async function chatConnection() {
@@ -136,7 +138,7 @@ function WebChat() {
       }
     >
       <WebConnectorSession connection={connection}>
-        <ConnectorCardRenderer.Provider value={WebConnectorCard}>
+        <ConnectorCardRenderer.Provider value={connectorRenderer}>
           <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
             <WebFilePreviews connection={connection}>
               <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />

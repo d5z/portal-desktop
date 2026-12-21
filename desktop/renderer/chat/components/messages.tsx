@@ -238,16 +238,16 @@ export function ChatMessages({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.historyRevision, planScopeSceneId],
   );
-  const customCard = useContext(ConnectorCardRenderer);
-  const ActionCard = customCard ?? ConnectorCard;
-  const enableConnectorCards = Boolean(
-    customCard || (!mobileWeb && state.desktop && state.embedded),
-  );
-  const chatConnectorCards = useMemo(
-    () => (enableConnectorCards ? connectorCards(timelineItems, state.currentScene) : undefined),
+  const renderer = useContext(ConnectorCardRenderer);
+  const webRenderer = mobileWeb && !state.desktop ? renderer : null;
+  const ActionCard = webRenderer?.Card ?? ConnectorCard;
+  const enableDesktopCards = !mobileWeb && state.desktop && state.embedded;
+  const chatConnectorCards = useMemo(() => {
+    if (webRenderer) return webRenderer.prepare(timelineItems, state.currentScene);
+    if (enableDesktopCards)
+      return { cards: connectorCards(timelineItems, state.currentScene), bodies: undefined };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.historyRevision, enableConnectorCards, state.currentScene],
-  );
+  }, [state.historyRevision, enableDesktopCards, webRenderer, state.currentScene]);
   const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
   const continuingConnectorTurn = useRef<string | null>(null);
   function continueConnectorTurn(turnId: string, sceneId?: string) {
@@ -326,7 +326,7 @@ export function ChatMessages({
       : undefined;
   const renderItem = (item: ChatItem, index: number) => {
     const previous = visibleTimeline[index - 1];
-    const connectorEntries = chatConnectorCards?.get(item.id);
+    const connectorEntries = chatConnectorCards?.cards.get(item.id);
     const replySeq =
       connectorEntries && item.kind === 'message' && item.role === 'being' && !item.streaming
         ? item.sourceMessageIds
@@ -435,9 +435,10 @@ export function ChatMessages({
       isMainChat &&
       item.role === 'being' &&
       (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
+    const replyBody = chatConnectorCards?.bodies?.get(item.id) ?? item.text;
     const themePreview =
       (mobileWeb || state.desktop) && state.embedded && item.role === 'being' && !item.streaming
-        ? extractBeingThemePreview(item.text)
+        ? extractBeingThemePreview(replyBody)
         : undefined;
     const attachment = hasAttachmentMessage(item);
     const processing = attachment ? attachmentProcessing(item) : null;
@@ -445,7 +446,7 @@ export function ChatMessages({
       (id) => bubbleNotices.get(id) || [],
     );
     let text = splitSchedulingHint(
-      attachment ? originalMessageText(item) : (themePreview?.body ?? item.text),
+      attachment ? originalMessageText(item) : (themePreview?.body ?? replyBody),
     ).text;
     let mixedMedia = false;
     if (item.role === 'being') {
@@ -589,6 +590,8 @@ export function ChatMessages({
             >
               <CopyMessage appearance="chat" text={item.text} copy={bridge.copyText} />
             </SystemStatusRow>
+          ) : webRenderer && cards && replyBody === '' && !attachment ? (
+            cards
           ) : (
             <ImageMessageTime.Provider value={exactTime}>
               <MessageHoverRow
@@ -705,7 +708,7 @@ export function ChatMessages({
                   />
                 ) : (
                   <ImageGenerationAnswer
-                    text={item.role === 'being' ? (themePreview?.body ?? item.text) : ''}
+                    text={item.role === 'being' ? (themePreview?.body ?? replyBody) : ''}
                     streaming={item.streaming}
                     endpoint={historyEndpoint}
                     enabled={!mobileWeb}

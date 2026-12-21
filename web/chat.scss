@@ -7,6 +7,13 @@ body {
   overscroll-behavior: none;
 }
 
+.web-connector-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--chat-link);
+}
+
 .web-home-card {
   display: grid;
   gap: 8px;

@@ -1,0 +1,141 @@
+// Independent browser fixture. All origins are intercepted, including the simulated production Home.
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+
+const release = 'c36bc42a-4ce1-41e1-add7-f86063c33a14';
+const site = 'https://www.meetbeing.com/being-web/';
+const home = 'https://home.beings.town/';
+const bundle = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+    contents: `
+    import {createRoot} from 'react-dom/client';
+    import {WebConnectorSession, WebConnectorCard} from './web/connector-cards';
+    import Model from './web/model-settings';
+    import {portalConnection} from './web/portal';
+    const account = portalConnection({base:'${site}',home:'${home}',direct:true},'owner',
+      {stage:'ready',being:'b',name:'B'},()=>{});
+    const direct = {endpoint:location.origin,api:location.origin,token:'fixture',relaySecret:'fixture',name:'B'};
+    const entry={key:'connect:${release}',action:{kind:'connect',releaseId:'${release}',reference:'being-home/${release}'}};
+    const root=createRoot(document.getElementById('root'));
+    const noop=()=>{};
+    window.view=(mode)=>root.render(mode==='card'?
+      <WebConnectorSession connection={account}><WebConnectorCard entries={[entry]} onRecord={noop} onCancel={noop}/></WebConnectorSession>:
+      <Model connection={mode==='direct'?direct:account} close={noop} onBusy={noop} onDetailChange={noop}/>);
+    window.view('card');
+  `,
+  },
+  define: { PORTAL_DESKTOP_HOME_DEV: 'false', 'process.env.NODE_ENV': '"production"' },
+  loader: { '.scss': 'empty', '.svg': 'text' },
+  jsx: 'automatic',
+  bundle: true,
+  write: false,
+});
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  const page = await browser.newPage({ locale: 'en-US' });
+  const errors = [],
+    calls = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(4500);
+  let mode = 'blocked';
+  const config = { provider: 'demo', model: 'alpha', thinking: 'medium', has_api_key: true };
+  await page.route('**/*', (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = url.pathname;
+    const headers = {
+      'Access-Control-Allow-Origin': new URL(site).origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User',
+    };
+    const ok = (json) => route.fulfill({ headers, json });
+    if (req.url() === site)
+      return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    if (path.endsWith('web-config.json')) return ok({ mode: 'static', apiBase: '' });
+    if (path.startsWith('/api/llm/')) {
+      calls.push([req.method(), path + url.search.replace(/([?&])token=fixture/, '')]);
+      assert.equal(req.headers()['x-relay-secret'], 'fixture');
+      if (path.endsWith('/config')) {
+        if (req.method() === 'PATCH') {
+          Object.assign(config, req.postDataJSON());
+          return ok({ ok: true, config });
+        }
+        return ok(config);
+      }
+      if (path.endsWith('/routes'))
+        return ok({ routes: [{ id: 'demo', name: 'Demo', has_key: true }], current: config });
+      if (path.endsWith('/models'))
+        return ok({
+          models: [
+            { id: 'alpha', name: 'Alpha' },
+            { id: 'beta', name: 'Beta' },
+          ],
+        });
+    }
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+    if (path.startsWith('/portal/api/v1/me')) {
+      assert.equal(req.headers()['x-being-expected-user'], 'owner');
+      if (path.endsWith('/me'))
+        return ok({ user: { id: 'owner' }, being: { being_id: mode === 'wrong' ? 'other' : 'b' } });
+      if (path.endsWith('/app-catalog/' + release)) {
+        if (mode === 'blocked') return route.abort();
+        return ok({
+          kind: 'cloud_connector',
+          app: {
+            release_id: release,
+            name: 'GitHub',
+            availability: 'listed',
+            installation_ids: mode === 'ready' ? ['inst'] : [],
+          },
+          connector: { methods: ['oauth2'], accounts: [] },
+        });
+      }
+      if (path.endsWith('/kit-installations/inst'))
+        return ok({ status: 'ready', desired_state: 'enabled' });
+    }
+    errors.push(path);
+    return route.abort();
+  });
+  await page.goto(site);
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const link = page.locator('.web-connector-home');
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'), home + '#kit-connector/' + release);
+  mode = 'wrong';
+  await page.locator('.chat-connector-card button').click();
+  await link.waitFor({ state: 'detached' });
+  mode = 'available';
+  await page.locator('.chat-connector-card button').click();
+  await page.locator('.chat-connector-card [data-primary]').waitFor();
+  await page.getByText('GitHub', { exact: true }).waitFor();
+  mode = 'ready';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.locator('[data-ready=true]').waitFor();
+  console.log('GitHub handoff, identity isolation, available and ready passed');
+  await page.evaluate(() => window.view('home'));
+  await page.getByRole('tab', { name: 'subagent' }).click();
+  await page.getByText(/Configure local subagent|本机 subagent/).waitFor();
+  await page.getByRole('tab').first().click();
+  await page.locator('.settings-item button').click();
+  await page.locator('[role=status]').waitFor();
+  assert.deepEqual(calls, []);
+  await page.evaluate(() => window.view('direct'));
+  await page.locator('.model-name').waitFor();
+  await page.locator('[data-val=high]').click();
+  await page.locator('[data-val=high][aria-pressed=true]').waitFor();
+  await page.locator('.llm-custom-link').click();
+  await page.getByText('Beta', { exact: true }).first().waitFor();
+  await page.locator('.llm-model-row').filter({ hasText: 'Beta' }).click();
+  await page.locator('.llm-confirm .btn-apply').click();
+  await page.locator('.model-name').filter({ hasText: /beta/i }).waitFor();
+  assert.equal(config.model, 'beta');
+  assert(calls.some(([method, path]) => method === 'PATCH' && path === '/api/llm/config'));
+  assert(calls.some(([, path]) => path === '/api/llm/models?route=demo'));
+  assert.deepEqual(errors, []);
+  console.log('Home access check, direct model settings, reasoning save and model picker passed');
+} finally {
+  await browser.close();
+}
