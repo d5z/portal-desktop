@@ -17,7 +17,7 @@ const bundle = await build({
         snapshot: { settings: { hasToken: true, being: 'fixture', portalName: '工作室 Mac Portal' }, portal: { phase: 'connected', message: 'ready', logs: [] } },
         town: { subscribe: () => () => {}, getVersion: () => 0, live: { display: 'Fixture Town' }, displayName: 'Fixture Town' },
         api: { platform: 'darwin' }, connection: 'online',
-        chatLoading: false, sbsKnown: false, searchOpen: false,
+        chatSceneTitle: () => undefined, chatLoading: false, sbsKnown: false, searchOpen: false,
         navigate(view) { window.navigated = view; },
         openClientSettings() { window.settingsOpened = (window.settingsOpened || 0) + 1; },
         collectLogs() { window.logsCollected = (window.logsCollected || 0) + 1; },

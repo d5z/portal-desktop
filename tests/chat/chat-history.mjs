@@ -291,8 +291,8 @@ try {
   await waitCache(50);
   queries.length = 0;
   await open('&history_limit=500');
-  await readHistory(450);
   await waitCache(450);
+  await readHistory(450);
   assert.ok(queries.includes('450'), 'Larger initial pages preserve the incremental cursor');
   await open('&history_limit=500');
   await readHistory(450);

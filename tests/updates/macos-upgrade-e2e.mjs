@@ -144,9 +144,10 @@ try {
     await window.beings.save({ ...settings, ...input, backgroundEnabled: true, autoStart: false, allowExec: true, kitsEnabled: true, permissionMode: 'full-access' });
     await window.beings.stopPortal();
     await window.beings.save({ ...(await window.beings.snapshot()).settings, backgroundEnabled: false });
-  }, { connectionLink, portalName: 'upgrade-fixture', workspace, portalConfigPath: configPath, portalEnvironmentPath: `${path.join(root, 'custom bin')}:${process.env.PATH}` });
+  }, { connectionLink, portalName: 'upgrade-fixture', portalConfigPath: configPath, portalEnvironmentPath: `${path.join(root, 'custom bin')}:${process.env.PATH}` });
   await until('old Portal connects', async () => (await page.evaluate(() => window.beings.snapshot())).portal.phase === 'connected');
   const before = await page.evaluate(() => window.beings.snapshot()), oldPid = app.process().pid;
+  assert.equal(before.settings.workspace, workspace);
   ownedPortalPids.add(before.portal.pid);
   const oldTools = (await rpc('tools/list')).tools.map(tool => tool.name).sort();
   assert(oldTools.includes('portal_exec'));

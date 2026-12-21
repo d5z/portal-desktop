@@ -168,9 +168,10 @@ try {
   await page.evaluate(async input => {
     const { settings } = await window.beings.snapshot();
     await window.beings.save({ ...settings, ...input, backgroundEnabled: true, autoStart: false, allowExec: true, kitsEnabled: true, permissionMode: 'full-access' });
-  }, { connectionLink: `http://127.0.0.1:${server.address().port}/upgrade-fixture/?token=${token}`, portalName: 'upgrade-fixture', workspace, portalConfigPath: configPath });
+  }, { connectionLink: `http://127.0.0.1:${server.address().port}/upgrade-fixture/?token=${token}`, portalName: 'upgrade-fixture', ...(legacy ? { workspace } : {}), portalConfigPath: configPath });
   await until('old client Portal connects', async () => (await page.evaluate(() => window.beings.snapshot())).portal.phase === 'connected');
   const before = await page.evaluate(() => window.beings.snapshot());
+  assert.equal(before.settings.workspace, workspace);
   await page.evaluate(() => window.beings.appearance('dark'));
   const oldClientPid = await app.evaluate(() => process.pid);
   const oldPortal = await rememberPortal(before.portal.pid);

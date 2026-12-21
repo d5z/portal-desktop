@@ -154,7 +154,7 @@ try {
     };
     const homeState = () => ({ authenticated: f.authenticated, authenticating: f.authenticating, error: f.loginError });
     f.publishHome = () => f.listeners.forEach(listener => listener(homeState()));
-    window.fixtureApp.api.home = { state: async () => homeState(), action: async action => {
+    window.fixtureApp.api.home = { state: async () => homeState(), refresh: async () => homeState(), action: async action => {
       if (action === 'cancel-login') { f.authenticating = false; f.publishHome(); f.releaseLogin(homeState()); return homeState(); }
       f.loginError = undefined;
       if (f.holdLogin) { f.authenticating = true; f.publishHome(); return new Promise(resolve => { f.releaseLogin = resolve; }); }

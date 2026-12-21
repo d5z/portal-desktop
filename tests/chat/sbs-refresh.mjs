@@ -273,10 +273,12 @@ try {
   // A focus/config read from the previous step may still be shared by the
   // runtime. Request again once it settles until this fixture holds a new GET.
   await until(async () => { await request(); return pendingReads.length > 0; });
+  // Keep only the captured response stale. The toggle can issue its own refresh.
+  holdReads = false;
   await button.click();
   await confirmed(false);
   const beforeLateRead = await page.evaluate(() => window.sbsStates.length);
-  holdReads = false; release(pendingReads);
+  release(pendingReads);
   await request();
   await confirmed(false);
   assert.equal(await page.evaluate(index => window.sbsStates.slice(index).some(state => state.enabled === true), beforeLateRead), false);

@@ -1,6 +1,7 @@
 import { readShellStyles } from '../support/shell-styles.mjs';
 // Public reading fixtures only; no live planting, forking or absorption writes.
 import assert from 'node:assert/strict';
+import { openNavigation } from '../support/desktop.mjs';
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { build } from '../../scripts/renderer-build.mjs';
@@ -200,7 +201,7 @@ try {
   await page.screenshot({ path: 'test-results/place-switcher.png', animations: 'disabled' });
   // A slower response must not replace the feature selected afterwards.
   const slowRead = page.waitForResponse(response => response.url().endsWith('/query') && response.request().postDataJSON().kind === 'bonfire');
-  await nav.getByRole('button', { name: '篝火', exact: true }).click();
+  await openNavigation(page, '篝火');
   await page.locator('#town-refresh-indicator .startup-spinner').waitFor();
   assert.equal(await page.getByText('篝火内容 · 第 3 次读取', { exact: true }).count(), 1);
   await switchTo('私信', '私信', 'inbox');

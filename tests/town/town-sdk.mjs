@@ -173,13 +173,14 @@ try {
   await app.evaluate(() => { globalThis.sdkPairMode = 'unauthorized'; });
   await page.locator('#town-auth-form button[type="submit"]').click();
   await page.locator('#town-pair-code').waitFor({ state: 'visible' });
-  assert.match(await page.locator('#town-auth-error').textContent(), /手动配对/);
+  assert.match(await page.locator('#town-auth-error').textContent(), /HTTP 403/);
+  assert(await page.locator('#town-pair-code').isEditable());
   await page.screenshot({ path: path.join(os.tmpdir(), 'town-auto-pair-manual-review.png') });
   assert.equal(await app.evaluate(() => globalThis.sdkPairConfirms.length), 0);
   await page.locator('#town-pair-mode').click();
   await app.evaluate(() => { globalThis.sdkPairMode = 'normal'; });
   await page.locator('#town-auth-form button[type="submit"]').click();
-  await page.getByText('已连接 Town。',{exact:true}).waitFor();
+  await page.locator('#settings-panel-town').getByText(/已保存配对：柳树。.*Town 已连接。/).waitFor();
   await page.locator('#close-client-settings').click();
   await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
   await page.waitForFunction(async () => (await window.beings.townLive()).phase === 'connected');
@@ -344,7 +345,7 @@ try {
   await page.locator('#town-being').fill('willow');
   await page.locator('#town-pair-code').fill('AB3XY9');
   await page.locator('#town-auth-form button[type="submit"]').click();
-  await page.getByText('已连接 Town。',{exact:true}).waitFor();
+  await page.locator('#settings-panel-town').getByText(/已保存配对：柳树。.*Town 已连接。/).waitFor();
   await page.locator('#close-client-settings').click();
   await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
   assert.equal(await app.evaluate(() => globalThis.sdkPairConfirms.length), 2);
