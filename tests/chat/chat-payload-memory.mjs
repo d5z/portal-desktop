@@ -420,9 +420,16 @@ try {
     const el = node.closest('#messages');
     const delta = () => node.getBoundingClientRect().top - el.getBoundingClientRect().top
       - parseFloat(getComputedStyle(el).scrollPaddingTop) + 12;
-    el.scrollTop += delta();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return node.isConnected && Math.abs(delta()) < 1;
+    if (Math.abs(delta()) >= 1) {
+      el.scrollTop += delta();
+      return false;
+    }
+    const top = el.scrollTop;
+    for (let i = 0; i < 4; i++) {
+      await new Promise(requestAnimationFrame);
+      if (!node.isConnected || top !== el.scrollTop || Math.abs(delta()) >= 1) return false;
+    }
+    return true;
   });
   const next = desktop.locator('[data-history-seq="394"]');
   const y = await next.evaluate(node => node.getBoundingClientRect().top);
@@ -571,6 +578,7 @@ try {
     return runs.length > 0 && runs.length < 20;
   });
   const transcript = tools.locator('#messages');
+  await tools.locator('[data-history-seq="400"]').waitFor();
   await transcript.hover();
   await tools.mouse.wheel(0, -22);
   await tools.waitForFunction(() =>

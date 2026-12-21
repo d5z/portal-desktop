@@ -76,7 +76,9 @@ async function readHistory(count) {
       if(nodes.length>40) throw new Error('Unbounded history DOM: '+nodes.length);
       for(const node of nodes) seen.set(node.dataset.historySeq,node.innerText);
       if(seen.size>=count) break;
-      el.scrollTop-=el.clientHeight;
+      // A page prepend reads IndexedDB asynchronously. Avoid scrolling past
+      // an in-flight page and leave some overlap for row height corrections.
+      if (!el.querySelector('.history-page-loading')) el.scrollTop-=el.clientHeight * 0.75;
       await settle();
     }
     return [...seen];
