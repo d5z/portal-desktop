@@ -47,9 +47,45 @@ for legacy in ([False, True] if not ext and version == '0.1.22-rc.4' else [False
 
 // These cases launch native Python ZIP inspection and the publication process.
 describe('release staging', { timeout: 30_000 }, () => {
-it('does not publish the numeric GitHub migration tag as a stable changelog', async () => {
-  await expect(execute(process.execPath, ['scripts/publish-changelog.mjs', 'v0.1.22'], { env: {} }))
+it.each(['v0.1.22', 'v0.1.22-rc.5', 'v0.1.23-rc.1', 'v0.1.22-beta.1'])('does not publish a GitHub changelog for %s', async tag => {
+  await expect(execute(process.execPath, ['scripts/publish-changelog.mjs', tag], { env: {} }))
     .rejects.toThrow('Only stable releases');
+});
+
+it('publishes the exact RC 4 version with numeric GitHub asset links only after publication', async () => {
+  const fixture = `
+    import cp from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    import assert from 'node:assert/strict';
+    const assets = ['macos-arm64.dmg','macos-arm64.zip','macos-x64.dmg','macos-x64.zip',
+      'windows-x64-Setup.exe','windows-x64.zip'].map(suffix => {
+        const name = 'Being-0.1.22-' + suffix;
+        return { name, state: 'uploaded', browser_download_url: 'https://example.org/' + name };
+      });
+    cp.execFile = (cmd, args, done) => {
+      assert.equal(cmd, 'gh');
+      assert.deepEqual(args, ['api', 'repos/d5z/portal-desktop/releases/tags/v0.1.22']);
+      done(null, { stdout: JSON.stringify({ tag_name: 'v0.1.22', draft: process.env.DRAFT === '1',
+        prerelease: false, body: 'RC notes', html_url: 'https://example.org/release', assets }) });
+    };
+    syncBuiltinESMExports();
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, 'https://beings.town/api/admin/changelog');
+      assert.equal(options.method, 'POST');
+      const payload = JSON.parse(options.body);
+      assert.equal(payload.version, 'v0.1.22-rc.4');
+      assert.equal(payload.group, 'desktop');
+      assert.ok(payload.body_markdown.startsWith('RC notes'));
+      for (const asset of assets) assert.ok(payload.body_markdown.includes(asset.browser_download_url));
+      return Response.json({ url: '/changelog/example' }, { status: 201 });
+    };
+    process.argv[2] = 'v0.1.22-rc.4';
+    await import('./scripts/publish-changelog.mjs');
+  `;
+  const args = ['--input-type=module', '-e', fixture];
+  const env = { GH_REPO: 'd5z/portal-desktop', CHANGELOG_KEY: 'fixture' };
+  await expect(execute(process.execPath, args, { env: { ...env, DRAFT: '1' } })).rejects.toThrow('not a public release');
+  expect((await execute(process.execPath, args, { env })).stdout).toContain('/changelog/example');
 });
 
 it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Windows with separate installers, ZIPs, manifests and checksums', async () => {

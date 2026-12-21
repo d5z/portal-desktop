@@ -11,10 +11,12 @@
 
 ## 发布
 
-1. 使用[发布工作流](../.github/workflows/release.yml)生成同一批签名包。需要 Windows 审核时，在[审核完成的工作流](../.github/workflows/publish-existing.yml)中取最终产物。GitHub 保留数字文件名的兼容下载，正常下载链接使用 Being。后续版本只通过桌面接口发布，保留 GitHub 的最后一次迁移入口。
+1. 使用[发布工作流](../.github/workflows/release.yml)生成三个平台的包。macOS 保留 Developer ID 签名。本次 Windows 使用未签名的原始构建。指定审核账号在标签 `v0.1.22` 上运行[完成发布工作流](../.github/workflows/publish-existing.yml)，填写成功的构建编号，勾选 `unsigned_rc4`，留空 `windows_digest`。工作流复核来源和上传文件摘要后发布 Latest。GitHub 保留数字文件名的兼容下载，正常下载链接使用 Being。后续版本只通过桌面接口发布。
 2. 将工作流产物 `desktop-api-v0.1.22-rc.4` 中的三个兼容文件登记到接口的 RC 4 版本。macOS 使用 `portal-desktop-0.1.22-rc.4-macos-{arm64,x64}.zip`，Windows 使用 `portal-desktop-0.1.22-rc.4-windows-x64-Setup.exe`。大小取对应文件的实际字节数，SHA-256 取该目录的校验清单。工作流只生成接口用的文件，不会修改线上服务。
 3. 在发布后续 RC 前，在服务端按 `current_version` 保留 RC 1 至 RC 3 的过渡规则。旧版只接受旧文件名，不能直接跳过 RC 4。旧 RC 即使请求 `stable` 也应返回 `update_available: false`，避免切换通道。没有符合条件的版本时，同样返回无更新。
 4. 核对 `GET /api/v1/desktop/updates?platform=darwin&arch=arm64&current_version=0.1.22-rc.3&channel=rc`，再分别替换为 Intel Mac 和 Windows x64。检查返回的版本、通道、文件名、大小、校验和和下载地址。用 RC 4 重查应看不到自身。用正式版重查不应收到 RC。客户端下载地址必须为 `https://beings.town/api/v1/desktop/releases/{tag}/assets/{asset_id}/download`。
+
+公开发布成功后，工作流将 GitHub 正文与六个 Being 下载链接写入 [Changelog](https://beings.town/changelog)，版本为 `v0.1.22-rc.4`。如果只上传日志失败，重跑失败的 changelog 作业即可。此操作不登记桌面更新接口的候选版本。
 
 ## 安装与恢复
 
