@@ -8,8 +8,8 @@
 | --- | --- |
 | `D` | [客户端数据目录](../desktop/main/app/profile.ts)。显式 `PORTAL_DESKTOP_USER_DATA` 优先。默认是 Electron 的 `appData/portal-desktop`，macOS 为 `~/Library/Application Support/portal-desktop`。仅旧目录有连接文件时继续使用 `appData/Beings`。 |
 | `B` | `SHA-256(endpoint)` 的小写十六进制值。按保存的 Being 地址原文计算。相同地址共用事项历史。 |
-| `H` | Home 配置的标识，取 `SHA-256(JSON.stringify([homeAccountId, endpoint]))`。同一地址下不同 Home 账号各有自己的 Portal 配置和新任务目录偏好。 |
-| `W` | 当前事项工作区。Home 优先取 `workspaces.json[B].selectedByOwner[H]`，直接连接取 `selected`。未设置时继承 Portal 的实际工作目录。 |
+| `H` | Home 配置的标识，取 `SHA-256(JSON.stringify([homeAccountId, endpoint]))`。同一地址下不同 Home 账号各有自己的 Portal 配置和默认工作目录。 |
+| `W` | 当前 Being 的 Portal 实际工作目录。新任务和独立会话默认使用其 `Work` 子目录。 |
 | `S` | 内置执行器的状态目录。按 TOML 的 `[subagent].state_dir` 或 Portal 的默认身份目录计算，并和[运行状态](../desktop/main/portal/status.ts)核对。默认位于 `~/.heart-portal/subagent/<16 位标识>`。 |
 
 路径中的散列用于寻址。账本可能包含任务正文、摘要、文件位置和对话引用。散列不能加密数据。具有同一个系统用户权限的进程仍能读取本地文件。
@@ -27,7 +27,7 @@
 | `work-projects/items/<B>.json` | [WorkItems](../desktop/main/work/items.ts) 写入目标、任务、依赖、执行、成果索引、回执和验收 | **事项主账本**。切换默认工作区仍保留 |
 | `work-projects/<B>.json` | [WorkProjects](../desktop/main/work/projects.ts) 登记项目、绑定目录和项目规则 | 结合主账本里的移除标记、显示名称和导入信息生成列表 |
 | `work-projects/imports/<B>.json` | [WorkImports](../desktop/main/work/imports.ts) 保存纳入显示的项目和会话 ID | 不复制外部项目内容，导入本身也不授予文件访问权限 |
-| `work-projects/workspaces.json` | [Workspaces](../desktop/main/work/workspaces.ts) 写入自选根目录和历史根目录 `roots` | 恢复默认取消当前覆盖值，保留历史根供校验已有执行目录。旧版只有 `selected` 且无法确认 Home 归属时，Home 先用 Portal 默认值，可重新选择原目录 |
+| `work-projects/workspaces.json` | [Workspaces](../desktop/main/work/workspaces.ts) 按 Being 记录历史根目录 `roots` | 只用于校验已有执行目录。忽略旧版的 `selected` 和 `selectedByOwner` |
 | `work-projects/deliveries/<内容 SHA-256>/<文件名>` | [归档器](../desktop/main/work/deliveries.ts) 保存交付时的字节 | 多个版本可能共用同一个快照。不能按单条任务删除目录 |
 | `work-projects/execution/<B>/` | 旧版分配过的执行目录 | 旧记录仍可引用，保留到确认无依赖 |
 | `work-agent-connections.json`、`work-executors/`、`work-agv-sessions/` | [执行器适配层](../desktop/main/app/bootstrap.ts) 管理连接偏好、工具和本地会话记录 | 原生执行器还可能有各自的历史存储 |
@@ -62,9 +62,8 @@ items[].id ← parentId / dependsOn[] / results[].workItemId
 | --- | --- | --- |
 | 无项目、项目未绑定文件夹，或选择「任务工作目录」 | `W/Work/<B>/work_<UUID>/`。仅用于归类的项目可通过 `task.create` 指定 `useWorkDirectory: true` | 任务各有其目录。独立会话用 `session_<UUID>`，按无目录项目共享的对话可用 `proj_<UUID>` |
 | 使用项目文件夹或隔离 Git 工作树 | 项目目录或 `<项目>/.being-worktrees/<任务 ID>` | 保留项目和 Git 的原有关系。隔离工作树与 `useWorkDirectory` 互斥 |
-| Portal 选择「仅更改目录」 | 使用新默认目录，独立设置的 Work 根仍优先 | 不复制。已有任务继续使用原位置 |
-| Portal 选择「迁移内容」并保存 | 暂停新派发，有活动任务时提示稍后再试。停止旧进程，复制到空目录，核对目录树、文件内容和符号链接，新 Portal 就绪后提交 | [账本迁移](../desktop/main/work/migration.ts)只重定位当前 Being 在旧根下已复制的独立任务目录、文件引用及版本清单。明确选择了自定义 Work 根目录的任务保留原绑定。保留原件和快照。旧执行器原会话、其他 Being、绑定项目和工作树仍依赖原路径 |
-| 设置 → 执行器连接 → 事项工作区 | 设置或取消当前覆盖值，无需重启 Portal | 只改变分配新目录时的默认值，沿用历史路径 |
+| Portal 选择「仅更改目录」 | 使用新的 Portal 默认目录 | 不复制。已有任务继续使用原位置 |
+| Portal 选择「迁移内容」并保存 | 暂停新派发，有活动任务时提示稍后再试。停止旧进程，复制到空目录，核对目录树、文件内容和符号链接，新 Portal 就绪后提交 | [账本迁移](../desktop/main/work/migration.ts)只重定位当前 Being 在旧根下已复制的独立任务目录、文件引用及版本清单。旧版绑定了自定义 Work 根目录的任务保留原绑定。保留原件和快照。旧执行器原会话、其他 Being、绑定项目和工作树仍依赖原路径 |
 
 在同一 Being 和同一会话内保存 Portal 设置时，聊天页保留未发送的草稿。
 

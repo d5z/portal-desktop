@@ -666,10 +666,6 @@ async function runDefaultWorkDirectoryCases() {
   post('work/items/'+grouped.id+'/runs',{scene_id,executor:'internal',request_id:'first'}),
  ]);
  assert.match(runAReceipt.task_id,/^sub_/);
- const alternate=path.join(root,'外部 工作区');
- await mkdir(alternate);
- workNetwork.chooseWorkspace=async()=>alternate;
- assert.deepEqual(await post('work/workspace',{action:'choose'}),{directory:alternate,custom:true});
  workNetwork=openWorkNetwork();
  try {
   const live=await workNetwork.snapshot();
@@ -721,14 +717,13 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish(session)).status,'done');
  const standalone=(await workNetwork.snapshot()).tasks.find(task=>task.id===session.task_id);
  assert.notEqual(standalone.workdir,first.workdir);
- assert.equal(path.dirname(path.dirname(standalone.workdir)),path.join(alternate,'Work'));
+ assert.equal(path.dirname(path.dirname(standalone.workdir)),path.join(workspace,'Work'));
  assert.equal(await readFile(path.join(standalone.workdir,'report.txt'),'utf8'),'Independent work B');
- assert.deepEqual(await post('work/workspace',{action:'reset'}),{directory:workspace,custom:false});
  workNetwork=openWorkNetwork();
  await workNetwork.collectResults();
  const archived=(await workNetwork.snapshot()).results.entries.find(row=>row.taskId===standalone.id);
  assert.equal(await readFile(archived.files[0].path,'utf8'),'Independent work B');
- console.log('PASS live Work root switch, external folder, reset, reload and archived original (real Portal + Pi)');
+ console.log('PASS default session folder, reload and archived original (real Portal + Pi)');
  assert.equal(standalone.projectId,undefined);
  assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-a');
  console.log('PASS persisted Desktop profiles, concurrent Work assignments, follow-up switch and default (real Portal + Pi)');
@@ -793,8 +788,6 @@ async function runDefaultWorkDirectoryCases() {
  console.log('PASS two clarification turns preserve v1 across Work restarts, then resume the same Pi session for v2');
 
  workDirectoryGate=new Promise(resolve=>{releaseWorkDirectory=resolve;});
- workNetwork.chooseWorkspace=async()=>alternate;
- assert.deepEqual(await post('work/workspace',{action:'choose'}),{directory:alternate,custom:true});
  const occupied=await Promise.all(Array.from({length:6},()=>post('subagent/tasks',{brief:'CASE:workDirectoryA',scene_id})));
  const extra=await post('work/items',{title:'CASE:workDirectoryB',executor:'internal',modelSelection:secondary});
  const submit=()=>workNetwork.context('run '+JSON.stringify({scene_id,item_id:extra.id,executor:'internal',request_id:'waiting'}),undefined,scene_id).then(JSON.parse);
@@ -816,6 +809,7 @@ async function runDefaultWorkDirectoryCases() {
  await workNetwork.collectResults();
  const done=(await workNetwork.snapshot()).items.find(item=>item.id===extra.id);
  assert.deepEqual(done.runIds,[resumed.task_id]);
+ assert.equal(done.executionDirectory.directory,path.join(snapshot.workspace.managedRoot,extra.id));
  assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-b');
  assert.equal(done.stage,'review');
  assert.deepEqual(await blockers(),[]);
@@ -824,7 +818,7 @@ async function runDefaultWorkDirectoryCases() {
  const accepted=await post('work/items/'+extra.id+'/acceptance',{resultId:result.resultId,expectedVersion:result.planVersion});
  assert.equal(accepted.stage,'done');
  console.log('PASS 6/6 Work overflow, persisted queue, one automatic launch and acceptance (real Portal + Pi)');
- // Change the inherited Portal root while the Work override remains selected.
+ // Verify both the grouped task and the queued task follow the Portal migration.
  const old=workspace;
  const release=await workNetwork.pauseForWorkspaceChange();
  try {
@@ -840,9 +834,9 @@ async function runDefaultWorkDirectoryCases() {
  workNetwork=openWorkNetwork();
  const moved=await workNetwork.snapshot();
  const expected=path.join(workspace,path.relative(old,third.workdir));
- assert.equal(moved.workspace.directory,alternate);
+ assert.equal(moved.workspace.directory,workspace);
  assert.equal(moved.items.find(row=>row.id===grouped.id).executionDirectory.directory,expected);
- assert.equal(moved.items.find(row=>row.id===extra.id).executionDirectory.directory,done.executionDirectory.directory);
+ assert.equal(moved.items.find(row=>row.id===extra.id).executionDirectory.directory,path.join(moved.workspace.managedRoot,extra.id));
  const movedReport=moved.results.entries.find(row=>row.taskId===third.id).files[0];
  assert.equal(movedReport.source,path.join(expected,'report.txt'));
  assert.equal(await readFile(movedReport.path,'utf8'),'Work in a project without a folder');
@@ -857,7 +851,7 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).deliveryVersion,2);
  assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).files[0].source,movedReport.source);
  assert.deepEqual((await readdir(root)).filter(name=>name===path.basename(old)),[]);
- console.log('PASS Portal restart, original offline, migrated task rerun, independent override and archived bytes');
+ console.log('PASS Portal restart, original offline, migrated task rerun, queued task migration and archived bytes');
  report.cases.push({name:'work-default-directory',status:'done'});
 }
 async function runBudgetCases() {

@@ -39,7 +39,6 @@ const chatFixture = workFileLinks || workspaceChat || messageLayout || process.a
 const workPlugin = workI18n || workDefaultDirectory || workTakeover || workPluginJourney || process.argv.includes('--work-plugin');
 const projectDirectory = path.join(root, bookExchange ? '交换会现场' : 'Town-Client');
 const workspace = path.join(root, '用户工作区');
-const customWorkspace = path.join(root, '事项 工作区');
 const managedFile = path.join(projectDirectory, 'results', 'Managed preview.html');
 const otherProjectDirectory = path.join(root, 'Design-System');
 const goalDirectory = path.join(root, 'Open-Day');
@@ -242,7 +241,6 @@ workTest: try {
     contributes: { ...pluginManifest.contributes, workView: 'main' },
   });
   await mkdir(workspace);
-  if (workDefaultDirectory) await mkdir(customWorkspace);
   await mkdir(projectDirectory); await mkdir(otherProjectDirectory); await mkdir(goalDirectory);
   await writeFile(screenshotFile, Buffer.from(fixturePng, 'base64'));
   const reportDirectory=path.join(projectDirectory,'results');
@@ -559,7 +557,6 @@ workTest: try {
         workContext:(args,signal,sceneId,input)=>network.context(args,signal,sceneId,input),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
       network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workI18n || workFallback ? 'full-access' : 'supervised')};
-      network.chooseWorkspace=async()=>${JSON.stringify(customWorkspace)};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
       network.confirmCommand=(title,detail,signal,livePermissionMode)=>commands.confirmOperation({title,message:'允许 Being 执行此事项操作？',detail,signal,livePermissionMode});
@@ -1954,22 +1951,14 @@ workTest: try {
     await location.filter({hasText:'执行目录'}).waitFor({timeout:5000});
     assert((await location.innerText()).includes(original.workdir));
     assert.equal((await confirmedWork('read-item',{item_id:item.id})).project_id,'');
-    const workspaceSettings = async (page, current) => {
-      await page.evaluate(() => window.workApp.openWorkAgentSettings());
-      const region = page.getByRole('region', { name: '事项工作区', exact: true });
-      await region.getByText(current, { exact: true }).waitFor();
-      return region;
-    };
-    const setting = await workspaceSettings(page, workspace);
-    const changed = page.waitForResponse(r => r.url().endsWith('/api/work/workspace') && r.request().method() === 'POST');
-    await setting.getByRole('button', { name: '选择文件夹' }).click();
-    assert.deepEqual((await changed).request().postDataJSON(), { action: 'choose' });
-    await setting.getByText(customWorkspace, { exact: true }).waitFor();
-    await setting.screenshot({ path: path.join(output, 'work-workspace.png') });
+    await page.evaluate(() => window.workApp.openWorkAgentSettings());
+    const connections = page.getByRole('region', { name: '本机执行器', exact: true });
+    await connections.getByRole('heading', { name: '本机执行器' }).waitFor();
+    assert.equal(await page.getByText('事项工作区', { exact: true }).count(), 0);
+    await connections.screenshot({ path: path.join(output, 'work-executors.png') });
     await page.setViewportSize({width:420,height:780});
-    await setting.screenshot({ path: path.join(output, 'work-workspace-narrow.png') });
-    assert(await setting.evaluate(el => el.scrollWidth <= el.clientWidth));
-    assert(await setting.locator('output').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await connections.screenshot({ path: path.join(output, 'work-executors-narrow.png') });
+    assert(await connections.evaluate(el => el.scrollWidth <= el.clientWidth));
     await app.close();
     app=await launchDesktop(launchOptions);
     const reopened=await app.firstWindow();
@@ -2063,13 +2052,8 @@ workTest: try {
       await reopened.waitForFunction(()=>!window.workApp.work.creating && !window.workApp.work.sending);
     }
     assert.equal(new Set(paths).size,4);
-    assert(paths.slice(1).every(folder=>folder.startsWith(path.join(customWorkspace,'Work')+path.sep)));
-    const restoredSetting = await workspaceSettings(reopened, customWorkspace);
-    await restoredSetting.getByRole('button', { name: '恢复 Portal 默认目录' }).click();
-    await restoredSetting.getByText(workspace, { exact: true }).waitFor();
-    await reopened.evaluate(() => window.workApp.closeClientSettings());
-    await restoredSetting.waitFor({ state: 'hidden' });
-    console.log('PASS Work workspace changes across restart, three executor directories, reset and original task location');
+    assert(paths.every(folder=>path.dirname(folder)===path.dirname(original.workdir)));
+    console.log('PASS Work uses the Portal default across restart and all three executors');
     const projects=await reopened.evaluate(()=>window.workApp.work.projects.map(project=>project.id));
     assert.deepEqual(projects,[existing.id]);
     const projectAdd=reopened.getByRole('button',{name:'在项目中新建任务',exact:true});

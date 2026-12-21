@@ -305,7 +305,6 @@ export const messages = {
     zh: '图片数据无效，无法复制。',
   },
   addProjectFolder: { en: 'Add project folder', zh: '添加项目目录' },
-  chooseWorkWorkspace: { en: 'Choose Work workspace', zh: '选择事项工作区' },
   chooseBeingWorkingDirectory: { en: 'Choose Being working directory', zh: '选择 Being 工作目录' },
   saveTheWorkingDirectoryFirst: {
     en: 'Save the working directory first.',

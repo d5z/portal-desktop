@@ -404,10 +404,9 @@ export async function startItem(
         throw new AgentError(t('defaultDirectoryMoved'), 403);
       executionDirectory = previous;
     } else {
-      const source = ctx.projects.workspaceSetting(endpoint).custom ? 'custom' : 'portal';
       executionDirectory = {
         directory: await ctx.projects.allocateExecutionDirectory(endpoint, id),
-        source,
+        source: 'portal',
       };
     }
     const workdir = executionDirectory.directory;

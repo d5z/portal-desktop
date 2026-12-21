@@ -61,7 +61,6 @@ const workAgentPath =
 
 const workPaths = new Set([
   subagentUploadPath,
-  '/api/work/workspace',
   '/api/work/attention',
   '/api/work/progress',
   '/api/work/blockers',
@@ -104,7 +103,6 @@ export class WorkNetwork {
     livePermissionMode: boolean,
     sceneId?: string,
   ) => Promise<boolean>;
-  chooseWorkspace!: () => Promise<string | null>;
   chooseProject!: () => Promise<string | null>;
   sceneIds: () => string[] = () => [];
   chatSending: () => boolean = () => false;
@@ -396,29 +394,6 @@ export class WorkNetwork {
       return Response.json({ error: t('workspaceBusy') }, { status: 409, headers });
     if (mutation) this.mutations++;
     try {
-      if (url.pathname === '/api/work/workspace') {
-        const { endpoint } = runtime;
-        if (request.method === 'POST') {
-          const input = await request.json().catch(() => null);
-          if (
-            !input ||
-            Object.keys(input).length !== 1 ||
-            !['choose', 'reset'].includes(input.action)
-          )
-            throw new AgentError(t('invalidProjectRequest'), 400);
-          const owner = runtime.workspaceOwner;
-          const selected = input.action === 'choose' ? await this.chooseWorkspace() : null;
-          const check = () => {
-            ctx.checkRequest(endpoint, request.signal);
-            if (ctx.current().workspaceOwner !== owner)
-              throw new AgentError(t('beingChanged'), 409);
-          };
-          check();
-          if (selected || input.action === 'reset')
-            await ctx.projects.changeWorkspace(endpoint, selected, check);
-        } else if (request.method !== 'GET') return new Response(null, { status: 405, headers });
-        return Response.json(ctx.projects.workspaceSetting(endpoint), { headers });
-      }
       if (url.pathname === subagentUploadPath) {
         if (request.method !== 'POST') return new Response(null, { status: 405, headers });
         const scene = url.searchParams.get('scene_id') || '';
