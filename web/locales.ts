@@ -9,6 +9,7 @@ export const messages = {
   grovePlugins: { en: 'Grove plugins', zh: 'Grove 插件' },
   groveLoadFailed: { en: 'Could not load Grove.', zh: '暂时无法读取 Grove 市集。' },
   noGroveItems: { en: 'No matching items', zh: '暂无匹配的内容' },
+  subagent: { en: 'subagent', zh: 'subagent' },
   subagentDesktop: {
     en: 'Configure local subagent models in the desktop app.',
     zh: '请在桌面客户端配置本机 subagent 模型。',
@@ -37,6 +38,14 @@ export const messages = {
   loginDisabled: { en: 'Portal login is not enabled.', zh: '本站登录服务尚未启用。' },
   loginCancelled: { en: 'Login cancelled', zh: '登录已取消' },
   loginIncomplete: { en: 'Login incomplete', zh: '登录未完成' },
+  loginDenied: {
+    en: 'Sign-in denied. Contact your administrator.',
+    zh: '登录请求被拒绝，请联系管理员。',
+  },
+  loginOpenFailed: {
+    en: 'Could not open sign-in. Use the button above to retry.',
+    zh: '未能打开登录页，请点击上方按钮重试。',
+  },
   computerRouteUnavailable: {
     en: 'Cloud computer is unavailable on this site. Try the desktop client.',
     zh: '本站暂时无法访问云电脑，请使用桌面客户端。',

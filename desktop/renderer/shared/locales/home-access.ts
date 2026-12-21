@@ -42,11 +42,6 @@ export const messages = {
   closeAndMarkRead: { en: 'Close and mark as read', zh: '收起并标为已读' },
   keepPulling: { en: 'Keep pulling left', zh: '继续向左撕开' },
   pullLeft: { en: 'Pull the strip to the left', zh: '向左撕开封条' },
-  envelopeColors: { en: 'Envelope colors', zh: '信封配色' },
-  ivory: { en: 'Ivory · Vermilion', zh: '暖白 · 朱砂' },
-  lake: { en: 'Misty blue · Apricot', zh: '雾蓝 · 杏橙' },
-  sage: { en: 'Sage · Chestnut', zh: '鼠尾草 · 栗棕' },
-  poppy: { en: 'Persimmon · Mulberry', zh: '柿红 · 深莓' },
 } as const;
 
 declare module '../../../shared/i18n' {

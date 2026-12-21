@@ -272,7 +272,7 @@ export function WebConnectorCard(props: Props) {
   const connection = useContext(WebConnectionContext);
   const action = props.entries[0]?.action;
   const [handoff, setHandoff] = useState<{ session: Session; release: string }>();
-  const bridge = useMemo<Props['bridge'] | undefined>(
+  const bridge = useMemo<Props['bridge'] | null>(
     () =>
       session && {
         ...session.bridge,

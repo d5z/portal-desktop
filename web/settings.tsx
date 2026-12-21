@@ -99,7 +99,9 @@ export function WebSettings({
   }, [compact, selected, query]);
   const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
     (item) =>
-      item.id !== 'portal' && item.id !== 'work-agents' && !(hideShortcuts && item.id === 'shortcuts'),
+      item.id !== 'portal' &&
+      item.id !== 'work-agents' &&
+      !(hideShortcuts && item.id === 'shortcuts'),
   );
   const shortLabels: Record<string, string> = {
     appearance: t('appearance'),
