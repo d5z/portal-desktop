@@ -222,8 +222,8 @@ try {
   assert.equal(await readFile(path.join(profile, 'retained.txt'), 'utf8'), 'Keep user profile');
   const appearance = await json(path.join(profile, 'appearance.json'));
   assert.equal(appearance.mode ?? appearance.theme, 'dark');
-  // Retain the old tools and verify that the bundled runtime exposes the Work tools.
-  const expectedTools = new Set([...oldTools, 'portal_file_copy', 'portal_subagent_control',
+  // Retain the old tools and verify the bundled file and Work tools added since the baseline.
+  const expectedTools = new Set([...oldTools, 'portal_file_copy', 'portal_file_manage', 'portal_subagent_control',
     'portal_subagent_log', 'portal_subagent_spawn', 'portal_subagent_status', 'portal_client', 'portal_work']);
   assert.deepEqual((await rpc('tools/list')).tools.map(tool => tool.name).sort(), [...expectedTools].sort());
   assert.notEqual((await rpc('tools/call', { name: 'portal_file_copy', arguments: { path: 'retained.txt', destination: 'after-upgrade-copy.txt' } })).isError, true);
