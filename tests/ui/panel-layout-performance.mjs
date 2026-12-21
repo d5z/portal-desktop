@@ -41,7 +41,8 @@ try {
   const toggle=page.getByRole('button',{name:'资料',exact:true});
   await toggle.click();
   await page.waitForFunction(() => document.querySelector('#being-info[data-open="true"]:not([hidden], [data-animating])'));
-  await page.locator('#chat-frame').locator('.message').nth(9).waitFor();
+  // Virtualization can keep fewer than ten long messages mounted at the tail.
+  await page.locator('#chat-frame .message').filter({hasText:'历史消息 119'}).waitFor();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));

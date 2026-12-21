@@ -164,8 +164,9 @@ try {
       for(const animation of animations) animation.currentTime=85;
       return samples;
     });
-    assert.equal(new Set(samples.map(sample=>sample.width)).size,1,`${view}: panel width stays fixed throughout the slide`);
-    assert.equal(new Set(samples.map(sample=>sample.contentWidth)).size,1,`${view}: contents do not stretch or reflow horizontally`);
+    // Translated rectangles can differ by a fraction of a layout pixel in Chromium.
+    assert.ok(samples.every(s => Math.abs(s.width - samples[0].width) < 0.001), `${view}: panel width stays fixed throughout the slide`);
+    assert.ok(samples.every(s => Math.abs(s.contentWidth - samples[0].contentWidth) < 0.001), `${view}: contents do not stretch or reflow horizontally`);
     assert.ok(Math.abs(samples[0].left-samples[0].right)<1,`${view}: enters from the right edge`);
     assert.ok(samples.every((sample,index)=>!index || sample.left<samples[index-1].left),`${view}: slides right to left`);
     for(const sample of samples) assert.ok(Math.abs(sample.chat+sample.width+sample.gap-sample.total)<2,'Chat and drawer trade exactly the available space');
@@ -208,11 +209,18 @@ try {
     for(const animation of panel.getAnimations()) { animation.pause(); animation.currentTime=85; }
     const chat=document.querySelector('#chat-view'),frame=document.querySelector('#chat-frame');
     const result={offset:frame.getBoundingClientRect().left-chat.getBoundingClientRect().left,width:frame.getBoundingClientRect().width-chat.getBoundingClientRect().width,transform:getComputedStyle(chat).transform,opacity:getComputedStyle(chat).opacity};
+    const [top, bottom] = Array.from(frame.querySelectorAll('.chat-edge-blur > :first-child'), layer => getComputedStyle(layer));
+    result.radius = getComputedStyle(frame).borderTopLeftRadius;
+    result.blurCorners = [top.borderTopLeftRadius, top.borderTopRightRadius, bottom.borderBottomLeftRadius, bottom.borderBottomRightRadius];
+    result.filters = [top.backdropFilter, bottom.backdropFilter];
     for(const animation of panel.getAnimations()) animation.finish();
     return result;
   });
   assert.ok(Math.abs(stableLeft.offset)<1 && Math.abs(stableLeft.width)<1,'Chat has no blank strip or centering jump during drawer motion');
   assert.equal(stableLeft.transform,'none'); assert.equal(stableLeft.opacity,'1');
+  assert.ok(parseFloat(stableLeft.radius) > 0);
+  assert.deepEqual(stableLeft.blurCorners, Array(4).fill(stableLeft.radius), 'Edge blur follows the chat corners during drawer motion');
+  for (const filter of stableLeft.filters) assert.match(filter, /blur\(/);
   await settle();
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await panel.waitFor({state:'hidden'});
