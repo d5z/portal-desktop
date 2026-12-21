@@ -77,6 +77,7 @@ function codexTurnStatus(turn?: Turn, threadStatus?: string): SceneTask['status'
     }
     return 'interrupted';
   }
+  if (turn?.error || threadStatus === 'systemError') return 'failed';
   return turn?.status === 'completed' ? 'done' : 'unknown';
 }
 
@@ -721,7 +722,7 @@ export class CodexAdapter implements AgentAdapter {
           ? 'running'
           : thread.status.type === 'systemError'
             ? 'failed'
-            : summary?.status || 'done',
+            : summary?.status || 'unknown',
     };
   }
   async nativeSessionLaunch(threadId: string) {

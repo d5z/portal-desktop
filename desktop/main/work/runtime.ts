@@ -1,3 +1,4 @@
+import { AgentUploads } from './agent-uploads';
 import { WorkRequests } from './requests';
 import { t } from '../locales/work';
 import path from 'node:path';
@@ -45,6 +46,7 @@ export function workErrorResponse(error: unknown, headers: Record<string, string
 
 /** Per-client stores and in-flight operations. Host callbacks are wired after construction. */
 export class WorkState {
+  readonly uploads = new AgentUploads();
   readonly projects: WorkProjects;
   readonly imports: WorkImports;
   readonly items: WorkItems;

@@ -92,34 +92,46 @@ export async function startSession(
   const managed = ctx.projects.isManagedDirectory(workdir);
   if (ctx.current().endpoint !== runtime.endpoint) throw new AgentError(t('beingChanged'), 409);
   if (executor && executor !== 'internal') {
-    if (input.attachments !== undefined || input.file_receipts !== undefined)
+    if (
+      input.attachments !== undefined ||
+      (input.file_receipts !== undefined && ctx.host.bridge?.hasNative(executor))
+    )
       return Response.json({ error: t('useNativeAttachments') }, { status: 400, headers });
     if (signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
-    await launch?.submission?.admit();
     const submittedAt = Date.now();
     let runPolicy: SceneTask['runPolicy'];
-    const receipt = await ctx.host
-      .bridge!.start(
-        executor,
-        workdir,
-        input.brief,
-        modelSelection ?? undefined,
-        async (nativeId, policy) => {
-          runPolicy = policy;
-          await launch?.onCreated?.(nativeId);
-          await ctx.items.rememberNative(
-            runtime.endpoint,
-            agentTaskId(executor, nativeId),
-            undefined,
-            launch?.submission,
-          );
-        },
-        managed,
-      )
-      .catch((error) => {
-        if (error instanceof JsonRpcError) launch?.onRejected?.();
-        throw error;
-      });
+    const receipt = await ctx.uploads.submit(
+      runtime.endpoint,
+      input.scene_id,
+      executor,
+      input.file_receipts,
+      async (files) => {
+        await launch?.submission?.admit();
+        return ctx.host
+          .bridge!.start(
+            executor,
+            workdir,
+            input.brief,
+            modelSelection ?? undefined,
+            async (nativeId, policy) => {
+              runPolicy = policy;
+              await launch?.onCreated?.(nativeId);
+              await ctx.items.rememberNative(
+                runtime.endpoint,
+                agentTaskId(executor, nativeId),
+                undefined,
+                launch?.submission,
+              );
+            },
+            managed,
+            files,
+          )
+          .catch((error) => {
+            if (error instanceof JsonRpcError) launch?.onRejected?.();
+            throw error;
+          });
+      },
+    );
     await ctx.items.rememberNative(
       runtime.endpoint,
       receipt.task_id,

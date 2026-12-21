@@ -1,3 +1,4 @@
+import { cliImages, type CliFile } from './attachments';
 import { t } from '../locales/subagent';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { JsonRpcProcess } from './json-rpc';
@@ -7,6 +8,7 @@ import type { AgentCliTurn } from './types';
 type Update =
   | {
       sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk';
+      messageId?: string;
       content: { type: string; text?: string };
     }
   | {
@@ -90,8 +92,9 @@ function appendUpdate(steps: SubagentStep[], update: Update) {
         else steps.push({ at, kind: 'started', input: update.content.text });
       } else {
         const kind = update.sessionUpdate === 'agent_message_chunk' ? 'message' : 'thinking';
-        if (last?.kind === kind) last.output += update.content.text;
-        else steps.push({ at, kind, output: update.content.text });
+        if (last?.kind === kind && last.itemId === update.messageId)
+          last.output += update.content.text;
+        else steps.push({ at, kind, itemId: update.messageId, output: update.content.text });
       }
       break;
     }
@@ -128,6 +131,26 @@ function appendUpdate(steps: SubagentStep[], update: Update) {
       break;
     }
   }
+}
+
+// agy acp emits the CLI's PERMISSION_DENIED (403) as a final warning followed
+// by end_turn. Only consume the standalone diagnostic, never tool output or quoted text.
+export function takeAntigravityFailure(steps: SubagentStep[]) {
+  const last = steps.at(-1);
+  const text = last?.kind === 'message' && last.output?.trim();
+  if (!text) return;
+  const warning = /^⚠️?\s+(.+)$/.exec(text)?.[1];
+  if (!warning) return;
+  const locationDenied =
+    warning ===
+    'Your current account is not eligible for Gemini Code Assist for individuals because it is not currently available in your location.';
+  if (
+    !locationDenied &&
+    !/^(?:PERMISSION_DENIED \(code 403\)|HTTP 403 Forbidden)(?::|$)/i.test(warning)
+  )
+    return;
+  steps.pop();
+  return locationDenied ? `HTTP 403 · ${warning}` : warning;
 }
 
 export async function loadAntigravityHistory(
@@ -171,6 +194,7 @@ export async function loadAntigravityHistory(
 export function startAntigravityTurn(
   options: AgentCliTurn & {
     model?: string;
+    files: CliFile[];
     checkPermission: () => void;
     ask?: (detail: string, signal: AbortSignal) => Promise<boolean>;
   },
@@ -223,7 +247,10 @@ export function startAntigravityTurn(
     cwd,
   );
   const ready = (async () => {
-    const initialized = await rpc.request<{ protocolVersion: number }>('initialize', {
+    const initialized = await rpc.request<{
+      protocolVersion: number;
+      agentCapabilities?: { promptCapabilities?: { image?: boolean } };
+    }>('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
     });
@@ -238,24 +265,31 @@ export function startAntigravityTurn(
       throw new AgentError(t('sessionNotRestored'));
     if (model) await applyAntigravityModel(rpc, sessionId, opened, model);
     if (cancelled) throw new AgentError(t('startupCanceled'), 409);
+    const images = initialized.agentCapabilities?.promptCapabilities?.image
+      ? await cliImages(cwd, options.files)
+      : [];
+    if (cancelled) throw new AgentError(t('startupCanceled'), 409);
     await onSession(sessionId);
-    return sessionId;
+    return { sessionId, images };
   })();
   const done = (async (): Promise<{ status: SceneTask['status']; error?: string }> => {
     try {
-      const sessionId = await ready;
+      const { sessionId, images } = await ready;
       if (cancelled) return { status: 'cancelled' };
       options.checkPermission();
       const { stopReason } = await rpc.request<{ stopReason: string }>(
         'session/prompt',
         {
           sessionId,
-          prompt: [{ type: 'text', text: message }],
+          prompt: [{ type: 'text', text: message }, ...images],
         },
         0,
       );
       if (cancelled || stopReason === 'cancelled') return { status: 'cancelled' };
-      if (stopReason === 'end_turn') return { status: 'done' };
+      if (stopReason === 'end_turn') {
+        const error = takeAntigravityFailure(steps);
+        return error ? { status: 'failed', error } : { status: 'done' };
+      }
       if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests')
         return { status: 'budget_exhausted' };
       return { status: 'failed', error: t('runIncomplete') };

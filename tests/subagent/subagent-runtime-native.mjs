@@ -291,6 +291,7 @@ const server=createServer(async(req,res)=>{
     assert.match(JSON.stringify(result.content),/Python\/Node/);
    }
   }
+  if(name==='forbidden'){res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'403 model access denied',type:'permission_error'}}));return;}
   if(name==='auth'){res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'401 fixture authorization failure',type:'authentication_error'}}));return;}
   if(['cancel','timeout','orchestrationInterrupted','discoveryCancel',...capacityCases].includes(name)){
    if(name==='cancel'||name==='orchestrationInterrupted'){
@@ -861,6 +862,11 @@ async function runDefaultWorkDirectoryCases() {
 }
 async function runBudgetCases() {
  await run('auth','failed');
+ const forbidden=await run('forbidden','failed');
+ assert.match(forbidden.error,/403/);
+ const denied=await until(()=>callbacks.find(item=>item.task_id===forbidden.task_id));
+ assert.equal(denied.result.status,'failed');
+ assert.match(denied.result.error,/403/);
  const uncapped=await run('budget','done',{max_turns:1,max_tokens:1});
  assert.equal(uncapped.budget.max_turns,0);assert.equal(uncapped.budget.max_tokens,0);
  assert.ok(uncapped.turns>1);assert.ok(uncapped.tokens.total>400000);

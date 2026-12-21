@@ -1103,6 +1103,14 @@ export const messages = {
     zh: '请提供有效的工作目录绝对路径。',
   },
   invalidExecutor: { en: 'Invalid executor.', zh: '执行器无效。' },
+  invalidUpload: {
+    en: 'Choose a non-empty file with a valid name.',
+    zh: '请选择名称有效的非空文件。',
+  },
+  invalidFileReceipt: {
+    en: 'Select the attachments again in this conversation.',
+    zh: '请在当前对话中重新选择附件。',
+  },
   useNativeAttachments: {
     en: 'Use the executor’s native API to send attachments.',
     zh: '请使用该执行器的原生接口发送附件。',

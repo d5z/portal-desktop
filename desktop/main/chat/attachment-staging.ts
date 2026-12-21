@@ -11,6 +11,7 @@ export async function stageAttachment(
   body: ReadableStream<Uint8Array> | null,
   limit: number,
   signal: AbortSignal,
+  tooLarge = () => new Error(t('attachmentExceedsTheSizeLimit')),
 ) {
   signal.throwIfAborted();
   const directory = await mkdtemp(path.join(tmpdir(), 'portal-attachment-'));
@@ -33,7 +34,7 @@ export async function stageAttachment(
       signal.throwIfAborted();
       if (!chunk || chunk.done) break;
       size += chunk.value.length;
-      if (size > limit) throw new Error(t('attachmentExceedsTheSizeLimit'));
+      if (size > limit) throw tooLarge();
       sha256.update(chunk.value);
       md5.update(chunk.value);
       await file.writeFile(chunk.value);
@@ -41,6 +42,7 @@ export async function stageAttachment(
     await file.close();
     file = undefined;
     return {
+      filename,
       size,
       sha256: sha256.digest('hex'),
       md5: md5.digest('base64'),

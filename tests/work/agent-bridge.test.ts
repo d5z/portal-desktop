@@ -396,6 +396,21 @@ it('converts Codex history into independent turns with tool details and errors',
   expect(result.turns?.[0].steps.map(s => s.kind)).toEqual(['started', 'tool', 'tool-result', 'message']);
   expect(result.turns?.[1].task.error).toBe('Quota');
 });
+it('treats terminal errors as failures even with completion markers in Codex and DeepSeek', () => {
+  const error = { message: 'HTTP 403 Forbidden' };
+  const codex = codexDetail({
+    id: 'native', name: null, preview: '', cwd: '/a', createdAt: 1, updatedAt: 2, status: { type: 'idle' },
+    turns: [{ id: 'one', status: 'completed', startedAt: 1, completedAt: 2, items: [], error }],
+  });
+  expect(codex.turns?.[0].task).toMatchObject({ status: 'failed', error: error.message });
+  for (const kind of ['completed', 'error']) {
+    const deepseek = deepseekDetail('native', [
+      { event: { type: 'turn/start', seq: 1, time: 1, data: {} } },
+      { event: { type: 'turn/end', seq: 2, time: 2, data: { reason: { kind, error } } } },
+    ]);
+    expect(deepseek.turns?.[0].task).toMatchObject({ status: 'failed', error: error.message });
+  }
+});
 it('keeps Computer Use completion metadata out of the Codex transcript', () => {
   const marker = '::browser-complete{title="Verified desktop playback refinements"}';
   const example = `\`\`\`text\n${marker}\n\`\`\``;
