@@ -98,7 +98,8 @@ export function normalizeHistoryRows(
 }
 
 export function historyCacheDatabaseName(endpoint: string) {
-  if (/^(?:home|loom):[^:]+:[^:]+$/.test(endpoint))
+  // Keep the environment segment in the database name and the epoch key.
+  if (/^(?:home|loom):(?:dev:)?[^:]+:[^:]+$/.test(endpoint))
     return `loom-history-${encodeURIComponent(endpoint)}`;
   try {
     const url = new URL(endpoint);

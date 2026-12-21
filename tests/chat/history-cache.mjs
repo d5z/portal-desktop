@@ -6,8 +6,9 @@ import { chromium } from 'playwright';
 const { outputFiles } = await build({ stdin: {
   resolveDir: process.cwd(),
   contents: `export * from './desktop/renderer/chat/history/history-cache';
+    export {chatCacheScope} from './desktop/shared/chat/history';
     export {readHistoryPage} from './desktop/renderer/chat/history/pagination';`,
-}, bundle: true, write: false, format: 'iife', globalName: 'HistoryCacheModule', platform: 'browser' });
+}, define: { PORTAL_DESKTOP_HOME_DEV: 'true' }, bundle: true, write: false, format: 'iife', globalName: 'HistoryCacheModule', platform: 'browser' });
 const server = createServer((request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Isolated cache test</title>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let browser;
@@ -16,6 +17,35 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.addScriptTag({ content: outputFiles[0].text });
+  for (const kind of ['home', 'loom']) {
+    const isolation = await page.evaluate(async kind => {
+      const { chatCacheScope, HistoryCache, historyCacheDatabaseName, cachedHistoryEpoch } = HistoryCacheModule;
+      const endpoint = location.origin + '/being';
+      const dev = kind === 'loom'
+        ? chatCacheScope(endpoint, { desktopAccess: 'linked', accountId: 'a:b' })
+        : 'home:dev:a%3Ab:being';
+      const prod = kind + ':a%3Ab:' + (kind === 'loom' ? encodeURIComponent(endpoint) : 'being');
+      const production = new HistoryCache(prod);
+      await production.write([{seq: 1, role: 'user', content: 'production'}], 1);
+      const development = new HistoryCache(dev);
+      const before = await development.read();
+      await development.write([{seq: 1, role: 'user', content: 'development'}], 1);
+      development.close();
+      const reopened = new HistoryCache(dev);
+      const older = await reopened.readBefore(2, 40);
+      localStorage.setItem(historyCacheDatabaseName(dev) + ':epoch', 'dev-version');
+      const result = {
+        before, older: older.map(row => row.content), prod: (await production.read()).messages[0].content,
+        devEpoch: cachedHistoryEpoch(dev), prodEpoch: cachedHistoryEpoch(prod),
+      };
+      reopened.close();
+      production.close();
+      return result;
+    }, kind);
+    assert.deepEqual(isolation, {
+      before: null, older: ['development'], prod: 'production', devEpoch: 'dev-version', prodEpoch: null,
+    });
+  }
   const previews = await page.evaluate(async () => {
     const { HistoryCache } = HistoryCacheModule;
     const cache = new HistoryCache(location.origin + '/image-preview');
@@ -108,6 +138,29 @@ try {
     nearest: odds(41, 10), missing: odds(7, 17), offline: odds(1, 20),
     queries: [5, 14, 23, 32], lastSeq: 61,
   });
+  const sparse = await page.evaluate(async () => {
+    const { HistoryCache, readHistoryPage } = HistoryCacheModule;
+    const cache = new HistoryCache(location.origin + '/restored');
+    const row = seq => ({ seq, role: 'user', content: 'line ' + seq });
+    await cache.write([2, 5, 9].map(row), 100);
+    const queries = [];
+    let remote = [100];
+    const read = async (direction, include) => {
+      const page = await readHistoryPage(cache, 12, {direction}, include, () => true, async after => {
+        queries.push(after);
+        return remote.filter(seq => seq > after).map(row);
+      });
+      return page.map(message => message.seq);
+    };
+    const older = await read('prev', () => true);
+    const forward = await read('next', () => false);
+    const scans = queries.splice(0);
+    remote = [10, 100];
+    const fill = await read('prev', () => true);
+    cache.close();
+    return { older, forward, scans, fill };
+  });
+  assert.deepEqual(sparse, { older: [2, 5, 9], forward: [], scans: [2, 0], fill: [10] });
   const migration = await page.evaluate(async () => {
     const { HistoryCache, historyCacheDatabaseName } = HistoryCacheModule;
     const endpoint = location.origin + '/legacy';
