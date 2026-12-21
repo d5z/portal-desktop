@@ -3,7 +3,7 @@ import { BeingLibrary } from '../desktop/renderer/home/components/home-library';
 import { homeRecentFiles } from '../desktop/renderer/shared/models/home-recent-files';
 import type { HomeState } from '../desktop/shared/home/api';
 import type { WebConnection } from './connection';
-import { fileBlob, identity, listFiles, readFile, type HomeIdentity } from './home';
+import { appIdentity, fileBlob, listFiles, readFile, type WorkspaceOwner } from './home';
 import { t } from './locales';
 
 export default function WebLibrary({
@@ -16,19 +16,21 @@ export default function WebLibrary({
   const [session] = useState(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    let owner: HomeIdentity | undefined;
+    let owner: WorkspaceOwner | undefined;
     let failure = '';
     let initial = true;
     async function state(): Promise<HomeState> {
       try {
-        owner = await identity(connection, signal);
+        const current = await appIdentity(connection, signal);
+        if (!current.being?.id) throw Error(t('homeMismatch'));
+        owner = current;
         return {
           authenticated: true,
           authenticating: false,
           viewer: 'closed',
           binding: 'matched',
           lifecycle: owner.lifecycle,
-          username: JSON.stringify([owner.user.id, owner.being!.id]),
+          username: JSON.stringify([current.user.id, current.being.id]),
         };
       } catch (error) {
         owner = undefined;
@@ -50,8 +52,8 @@ export default function WebLibrary({
         if (!owner) throw Error(failure);
         if (owner.lifecycle && owner.lifecycle.filesystem !== 'enabled')
           throw Error(t('homeUnavailable'));
-        const listing = await listFiles(path, signal);
-        const after = await identity(connection, signal);
+        const listing = await listFiles(connection, path, signal);
+        const after = await appIdentity(connection, signal);
         if (after.user.id !== owner.user.id || after.being?.id !== owner.being?.id) {
           owner = undefined;
           homeRecentFiles.setIdentity({

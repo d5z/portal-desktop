@@ -13,14 +13,13 @@ export const messages = {
     en: 'Configure local subagent models in the desktop app.',
     zh: '请在桌面客户端配置本机 subagent 模型。',
   },
-  phoneModelHelp: {
-    en: 'You can chat through Being Home. To change models, connect directly to Being in the desktop app.',
-    zh: '当前通过 Being Home 聊天。如需更换模型，请在桌面客户端直连 Being。',
+  modelAccessDenied: {
+    en: 'Being Home denied access to model settings for this account.',
+    zh: 'Being Home 拒绝了当前账号访问模型设置的请求。',
   },
-  homeVerified: { en: 'Being Home is connected.', zh: 'Being Home 已连接。' },
-  modelDirectRequired: {
-    en: 'Being Home is connected. Use Desktop with a direct Being connection to change models.',
-    zh: 'Being Home 已连接。请在桌面客户端直连 Being 后更换模型。',
+  modelUnavailable: {
+    en: 'Could not read model settings from Being Home. Retry or connect directly in Desktop.',
+    zh: '暂时无法从 Being Home 读取模型配置。请重试，或在桌面客户端直连 Being。',
   },
   desktopOnly: { en: 'Use Desktop', zh: '请用客户端' },
   localAppsNote: {
@@ -76,6 +75,7 @@ export const messages = {
   },
   authorizeAgain: { en: 'Reauthorize original account', zh: '重新授权原账号' },
   toolAccess: { en: 'Tool permissions', zh: '工具权限' },
+  backToApps: { en: 'Back to apps', zh: '返回应用列表' },
   manageApp: { en: 'Manage', zh: '管理' },
   noComputer: {
     en: 'Cloud computer is not enabled for this Being.',

@@ -76,6 +76,7 @@ try {
         });
     }
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+    if (path.startsWith('/portal/api/v1/me/heart/chat/api/llm/')) return route.fulfill({ headers, status: 404 });
     if (path.startsWith('/portal/api/v1/me')) {
       assert.equal(req.headers()['x-being-expected-user'], 'owner');
       if (path.endsWith('/me'))
@@ -119,8 +120,8 @@ try {
   await page.getByRole('tab', { name: 'subagent' }).click();
   await page.getByText(/Configure local subagent|本机 subagent/).waitFor();
   await page.getByRole('tab').first().click();
-  await page.locator('.settings-item button').click();
-  await page.locator('[role=status]').waitFor();
+  await page.locator('.home-model-access button').click();
+  await page.locator('.home-model-access').waitFor();
   assert.deepEqual(calls, []);
   await page.evaluate(() => window.view('direct'));
   await page.locator('.model-name').waitFor();

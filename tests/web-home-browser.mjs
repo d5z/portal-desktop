@@ -170,13 +170,14 @@ async function run(browser) {
     await tabs.first().click();
     await dock.locator('.web-being-group').last().getByRole('button').first().click();
     await p.locator('.connector-card').filter({ hasText: kit.name }).click();
+    await p.locator('.connector-tools-toggle').click();
     const sw = p.getByRole('switch', { name: 'make_task' });
     await sw.click();
     await p.keyboard.press('Escape');
     assert.equal(writes, 0);
     await sw.click();
     await p.locator('dialog[open] .primary').click();
-    await p.locator('[role=switch][aria-checked=true]').waitFor();
+    await p.locator('.connector-tool input:checked').waitFor();
     assert.equal(writes, 1);
     await p.keyboard.press('Escape');
     await tabs.nth(2).click();

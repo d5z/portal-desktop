@@ -1,3 +1,4 @@
+import { llmMethods } from '../desktop/shared/llm';
 import { CHAT_HOME_PLACE } from '../desktop/shared/chat/connectors';
 import { fitsInlineGuide } from '../desktop/shared/chat/guide';
 import type { WebDeployment } from './deployment';
@@ -170,9 +171,11 @@ export function portalConnection(
     async portalFetch(input, init) {
       const url = new URL(input);
       const route = url.pathname.slice(new URL(api).pathname.length);
+      const method = init.method || 'GET';
+      const model = llmMethods[route];
       if (
         url.origin + url.pathname !== api + route ||
-        homeChatMethods[route] !== (init.method || 'GET')
+        (homeChatMethods[route] !== method && !model?.includes(method))
       )
         return new Response(null, { status: 404 });
       if (needsCheck) {
@@ -191,6 +194,19 @@ export function portalConnection(
           });
         if (!(await checking))
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
+      }
+      if (model && method !== 'GET') {
+        // A Home account can be rebound while the settings editor is open.
+        const me = await portalRequest(
+          portal,
+          'api/v1/me',
+          init.signal ?? AbortSignal.timeout(20000),
+          user,
+        );
+        if (me?.user?.id !== user || me.being?.being_id !== access.being) {
+          changed();
+          return Response.json({ error: 'session_user_changed' }, { status: 409 });
+        }
       }
       const headers = new Headers({ 'X-Being-Portal': portal.base, 'X-Being-Expected-User': user });
       if (route === '/api/chat/stream') {
@@ -218,11 +234,11 @@ export function portalConnection(
         cache: 'no-store',
         redirect: 'error',
       }).catch((error) => {
-        if (!init.signal?.aborted) needsCheck = true;
+        if (!model && !init.signal?.aborted) needsCheck = true;
         throw error;
       });
-      if (response.status >= 500) needsCheck = true;
-      if ([401, 403, 409].includes(response.status)) {
+      if (!model && response.status >= 500) needsCheck = true;
+      if (response.status === 401 || (!model && [403, 409].includes(response.status))) {
         needsCheck = true;
         changed();
       }

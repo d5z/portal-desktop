@@ -90,14 +90,14 @@ try {
     const config = { provider: 'demo', model: 'alpha', thinking: 'medium', has_api_key: true };
     if (path.endsWith('web-config.json'))
       return r.fulfill({ json: { mode: 'static', apiBase: '' } });
-    if (path.endsWith('/llm/config')) return r.fulfill({ json: config });
+    if (path.endsWith('/llm/config')) return r.fulfill({ headers, json: config });
     if (path.endsWith('/llm/routes'))
       return r.fulfill({
-        json: { routes: [{ id: 'demo', name: 'Demo', has_key: true }], current: config },
+        headers, json: { routes: [{ id: 'demo', name: 'Demo', has_key: true }], current: config },
       });
     if (path.endsWith('/llm/models'))
       return r.fulfill({
-        json: {
+        headers, json: {
           models: [
             { id: 'alpha', name: 'Alpha' },
             { id: 'beta', name: 'Beta' },
@@ -238,8 +238,7 @@ try {
       );
     }
   }
-  await page.tap('.home-model-access button');
-  await page.getByText('Being Home 已连接。').waitFor();
+  await page.locator('.model-name').waitFor();
   const search = await page.locator('.mobile-settings-title button').boundingBox();
   const close = await page.locator('#close-client-settings').boundingBox();
   assert.ok(Math.abs(search.y + search.height / 2 - close.y - close.height / 2) < 1);

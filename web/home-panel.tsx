@@ -158,7 +158,11 @@ export function HomePanel({
             </div>
           ) : section === 'library' ? (
             <Suspense fallback={<p role="status">{t('connecting')}</p>}>
-              <WebLibrary connection={connection} onConnect={() => selectSection('computer')} />
+              <WebLibrary
+                key={connection.endpoint}
+                connection={connection}
+                onConnect={() => selectSection('computer')}
+              />
             </Suspense>
           ) : section === 'apps' ? (
             <Apps key={connection.endpoint} connection={connection} town={town} />

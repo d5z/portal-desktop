@@ -2,6 +2,7 @@
 @use '../../desktop/renderer/app/styles/settings/options';
 @use '../../desktop/renderer/app/styles/settings/connectors';
 @use '../../desktop/renderer/app/styles/settings/connector-surface';
+@use '../../desktop/renderer/app/styles/settings/connector-accounts';
 @use '../../desktop/renderer/connectors/styles/settings' as connector-settings;
 @use '../../desktop/renderer/app/styles/settings/appearance';
 @use '../../desktop/renderer/app/styles/settings/general';
@@ -282,34 +283,91 @@
   }
 }
 
-#client-settings-dialog .web-home-inline {
+#client-settings-dialog .web-app-detail {
   overflow-wrap: anywhere;
-  .home-sections {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    > strong {
-      min-width: 0;
+
+  .connector-detail-heading {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+
+    .connector-detail-name {
+      flex: 1 1 0;
     }
-    @media (max-width: 540px) {
-      grid-template-columns: minmax(0, 1fr) auto;
-      > button {
-        justify-self: start;
-      }
-      > strong {
-        grid-area: 2 / 1 / 3 / -1;
-      }
-      > a {
-        color: var(--accent);
-        display: flex;
-        align-items: center;
-        min-height: 44px;
+
+    .connector-detail-actions {
+      flex: none;
+      width: auto;
+    }
+
+    .web-app-back,
+    .connector-detail-actions > .connector-refresh {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      color: var(--text);
+      background: var(--settings-card);
+
+      &:hover:not(:disabled),
+      &:active:not(:disabled) {
+        background: var(--settings-hover);
       }
     }
   }
-  input[type='search'] {
-    margin-block: 12px;
-    width: 100%;
-    min-width: 0;
+
+  .connector-accounts:has(.connector-account-entry + .connector-account-entry)
+    .connector-account-row[aria-pressed='true'] {
+    background: var(--settings-hover);
+  }
+
+  @media (max-width: 720px) {
+    .connector-detail-heading {
+      gap: 8px;
+
+      .connector-detail-name {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 4px;
+
+        h3 {
+          max-width: 100%;
+          font-size: var(--font-lg);
+        }
+      }
+
+      .connector-card-icon {
+        width: 36px;
+        height: 36px;
+        flex-basis: 36px;
+      }
+
+      .web-app-back,
+      .connector-detail-actions > .connector-refresh {
+        width: 44px;
+        height: 44px;
+      }
+    }
+
+    .connector-action-row button,
+    .connector-tool {
+      min-height: 44px;
+    }
+    .connector-section-heading,
+    .connector-account-row {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .connector-account-row strong {
+      margin-left: 0;
+    }
+    .connector-tool-list {
+      max-height: min(440px, 50dvh);
+    }
   }
 }
 

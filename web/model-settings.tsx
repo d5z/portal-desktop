@@ -13,54 +13,9 @@ import { t as appText } from '../desktop/renderer/locales/app';
 import { t } from '../desktop/renderer/shared/locales/common';
 import { t as portalText } from '../desktop/renderer/locales/portal';
 import { appIdentity } from './home';
+import { llmPaths } from '../desktop/shared/llm';
 import { t as webText } from './locales';
 import { deploymentConnection, type WebConnection } from './connection';
-
-function HomeModelAccess({
-  connection,
-  compact,
-}: {
-  connection: WebConnection;
-  compact?: boolean;
-}) {
-  const [status, setStatus] = useState<'idle' | 'checking' | 'verified' | 'failed'>('idle');
-  useEffect(() => {
-    if (status !== 'checking') return;
-    const controller = new AbortController();
-    void appIdentity(connection, controller.signal).then(
-      () => {
-        if (!controller.signal.aborted) setStatus('verified');
-      },
-      () => {
-        if (!controller.signal.aborted) setStatus('failed');
-      },
-    );
-    return () => controller.abort();
-  }, [connection, status]);
-  return (
-    <div className="settings-section-card home-model-access">
-      <SettingsItem
-        label={compact ? portalText('beingModel') : portalText('modelSettingsUnavailable')}
-        description={
-          compact ? webText('phoneModelHelp') : portalText('youCanChatOverThisConnection')
-        }
-      >
-        <button
-          type="button"
-          className="button"
-          disabled={status === 'checking'}
-          onClick={() => setStatus('checking')}
-        >
-          {portalText(status === 'checking' ? 'checking' : 'checkConnection')}
-        </button>
-      </SettingsItem>
-      {status === 'verified' && (
-        <p role="status">{webText(compact ? 'homeVerified' : 'modelDirectRequired')}</p>
-      )}
-      {status === 'failed' && <p role="alert">{webText('homeUnavailable')}</p>}
-    </div>
-  );
-}
 
 export default function WebModelSettings(props: ModelProps) {
   const { connection, onBusy } = props;
@@ -70,8 +25,6 @@ export default function WebModelSettings(props: ModelProps) {
   const id = useId();
   useEffect(() => onBusy(busy), [busy, onBusy]);
   useEffect(() => () => onBusy(false), [onBusy]);
-  // A Home chat session does not carry the direct credential required by Heart.
-  const direct = !connection.portalAccount && !!connection.token;
   return (
     <div id="subagent-model-panel" className="embedded-model-settings">
       <aside id="settings-panel" aria-label={t('modelSettings')}>
@@ -99,20 +52,12 @@ export default function WebModelSettings(props: ModelProps) {
           aria-labelledby={props.compact ? undefined : id + 'Heart'}
           hidden={target !== 'Heart'}
         >
-          {direct ? (
-            <DirectModelSettings
-              key={connection.endpoint}
-              {...props}
-              onBusy={setBusy}
-              onDetailChange={target === 'Heart' ? props.onDetailChange : undefined}
-            />
-          ) : (
-            <HomeModelAccess
-              compact={props.compact}
-              key={connection.endpoint}
-              connection={connection}
-            />
-          )}
+          <BeingModelSettings
+            key={connection.endpoint}
+            {...props}
+            onBusy={setBusy}
+            onDetailChange={target === 'Heart' ? props.onDetailChange : undefined}
+          />
         </div>
         <div
           className="model-target-content"
@@ -140,8 +85,11 @@ type ModelProps = {
   onBusy(busy: boolean): void;
 };
 
-function DirectModelSettings({ connection, close, onDetailChange, onBusy }: ModelProps) {
-  const [error, setError] = useState('');
+function BeingModelSettings({ connection, close, onDetailChange, onBusy }: ModelProps) {
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState<
+    'modelAccessDenied' | 'modelUnavailable' | 'homeUnavailable'
+  >();
   const [model, setModel] = useState<{
     state: ChatState;
     runtime: Pick<ChatRuntime, 'request' | 'loadLlmConfig' | 'applyConfigChange'>;
@@ -149,15 +97,52 @@ function DirectModelSettings({ connection, close, onDetailChange, onBusy }: Mode
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    setError(undefined);
+    setModel(undefined);
+    let checkingIdentity = true;
     void deploymentConnection(connection)
-      .then((resolved) => {
+      .then(async (resolved) => {
         if (signal.aborted) return;
         const state = new ChatState();
         const scheduler = createStreamScheduler(signal);
         const transport = createChatTransport(state, { connection: resolved }, signal, scheduler);
+        let initial: Response | undefined;
+        if (resolved.portalAccount) {
+          await appIdentity(resolved, signal);
+          checkingIdentity = false;
+          initial = await transport.fetch(transport.apiUrl(llmPaths.config), {
+            signal: AbortSignal.timeout(15000),
+          });
+          if (signal.aborted) return;
+          const config = initial.ok
+            ? await initial
+                .clone()
+                .json()
+                .catch(() => null)
+            : null;
+          if (!config || typeof config !== 'object' || Array.isArray(config) || config.error) {
+            if (!signal.aborted)
+              setError(initial.status === 403 ? 'modelAccessDenied' : 'modelUnavailable');
+            return;
+          }
+        } else if (!resolved.token) {
+          setError('modelUnavailable');
+          return;
+        }
+        if (signal.aborted) return;
         const modelTransport = {
           ...transport,
           fetch(input: string, init: RequestInit = {}) {
+            // ChatSettings loads config on mount. Reuse the successful capability check.
+            if (
+              initial &&
+              input === transport.apiUrl(llmPaths.config) &&
+              (init.method ?? 'GET') === 'GET'
+            ) {
+              const response = initial;
+              initial = undefined;
+              return Promise.resolve(response);
+            }
             const headers = new Headers(init.headers);
             if (resolved.relaySecret) headers.set('X-Relay-Secret', resolved.relaySecret);
             return transport.fetch(input, {
@@ -186,12 +171,21 @@ function DirectModelSettings({ connection, close, onDetailChange, onBusy }: Mode
           },
         });
       })
-      .catch((reason: Error) => {
-        if (!signal.aborted) setError(reason.message);
+      .catch(() => {
+        if (!signal.aborted) setError(checkingIdentity ? 'homeUnavailable' : 'modelUnavailable');
       });
     return () => controller.abort();
-  }, [connection]);
-  if (error) return <p role="alert">{error}</p>;
+  }, [connection, attempt]);
+  if (error)
+    return (
+      <div className="settings-section-card home-model-access">
+        <SettingsItem label={portalText('modelSettingsUnavailable')} description={webText(error)}>
+          <button type="button" className="button" onClick={() => setAttempt((value) => value + 1)}>
+            {t('retry')}
+          </button>
+        </SettingsItem>
+      </div>
+    );
   if (!model) return <p role="status">{appText('loadingModels')}</p>;
   return (
     <ChatSettings

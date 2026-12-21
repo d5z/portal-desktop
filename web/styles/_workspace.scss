@@ -1,10 +1,5 @@
 @use '../../desktop/renderer/home/components/computer-screen';
 
-.home-sections {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .web-home {
   width: min(580px, calc(100vw - 24px));
   max-height: min(740px, 90dvh);
@@ -14,8 +9,7 @@
     min-height: 210px;
     overflow: auto;
   }
-  .web-home-content > p,
-  .home-app-row p {
+  .web-home-content > p {
     line-height: 1.6;
     color: var(--secondary);
     margin: 8px 0;
@@ -38,68 +32,8 @@
     width: 100%;
   }
 }
-.home-sections {
-  margin-bottom: 18px;
-  .home-refresh {
-    margin-inline-start: auto;
-    display: grid;
-    place-items: center;
-  }
-}
-.home-app-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-block: 16px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--font-sm);
-  > div {
-    min-width: 0;
-    flex: 1;
-    overflow-wrap: anywhere;
-  }
-  p {
-    font-size: var(--font-xs);
-  }
-}
-:is(.web-home, .web-home-inline) .home-app-row button[role='switch'] {
-  display: flex;
-  align-items: center;
-  flex: 0 0 44px;
-  height: 44px;
-  padding: 4px;
-  position: relative;
-  background: transparent;
-  border: 0;
-  border-radius: 99px;
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 10px 1px;
-    background: var(--neutral-tertiary);
-    border-radius: 99px;
-  }
-  &::after {
-    content: '';
-    position: relative;
-    width: 18px;
-    height: 18px;
-    background: white;
-    border-radius: 50%;
-  }
-  &[aria-checked='true'] {
-    justify-content: flex-end;
-    &::before {
-      background: var(--chat-action);
-    }
-  }
-  &:disabled {
-    opacity: 0.55;
-  }
-}
 @media (hover: hover) {
-  .web-home-trigger:hover,
-  .home-sections > button:hover {
+  .web-home-trigger:hover {
     background: var(--surface);
   }
 }

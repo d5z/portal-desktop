@@ -56,6 +56,31 @@ const statusLabel = (
 ) => statusLabels()[status] || t('statusUnconfirmed');
 const runtimeTabLabel = (runtime: string) => (runtime === 'local' ? t('local') : t('cloud'));
 
+export function connectorAccountStatus(
+  item: HomeConnectorAccount,
+  installed: HomeConnectorInstallation | undefined,
+  accessDisabled: boolean,
+) {
+  const active =
+    item.status !== 'reauth_required' &&
+    item.usable &&
+    installed?.desired_state === 'enabled' &&
+    ['ready', 'degraded'].includes(installed.status) &&
+    !accessDisabled;
+  const label = active
+    ? commonText('connected')
+    : item.status === 'reauth_required'
+      ? t('reconnectNeeded')
+      : !item.usable
+        ? commonText('disconnected')
+        : !installed
+          ? t('awaitingActivation')
+          : installed.desired_state === 'disabled' || accessDisabled
+            ? t('awaitingConnection')
+            : statusLabel(installed.status);
+  return { active, label };
+}
+
 const ConnectorToolRow = memo(function ConnectorToolRow({
   installationId,
   tool,
@@ -154,6 +179,18 @@ function ConnectorToolList<T>({
   );
 }
 
+interface ConnectorToolProps {
+  busy: boolean;
+  toolBusy: Set<string>;
+  onToggleTool: ToggleTool;
+  tools?: HomeConnectorTool[];
+  toolsLoading: boolean;
+  toolsError: string;
+  enablingAll: boolean;
+  onEnableAll?: () => void;
+  onLoadTools: (id: string, force?: boolean) => void;
+}
+
 export function ConnectorDetailView({
   kit,
   detail,
@@ -195,7 +232,7 @@ export function ConnectorDetailView({
   removalPending,
   onRemove,
   onDisconnect,
-}: {
+}: ConnectorToolProps & {
   kit: HomeConnectorCatalogItem;
   detail: HomeConnectorDetail;
   autoChannel?: ReactNode;
@@ -215,9 +252,6 @@ export function ConnectorDetailView({
   method?: string;
   values: Record<string, string>;
   adopt: boolean;
-  busy: boolean;
-  toolBusy: Set<string>;
-  onToggleTool: ToggleTool;
   onConnect: (account?: HomeConnectorAccount, method?: string) => void;
   onValue: (name: string, value: string) => void;
   onAdopt: (value: boolean) => void;
@@ -227,22 +261,13 @@ export function ConnectorDetailView({
   onOpenAuthorization: () => void;
   beingAccess?: HomeConnectorBeingAccess;
   onRestoreConnection: (id: string) => void;
-  tools?: HomeConnectorTool[];
-  toolsLoading: boolean;
-  toolsError: string;
-  enablingAll: boolean;
-  onEnableAll?: () => void;
-  onLoadTools: (id: string, force?: boolean) => void;
   removalPending: boolean;
   onRemove: (account: HomeConnectorAccount) => void;
   onDisconnect: () => void;
 }) {
   const [toolsExpanded, setToolsExpanded] = useState(false);
-  const [skillsExpanded, setSkillsExpanded] = useState(false);
   const account = detail.accounts.find((item) => item.id === accountId);
   const installation = accountInstallation(account, installations);
-  const installationId = installation?.id;
-  const connected = Boolean(installation);
   const hasOAuth2 = detail.methods.some((item) => item.method === 'oauth2');
   const fields =
     detail.pairing === 'weixin_qr'
@@ -254,12 +279,7 @@ export function ConnectorDetailView({
   const credentialPreview = preview && !isWeixinPreview(preview) ? preview : undefined;
   const showFallback = detail.pairing !== 'weixin_qr' && !hasOAuth2 && (!account || method === '');
   const flowError = flow && ['failed', 'needs_auth', 'expired'].includes(flow.status);
-  const skills = detail.skills || [];
-  const visibleSkills = skillsExpanded ? skills : skills.slice(0, 5);
   const localTools = localKit?.tools ?? localDetail?.tools ?? [];
-  useEffect(() => {
-    setSkillsExpanded(false);
-  }, [kit.release_id, accountId, installationId]);
   if (isLocalKit(kit))
     return (
       <div className="connector-detail connector-local-detail">
@@ -472,23 +492,7 @@ export function ConnectorDetailView({
             {detail.accounts.map((item) => {
               const installed = accountInstallation(item, installations);
               const accessDisabled = item.id === accountId && beingAccess?.enabled === false;
-              const active =
-                item.status !== 'reauth_required' &&
-                item.usable &&
-                installed?.desired_state === 'enabled' &&
-                ['ready', 'degraded'].includes(installed.status) &&
-                !accessDisabled;
-              const label = active
-                ? commonText('connected')
-                : item.status === 'reauth_required'
-                  ? t('reconnectNeeded')
-                  : !item.usable
-                    ? commonText('disconnected')
-                    : !installed
-                      ? t('awaitingActivation')
-                      : installed.desired_state === 'disabled' || accessDisabled
-                        ? t('awaitingConnection')
-                        : statusLabel(installed.status);
+              const { active, label } = connectorAccountStatus(item, installed, accessDisabled);
               return (
                 <div className="connector-account-entry" key={item.id}>
                   <button
@@ -687,7 +691,56 @@ export function ConnectorDetailView({
             )}
           </div>
         )}
-      {connected && installationId && (
+      <ConnectorResources
+        kit={kit}
+        detail={detail}
+        account={account}
+        installation={installation}
+        busy={busy}
+        toolBusy={toolBusy}
+        onToggleTool={onToggleTool}
+        tools={tools}
+        toolsLoading={toolsLoading}
+        toolsError={toolsError}
+        enablingAll={enablingAll}
+        onEnableAll={onEnableAll}
+        onLoadTools={onLoadTools}
+      />
+    </div>
+  );
+}
+
+export function ConnectorResources({
+  kit,
+  detail,
+  account,
+  installation,
+  busy,
+  toolBusy,
+  onToggleTool,
+  tools,
+  toolsLoading,
+  toolsError,
+  enablingAll,
+  onEnableAll,
+  onLoadTools,
+}: ConnectorToolProps & {
+  kit: HomeConnectorCatalogItem;
+  detail: HomeConnectorDetail;
+  account?: HomeConnectorAccount;
+  installation?: HomeConnectorInstallation;
+}) {
+  const [toolsExpanded, setToolsExpanded] = useState(false);
+  const [skillsExpanded, setSkillsExpanded] = useState(false);
+  const installationId = installation?.id;
+  const skills = detail.skills || [];
+  const visibleSkills = skillsExpanded ? skills : skills.slice(0, 5);
+  useEffect(() => {
+    setSkillsExpanded(false);
+  }, [kit.release_id, account?.id, installationId]);
+  return (
+    <>
+      {installationId && (
         <section className="connector-tools-section" aria-label={commonText('tools')}>
           <div className="connector-section-heading">
             <h4>{commonText('tools')}</h4>
@@ -844,6 +897,6 @@ export function ConnectorDetailView({
           )}
         </dl>
       </section>
-    </div>
+    </>
   );
 }
