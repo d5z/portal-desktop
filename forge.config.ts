@@ -19,7 +19,7 @@ import pkg from './package.json';
 import electronChecksums from 'electron/checksums.json';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
-const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
+const macWindowModule = path.resolve('resources/macos-window.node');
 const extraResource = [
   binary,
   path.resolve('LICENSE'),
@@ -32,7 +32,7 @@ const extraResource = [
   path.resolve('resources/node-bin'),
   ...bundledPluginDirectories(path.resolve('plugins')).values(),
 ];
-if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
+if (process.platform === 'darwin') extraResource.push(macWindowModule);
 if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
 const rendererName = 'main_window';
 const macLocalTest = process.platform === 'darwin' && useLocalMacSigning();
@@ -76,7 +76,7 @@ const config: ForgeConfig = {
       const nodeHeaders = path.resolve(path.dirname(realpathSync(process.execPath)), '../include/node');
       execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
         '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit',
-        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-floating-window.m', '-o', macFloatingWindow,
+        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-window.m', '-o', macWindowModule,
       ], { stdio: 'inherit' });
     },
     preStart: async () => {

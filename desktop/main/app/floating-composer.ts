@@ -218,7 +218,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
             visibleOnFullScreen: true,
             skipTransformProcessType: true,
           });
-          const configureFloatingWindow = require(nativeResource('macos-floating-window.node'));
+          const { configureFloatingWindow } = require(nativeResource('macos-window.node'));
           configureFloatingWindow(window.getNativeWindowHandle());
         }
         const contents = window.webContents;

@@ -1,7 +1,9 @@
 import { locale, localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { nativeResource } from './resources';
 import { CLIENT_NAME, systemIcon } from './branding';
 import { windowPresentation } from './window-presentation';
 import { floatingComposerWindow } from './floating-composer';
@@ -27,6 +29,16 @@ export function createMainWindow(options: MainWindowOptions) {
       ? { backgroundColor: '#00000000', vibrancy: 'hud' as const }
       : {}),
   });
+  if (process.platform === 'darwin' && existsSync(nativeResource('macos-window.node'))) {
+    const { layoutWindowButtons } = require(nativeResource('macos-window.node'));
+    const layoutButtons = () => {
+      if (!window.isFullScreen()) layoutWindowButtons(window.getNativeWindowHandle());
+    };
+    layoutButtons();
+    // AppKit restores the system spacing when it lays out the title bar.
+    window.on('resize', layoutButtons);
+    window.on('leave-full-screen', layoutButtons);
+  }
   const syncFullscreen = () =>
     sendDesktopEvent(window.webContents, 'beings:window-fullscreen', window.isFullScreen());
   window.on('enter-full-screen', syncFullscreen);
