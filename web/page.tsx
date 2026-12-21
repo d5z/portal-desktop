@@ -15,7 +15,7 @@ import { t } from './locales';
 import { t as sharedText } from '../desktop/shared/locales/common';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { installWebViewport } from './viewport';
 import { HomePanel } from './home-panel';
 import { Town } from '../desktop/renderer/town/page';
@@ -244,8 +244,10 @@ function Workspace({
     post({ type: 'beings:sbs-toggle' });
   };
   const frame = useRef<HTMLIFrameElement>(null);
-  const notify = (message: unknown) =>
-    setToast(message instanceof Error ? message.message : String(message));
+  const notify = useCallback(
+    (message: unknown) => setToast(message instanceof Error ? message.message : String(message)),
+    [setToast],
+  );
   const navigate = (view: string, id?: string) => {
     if (!places().some(([key]) => key === view)) return;
     location.hash = view + (id ? '/' + encodeURIComponent(id) : '');
@@ -390,7 +392,7 @@ function Workspace({
       transport.dispose();
       setResources(undefined);
     };
-  }, [phone, connection]);
+  }, [phone, connection, notify]);
   const town = phone ? undefined : resources?.town;
   useModel(town ?? inactiveTown);
   useEffect(() => {

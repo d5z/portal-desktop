@@ -119,9 +119,10 @@ try {
   await mkdir('test-results', { recursive: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const navigation = page.getByRole('navigation', { name: width > 760 ? '主导航' : '底部导航', exact: true });
+    const navigation = width > 760 ? page.getByRole('navigation', { name: '主导航', exact: true }) : page.locator('#web-mobile-nav');
     for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark']]) {
       if (width > 760) await navigation.getByRole('button', { name: '客户端设置' }).click();
+      else await page.locator('.mobile-menu-trigger').click();
       await navigation.getByRole('button', { name: '设置', exact: true }).click();
       await page.locator('#settings-tab-appearance').click();
       await page.locator('#theme-toggle').selectOption(theme);
@@ -133,7 +134,7 @@ try {
       assert.equal(await page.locator('.reading-sample p').evaluate(el =>
         getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'), layout === 'flow');
       await page.locator('#close-client-settings').click();
-      await navigation.getByRole('button', { name: '对话', exact: true }).click();
+      if (width > 760) await navigation.getByRole('button', { name: '对话', exact: true }).click();
       await frame.locator(`html[data-theme="${theme}"] [data-chat-layout="${layout}"]`).waitFor();
       if (layout === 'flow') {
         assert.equal(await draft.evaluate(el => el.editor.getMarkdown()), '保留编辑器布局');
@@ -163,6 +164,14 @@ try {
       });
       assert.ok(lastMessage <= composer.top, 'The final reply is visible above the composer at the bottom of the transcript');
       await page.screenshot({ path: `test-results/web-styles-${width}-${theme}.png` });
+    }
+    if (width <= 760) {
+      await page.locator('.mobile-menu-trigger').click();
+      await navigation.locator('.drawer-discover a').first().waitFor();
+      assert.ok(await navigation.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await page.keyboard.press('Escape');
+      await navigation.waitFor({ state: 'detached' });
+      continue;
     }
     await page.evaluate(() => { location.hash = 'directory'; });
     const toolbar = page.locator('.web-town #town-view[data-module="town"] .town-toolbar');
@@ -221,6 +230,7 @@ try {
       visualViewport.dispatchEvent(new Event('resize'));
     });
   }
+  await page.setViewportSize({width:1280, height:900});
   historyOffline = true;
   await page.reload();
   await frame.locator('[data-chat-layout="flow"] #messages').waitFor();
@@ -232,7 +242,9 @@ try {
   const editor = frame.getByRole('textbox', { name: '消息输入框' });
   await editor.fill('language draft');
   const original = await editor.elementHandle();
-  await page.getByRole('navigation', { name: '底部导航' }).getByRole('button', { name: '设置', exact: true }).click();
+  const desktopNav = page.getByRole('navigation', { name: '主导航', exact: true });
+  await desktopNav.getByRole('button', { name: '客户端设置' }).click();
+  await desktopNav.getByRole('button', { name: '设置', exact: true }).click();
   const pairing = await context.newPage();
   pairing.on('pageerror', error => errors.push(error.message));
   await pairing.goto(origin + '/#town');
