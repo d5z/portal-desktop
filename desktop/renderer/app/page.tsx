@@ -289,14 +289,14 @@ export function App({ model }: { model: AppModel }) {
                             <img
                               className="welcome-logo town-logo-light"
                               src={logo}
-                              alt="Portal Desktop"
+                              alt="Being"
                               width={88}
                               height={88}
                             />
                             <img
                               className="welcome-logo town-logo-dark"
                               src={logoWhite}
-                              alt="Portal Desktop"
+                              alt="Being"
                               width={88}
                               height={88}
                             />

@@ -58,7 +58,7 @@ async function* updateAttempts(directory: string, current: string) {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const version =
-        /^portal-desktop-(.+)-(?:macos-(?:arm64|x64)\.zip|windows-x64-Setup\.exe)$/.exec(
+        /^(?:Being|portal-desktop)-(.+)-(?:macos-(?:arm64|x64)\.zip|windows-x64-Setup\.exe)$/.exec(
           entry.name,
         )?.[1];
       // The old GitHub helper records completion without a version. Its numeric

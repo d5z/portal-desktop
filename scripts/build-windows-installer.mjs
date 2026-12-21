@@ -15,9 +15,10 @@ export async function buildWindowsInstaller(prepackaged, output, version = pkg.v
     config: {
       appId: identity.appId, productName: pkg.productName,
       electronVersion: pkg.devDependencies.electron,
-      extraMetadata: { version },
+      // Per-user NSIS uses the package name for the default installation folder.
+      extraMetadata: { name: pkg.productName, version },
       directories: { output: path.resolve(output), buildResources: 'resources/branding' },
-      artifactName: `portal-desktop-${version}-windows-x64.\${ext}`,
+      artifactName: `${pkg.productName}-${version}-windows-x64.\${ext}`,
       win: { executableName: identity.executableName, icon: 'resources/branding/app.ico' },
       nsis: {
         installerIcon: 'resources/branding/logo-black.ico',
@@ -25,7 +26,7 @@ export async function buildWindowsInstaller(prepackaged, output, version = pkg.v
         allowElevation: false, allowToChangeInstallationDirectory: false,
         runAfterFinish: true, deleteAppDataOnUninstall: false,
         packElevateHelper: false, shortcutName: pkg.productName,
-        artifactName: `portal-desktop-${version}-windows-x64-Setup.exe`,
+        artifactName: `${pkg.productName}-${version}-windows-x64-Setup.exe`,
         include: 'scripts/windows-installer.nsh',
       },
     },

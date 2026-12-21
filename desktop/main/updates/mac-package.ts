@@ -1,3 +1,4 @@
+import { productName } from '../../../package.json';
 import { t } from '../locales/updates';
 import { constants } from 'node:fs';
 import { access, realpath } from 'node:fs/promises';
@@ -6,6 +7,7 @@ import { command } from '../portal/command';
 import { loadRuntimeBundle } from './runtime';
 import { verifyMacSignature } from './mac-signature';
 import signing from '../../macos-signing.json';
+import migration from '../../github-migration.json';
 
 export async function macInstallLocation(executable: string) {
   const current = path.resolve(executable, '../../..');
@@ -36,7 +38,8 @@ export async function validateMacApp(candidate: string, version: string) {
   );
   if (
     plist.CFBundleIdentifier !== signing.clientIdentifier ||
-    plist.CFBundleExecutable !== 'Portal Desktop' ||
+    (plist.CFBundleExecutable !== productName &&
+      !(version === migration.releaseVersion && plist.CFBundleExecutable === 'Portal Desktop')) ||
     plist.CFBundleShortVersionString !== base ||
     plist.CFBundleVersion !== base
   ) {

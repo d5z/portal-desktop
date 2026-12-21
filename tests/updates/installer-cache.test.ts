@@ -14,7 +14,7 @@ it('offers only recognized installers up to the running release inside real upda
     const attempt = path.join(updates, randomUUID());
     await mkdir(attempt, { recursive: true });
     const old = 'portal-desktop-0.1.9-macos-arm64.zip';
-    const current = 'portal-desktop-0.1.21-rc.2-windows-x64-Setup.exe';
+    const current = 'Being-0.1.21-rc.2-windows-x64-Setup.exe';
     for (const name of [old, current, 'portal-desktop-0.1.21-macos-arm64.zip',
       'portal-desktop-0.1.21-rc.3-windows-x64-Setup.exe', 'portal-desktop-invalid-macos-x64.zip',
       'install.log', 'notes.zip']) await writeFile(path.join(attempt, name), 'data');

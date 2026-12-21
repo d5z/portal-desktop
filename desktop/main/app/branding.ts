@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { nativeResource } from './resources';
 
-export const CLIENT_NAME = 'Portal Desktop';
+export { productName as CLIENT_NAME } from '../../../package.json';
 
 export function clientVersion() {
   return app.getVersion() + (process.env.PORTAL_DESKTOP_RELEASE_SUFFIX || '');

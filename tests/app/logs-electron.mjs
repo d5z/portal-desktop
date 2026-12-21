@@ -51,7 +51,7 @@ try {
   await page.getByText('日志已打包，已在下载文件夹中显示。', { exact: true }).waitFor();
   const file = await app.evaluate(() => globalThis.revealedArchive);
   assert.equal(path.dirname(file), downloads);
-  assert.match(file, /Portal-Desktop-logs-.*\.zip$/);
+  assert.match(file, /Being-logs-.*\.zip$/);
   const files = unzipSync(await readFile(file));
   assert.match(strFromU8(files['client/client-errors.log']), /fixture client failure/);
   assert.match(strFromU8(files['client/client-runtime.log']), /\[client-start\]/);

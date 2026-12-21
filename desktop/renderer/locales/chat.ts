@@ -281,8 +281,8 @@ export const messages = {
   permissionCount: { en: 'Permissions: {length}', zh: '{length} 项权限' },
   viewAll: { en: 'View all ({count})', zh: '查看全部 {count} 项' },
   portalDesktopFloatingComposer: {
-    en: 'Portal Desktop · Floating composer',
-    zh: 'Portal Desktop · 悬浮输入',
+    en: 'Being · Floating composer',
+    zh: 'Being · 悬浮输入',
   },
   expandFloatingComposer: { en: 'Expand floating composer', zh: '展开悬浮输入' },
   writeAMessage: { en: 'Write a message', zh: '写消息' },

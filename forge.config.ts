@@ -7,7 +7,9 @@ import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { ignoreMacSigningFile } from './scripts/mac-signing';
-import { useLocalMacSigning } from './scripts/release-tag.mjs';
+import { makeMacMigrationArchive } from './scripts/mac-migration';
+import migration from './desktop/github-migration.json';
+import { buildRelease, useLocalMacSigning } from './scripts/release-tag.mjs';
 import { developmentElectron } from './scripts/development-electron';
 import signing from './desktop/macos-signing.json';
 import windowsInstaller from './desktop/windows-installer.json';
@@ -59,7 +61,7 @@ const config: ForgeConfig = {
     // Packager also derives macOS's display name from its executable name.
     executableName: process.platform === 'darwin' ? pkg.productName : windowsInstaller.executableName,
     appBundleId: signing.clientIdentifier,
-    protocols: [{ name: 'Being App', schemes: ['being-app'] }],
+    protocols: [{ name: pkg.productName, schemes: ['being-app'] }],
     ...(process.platform === 'darwin' ? {
       osxSign: macSignOptions,
       // Match Heart Portal: Developer ID + hardened runtime + timestamp;
@@ -102,6 +104,13 @@ const config: ForgeConfig = {
     },
     postMake: async (_forgeConfig, makeResults) => {
       if (process.platform === 'darwin') {
+        if (buildRelease().version === migration.releaseVersion) {
+          const result = makeResults.find(item => item.artifacts.some(file => file.endsWith('.dmg')));
+          if (!result || result.arch !== process.arch) throw new Error('Migration requires a native macOS build.');
+          const out = path.resolve(_forgeConfig.outDir || 'out');
+          const app = path.join(out, `${pkg.productName}-darwin-${result.arch}`, `${pkg.productName}.app`);
+          result.artifacts.push(await makeMacMigrationArchive(app, path.join(out, 'make'), macIdentity));
+        }
         for (const dmg of makeResults.flatMap(result => result.artifacts).filter(file => file.endsWith('.dmg'))) {
           execFileSync('/usr/bin/codesign', ['--force', '--sign', macIdentity, '--identifier', macDmgIdentifier,
             ...(macLocalTest ? ['--timestamp=none'] : ['--timestamp']),

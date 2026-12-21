@@ -47,8 +47,8 @@ export const messages = {
   connectionDiagnostics: { en: 'Connection diagnostics', zh: '连接诊断' },
   closeDiagnostics: { en: 'Close diagnostics', zh: '关闭诊断' },
   diagnosticsInfo: {
-    en: 'Portal Desktop {version} · {platform}\nBuild {build}\nMain process {pid} · Started {value}',
-    zh: 'Portal Desktop {version} · {platform}\n构建 {build}\n主进程 {pid} · 启动 {value}',
+    en: 'Being {version} · {platform}\nBuild {build}\nMain process {pid} · Started {value}',
+    zh: 'Being {version} · {platform}\n构建 {build}\n主进程 {pid} · 启动 {value}',
   },
   checkingConnectionsAndLocalStatus: {
     en: 'Checking connections and local status…',
@@ -575,9 +575,9 @@ export const messages = {
     en: 'Being chat changed. Add the draft again.',
     zh: 'Being 对话已切换，请重新加入草稿。',
   },
-  openThisPageInPortalDesktop: {
-    en: 'Open this page in Portal Desktop.',
-    zh: '请通过 Portal Desktop 桌面客户端打开此页面。',
+  openThisPageInBeing: {
+    en: 'Open this page in Being.',
+    zh: '请通过 Being 桌面客户端打开此页面。',
   },
   couldntLocateThisChatRefreshChat: {
     en: "Couldn't locate this chat. Refresh chat activity and try again.",

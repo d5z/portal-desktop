@@ -1,9 +1,13 @@
+import pkg from '../package.json' with { type: 'json' };
+import migration from '../desktop/github-migration.json' with { type: 'json' };
 import { execFile } from 'node:child_process';
 import { parseReleaseTag } from './release-tag.mjs';
 import { promisify } from 'node:util';
 
 const [tag] = process.argv.slice(2);
-if (parseReleaseTag(tag).channel !== 'stable') throw new Error('Only stable releases publish a GitHub changelog');
+const releaseTag = parseReleaseTag(tag);
+if (releaseTag.channel !== 'stable' || releaseTag.version === migration.base)
+  throw new Error('Only stable releases publish a GitHub changelog');
 
 const { GH_REPO, CHANGELOG_KEY } = process.env;
 const base = 'https://beings.town';
@@ -23,7 +27,7 @@ const release = await gh('api', `repos/${GH_REPO}/releases/tags/${tag}`);
 if (release.draft || release.prerelease) throw new Error(`GitHub Release ${tag} is not public and stable`);
 const notes = release.body;
 const downloads = packages.map(({ label, file }) => {
-  const name = `portal-desktop-${tag.slice(1)}-${file}`;
+  const name = `${pkg.productName}-${tag.slice(1)}-${file}`;
   const asset = release.assets.find(asset => asset.name === name && asset.state === 'uploaded');
   if (!asset) throw new Error(`GitHub Release ${tag} is missing ${name}`);
   return `- [${label}](${asset.browser_download_url})`;
@@ -35,7 +39,7 @@ if (!notes?.trim()) throw new Error(`Missing release notes for ${tag}`);
 const payload = {
   group: 'desktop',
   version: tag,
-  title: `Portal Desktop ${tag} 更新`,
+  title: `${pkg.productName} ${tag} 更新`,
   body_markdown: [notes.trim(), '## 下载', downloads.join('\n'), downloadNote].join('\n\n'),
 };
 

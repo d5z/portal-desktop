@@ -120,8 +120,8 @@ export const messages = {
   },
   earlierContentOmitted: { en: '[Earlier content omitted]\n', zh: '[较早内容已省略]\n' },
   portalDesktopFloatingInput: {
-    en: 'Portal Desktop · Floating input',
-    zh: 'Portal Desktop · 悬浮输入',
+    en: 'Being · Floating input',
+    zh: 'Being · 悬浮输入',
   },
   theAppIsQuittingPleaseWait: {
     en: 'The app is quitting. Please wait.',

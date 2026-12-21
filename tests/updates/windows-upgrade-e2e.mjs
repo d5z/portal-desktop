@@ -48,7 +48,7 @@ if (process.env.PORTAL_DESKTOP_REQUIRE_HISTORICAL_BASELINE === '1') {
 }
 // Artifact builds need a valid older fixture even when the new patch number is zero.
 const previous = historicalSetup
-  ? (process.env.PORTAL_DESKTOP_BASELINE_VERSION || path.basename(historicalSetup).match(/^portal-desktop-(\d+\.\d+\.\d+)-windows-x64-Setup\.exe$/)?.[1])
+  ? (process.env.PORTAL_DESKTOP_BASELINE_VERSION || path.basename(historicalSetup).match(/^(?:Being|portal-desktop)-(\d+\.\d+\.\d+)-windows-x64-Setup\.exe$/)?.[1])
   : '0.0.1';
 assert(previous, 'Specify PORTAL_DESKTOP_BASELINE_VERSION for a historical installer with a nonstandard filename.');
 assert.match(previous, /^\d+\.\d+\.\d+$/);
@@ -58,15 +58,16 @@ const make = path.resolve(process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out', 'make
 const setups = (await readdir(make)).filter(name => /setup\.exe$/i.test(name));
 assert.equal(setups.length, 1, 'Build the current Setup with pnpm run make first.');
 const releaseVersion = bundle.releaseVersion ?? pkg.version;
-// Old GitHub clients only accept the numeric alias. The installed app must still be RC.
 const legacy = historicalSetup && /^0\.1\.(?:[0-9]|1[0-9]|2[01])$/.test(previous);
 if (legacy) assert.equal(releaseVersion, '0.1.22-rc.4');
 const offeredVersion = legacy ? pkg.version : releaseVersion;
-const setup = path.join(make, setups[0]), asset = `portal-desktop-${offeredVersion}-windows-x64-Setup.exe`;
+const setup = path.join(make, setups[0]);
+const asset = `${legacy ? 'portal-desktop' : pkg.productName}-${offeredVersion}-windows-x64-Setup.exe`;
+assert.equal(setups[0], `${pkg.productName}-${pkg.version}-windows-x64-Setup.exe`);
 const sums = `${sha(await readFile(setup))}  ${asset}\n`;
 const installation = await isolateWindowsInstallation(root);
 const env = { ...installation.environment, PORTAL_DESKTOP_USER_DATA: profile };
-const installed = () => path.join(installation.installedRoot, 'portal-desktop.exe');
+const installed = path.join(installation.installedRoot, `${pkg.productName}.exe`);
 const ownedProcesses = new Map(), pending = new Map();
 let app, upgradedPid, relay, nextId = 0, passed = false;
 const token = 'local-windows-upgrade-fixture';
@@ -104,7 +105,7 @@ function rpc(method, params = {}) {
 async function clients() {
   return JSON.parse(await powershell(`
     $root=${psQuote(installation.installedRoot + path.sep)};
-    $items=@(Get-CimInstance Win32_Process -Filter "Name='portal-desktop.exe'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root,[StringComparison]::OrdinalIgnoreCase) -and $_.CommandLine -notmatch '--type=' } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,@{Name='MainWindowHandle';Expression={$p=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p) { $p.MainWindowHandle.ToInt64() } else { 0 }}});
+    $items=@(Get-CimInstance Win32_Process -Filter "Name='Being.exe' OR Name='portal-desktop.exe'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root,[StringComparison]::OrdinalIgnoreCase) -and $_.CommandLine -notmatch '--type=' } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,@{Name='MainWindowHandle';Expression={$p=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p) { $p.MainWindowHandle.ToInt64() } else { 0 }}});
     # Electron also runs the client's Node plugin worker, without a --type flag.
     # Count root client processes; retain orphan workers as failures.
     $mains=@($items | Where-Object { $_.ParentProcessId -notin $items.ProcessId });
@@ -132,7 +133,7 @@ try {
   await writeFile(path.join(baseline, 'resources/runtime-bundle.json'), JSON.stringify({ ...bundle, clientVersion: previous, releaseVersion: previous, id: sha('baseline:' + bundle.id) }));
   const baselineOutput = path.join(root, 'baseline-setup');
   await buildWindowsInstaller(baseline, baselineOutput, previous, false);
-  baselineSetup = path.join(baselineOutput, `portal-desktop-${previous}-windows-x64-Setup.exe`);
+  baselineSetup = path.join(baselineOutput, `${pkg.productName}-${previous}-windows-x64-Setup.exe`);
   }
   await runProcess(baselineSetup, [`/D=${installation.installedRoot}`], env);
   console.log('NSIS installation completed; checking automatic startup.');
@@ -142,11 +143,16 @@ try {
   });
   await until('automatic startup retains the isolated profile', () => access(profile).then(() => true, () => false));
   await assertSingleClientWindow(firstClient.ProcessId);
-  await runProcess(installed(), ['--quit-for-update'], env, 30_000);
+  const baselineExe = firstClient.ExecutablePath;
+  if (legacy) {
+    await rm(path.join(installation.desktop, 'Portal Desktop.lnk'));
+    await installation.seedLegacyStartup();
+  }
+  await runProcess(baselineExe, ['--quit-for-update'], env, 30_000);
   await until('baseline client closes before controlled test launch', async () => (await clients()).length === 0);
-  assert.equal(JSON.parse(asar.extractFile(path.join(path.dirname(installed(previous)), 'resources/app.asar'), 'package.json').toString()).version, previous);
-  const baselineBundle = await json(path.join(path.dirname(installed()), 'resources/runtime-bundle.json'));
-  assert.equal(sha(await readFile(path.join(path.dirname(installed(previous)), 'resources/heart-portal.exe'))), baselineBundle.sha256);
+  assert.equal(JSON.parse(asar.extractFile(path.join(installation.installedRoot, 'resources/app.asar'), 'package.json').toString()).version, previous);
+  const baselineBundle = await json(path.join(installation.installedRoot, 'resources/runtime-bundle.json'));
+  assert.equal(sha(await readFile(path.join(installation.installedRoot, 'resources/heart-portal.exe'))), baselineBundle.sha256);
   console.log(`PASS: real Setup installs ${previous} under the isolated installation root with its bundled Portal.`);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const configPath = path.join(root, 'custom portal.toml');
@@ -154,7 +160,7 @@ try {
   await writeFile(configPath, config);
   await writeFile(path.join(workspace, 'retained.txt'), '原工作文件');
   await writeFile(path.join(kits, 'retained.txt'), 'Existing Kit files');
-  app = await launchDesktop({ executablePath: installed(previous), env });
+  app = await launchDesktop({ executablePath: baselineExe, env });
   app.process().stderr.on('data', bytes => { void writeFile(path.join(root, 'client-stderr.log'), bytes, { flag: 'a' }); });
   const page = await app.firstWindow();
   await page.getByRole('button', { name: '连接我的 Being' }).waitFor();
@@ -188,7 +194,7 @@ try {
   app = undefined;
   console.log('Old client exited; waiting for the independent installer and new client.');
   // Give the independent installer the same budget as a direct Setup invocation.
-  upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed(pkg.version) && p.ProcessId !== oldClientPid)?.ProcessId, setupTimeout);
+  upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed && p.ProcessId !== oldClientPid)?.ProcessId, setupTimeout);
   const state = await until('new bundled Portal connects', async () => {
     const service = await json(path.join(profile, 'portal-service.json')).catch(() => null);
     if (service?.bundleId !== bundle.id) return false;
@@ -230,8 +236,14 @@ try {
   await assertSingleClientWindow(upgradedPid);
   assert.equal((await json(path.join(service.root, '.portal-connection-status.json'))).pid, state.pid);
   const requests = (await readFile(requestLog, 'utf8')).trim().split('\n');
-  if (legacy) assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
-  else assert.deepEqual(requests, ['updates', 'installer']);
+  assert.deepEqual(requests, legacy ? ['latest', 'checksums', 'installer'] : ['updates', 'installer']);
+  if (legacy) {
+    assert.equal(sha(await readFile(baselineExe)), sha(await readFile(installed)));
+    await assert.rejects(access(path.join(installation.desktop, 'Being.lnk')), { code: 'ENOENT' });
+    const menuLink = path.join(installation.programs, 'Being.lnk');
+    const target = await powershell(`(New-Object -ComObject WScript.Shell).CreateShortcut(${psQuote(menuLink)}).TargetPath`);
+    assert.equal(target.toLowerCase(), installed.toLowerCase());
+  }
   console.log(`PASS: ${previous} → ${pkg.version}, verified Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
   // A user can also open Setup while the client is still running. Exercise
   // NSIS's graceful prepare hook, not just the already-stopped update path.
@@ -255,15 +267,19 @@ try {
   assert.equal(await readFile(path.join(profile, 'retained.txt'), 'utf8'), 'Keep user profile');
   await assertSingleClientWindow(upgradedPid);
   console.log('PASS: manually opening NSIS while the client and Portal run gracefully stops both, reinstalls, and automatically restores the same profile and Portal.');
-  await runProcess(installed(), ['--quit-for-update'], env, 30_000);
+  await runProcess(installed, ['--quit-for-update'], env, 30_000);
   await until('upgraded client closes for final UI validation', async () => (await clients()).length === 0);
   // The old process can exit before the installer's control launch reaches it.
   // A first-instance control request must exit without opening a new client.
-  await runProcess(installed(), [`--prepare-installer=${pkg.version}`], env, 15_000);
-  await runProcess(installed(), ['--quit-for-update'], env, 15_000);
+  await runProcess(installed, [`--prepare-installer=${pkg.version}`], env, 15_000);
+  await runProcess(installed, ['--quit-for-update'], env, 15_000);
   assert.equal((await clients()).length, 0, 'First-instance installer control requests must not launch the client');
-  app = await launchDesktop({ executablePath: installed(), env });
+  app = await launchDesktop({ executablePath: installed, env });
   const upgradedPage = await app.firstWindow();
+  if (legacy) {
+    await assert.rejects(access(baselineExe), { code: 'ENOENT' });
+    assert.equal((await upgradedPage.evaluate(() => window.beings.clientStartup())).enabled, true);
+  }
   assert.equal(await app.evaluate(({ app }) => app.getVersion()), pkg.version);
   const update = await upgradedPage.evaluate(() => window.beings.updateState());
   assert.equal(update.currentVersion, releaseVersion);
@@ -298,7 +314,7 @@ try {
     clients: await clients().catch(failure => ({ error: String(failure) })),
     installerProcesses: JSON.parse(await powershell(`
       ConvertTo-Json -InputObject @(Get-CimInstance Win32_Process | Where-Object {
-        $_.Name -eq 'portal-desktop.exe' -or $_.Name -like '*Setup*' -or $_.Name -like '*Uninstall*' -or $_.Name -eq 'powershell.exe'
+        $_.Name -in @('Being.exe', 'portal-desktop.exe') -or $_.Name -like '*Setup*' -or $_.Name -like '*Uninstall*' -or $_.Name -eq 'powershell.exe'
       } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,@{Name='WindowTitle';Expression={
         (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle
       }}) -Compress

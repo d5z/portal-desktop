@@ -23,7 +23,7 @@ export function portalLogText(input: {
       .split(input.home || '\0')
       .join('~');
   const diagnostics = {
-    client: `Portal Desktop ${input.version}`,
+    client: `Being ${input.version}`,
     platform: input.platform,
     captured_at: new Date().toISOString(),
     portal: {

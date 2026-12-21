@@ -18,12 +18,24 @@ async function releaseFixture(releaseVersion?: string, clientVersion = '0.1.4') 
   directories.push(root);
   const input = path.join(root, 'artifacts');
   for (const { target, platform, arch } of targets) {
-    const directory = path.join(input, 'portal-desktop-' + target); await mkdir(directory, { recursive: true });
+    const directory = path.join(input, 'Being-' + target); await mkdir(directory, { recursive: true });
     const engine = Buffer.from(`fixture ${platform} ${arch}`);
     const bundle = Buffer.from(JSON.stringify({ schema: 1, clientVersion, releaseVersion, platform, arch, sha256: sha(engine) }));
     await writeFile(path.join(directory, 'runtime-bundle.json'), bundle);
-    await execute('python3', ['-c', 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z:\n z.writestr("App/resources/runtime-bundle.json",sys.argv[2])\n z.writestr("App/resources/heart-portal"+sys.argv[3],sys.argv[4])',
-      path.join(directory, 'app.zip'), bundle.toString(), platform === 'win32' ? '.exe' : '', engine.toString()]);
+    await execute('python3', ['-c', `
+import sys, zipfile, plistlib
+directory, manifest, ext, engine, version, target = sys.argv[1:]
+for legacy in ([False, True] if not ext and version == '0.1.22-rc.4' else [False]):
+    name = 'portal-desktop-' + version + '-' + target + '.zip' if legacy else 'app.zip'
+    with zipfile.ZipFile(directory + '/' + name, 'w') as z:
+        root = 'Being.app/Contents/'
+        z.writestr(root+'Resources/runtime-bundle.json',manifest)
+        z.writestr(root+'Resources/heart-portal'+ext,engine)
+        z.writestr(root+'Resources/app.asar','fixture')
+        executable = 'Portal Desktop' if legacy else 'Being'
+        z.writestr(root+'MacOS/'+executable,'fixture')
+        z.writestr(root+'Info.plist',plistlib.dumps(dict(CFBundleExecutable=executable,CFBundleDisplayName='Being')))
+`, directory, bundle.toString(), platform === 'win32' ? '.exe' : '', engine.toString(), releaseVersion ?? '', target]);
     if (platform === 'win32') await writeFile(path.join(directory, 'App Setup.exe'), 'fixture setup');
     else await writeFile(path.join(directory, 'App.dmg'), `fixture signed disk image ${arch}`);
   }
@@ -35,15 +47,20 @@ async function releaseFixture(releaseVersion?: string, clientVersion = '0.1.4') 
 
 // These cases launch native Python ZIP inspection and the publication process.
 describe('release staging', { timeout: 30_000 }, () => {
+it('does not publish the numeric GitHub migration tag as a stable changelog', async () => {
+  await expect(execute(process.execPath, ['scripts/publish-changelog.mjs', 'v0.1.22'], { env: {} }))
+    .rejects.toThrow('Only stable releases');
+});
+
 it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Windows with separate installers, ZIPs, manifests and checksums', async () => {
   const { root, stage } = await releaseFixture();
   await stage('release', 'target');
   const output = path.join(root, 'release');
   const files = await readdir(output);
-  expect(files.sort()).toEqual(['SHA256SUMS.txt', 'portal-desktop-0.1.4-macos-arm64.dmg', 'portal-desktop-0.1.4-macos-arm64.zip',
-    'portal-desktop-0.1.4-macos-x64.dmg', 'portal-desktop-0.1.4-macos-x64.zip',
-    'portal-desktop-0.1.4-windows-x64-Setup.exe', 'portal-desktop-0.1.4-windows-x64.zip',
-    'runtime-bundle-macos-arm64.json', 'runtime-bundle-macos-x64.json', 'runtime-bundle-windows-x64.json']);
+  expect(files.sort()).toEqual(['Being-0.1.4-macos-arm64.dmg', 'Being-0.1.4-macos-arm64.zip',
+    'Being-0.1.4-macos-x64.dmg', 'Being-0.1.4-macos-x64.zip',
+    'Being-0.1.4-windows-x64-Setup.exe', 'Being-0.1.4-windows-x64.zip',
+    'SHA256SUMS.txt', 'runtime-bundle-macos-arm64.json', 'runtime-bundle-macos-x64.json', 'runtime-bundle-windows-x64.json']);
   const sums = await readFile(path.join(output, 'SHA256SUMS.txt'), 'utf8');
   const expected = await Promise.all(files.filter(name => name !== 'SHA256SUMS.txt')
     .map(async name => `${sha(await readFile(path.join(output, name)))}  ${name}`));
@@ -51,16 +68,27 @@ it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Wi
   await expect(stage('release')).rejects.toThrow('must be empty');
 });
 
-it.skipIf(process.platform === 'win32')('stages the exact RC 4 build with the old updater filenames and matching checksums only on GitHub', async () => {
+it.skipIf(process.platform === 'win32')('stages the exact RC 4 build with numeric Being filenames and matching checksums only on GitHub', async () => {
   const { root, stage } = await releaseFixture('0.1.22-rc.4', '0.1.22');
   await stage('github', 'target', 'v0.1.22', true);
   const output = path.join(root, 'github');
   const sums = (await readFile(path.join(output, 'SHA256SUMS.txt'), 'utf8')).trim().split('\n');
   for (const { target, platform } of targets) {
-    const name = 'portal-desktop-0.1.22-' + target + (platform === 'win32' ? '-Setup.exe' : '.zip');
+    const name = 'Being-0.1.22-' + target + (platform === 'win32' ? '-Setup.exe' : '.zip');
     expect(sums).toContain(sha(await readFile(path.join(output, name))) + '  ' + name);
+    const legacy = name.replace('Being-', 'portal-desktop-');
+    const bytes = await readFile(path.join(output, legacy));
+    expect(sums).toContain(sha(bytes) + '  ' + legacy);
+    expect(sha(bytes) === sha(await readFile(path.join(output, name)))).toBe(platform === 'win32');
     expect(JSON.parse(await readFile(path.join(output, 'runtime-bundle-' + target + '.json'), 'utf8')))
       .toMatchObject({ clientVersion: '0.1.22', releaseVersion: '0.1.22-rc.4' });
+  }
+  await stage('api', 'target', 'v0.1.22-rc.4');
+  const api = await readdir(path.join(root, 'api'));
+  for (const { target, platform } of targets) {
+    const asset = 'portal-desktop-0.1.22-rc.4-' + target + (platform === 'win32' ? '-Setup.exe' : '.zip');
+    expect(api).toContain(asset);
+    expect(sha(await readFile(path.join(root, 'api', asset)))).toBe(sha(await readFile(path.join(output, asset.replace('-rc.4', '')))));
   }
   await expect(stage('stable', 'target')).rejects.toThrow('Mismatched');
   await expect(stage('later', 'target', 'v0.1.23', true)).rejects.toThrow('migration requires');
@@ -70,16 +98,26 @@ it.skipIf(process.platform === 'win32')('stages the exact RC 4 build with the ol
   }
 });
 
+it.skipIf(process.platform === 'win32')('refuses a missing migration ZIP or a renamed copy of the standard Being ZIP', async () => {
+  const { input, stage } = await releaseFixture('0.1.22-rc.4', '0.1.22');
+  const dir = path.join(input, 'Being-macos-arm64');
+  const file = path.join(dir, 'portal-desktop-0.1.22-rc.4-macos-arm64.zip');
+  await rm(file);
+  await expect(stage('missing', 'target', 'v0.1.22', true)).rejects.toThrow('migration ZIP');
+  await writeFile(file, await readFile(path.join(dir, 'app.zip')));
+  await expect(stage('invalid', 'target', 'v0.1.22-rc.4')).rejects.toThrow('Invalid migration executable');
+});
+
 it.skipIf(process.platform === 'win32').each(['beta.2', 'rc.1'])('stages %s packages only under their embedded release version', async suffix => {
   const version = '0.1.4-' + suffix;
   const { root, stage } = await releaseFixture(version);
   await stage('release', 'target', 'v' + version);
   const files = await readdir(path.join(root, 'release'));
   expect(files).toHaveLength(10);
-  expect(files.filter(name => name.startsWith('portal-desktop-'))).toEqual([
-    `portal-desktop-${version}-macos-arm64.dmg`, `portal-desktop-${version}-macos-arm64.zip`,
-    `portal-desktop-${version}-macos-x64.dmg`, `portal-desktop-${version}-macos-x64.zip`,
-    `portal-desktop-${version}-windows-x64-Setup.exe`, `portal-desktop-${version}-windows-x64.zip`,
+  expect(files.filter(name => name.startsWith('Being-'))).toEqual([
+    `Being-${version}-macos-arm64.dmg`, `Being-${version}-macos-arm64.zip`,
+    `Being-${version}-macos-x64.dmg`, `Being-${version}-macos-x64.zip`,
+    `Being-${version}-windows-x64-Setup.exe`, `Being-${version}-windows-x64.zip`,
   ]);
   await expect(stage('stable')).rejects.toThrow('Mismatched');
   await expect(stage('other', 'target', '0.1.4-beta.3')).rejects.toThrow('Mismatched');
@@ -88,17 +126,18 @@ it.skipIf(process.platform === 'win32').each(['beta.2', 'rc.1'])('stages %s pack
 it.skipIf(process.platform === 'win32')('accepts complete historical runs without mixing runner and target IDs', async () => {
   const { root, input, stage } = await releaseFixture();
   await stage('current');
-  await rename(path.join(input, 'portal-desktop-macos-arm64'), path.join(input, 'portal-desktop-macos-14'));
-  await expect(stage('mixed')).rejects.toThrow('portal-desktop-macos-arm64');
-  await rename(path.join(input, 'portal-desktop-macos-x64'), path.join(input, 'portal-desktop-macos-15-intel'));
-  await rename(path.join(input, 'portal-desktop-windows-x64'), path.join(input, 'portal-desktop-windows-latest'));
-  await expect(stage('wrong-jobs', 'target')).rejects.toThrow('portal-desktop-macos-arm64');
+  await rename(path.join(input, 'Being-macos-arm64'), path.join(input, 'Being-macos-14'));
+  await expect(stage('mixed')).rejects.toThrow('Being-macos-arm64');
+  await rename(path.join(input, 'Being-macos-x64'), path.join(input, 'Being-macos-15-intel'));
+  await rename(path.join(input, 'Being-windows-x64'), path.join(input, 'Being-windows-latest'));
+  await expect(stage('wrong-jobs', 'target')).rejects.toThrow('Being-macos-arm64');
+  for (const { legacy } of targets) await rename(path.join(input, 'Being-' + legacy), path.join(input, 'portal-desktop-' + legacy));
   await stage('previous', 'legacy');
   expect(await readFile(path.join(root, 'previous', 'SHA256SUMS.txt'), 'utf8'))
     .toBe(await readFile(path.join(root, 'current', 'SHA256SUMS.txt'), 'utf8'));
 });
 
-it.skipIf(process.platform === 'win32').each(['portal-desktop-macos-arm64', 'portal-desktop-macos-x64'])(
+it.skipIf(process.platform === 'win32').each(['Being-macos-arm64', 'Being-macos-x64'])(
   'requires exactly one DMG and ZIP for %s', async artifact => {
     const { input, stage } = await releaseFixture();
     const mac = path.join(input, artifact);
@@ -117,13 +156,13 @@ it.skipIf(process.platform === 'win32').each(['portal-desktop-macos-arm64', 'por
 
 it.skipIf(process.platform === 'win32')('refuses to publish an incomplete release without the Intel artifact', async () => {
   const { input, stage } = await releaseFixture();
-  await rm(path.join(input, 'portal-desktop-macos-x64'), { recursive: true });
-  await expect(stage('missing-intel')).rejects.toThrow('portal-desktop-macos-x64');
+  await rm(path.join(input, 'Being-macos-x64'), { recursive: true });
+  await expect(stage('missing-intel')).rejects.toThrow('Being-macos-x64');
 });
 
 it.skipIf(process.platform === 'win32')('rejects Intel manifests for the wrong architecture and tampered packaged engines', async () => {
   const { input, stage } = await releaseFixture();
-  const intel = path.join(input, 'portal-desktop-macos-x64');
+  const intel = path.join(input, 'Being-macos-x64');
   const manifest = path.join(intel, 'runtime-bundle.json');
   const original = await readFile(manifest);
   await writeFile(manifest, JSON.stringify({ ...JSON.parse(original.toString()), arch: 'arm64' }));

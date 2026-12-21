@@ -1,3 +1,4 @@
+import { productName } from '../../../package.json';
 import { t } from '../locales/updates';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -27,9 +28,9 @@ const ps = (s: string) => `'${s.replaceAll("'", "''")}'`;
 export function assetName(version: string, platform = process.platform, arch = process.arch) {
   if (!updateChannel(version)) throw new Error(t('invalidVersion'));
   if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64'))
-    return `portal-desktop-${version}-macos-${arch}.zip`;
+    return `${productName}-${version}-macos-${arch}.zip`;
   if (platform === 'win32' && arch === 'x64')
-    return `portal-desktop-${version}-windows-x64-Setup.exe`;
+    return `${productName}-${version}-windows-x64-Setup.exe`;
   throw new Error(t('platformUnavailable'));
 }
 export async function downloadUpdateFile(
@@ -97,7 +98,13 @@ export function macInstallerScript(
 ) {
   if (version !== undefined && !updateChannel(version)) throw new Error(t('invalidVersion'));
   const status = quote(JSON.stringify({ stage: '%s', version }) + '\\n');
-  const launch = `/usr/bin/open${profile ? ` --env ${quote(`PORTAL_DESKTOP_USER_DATA=${profile}`)}` : ''} -n ${quote(current)}`;
+  const launch = `/usr/bin/open${profile ? ` --env ${quote(`PORTAL_DESKTOP_USER_DATA=${profile}`)}` : ''} -n`;
+  // The pre-Being installer always replaces the original bundle in place.
+  // Move only that default path on its next update, leaving custom names alone.
+  const destination =
+    path.basename(current) === 'Portal Desktop.app'
+      ? path.join(path.dirname(current), `${productName}.app`)
+      : current;
   return `#!/bin/sh
 set -eu
 ready_file=\${1:-}
@@ -122,14 +129,17 @@ while kill -0 ${parentPid} 2>/dev/null; do
 done
 active
 state replacing-client
+destination=${quote(destination)}
+if [ -e "$destination" ] || [ -L "$destination" ]; then destination=${quote(current)}; fi
 if /bin/mv ${quote(current)} ${quote(backup)}; then
-  if /bin/mv ${quote(candidate)} ${quote(current)} && ${launch}; then state completed; exit 0; fi
-  # Keep a failed candidate for diagnosis; restore the old app on launch failure.
-  [ ! -e ${quote(current)} ] || /bin/mv ${quote(current)} ${quote(candidate + '.failed')}
+  if /bin/mv ${quote(candidate)} "$destination"; then
+    if ${launch} "$destination"; then state completed; exit 0; fi
+    /bin/mv "$destination" ${quote(candidate + '.failed')}
+  fi
   /bin/mv ${quote(backup)} ${quote(current)}
 fi
 state restoring-client
-${launch}
+${launch} ${quote(current)}
 state failed
 exit 1
 `;

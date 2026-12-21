@@ -13,7 +13,7 @@ function recommendation(version = '0.2.0', platform = 'darwin', arch = 'arm64') 
       changelog: { title: 'Desktop', summary: 'Changes', body_markdown: '# Desktop', path: `/api/v1/desktop/changelog/${tag}` },
       artifact: {
         asset_id: 'asset-123', platform, arch, kind: mac ? 'archive' : 'installer',
-        name: mac ? `portal-desktop-${version}-macos-${arch}.zip` : `portal-desktop-${version}-windows-x64-Setup.exe`,
+        name: mac ? `Being-${version}-macos-${arch}.zip` : `Being-${version}-windows-x64-Setup.exe`,
         size: 512, sha256: 'a'.repeat(64), download_url: `${api}/releases/${tag}/assets/asset-123/download`,
       },
     },
@@ -45,6 +45,23 @@ it.each([
     releaseUrl: `${api}/changelog/v${target}`, message: expect.stringContaining('发现新版本') });
   expect(JSON.stringify(state)).not.toContain('download');
   expect(checker.downloadSource).toEqual({ downloadUrl: data.release.artifact.download_url, size: 512, sha256: 'a'.repeat(64) });
+});
+
+it.each([
+  ['0.1.22-rc.1', 'darwin', 'arm64'], ['0.1.22-rc.2', 'darwin', 'x64'], ['0.1.22-rc.3', 'win32', 'x64'],
+] as const)('accepts the RC 4 compatibility asset for %s and then follows the API on RC only', async (from, platform, arch) => {
+  const bridge = recommendation('0.1.22-rc.4', platform, arch);
+  const asset = bridge.release.artifact;
+  asset.name = asset.name.replace('Being-', 'portal-desktop-');
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(bridge))
+    .mockResolvedValueOnce(Response.json(recommendation('0.1.22-rc.5', platform, arch)));
+  const before = new UpdateChecker(from, fetcher, undefined, platform, arch);
+  expect(await before.check()).toMatchObject({ phase: 'available', latestVersion: '0.1.22-rc.4' });
+  const after = new UpdateChecker(bridge.release.version, fetcher, undefined, platform, arch);
+  await expect(after.check('stable')).rejects.toThrow();
+  expect(await after.check()).toMatchObject({ phase: 'available', latestVersion: '0.1.22-rc.5' });
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([from, '0.1.22-rc.4'].map(version =>
+    `${api}/updates?platform=${platform}&arch=${arch}&current_version=${version}&channel=rc`));
 });
 
 it.each(['beta', 'rc'] as const)('keeps %s locked during a check and clears stale downloads on a stable recommendation', async channel => {
@@ -97,6 +114,7 @@ it.each([
 
 it.each([
   { arch: 'x64' }, { platform: 'win32' }, { kind: 'installer' }, { name: 'other.zip' },
+  { name: 'portal-desktop-0.2.0-macos-x64.zip' }, { name: 'portal-desktop-0.1.22-macos-arm64.zip' },
   { size: 0 }, { size: 1024 ** 3 + 1 }, { size: 1.2 }, { sha256: 'broken' },
   { download_url: 'https://evil.invalid/download' }, { download_url: api + '/admin' },
   { asset_id: 'another-asset' }, { download_url: recommendation().release.artifact.download_url + '?signature=private' },

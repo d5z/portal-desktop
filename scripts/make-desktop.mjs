@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -13,4 +14,4 @@ await new Promise((resolve, reject) => {
   child.once('error', reject);
   child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Forge exited ${code}`)));
 });
-if (process.platform === 'win32') await buildWindowsInstaller(path.join(out, 'Portal Desktop-win32-x64'), path.join(make, 'nsis'));
+if (process.platform === 'win32') await buildWindowsInstaller(path.join(out, `${pkg.productName}-win32-x64`), path.join(make, 'nsis'));

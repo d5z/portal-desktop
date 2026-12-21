@@ -1,4 +1,4 @@
-# Portal Desktop
+# Being
 
 [English](README.md) · 简体中文 · [下载客户端](https://github.com/d5z/portal-desktop/releases) · [版本说明](desktop/RELEASE_NOTES.md)
 
@@ -88,7 +88,7 @@ pnpm start
 
 ## 许可与署名
 
-Portal Desktop、Grove 插件 SDK 和 [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) 均采用 [Apache-2.0 许可](LICENSE)。署名和历史许可见 [NOTICE](NOTICE) 和 [Heart Portal 的声明](https://github.com/d5z/heart-portal/blob/main/NOTICE)。插件命名、衍生版本和企业部署请参阅[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。
+Being、Grove 插件 SDK 和 [Heart Portal](https://github.com/d5z/heart-portal/blob/main/LICENSE) 均采用 [Apache-2.0 许可](LICENSE)。署名和历史许可见 [NOTICE](NOTICE) 和 [Heart Portal 的声明](https://github.com/d5z/heart-portal/blob/main/NOTICE)。插件命名、衍生版本和企业部署请参阅[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。
 
 随附组件保留各自的许可。[React Bits](desktop/renderer/shared/components/react-bits-stack/LICENSE.md) 和 [Animate UI](desktop/renderer/shared/components/animate-ui.LICENSE.md) 的 Commons Clause 对组件本身的再分发有限制。另见 [Lucide 图标](desktop/renderer/shared/icons/lucide.LICENSE)和[字体许可](desktop/renderer/chat/assets/fonts/OFL.txt)。
 

@@ -239,8 +239,8 @@ export const messages = {
     zh: '认证链接必须指向当前插件宿主',
   },
   clientOpened: {
-    en: 'The Town client is open. You can close this page.',
-    zh: '已打开 Town 客户端，可关闭此页面。',
+    en: 'Being is open. You can close this page.',
+    zh: '已打开 Being，可关闭此页面。',
   },
   duplicateRow: { en: 'Duplicate Loader row ID: {id}', zh: '重复的 Loader 行 ID：{id}' },
   missingHostServices: {
