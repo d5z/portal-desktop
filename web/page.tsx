@@ -393,7 +393,7 @@ function Workspace({
   const sendLetter = () => {
     if (connection.portalFetch) post({ type: 'beings:letter', entry: letterEntry ?? null });
   };
-  useEffect(sendLetter, [letterEntry?.at, letterEntry?.unread]);
+  useEffect(sendLetter, [connection.portalFetch, letterEntry]);
   const sendPreferences = () => {
     sendLetter();
     post({ type: 'beings:appearance', theme, palette });
@@ -874,7 +874,7 @@ function Workspace({
               }}
             >
               <Glyph name="menu-help" />
-              {document.documentElement.lang.startsWith('zh') ? '重读来信' : 'Read letter again'}
+              {commonText('rereadLetter')}
             </button>
           )}
           <button

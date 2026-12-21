@@ -70,7 +70,7 @@
 @media (max-width: 1023px), (pointer: coarse) {
   dialog#client-settings-dialog[open] {
     max-height: var(--web-viewport-height, 100dvh);
-    top: var(--web-viewport-offset, 0px);
+    top: var(--web-viewport-offset, 0);
     :is(input, textarea, select) {
       font-size: max(16px, var(--font-body));
     }
@@ -166,7 +166,7 @@
           margin-inline: auto;
           height: 3px;
           border-radius: 3px;
-          background: currentColor;
+          background: currentcolor;
         }
       }
     }
@@ -251,14 +251,18 @@ dialog#client-settings-dialog[open] :is(.town-manual-prompt, .town-advanced-auth
 }
 
 @media (max-width: 720px) {
-  :root[data-keyboard='true'] dialog#client-settings-dialog[open] .client-settings-content:has(.settings-inline-body :focus) {
+  :root[data-keyboard='true']
+    dialog#client-settings-dialog[open]
+    .client-settings-content:has(.settings-inline-body :focus) {
     grid-template-rows: 56px 0 minmax(0, 1fr);
     > .settings-tabs {
       visibility: hidden;
       padding: 0;
     }
   }
-  :root[data-keyboard='true'] dialog#client-settings-dialog[open] .settings-page-heading:not(:has(.settings-page-back)) {
+  :root[data-keyboard='true']
+    dialog#client-settings-dialog[open]
+    .settings-page-heading:not(:has(.settings-page-back)) {
     display: none;
   }
 }

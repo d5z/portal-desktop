@@ -99,3 +99,27 @@
 #app.floating-composer #composer-dock #input-area {
   --chat-prompt-control-size: 30px;
 }
+
+// The Web conversation shares the desktop layout but has its own viewport.
+:root[data-web-chat] #app {
+  @media (max-width: 640px), (pointer: coarse) {
+    #composer-dock #input-area {
+      --chat-prompt-text-size: max(16px, var(--font-sm));
+      --chat-prompt-control-size: 44px;
+      --chat-prompt-inset: 7px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    #messages {
+      --chat-turn-gap: 14px;
+      --chat-message-group-gap: 10px;
+    }
+  }
+
+  @media (max-height: 400px) and (max-width: 760px) {
+    #composer-dock #input-area {
+      --chat-prompt-inset: 3px;
+    }
+  }
+}

@@ -1,4 +1,4 @@
-<section id="web" aria-label="初次见面">
+<section id="web">
   <div id="mast">
     <svg
       id="wordmark"
@@ -25,7 +25,7 @@
 
     <button id="refresh"></button><button id="manage"></button><button id="logout"></button>
     <button id="backToChat"></button>
-    <button id="skip" hidden>跳过动画</button>
+    <button id="skip" hidden></button>
   </div>
   <div id="stage">
     <div id="mail">
@@ -51,7 +51,7 @@
         </div>
         <canvas id="curl"></canvas>
       </div>
-      <button id="pull" aria-label="向左拉开封条或点按拆信">
+      <button id="pull">
         <span class="tab">
           <svg viewBox="0 0 32 16" aria-hidden="true">
             <path
@@ -78,14 +78,12 @@
         </g>
         <use href="#axis" /></svg
     ></span>
-    <div id="hint">向左拉开封条</div>
+    <div id="hint"></div>
   </div>
-  <div id="stocks" role="group" aria-label="信封配色">
+  <div id="stocks" role="group">
     <button
       type="button"
       data-stock="ivory"
-      title="暖白 · 朱砂  (1)"
-      aria-label="暖白 · 朱砂"
       aria-keyshortcuts="1"
       aria-pressed="false"
       style="--sample: #e5dac7; --face: #fcf6e9; --tag: #b63720"
@@ -94,8 +92,6 @@
     ><button
       type="button"
       data-stock="lake"
-      title="雾蓝 · 杏橙  (2)"
-      aria-label="雾蓝 · 杏橙"
       aria-keyshortcuts="2"
       aria-pressed="false"
       style="--sample: #9bb5c6; --face: #bfd4de; --tag: #e96e36"
@@ -104,8 +100,6 @@
     ><button
       type="button"
       data-stock="sage"
-      title="鼠尾草 · 栗棕  (3)"
-      aria-label="鼠尾草 · 栗棕"
       aria-keyshortcuts="3"
       aria-pressed="false"
       style="--sample: #aeb8a1; --face: #d1d8bf; --tag: #894731"
@@ -114,8 +108,6 @@
     ><button
       type="button"
       data-stock="poppy"
-      title="柿红 · 深莓  (4)"
-      aria-label="柿红 · 深莓"
       aria-keyshortcuts="4"
       aria-pressed="true"
       style="--sample: #c9553b; --face: #ea7451; --tag: #62263b"

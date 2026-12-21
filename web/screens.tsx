@@ -1,3 +1,4 @@
+import welcome from './portal-welcome.module.scss';
 import { useState } from 'react';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { destinations } from '../desktop/renderer/app/components/workspace-options';
@@ -249,7 +250,7 @@ export function WebRail({
             {reread && (
               <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={reread}>
                 <Glyph name="menu-help" />
-                {document.documentElement.lang.startsWith('zh') ? '重读来信' : 'Read letter again'}
+                {commonText('rereadLetter')}
               </button>
             )}
             <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={signOut}>
@@ -311,7 +312,7 @@ export function ChatWelcome({
         onClick={connect}
       >
         <span>{t('myBeing')}</span>
-        <span className="welcome-connect-arrow" aria-hidden="true">
+        <span className={`welcome-connect-arrow ${welcome.connectArrow}`} aria-hidden="true">
           <Glyph
             name="arrow-up-right-16"
             width="16"
@@ -323,7 +324,7 @@ export function ChatWelcome({
         </span>
       </button>
       {notice && (
-        <p className="welcome-notice" role="status">
+        <p className={welcome.notice} role="status">
           {notice}
         </p>
       )}

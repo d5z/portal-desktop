@@ -29,7 +29,8 @@ export class WebTownPairing {
     if (this.attempt) throw new Error(t('pairingInProgressWaitForIt'));
     const connection = this.options.connection();
     if (!connection?.portalFetch && !connection?.token) throw new Error(t('connectBeforePairing'));
-    if ((connection.beingId ?? connection.name) !== input.beingId) throw new Error(t('beingChanged'));
+    if ((connection.beingId ?? connection.name) !== input.beingId)
+      throw new Error(t('beingChanged'));
     const attempt = { id: input.requestId, controller: new AbortController() };
     this.attempt = attempt;
     const generation = this.options.generation();

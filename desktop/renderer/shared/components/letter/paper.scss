@@ -10,6 +10,7 @@
   --hover: color-mix(in srgb, var(--ink) 4%, transparent);
   --paper: #f7f2e9;
   --grain: none;
+
   font:
     14px/1.5 -apple-system,
     BlinkMacSystemFont,
@@ -120,6 +121,7 @@ button:not(:disabled):hover {
   -webkit-user-select: none;
   touch-action: none;
   isolation: isolate;
+
   --edge: 14%;
 }
 #back,
@@ -560,7 +562,7 @@ button:not(:disabled):hover {
     0 19%
   );
 }
-#sachet .bottom:before {
+#sachet .bottom::before {
   background: var(--grain), linear-gradient(151deg, #ffffff38, transparent 65%), var(--stock);
 }
 #sachet .flap {
@@ -682,7 +684,7 @@ button:not(:disabled):hover {
   background:
     var(--grain), var(--laid), linear-gradient(96deg, #fff2, #1a100620 50%, #210f030a), var(--stock);
   box-shadow:
-    inset 1px 1px 1px #ffffffaa,
+    inset 1px 1px 1px #fffa,
     inset -1px -1px 1px #260f032b;
 }
 #back {
@@ -695,7 +697,7 @@ button:not(:disabled):hover {
     0 16px 20px -12px #36151433,
     0 45px 58px -26px #432a1a3b;
 }
-#sachet .bottom:before {
+#sachet .bottom::before {
   background:
     var(--grain), var(--laid), linear-gradient(164deg, #fff4, #fff1 70%, #35100506), var(--stock);
   clip-path: polygon(0 99.8%, 44% 45%, 56% 45%, 100% 99.8%, 100% 100%, 0 100%);
@@ -743,8 +745,8 @@ button:not(:disabled):hover {
 #seam {
   background: var(--grain), var(--laid), linear-gradient(#fff1, transparent), var(--flap);
 }
-#seam:before,
-#seam:after {
+#seam::before,
+#seam::after {
   background: repeating-linear-gradient(90deg, #2b140744 0 0.8cqw, transparent 0.8cqw 1.35cqw);
   filter: drop-shadow(0 0.8px 0 #fff9);
 }
@@ -754,7 +756,7 @@ button:not(:disabled):hover {
     var(--grain), linear-gradient(98deg, #16010032, transparent 22%, #fff2 68%, transparent),
     var(--rip);
 }
-.tab:after {
+.tab::after {
   content: '';
   position: absolute;
   right: 9%;
@@ -771,7 +773,7 @@ button:not(:disabled):hover {
   translate: -7% 0;
 }
 #web #flutter {
-  filter: drop-shadow(0 var(--depth, 0px) var(--blur, 0px) #24060626);
+  filter: drop-shadow(0 var(--depth, 0) var(--blur, 0) #24060626);
 }
 #web #flutter.near {
   transition: opacity 0.25s;
@@ -779,7 +781,7 @@ button:not(:disabled):hover {
 #web[data-mode='sealed'] #flutter svg {
   transition: fill 0.24s;
 }
-#pocket:after {
+#pocket::after {
   content: '';
   position: absolute;
   inset: 14% 0 auto;
@@ -789,7 +791,9 @@ button:not(:disabled):hover {
 }
 .letter {
   border-radius: 1px;
+
   --leaf: color-mix(in srgb, #fdfbf6, var(--flap) 7%);
+
   background:
     var(--grain), linear-gradient(154deg, #fffe 0, transparent 68%, #61260504), var(--leaf);
   box-shadow:
@@ -812,10 +816,10 @@ button:not(:disabled):hover {
     transparent 56%
   );
 }
-.underfold:after {
+.underfold::after {
   background: linear-gradient(0deg, #4e210005 0%, #6b350024 38%, #3e22034d 50%, transparent 50%);
 }
-#sheet:before {
+#sheet::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -866,7 +870,7 @@ button:not(:disabled):hover {
     0 0 0 0.6px #25130025;
   transition: transform 0.26s;
 }
-#stocks span:before {
+#stocks span::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -874,7 +878,7 @@ button:not(:disabled):hover {
   background: var(--face);
   border-radius: 2px;
 }
-#stocks span:after {
+#stocks span::after {
   content: '';
   position: absolute;
   top: 1.5px;
@@ -884,7 +888,7 @@ button:not(:disabled):hover {
   background: var(--tag);
   border-radius: 0 1px 1px 0;
 }
-#stocks button:after {
+#stocks button::after {
   content: '';
   position: absolute;
   background: var(--tag);
@@ -894,7 +898,7 @@ button:not(:disabled):hover {
   transform: scaleX(0);
   transition: transform 0.25s;
 }
-#stocks button[aria-pressed='true']:after {
+#stocks button[aria-pressed='true']::after {
   transform: scaleX(1);
 }
 #stocks button:is(:hover, :focus-visible) span {

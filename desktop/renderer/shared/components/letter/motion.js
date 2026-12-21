@@ -1,4 +1,8 @@
 // Adapted from Being-Letter-05. All animation state belongs to one mounted sheet.
+import { localeRuntime, subscribeLocale } from '../../../../shared/i18n';
+import { t as commonText } from '../../locales/common';
+import { t as letterText } from '../../locales/home-access';
+
 function paper(root) {
   let seed = 1304;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -205,28 +209,13 @@ export function mountEnvelope(root, actions) {
   let english = actions.english,
     disposed = false,
     saving = false;
-  const label = (zh, en) => (actions.english ? en : zh);
   $('refresh').onclick = actions.refresh;
   $('manage').onclick = actions.manage;
   $('logout').onclick = actions.logout;
   $('backToChat').onclick = actions.close;
   for (const id of ['refresh', 'manage', 'logout']) $(id).hidden = !!actions.close;
   $('backToChat').hidden = !actions.close;
-  $('refresh').textContent = label('刷新', 'Refresh');
-  $('manage').textContent = label('用户中心', 'Account');
-  $('logout').textContent = label('退出登录', 'Sign out');
-  $('backToChat').textContent = actions.reread
-    ? label('返回对话', 'Back to chat')
-    : label('稍后再读', 'Read later');
-  skip.textContent = label('跳过动画', 'Skip animation');
   web.tabIndex = -1;
-  pull.setAttribute('aria-label', label('向左拉开封条或点按拆信', 'Pull left or click to open'));
-  web.setAttribute('aria-label', label('初次见面', 'Welcome'));
-  sheet.setAttribute('aria-label', label('初始来信', 'Your letter'));
-  close.textContent = label('收起', 'Fold');
-  done.textContent = actions.reread
-    ? label('返回对话', 'Back to chat')
-    : label('我读完了', 'I’ve read it');
   const tab = pull.querySelector('.tab');
   // Duplicate just the lower panel for folding, then return to a single selectable page.
   const fold = sheet.cloneNode(true);
@@ -263,6 +252,34 @@ export function mountEnvelope(root, actions) {
   const PI = Math.PI;
   const lerp = (a, b, t) => a + (b - a) * t;
   const stocks = [...$('stocks').querySelectorAll('button')];
+  function updateLabels() {
+    $('refresh').textContent = commonText('refresh');
+    $('manage').textContent = letterText('account');
+    $('logout').textContent = letterText('signOut');
+    $('backToChat').textContent = letterText(actions.reread ? 'backToChat' : 'readLater');
+    skip.textContent = letterText('skipAnimation');
+    pull.setAttribute('aria-label', letterText('openLetter'));
+    web.setAttribute('aria-label', letterText('welcome'));
+    sheet.setAttribute('aria-label', letterText('letterTitle'));
+    close.textContent = letterText('fold');
+    done.textContent = letterText(actions.reread ? 'backToChat' : 'markRead');
+    hint.textContent = letterText(torn ? 'keepPulling' : 'pullLeft');
+    if (message.textContent) message.textContent = letterText('confirmFailed');
+    $('stocks').setAttribute('aria-label', letterText('envelopeColors'));
+    const colors = {
+      ivory: letterText('ivory'),
+      lake: letterText('lake'),
+      sage: letterText('sage'),
+      poppy: letterText('poppy'),
+    };
+    for (const button of stocks) {
+      const color = colors[button.dataset.stock];
+      button.setAttribute('aria-label', color);
+      button.title = color + '  (' + button.getAttribute('aria-keyshortcuts') + ')';
+    }
+  }
+  updateLabels();
+  const unsubscribe = subscribeLocale(updateLabels);
   const pocket = $('pocket');
   function choose(button) {
     root.host.dataset.tone = button.dataset.stock;
@@ -279,7 +296,7 @@ export function mountEnvelope(root, actions) {
       text.lang = english ? 'en' : 'zh-CN';
       text.textContent = english ? actions.letter.en : actions.letter.zh;
     }
-    language.textContent = english ? '中文' : 'English';
+    language.textContent = localeRuntime.language(english ? 'zh' : 'en').label;
     web.scrollTop = 0;
   }
   typeset();
@@ -393,9 +410,7 @@ export function mountEnvelope(root, actions) {
     );
     if (state === 'sealed' && !held) {
       hint.style.opacity = 1;
-      hint.textContent = torn
-        ? label('继续拉开，或轻点展开', 'Keep pulling or click to open')
-        : label('向左拉开封条', 'Pull the strip to the left');
+      hint.textContent = letterText(torn ? 'keepPulling' : 'pullLeft');
     }
   }
   // t travels from 0 to 1 on opening, then back towards 0 on stowing.
@@ -636,7 +651,7 @@ export function mountEnvelope(root, actions) {
       if (disposed) return;
       saving = false;
       done.disabled = close.disabled = language.disabled = false;
-      message.textContent = label('暂时无法确认，请重试。', 'Unable to confirm. Please retry.');
+      message.textContent = letterText('confirmFailed');
       actions.refresh();
     }
   };
@@ -675,6 +690,7 @@ export function mountEnvelope(root, actions) {
 
   return () => {
     disposed = true;
+    unsubscribe();
     cancelArrival();
     cancelAnimationFrame(frame);
     cancelAnimationFrame(rewindFrame);

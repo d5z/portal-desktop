@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type {
   HomeAppDetail,
   HomeConnectorCatalogItem,
@@ -30,10 +30,12 @@ export function AppTools({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<{ id: string; tool: HomeConnectorTool }>();
-  const [controller] = useState(() => new AbortController());
-  const { signal } = controller;
+  const active = useRef<AbortController | null>(null);
   const root = (id: string) => '/v1/me/kit-installations/' + encodeURIComponent(id);
   useEffect(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
     let timer: number;
     async function load(attempt: number) {
       const detail = await appRequest<HomeAppDetail>(
@@ -94,11 +96,14 @@ export function AppTools({
     void load(0).catch(fail);
     return () => {
       clearTimeout(timer);
+      active.current = null;
       controller.abort();
     };
-  }, [kit, scope.profile, controller, signal]);
+  }, [kit, scope.profile, scope.connection]);
 
   async function toggle(id: string, tool: HomeConnectorTool) {
+    const signal = active.current?.signal;
+    if (!signal) return;
     setConfirmation(undefined);
     setBusy(true);
     setError('');

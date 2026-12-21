@@ -237,8 +237,7 @@
 
 @media (max-width: 1023px), (pointer: coarse) {
   .web-app {
-    padding-inline-start: env(safe-area-inset-left);
-    padding-inline-end: env(safe-area-inset-right);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .ios-sidebar button,
   .ios-header-actions button,
@@ -261,7 +260,7 @@
       width: 20px;
       height: 20px;
       fill: none;
-      stroke: currentColor;
+      stroke: currentcolor;
       stroke-width: 1.7;
     }
     button {
@@ -273,7 +272,7 @@
     }
   }
   :root[data-keyboard='true'] dialog[open]:has(> .dialog-heading, > form) {
-    top: var(--web-viewport-offset, 0px);
+    top: var(--web-viewport-offset, 0);
     bottom: auto;
     max-height: var(--web-viewport-height, 100dvh);
     margin-block: 0;

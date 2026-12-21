@@ -23,8 +23,13 @@ export const messages = {
     en: 'Cloud apps are temporarily unavailable.',
     zh: '云端应用暂时无法加载',
   },
-  homeApps: { en: 'Apps', zh: '应用' },
-  cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
+  sessionUnavailable: {
+    en: 'Session unavailable. Please retry.',
+    zh: '暂时无法确认登录状态，请稍后重试。',
+  },
+  loginDisabled: { en: 'Portal login is not enabled.', zh: '本站登录服务尚未启用。' },
+  loginCancelled: { en: 'Login cancelled', zh: '登录已取消' },
+  loginIncomplete: { en: 'Login incomplete', zh: '登录未完成' },
   homeMismatch: {
     en: 'Check that Home and this chat are connected to the same Being.',
     zh: '请确认 Home 与当前对话连接的是同一个 Being。',

@@ -35,22 +35,24 @@ export function PortalEntry({
   portal: Portal;
   installation: InstallController;
 }) {
-  const zh = useLocale().active.startsWith('zh');
+  useLocale();
   const [session, setSession] = useState<Session>();
-  const [error, setError] = useState('');
+  const errors = {
+    unavailable: t('sessionUnavailable'),
+    disabled: t('loginDisabled'),
+    cancelled: t('loginCancelled'),
+    incomplete: t('loginIncomplete'),
+  };
+  const [errorKey, setError] = useState<keyof typeof errors>();
+  const error = errorKey ? errors[errorKey] : '';
   const [reading, setReading] = useState(false);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const flight = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const identity = useRef('');
-  const message = zh ? '暂时无法确认登录状态，请稍后重试。' : 'Session unavailable. Please retry.';
   const connectionError = (err: unknown) =>
-    err instanceof PortalError && err.status === 404
-      ? zh
-        ? '本站登录服务尚未启用。'
-        : 'Portal login is not enabled.'
-      : message;
+    err instanceof PortalError && err.status === 404 ? 'disabled' : 'unavailable';
   const refresh = async () => {
     if (busy) return;
     setChecking(true);
@@ -69,7 +71,7 @@ export function PortalEntry({
         identity.current = id;
       }
       setSession(next);
-      setError('');
+      setError(undefined);
     } catch (err) {
       if (!ctrl.signal.aborted) {
         setError(connectionError(err));
@@ -107,11 +109,7 @@ export function PortalEntry({
     void current.current().then(() => {
       if (callback) bc.postMessage('changed');
       if (failure && ['cancelled', 'invalid', 'changed', 'unavailable'].includes(failure))
-        setError(
-          failure === 'cancelled'
-            ? '登录已取消 / Login cancelled'
-            : '登录未完成 / Login incomplete',
-        );
+        setError(failure === 'cancelled' ? 'cancelled' : 'incomplete');
     });
     window.addEventListener('focus', update);
     window.addEventListener('online', update);
@@ -135,7 +133,7 @@ export function PortalEntry({
     if (busy) return;
     setBusy(true);
     setChecking(false);
-    setError('');
+    setError(undefined);
     flight.current?.abort();
     const ctrl = (flight.current = new AbortController());
     try {
@@ -160,22 +158,18 @@ export function PortalEntry({
     }
   };
   const access = session?.access;
+  const letterReadAt = access?.stage === 'ready' ? access.readAt : null;
   useEffect(() => {
     setReading(false);
-  }, [access?.stage === 'ready' ? access.readAt : null]);
-  const { prompt, dismiss, entry } = useLetterPrompt(access, session?.user, portal.home);
+  }, [letterReadAt]);
+  const user = session?.user;
+  const { prompt, dismiss, entry } = useLetterPrompt(access, user, portal.home);
   const connection = useMemo(
     () =>
-      session && access?.stage === 'ready'
-        ? portalConnection(portal, session.user, access, () => void current.current())
+      user && access?.stage === 'ready'
+        ? portalConnection(portal, user, access, () => void current.current())
         : null,
-    [
-      portal,
-      session?.user,
-      access?.stage,
-      access?.stage === 'ready' ? access.being : null,
-      access?.stage === 'ready' ? access.name : null,
-    ],
+    [portal, user, access],
   );
   if (session && access)
     return (
@@ -190,7 +184,7 @@ export function PortalEntry({
           >
             <section>
               <p role="alert">{error}</p>
-              <button onClick={() => void refresh()}>{zh ? '重试' : 'Retry'}</button>
+              <button onClick={() => void refresh()}>{commonText('retry')}</button>
             </section>
           </dialog>
         )}
@@ -287,7 +281,7 @@ function PortalWelcome({
           B
         </button>
         <button
-          className="web-options-trigger"
+          className={`web-options-trigger ${welcome.settingsTrigger}`}
           aria-label={commonText('settings')}
           popoverTarget="web-settings-menu"
         >
@@ -318,7 +312,7 @@ function PortalWelcome({
       <main className={welcome.page}>
         <header className={welcome.header}>
           <div className={welcome.status} role="status">
-            <strong>Being</strong>
+            <strong>{commonText('beingBrand')}</strong>
             <span>{status}</span>
           </div>
           <button

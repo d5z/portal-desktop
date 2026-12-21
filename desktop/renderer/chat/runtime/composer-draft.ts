@@ -44,7 +44,8 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const gateway = (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments();
+      const gateway =
+        (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments();
       const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
