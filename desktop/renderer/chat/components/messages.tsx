@@ -1034,8 +1034,9 @@ function VirtualTranscript({
   useEffect(() => {
     if (!canLoad || !edge.current || !reader.container.current) return;
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !reader.scrollLock.current) void more();
+      (entries) => {
+        // A prepend and a scroll can move the same marker out and back in one batch.
+        if (entries.at(-1)?.isIntersecting && !reader.scrollLock.current) void more();
       },
       { root: reader.container.current, rootMargin: '5000px 0px 0px' },
     );

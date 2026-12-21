@@ -296,8 +296,25 @@ try {
   await waitCache(450);
   await readHistory(450);
   assert.ok(queries.includes('450'), 'Larger initial pages preserve the incremental cursor');
-  await open('&history_limit=500');
+  // Reproduce a scroll that re-enters the preload margin before Chromium
+  // delivers the previous exit. The real observer still drives pagination.
+  await page.addInitScript(() => {
+    if (!location.search.includes('batch_history')) return;
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(callback, options) {
+        super((entries, observer) => {
+          const last = entries.at(-1);
+          if (options?.root?.id === 'messages' && last?.isIntersecting) {
+            window.batchedHistory = true;
+            callback([{ target: last.target, isIntersecting: false }, last], observer);
+          } else callback(entries, observer);
+        }, options);
+      }
+    };
+  });
+  await open('&history_limit=500&batch_history=1');
   await readHistory(450);
+  assert.equal(await page.evaluate(() => window.batchedHistory), true);
   history = history.slice(-5);
   // The network page preference must never truncate a cached scene, even offline.
   offline = true;
