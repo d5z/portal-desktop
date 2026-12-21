@@ -196,6 +196,8 @@ try {
   console.log('Old client exited; waiting for the independent installer and new client.');
   // Give the independent installer the same budget as a direct Setup invocation.
   upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed && p.ProcessId !== oldClientPid)?.ProcessId, setupTimeout);
+  // The client process appears before setup finishes. Allow the service
+  // migration and the live CIM identity check their own time on hosted Windows.
   const state = await until('new bundled Portal connects', async () => {
     const service = await json(path.join(profile, 'portal-service.json')).catch(() => null);
     if (service?.bundleId !== bundle.id) return false;
@@ -205,7 +207,7 @@ try {
     if (!identity) return false;
     ownedProcesses.set(identity.pid, identity);
     return sample;
-  });
+  }, 120_000);
   await until('installation transaction commits', async () => !(await readdir(profile)).includes('client-install.json'));
   const after = await json(path.join(profile, 'connection.json')), service = await json(path.join(profile, 'portal-service.json'));
   for (const key of ['endpoint', 'being', 'workspace', 'portalName', 'portalConfigPath', 'backgroundEnabled', 'autoStart', 'allowExec', 'kitsEnabled', 'permissionMode']) assert.deepEqual(after.settings[key], before.settings[key], key);
