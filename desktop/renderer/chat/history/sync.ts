@@ -117,7 +117,7 @@ export function createHistorySync(
     return new HistoryCache(endpoint, historyEpoch);
   }
 
-  async function legacyHistoryAvailable() {
+  async function legacyHistoryAvailable(checkMissing = true) {
     // An epoch can arrive through SSE before the replacement page has loaded.
     if (needsFullHistory && !lifetime.aborted) await reconcileHistory({ preserve: true });
     const source = legacySource();
@@ -126,7 +126,7 @@ export function createHistorySync(
     try {
       return (
         !(await cache.legacyImportComplete()) &&
-        (await source.legacyImportAvailable(cacheEndpoint)) &&
+        (await source.legacyImportAvailable(cacheEndpoint, checkMissing ? cache : undefined)) &&
         !lifetime.aborted &&
         cache === historyCache
       );
@@ -497,19 +497,22 @@ export function createHistorySync(
       const current = () => !lifetime.aborted && cache === historyCache;
       await refreshHistory();
       if (!current()) throw new Error(t('conversationChanged'));
-      const available = await legacyHistoryAvailable();
+      const available = await legacyHistoryAvailable(false);
       if (!current()) throw new Error(t('conversationChanged'));
       if (!available) throw new Error(t('noLegacyHistory'));
       const source = legacySource();
       if (!source) throw new Error(t('legacyHistoryUnavailable'));
       try {
-        await cache.importLegacy(source, cacheEndpoint, current);
+        const result = await cache.importLegacy(source, cacheEndpoint, current);
+        console.info('[chat-legacy-import]', JSON.stringify({ event: 'committed', ...result }));
+        if (!result.importedCount) return result;
         const cached = await cache.read(60);
         if (current() && cached) {
           insertCachedHistory(cached.messages);
           if (state.historyScope === 'current')
             await restoreSceneHistory(options.selectedScene?.() || state.currentScene);
         }
+        return result;
       } finally {
         source.close();
       }

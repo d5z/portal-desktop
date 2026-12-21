@@ -283,7 +283,9 @@ describe("scene history cache fallback", () => {
     vi.stubGlobal('location', url);
     vi.spyOn(HistoryCache.prototype, 'legacyImportComplete').mockResolvedValue(false);
     vi.spyOn(HistoryCache.prototype, 'legacyImportAvailable').mockResolvedValue(true);
-    const copy = vi.spyOn(HistoryCache.prototype, 'importLegacy').mockResolvedValue();
+    const copy = vi.spyOn(HistoryCache.prototype, 'importLegacy').mockResolvedValue({
+      importedCount: 0, skippedCount: 0,
+    });
     const runtime = createChatRuntime(new ChatState());
     try {
       await start(runtime);

@@ -453,7 +453,7 @@ export class HistoryCache {
     return [...scenes.values()];
   }
 
-  async legacyImportAvailable(target: string): Promise<boolean> {
+  async legacyImportAvailable(target: string, destination?: HistoryCache): Promise<boolean> {
     if (
       !this.name ||
       typeof indexedDB === 'undefined' ||
@@ -465,12 +465,23 @@ export class HistoryCache {
     const tx = db.transaction(['messages', 'meta'], 'readonly');
     const done = transactionDone(tx);
     const owner = tx.objectStore('meta').get('legacy-import-owner');
-    const count = tx.objectStore('messages').count();
+    const messages = tx.objectStore('messages');
+    const keys = destination ? messages.getAllKeys() : messages.getAllKeys(undefined, 1);
     await done;
-    return count.result > 0 && (!owner.result || owner.result.target === target);
+    if (!keys.result.length || (owner.result && owner.result.target !== target)) return false;
+    // At confirmation the write transaction counts duplicates, including newly synced rows.
+    if (!destination) return true;
+    const current = await destination.open();
+    if (!current || destination.closed) return false;
+    const read = current.transaction('messages', 'readonly');
+    const range = IDBKeyRange.bound(keys.result[0], keys.result[keys.result.length - 1]);
+    const existing = read.objectStore('messages').getAllKeys(range);
+    await transactionDone(read);
+    const present = new Set(existing.result);
+    return keys.result.some((seq) => !present.has(seq));
   }
 
-  async importLegacy(source: HistoryCache, target: string, current: () => boolean): Promise<void> {
+  async importLegacy(source: HistoryCache, target: string, current: () => boolean) {
     const sourceDb = await source.open();
     if (!sourceDb || !current()) throw new Error(t('legacyHistoryUnavailable'));
     // Claim the exact legacy database once. The source messages stay untouched.
@@ -490,14 +501,18 @@ export class HistoryCache {
     const tx = db.transaction(['messages', 'meta'], 'readwrite');
     const done = transactionDone(tx);
     const store = tx.objectStore('messages');
+    let importedCount = 0;
     for (const row of rows.result as HistoryMessage[]) {
-      const existing = store.get(row.seq);
+      const existing = store.getKey(row.seq);
       existing.onsuccess = () => {
         if (!current()) {
           tx.abort();
           return;
         }
-        if (!existing.result) store.add(row);
+        if (existing.result === undefined) {
+          store.add(row);
+          importedCount++;
+        }
       };
     }
     const destination = tx.objectStore('meta');
@@ -507,6 +522,7 @@ export class HistoryCache {
     };
     destination.put({ key: 'legacy-import-complete' });
     await done;
+    return { importedCount, skippedCount: rows.result.length - importedCount };
   }
 
   async legacyImportComplete(): Promise<boolean> {
