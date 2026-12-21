@@ -8,7 +8,7 @@ it.each([
   ['', 'stable'],
   ['-beta.1', 'beta'],
   ['-rc.12', 'rc'],
-])('maps GitLab and GitHub tags to the same %s release', (suffix, channel) => {
+])('maps both tag inputs to the same release for suffix "%s"', (suffix, channel) => {
   const tag = 'v' + version + suffix;
   const expected = { tag, base: version, version: version + suffix, channel };
   vi.stubEnv('CI_COMMIT_TAG', tag);
@@ -45,7 +45,7 @@ it.each(['refs/tags/v0.1.22', 'refs/heads/main'])('requires a release signature 
   expect(useLocalMacSigning()).toBe(false);
 });
 
-it('uses the numeric GitHub tag only for the RC migration and keeps GitLab stable', async () => {
+it('maps v0.1.22 to RC 4 only for the GitHub migration', async () => {
   vi.stubEnv('CI_COMMIT_TAG', undefined);
   vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', 'v0.1.22');
   vi.stubEnv('PORTAL_DESKTOP_GITHUB_MIGRATION', '1');
@@ -57,7 +57,7 @@ it('uses the numeric GitHub tag only for the RC migration and keeps GitLab stabl
     vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', 'v0.1.22-beta.1');
     expect(() => buildRelease()).toThrow('migration requires v0.1.22');
     vi.stubEnv('CI_COMMIT_TAG', 'v0.1.22');
-    expect(() => buildRelease()).toThrow('GitLab');
+    expect(() => buildRelease()).toThrow('cannot override a CI commit tag');
     vi.stubEnv('PORTAL_DESKTOP_GITHUB_MIGRATION', undefined);
     expect(buildRelease().channel).toBe('stable');
   } finally {

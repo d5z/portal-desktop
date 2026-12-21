@@ -257,7 +257,7 @@ jobs:
         with:
           path: artifacts
           pattern: portal-desktop-*
-      - name: Check the three packages against the full tag before GitLab signing
+      - name: Verify all three packages against the full release tag
         env:
           VERSION_TAG: ${{ needs.preflight.outputs.tag }}
         run: node scripts/stage-release.mjs artifacts release "$VERSION_TAG" target

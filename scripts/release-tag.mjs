@@ -14,7 +14,7 @@ export function parseReleaseTag(tag, expectedBase) {
 }
 
 // The final GitHub feed must look numeric to clients through 0.1.21.
-// Only this workflow builds a preview from a numeric tag. GitLab keeps its own stable tag.
+// Only the migration build maps a numeric tag to an RC version.
 export function githubMigration(tag) {
   if (tag !== 'v' + migration.base) throw new Error('The GitHub migration requires v' + migration.base);
   const release = parseReleaseTag('v' + migration.releaseVersion, migration.base);
@@ -26,7 +26,7 @@ export function buildRelease() {
   const tag = process.env.CI_COMMIT_TAG || process.env.PORTAL_DESKTOP_RELEASE_TAG || `v${pkg.version}`;
   const release = parseReleaseTag(tag, pkg.version);
   if (process.env.PORTAL_DESKTOP_GITHUB_MIGRATION === '1') {
-    if (process.env.CI_COMMIT_TAG) throw new Error('The GitHub migration cannot be used in GitLab');
+    if (process.env.CI_COMMIT_TAG) throw new Error('The GitHub migration cannot override a CI commit tag');
     return githubMigration(process.env.PORTAL_DESKTOP_RELEASE_TAG);
   }
   return release;
