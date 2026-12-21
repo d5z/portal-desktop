@@ -42,6 +42,7 @@ export async function createDesktopChat(options: {
         chatSessions?.list(store.connection?.endpoint).find((scene) => scene.scene_id === id),
       ),
     true,
+    (details) => errorLog.info('chat-proxy', JSON.stringify(details)),
   );
   const currentPluginScene = () => chatSessions?.current(store.connection?.endpoint) || chatScene;
   return {

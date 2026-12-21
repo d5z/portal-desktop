@@ -117,6 +117,10 @@ review: try {
         if (route.endsWith('/api/chat/stream')) {
           const body = JSON.parse(init.body); requests.push(body);
           const content = body.message;
+          if (content === 'fixture-timeout') throw new DOMException('private-url', 'TimeoutError');
+          if (content === 'fixture-network') throw new Error('net::ERR_CONNECTION_REFUSED private-url');
+          if (/^fixture-(401|403|502)$/.test(content))
+            return Response.json({error:'private-upstream-body'}, {status:Number(content.slice(8))});
           if (content.startsWith('并发')) {
             return new Response(new ReadableStream({start(controller) {
               globalThis.fixture.streams.set(body.scene_id, controller);
@@ -223,6 +227,37 @@ review: try {
     response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
+  if (process.argv.includes('--send-errors')) {
+    const traces = [];
+    page.on('console', entry => {
+      if (entry.text().includes('[chat-network]')) traces.push(entry.text());
+    });
+    for (const [name, hint, failure, attempts] of [
+      ['timeout', '发送请求超时', 'timeout', 2],
+      ['network', '网络连接失败', 'network', 2],
+      ['401', '连接凭据无效', 'credentials', 1],
+      ['403', '访问被拒绝', 'forbidden', 1],
+      ['502', 'HTTP 502', 'http', 2],
+    ]) {
+      const input = 'fixture-' + name;
+      await chat.locator('#input').fill(input);
+      await chat.locator('#send-btn').click();
+      const indicator = chat.locator('.chat-error-indicator').filter({hasText:hint}).last();
+      await indicator.locator('button').first().hover();
+      const tooltip = indicator.getByRole('tooltip');
+      await tooltip.waitFor();
+      assert.ok((await tooltip.innerText()).includes(hint));
+      assert.doesNotMatch(await tooltip.innerText(), /private-|\{"error"/);
+      assert.equal(await application.evaluate((_, input) =>
+        globalThis.fixture.requests.filter(r => r.message === input).length, input), attempts);
+      assert.equal(traces.filter(line => line.includes('"/api/chat/stream"') && line.includes('"failure":"' + failure + '"')).length, attempts);
+      await page.keyboard.press('Escape');
+    }
+    assert.doesNotMatch(traces.join(''), /private-|fixture-|token=/);
+    assert.deepEqual(errors, []);
+    console.log('PASS Desktop send error tooltips, HTTP distinctions, retry counts and redacted diagnostics');
+    break review;
+  }
   if (process.argv.includes('--work-cutoff')) {
     const source = await page.evaluate(()=>window.fixtureApp.chatSource);
     await chat.locator('#input').fill('/work 目标创建异常回归');

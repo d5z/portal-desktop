@@ -193,9 +193,13 @@ export const messages = {
   },
   invalidModelRequest: { en: 'Invalid model request.', zh: '无效的模型请求。' },
   invalidChatRequest: { en: 'Invalid chat request.', zh: '无效的聊天请求。' },
-  couldNotConnectToBeingCheck: {
-    en: 'Could not connect to Being. Check the network, address, or credentials.',
-    zh: '无法连接 Being，请检查网络、地址或凭据。',
+  beingTimeout: {
+    en: 'The request to Being timed out. Try again later.',
+    zh: '请求 Being 超时，请稍后重试。',
+  },
+  beingNetworkError: {
+    en: 'Could not reach Being. Check your network and proxy settings.',
+    zh: '网络连接失败，请检查网络和代理设置。',
   },
   beingMissing: {
     en: 'Portal did not start. Configure a Being first.',
@@ -204,6 +208,10 @@ export const messages = {
   invalidCredentials: {
     en: 'Portal did not start. Check the credentials in your Being connection settings.',
     zh: 'Being 凭据验证失败，Portal 未启动。请检查连接设置。',
+  },
+  beingForbidden: {
+    en: 'Portal did not start. Check whether your credentials grant access to this Being.',
+    zh: '当前凭据无权访问这个 Being，Portal 未启动。请检查访问权限。',
   },
   beingOffline: {
     en: 'Portal did not start. Being is unavailable. Try again later.',

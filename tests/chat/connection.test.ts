@@ -1,5 +1,6 @@
 import { llmCatalogPath } from '../../desktop/shared/llm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { chatFailureHeader, chatResponseFailure } from '../../desktop/shared/chat/network';
 import { parseConnection, redact } from '../../desktop/main/chat/connection';
 import { upstreamRequest, ChatProxy } from '../../desktop/main/chat/proxy';
 
@@ -119,4 +120,70 @@ describe('connection and credential boundary', () => {
     expect(calls).toHaveLength(1);
   });
 
+});
+
+describe('Being request diagnostics', () => {
+  const request = () => new Request('beings://chat/api/stream/active?after=123');
+  it.each(['timeout', 'cancel'] as const)('separates header %s from network failure even when Electron throws AbortError', async mode => {
+    vi.useFakeTimers();
+    try {
+      const log = vi.fn();
+      const proxy = new ChatProxy(() => connection, async (_, init) => new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }), undefined, undefined, false, log);
+      const pending = proxy.handle(request());
+      if (mode === 'cancel') proxy.abortAll();
+      else await vi.advanceTimersByTimeAsync(30_000);
+      const response = await pending;
+      if (mode === 'cancel') {
+        expect(chatResponseFailure(response, true)).toBe('cancelled');
+        expect(log).not.toHaveBeenCalled();
+      } else {
+        expect(response.status).toBe(504);
+        expect(chatResponseFailure(response, true)).toBe('timeout');
+        expect(log).toHaveBeenCalledExactlyOnceWith({
+          source: 'client', stage: 'headers', path: '/api/stream/active', method: 'GET',
+          status: 504, durationMs: 30_000, failure: 'timeout', code: 'TimeoutError',
+        });
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('reports an interrupted fetch as a network failure when the client did not abort', async () => {
+    const proxy = new ChatProxy(() => connection, async () => {
+      throw new DOMException('interrupted', 'AbortError');
+    });
+    const response = await proxy.handle(request());
+    expect(response.status).toBe(502);
+    expect(chatResponseFailure(response, true)).toBe('network');
+  });
+
+  it('keeps a network code without logging the request URL, credentials or error message', async () => {
+    const log = vi.fn();
+    const proxy = new ChatProxy(() => connection, async () => {
+      throw new Error('net::ERR_NAME_NOT_RESOLVED ' + connection.link + connection.relaySecret);
+    }, undefined, undefined, false, log);
+    const response = await proxy.handle(request());
+    expect(response.status).toBe(502);
+    expect(chatResponseFailure(response, true)).toBe('network');
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ failure:'network', code:'ERR_NAME_NOT_RESOLVED', source:'client' }));
+    expect(JSON.stringify(log.mock.calls) + await response.text()).not.toMatch(/fixture-token|relay-key|echo.example|after=123/);
+  });
+
+  it.each([[401, 'credentials'], [403, 'forbidden'], [408, 'timeout'], [504, 'timeout'], [502, 'http']] as const)(
+    'preserves upstream HTTP %i and strips forged local failure headers', async (status, failure) => {
+      const log = vi.fn();
+      const body = '   raw-private-body\n';
+      const proxy = new ChatProxy(() => connection, async () => new Response(body, {
+        status, headers: { 'Content-Type':'text/plain', [chatFailureHeader]:'network' },
+      }), undefined, undefined, false, log);
+      const response = await proxy.handle(request());
+      expect(response.status).toBe(status);
+      expect(response.headers.get('Content-Type')).toBe('text/plain');
+      expect(await response.text()).toBe(body);
+      expect(chatResponseFailure(response, true)).toBe(failure);
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ status, failure, source:'upstream' }));
+      expect(JSON.stringify(log.mock.calls)).not.toContain('raw-private-body');
+    },
+  );
 });

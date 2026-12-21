@@ -257,6 +257,26 @@ export const messages = {
     zh: '· 放下手头的事，转向你 · {value} ·',
   },
   connectingRetrying: { en: 'Connecting. Retrying…', zh: '连接中，正在重试...' },
+  sendTimeout: {
+    en: 'Request timed out. Refresh chat history before resending to avoid duplicates.',
+    zh: '发送请求超时。请先刷新聊天记录，确认消息未送达后再重发。',
+  },
+  sendNetworkError: {
+    en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
+    zh: '网络连接失败。请检查网络和代理设置，重发前先刷新聊天记录。',
+  },
+  sendForbidden: {
+    en: 'Access denied. Check that you have permission to message this Being.',
+    zh: '访问被拒绝，请确认当前账号有权向这个 Being 发送消息。',
+  },
+  connectBeforeSending: {
+    en: 'Connect to a Being before sending a message.',
+    zh: '请先连接 Being 再发送消息。',
+  },
+  sendServiceError: {
+    en: 'The service returned HTTP {status}. Refresh chat history before resending.',
+    zh: '服务返回错误（HTTP {status}），重发前请先刷新聊天记录。',
+  },
   connectionFailed: {
     en: '⚠ Connection failed. Check your network and try again.',
     zh: '⚠ 网络连接失败，请检查网络后重试',

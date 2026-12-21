@@ -16,6 +16,7 @@ import {
   imageMessageId,
   MAX_CHAT_REQUEST_BYTES,
 } from '../../shared/chat/content';
+import { chatFailureHeader, chatNetworkFailure, chatHttpFailure } from '../../shared/chat/network';
 import { SceneGuides, sceneKey } from './scene-guide';
 
 // i18n-ignore: Work source marker stored in Heart history.
@@ -84,6 +85,7 @@ export class ChatProxy {
     private scene?: ChatScene | (() => ChatScene | undefined),
     private resolveScene?: (id: string) => ChatScene | undefined,
     private notifyScenePortal = false,
+    private diagnostic?: (details: Record<string, unknown>) => void,
   ) {}
   get sending() {
     return this.chatSends.size > 0;
@@ -193,7 +195,14 @@ export class ChatProxy {
   async handle(request: Request): Promise<Response> {
     const connection = this.getConnection();
     let scene = typeof this.scene === 'function' ? this.scene() : this.scene;
-    if (!connection) return Response.json({ error: t('connectToABeingFirst') }, { status: 401 });
+    if (!connection)
+      return Response.json(
+        { error: t('connectToABeingFirst') },
+        {
+          status: 401,
+          headers: { [chatFailureHeader]: 'disconnected' },
+        },
+      );
     const expectedEndpoint = request.headers.get('X-Portal-Being-Endpoint');
     if (expectedEndpoint && expectedEndpoint !== connection.endpoint)
       return Response.json({ error: t('conversationConnectionChanged') }, { status: 409 });
@@ -321,7 +330,30 @@ export class ChatProxy {
       request.signal.removeEventListener('abort', abort);
     };
     // Header timeout only. Long-running chat streams must remain open.
-    const timeout = setTimeout(abort, 30_000);
+    const startedAt = Date.now();
+    const timeout = setTimeout(
+      () => controller.abort(new DOMException('Header timeout', 'TimeoutError')),
+      30_000,
+    );
+    let stage: 'prepare' | 'headers' | 'body' = 'prepare';
+    const logFailure = (
+      source: 'client' | 'upstream',
+      failure: string,
+      status: number,
+      code?: string,
+    ) => {
+      if (failure === 'cancelled') return;
+      this.diagnostic?.({
+        path: local.pathname,
+        method: request.method,
+        stage,
+        source,
+        failure,
+        status,
+        durationMs: Date.now() - startedAt,
+        code,
+      });
+    };
     let guide: ReturnType<SceneGuides['prepare']> | undefined;
     try {
       let body: ArrayBuffer | string | undefined = ['POST', 'PATCH'].includes(request.method)
@@ -457,6 +489,7 @@ export class ChatProxy {
         }
         upstream.headers.set('content-type', 'application/json');
       }
+      stage = 'headers';
       const response = await this.fetchUpstream(upstream.url, {
         method: request.method,
         headers: upstream.headers,
@@ -466,8 +499,10 @@ export class ChatProxy {
         body,
         signal: controller.signal,
       });
-      guide?.finish(response.ok);
       clearTimeout(timeout);
+      guide?.finish(response.ok);
+      if (!response.ok) logFailure('upstream', chatHttpFailure(response.status), response.status);
+      stage = 'body';
       const headers = new Headers({
         'Cache-Control': 'no-store',
         'Content-Type': response.headers.get('content-type') || 'application/json',
@@ -487,6 +522,8 @@ export class ChatProxy {
                 stream.close();
               } else stream.enqueue(result.value);
             } catch (error) {
+              const { failure, code } = chatNetworkFailure(error, controller.signal);
+              logFailure('client', failure, response.status, code);
               cleanup();
               stream.error(error);
             }
@@ -499,11 +536,25 @@ export class ChatProxy {
         }),
         { status: response.status, headers },
       );
-    } catch {
+    } catch (error) {
       guide?.finish(false);
       clearTimeout(timeout);
       cleanup();
-      return Response.json({ error: t('couldNotConnectToBeingCheck') }, { status: 502 });
+      const { failure, code } =
+        stage === 'prepare' && !controller.signal.aborted
+          ? { failure: 'client' as const, code: undefined }
+          : chatNetworkFailure(error, controller.signal);
+      const headers = { [chatFailureHeader]: failure };
+      if (failure === 'cancelled') return new Response(null, { status: 499, headers });
+      const status = failure === 'timeout' ? 504 : failure === 'client' ? 500 : 502;
+      logFailure('client', failure, status, code);
+      const message =
+        failure === 'timeout'
+          ? t('beingTimeout')
+          : failure === 'client'
+            ? t('chatUnavailable')
+            : t('beingNetworkError');
+      return Response.json({ error: message }, { status, headers });
     }
   }
 }
