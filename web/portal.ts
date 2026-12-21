@@ -7,6 +7,10 @@ import {
   type Access,
 } from '../desktop/shared/home/onboarding';
 export type Portal = NonNullable<WebDeployment['portal']>;
+// Direct static deployments use Home's existing Portal routes with the registered site header.
+// The public site remains the registered OAuth client and return target.
+const portalAPI = (portal: Portal) =>
+  portal.direct ? new URL('portal/', portal.home).href : portal.base;
 export const sessionChannel = (portal: Portal) => 'portal-session:' + portal.base;
 export function returnPath(portal: Portal, value: string) {
   const base = new URL(portal.base);
@@ -58,11 +62,11 @@ export async function portalRequest(
   if (key) headers.set('Idempotency-Key', key);
   if (user) headers.set('X-Being-Expected-User', user);
   if (body) headers.set('Content-Type', 'application/json');
-  const response = await fetch(new URL(path, portal.base), {
+  const response = await fetch(new URL(path, portalAPI(portal)), {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
-    credentials: 'same-origin',
+    credentials: portal.direct ? 'include' : 'same-origin',
     redirect: 'error',
     cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
@@ -135,7 +139,7 @@ export function portalConnection(
     ).href +
     '#' +
     encodeURIComponent(portal.home);
-  const api = portal.base + 'api/v1/me/heart/chat';
+  const api = portalAPI(portal) + 'api/v1/me/heart/chat';
   let needsCheck = false;
   let checking: Promise<boolean> | undefined;
   return {
@@ -177,7 +181,7 @@ export function portalConnection(
       const response = await fetch(input, {
         ...init,
         headers,
-        credentials: 'same-origin',
+        credentials: portal.direct ? 'include' : 'same-origin',
         cache: 'no-store',
         redirect: 'error',
       }).catch((error) => {

@@ -9,7 +9,7 @@ import { attachmentAPI, attachComputerStream, portalServer, webSettings } from '
 import { createProxy } from './web/proxy.mjs';
 
 export default defineConfig(async ({ command }) => {
-  const dev = useDevHome(command === 'serve');
+  const dev = command === 'serve' ? useDevHome(true) : process.env.BEING_HOME_BASE_URL === 'https://dev.beings.town/being-home/';
   const settings = command === 'serve' ? webSettings(dev, process.env, true) : undefined;
   const publicDir = path.resolve('node_modules/.cache/portal-web', command);
   await mkdir(publicDir, { recursive: true });

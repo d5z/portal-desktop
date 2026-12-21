@@ -1,0 +1,20 @@
+# Imported only inside www.meetbeing.com.
+redir /being-web /being-web/ 308
+handle_path /being-web/* {
+    @devCallback {
+        path /auth/callback
+        file /dev-environment
+    }
+    route /auth/callback {
+        redir @devCallback https://dev.beings.town/being-home/portal/auth/callback?{query} 302
+        redir https://home.beings.town/portal/auth/callback?{query} 302
+    }
+    root * /srv/being-web/current
+    header {
+        Cache-Control "no-cache"
+        Referrer-Policy "no-referrer"
+        X-Content-Type-Options "nosniff"
+        Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+    }
+    file_server
+}

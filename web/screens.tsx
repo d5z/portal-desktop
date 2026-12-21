@@ -308,9 +308,10 @@ export function ChatWelcome({
       <button
         className="welcome-connect welcome-login-button"
         disabled={disabled}
+        aria-busy={disabled}
         onClick={connect}
       >
-        <span>{t('myBeing')}</span>
+        <span>{disabled ? t('connecting') : t('myBeing')}</span>
         <span className="welcome-connect-arrow" aria-hidden="true">
           <Glyph
             name="arrow-up-right-16"

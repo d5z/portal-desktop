@@ -93,3 +93,20 @@ Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器�
 ### 窄屏设置导航
 
 Web 在 720px 及以下使用单行分类栏，先收紧按钮间距，文字仍放不下时仅分类栏横向滚动。切换分类、调整窗口或改变字号时保持选中项可见。分类栏将“外观与阅读”和“键盘快捷键”简写为“外观”和“快捷键”，搜索和页面标题保留全称。更宽的窗口沿用侧栏。通用页合并语言和自主唤醒，设备安装完成后快捷访问只展示安装状态。
+
+## 东京 Being Web 静态发布
+
+两个环境共用 https://www.meetbeing.com/being-web/ 和同一个发布目录。每次发布都会替换当前公开页面，官网首页保持独立。使用 Node 24 和 pnpm 11.28.5，安装依赖后执行对应命令，并在终端输入表中的确认词。没有默认环境。
+
+| 接口环境 | 命令 | 确认词 | GitLab 受保护标签 | Home | Town |
+| --- | --- | --- | --- | --- | --- |
+| 开发 | `pnpm run deploy:web:dev` | DEV | `web-dev-*` | https://dev.beings.town/being-home/ | https://dev.beings.town |
+| 线上 | `pnpm run deploy:web:prod` | PROD | `web-prod-*` | https://home.beings.town/ | https://beings.town |
+
+GitLab 的标签只创建手动发布任务，需要核对环境并确认。两个任务使用同一资源锁。配置受保护的文件变量 WEB_SSH_PRIVATE_KEY 和 WEB_SSH_KNOWN_HOSTS，均指向承载官网的东京主机。默认 SSH 目标为 `xulele@8.216.84.190`，WEB_DEPLOY_TARGET 可指定同机发布账号。核验主机指纹，授权账号写入 /srv/being-web 和 releases 子目录。
+
+将 deploy/being-web.caddy 安装到 /etc/caddy/being-web.caddy，在 www.meetbeing.com 站点内 import，官网原服务使用兜底 handle。校验后平滑重载。Caddy 管理证书，按当前版本的 dev-environment 文件选择授权回调目标。发布会校验回调和静态文件，失败时恢复之前的 current 链接。手工回滚在 /srv/being-web 下按发布记录执行 `ln -s releases/上一个版本 current.rollback && mv -Tf current.rollback current`。
+
+静态 Web 直连所选 Home 的 portal/，不部署 Web 代理。DEV 使用 being-portal-web-dev，正式客户端可用 PORTAL_WEB_CLIENT_ID 指定。Home 需登记站点 https://www.meetbeing.com/being-web/ 和回调 https://www.meetbeing.com/being-web/auth/callback，支持带凭证的跨域预检、跨站 Cookie 以及通过登录事务识别回调站点。浏览器拦截第三方 Cookie 时登录可能受限。依赖代理的内嵌云电脑预览不启用，保留打开桌面入口。
+
+`node tests/web-prod-login.live.mjs` 只检查正式 Home，不跟随页面切换。预检通过后会发起匿名登录请求，不完成授权。静态发布成功不代表登录可用。

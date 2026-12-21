@@ -153,7 +153,17 @@ export function PortalEntry({
     } catch (err) {
       if (!ctrl.signal.aborted) {
         if (!session) sessionStorage.removeItem(sessionChannel(portal));
-        setError(connectionError(err));
+        if (session) setError(connectionError(err));
+        else if (err instanceof PortalError && err.status === 403)
+          setError(zh ? '登录请求被拒绝，请联系管理员。' : 'Sign-in denied. Contact your administrator.');
+        else if (err instanceof PortalError && err.status === 404)
+          setError(connectionError(err));
+        else
+          setError(
+            zh
+              ? '未能打开登录页，请点击上方按钮重试。'
+              : 'Could not open sign-in. Use the button above to retry.',
+          );
         setBusy(false);
         if (session) setSession(undefined);
       }
