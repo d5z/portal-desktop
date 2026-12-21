@@ -37,7 +37,7 @@ const bundle = await build({ stdin: { contents: `
     installUpdate: async () => { window.installations = (window.installations || 0) + 1; },
   });
   app.startup = 'ready';
-  app.updates.state = { phase: 'idle', currentVersion: '0.1.0', channels: ['stable'], channel: 'stable', message: '尚未检查更新', releaseUrl: '' };
+  app.updates.state = { phase: 'idle', currentVersion: '0.1.22', channel: 'stable', message: '尚未检查更新', releaseUrl: '' };
   // Exercise the real update subscription/bootstrap while isolating unrelated services.
   app.plugins.refresh = async () => {};
   app.plugins.start = app.workspace.start = app.town.start = () => () => {};
@@ -66,6 +66,7 @@ try {
   assert.equal(await page.locator('#client-update').count(), 0);
   await page.locator('#options-trigger').click();
   assert.equal(await page.locator('#check-updates').evaluate(el => el.nextElementSibling?.id), 'open-changelog');
+  assert.equal(await page.locator('#client-version').textContent(), 'v0.1.22');
   assert.equal(await page.locator('#quit-client').count(), 0);
   await page.getByRole('button', { name: '查看更新日志', exact: true }).click();
   assert.equal(await page.evaluate(() => window.changelogUrl), 'https://beings.town/changelog?group=desktop');
@@ -141,33 +142,32 @@ try {
   await page.evaluate(() => window.updateActivity(undefined));
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).waitFor();
   for (const channel of ['beta', 'rc']) {
+    await page.evaluate(channel => { document.documentElement.dataset.theme = channel === 'beta' ? 'light' : 'dark'; }, channel);
     const label = channel === 'beta' ? 'Beta' : 'RC';
     const target = '0.2.0-' + channel + '.2';
     await page.evaluate(channel => window.sendUpdate({
-      phase: 'idle', currentVersion: '0.2.0-' + channel + '.1', channels: [channel, 'stable'], channel,
+      phase: 'idle', currentVersion: '0.2.0-' + channel + '.1', channel,
       releaseUrl: '', message: '',
     }), channel);
     await page.locator('#options-trigger').click();
     const own = page.getByRole('button', { name: '检查 ' + label + ' 更新', exact: true });
-    const stable = page.getByRole('button', { name: '检查正式版更新', exact: true });
-    await own.click();
-    assert.equal(await page.evaluate(() => window.lastChannel), channel);
-    assert(await stable.isDisabled());
-    await page.evaluate(target => window.finishCheck('available', target), target);
-    await page.getByRole('button', { name: '下载 ' + label + ' v' + target }).waitFor();
-    await stable.focus();
+    assert.equal(await page.locator('[data-update-channel]').count(), 1);
+    assert.equal(await page.locator('#check-stable-updates').count(), 0);
+    await page.locator('#client-version').getByText(label + ' 1', { exact: true }).waitFor();
+    await own.focus();
     await page.keyboard.press('Enter');
-    assert.equal(await page.evaluate(() => window.lastChannel), 'stable');
-    await page.evaluate(() => window.finishCheck('available'));
-    await own.waitFor();
-    const download = page.getByRole('button', { name: '下载正式版 v0.2.0' });
-    await download.waitFor();
+    assert.equal(await page.evaluate(() => window.lastChannel), channel);
+    await page.evaluate(target => window.finishCheck('available', target), target);
+    const download = page.locator('#check-updates');
+    await download.getByText(label + ' 2', { exact: true }).waitFor();
+    assert.equal(await download.locator('small [title]').getAttribute('title'), target);
+    assert(await download.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.waitForFunction(() => !document.querySelector('.options-menu').getAnimations().length);
     await page.screenshot({ path: 'test-results/update-menu-' + channel + '.png' });
     await download.click();
-    assert.equal(await page.evaluate(() => window.downloadVersion), '0.2.0');
+    assert.equal(await page.evaluate(() => window.downloadVersion), target);
     await page.locator('#options-trigger').click();
-    assert(await own.isDisabled());
+    assert(await download.isDisabled());
     await page.keyboard.press('Escape');
     await page.locator('#client-update').click();
     await page.waitForFunction(() => !window.app.updates.state.activity);

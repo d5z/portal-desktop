@@ -1,5 +1,6 @@
 import { t } from '../locales/updates';
-import { gt } from 'semver';
+import { gt, lt } from 'semver';
+import migration from '../../github-migration.json';
 import { updateChannel } from './version';
 import { assetName, type DesktopArtifact } from './manual-installer';
 import type { UpdateChannel, UpdateState } from '../../shared/host/system';
@@ -34,6 +35,7 @@ export class UpdateChecker {
     return this.source;
   }
   private pending?: Promise<UpdateState>;
+  private readonly legacy: boolean;
   private readonly installedChannel: UpdateChannel | undefined;
   constructor(
     private version: string,
@@ -43,28 +45,22 @@ export class UpdateChecker {
     private arch = process.arch,
     private failed: (error: unknown) => void = () => {},
   ) {
-    this.installedChannel = updateChannel(version);
+    const channel = updateChannel(version);
+    this.legacy = channel === 'stable' && version.startsWith('0.1.') && lt(version, migration.base);
+    this.installedChannel = this.legacy ? 'rc' : channel;
     this.state = {
       phase: 'idle',
       currentVersion: version,
-      channels:
-        this.installedChannel && this.installedChannel !== 'stable'
-          ? [this.installedChannel, 'stable']
-          : ['stable'],
       channel: this.installedChannel ?? 'stable',
       message: t('unchecked'),
       releaseUrl: `${desktopApi}/changelog`,
     };
   }
-  check(channel = this.state.channel): Promise<UpdateState> {
-    if (!this.state.channels.includes(channel))
-      return Promise.reject(new Error(t('invalidChannel')));
+  check(channel = this.installedChannel): Promise<UpdateState> {
+    if (channel !== this.installedChannel) return Promise.reject(new Error(t('invalidChannel')));
     if (this.state.activity) return Promise.resolve(this.state);
-    if (this.pending)
-      return this.state.channel === channel
-        ? this.pending
-        : this.pending.then(() => this.check(channel));
-    this.pending = this.checkOnce(channel).finally(() => {
+    if (this.pending) return this.pending;
+    this.pending = this.checkOnce().finally(() => {
       this.pending = undefined;
     });
     return this.pending;
@@ -110,17 +106,17 @@ export class UpdateChecker {
     }
     return JSON.parse(Buffer.concat(chunks).toString());
   }
-  private async checkOnce(channel: UpdateChannel) {
+  private async checkOnce() {
     this.source = undefined;
     this.publish({
       phase: 'checking',
-      channel,
       latestVersion: undefined,
       message: t('checking'),
       releaseUrl: `${desktopApi}/changelog`,
     });
     try {
-      if (!this.installedChannel) throw new Error('Invalid installed client version');
+      const channel = this.installedChannel;
+      if (!channel) throw new Error('Invalid installed client version');
       if (!(
         (this.platform === 'darwin' && ['arm64', 'x64'].includes(this.arch)) ||
         (this.platform === 'win32' && this.arch === 'x64')
@@ -140,16 +136,16 @@ export class UpdateChecker {
       const targetChannel = updateChannel(version);
       if (
         !targetChannel ||
+        (this.legacy && version !== migration.releaseVersion) ||
         release.channel !== targetChannel ||
         release.tag !== `v${version}` ||
         !gt(version, this.version)
       )
         throw new Error('Invalid desktop release version or channel');
-      // The service can recommend stable to a preview client. Require a separate
-      // stable check before that package can become a download target.
+      // Older service responses can suggest stable when a preview channel is empty.
       if (targetChannel !== channel) {
         if (targetChannel === 'stable')
-          return this.publish({ phase: 'current', message: t('stableOffered') });
+          return this.publish({ phase: 'current', message: t('noUpdate') });
         throw new Error('Unexpected desktop update channel');
       }
       const asset = release.artifact;

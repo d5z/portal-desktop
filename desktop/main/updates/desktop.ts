@@ -1,6 +1,7 @@
 import { t } from '../locales/updates';
 import { sendDesktopEvent } from '../app/events';
-import { app, net, type BrowserWindow } from 'electron';
+import { clientVersion } from '../app/branding';
+import { net, type BrowserWindow } from 'electron';
 import { type ClientErrorLog } from '../app/error-log';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
@@ -17,9 +18,8 @@ export function registerDesktopUpdates(options: {
   shutdown(target: string, handoff?: () => Promise<void>): Promise<void>;
 }) {
   const { handle, exclusive, directory, errorLog, window: getWindow, isQuitting } = options;
-  const version = app.getVersion() + (process.env.PORTAL_DESKTOP_RELEASE_SUFFIX || '');
   const updates = new UpdateChecker(
-    version,
+    clientVersion(),
     net.fetch.bind(net) as typeof fetch,
     (state) => {
       const window = getWindow();

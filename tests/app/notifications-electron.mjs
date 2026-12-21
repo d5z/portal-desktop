@@ -17,7 +17,13 @@ try {
   await page.locator('#options-trigger').click();
   const version = await app.evaluate(({ app }) => app.getVersion());
   await page.getByText(`v${version}`, { exact: true }).waitFor();
-  assert.equal(await page.locator('#client-version').textContent().then(text => text.trim()), `v${version}`);
+  const { currentVersion } = await page.evaluate(() => window.beings.updateState());
+  const [base, suffix] = currentVersion.split('-');
+  assert.equal(base, version);
+  if (suffix) {
+    const [channel, number] = suffix.split('.');
+    await page.locator('#client-version').getByText((channel === 'rc' ? 'RC ' : 'Beta ') + number).waitFor();
+  } else assert.equal(await page.locator('#client-version').textContent(), `v${version}`);
   await mkdir('output/playwright', { recursive: true });
   await page.screenshot({ path: 'output/playwright/client-version-menu.png' });
   await page.locator('#client-settings-button').click();

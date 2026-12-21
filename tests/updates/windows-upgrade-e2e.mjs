@@ -58,7 +58,11 @@ const make = path.resolve(process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out', 'make
 const setups = (await readdir(make)).filter(name => /setup\.exe$/i.test(name));
 assert.equal(setups.length, 1, 'Build the current Setup with pnpm run make first.');
 const releaseVersion = bundle.releaseVersion ?? pkg.version;
-const setup = path.join(make, setups[0]), asset = `portal-desktop-${releaseVersion}-windows-x64-Setup.exe`;
+// Old GitHub clients only accept the numeric alias. The installed app must still be RC.
+const legacy = historicalSetup && /^0\.1\.(?:[0-9]|1[0-9]|2[01])$/.test(previous);
+if (legacy) assert.equal(releaseVersion, '0.1.22-rc.4');
+const offeredVersion = legacy ? pkg.version : releaseVersion;
+const setup = path.join(make, setups[0]), asset = `portal-desktop-${offeredVersion}-windows-x64-Setup.exe`;
 const sums = `${sha(await readFile(setup))}  ${asset}\n`;
 const installation = await isolateWindowsInstallation(root);
 const env = { ...installation.environment, PORTAL_DESKTOP_USER_DATA: profile };
@@ -169,7 +173,7 @@ try {
   await writeFile(path.join(profile, 'retained.txt'), 'Keep user profile');
   const requestLog = path.join(root, 'release-requests.log');
   await app.evaluate(interceptRelease, {
-    version: releaseVersion, asset, sums, file: setup, requests: requestLog,
+    version: offeredVersion, asset, sums, file: setup, requests: requestLog,
     repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
   });
   const exited = new Promise(resolve => app.process().once('exit', resolve));
@@ -226,7 +230,7 @@ try {
   await assertSingleClientWindow(upgradedPid);
   assert.equal((await json(path.join(service.root, '.portal-connection-status.json'))).pid, state.pid);
   const requests = (await readFile(requestLog, 'utf8')).trim().split('\n');
-  if (historicalSetup && requests[0] === 'latest') assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
+  if (legacy) assert.deepEqual(requests, ['latest', 'checksums', 'installer']);
   else assert.deepEqual(requests, ['updates', 'installer']);
   console.log(`PASS: ${previous} → ${pkg.version}, verified Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
   // A user can also open Setup while the client is still running. Exercise
@@ -261,6 +265,9 @@ try {
   app = await launchDesktop({ executablePath: installed(), env });
   const upgradedPage = await app.firstWindow();
   assert.equal(await app.evaluate(({ app }) => app.getVersion()), pkg.version);
+  const update = await upgradedPage.evaluate(() => window.beings.updateState());
+  assert.equal(update.currentVersion, releaseVersion);
+  assert.equal(update.channel, releaseVersion.split('-')[1]?.split('.')[0] ?? 'stable');
   const notificationSettings = await upgradedPage.evaluate(() => window.beings.notifications());
   assert.equal(notificationSettings.preferences.enabled, false);
   assert.equal(await upgradedPage.evaluate(() => window.beings.appearance()), 'dark');

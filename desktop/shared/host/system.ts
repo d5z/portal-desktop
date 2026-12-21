@@ -12,7 +12,6 @@ export type UpdateChannel = 'stable' | 'beta' | 'rc';
 export interface UpdateState {
   phase: 'idle' | 'checking' | 'available' | 'current' | 'unavailable';
   currentVersion: string;
-  channels: UpdateChannel[];
   channel: UpdateChannel;
   latestVersion?: string;
   message: string;

@@ -1,0 +1,25 @@
+.version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc,
+.beta {
+  padding: 1px 5px;
+  border-radius: var(--radius-compact);
+  font-size: var(--font-caption);
+  font-weight: 600;
+  line-height: 1.45;
+  background: color-mix(in srgb, currentcolor 11%, transparent);
+}
+
+.rc {
+  color: light-dark(#984500, #ffb66d);
+}
+
+.beta {
+  color: light-dark(#6939a6, #cfadff);
+}

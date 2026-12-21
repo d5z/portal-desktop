@@ -369,7 +369,6 @@ export const messages = {
   front: { en: 'Bring All to Front', zh: '前置全部窗口' },
   close: { en: 'Close', zh: '关闭' },
   help: { en: 'Help', zh: '帮助' },
-  stableRelease: { en: 'Stable', zh: '正式版' },
   checkForUpdates: { en: 'Check for Updates…', zh: '检查更新…' },
   exitMacosFullScreenAndTry: {
     en: 'Exit macOS full screen and try again.',

@@ -3,6 +3,7 @@ import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
 import type { CSSProperties } from 'react';
+import styles from './update-progress.module.scss';
 import type { UpdateChannel, UpdateState } from '../../../shared/host/system';
 
 const stages = localized((): Record<NonNullable<UpdateState['activity']>['phase'], string> => ({
@@ -13,6 +14,20 @@ const stages = localized((): Record<NonNullable<UpdateState['activity']>['phase'
   ready: t('downloadCompleteClickToInstall'),
   installing: t('stoppingPortalBeforeInstallation'),
 }));
+
+export function ClientVersion({ version }: { version: string }) {
+  const [base, preview] = version.split('-');
+  const [channel, number] = preview?.split('.') ?? [];
+  if (channel !== 'rc' && channel !== 'beta') return <>v{version}</>;
+  return (
+    <span className={styles.version} title={version}>
+      v{base}
+      <span className={styles[channel]}>
+        {channel === 'rc' ? 'RC' : 'Beta'} {number}
+      </span>
+    </span>
+  );
+}
 
 export function UpdateMenu({
   state,
@@ -27,43 +42,40 @@ export function UpdateMenu({
   onDownload: () => void;
   onInstall: () => void;
 }) {
-  const channels = state?.channels ?? (['stable'] as const);
-  const pending = checking ?? (state?.phase === 'checking' ? state.channel : undefined);
-  return channels.map((channel, index) => {
-    const selected = channel === (state?.channel ?? 'stable');
-    const activity = selected ? state?.activity : undefined;
-    const available = selected && state?.phase === 'available' && !pending;
-    const name = channel === 'beta' ? 'Beta' : 'RC';
-    let label;
-    if (pending === channel) label = t('checkingForUpdates');
-    else if (activity) {
-      if (activity.phase === 'ready') label = t('installUpdate');
-      else label = activity.phase === 'installing' ? t('installing') : t('downloadingUpdate');
-    } else if (available) {
-      if (channels.length === 1) label = t('downloadUpdate');
-      else label = channel === 'stable' ? t('downloadStable') : t('downloadChannel', { name });
-    } else if (channels.length === 1) label = t('checkForUpdates');
-    else
-      label = channel === 'stable' ? t('checkStableUpdates') : t('checkChannelUpdates', { name });
-    return (
-      <button
-        type="button"
-        key={channel}
-        id={index === 0 ? 'check-updates' : 'check-stable-updates'}
-        data-update-channel={channel}
-        disabled={!state || !!pending || (!!state.activity && activity?.phase !== 'ready')}
-        onClick={() => {
-          if (activity?.phase === 'ready') onInstall();
-          else if (available) onDownload();
-          else onCheck(channel);
-        }}
-      >
-        <Icon name="menu-update" className="options-icon" />
-        <span>{label}</span>
-        {available && <small>v{state.latestVersion}</small>}
-      </button>
-    );
-  });
+  const channel = state?.channel ?? 'stable';
+  const pending = checking || state?.phase === 'checking';
+  const activity = state?.activity;
+  const available = !activity && state?.phase === 'available' && !pending;
+  let label;
+  if (pending) label = t('checkingForUpdates');
+  else if (activity) {
+    if (activity.phase === 'ready') label = t('installUpdate');
+    else label = activity.phase === 'installing' ? t('installing') : t('downloadingUpdate');
+  } else if (available) label = t('downloadUpdate');
+  else if (channel === 'stable') label = t('checkForUpdates');
+  else label = t('checkChannelUpdates', { name: channel === 'beta' ? 'Beta' : 'RC' });
+  const target = activity?.version ?? (available ? state.latestVersion : undefined);
+  return (
+    <button
+      type="button"
+      id="check-updates"
+      data-update-channel={channel}
+      disabled={!state || !!pending || (!!activity && activity.phase !== 'ready')}
+      onClick={() => {
+        if (activity?.phase === 'ready') onInstall();
+        else if (available) onDownload();
+        else onCheck(channel);
+      }}
+    >
+      <Icon name="menu-update" className="options-icon" />
+      <span>{label}</span>
+      {target && (
+        <small>
+          <ClientVersion version={target} />
+        </small>
+      )}
+    </button>
+  );
 }
 
 export function UpdateProgress({

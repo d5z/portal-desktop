@@ -1,4 +1,5 @@
 import { showConfirmation } from '../app/confirmation';
+import { clientVersion } from '../app/branding';
 import { t } from '../locales/portal';
 import { sendDesktopEvent } from '../app/events';
 import { app, net, type BrowserWindow } from 'electron';
@@ -903,7 +904,7 @@ export async function createPortalController(options: {
         title,
         stage,
         intent,
-        clientVersion: app.getVersion(),
+        clientVersion: clientVersion(),
         fromClientVersion,
         targetPortalVersion,
         configuredBinary: store.settings.portalBinary,

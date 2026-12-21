@@ -2,14 +2,19 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { parseReleaseTag } from './release-tag.mjs';
+import { githubMigration, parseReleaseTag } from './release-tag.mjs';
 import targets from './release-targets.json' with { type: 'json' };
 
-const [input, output, inputVersion, layout] = process.argv.slice(2);
-if (!input || !output || !inputVersion || (layout && !['target', 'legacy'].includes(layout))) {
-  throw new Error('Usage: stage-release.mjs artifacts output <tag|version> [target|legacy]');
+const args = process.argv.slice(2);
+const migration = args.at(-1) === '--github-migration';
+if (migration) args.pop();
+const [input, output, inputVersion, layout] = args;
+if (!input || !output || !inputVersion || args.length > 4 || (layout && !['target', 'legacy'].includes(layout))) {
+  throw new Error('Usage: stage-release.mjs artifacts output <tag|version> [target|legacy] [--github-migration]');
 }
-const { base, version } = parseReleaseTag(inputVersion.startsWith('v') ? inputVersion : 'v' + inputVersion);
+const tag = inputVersion.startsWith('v') ? inputVersion : 'v' + inputVersion;
+const { base, version } = migration ? githubMigration(tag) : parseReleaseTag(tag);
+const assetVersion = migration ? base : version;
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 async function files(root) {
   const result = [];
@@ -57,16 +62,16 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 `, zip, platform], { encoding: 'utf8' }));
   if (archive.manifest !== sha(await readFile(metadata))) throw new Error(`${label} packaged manifest mismatch`);
   if (archive.binary !== bundle.sha256) throw new Error(`${label} engine checksum mismatch`);
-  await copyFile(zip, path.join(output, `portal-desktop-${version}-${label}.zip`));
+  await copyFile(zip, path.join(output, `portal-desktop-${assetVersion}-${label}.zip`));
   await copyFile(metadata, path.join(output, `runtime-bundle-${label}.json`));
   if (platform === 'darwin') {
     // The native build checks DMG installation and ZIP parity before upload.
     const dmg = exactlyOne(contents.filter(f => f.endsWith('.dmg')), 'macOS DMG');
-    await copyFile(dmg, path.join(output, `portal-desktop-${version}-${label}.dmg`));
+    await copyFile(dmg, path.join(output, `portal-desktop-${assetVersion}-${label}.dmg`));
   }
   if (platform === 'win32') {
     const setup = exactlyOne(contents.filter(f => /setup\.exe$/i.test(f)), 'Windows Setup');
-    await copyFile(setup, path.join(output, `portal-desktop-${version}-${label}-Setup.exe`));
+    await copyFile(setup, path.join(output, `portal-desktop-${assetVersion}-${label}-Setup.exe`));
   }
 }
 const sums = [];

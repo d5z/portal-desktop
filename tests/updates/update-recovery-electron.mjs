@@ -63,13 +63,14 @@ try {
       if (address.startsWith('https://beings.town/api/v1/desktop/updates?')) {
         globalThis.updateQuery = Object.fromEntries(new URL(address).searchParams);
         await new Promise(resolve => { globalThis.releaseCheck = resolve; });
+        if (!globalThis.offerPreview) return Response.json({ update_available: false });
         const mac = process.platform === 'darwin';
         return Response.json({ update_available: true, release: {
-          version: '99.0.0', tag: 'v99.0.0', channel: 'stable',
+          version: '99.0.0-rc.2', tag: 'v99.0.0-rc.2', channel: 'rc',
           artifact: { asset_id: 'fixture', platform: process.platform, arch: process.arch,
-            name: mac ? 'portal-desktop-99.0.0-macos-' + process.arch + '.zip' : 'portal-desktop-99.0.0-windows-x64-Setup.exe',
+            name: mac ? 'portal-desktop-99.0.0-rc.2-macos-' + process.arch + '.zip' : 'portal-desktop-99.0.0-rc.2-windows-x64-Setup.exe',
             kind: mac ? 'archive' : 'installer', size: 42, sha256: 'a'.repeat(64),
-            download_url: 'https://beings.town/api/v1/desktop/releases/v99.0.0/assets/fixture/download' },
+            download_url: 'https://beings.town/api/v1/desktop/releases/v99.0.0-rc.2/assets/fixture/download' },
         } });
       }
       if (address.startsWith('https://fixture.invalid/') && process.env.RECOVERY_OFFLINE !== '1')
@@ -238,29 +239,31 @@ try {
       await cancelled;
       assert.equal(await app.evaluate(() => globalThis.stagedInstallers || 0), 0);
       const preview = await page.evaluate(() => window.beings.updateState());
-      assert.deepEqual(preview.channels, ['rc', 'stable']);
+      assert.equal(preview.channel, 'rc');
+      assert.match(preview.currentVersion, /-rc\.1$/);
+      assert.equal((await page.evaluate(() => window.beings.diagnostics())).version, preview.currentVersion);
       if (process.platform === 'darwin') {
-        const choices = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items
-          .find(item => ['Help', '帮助'].includes(item.label))?.submenu.items
-          .find(item => item.submenu)?.submenu.items.map(item => item.label));
-        const locale = await page.evaluate(() => window.beings.locale);
-        assert.deepEqual(choices, ['RC', locale === 'en' ? 'Stable' : '正式版']);
+        const help = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items
+          .find(item => ['Help', '帮助'].includes(item.label))?.submenu.items.map(item => !!item.submenu));
+        assert.deepEqual(help, [false]);
       }
       assert.equal(preview.phase, 'current');
       assert.equal(await app.evaluate(() => globalThis.updateQuery.channel), 'rc');
-      const checking = page.evaluate(() => window.beings.checkUpdates('stable'));
+      await assert.rejects(page.evaluate(() => window.beings.checkUpdates('stable')));
+      await app.evaluate(() => { globalThis.offerPreview = true; });
+      const checking = page.evaluate(() => window.beings.checkUpdates());
       await page.waitForFunction(async () => (await window.beings.updateState()).phase === 'checking');
       const query = await app.evaluate(() => globalThis.updateQuery);
       assert.equal(query.current_version, preview.currentVersion);
-      assert.equal(query.channel, 'stable');
-      const downloads = page.evaluate(() => Promise.all([window.beings.downloadUpdate('99.0.0'), window.beings.downloadUpdate('99.0.0')]));
+      assert.equal(query.channel, 'rc');
+      const downloads = page.evaluate(() => Promise.all([window.beings.downloadUpdate('99.0.0-rc.2'), window.beings.downloadUpdate('99.0.0-rc.2')]));
       // Ensure both renderer IPC calls are delivered before resolving metadata.
       await page.evaluate(() => window.beings.snapshot());
       await app.evaluate(() => globalThis.releaseCheck());
       await checking; await downloads;
       assert.equal(await app.evaluate(() => globalThis.stagedInstallers), 1);
       assert.deepEqual(await app.evaluate(() => globalThis.stagedTarget), {
-        version: '99.0.0', url: 'https://beings.town/api/v1/desktop/releases/v99.0.0/assets/fixture/download',
+        version: '99.0.0-rc.2', url: 'https://beings.town/api/v1/desktop/releases/v99.0.0-rc.2/assets/fixture/download',
       });
       assert.equal((await page.evaluate(() => window.beings.updateState())).activity.phase, 'ready');
       await app.evaluate(() => { globalThis.failHandoff = true; });
@@ -276,7 +279,7 @@ try {
         if (!/closed|destroyed/i.test(String(error))) throw error;
       });
       await closed; await installing; app = undefined;
-      assert.equal((await json(installFile)).target, '99.0.0');
+      assert.equal((await json(installFile)).target, '99.0.0-rc.2');
       console.log('PASS: concurrent downloads, cancellation during metadata, failed handoff and successful in-app retry');
       continue;
     }

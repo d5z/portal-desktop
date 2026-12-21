@@ -207,7 +207,7 @@ describe('trusted desktop IPC', () => {
       const appearance = await loadAppearance(directory, () => null);
       const changed = vi.fn();
       const updateState: Awaited<ReturnType<DesktopAPI['updateState']>> = {
-        phase: 'idle', currentVersion: '1.0.0-rc.1', channels: ['rc', 'stable'], channel: 'rc', message: '', releaseUrl: '',
+        phase: 'idle', currentVersion: '1.0.0-rc.1', channel: 'rc', message: '', releaseUrl: '',
       };
       handle('beings:update-state', () => updateState);
       handle('beings:check-updates', channel => ({ ...updateState, channel: channel ?? updateState.channel }));
@@ -222,7 +222,7 @@ describe('trusted desktop IPC', () => {
       expect(api).not.toHaveProperty('invoke');
       expect(await api.appearance()).toBe('light');
       expect(await api.updateState()).toEqual(updateState);
-      expect(await api.checkUpdates('stable')).toMatchObject({ channel: 'stable' });
+      expect(await api.checkUpdates('rc')).toMatchObject({ channel: 'rc' });
       await api.downloadUpdate('1.0.0');
       expect(download).toHaveBeenCalledWith('1.0.0');
       expect(await api.language!()).toBe('system');
