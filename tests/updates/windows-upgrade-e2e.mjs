@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
@@ -243,9 +243,15 @@ try {
   if (legacy) {
     assert.equal(sha(await readFile(baselineExe)), sha(await readFile(installed)));
     await assert.rejects(access(path.join(installation.desktop, 'Being.lnk')), { code: 'ENOENT' });
-    const menuLink = path.join(installation.programs, 'Being.lnk');
-    const target = await powershell(`(New-Object -ComObject WScript.Shell).CreateShortcut(${psQuote(menuLink)}).TargetPath`);
-    assert.equal(target.toLowerCase(), installed.toLowerCase());
+    // Read the Unicode shell link. WScript loses non-ANSI characters and
+    // the shell can expand the runner's short TEMP directory name.
+    const target = await powershell(`
+      $programs = (New-Object -ComObject Shell.Application).NameSpace(${psQuote(installation.programs)})
+      $shortcut = $programs.ParseName('Being.lnk')
+      if (!$shortcut -or !$shortcut.IsLink) { throw 'Missing Being start menu shortcut' }
+      [Console]::Write($shortcut.GetLink.Path)
+    `);
+    assert.equal((await realpath(target)).toLowerCase(), (await realpath(installed)).toLowerCase());
   }
   console.log(`PASS: ${previous} → ${pkg.version}, verified Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
   // A user can also open Setup while the client is still running. Exercise
