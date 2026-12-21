@@ -412,11 +412,17 @@ try {
     await desktop.waitForTimeout(60);
   }
   await placeholder.waitFor();
-  await placeholder.evaluate(async node => {
+  // A wheel event or a measured row above the placeholder can still move the viewport.
+  // Start the shift measurement only once the placeholder straddles the reading boundary.
+  await desktop.waitForFunction(async () => {
+    const node = document.querySelector('[data-history-seq="393"] .attachment-fallback');
+    if (!node) return false;
     const el = node.closest('#messages');
-    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top
+    const delta = () => node.getBoundingClientRect().top - el.getBoundingClientRect().top
       - parseFloat(getComputedStyle(el).scrollPaddingTop) + 12;
+    el.scrollTop += delta();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return node.isConnected && Math.abs(delta()) < 1;
   });
   const next = desktop.locator('[data-history-seq="394"]');
   const y = await next.evaluate(node => node.getBoundingClientRect().top);
