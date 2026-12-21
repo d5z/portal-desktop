@@ -24,7 +24,7 @@ const result = await build({
 });
 await writeFile(
   "out/web-static/web-config.json",
-  JSON.stringify({ mode: "static", apiBase, portalBase: process.env.PORTAL_WEB_PUBLIC_URL, accountBase: process.env.BEING_HOME_BASE_URL, clientId: process.env.PORTAL_WEB_CLIENT_ID }, null, 2) + "\n",
+  JSON.stringify({ mode: "static", apiBase, townOrigin: process.env.WEB_TOWN_ORIGIN || undefined, directPortal: process.env.WEB_DIRECT_PORTAL === "1" || undefined, portalBase: process.env.PORTAL_WEB_PUBLIC_URL, accountBase: process.env.BEING_HOME_BASE_URL, clientId: process.env.PORTAL_WEB_CLIENT_ID }, null, 2) + "\n",
 );
 await copyFile("web/being-home-login.md", "out/web-static/being-home-login.md");
 await copyFile("web/README.md", "out/web-static/DEPLOY.md");

@@ -1,6 +1,6 @@
 import { desktopURL, type DesktopTicket } from './desktop-ticket';
 import { appMethods, computerMethod } from './app-routes';
-import { PortalError, portalRequest } from './portal';
+import { PortalError, portalFileContent, portalRequest } from './portal';
 import { loadDeployment } from './deployment';
 import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
 import {
@@ -112,6 +112,7 @@ export async function appIdentity(connection: WebConnection, signal: AbortSignal
   const profile = me.being.id;
   return {
     user: { id: account.user },
+    lifecycle: me.lifecycle as HomeIdentity['lifecycle'],
     being: { id: typeof profile === 'string' ? profile : '', display_name: me.being.display_name },
     computer_enabled:
       typeof me.computer_enabled === 'boolean'
@@ -203,23 +204,23 @@ export async function fileBlob(
   connection: WebConnection,
   path: string,
   signal: AbortSignal,
-  before: HomeIdentity,
+  before: Pick<HomeIdentity, 'user' | 'being' | 'lifecycle'>,
   preview: boolean,
 ) {
   const safe = workspacePath(path);
   if (before.lifecycle && before.lifecycle.filesystem !== 'enabled')
     throw Error(t('homeUnavailable'));
-  const response = await fetch(
-    HOME_BASE_URL + '/v1/me/files/content?' + new URLSearchParams({ path: safe }),
-    {
-      credentials: 'include',
-      redirect: 'error',
-      cache: 'no-store',
-      referrerPolicy: 'no-referrer',
-      signal,
-    },
-  );
-  if (!response.ok || !response.body) throw Error(t('homeUnavailable'));
+  const account = connection.portalAccount;
+  const response = account
+    ? await portalFileContent(account.portal, account.user, safe, signal)
+    : await fetch(HOME_BASE_URL + '/v1/me/files/content?' + new URLSearchParams({ path: safe }), {
+        credentials: 'include',
+        redirect: 'error',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        signal,
+      });
+  if (!response?.ok || !response.body) throw Error(t('homeUnavailable'));
   let size = 0;
   const blob = preview
     ? await new Response(
@@ -234,7 +235,7 @@ export async function fileBlob(
         ),
       ).blob()
     : await response.blob();
-  const after = await identity(connection, signal);
+  const after = await appIdentity(connection, signal);
   if (before.user.id !== after.user.id || before.being?.id !== after.being?.id)
     throw Error(t('homeMismatch'));
   return { path: safe, name: safe.split('/').pop()!, blob };
@@ -250,7 +251,7 @@ export async function readFile(
     connection,
     path,
     signal,
-    owner ?? (await identity(connection, signal)),
+    owner ?? (await appIdentity(connection, signal)),
     true,
   );
   return { ...file, bytes: new Uint8Array(await blob.arrayBuffer()) };

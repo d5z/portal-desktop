@@ -30,13 +30,25 @@ import type { TownModel } from '../desktop/renderer/town/models/town';
 
 const WebModelSettings = lazy(() => import('./model-settings'));
 
+function useSettingsMedia(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const sync = () => setMatches(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, [query]);
+  return matches;
+}
+
 export function WebSettings({
   close,
   installation,
   connection,
   town,
   pairPrompt,
-  selected,
+  selected: requestedTab,
   select,
   appearance,
   wake,
@@ -58,6 +70,11 @@ export function WebSettings({
   const { locales, preference } = useLocale();
   const [detail, setDetail] = useState<SettingsDetail | null>(null);
   const [saving, setSaving] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const compact = useSettingsMedia('(max-width: 720px)');
+  const landscapePhone = useSettingsMedia('(pointer: coarse) and (max-height: 480px)');
+  const hideShortcuts = compact || landscapePhone;
+  const selected = hideShortcuts && requestedTab === 'shortcuts' ? 'general' : requestedTab;
   const busy = saving || (selected === 'town' && town.pairing.busy && !town.pairing.autoPairId);
   useEffect(() => {
     if (selected !== 'town') return;
@@ -67,14 +84,6 @@ export function WebSettings({
     };
   }, [selected, town]);
   const [query, setQuery] = useState('');
-  const [compact, setCompact] = useState(() => matchMedia('(max-width:720px)').matches);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    const media = matchMedia('(max-width:720px)');
-    const sync = () => setCompact(media.matches);
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
   useEffect(() => {
     const tab = document.getElementById('settings-tab-' + selected);
     if (!tab || query) return;
@@ -89,11 +98,11 @@ export function WebSettings({
     return () => observer.disconnect();
   }, [compact, selected, query]);
   const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
-    (item) => item.id !== 'portal' && item.id !== 'work-agents',
+    (item) =>
+      item.id !== 'portal' && item.id !== 'work-agents' && !(hideShortcuts && item.id === 'shortcuts'),
   );
   const shortLabels: Record<string, string> = {
     appearance: t('appearance'),
-    shortcuts: web('shortcuts'),
   };
   const matches = tabs.filter((item) =>
     item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),

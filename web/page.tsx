@@ -1,5 +1,5 @@
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
-import { defaultThemes } from '../desktop/shared/theme';
+import { activeDesktopTheme, defaultThemes, readBeingThemeProposal } from '../desktop/shared/theme';
 import { BeingOrb } from '../desktop/renderer/app/components/being-orb';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { t as appText } from '../desktop/renderer/locales/app';
@@ -449,6 +449,20 @@ function Workspace({
       data.revision !== revisionRef.current
     )
       return;
+    if (data.type === 'beings:apply-theme-proposal') {
+      const proposal = readBeingThemeProposal(data.proposal);
+      if (!proposal) return;
+      const { variant, surface, foreground, accent } = proposal;
+      const current = activeDesktopTheme(appearance.themePreferences, variant);
+      void appearance
+        .changeDesktopTheme({
+          variant,
+          theme: { ...current, surface, foreground, ink: foreground, accent },
+          activate: true,
+        })
+        .then(() => notify(appText('themeApplied')));
+      return;
+    }
     if (data.type === 'beings:letter-request') sendLetter();
     if (
       data.type === 'beings:open-letter' &&

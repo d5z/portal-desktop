@@ -20,12 +20,11 @@ import {
   type ConnectorResourceMethod,
 } from '../desktop/shared/home/connectors';
 import {
-  HOME_BASE_URL,
   type HomeConnectorPreview,
   type HomeConnectorEnableState,
 } from '../desktop/shared/home/api';
 import type { WebConnection } from './connection';
-import { currentConnection, homeRequest, identity, installURL } from './home';
+import { appHome, appIdentity, appRequest, currentConnection, installURL } from './home';
 import { t } from './locales';
 
 type Props = ComponentProps<typeof ConnectorCard>;
@@ -38,11 +37,24 @@ function createSession(
   signal: AbortSignal,
   retry: () => void,
 ): Session {
-  const active = () => !signal.aborted && currentConnection(connection);
+  const active = () =>
+    !signal.aborted &&
+    (connection.portalAccount
+      ? connection.portalAccount.user === account
+      : currentConnection(connection));
   const context = { session: 1, endpoint: connection.endpoint, account, canWriteFiles: false };
   const listeners = new Set<() => void>();
+  let verifying: Promise<boolean> | undefined;
   const client: BrowserConnectorClient = {
     connection: { endpoint: connection.endpoint, being: connection.name },
+    verifyPortalBeing: connection.portalAccount
+      ? () =>
+          (verifying ??= appIdentity(connection, signal)
+            .then((me) => me.user.id === account)
+            .finally(() => {
+              verifying = undefined;
+            }))
+      : undefined,
     chatReauthorizationIntents: new Map(),
     resources: {
       context: async () => context,
@@ -55,10 +67,10 @@ function createSession(
         if (ctx !== context || !active() || !connectorResourceMethods(path)?.includes(method))
           throw Error(t('homeMismatch'));
         if (method !== 'GET') {
-          const me = await identity(connection, signal);
+          const me = await appIdentity(connection, signal);
           if (me.user.id !== account || !active()) throw Error(t('homeMismatch'));
         }
-        return homeRequest<T>(path, signal, method, body);
+        return appRequest<T>(connection, path, signal, method, body);
       },
     },
   };
@@ -74,7 +86,7 @@ function createSession(
     if (refreshing || !active()) return;
     refreshing = true;
     try {
-      const me = await identity(connection, signal);
+      const me = await appIdentity(connection, signal);
       if (me.user.id !== account) {
         retry();
         return;
@@ -123,7 +135,7 @@ function createSession(
       },
       async connectorCard(action, operation) {
         if (operation === 'read')
-          return runChatConnectorAction(client, action, operation, active).catch(() => null);
+          return runChatConnectorAction(client, action, operation, active).catch(() => undefined);
         if (
           !active() ||
           (action.kind !== 'connect' && action.kind !== 'reauthorize') ||
@@ -208,7 +220,14 @@ export function WebConnectorSession({
   useEffect(() => {
     const controller = new AbortController();
     const retry = () => setAttempt((n) => n + 1);
-    void identity(connection, controller.signal)
+    if (connection.portalAccount) {
+      // Each read checks the live Portal identity before resolving card data.
+      setSession(
+        createSession(connection, connection.portalAccount.user, controller.signal, retry),
+      );
+      return () => controller.abort();
+    }
+    void appIdentity(connection, controller.signal)
       .then((me) => {
         if (!controller.signal.aborted)
           setSession(createSession(connection, me.user.id, controller.signal, retry));
@@ -239,6 +258,7 @@ export function WebConnectorCard(props: Props) {
   if (session?.active()) return <ConnectorCard {...props} bridge={session.bridge} />;
   const action = props.entries[0]?.action;
   if (!action) return <ConnectorCard {...props} />;
+  if (connection?.portalAccount) return null;
   const connect = action.kind === 'connect';
   return (
     <div className="chat-connector-card web-home-card">
@@ -254,7 +274,7 @@ export function WebConnectorCard(props: Props) {
         <a
           target="_blank"
           rel="noreferrer"
-          href={connect ? installURL(connection, action.releaseId) : HOME_BASE_URL}
+          href={connect ? installURL(connection, action.releaseId) : appHome(connection)}
         >
           {t('openHome')} ↗
         </a>

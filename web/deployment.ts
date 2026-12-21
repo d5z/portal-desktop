@@ -5,7 +5,7 @@ export interface WebDeployment {
   mode: 'server' | 'static';
   apiBase: string;
   townOrigin?: string;
-  portal?: { base: string; home: string; clientId?: string };
+  portal?: { base: string; home: string; direct?: boolean; clientId?: string };
 }
 export function parseDeployment(value: unknown, origin: string): WebDeployment {
   const data = value as Record<string, unknown> | null;
@@ -45,9 +45,18 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
   if (data.portalBase !== undefined) {
     const base = siteBase(String(data.portalBase));
     if (new URL(base).origin !== origin) throw Error(t('invalidSiteApiUrl'));
+    const home = siteBase(String(data.accountBase ?? HOME_BASE_URL));
+    const direct = data.mode === 'static' && data.directPortal === true;
+    if (
+      direct &&
+      new URL(home).origin !== origin &&
+      !(base === 'https://www.meetbeing.com/being-web/' && home === HOME_BASE_URL + '/')
+    )
+      throw Error(t('invalidSiteApiUrl'));
     portal = {
+      ...(direct && { direct }),
       base,
-      home: siteBase(String(data.accountBase ?? HOME_BASE_URL)),
+      home,
       clientId: typeof data.clientId === 'string' ? data.clientId : undefined,
     };
   }

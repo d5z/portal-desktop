@@ -42,10 +42,8 @@
     margin: 16px 0 0;
     font-size: 13px;
     text-align: center;
-    @media (min-height: 540px) {
-      position: absolute;
-      bottom: calc(20px + env(safe-area-inset-bottom));
-    }
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -118,9 +116,6 @@
       padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
       @media (max-height: 640px) {
         padding-block: calc(92px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
-        .notice {
-          position: static;
-        }
       }
     }
 

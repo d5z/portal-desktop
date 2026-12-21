@@ -24,6 +24,8 @@
     "build:web": "node scripts/build-web.mjs",
     "start:web": "node scripts/start-web.mjs",
     "package:web": "node scripts/package-web.mjs",
+    "deploy:web:dev": "node scripts/deploy-web.mjs dev",
+    "deploy:web:prod": "node scripts/deploy-web.mjs prod",
     "package:web:static": "node scripts/package-web-static.mjs",
     "check": "pnpm run typecheck && vitest run tests/i18n.test.ts tests/architecture.test.ts && pnpm run lint && pnpm run format:check",
     "typecheck": "tsc --noEmit && tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --types node plugins/sdk/index.d.ts",

@@ -55,14 +55,9 @@
     .settings-item {
       flex-wrap: wrap;
     }
-    .settings-item-control,
-    .desktop-theme-toolbar {
+    .settings-item-control {
       max-width: 100%;
       min-width: 0;
-    }
-    .desktop-theme-toolbar {
-      width: auto;
-      flex-wrap: wrap;
     }
   }
 }
@@ -179,6 +174,79 @@
     .ui-segments > button {
       flex-shrink: 0;
       min-height: 44px;
+    }
+    #settings-panel-appearance {
+      #settings-appearance {
+        display: none;
+      }
+      .appearance-settings-group {
+        margin-top: 0;
+      }
+      #desktop-theme-panel {
+        .settings-item {
+          grid-template-columns: minmax(0, 1fr) min(56%, 200px);
+          gap: 4px 12px;
+          padding: 8px 12px;
+        }
+        .settings-item-control {
+          justify-content: flex-end;
+        }
+        .desktop-theme-select {
+          width: 100%;
+          min-width: 0;
+          min-height: 44px;
+          text-overflow: ellipsis;
+        }
+        .settings-item:has(.desktop-theme-toolbar) {
+          grid-template-columns: minmax(0, 1fr) auto auto;
+          gap: 4px;
+          padding-block: 4px 12px;
+          .settings-item-control,
+          .desktop-theme-toolbar {
+            display: contents;
+          }
+          .desktop-theme-icon {
+            width: 44px;
+            height: 44px;
+          }
+          #theme-toggle {
+            grid-column: 1 / -1;
+          }
+        }
+        .settings-item:has(.desktop-theme-color) {
+          grid-template-columns: minmax(0, 1fr) auto;
+          .settings-item-copy {
+            display: contents;
+          }
+          small {
+            grid-area: 2 / 1 / auto / -1;
+          }
+        }
+        .desktop-theme-color {
+          min-height: 44px;
+          gap: 8px;
+          output {
+            min-width: 7.5ch;
+            font-size: var(--font-sm);
+          }
+          input {
+            width: 40px;
+            height: 32px;
+          }
+        }
+      }
+      #reading-size {
+        height: 44px;
+        margin-block: 0;
+      }
+      .reading-setting-footer {
+        flex-wrap: wrap;
+        gap: 4px;
+        button {
+          margin-inline-start: auto;
+          min-height: 44px;
+        }
+      }
     }
     #settings-panel-general {
       .settings-section-card {

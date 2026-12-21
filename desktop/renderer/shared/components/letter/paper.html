@@ -1,5 +1,6 @@
 <section id="web">
   <div id="mast">
+    <button id="language"></button>
     <svg
       id="wordmark"
       aria-hidden="true"
@@ -22,97 +23,68 @@
         />
       </g>
     </svg>
-
     <button id="refresh"></button><button id="manage"></button><button id="logout"></button>
-    <button id="backToChat"></button>
+    <button id="later"></button>
     <button id="skip" hidden></button>
   </div>
+  <div id="desk"></div>
   <div id="stage">
-    <div id="mail">
-      <div id="back"></div>
-      <article id="sheet" class="letter" tabindex="-1">
-        <div class="typeset"></div>
-        <div id="message" role="alert"></div>
-        <div class="actions">
-          <button id="language"></button><button id="close"></button><button id="done"></button>
+    <div id="mail" class="envelope">
+      <div class="lining"></div>
+      <article id="sheet" tabindex="-1" aria-labelledby="recipient" inert>
+        <i id="under"></i>
+        <div class="page upper">
+          <i id="upperShade"></i>
+          <svg class="mark" viewBox="0 0 1818 1591" aria-hidden="true">
+            <use href="#brand-path" />
+          </svg>
+          <h1 id="recipient"></h1>
+          <div id="first"></div>
+        </div>
+        <div id="hinge">
+          <i id="cast"></i>
+          <div id="leaf">
+            <div class="page lower">
+              <div id="second"></div>
+              <footer id="signature"></footer>
+              <div id="message" role="alert"></div>
+              <i id="pageShade"></i>
+              <button id="close" class="closeLetter">
+                <span id="foldLabel"></span
+                ><svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.45"
+                  aria-hidden="true"
+                >
+                  <path d="m4 8 6 6 6-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="page cover" aria-hidden="true">
+              <svg class="mark" viewBox="0 0 1818 1591" aria-hidden="true">
+                <use href="#brand-path" /></svg
+              ><i id="slotShade"></i>
+            </div>
+          </div>
         </div>
       </article>
-      <div id="sachet" aria-hidden="true">
-        <div id="pocket">
-          <div class="bottom"></div>
-          <div class="flap"><div class="lid"></div></div>
-          <div id="press">
-            <svg class="mark" viewBox="0 0 1818 1591" aria-hidden="true">
-              <use href="#brand-path" />
-            </svg>
-          </div>
-          <div id="lip"></div>
-          <div id="rip"><div id="seam"></div></div>
-        </div>
-        <canvas id="curl"></canvas>
-      </div>
-      <button id="pull">
-        <span class="tab">
-          <svg viewBox="0 0 32 16" aria-hidden="true">
-            <path
-              d="M27 8H5m6-6L5 8l6 6"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
+      <div class="pocket" aria-hidden="true">
+        <div class="bottom"></div>
+        <div class="flap"><div class="lid"></div></div>
+        <div class="imprint">
+          <svg class="mark" viewBox="0 0 1818 1591" aria-hidden="true">
+            <use href="#brand-path" />
           </svg>
-        </span>
-      </button>
+        </div>
+        <div class="tornEdge"></div>
+      </div>
+      <canvas id="curl" aria-hidden="true"></canvas>
+      <button id="pull"></button>
     </div>
-    <span id="flutter" role="img" aria-label="Being"
-      ><svg class="mark" viewBox="0 0 1818 1591" aria-hidden="true">
-        <g transform="translate(1070 800) rotate(-32)">
-          <g id="rightFold">
-            <use transform="rotate(32) translate(-1070 -800)" href="#right-wing" />
-          </g>
-          <g id="leftFold">
-            <use transform="rotate(32) translate(-1070 -800)" href="#left-wing" />
-          </g>
-        </g>
-        <use href="#axis" /></svg
-    ></span>
     <div id="hint"></div>
-  </div>
-  <div id="stocks" role="group">
-    <button
-      type="button"
-      data-stock="ivory"
-      aria-keyshortcuts="1"
-      aria-pressed="false"
-      style="--sample: #e5dac7; --face: #fcf6e9; --tag: #b63720"
-    >
-      <span aria-hidden="true"></span></button
-    ><button
-      type="button"
-      data-stock="lake"
-      aria-keyshortcuts="2"
-      aria-pressed="false"
-      style="--sample: #9bb5c6; --face: #bfd4de; --tag: #e96e36"
-    >
-      <span aria-hidden="true"></span></button
-    ><button
-      type="button"
-      data-stock="sage"
-      aria-keyshortcuts="3"
-      aria-pressed="false"
-      style="--sample: #aeb8a1; --face: #d1d8bf; --tag: #894731"
-    >
-      <span aria-hidden="true"></span></button
-    ><button
-      type="button"
-      data-stock="poppy"
-      aria-keyshortcuts="4"
-      aria-pressed="true"
-      style="--sample: #c9553b; --face: #ea7451; --tag: #62263b"
-    >
-      <span aria-hidden="true"></span>
-    </button>
   </div>
 </section>

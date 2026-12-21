@@ -5,7 +5,6 @@ export const messages = {
     en: 'Browse public plugins here. Use the desktop client to import, install, run or manage plugins.',
     zh: '这里展示公开插件。导入、安装、运行和管理本机插件请使用桌面客户端。',
   },
-  shortcuts: { en: 'Shortcuts', zh: '快捷键' },
   searchPlugins: { en: 'Search plugins', zh: '搜索插件' },
   grovePlugins: { en: 'Grove plugins', zh: 'Grove 插件' },
   groveLoadFailed: { en: 'Could not load Grove.', zh: '暂时无法读取 Grove 市集。' },

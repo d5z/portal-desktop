@@ -121,24 +121,20 @@ function WebChat() {
     document.title = t('beingChat');
   }, [language]);
   return connection ? (
-    portal ? (
-      <LetterArchive.Provider
-        value={
-          entry === null
-            ? null
-            : {
-                ...entry,
-                open: () =>
-                  parent.postMessage(
-                    { type: 'beings:open-letter', revision, ...entry },
-                    location.origin,
-                  ),
-              }
-        }
-      >
-        <ChatApp connection={connection} mobileWeb inlineExamples={IntelligentUIExamples} />
-      </LetterArchive.Provider>
-    ) : (
+    <LetterArchive.Provider
+      value={
+        entry === null
+          ? null
+          : {
+              ...entry,
+              open: () =>
+                parent.postMessage(
+                  { type: 'beings:open-letter', revision, ...entry },
+                  location.origin,
+                ),
+            }
+      }
+    >
       <WebConnectorSession connection={connection}>
         <ConnectorCardRenderer.Provider value={WebConnectorCard}>
           <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
@@ -148,7 +144,7 @@ function WebChat() {
           </GenerationQueryContext.Provider>
         </ConnectorCardRenderer.Provider>
       </WebConnectorSession>
-    )
+    </LetterArchive.Provider>
   ) : (
     <p role="status">{t('connectYourBeingInTheWeb')}</p>
   );

@@ -1,0 +1,169 @@
+// Standalone browser fixture. No Home account, application server or OAuth is used.
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { readFile } from 'node:fs/promises';
+
+const entry = await readFile('web/chat.tsx', 'utf8');
+assert.equal(entry.match(/<ChatApp\b/g)?.length, 1);
+assert.match(
+  entry,
+  /<WebConnectorSession\b[^]*?<ConnectorCardRenderer.Provider[^]*?<ChatApp\b[^]*?<\/ConnectorCardRenderer.Provider>[^]*?<\/WebConnectorSession>/,
+);
+
+const release = '11111111-2222-4333-a444-555555555555';
+const home = 'https://dev.beings.town/being-home/';
+const base = 'https://web.example/being-web/';
+const bundle = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+    contents: `
+      import { createRoot } from 'react-dom/client';
+      import { WebConnectorSession, WebConnectorCard } from './web/connector-cards';
+      import { portalConnection } from './web/portal';
+      import { readFile } from './web/home';
+      import { appMethods } from './web/app-routes';
+      import { connectorCards } from './desktop/renderer/chat/models/connector-cards';
+      import { connectorToolResults, connectorInstallReply } from './desktop/shared/chat/connectors';
+      const connection = portalConnection({base: '${base}', home: '${home}', direct:true}, 'user',
+        {stage:'ready', being:'being', name:'Display Name'}, () => {});
+      const payload = { _connector_action_v1: {kind: 'connect', reference: 'being-home-dev/${release}'} };
+      const text = ['\x60\x60\x60json', JSON.stringify(payload), '\x60\x60\x60'].join('\\n');
+      const scene = {sceneId:'a', strict:true};
+      const reply = {...scene, id:'reply',kind:'message',role:'being',text};
+      const actions = connectorToolResults(['kit_market_search'], [{items:[payload]}], []);
+      const run = {...scene, kind:'run',id:'run', end:1,entries:[{connectorActions:actions}]};
+      const cards = items => connectorCards(items, scene).get('reply');
+      const entries = [...cards([reply])].map(([key,value]) => ({key,...value}));
+      window.verify = () => [
+        actions.length, entries.length, cards([run,reply]).size,
+        cards([run,{...reply,text:'Gmail'}]).size,
+        !cards([{...reply,streaming:true}]), !cards([{...reply,sceneId:'b'}]),
+        !cards([{...reply,role:'user'}]), !connectorInstallReply('example\\n'+text),
+        !connectorInstallReply(text.replace('being-home-dev','being-home')),
+        !connectorInstallReply(text.replace('"connect"','"reauthorize"')),
+        !connectorInstallReply(text.replace('"connect"','"enable_tool"')),
+        !connectorInstallReply(text.slice(0,-5)),
+        appMethods('api/v1/me/kit-installations/id/connector-tools/enable-all').join(),
+        appMethods('api/v1/me/kit-connector-enables/id/confirm').join(),
+        appMethods('api/v1/me/kit-connector-enables/id/cancel').length,
+      ];
+      window.preview = async () => new TextDecoder().decode((await readFile(connection,'example.txt',new AbortController().signal)).bytes);
+      createRoot(document.getElementById('root')).render(
+        <WebConnectorSession connection={connection}>
+          <WebConnectorCard entries={entries} onCancel={()=>{}} onRecord={()=>{}} />
+        </WebConnectorSession>);
+    `,
+  },
+  define: { PORTAL_DESKTOP_HOME_DEV: 'true', 'process.env.NODE_ENV': '"production"' },
+  loader: { '.scss': 'empty', '.svg': 'text' },
+  jsx: 'automatic',
+  bundle: true,
+  write: false,
+});
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(4000);
+  let being = 'other';
+  const requests = [];
+  await page.route('**/*', async (route) => {
+    const req = route.request();
+    if (req.url() === base)
+      return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    if (req.method() === 'OPTIONS')
+      return route.fulfill({
+        headers: {
+          'Access-Control-Allow-Origin': new URL(base).origin,
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User',
+        },
+      });
+    const path = req.url().slice((home + 'portal/api/v1/me').length);
+    requests.push([
+      req.method(),
+      path,
+      req.headers()['x-being-expected-user'],
+      req.headers()['x-being-portal'],
+    ]);
+    const headers = {
+      'Access-Control-Allow-Origin': new URL(base).origin,
+      'Access-Control-Allow-Credentials': 'true',
+    };
+    if (!path)
+      return route.fulfill({
+        headers,
+        json: { user: { id: 'user' }, being: { id: 'profile', being_id: being } },
+      });
+    if (path === '/app-catalog/' + release)
+      return route.fulfill({
+        headers,
+        json: {
+          kind: 'cloud_connector',
+          app: { release_id: release, availability: 'listed', name: 'Gmail', installation_ids: [] },
+          connector: { methods: ['oauth2'], accounts: [] },
+        },
+      });
+    if (path === '/files/content?path=example.txt')
+      return route.fulfill({ headers, body: 'preview' });
+    return route.abort();
+  });
+  await page.goto(base);
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.verify()), [
+    1,
+    1,
+    1,
+    1,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    'POST',
+    'POST',
+    0,
+  ]);
+  const card = page.locator('.chat-connector-card');
+  await card.locator('button').waitFor();
+  assert.equal(requests.length, 1);
+  assert.equal(await card.locator('[data-primary]').count(), 0);
+  being = 'being';
+  await card.locator('button').click();
+  await card.getByText('Gmail', { exact: true }).waitFor();
+  assert.equal(await card.locator('[data-primary]').count(), 1);
+  // Capture the outbound navigation without opening a real Home authorization transaction.
+  await page.evaluate(() => {
+    window.open = () => ({
+      closed: false,
+      location: {
+        replace(url) {
+          window.destination = url;
+        },
+      },
+      close() {},
+    });
+  });
+  await card.locator('[data-primary]').click();
+  await page.waitForFunction(() => window.destination);
+  assert.equal(await page.evaluate(() => window.destination), home + '#kit-connector/' + release);
+  assert.equal(await page.evaluate(() => window.preview()), 'preview');
+  assert.ok(
+    requests.every(
+      ([method, , user, portal]) => method === 'GET' && user === 'user' && portal === base,
+    ),
+  );
+  assert.deepEqual(errors, []);
+  console.log(
+    'Passed connector receipt, scene, identity, retry, Gmail card and file preview checks',
+  );
+} finally {
+  await browser.close();
+}

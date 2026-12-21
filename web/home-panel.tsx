@@ -531,7 +531,12 @@ function Computer({
     !data ||
     !!(data.computer && !['running', 'stopped', 'error'].includes(data.computer.status));
   const preview =
-    connection.portalAccount && data?.ready && data.computer && !closed && !pending
+    connection.portalAccount &&
+    !connection.portalAccount.portal.direct &&
+    data?.ready &&
+    data.computer &&
+    !closed &&
+    !pending
       ? { portal: connection.portalAccount.portal.base, computer: data.computer }
       : null;
   return (
@@ -699,7 +704,7 @@ function Computer({
           className="primary being-computer-primary"
           disabled={blocked || (running && !data.ready)}
           onClick={() =>
-            running && connection.portalAccount
+            running && connection.portalAccount && !connection.portalAccount.portal.direct
               ? setClosed(false)
               : void act(running ? 'open' : 'ensure')
           }

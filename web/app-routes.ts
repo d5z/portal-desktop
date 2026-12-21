@@ -1,6 +1,6 @@
 import { CONNECTOR_NETWORK_ROUTES } from '../desktop/shared/home/api';
 
-// Only the resources used by Web settings. Package downloads and local installation stay in Desktop.
+// Only the resources used by Web settings and chat cards. Package downloads and local installation stay in Desktop.
 const routes = (
   [
     'catalog',
@@ -11,6 +11,11 @@ const routes = (
     'get-being-access',
     'tools',
     'set-tool',
+    'detail',
+    'preview',
+    'confirm',
+    'state',
+    'advance',
   ] as const
 ).map((key) => {
   const { path, method } = CONNECTOR_NETWORK_ROUTES[key];
@@ -21,6 +26,8 @@ const routes = (
 });
 
 export function appMethods(path: string) {
+  if (/^api\/v1\/me\/kit-installations\/[A-Za-z0-9_-]+\/connector-tools\/enable-all$/.test(path))
+    return ['POST'] as const;
   return routes.filter((route) => route.pattern.test(path)).map((route) => route.method);
 }
 
