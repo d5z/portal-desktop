@@ -95,6 +95,7 @@ test('proxy only permits named resources, checks write origin and preserves PUT 
         'x-being-portal': portal.base,
         'x-being-expected-user': 'user',
         'content-type': 'application/json',
+        'idempotency-key': 'operation-1',
       },
     });
     const res = new Writable({
@@ -110,6 +111,11 @@ test('proxy only permits named resources, checks write origin and preserves PUT 
     return res.statusCode;
   };
   const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (init.method === 'POST') {
+      assert.equal(url.href, portal.home + 'portal/api/v1/me/computer/ensure');
+      assert.equal(init.headers.get('Idempotency-Key'), 'operation-1');
+      return new Response(null, { status: 204 });
+    }
     assert.equal(url.href, portal.home + 'portal/' + path);
     assert.equal(init.method, 'PUT');
     assert.equal(await new Response(init.body).text(), body);
@@ -121,7 +127,10 @@ test('proxy only permits named resources, checks write origin and preserves PUT 
   assert.equal(await request(path.replace('id-1', 'a%2Fb'), 'GET'), 404);
   assert.equal(await request('api/v1/me/files', 'GET'), 404);
   assert.equal(await request(path, 'PUT', 'https://web.example'), 204);
-  assert.equal(upstream.mock.callCount(), 1);
+  assert.equal(await request('api/v1/me/computer/ensure', 'POST', 'https://web.example'), 204);
+  assert.equal(await request('api/v1/me/computer/stop', 'GET'), 405);
+  assert.equal(await request('api/v1/me/computer/remove', 'POST', 'https://web.example'), 404);
+  assert.equal(upstream.mock.callCount(), 2);
 });
 test('shared app cards respect host capabilities and runtime filters', () => {
   const kit = (name, runtimes) => ({
@@ -187,3 +196,39 @@ for (const status of [404, 405, 401, 403]) {
     }
   });
 }
+test('Portal computer initialization, ownership and desktop ticket validation', async (t) => {
+  const vm = { id: 'vm', being_profile_id: 'profile', status: 'running', generation: 1 };
+  let status = 404,
+    data = {};
+  const ticket = {
+    ticket: 'test',
+    connect_url: '/dev/desktop/connect?ticket=test',
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.headers.get('X-Being-Expected-User'), 'user');
+    if (url.pathname.endsWith('/desktop-ticket')) {
+      assert.equal(init.method, 'POST');
+      return Response.json(ticket);
+    }
+    return Response.json(data, { status });
+  });
+  const read = () => api.computerStatus(connection, 'profile', signal);
+  await assert.rejects(read, { status: 404 });
+  data = { error: 'computer_not_initialized' };
+  assert.equal((await read()).computer, null);
+  status = 200;
+  data = { ...vm, being_profile_id: 'another' };
+  await assert.rejects(read);
+  data = vm;
+  const open = () => api.openComputer(connection, vm, signal);
+  assert.equal(await open(), portal.home + 'desktop/connect?ticket=test');
+  data = { ...vm, generation: 2 };
+  await assert.rejects(open);
+  data = vm;
+  ticket.expires_at = '2000-01-01';
+  await assert.rejects(open);
+  ticket.expires_at = new Date(Date.now() + 60000).toISOString();
+  ticket.connect_url = 'https://other.example/dev/desktop/connect?ticket=test';
+  await assert.rejects(open);
+});

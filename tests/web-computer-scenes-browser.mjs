@@ -1,0 +1,144 @@
+// Independent test with an existing Web server. All account and chat requests are simulated.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+const origin = 'http://127.0.0.1:5174';
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  const page = await browser.newPage({
+    hasTouch: true,
+    locale: 'zh-CN',
+    viewport: { width: 1320, height: 840 },
+  });
+  page.setDefaultTimeout(4500);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let running = false,
+    main,
+    other,
+    sent;
+  const me = {
+    user: { id: 'user' },
+    being: { id: 'profile', being_id: 'chat-id', display_name: 'Demo' },
+    computer_enabled: true,
+  };
+  const replies = {
+    '/auth/session': {
+      authenticated: true,
+      user_id: 'user',
+      expires_at: new Date(Date.now() + 600000).toISOString(),
+    },
+    '/api/v1/me': me,
+    '/api/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/api/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
+    '/api/v1/me/first-use': {
+      being_id: 'chat-id',
+      version: '1',
+      requires_read: false,
+      read_at: '2026-12-18T00:00:00Z',
+    },
+    '/api/v1/me/initial-letter': { being_id: 'chat-id', version: '1', zh_cn: '你好', en: 'Hello' },
+    '/api/v1/me/computer/browser': { ready: true },
+    '/api/v1/me/computer/operations/op1': { id: 'op1', computer_id: 'vm', status: 'succeeded' },
+  };
+  await page.route('**/*', async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname;
+    if (url.origin !== origin) return route.abort();
+    if (path.startsWith('/api/v1/me/computer')) {
+      assert.equal(request.headers()['x-being-expected-user'], 'user');
+      if (path.endsWith('/computer'))
+        return running
+          ? route.fulfill({
+              json: { id: 'vm', being_profile_id: 'profile', generation: 1, status: 'running' },
+            })
+          : route.fulfill({ status: 404, json: { error: 'computer_not_initialized' } });
+      if (path.endsWith('/ensure') || path.endsWith('/stop')) {
+        assert.ok(request.headers()['idempotency-key']);
+        running = path.endsWith('/ensure');
+        return route.fulfill({
+          json: { operation: { id: 'op1', computer_id: 'vm', status: 'pending' } },
+        });
+      }
+    }
+    if (path.endsWith('/api/history')) {
+      main ??= new URL(request.frame().url()).searchParams.get('scene_id');
+      const rows = [
+        { seq: 1, role: 'user', scene_id: main, content: '主对话内容' },
+        { seq: 2, role: 'user', scene_id: 'other-device', content: '外部记录' },
+        { seq: 3, role: 'user', content: '旧记录' },
+      ];
+      if (other) rows.push({ seq: 4, role: 'user', scene_id: other, content: '新对话内容' });
+      return route.fulfill({
+        json: { messages: rows.filter((row) => row.seq > Number(url.searchParams.get('after'))) },
+      });
+    }
+    if (path.endsWith('/api/chat/stream')) {
+      sent = request.postDataJSON();
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'event: content_block_delta\ndata: {"delta":{"text":"收到"}}\n\nevent: message_stop\ndata: {}\n\n',
+      });
+    }
+    if (path.startsWith('/api/') || path.startsWith('/auth/'))
+      return route.fulfill({ json: replies[path] ?? {} });
+    if (request.method() !== 'GET') return route.abort();
+    return route.continue();
+  });
+  await page.goto(origin + '/#settings');
+  await page.locator('#settings-tab-appearance').click();
+  await page.locator('#enable-scene-creation').click();
+  await page.locator('#close-client-settings').click();
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const picker = button('查看历史对话');
+  const frame = page.frameLocator('.web-chat iframe');
+  const msg = (text) => frame.locator('#messages').getByText(text, { exact: true });
+  await msg('主对话内容').waitFor();
+  await msg('旧记录').waitFor();
+  assert.equal(await msg('外部记录').count(), 0);
+  await page.locator('#web-tab-computer').click();
+  await button('启动云电脑').click();
+  await page.getByRole('region', { name: '电脑实时视口' }).waitFor();
+  await button('电脑更多操作').click();
+  page.once('dialog', async dialog => {
+    assert.equal(dialog.type(), 'confirm');
+    assert.match(dialog.message(), /停止云电脑/);
+    await dialog.accept();
+  });
+  await button('停止电脑…').click();
+  await button('启动云电脑').waitFor();
+  console.log('Portal computer status, ensure, polling and stop passed');
+  await picker.click();
+  await button('新建对话').click();
+  await page.getByLabel('对话名称').fill('项目笔记');
+  await page.locator('dialog[open] button[type=submit]').click();
+  await picker.filter({ hasText: '项目笔记' }).waitFor();
+  await msg('主对话内容').waitFor({ state: 'hidden' });
+  const input = frame.locator('#input');
+  await input.fill('测试消息');
+  await input.press('Enter');
+  for (let n = 0; n < 40 && !sent; n++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(sent?.scene_id && sent.scene_id !== main);
+  assert.equal(sent.scene_meta.scene_label, '项目笔记');
+  other = sent.scene_id;
+  await page.reload();
+  await msg('主对话内容').waitFor();
+  await msg('旧记录').waitFor();
+  assert.equal(await msg('新对话内容').count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await picker.click();
+  await page.locator('[data-scene-id="' + other + '"]').click();
+  await msg('新对话内容').waitFor();
+  assert.equal(await msg('旧记录').count(), 0);
+  assert.equal(await msg('主对话内容').count(), 0);
+  await picker.click();
+  await button('删除对话：项目笔记').click();
+  await button('确认删除').click();
+  await msg('主对话内容').waitFor();
+  await msg('旧记录').waitFor();
+  assert.equal(await msg('新对话内容').count(), 0);
+  assert.deepEqual(errors, []);
+  console.log('Local scenes, send, reload, narrow switch, isolation and removal passed');
+} finally {
+  await browser.close();
+}

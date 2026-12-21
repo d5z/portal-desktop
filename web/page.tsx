@@ -35,7 +35,8 @@ import {
   type WebConnection,
 } from './connection';
 import { Icon } from '../desktop/renderer/shared/icons/web';
-import { loadScenes, type WebScenes } from './scenes';
+import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
+import { editScenes, loadScenes, type WebScenes } from './scenes';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
 import { isChatSceneActivityMap } from '../desktop/shared/chat/activity';
@@ -204,6 +205,7 @@ function Workspace({
   const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState('connecting');
   const [displayName, setDisplayName] = useState('');
+  const [creatingScene, setCreatingScene] = useState(false);
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
   const [sceneActivity, setSceneActivity] = useState<ChatSceneStatuses['current']>();
   const sceneStatuses = useRef<ChatSceneStatuses>(null);
@@ -275,12 +277,25 @@ function Workspace({
       scope: group.scope,
     });
   };
-  const openHistory = (id: string, historySeq?: number) => {
-    if (!sceneRef.current) return;
-    const next: WebScenes = { ...sceneRef.current, active: id, scope: 'current' };
+  const showScene = (next: WebScenes, historySeq?: number) => {
     sceneRef.current = next;
     setSceneGroup(next);
     selectScene(next, historySeq);
+  };
+  const openHistory = (id: string, historySeq?: number) => {
+    const group = sceneRef.current;
+    if (group?.scenes.some((scene) => scene.scene_id === id))
+      showScene({ ...group, active: id, scope: 'current' }, historySeq);
+  };
+  const updateScenes = async (change: { create: string } | { remove: string }) => {
+    if (
+      !sceneRef.current ||
+      sourceConnection.current !== connection ||
+      sceneSwitching ||
+      ('create' in change && !appearance.sceneCreationEnabled)
+    )
+      throw Error(t('couldntLoadChats'));
+    showScene(editScenes(connection.endpoint, sceneRef.current.active, change));
   };
   const openSearch = () => setSearchOpen(true);
   useKeyboard((event) => {
@@ -303,6 +318,7 @@ function Workspace({
     setStatus('connecting');
     setChatSource('');
     setRefreshId('');
+    setCreatingScene(false);
     setSceneGroup(undefined);
     setSceneActivity(undefined);
     sceneStatuses.current = null;
@@ -322,7 +338,7 @@ function Workspace({
       revisionRef.current = crypto.randomUUID();
       const scene = group.scenes.find((item) => item.scene_id === group.active)!;
       setChatSource(
-        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: connection.portalFetch ? '0' : '1', scene_scope: connection.portalFetch ? 'all' : group.scope, revision: revisionRef.current })}`,
+        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: connection.portalFetch ? '0' : '1', scene_scope: group.scope, revision: revisionRef.current })}`,
       );
     } catch (error) {
       setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));
@@ -514,7 +530,13 @@ function Workspace({
           entry.text.length <= 1100,
       )
     )
-      setEntries(data.entries);
+      setEntries(
+        data.entries.filter(
+          (entry: { sceneId: string }) =>
+            !entry.sceneId ||
+            sceneRef.current?.scenes.some((scene) => scene.scene_id === entry.sceneId),
+        ),
+      );
     if (data.type === 'beings:scene-draft-result' && !resources.town.receiveContactDraft(data))
       notify(data.ok ? t('quoteAddedToYourDraft') : t('finishYourCurrentDraftBeforeAdding'));
     if (
@@ -678,17 +700,28 @@ function Workspace({
           hidden={route.view !== 'chat' && !split}
           aria-label={t('beingChat')}
         >
-          {sceneGroup && sceneGroup.scenes.length > 1 && (
+          {sceneGroup && (sceneGroup.scenes.length > 1 || appearance.sceneCreationEnabled) && (
             <div className="web-scene-toolbar">
               <ChatHistoryPicker
+                key={connection.endpoint}
                 sessions={sceneGroup.scenes}
                 mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
                 current={sceneGroup.active}
                 activity={sceneActivity}
                 select={openHistory}
+                remove={(id) => updateScenes({ remove: id })}
+                onCreate={
+                  appearance.sceneCreationEnabled ? () => setCreatingScene(true) : undefined
+                }
                 disabled={sceneSwitching}
               />
             </div>
+          )}
+          {creatingScene && appearance.sceneCreationEnabled && (
+            <SceneCreationForm
+              create={(name) => updateScenes({ create: name })}
+              close={() => setCreatingScene(false)}
+            />
           )}
           {sceneError && (
             <p className="form-error" role="alert">
@@ -730,6 +763,7 @@ function Workspace({
       </main>
       {panelOpen && (
         <HomePanel
+          signOut={logout ?? signOut}
           connection={connection}
           overlay={!wide}
           onSectionChange={() => setHomeOpen(true)}

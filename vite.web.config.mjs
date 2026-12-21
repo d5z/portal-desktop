@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { useDevHome } from './scripts/home-environment.mjs';
-import { attachmentAPI, portalServer, webSettings } from './web/portal-server.ts';
+import { attachmentAPI, attachComputerStream, portalServer, webSettings } from './web/portal-server.ts';
 import { createProxy } from './web/proxy.mjs';
 
 export default defineConfig(async ({ command }) => {
@@ -31,6 +31,7 @@ export default defineConfig(async ({ command }) => {
       {
         name: 'town-web-api',
         configureServer(server) {
+          if (server.httpServer) attachComputerStream(server.httpServer, settings);
           const portal = portalServer(settings);
           if (portal) server.middlewares.use(portal);
           server.middlewares.use(createProxy({ attachmentAPI }));

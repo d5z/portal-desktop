@@ -1,3 +1,5 @@
+import { t as privacy } from '../desktop/renderer/locales/privacy';
+import styles from './computer-actions.module.scss';
 import {
   ConnectorCatalog,
   ConnectorToolbar,
@@ -12,6 +14,7 @@ import { t as common } from '../desktop/renderer/shared/locales/common';
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
 import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
+import { PortalError } from './portal';
 import { ComputerPresence } from '../desktop/renderer/home/components/computer-presence';
 import { GroveDirectory } from './grove-directory';
 import type { TownModel } from '../desktop/renderer/town/models/town';
@@ -23,17 +26,19 @@ import {
   appIdentity,
   catalog,
   computerStatus,
-  homeRequest,
-  identity,
+  computerRequest,
+  computerIdentity,
   installURL,
   openComputer,
   type HomeIdentity,
 } from './home';
 import { t } from './locales';
 
+const ComputerPreview = lazy(() => import('./computer-preview'));
 const WebLibrary = lazy(() => import('./library'));
 
 export function HomePanel({
+  signOut,
   connection,
   close,
   profile,
@@ -45,6 +50,7 @@ export function HomePanel({
   town,
   embedded = false,
 }: {
+  signOut?: () => void;
   profile?: ReactNode;
   actions?: ReactNode;
   openApps?(): void;
@@ -79,7 +85,7 @@ export function HomePanel({
     const controller = new AbortController();
     setMe(undefined);
     setError('');
-    void identity(connection, controller.signal)
+    void computerIdentity(connection, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setMe(value);
       })
@@ -157,7 +163,13 @@ export function HomePanel({
           ) : section === 'apps' ? (
             <Apps key={connection.endpoint} connection={connection} town={town} />
           ) : me?.being && me.computer_enabled ? (
-            <Computer profile={me.being.id} account={me.user.id} connection={connection} />
+            <Computer
+              key={connection.endpoint}
+              profile={me.being.id}
+              account={me.user.id}
+              signOut={signOut}
+              connection={connection}
+            />
           ) : (
             <ComputerScreen
               name={connection.name}
@@ -344,6 +356,7 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
 }
 
 function ComputerScreen({
+  feedback,
   name,
   loading,
   status,
@@ -355,6 +368,7 @@ function ComputerScreen({
   loading: boolean;
   status: string;
   children?: ReactNode;
+  feedback?: ReactNode;
   controls?: ReactNode;
   running?: boolean;
 }) {
@@ -369,15 +383,18 @@ function ComputerScreen({
         <span>{homeText('screenForBeing', { name })}</span>
         {controls}
       </figcaption>
+      {feedback}
     </figure>
   );
 }
 
 function Computer({
+  signOut,
   profile,
   account,
   connection,
 }: {
+  signOut?: () => void;
   profile: string;
   account: string;
   connection: WebConnection;
@@ -385,8 +402,26 @@ function Computer({
   const [data, setData] = useState<Awaited<ReturnType<typeof computerStatus>>>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [stop, setStop] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [session, setSession] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [notice, setNotice] = useState('');
+  const controls = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    function dismiss(event: Event) {
+      if (!controls.current?.contains(event.target as Node)) setMenu(false);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [menu]);
   const [pending, setPending] = useState<HomeOperation>();
+  const [retry, setRetry] = useState(0);
   const intent = useRef<{ kind: string; key: string } | null>(null);
   const [controller] = useState(() => new AbortController());
   const { signal } = controller;
@@ -397,7 +432,8 @@ function Computer({
     async function poll() {
       try {
         if (pending) {
-          const operation = await homeRequest<HomeOperation>(
+          const operation = await computerRequest<HomeOperation>(
+            connection,
             '/v1/me/computer/operations/' + encodeURIComponent(pending.id),
             signal,
           );
@@ -409,34 +445,48 @@ function Computer({
             if (operation.status === 'failed') setError(t('computerFailed'));
           }
         }
-        const next = await computerStatus(profile, signal);
+        const next = await computerStatus(connection, profile, signal);
         if (!disposed) {
           setData(next);
-          setError((previous) => (previous === t('homeUnavailable') ? '' : previous));
+          setError((previous) => (previous === t('computerFailed') ? previous : ''));
         }
-      } catch {
-        if (!disposed) setError(t('homeUnavailable'));
+      } catch (failure) {
+        if (disposed) return;
+        setData(undefined);
+        if (failure instanceof PortalError && [401, 403, 404, 405, 409].includes(failure.status)) {
+          setError(
+            t(
+              failure.status === 404 || failure.status === 405
+                ? 'computerRouteUnavailable'
+                : 'homeUnavailable',
+            ),
+          );
+          return;
+        }
+        setError(t('homeUnavailable'));
       }
       if (!disposed) timer = window.setTimeout(poll, 5000);
     }
-    void poll();
+    void poll().finally(() => {
+      if (!disposed) setRefreshing(false);
+    });
     return () => {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [profile, signal, busy, pending]);
+  }, [connection, profile, signal, busy, pending, retry]);
   useEffect(() => () => controller.abort(), [controller]);
-  async function act(kind: 'ensure' | 'stop' | 'open') {
+  async function act(kind: 'ensure' | 'stop' | 'open' | 'browser/reset') {
     if (!data || busy || pending) return;
     setBusy(true);
     setError('');
-    setStop(false);
+    setNotice('');
     const tab = kind === 'open' ? window.open('about:blank', '_blank') : null;
     if (tab) tab.opener = null;
     try {
-      const me = await identity(connection, signal);
+      const me = await computerIdentity(connection, signal);
       if (me.user.id !== account || me.being?.id !== profile || !me.computer_enabled) throw Error();
-      const latest = await computerStatus(profile, signal);
+      const latest = await computerStatus(connection, profile, signal);
       if (
         latest.computer?.id !== data.computer?.id ||
         latest.computer?.generation !== data.computer?.generation ||
@@ -448,14 +498,22 @@ function Computer({
         tab.location.replace(await openComputer(connection, latest.computer, signal));
       } else {
         if (intent.current?.kind !== kind) intent.current = { kind, key: crypto.randomUUID() };
-        const queued = await homeRequest<{ operation: HomeOperation }>(
+        const queued = await computerRequest<{ operation?: HomeOperation; status?: string }>(
+          connection,
           '/v1/me/computer/' + kind,
           signal,
           'POST',
           {},
           intent.current.key,
         );
+        if (kind === 'browser/reset') {
+          intent.current = null;
+          setNotice(queued.status === 'cleared' ? privacy('cleared') : privacy('resetting'));
+          setSession((n) => n + 1);
+          return;
+        }
         if (!queued.operation?.id) throw Error();
+        setClosed(false);
         intent.current = null;
         setPending(queued.operation);
       }
@@ -472,48 +530,182 @@ function Computer({
     !!pending ||
     !data ||
     !!(data.computer && !['running', 'stopped', 'error'].includes(data.computer.status));
+  const preview =
+    connection.portalAccount && data?.ready && data.computer && !closed && !pending
+      ? { portal: connection.portalAccount.portal.base, computer: data.computer }
+      : null;
   return (
     <ComputerScreen
-      name={connection.name}
+      name="Being"
       running={running}
       loading={busy || !!pending || (!data && !error)}
       status={
-        pending || busy
-          ? t('connecting')
-          : data?.ready
-            ? t('computerReady')
-            : !data || running
-              ? error || t('connecting')
-              : t('computerOff')
+        !data && error
+          ? error
+          : pending || busy
+            ? t('connecting')
+            : preview
+              ? homeText('preparingDisplay')
+              : data?.ready
+                ? homeText('browserReady')
+                : !data || running
+                  ? error || t('connecting')
+                  : t('computerOff')
       }
       controls={
-        running &&
-        !stop && (
-          <button disabled={blocked} onClick={() => setStop(true)}>
-            {t('stopComputer')}
+        <div
+          ref={controls}
+          className={styles.controls}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && menu) {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenu(false);
+              controls.current?.querySelector<HTMLButtonElement>('[aria-haspopup]')?.focus();
+            }
+          }}
+        >
+          <button
+            type="button"
+            disabled={busy || refreshing}
+            aria-busy={refreshing}
+            aria-label={homeText('refreshComputerStatus')}
+            title={homeText('refreshStatus')}
+            onClick={() => {
+              setMenu(false);
+              setNotice('');
+              setError('');
+              setRefreshing(true);
+              setRetry((n) => n + 1);
+            }}
+          >
+            <Glyph
+              name="refresh"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </button>
-        )
+          <button
+            type="button"
+            aria-label={homeText('moreComputerActions')}
+            title={homeText('more')}
+            aria-haspopup="true"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Glyph
+              name="more"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </button>
+          {menu && (
+            <div
+              role="group"
+              aria-label={homeText('computerActions')}
+              className={styles.menu}
+              onClick={() => setMenu(false)}
+            >
+              {preview && (
+                <>
+                  <button type="button" disabled={blocked} onClick={() => setSession((n) => n + 1)}>
+                    {homeText('reconnectBrowser')}
+                  </button>
+                  <button type="button" onClick={() => setClosed(true)}>
+                    {homeText('closeBrowser')}
+                  </button>
+                </>
+              )}
+              {connection.portalAccount && data?.ready && (
+                <button
+                  type="button"
+                  disabled={blocked}
+                  onClick={() => {
+                    if (window.confirm(privacy('resetMessage'))) void act('browser/reset');
+                  }}
+                >
+                  {privacy('reset')}
+                </button>
+              )}
+              {running && !pending && (
+                <button
+                  type="button"
+                  disabled={blocked}
+                  onClick={() => {
+                    if (window.confirm(homeText('stopComputerConfirm'))) void act('stop');
+                  }}
+                >
+                  {homeText('stopComputer')}
+                </button>
+              )}
+              {signOut && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(homeText('signOutConfirm'))) signOut();
+                  }}
+                >
+                  {homeText('signOutAction')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      }
+      feedback={
+        data && (error || notice) ? (
+          <p role={error ? 'alert' : 'status'}>{error || notice}</p>
+        ) : null
       }
     >
-      {data && error && <p role="alert">{error}</p>}
-      {stop ? (
-        <>
-          <p>{t('stopWarning')}</p>
-          <div>
-            <button onClick={() => setStop(false)}>{t('keepRunning')}</button>
-            <button onClick={() => void act('stop')}>{t('stopComputer')}</button>
-          </div>
-        </>
-      ) : (
-        data && (
-          <button
-            className="primary being-computer-primary"
-            disabled={blocked || (running && !data.ready)}
-            onClick={() => void act(running ? 'open' : 'ensure')}
-          >
-            {t(running ? 'openComputer' : 'wakeComputer')}
-          </button>
-        )
+      {preview && (
+        <Suspense fallback={null}>
+          <ComputerPreview
+            key={JSON.stringify([
+              account,
+              profile,
+              preview.computer.id,
+              preview.computer.generation,
+              session,
+            ])}
+            portal={preview.portal}
+            user={account}
+            computer={preview.computer}
+            disabled={blocked}
+            open={() => void act('open')}
+          />
+        </Suspense>
+      )}
+      {!data && error && (
+        <button
+          className="being-computer-primary"
+          onClick={() => {
+            setError('');
+            setRetry((n) => n + 1);
+          }}
+        >
+          {common('retry')}
+        </button>
+      )}
+      {data && !preview && (
+        <button
+          className="primary being-computer-primary"
+          disabled={blocked || (running && !data.ready)}
+          onClick={() =>
+            running && connection.portalAccount
+              ? setClosed(false)
+              : void act(running ? 'open' : 'ensure')
+          }
+        >
+          {running ? homeText('openBrowser') : t('wakeComputer')}
+        </button>
       )}
     </ComputerScreen>
   );

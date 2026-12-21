@@ -9,15 +9,17 @@ const result = await build({ configFile: path.resolve("vite.web.config.mjs") });
 const serverFiles = ["server.mjs", "proxy.mjs", "README.md", "being-home-login.md"];
 for (const file of serverFiles)
   await copyFile(`web/${file}`, `out/web/${file}`);
-await bundle({
+const server = await bundle({
+  metafile: true,
   entryPoints: ["web/portal-server.ts"],
   platform: "node",
+  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   format: "esm",
   bundle: true,
   outfile: "out/web/attachment-api.mjs",
 });
 serverFiles.push("attachment-api.mjs");
-const licenses = await writeWebLicenses("out/web", result);
+const licenses = await writeWebLicenses("out/web", result, Object.keys(server.metafile.inputs));
 await writeFile(
   "out/web/package.json",
   JSON.stringify(

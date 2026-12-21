@@ -73,15 +73,17 @@ try {
     console.error({ errors, frames: page.frames().map(frame => frame.url()), body: await page.locator('body').innerText() });
     throw error;
   }
-  const picker = page.getByRole('combobox', { name: '查看历史对话' });
-  assert.equal(await picker.inputValue(),'web-main');
+  const picker = page.getByRole('button', { name: '查看历史对话' });
+  await picker.waitFor();
+  const scene = id => page.locator(`button[data-scene-id="${id}"]`);
+  assert.equal(await scene('web-main').getAttribute('aria-current'), 'true');
   const backfill = await backfillResponse;
   assert.equal(backfill.status(),200);
   assert((await backfill.json()).messages.some(row => row.scene_id === 'web-archived' && row.content === '早期回复'));
-  await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
-  assert.equal(await picker.locator('option[value="web-archived"]').textContent(),'web-archived');
-  assert.equal(await picker.locator('option[value="web-pending"]').textContent(),'web-pending');
-  assert.equal(await picker.inputValue(),'web-main');
+  await scene('web-stopped').getByText('已停止', { exact: true }).waitFor({state:'attached'});
+  assert.equal(await scene('web-archived').textContent(),'web-archived');
+  assert.equal(await scene('web-pending').textContent(),'web-pending');
+  assert.equal(await scene('web-main').getAttribute('aria-current'), 'true');
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
   // The wide preview stays open while the user adds a requirement to the draft.
   const home = page.locator('.web-home-trigger');
@@ -107,13 +109,13 @@ try {
   const legacySend = page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname.endsWith('/chat/stream'));
   await frame.locator('#send-btn').click();
   assert.equal((await legacySend).postDataJSON().scene_id,'web-old');
-  await picker.getByRole('option',{name:'web-old · 思考中',exact:true}).waitFor({state:'attached'});
+  await scene('web-old').getByText('思考中', { exact: true }).waitFor({state:'attached'});
   reply.resolve();
   await frame.locator('.message.being').getByText('收到续聊',{exact:true}).waitFor();
   await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'对话',exact:true}).click();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
-  await picker.getByRole('option',{name:'web-old',exact:true}).waitFor({state:'attached'});
-  assert.equal(await picker.inputValue(),'web-main');
+  await scene('web-old').filter({ hasText: /^web-old$/ }).waitFor({ state: 'attached' });
+  assert.equal(await scene('web-main').getAttribute('aria-current'), 'true');
   await mkdir('test-results', { recursive: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -223,9 +225,9 @@ try {
   await page.reload();
   await frame.locator('[data-chat-layout="flow"] #messages').waitFor();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
-  await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
-  assert.equal(await picker.locator('option[value="web-old"]').textContent(),'web-old');
-  assert.equal(await picker.locator('option[value="web-archived"]').textContent(),'web-archived');
+  await scene('web-stopped').getByText('已停止', { exact: true }).waitFor({state:'attached'});
+  assert.equal(await scene('web-old').textContent(),'web-old');
+  assert.equal(await scene('web-archived').textContent(),'web-archived');
   // Switching language preserves the actual editor, draft and active frame.
   const editor = frame.getByRole('textbox', { name: '消息输入框' });
   await editor.fill('language draft');
@@ -261,8 +263,8 @@ try {
   await frame.getByRole('textbox', { name: 'Message input', exact: true }).waitFor({ timeout: 8000 });
   assert.equal(await frame.locator('html').getAttribute('lang'), 'en-US');
   assert.equal(await original.evaluate(el => el.isConnected && el.editor.getMarkdown().trim()), 'language draft');
-  assert.equal(await page.locator('option[value="web-main"]').textContent(), 'Main chat');
-  assert.equal(await page.locator('option[value="web-old"]').textContent(), 'web-old');
+  assert.equal(await scene('web-main').textContent(), 'Main chat');
+  assert.equal(await scene('web-old').textContent(), 'web-old');
   await frame.getByText('网页样式检查', { exact: true }).waitFor();
   const previousRevision = new URL(await page.locator('iframe').getAttribute('src'), origin).searchParams.get('revision');
   await page.reload();

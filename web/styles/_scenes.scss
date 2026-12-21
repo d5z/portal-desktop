@@ -1,13 +1,7 @@
 .web-scene-toolbar {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   padding: 10px 32px;
-}
-
-.web-scene-toolbar select {
-  min-width: 0;
-  max-width: 100%;
-  font: inherit;
-  color: var(--secondary);
 }

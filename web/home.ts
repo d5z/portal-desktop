@@ -1,4 +1,5 @@
-import { appMethods } from './app-routes';
+import { desktopURL, type DesktopTicket } from './desktop-ticket';
+import { appMethods, computerMethod } from './app-routes';
 import { PortalError, portalRequest } from './portal';
 import { loadDeployment } from './deployment';
 import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
@@ -109,7 +110,14 @@ export async function appIdentity(connection: WebConnection, signal: AbortSignal
     throw Error(t('homeMismatch'));
   // Home's being_id identifies the chat. Connector grants use the separate profile id.
   const profile = me.being.id;
-  return { user: { id: account.user }, being: { id: typeof profile === 'string' ? profile : '' } };
+  return {
+    user: { id: account.user },
+    being: { id: typeof profile === 'string' ? profile : '', display_name: me.being.display_name },
+    computer_enabled:
+      typeof me.computer_enabled === 'boolean'
+        ? me.computer_enabled && computerAvailable(me.lifecycle)
+        : undefined,
+  };
 }
 
 export function appRequest<T>(
@@ -248,16 +256,46 @@ export async function readFile(
   return { ...file, bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
-export async function computerStatus(profile: string, signal: AbortSignal) {
-  const computer = await homeRequest<HomeComputer>('/v1/me/computer', signal).catch((error) => {
-    if (error.status === 404 && error.code === 'computer_not_initialized') return null;
-    throw error;
-  });
+export async function computerIdentity(connection: WebConnection, signal: AbortSignal) {
+  const me = await appIdentity(connection, signal);
+  if (!me.being?.id) throw Error(t('homeMismatch'));
+  if (me.computer_enabled === undefined) throw Error(t('homeUnavailable'));
+  return { ...me, computer_enabled: me.computer_enabled };
+}
+
+export function computerRequest<T>(
+  connection: WebConnection,
+  path: string,
+  signal: AbortSignal,
+  method = 'GET',
+  body?: unknown,
+  key?: string,
+): Promise<T> {
+  const route = 'api' + path;
+  if (computerMethod(route) !== method) throw Error(t('homeUnavailable'));
+  const account = connection.portalAccount;
+  return account
+    ? portalRequest(account.portal, route, signal, account.user, body, method, key)
+    : homeRequest<T>(path, signal, method, body, key);
+}
+
+export async function computerStatus(
+  connection: WebConnection,
+  profile: string,
+  signal: AbortSignal,
+) {
+  const computer = await computerRequest<HomeComputer>(connection, '/v1/me/computer', signal).catch(
+    (error) => {
+      if (error.status === 404 && error.code === 'computer_not_initialized') return null;
+      throw error;
+    },
+  );
   if (computer && computer.being_profile_id !== profile) throw Error(t('homeMismatch'));
   const ready =
     computer?.status === 'running' &&
     !browserBlocked(computer) &&
-    (await homeRequest<{ ready: boolean }>('/v1/me/computer/browser', signal)).ready;
+    (await computerRequest<{ ready: boolean }>(connection, '/v1/me/computer/browser', signal))
+      .ready;
   return { computer, ready };
 }
 
@@ -266,30 +304,25 @@ export async function openComputer(
   computer: HomeComputer,
   signal: AbortSignal,
 ) {
-  const ticket = await homeRequest<{ ticket: string; connect_url: string; expires_at: string }>(
+  const ticket = await computerRequest<DesktopTicket>(
+    connection,
     '/v1/me/computer/desktop-ticket',
     signal,
     'POST',
     {},
   );
-  const latest = await homeRequest<HomeComputer>('/v1/me/computer', signal);
-  const url = new URL(ticket.connect_url, HOME_BASE_URL + '/');
+  const latest = await computerRequest<HomeComputer>(connection, '/v1/me/computer', signal);
+  signal.throwIfAborted();
+  const url = desktopURL(appHome(connection), ticket);
   if (
-    !currentConnection(connection) ||
+    (!connection.portalAccount && !currentConnection(connection)) ||
     latest.status !== 'running' ||
     browserBlocked(latest) ||
     latest.id !== computer.id ||
     latest.generation !== computer.generation ||
     latest.being_profile_id !== computer.being_profile_id ||
-    url.origin + url.pathname !== HOME_BASE_URL + '/desktop/connect' ||
-    url.hash ||
-    url.username ||
-    url.password ||
-    !ticket.ticket ||
-    url.searchParams.get('ticket') !== ticket.ticket ||
-    [...url.searchParams.keys()].join() !== 'ticket' ||
-    !(Date.parse(ticket.expires_at) > Date.now())
+    !url
   )
     throw Error(t('homeMismatch'));
-  return url.href;
+  return url;
 }

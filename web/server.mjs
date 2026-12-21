@@ -3,7 +3,12 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachmentAPI, portalServer, webSettings } from './attachment-api.mjs';
+import {
+  attachmentAPI,
+  attachComputerStream,
+  portalServer,
+  webSettings,
+} from './attachment-api.mjs';
 import { createProxy } from './proxy.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -26,6 +31,7 @@ export function startWeb(dev = false) {
     if (portal) return void portal(req, res, () => serve(req, res));
     serve(req, res);
   });
+  attachComputerStream(server, settings);
   const { host, port, portalBase } = settings;
   return server.listen(port, host, () => {
     console.log('Beings Town Web:', portalBase || 'http://' + host + ':' + port);

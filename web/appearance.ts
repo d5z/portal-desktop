@@ -1,3 +1,4 @@
+import { t as appText } from '../desktop/renderer/locales/app';
 import { useEffect, useState } from 'react';
 import {
   activeDesktopTheme,
@@ -62,6 +63,9 @@ export function useWebAppearance(notify: (text: string) => void) {
   });
   const [showReasoning, setShowReasoning] = useState(
     () => read('beings:show-reasoning') === 'true',
+  );
+  const [sceneCreationEnabled, setCreation] = useState(
+    () => read('beings:scene-creation') === 'true',
   );
   const [chatHistoryLimit, setChatHistoryLimit] = useState(() => {
     const limit = Number(read(CHAT_HISTORY_LIMIT_KEY));
@@ -140,6 +144,15 @@ export function useWebAppearance(notify: (text: string) => void) {
     setShowReasoning,
     chatHistoryLimit,
     setChatHistoryLimit,
+    sceneCreationEnabled,
+    setSceneCreationEnabled(enabled: boolean) {
+      try {
+        localStorage.setItem('beings:scene-creation', String(enabled));
+        setCreation(enabled);
+      } catch {
+        notify(appText('couldntSaveNewChatSettingsTry'));
+      }
+    },
     toast,
     toastError: toast,
     themeSaving: false,

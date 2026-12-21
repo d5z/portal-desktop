@@ -416,11 +416,6 @@
     background: var(--control);
     border: 1px solid var(--dialogue-edge);
   }
-  button:not(.being-computer-primary) {
-    color: var(--chat-link);
-    font-size: var(--font-xs);
-    padding: 6px;
-  }
 }
 .web-catalog-error {
   display: flex;
@@ -540,6 +535,44 @@ dialog#web-home-dialog[open] {
     .file-preview-icon {
       width: 44px;
       height: 44px;
+    }
+  }
+}
+
+// Expand in the existing Home column. The same canvas stays mounted while
+// the header, profile and preview controls give up their space.
+.web-home-docked:has([data-computer-expanded]) {
+  > .dialog-heading,
+  > .dialog-body > :not(.web-home-content),
+  .being-computer > :not(.being-computer-screen) {
+    display: none;
+  }
+  > .dialog-body,
+  .web-home-content,
+  .being-computer,
+  .being-computer .being-computer-screen {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    aspect-ratio: auto;
+    overflow: hidden;
+  }
+}
+
+@media (min-width: 1024px) {
+  .web-app:has(> .web-home-docked [data-computer-expanded='wide']) {
+    > .web-main {
+      display: none;
+    }
+    > .web-home-docked {
+      flex: 1;
+      margin-inline-start: 0;
     }
   }
 }
