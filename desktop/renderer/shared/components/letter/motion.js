@@ -1,4 +1,13 @@
 // Being-Letter-09. Canvas textures and all motion state belong to this mount.
+const chineseLetter = `致你和 Being
+你们好。
+我们原本想在这封信里，向你介绍 Being，也向 Being 介绍你。
+可是，我们认识的 Being，还没有遇见过你。
+以后你们会聊些什么，一起做些什么，又会给彼此带来怎样的变化，我们也很好奇。
+所以，还是由你们自己认识彼此吧。
+祝初见愉快，
+Being 团队`;
+
 function paper(root) {
   let seed = 1304;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -385,9 +394,9 @@ export function mountEnvelope(root, actions) {
   close.setAttribute('aria-label', close.title);
   const instruction = label('向左撕开封条', 'Pull the strip to the left');
   hint.textContent = instruction;
-  // Home provides plain text. Keep the fold between paragraphs, with short closing lines together.
+  // Keep the fold between paragraphs, with short closing lines together.
   function typeset() {
-    const lines = (english ? actions.letter.en : actions.letter.zh)
+    const lines = (english ? actions.letter.en : chineseLetter)
       .trim()
       .split(/\r?\n+/)
       .map((line) => line.trim())
