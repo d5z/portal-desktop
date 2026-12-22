@@ -638,8 +638,7 @@ export function createMessageSender(
     try {
       const result = await consumeChatStream(res);
       if (result === 'done' && turn.pendingReply) {
-        // Reasoning/tool events are not a final reply. Every unresolved EOF
-        // needs a bounded wait, retaining any newer splice request's baseline.
+        // The response ended. Check the original stream and history before releasing the queue.
         removeThinkingIndicator();
         settleReplyBoundary('sse-eof');
       }

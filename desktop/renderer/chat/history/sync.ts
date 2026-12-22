@@ -254,6 +254,11 @@ export function createHistorySync(
     let cursor = lastHistorySeq;
     const limit = historyLimit();
     const messages: HistoryMessage[] = [];
+    // Keep pages already received, but an incomplete read cannot rule out a final reply.
+    const result = (complete: boolean) => ({
+      rows: normalizeHistoryRows(messages, true),
+      complete,
+    });
     while (!lifetime.aborted) {
       const requestEpoch = historyEpoch;
       const path = `/api/history?limit=${limit}${incremental ? `&after=${cursor}${historyEpochQuery()}` : ''}`;
@@ -270,8 +275,7 @@ export function createHistorySync(
           messages.length = 0;
           continue;
         }
-        if (!res.ok && res.status !== 409)
-          return messages.length ? normalizeHistoryRows(messages, true) : null;
+        if (!res.ok && res.status !== 409) return messages.length ? result(false) : null;
         data = res.status === 204 ? { messages: [] } : await res.json();
         if (lifetime.aborted) return null;
         if (requestEpoch !== historyEpoch) {
@@ -310,9 +314,10 @@ export function createHistorySync(
           messages.length = 0;
           continue;
         }
-        if (messages.length) return normalizeHistoryRows(messages, true);
+        if (messages.length) return result(false);
         throw error;
       }
+      if (!Array.isArray(data.messages)) return messages.length ? result(false) : null;
       const cache = historyCache;
       const page = await cache.merge(normalizeHistoryRows(data.messages));
       if (cache !== historyCache) {
@@ -328,7 +333,7 @@ export function createHistorySync(
       // Servers that ignore after= cannot cause an endless pagination loop.
       // The server may cap a page below the requested limit. Continue until
       // the cursor stops advancing so a larger preference cannot skip a gap.
-      if (!incremental || next <= cursor) return normalizeHistoryRows(messages, true);
+      if (!incremental || next <= cursor) return result(true);
       cursor = next;
     }
     return null;
@@ -381,24 +386,25 @@ export function createHistorySync(
         } else await recent.body?.cancel();
         recent = null;
       }
-      let msgs = await fetchHistory(incremental, recent);
-      if (msgs && probe && !historyEpoch && incremental) {
+      let page = await fetchHistory(incremental, recent);
+      if (page && probe && !historyEpoch && incremental) {
         // The probe can repair holes behind the cursor even if the next
         // request fails. Only the incremental read may advance the cursor.
-        const older = msgs.filter((row) => row.seq <= lastHistorySeq);
+        const older = page.rows.filter((row) => row.seq <= lastHistorySeq);
         if (older.length && startingCache === historyCache && !lifetime.aborted) {
           insertCachedHistory(older);
           cacheHistory(older, lastHistorySeq);
         }
-        msgs = await fetchHistory(true);
+        page = await fetchHistory(true);
       }
-      if (!msgs) {
+      if (!page) {
         if (!lifetime.aborted && !state.historyLoadFailed) {
           state.historyLoadFailed = true;
           changed();
         }
         return 0;
       }
+      const msgs = page.rows;
       let added = 0;
       if (lifetime.aborted) return 0;
 
@@ -415,8 +421,9 @@ export function createHistorySync(
       }
       historyCacheSeeded = true;
       if (msgs.length || historyCachePending.length) cacheHistory(msgs, lastHistorySeq);
-      if (state.historyLoadFailed) {
-        state.historyLoadFailed = false;
+      const failed = !page.complete;
+      if (state.historyLoadFailed !== failed) {
+        state.historyLoadFailed = failed;
         changed();
       }
       return added;

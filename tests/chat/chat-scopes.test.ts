@@ -860,7 +860,7 @@ describe("scene history refresh", () => {
     } finally {runtime.dispose();}
   });
 
-  it("does not call an empty SSE response completed and reports a waiting timeout", async () => {
+  it("reports an empty response after confirming idle activity and empty history", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string) => {
       const path = new URL(input).pathname;
       if (path === "/api/history") return Response.json({ messages: [] });
@@ -878,8 +878,8 @@ describe("scene history refresh", () => {
       expect(runs).toHaveLength(1);
       expect(runs[0]).toMatchObject({ label: "等待回复", waitingForReply: true });
       expect(runs[0].end).toBeUndefined();
-      await vi.advanceTimersByTimeAsync(300_100);
-      expect(runs[0]).toMatchObject({ label: "等待超时，结果待确认", outcome: "timeout" });
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(runs[0]).toMatchObject({ label: "这一轮没有产出回复", outcome: "error" });
       expect(state.items.filter(i => i.kind === "run")).toHaveLength(1);
     } finally { runtime.dispose(); }
   });

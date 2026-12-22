@@ -124,7 +124,9 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 参考 [DeepSeek Harness 的流式回复处理](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts)，客户端按会话跟踪提交顺序，迟到的旧回执不能覆盖已受理的新消息。插话返回 202 时继续读取原来的流。插话开启新流时，旧轮次结束等待并保留已有进度。
 
-断线后从已读游标恢复。服务重启或原流消失时，保留已显示的文本并限时查询历史。提问有历史序号时，客户端在同一场景中从该提问查到下一条提问之前，按顺序匹配最终回复、中断或取代标记。单独的流结束或让出标记仍允许接续回复。
+客户端按 `scene_id` 分配事件，读到 SSE 连接关闭为止。`message_stop` 只结束当前一段。HTTP 202 表示消息已排队，原流结束不能单独判定排队消息没有回复。
+
+HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active`。相同 `stream_id` 且 `finished:false` 时从已读游标继续回放。返回 204、`finished:true` 或另一个流 ID 时，重新查询历史。提问有历史序号时，只在同一场景中从该提问查到下一条提问之前，按顺序匹配最终回复、中断或取代标记。完整查询后没有结果才提示「这一轮没有产出回复」并释放队列。查询失败或分页中断时保留限时等待。客户端不会自动重发，已经执行的工具操作不会回滚。
 
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
@@ -339,7 +341,9 @@ For other desktop attachments the [main process](../desktop/main/chat/downloads.
 
 Following the [DeepSeek Harness stream handler](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts), Town tracks submission order per session so a late acknowledgement cannot overwrite a newer accepted message. A follow-up accepted with HTTP 202 continues on the existing stream. A replacement stream ends the previous wait and preserves the progress recorded for that turn.
 
-After a disconnect, replay resumes at the last read cursor. If the server restarts or the stream disappears, the client keeps visible text and checks history for a limited time. Once the question has a history sequence number, the client looks for the first final reply, interruption or supersession before the next question in the same scene. EOF or a yield alone still allows a later reply.
+The client routes events by `scene_id` and reads SSE until the connection closes. A `message_stop` ends one segment. HTTP 202 queues a message on a shared stream. The previous input’s EOF alone cannot settle that message.
+
+When an HTTP 200 stream closes without a final reply, the client checks `/api/stream/active`. A matching `stream_id` with `finished:false` resumes replay at the last cursor. HTTP 204, `finished:true` or a different stream ID triggers a fresh history read. Once the question has a history sequence number, the client looks for the first final reply, interruption or supersession before the next question in the same scene. An empty result after a complete read releases the queue and shows a warning. Failed or incomplete checks keep the bounded wait. The client never automatically resends the accepted message. Completed tool actions remain in effect.
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
