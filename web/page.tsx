@@ -650,7 +650,6 @@ function Workspace({
       {!phone && (
         <WebRail
           active={route.view}
-          reread={reread}
           signOut={logout ?? signOut}
           about={about}
           name={displayName || connection.name || 'Being'}
@@ -667,7 +666,6 @@ function Workspace({
           close={() => setMenuOpen(false)}
           search={openSearch}
           about={about}
-          reread={reread}
           signOut={logout ?? signOut}
           refresh={chatSource && !sceneSwitching && !refreshId ? refreshChat : undefined}
           group={sceneGroup}

@@ -15,6 +15,7 @@ import {
   shortcutKeys,
   useShortcutBindings,
 } from '../desktop/renderer/shared/shortcuts';
+import { OptionsIcon } from '../desktop/renderer/shared/icons/options-icon';
 import { RailIcon } from '../desktop/renderer/shared/icons/rail';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { localized } from '../desktop/shared/i18n';
@@ -45,7 +46,6 @@ export function WebRail({
   search,
   searchOpen,
   signOut,
-  reread,
   about,
 }: {
   active: string;
@@ -54,7 +54,6 @@ export function WebRail({
   search(): void;
   searchOpen: boolean;
   signOut(): void;
-  reread?: () => void;
   about?: (action: 'being' | 'privacy') => void;
 }) {
   const bindings = useShortcutBindings();
@@ -239,7 +238,7 @@ export function WebRail({
               aria-keyshortcuts={shortcutAria(shortcutKeys('settings', bindings))}
               onClick={() => navigate('settings')}
             >
-              <Glyph name="menu-settings" />
+              <OptionsIcon action="settings" />
               {commonText('settings')}
               <kbd>{shortcutKeys('settings', bindings).slice(0, 1).map(shortcutLabel)}</kbd>
             </button>
@@ -249,18 +248,14 @@ export function WebRail({
                 setHelp(true);
               }}
             >
-              <Glyph name="menu-help" />
+              <OptionsIcon action="help" />
               {appText('chatAndHelp')}
-              <Glyph name="chat-chevron-right" />
+              <span className="options-trailing" aria-hidden="true">
+                ›
+              </span>
             </button>
-            {reread && (
-              <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={reread}>
-                <Glyph name="menu-help" />
-                {commonText('rereadLetter')}
-              </button>
-            )}
             <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={signOut}>
-              <Glyph name="menu-sign-out" />
+              <OptionsIcon action="signOut" />
               {appText('signOut')}
             </button>
           </>
@@ -283,7 +278,6 @@ export function MobileNavigation({
   search,
   refresh,
   about,
-  reread,
   signOut,
   group,
   select,
@@ -299,7 +293,6 @@ export function MobileNavigation({
   search(): void;
   refresh?: () => void;
   about(action: 'being' | 'privacy'): void;
-  reread?: () => void;
   signOut(): void;
   group?: WebScenes | null;
   select(id: string): void;
@@ -357,12 +350,6 @@ export function MobileNavigation({
               +
             </span>
             {commonText('newConversation')}
-          </button>
-        )}
-        {reread && (
-          <button onClick={() => run(reread)}>
-            <Icon name="mail" />
-            {commonText('rereadLetter')}
           </button>
         )}
         <section className="drawer-discover">
@@ -423,7 +410,7 @@ export function MobileNavigation({
                 if (window.confirm(homeText('signOutConfirm'))) run(signOut);
               }}
             >
-              <Glyph name="menu-sign-out" />
+              <OptionsIcon action="signOut" />
               {appText('signOut')}
             </button>
           </div>
@@ -449,7 +436,7 @@ export function MobileNavigation({
             aria-label={commonText('settings')}
             onClick={() => run(() => navigate('settings'))}
           >
-            <Icon name="settings" size={23} />
+            <OptionsIcon action="settings" />
           </button>
         </div>
       </footer>

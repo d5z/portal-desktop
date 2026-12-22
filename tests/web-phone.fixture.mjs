@@ -29,7 +29,7 @@ const bundle = await build({
  const [open,setOpen]=useState(false),[selected,select]=useState('apps'),[settings,setSettings]=useState(false);
  useSwipe('.web-main',!open&&!settings,()=>setOpen(true));
  return <div className="web-app" data-view="chat">
- {open&& <MobileNavigation logo={logo} reread={()=>window.readAgain=true} signOut={()=>window.didSignOut=true} about={noop} refresh={noop} active="chat" navigate={v=>setSettings(v==='settings')} close={()=>setOpen(false)} search={noop} select={noop} group={group} create={noop} online name="Xu" busy={false}/>}
+ {open&& <MobileNavigation logo={logo} signOut={()=>window.didSignOut=true} about={noop} refresh={noop} active="chat" navigate={v=>setSettings(v==='settings')} close={()=>setOpen(false)} search={noop} select={noop} group={group} create={noop} online name="Xu" busy={false}/>}
  <main className="web-main"><header className="ios-header"><div><button className="mobile-menu-trigger" onClick={()=>setOpen(true)}><span/></button><div><h1>Xu</h1></div></div></header></main>
  {settings&&<WebSettings close={()=>setSettings(false)} appearance={appearance} connection={account} installation={installation} selected={selected} select={select} toggleWake={noop}/>}</div>}
  createRoot(document.querySelector('#root')).render(<Fixture/>)
@@ -178,8 +178,9 @@ try {
   await drawer.getByText('退出登录').tap();
   assert.ok(!(await page.evaluate(() => window.didSignOut)));
   await drawer.getByText('对话与帮助').tap();
-  await drawer.getByText('重读来信').tap();
-  await page.waitForFunction(() => window.readAgain);
+  assert.equal(await drawer.getByText('重读来信').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#web-mobile-nav', { state: 'detached' });
   await page.setViewportSize({ width: 844, height: 390 });
   await page.tap('.mobile-menu-trigger');
   await drawer.getByText('对话与帮助').tap();
