@@ -12,7 +12,10 @@ export function LetterCard({ at, unread, open }: Archive) {
   useLocale();
   return (
     <button type="button" className={styles.card} onClick={open} data-unread={unread || undefined}>
-      <span className={styles.envelope} aria-hidden="true" />
+      <span className={styles.envelope} aria-hidden="true">
+        <span className={styles.flap} />
+        <span className={styles.strip} />
+      </span>
       <span>
         <strong>{t('firstLetter')}</strong>
         {unread ? (
