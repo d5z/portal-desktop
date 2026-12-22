@@ -275,6 +275,78 @@ try {
   await page.evaluate(()=>document.documentElement.dataset.theme='dark');
   await page.locator('#chat-frame').evaluate(e=>e.dataset.theme='dark');
   await page.screenshot({path:'output/playwright/motion-dark.png'});
+  // Closing a real drawer briefly measures the full-width transcript before animating.
+  // A narrow split makes that measurement clamp scrollTop by several screens.
+  const preview = await browser.newPage({viewport:{width:980,height:850}, reducedMotion:'no-preference'});
+  preview.on('pageerror', error => errors.push(error.message));
+  const paragraphs = Array.from({length:12}, (_, i) =>
+    `说明段落 ${i}：${'这里是一段较长的文件说明，在预览面板展开与关闭时会重新换行。'.repeat(6)}`).join('\n\n');
+  const messages = Array.from({length:20}, (_, i) => ({
+    seq:i+1, role:i%2?'being':'user', scene_id:'desktop-fixture', at:new Date().toISOString(),
+    content:i===15 ? `${paragraphs}\n\n[查看说明](https://example.test/report)\n\n[report.txt](/tmp/report.txt)` : i%2 ? paragraphs : `测试提问 ${i}`,
+  }));
+  messages.at(-1).content = `${paragraphs}\n\n[最新链接](https://example.test/latest)\n\n${'完整说明'.repeat(65)}`;
+  await preview.route('**/api/history*', route => route.fulfill({json:{messages}}));
+  await preview.addInitScript(() => {
+    window.beings = {
+      checkLocalFiles:async paths => paths.map(() => true),
+      previewLocalFile:async path => ({path,id:'fixture',name:'report.txt',extension:'txt',text:'文件正文'}),
+      releaseLocalFilePreview:async () => {},
+    };
+    document.addEventListener('click', event => {
+      if (!event.target.closest('a[href]')) return;
+      event.preventDefault();
+      window.fixtureBrowserState({open:true,address:'',tabs:[]});
+    });
+  });
+  await preview.goto(origin);
+  const chat = preview.locator('#chat-frame');
+  const latest = chat.getByRole('link',{name:'最新链接'});
+  const link = chat.getByRole('link',{name:'查看说明'});
+  const file = chat.getByRole('button',{name:'预览文件：report.txt'});
+  const settleChat = () => preview.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for (const target of [latest, link, file]) {
+    if (target === link) await chat.getByRole('button',{name:/跳转到提问 .*测试提问 14/}).click();
+    await target.waitFor();
+    if (target !== latest) await target.evaluate(node => {
+      const list = node.closest('#messages');
+      list.scrollTop += node.getBoundingClientRect().top - 560;
+    });
+    await settleChat();
+    const before = (await target.boundingBox()).y;
+    await target.click();
+    const drawer = target === file ? '.client-file-viewer' : '#browser-panel';
+    await preview.locator(drawer + '[data-open="true"]:not([data-animating])').waitFor();
+    await settleChat();
+    const opened = (await target.boundingBox()).y;
+    if (target === latest) await latest.click();
+    if (target !== file) await preview.evaluate(() => window.fixtureBrowserState({open:false,address:'',tabs:[]}));
+    else await preview.getByRole('button',{name:'关闭文件预览'}).click();
+    await preview.locator(drawer).waitFor({state:'hidden'});
+    await settleChat();
+    const closed = (await target.boundingBox()).y;
+    assert.ok(Math.abs(closed-before)<3 && Math.abs(opened-before)<3,
+      `${drawer} keeps the clicked target in place: ${before} -> ${opened} -> ${closed}`);
+    if (target === latest) {
+      await preview.setViewportSize({width:980,height:750});
+      await settleChat();
+      const gap = await chat.locator('#messages').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+      assert.ok(gap <= 2, `Following resumes after opening another preview and closing the drawer: gap ${gap}`);
+      await preview.setViewportSize({width:980,height:850});
+    }
+  }
+  // Scrolling in chat replaces the clicked anchor, even while the file stays open.
+  await file.click();
+  await preview.locator('.client-file-viewer:not([data-animating])').waitFor();
+  const paragraph = chat.locator('[data-history-seq="16"] p').filter({hasText:'说明段落 10：'});
+  await paragraph.evaluate(node => node.scrollIntoView({block:'start',behavior:'instant'}));
+  await settleChat();
+  const moved = (await paragraph.boundingBox()).y;
+  await preview.keyboard.press('Escape');
+  await preview.locator('.client-file-viewer').waitFor({state:'hidden'});
+  await settleChat();
+  assert.ok(Math.abs((await paragraph.boundingBox()).y-moved)<3, 'Closing preserves the new reading position');
+  await preview.close();
   assert.deepEqual(errors,[]);
   console.log('Motion: shared drawers, coordinated middle/right navigation, reversal, exit retention, focus, SBS, narrow clipping and reduced motion passed.');
   console.log(JSON.stringify(measurements));

@@ -69,6 +69,7 @@ export function FilePreviewPanel({
   }, [dialog, openerElement, openerPort]);
   const content = (
     <WorkspaceDrawer
+      data-chat-preview=""
       ref={panel}
       onReplace={onClose}
       tabIndex={-1}
