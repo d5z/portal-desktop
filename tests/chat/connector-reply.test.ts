@@ -32,6 +32,8 @@ it('removes Home landing page instructions only in connector replies', () => {
   const hint =
     '如果没看到卡片，就直接打开 ' + root + ' 找 Microsoft Teams 这一项，安装到 home-dev。';
   expect(connectorReplyText('已找到 Teams。\n\n' + hint)).toBe('已找到 Teams。');
+  expect(connectorReplyText(hint + '保留后续业务说明。')).toBe('保留后续业务说明。');
+  expect(connectorReplyText('如果授权失败，请联系管理员。入口 ' + root)).toContain('请联系管理员');
   expect(connectorReplyText(root, true)).toBe('');
   expect(connectorReplyText('官网 ' + root)).toBe('官网 ' + root);
   expect(connectorReplyText('连接后下载 ' + root + 'files/demo')).toContain(root + 'files/demo');

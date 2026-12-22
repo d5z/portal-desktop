@@ -344,30 +344,21 @@ const managementLink = new RegExp(
 const landingPage = new RegExp(String.raw`${homeBase}(?=$|[\s。，、；！？）)\]>\x60])`, 'i');
 const connectionHint = /连接|授权|安装|卡片|开启工具|connect\b|authorize\b|install\b|card\b/i;
 
+const landingLink = new RegExp(
+  String.raw`\[[^\]\n]*\]\(${landingPage.source}\)|<${landingPage.source}>|\x60${landingPage.source}\x60|${landingPage.source}`,
+  'gi',
+);
+const missingCardHint = new RegExp(
+  String.raw`^[ \t]*(?:[-*][ \t]*)?(?:如果|若|如)(?:没看到|看不到|未看到|没有看到)卡片[，,]?(?:就)?(?:直接)?打开[ \t]*${landingPage.source}(?![^\n。！？]*https?://)[^\n。！？]*[。！？]?`,
+  'gim',
+);
+
 export function connectorReplyText(text: string, hasCard = false) {
   if (!/beings\.town/i.test(text)) return text;
   const body = text.replace(managementLink, '');
-  if (!landingPage.test(body)) return body === text ? text : body.trim();
-  return body
-    .split('\n')
-    .map((line) => {
-      if (!landingPage.test(line) || (!hasCard && !connectionHint.test(text))) return line;
-      if (
-        /^\s*(?:[-*]\s*)?(?:如果|若|如未|if\b)/i.test(line) &&
-        connectionHint.test(line) &&
-        !/https?:\/\//i.test(line.replace(landingPage, ''))
-      )
-        return '';
-      return line.replace(
-        new RegExp(
-          String.raw`\[[^\]\n]*\]\(${landingPage.source}\)|<${landingPage.source}>|\x60${landingPage.source}\x60|${landingPage.source}`,
-          'gi',
-        ),
-        '',
-      );
-    })
-    .join('\n')
-    .trim();
+  if (!landingPage.test(body) || (!hasCard && !connectionHint.test(text)))
+    return body === text ? text : body.trim();
+  return body.replace(missingCardHint, '').replace(landingLink, '').trim();
 }
 
 /** A standalone install reference can suggest a listed app. Never authorize or enable from text. */
