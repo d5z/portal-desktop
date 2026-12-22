@@ -307,7 +307,39 @@ export async function openComputer(
   connection: WebConnection,
   computer: HomeComputer,
   signal: AbortSignal,
+  tab: Window,
 ) {
+  signal.throwIfAborted();
+  if (tab.closed) throw Error(t('computerFailed'));
+  const account = connection.portalAccount;
+  if (account?.portal.direct) {
+    // Only the pre-opened document needs an Origin for Home's navigation check.
+    // Keep the Portal page's no-referrer policy and the tab's detached opener.
+    const doc = tab.document;
+    if (doc.URL !== 'about:blank') throw Error(t('computerFailed'));
+    const policy = doc.createElement('meta');
+    policy.name = 'referrer';
+    policy.content = 'strict-origin';
+    doc.head.append(policy);
+    const form = doc.createElement('form');
+    form.method = 'post';
+    form.action = new URL('desktop/portal/open', account.portal.home).href;
+    const fields = {
+      expected_user: account.user,
+      computer_id: computer.id,
+      generation: String(computer.generation),
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      const input = doc.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.append(input);
+    }
+    doc.body.append(form);
+    form.submit();
+    return;
+  }
   const ticket = await computerRequest<DesktopTicket>(
     connection,
     '/v1/me/computer/desktop-ticket',
@@ -328,5 +360,5 @@ export async function openComputer(
     !url
   )
     throw Error(t('homeMismatch'));
-  return url;
+  tab.location.replace(url);
 }

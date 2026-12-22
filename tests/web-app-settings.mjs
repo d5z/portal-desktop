@@ -222,8 +222,11 @@ test('Portal computer initialization, ownership and desktop ticket validation', 
   data = { ...vm, being_profile_id: 'another' };
   await assert.rejects(read);
   data = vm;
-  const open = () => api.openComputer(connection, vm, signal);
-  assert.equal(await open(), portal.home + 'desktop/connect?ticket=test');
+  const navigations = [];
+  const tab = { location: { replace: (url) => navigations.push(url) } };
+  const open = () => api.openComputer(connection, vm, signal, tab);
+  await open();
+  assert.deepEqual(navigations, [portal.home + 'desktop/connect?ticket=test']);
   data = { ...vm, generation: 2 };
   await assert.rejects(open);
   data = vm;
@@ -232,4 +235,5 @@ test('Portal computer initialization, ownership and desktop ticket validation', 
   ticket.expires_at = new Date(Date.now() + 60000).toISOString();
   ticket.connect_url = 'https://other.example/dev/desktop/connect?ticket=test';
   await assert.rejects(open);
+  assert.equal(navigations.length, 1);
 });

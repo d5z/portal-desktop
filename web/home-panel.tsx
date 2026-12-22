@@ -504,7 +504,7 @@ function Computer({
         throw Error();
       if (kind === 'open') {
         if (!tab || !latest.ready || !latest.computer) throw Error();
-        tab.location.replace(await openComputer(connection, latest.computer, signal));
+        await openComputer(connection, latest.computer, signal, tab);
       } else {
         if (intent.current?.kind !== kind) intent.current = { kind, key: crypto.randomUUID() };
         const queued = await computerRequest<{ operation?: HomeOperation; status?: string }>(

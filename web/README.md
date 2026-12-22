@@ -42,13 +42,15 @@ Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问
 
 Web 与官网均通过 Home 的 `POST portal/auth/login` 发起登录，只传 `return_to`。授权范围由 Home 配置，页面校验后原样跳转。DEV 的 Web 客户端为 `being-portal-web-dev`，需要在客户端允许范围和登录授权请求中同时配置对应资源权限。可单独执行 `node tests/web-login-scopes.live.mjs` 比对桌面端和 Portal 的资源权限。该脚本在 DEV 发起一次登录事务，不完成登录，也不验证最终签发的权限。
 
-Portal 登录后，云电脑通过同站会话访问 `api/v1/me` 和 `api/v1/me/computer`。Home 需在 `portal/` 下提供 GET 状态、`browser`、`operations/{id}` 和 POST `ensure`、`stop`、`desktop-ticket`。账号响应需提供 `being.id`、`being.being_id` 和 `computer_enabled`。只有状态接口返回 404 且错误码为 `computer_not_initialized` 才显示首次启动入口。
+Portal 登录后，云电脑通过 Portal 会话访问 `api/v1/me` 和 `api/v1/me/computer`。Home 需在 `portal/` 下提供 GET 状态、`browser`、`operations/{id}` 和 POST `ensure`、`stop`。账号响应需提供 `being.id`、`being.being_id` 和 `computer_enabled`。只有状态接口返回 404 且错误码为 `computer_not_initialized` 才显示首次启动入口。
 
 Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器需要登录与当前 Being 匹配的 Home 账号，并允许跨域读取文件。图片、音频、PDF、XLSX、PPTX、文本及代码按需加载，HTML 仅显示无脚本的静态预览。超过 8 MiB 的文件请在 Home 中打开。
 
 聊天帧使用桌面端的消息样式和 Connector 回执解析。首次连接会打开 Home 的应用页。重新授权仅限回执指定的原 OAuth2 账号。涉及接管旧授权的操作请在 Home 处理。图片生成状态查询仅为生产 Echo 连接启用，需浏览器能访问对应的 Being 图片网关。
 
-使用 Portal 登录时，云电脑就绪后自动显示预览，默认仅观看。在放大面板中点击「接管浏览器」，Home 确认控制权后才会发送鼠标和键盘操作。点击「交还 Being」、收起面板或切换到后台时会请求释放控制权。部署时将站点路径下的 `api/v1/me/computer/preview` WebSocket 升级请求转给 Being Web 的 Node 服务，保留 Host、Origin 和 Cookie。服务端换取临时桌面会话，使用 RFB 实时画面，旧版 Home 未提供 live_view 时读取 JPEG 帧。画面准备期间复用同一桌面会话，短暂切换标签页保留连接 15 秒。点击放大后，电脑画面占满现有 Being Home 右栏，对话仍可操作。左上角可以收起或恢复对话，右上角关闭或在电脑栏按 Esc 返回预览。窄屏沿用原有 Being Home 面板。右下角可刷新状态，更多菜单可重连、关闭浏览器预览、清除浏览器数据（需要 Portal 支持 POST `api/v1/me/computer/browser/reset`）、停机和退出登录。预览失败时可重试或单独打开桌面。独立测试 `node tests/web-computer-preview.mjs` 使用 Chrome 和模拟 Home。
+静态直连（`directPortal: true`）不使用预览或跨域桌面票据。点击打开时先预留一个独立标签页，复核账号、Being、电脑、代次和浏览器就绪状态后，在该页通过 HTML 表单 POST 到 `accountBase` 下的 `desktop/portal/open`，仅提交 `expected_user`、`computer_id` 和 `generation`。用户在 Home 确认后进入桌面。允许弹窗并确保浏览器可携带 Home 登录会话；若设置 CSP `form-action`，须允许目标 Home。只有空白标签页使用 `strict-origin` 以保留表单 Origin，官网主页面仍使用 `no-referrer`。如确认过期，请从官网重新打开。运行 `node tests/web-desktop-open.mjs` 可使用 Chrome 与本地模拟 Home 验证。
+
+使用非直连 Portal 登录时，Home 还需提供 POST `api/v1/me/computer/desktop-ticket`。云电脑就绪后自动显示预览，默认仅观看。在放大面板中点击「接管浏览器」，Home 确认控制权后才会发送鼠标和键盘操作。点击「交还 Being」、收起面板或切换到后台时会请求释放控制权。部署时将站点路径下的 `api/v1/me/computer/preview` WebSocket 升级请求转给 Being Web 的 Node 服务，保留 Host、Origin 和 Cookie。服务端换取临时桌面会话，使用 RFB 实时画面，旧版 Home 未提供 live_view 时读取 JPEG 帧。画面准备期间复用同一桌面会话，短暂切换标签页保留连接 15 秒。点击放大后，电脑画面占满现有 Being Home 右栏，对话仍可操作。左上角可以收起或恢复对话，右上角关闭或在电脑栏按 Esc 返回预览。窄屏沿用原有 Being Home 面板。右下角可刷新状态，更多菜单可重连、关闭浏览器预览、清除浏览器数据（需要 Portal 支持 POST `api/v1/me/computer/browser/reset`）、停机和退出登录。预览失败时可重试或单独打开桌面。独立测试 `node tests/web-computer-preview.mjs` 使用 Chrome 和模拟 Home。
 
 手动 Loom 模式使用浏览器已有的 Home 会话，不能读取 Electron 的登录凭据。要在页面内访问资料库、应用和云电脑，Home 需要支持浏览器会话访问 `/v1/me` 及其子资源，并允许部署站点的来源、带凭据的请求和所需的预检。跨站 Cookie 策略也可能阻止访问。登录后请刷新面板。无法核验当前 Being 时，页面提示重试，禁止在此直接操作账号和云电脑。Web 服务的 `WEB_ALLOWED_ORIGINS` 只影响自身代理。
 
