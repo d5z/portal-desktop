@@ -16,8 +16,18 @@
   --chat-reply: var(--dialogue-card);
   --chat-reply-surface: var(--dialogue-card);
   --chat-being-bubble: var(--dialogue-card);
-  --chat-sent-foreground: var(--dialogue-on-primary);
-  --chat-blue-inset: color-mix(in srgb, var(--chat-sent), var(--chat-sent-foreground) 12%);
+  // Keep high-contrast action fills separate from large reading surfaces.
+  --chat-composer-primary-surface: var(--dialogue-primary);
+  --chat-composer-primary-foreground: var(--dialogue-on-primary);
+  --chat-sent: light-dark(
+    var(--dialogue-primary),
+    color-mix(in srgb, var(--dialogue-canvas), var(--dialogue-ink) 15%)
+  );
+  --chat-sent-foreground: light-dark(var(--dialogue-on-primary), var(--dialogue-ink));
+  --chat-blue-inset: light-dark(
+    color-mix(in srgb, var(--chat-sent), var(--chat-sent-foreground) 12%),
+    var(--dialogue-card)
+  );
   --chat-text-bubble-radius: 20px;
   --chat-text-bubble-max-width: 78%;
   --chat-bubble-padding-inline: 18px;
@@ -215,6 +225,20 @@
     outline-offset: -1px;
     [data-slot='file-card-open']:hover:not(:disabled) {
       background: var(--chat-subtle-surface);
+    }
+  }
+  #messages .message.user .content:not(.attachment-message, [data-delivered-files-only])
+    [data-slot='file-card']:not([data-layout='list']) {
+    --chat-file-sent-surface: var(--chat-blue-inset);
+    --chat-file-sent-text: var(--chat-sent-foreground);
+    --chat-file-sent-meta: color-mix(in srgb, var(--chat-sent-foreground) 75%, var(--chat-sent));
+    --chat-file-sent-icon: var(--chat-file-sent-meta);
+
+    background: var(--chat-file-sent-surface);
+    outline-color: color-mix(in srgb, var(--chat-sent-foreground) 12%, transparent);
+    box-shadow: none;
+    [data-slot='file-card-open']:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--chat-sent-foreground) 7%, transparent);
     }
   }
   #messages .message .attachment-message {
