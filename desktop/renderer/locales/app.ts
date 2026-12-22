@@ -190,6 +190,12 @@ export const messages = {
   models: { en: 'Models', zh: '模型' },
   appearanceReading: { en: 'Appearance & reading', zh: '外观与阅读' },
   keyboardShortcuts: { en: 'Keyboard shortcuts', zh: '键盘快捷键' },
+  shortcutsShort: { en: 'Shortcuts', zh: '快捷键' },
+  chooseShortcutKey: { en: 'Choose key', zh: '选择主键' },
+  shortcutHint: {
+    en: 'Select a shortcut to edit it. Use ↶ to restore its default.',
+    zh: '点击键位开始录制，点击 ↶ 恢复该项默认键位。',
+  },
   general: { en: 'General', zh: '通用' },
   apps: { en: 'Apps', zh: '应用' },
   plugins: { en: 'Plugins', zh: '插件' },

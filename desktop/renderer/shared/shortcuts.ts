@@ -258,6 +258,7 @@ type Handlers = Partial<Record<EditableShortcut, (event: KeyboardEvent) => boole
 const storageKey = 'beings:shortcut-bindings';
 const ids = Object.keys(shortcuts()) as ShortcutId[];
 const modifiers = ['Meta', 'Control', 'Alt', 'Shift'] as const;
+export const shortcutModifiers = mac ? modifiers : modifiers.slice(1);
 const codePattern =
   /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1\d|2[0-4])|Enter|Space|Tab|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Comma|Period|Slash|Semicolon|Quote|Bracket(?:Left|Right)|Backslash|Backquote|Minus|Equal|ContextMenu)$/;
 const keyCodes: Record<string, string> = {
@@ -298,6 +299,14 @@ const labels: Record<string, string> = {
   },
 };
 for (const [key, code] of Object.entries(keyCodes)) labels[code] ??= key;
+export const shortcutPickerCodes = [
+  ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (letter) => 'Key' + letter),
+  ...Array.from('0123456789', (digit) => 'Digit' + digit),
+  'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+  ...new Set(Object.values(keyCodes)),
+  ...Array.from({ length: 24 }, (_, i) => 'F' + (i + 1)).filter((code) => code !== 'F12'),
+];
 const system =
   /^(?:(?:Meta|Control)\+(?:Shift\+)?(?:Key[A-CIKQUVWXYZ]|KeyR|KeyT|Equal|Minus|Digit0)|(?:Meta|Alt)\+(?:Shift\+)?Tab|(?:Meta|Control)\+Space|Control\+Alt\+Delete|Alt\+F4|(?:Meta|Control)\+Alt\+Shift\+KeyP)$/;
 
@@ -434,7 +443,8 @@ function persist(next: Bindings) {
 }
 export function setShortcut(id: EditableShortcut, key: string | null | undefined) {
   const next = { ...bindings };
-  if (key === undefined) delete next[id];
+  const defaults = shortcuts()[id].keys;
+  if (key === undefined || (defaults.length === 1 && defaults[0] === key)) delete next[id];
   else next[id] = key;
   for (const candidate of keysFor(id, next)) {
     const problem = conflict(id, candidate, next);

@@ -209,7 +209,7 @@ try {
         .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     );
   }
-  assert.equal(await page.locator('#settings-tab-shortcuts').count(), 0);
+  assert.equal(await page.locator('#settings-tab-shortcuts').count(), 1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByText('本地', { exact: true }).tap();
   assert.equal(await page.locator('.connector-card').count(), 1);
@@ -226,9 +226,26 @@ try {
   await page.tap('#settings-tab-general');
   await page.waitForSelector('#settings-panel-general');
   assert.equal(await page.locator('#settings-tab-town,#settings-tab-plugins').count(), 0);
-  for (const id of ['appearance', 'models']) {
+  for (const id of ['appearance', 'shortcuts', 'models']) {
     await page.tap('#settings-tab-' + id);
     await page.waitForSelector('#settings-panel-' + id);
+    if (id === 'shortcuts') {
+      const row = page.locator('.shortcut-settings-row').first();
+      const key = row.locator('.shortcut-record');
+      const initial = await key.textContent();
+      const reset = row.locator('.shortcut-reset');
+      assert.ok(await reset.isDisabled());
+      await key.tap();
+      await row.getByRole('button', { name: 'Ctrl', exact: true }).tap();
+      await row.locator('select').selectOption('KeyJ');
+      assert.match(await key.textContent(), /J/);
+      await reset.tap();
+      assert.equal(await key.textContent(), initial);
+      await row.locator('.shortcut-clear').tap();
+      await page.tap('.shortcut-reset-all');
+      assert.equal(await key.textContent(), initial);
+      assert.equal(await page.locator('.shortcut-settings-actions[data-fixed] button').count(), 0);
+    }
     await snap(id);
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });

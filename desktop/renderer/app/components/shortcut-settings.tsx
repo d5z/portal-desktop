@@ -5,6 +5,9 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { useRef, useState } from 'react';
 import { Icon } from '../../shared/icons/icon';
 import {
+  canonicalShortcut,
+  shortcutModifiers,
+  shortcutPickerCodes,
   isEditableShortcut,
   resetShortcuts,
   setShortcut,
@@ -18,6 +21,41 @@ import {
   usePluginShortcuts,
   type ShortcutId,
 } from '../../shared/shortcuts';
+
+function TouchKeys({ save }: { save: (key: string) => void }) {
+  const [mods, setMods] = useState<string[]>([]);
+  return (
+    <div className="shortcut-touch-keys" data-shortcut-capture>
+      {shortcutModifiers.map((mod) => (
+        <button
+          key={mod}
+          type="button"
+          aria-pressed={mods.includes(mod)}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() =>
+            setMods(mods.includes(mod) ? mods.filter((key) => key !== mod) : [...mods, mod])
+          }
+        >
+          {shortcutLabel(mod)}
+        </button>
+      ))}
+      <select
+        aria-label={t('chooseShortcutKey')}
+        value=""
+        onChange={(event) => save(canonicalShortcut(event.target.value, mods))}
+      >
+        <option value="" disabled>
+          {t('chooseShortcutKey')}
+        </option>
+        {shortcutPickerCodes.map((code) => (
+          <option key={code} value={code}>
+            {shortcutLabel(code)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 export function ShortcutSettings({ available }: { available?: readonly ShortcutId[] } = {}) {
   const bindings = useShortcutBindings();
@@ -54,9 +92,12 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
     matches(t('pluginLabel', { label: row.label }), row.keys),
   );
 
-  const update = (save: () => void, message: string) => {
+  const update = (save: () => void, message: string, trigger?: HTMLElement) => {
     try {
       save();
+      trigger?.closest('.shortcut-settings-actions')?.querySelector<HTMLButtonElement>(
+        '.shortcut-record',
+      )?.focus();
       setNotice(message);
       setError('');
       setRecording(undefined);
@@ -92,6 +133,9 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
         </label>
         <button
           type="button"
+          className="shortcut-icon shortcut-reset-all"
+          title={t('restoreAllDefaults')}
+          aria-label={t('restoreAllDefaults')}
           disabled={!Object.keys(bindings).length}
           onClick={() =>
             update(() => {
@@ -100,14 +144,14 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
             }, t('restoredAllDefaultShortcuts'))
           }
         >
-          {t('restoreAllDefaults')}
+          <Icon name="lucide-list-restart" />
         </button>
         <div className="shortcut-settings-feedback">
           <span className="form-error" role="alert">
-            {error}
+            {!recording && error}
           </span>
           <span className="shortcut-settings-notice" role="status">
-            {notice}
+            {notice || (!error && !recording && t('shortcutHint'))}
           </span>
         </div>
       </div>
@@ -122,14 +166,24 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
                 const entry = shortcuts()[id],
                   keys = shortcutKeys(id, bindings);
                 const active = recording === id;
+                const editable = isEditableShortcut(id);
+                const restore = t('restoreDefaultShortcutForLabel', { label: entry.label });
+                const clear = t('clearShortcutForLabel', { label: entry.label });
                 return (
                   <div className="shortcut-settings-row" key={id}>
                     <div>
                       <strong>{entry.label}</strong>
                       <div className="shortcut-settings-detail">{entry.detail}</div>
                     </div>
-                    <div className="shortcut-settings-actions">
-                      {isEditableShortcut(id) ? (
+                    <div
+                      className="shortcut-settings-actions"
+                      data-fixed={!editable || undefined}
+                      onBlur={(event) => {
+                        if (active && !event.relatedTarget?.closest('.shortcut-touch-keys'))
+                          setRecording(undefined);
+                      }}
+                    >
+                      {editable ? (
                         <>
                           <button
                             type="button"
@@ -137,14 +191,12 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
                             aria-label={t('changeShortcutForLabel', { label: entry.label })}
                             aria-pressed={active}
                             data-shortcut-capture={active || undefined}
-                            onClick={() => {
+                            onClick={(event) => {
+                              event.currentTarget.focus();
                               setRecording(active ? undefined : id);
                               setError('');
                               setNotice('');
                             }}
-                            onBlur={() =>
-                              setRecording((current) => (current === id ? undefined : current))
-                            }
                             onKeyDown={(event) => {
                               if (
                                 !active ||
@@ -177,46 +229,48 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
                           </button>
                           <button
                             type="button"
-                            aria-label={t('clearShortcutForLabel', { label: entry.label })}
+                            className="shortcut-icon shortcut-clear"
+                            aria-label={clear}
+                            title={clear}
                             disabled={!keys.length}
-                            onClick={(event) => {
-                              const record =
-                                event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
-                                  '.shortcut-record',
-                                );
+                            onClick={(event) =>
                               update(
-                                () => {
-                                  setShortcut(id, null);
-                                  record?.focus();
-                                },
+                                () => setShortcut(id, null),
                                 t('clearedLabel', { label: entry.label }),
-                              );
-                            }}
+                                event.currentTarget,
+                              )
+                            }
                           >
-                            {t('clear')}
+                            <Icon name="chat-close" />
                           </button>
-                          {Object.hasOwn(bindings, id) && (
-                            <button
-                              type="button"
-                              aria-label={t('restoreDefaultShortcutForLabel', {
-                                label: entry.label,
-                              })}
-                              onClick={(event) => {
-                                const record =
-                                  event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
-                                    '.shortcut-record',
-                                  );
+                          <button
+                            type="button"
+                            className="shortcut-icon shortcut-reset"
+                            aria-label={restore}
+                            title={restore}
+                            disabled={!Object.hasOwn(bindings, id)}
+                            onClick={(event) =>
+                              update(
+                                () => setShortcut(id, undefined),
+                                t('restoredLabel', { label: entry.label }),
+                                event.currentTarget,
+                              )
+                            }
+                          >
+                            <Icon name="lucide-rotate-ccw" />
+                          </button>
+                          {active && (
+                            <TouchKeys
+                              save={(key) =>
                                 update(
-                                  () => {
-                                    setShortcut(id, undefined);
-                                    record?.focus();
-                                  },
-                                  t('restoredLabel', { label: entry.label }),
-                                );
-                              }}
-                            >
-                              {t('restoreDefaults')}
-                            </button>
+                                  () => setShortcut(id, key),
+                                  t('savedLabel', { label: entry.label }),
+                                )
+                              }
+                            />
+                          )}
+                          {active && error && (
+                            <span className="form-error" role="alert">{error}</span>
                           )}
                         </>
                       ) : (
@@ -224,7 +278,9 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
                           {keys.map((key) => (
                             <kbd key={key}>{shortcutLabel(key)}</kbd>
                           ))}
-                          <span className="shortcut-settings-detail">{t('fixed')}</span>
+                          <span title={t('fixed')} role="img" aria-label={t('fixed')}>
+                            <Icon name="lucide-lock-keyhole" />
+                          </span>
                         </>
                       )}
                     </div>
@@ -251,7 +307,7 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
                       : t('managedByPlugin')}
                   </div>
                 </div>
-                <div className="shortcut-settings-actions">
+                <div className="shortcut-settings-actions" data-fixed>
                   {row.keys.map((key) => (
                     <kbd key={key}>{shortcutLabel(key)}</kbd>
                   ))}

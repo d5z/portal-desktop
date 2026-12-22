@@ -1,4 +1,6 @@
 .shortcut-settings {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 12px;
 }
@@ -30,6 +32,7 @@
   display: grid;
   flex-basis: 100%;
   min-height: 18px;
+  overflow-wrap: anywhere;
   line-height: 18px;
 }
 
@@ -39,7 +42,8 @@
 
 .shortcut-settings-toolbar > label {
   display: flex;
-  flex: 1 1 220px;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 9px;
   padding-inline: 12px;
@@ -97,28 +101,89 @@
 }
 
 .shortcut-settings-actions {
-  flex-wrap: wrap;
+  margin-inline-start: auto;
+  min-width: 0;
   max-width: 100%;
+  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+
+  .form-error {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+}
+
+.shortcut-settings-actions[data-fixed] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  color: var(--secondary);
+  cursor: default;
+
+  span {
+    display: grid;
+    place-items: center;
+    width: 32px;
+  }
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  kbd {
+    background: var(--hover);
+    border: 1px solid var(--line);
+    padding: 4px 7px;
+    border-radius: var(--radius-sm);
+  }
 }
 
 .shortcut-settings button {
-  min-height: 30px;
+  min-height: 34px;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   transition:
     background-color var(--ui-motion-fast) ease,
     color var(--ui-motion-fast) ease;
+
+  &:disabled {
+    color: var(--secondary);
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
 }
 
-.shortcut-settings button:hover:not(:disabled) {
-  background: var(--hover);
+.shortcut-settings .shortcut-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  color: var(--secondary);
+  padding: 0;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 
-.shortcut-settings button:active:not(:disabled) {
-  background: var(--pressed);
+.shortcut-settings .shortcut-reset-all {
+  width: 42px;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+
+  svg {
+    width: 19px;
+    height: 19px;
+  }
 }
 
-.shortcut-settings button:disabled,
 .shortcut-settings-detail,
 .shortcut-settings-notice {
   color: var(--secondary);
@@ -129,21 +194,71 @@
   margin-top: 3px;
 }
 
-.shortcut-settings .shortcut-record {
+.shortcut-settings .shortcut-record,
+.shortcut-touch-keys :is(button, select) {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
+  min-width: 0;
   gap: 5px;
+  padding-inline: 10px;
+  background: var(--hover);
   border: 1px solid var(--line);
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.shortcut-settings .shortcut-record[aria-pressed='true'] {
+.shortcut-settings kbd {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (hover: hover) {
+  .shortcut-settings button:enabled:hover {
+    background: var(--pressed);
+    color: var(--accent);
+  }
+}
+
+.shortcut-settings button[aria-pressed='true'],
+.shortcut-settings button:enabled:active {
   border-color: var(--accent);
   background: var(--theme-pressed-overlay, var(--selected));
 }
 
-.shortcut-settings kbd {
-  padding: 2px 5px;
-  border-radius: var(--radius-compact);
-  background: var(--selected);
-  white-space: nowrap;
+.shortcut-touch-keys {
+  display: none;
+}
+
+@media (any-pointer: coarse), (max-width: 720px) {
+  .shortcut-settings .shortcut-icon,
+  .shortcut-settings .shortcut-record,
+  .shortcut-touch-keys :is(button, select) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .shortcut-settings-actions:not([data-fixed]) {
+    flex: 1 1 200px;
+    grid-template-columns: minmax(0, auto) 44px 44px;
+    justify-content: end;
+  }
+
+  .shortcut-touch-keys {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 4px;
+    margin-top: 4px;
+
+    select {
+      flex: 1 1 112px;
+      max-width: 100%;
+      font-size: 16px;
+      border-radius: var(--radius-sm);
+    }
+  }
 }

@@ -197,10 +197,23 @@ try {
     content: '.settings-tabs button[role=tab] {font-size: 22px !important}',
   });
   await page.setViewportSize({ width: 280, height: 660 });
-  assert.equal(await nav.locator('#settings-tab-shortcuts').count(), 0);
-  for (const id of ['models', 'apps', 'general']) {
+  assert.equal(await nav.locator('#settings-tab-shortcuts').count(), 1);
+  for (const id of ['models', 'shortcuts', 'apps', 'general']) {
     const tab = page.locator('#settings-tab-' + id);
     await tab.click();
+    if (id === 'shortcuts') {
+      const row = dialog.locator('.shortcut-settings-row').first();
+      const key = row.locator('.shortcut-record');
+      const initial = await key.textContent();
+      await key.click();
+      await page.keyboard.press('Escape');
+      assert.equal(await key.getAttribute('aria-pressed'), 'false');
+      await key.click();
+      await page.keyboard.press('Control+Shift+8');
+      assert.match(await key.textContent(), /8/);
+      await row.locator('.shortcut-reset').click();
+      assert.equal(await key.textContent(), initial);
+    }
     await tab.hover();
     await page.waitForFunction(
       () => {

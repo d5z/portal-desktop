@@ -73,14 +73,11 @@ export function WebSettings({
   const [saving, setSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const compact = useSettingsMedia('(max-width: 720px)');
-  const landscapePhone = useSettingsMedia('(pointer: coarse) and (max-height: 480px)');
-  const hideShortcuts = compact || landscapePhone;
   const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
     (item) =>
       (town || (item.id !== 'town' && item.id !== 'plugins')) &&
       item.id !== 'portal' &&
-      item.id !== 'work-agents' &&
-      !(hideShortcuts && item.id === 'shortcuts'),
+      item.id !== 'work-agents',
   );
   const selected = tabs.some((tab) => tab.id === requestedTab) ? requestedTab : 'general';
   const busy = saving || (selected === 'town' && town?.pairing.busy && !town.pairing.autoPairId);
@@ -107,6 +104,7 @@ export function WebSettings({
   }, [compact, selected, query]);
   const shortLabels: Record<string, string> = {
     appearance: t('appearance'),
+    shortcuts: t('shortcutsShort'),
   };
   const matches = tabs.filter((item) =>
     item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
