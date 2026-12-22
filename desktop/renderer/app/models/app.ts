@@ -1,4 +1,5 @@
 import { HOME_DEV } from '../../../shared/home/api';
+import { resolveBeingName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
 import { PortalActions } from './portal-actions';
@@ -114,12 +115,14 @@ export class AppModel extends Store {
   }
   chatBeingName?: string;
   get beingDisplayName() {
-    const homeName = this.homeState?.beingName?.trim();
-    const profile = homeName === 'My Being' ? '' : homeName;
-    if (this.homeOnly) return profile || this.homeState?.chatBeingId || 'Being';
-    const id = this.snapshot?.settings.being.trim();
-    const name = this.chatBeingName?.trim();
-    return (name !== id && name) || this.town.displayName?.trim() || profile || id || 'Being';
+    const profile = this.homeState?.beingName;
+    if (this.homeOnly) return resolveBeingName(this.homeState?.chatBeingId, profile);
+    return resolveBeingName(
+      this.snapshot?.settings.being,
+      this.chatBeingName,
+      this.town.displayName,
+      profile,
+    );
   }
   private updateHome(state: HomeState) {
     if (

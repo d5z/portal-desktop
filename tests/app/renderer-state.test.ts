@@ -112,8 +112,12 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   app.homeState = { authenticated: true, authenticating: false, desktopAccess: 'linked', beingName: 'My Being', viewer: 'closed' };
   app.applySnapshot(state());
   expect(app.beingDisplayName).toBe('willow');
+  app.chatBeingName = ' Being ';
+  app.homeState.beingName = '小柳';
+  expect(app.beingDisplayName).toBe('小柳');
   app.town.live = { ...live(), display: '柳树' };
   expect(app.beingDisplayName).toBe('柳树');
+  app.homeState.beingName = 'My Being';
   app.chatBeingName = 'willow';
   expect(app.beingDisplayName).toBe('柳树');
   app.chatBeingName = '春柳';
@@ -123,6 +127,9 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   app.applySnapshot(state('river'));
   expect(app.beingDisplayName).toBe('river');
   app.homeState = { ...app.homeState, desktopAccess: 'home', chatBeingId: 'brook' };
+  expect(app.beingDisplayName).toBe('brook');
+  app.chatBeingName = '春柳';
+  app.homeState.beingName = 'Being';
   expect(app.beingDisplayName).toBe('brook');
   app.homeState.beingName = '小溪';
   expect(app.beingDisplayName).toBe('小溪');

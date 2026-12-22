@@ -20,6 +20,7 @@ it.each([
   [{ being_id: "bob", being_name: "Being" }, "", "loom-bob", "Loom"],
   [{ id: "legacy-id", being_name: "Being" }, "", "loom-legacy-id", "Loom"],
   [{ being_name: "Willow" }, "", "loom-Willow", "Loom"],
+  [{ being_name: "Being", name: "Willow" }, "", "loom-Being", "Loom"],
   [{ being_id: "alice", being_name: "Being" }, "?scene_id=shared-room&scene_label=Shared", "shared-room", "Shared"],
 ] as const)("preserves browser scene identity for ordinary, retry and splice sends: %j", async (status, query, sceneId, label) => {
   vi.stubGlobal("location", new URL("https://fixture.test/chat.html" + query));
@@ -38,11 +39,13 @@ it.each([
     return new Response(new ReadableStream({ start(controller) { stream = controller; } }));
   }));
   const activity = vi.fn();
-  const state = new ChatState(), runtime = createChatRuntime(state, { onSceneActivity: activity });
+  const onBeingName = vi.fn();
+  const state = new ChatState(), runtime = createChatRuntime(state, { onSceneActivity: activity, onBeingName });
   try {
     await runtime.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(state.currentScene.sceneId).toBe(sceneId);
+    if ("name" in status) expect(onBeingName).toHaveBeenCalledWith("Willow");
     if (!query) {
       expect(inCurrentScene({ sceneId: `loom-${status.being_name}` }, state.currentScene)).toBe(true);
       expect(inCurrentScene({ sceneId: "loom-unrelated" }, state.currentScene)).toBe(false);

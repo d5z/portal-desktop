@@ -27,6 +27,7 @@ import { SceneStore } from '../desktop/renderer/shared/models/scene';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
+import { resolveBeingName } from '../desktop/renderer/shared/lib/being-name';
 import { createTownAPI } from './town-api';
 import {
   CONNECTION_KEY,
@@ -418,6 +419,12 @@ function Workspace({
   }, [phone, connection, notify]);
   const town = phone ? undefined : resources?.town;
   useModel(town ?? inactiveTown);
+  const beingName = resolveBeingName(
+    connection.beingId ?? connection.name,
+    displayName,
+    town?.displayName,
+    connection.name,
+  );
   useEffect(() => {
     const change = () => {
       const page = readRoute();
@@ -724,7 +731,7 @@ function Workspace({
           }
           signOut={logout ?? signOut}
           about={about}
-          name={displayName || connection.name || 'Being'}
+          name={beingName}
           navigate={navigateTab}
           searchOpen={searchOpen}
           search={openSearch}
@@ -754,7 +761,7 @@ function Workspace({
                 }
               : undefined
           }
-          name={displayName || connection.name || 'Being'}
+          name={beingName}
           online={status === 'online'}
         />
       )}
@@ -805,7 +812,7 @@ function Workspace({
             <div className="web-chat-identity" title={connectionLabel}>
               <SbsControl
                 key={connection.endpoint}
-                name={displayName || connection.name || 'Being'}
+                name={beingName}
                 known={wake !== undefined && !wakeDisabled}
                 enabled={wake === true}
                 unavailable={wakeUnavailable || status === 'offline'}
@@ -927,7 +934,7 @@ function Workspace({
           profile={
             <BeingOrb
               key={sceneGroup?.active}
-              name={displayName || connection.name || 'Being'}
+              name={beingName}
               palette="default"
               connection={connectionLabel}
               online={status === 'online'}

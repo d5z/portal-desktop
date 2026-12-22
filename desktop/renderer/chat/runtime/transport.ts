@@ -12,6 +12,7 @@ import type { MessageScene } from '../../shared/models/chat-activity';
 import { t } from '../../locales/chat-runtime';
 import type { ChatState, RuntimeOptions } from '../models/chat';
 import { HOME_CHAT_PATH } from '../../../shared/home/api';
+import { resolveBeingName } from '../../shared/lib/being-name';
 
 export function createChatTransport(
   state: ChatState,
@@ -420,8 +421,9 @@ export function createConnectionMonitor(
         .find((value) => typeof value === 'string' && value.trim())
         ?.trim();
       if (!name || lifetime.aborted) return;
+      // The legacy scene ID still depends on the original status name.
       state.name = name;
-      options.onBeingName?.(name);
+      options.onBeingName?.(resolveBeingName(undefined, data.being_name, data.name));
       state.soul = {
         ...data,
         name,
