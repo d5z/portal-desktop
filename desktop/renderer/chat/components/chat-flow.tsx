@@ -315,8 +315,8 @@ export function ChatFlow({
           <GradualBlur
             className="chat-edge-blur"
             position="bottom"
-            height="calc(var(--chat-composer-clearance) + var(--chat-composer-blur-lead))"
-            strength={1}
+            height="calc(var(--chat-composer-clearance) + var(--chat-composer-blur-lead) * 2 / 3)"
+            strength={2 / 3}
             layers={6}
             autoHide
             container={container}
