@@ -1,6 +1,7 @@
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
+import { showTownEntry } from '../../shared/lib/navigation';
 
 // Hide the picker in both shells without removing existing pins or routes.
 export const showMoreFeatures = false;
@@ -16,7 +17,7 @@ export const beingTabs = localized(
 
 export const destinations = localized(
   () =>
-    [
+    ([
       ['bonfire', commonText('bonfire'), 'rail-bonfire'],
       ['firesides', commonText('fireside'), 'rail-firesides'],
       ['mail', commonText('directMessages'), 'rail-mail'],
@@ -27,5 +28,5 @@ export const destinations = localized(
       ['announcements', commonText('announcements'), 'rail-announcements'],
       ['contacts', commonText('contacts'), 'rail-contacts'],
       ['town', t('townSquare'), 'rail-town'],
-    ] as const,
+    ] as const).filter(([view]) => showTownEntry(view)),
 );

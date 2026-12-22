@@ -12,6 +12,9 @@ import {
 } from '../../../shared/work/location';
 export { isWorkProjectId } from '../../../shared/work/location';
 
+// Hide navigation entries without invalidating saved pins or direct links.
+export const showTownEntry = (view: string) => view !== 'announcements';
+
 export const placeNames = localized(
   () =>
     ({

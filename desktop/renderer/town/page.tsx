@@ -2,6 +2,7 @@ import { localeTag, listSeparator } from '../../shared/i18n';
 import { t } from '../locales/town';
 import { liveStatusText } from '../../shared/town/live-message';
 import { t as commonText } from '../shared/locales/common';
+import { showTownEntry } from '../shared/lib/navigation';
 import { EmptyResults } from '../shared/components/empty-results';
 import { AnimatePresence } from 'motion/react';
 import { DropdownMenuMotion } from '../shared/components/animate-ui/dropdown-menu-motion';
@@ -319,7 +320,9 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
               </div>
             </div>
           </div>
-          {town.view === 'bonfire' && <BonfireAnnouncements town={town} />}
+          {town.view === 'bonfire' && showTownEntry('announcements') && (
+            <BonfireAnnouncements town={town} />
+          )}
           <div
             id="town-body"
             role={!town.directId && definition?.tabs.length ? 'tabpanel' : undefined}

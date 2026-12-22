@@ -1,6 +1,7 @@
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/town';
 import { t as commonText } from '../../shared/locales/common';
+import { showTownEntry } from '../../shared/lib/navigation';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { Icon, type IconName } from '../../shared/icons/icon';
 import { catalogPage } from '../models/pagination';
@@ -40,7 +41,9 @@ export function TownHome({ town, data }: { town: TownModel; data: Data }) {
       key: name.trim().split(/\s+/).at(-1)!,
       service: record(raw),
     }))
-    .filter(({ key }) => key !== 'beings' && (key !== 'portal' || town.supportsLocalKits));
+    .filter(
+      ({ key }) => showTownEntry(key) && key !== 'beings' && (key !== 'portal' || town.supportsLocalKits),
+    );
   const routes: Record<string, [IconName, string, string]> = {
     grove: ['rail-kits', t('groveMarketplace'), 'kits'],
     bonfire: ['rail-bonfire', commonText('bonfire'), 'bonfire'],

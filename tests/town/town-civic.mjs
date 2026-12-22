@@ -28,6 +28,7 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
   import { PlaceHeading } from './desktop/renderer/app/components/navigation';
   import { useModel } from './desktop/renderer/shared/hooks/use-model';
   import { TownModel } from './desktop/renderer/town/models/town';
+  import { BonfireAnnouncements } from './desktop/renderer/town/components/civic';
   import { SceneStore } from './desktop/renderer/shared/models/scene';
   const scenes = new SceneStore();
   scenes.configure('willow', 'https://fixture.test/willow');
@@ -49,14 +50,17 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
   town.live = { phase: 'connected', beingId: 't_Self', display: '柳树', generation: 1, revision: 1, sync: 0, message: '已连接', versions: { bonfire: 0, mail: 0, firesides: 0 } };
   window.civicTown = town;
   const app = new AppModel({}); app.town = town; app.navigate = town.navigate;
-  function Fixture() {
+  function Fixture({ previewAnnouncements = false }) {
     useModel(town); app.view = town.view;
     return <><main style={{height:"100vh",display:"flex",flexDirection:"row"}}><WorkspaceNavigation app={app} /><section id="place-panel" className="central-place" aria-labelledby="view-title" style={{height: "100vh"}}>
       <PlaceHeading view={town.view} navigate={town.navigate} onBack={town.returnView ? () => town.returnToSource() : undefined} />
+      {previewAnnouncements && town.view === 'bonfire' && <BonfireAnnouncements town={town} />}
       <Town model={town} />
     </section></main><TownComposer model={town} /></>;
   }
-  createRoot(document.getElementById('root')).render(<Fixture />);
+  const root = createRoot(document.getElementById('root'));
+  root.render(<Fixture />);
+  window.previewAnnouncements = () => root.render(<Fixture previewAnnouncements />);
   town.show('bonfire');
 ` }, bundle: true, write: false, outdir: "fixture", format: 'iife', platform: 'browser', jsx: 'automatic' });
 const css = await readShellStyles() + '\n' + outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n');
@@ -91,15 +95,16 @@ if (process.argv.includes('--serve')) {
     browser = await chromium.launch({ headless: true, channel: 'chrome' });
     const page = await browser.newPage({ viewport: { width: 1180, height: 900 }, hasTouch: true });
     page.setDefaultTimeout(10000);
-    const openDestination = async name => {
-      const button = page.getByRole('button', {name, exact:true});
-      if (!await button.isVisible()) await page.getByRole('button', {name:'更多功能',exact:true}).click();
-      await button.click();
-    };
+    const openDestination = view => page.evaluate(key => window.civicTown.navigate(key), view);
     await page.clock.install();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(url);
     await page.addStyleTag({ content: '#place-panel.central-place { animation: none; }' });
+    await page.waitForSelector('#town-view');
+    assert.equal(await page.locator('.bonfire-announcements').count(), 0);
+    assert.equal(await page.getByRole('button', { name: '公告', exact: true }).count(), 0);
+    // Exercise the hidden component separately from the default navigation.
+    await page.evaluate(() => window.previewAnnouncements());
     await page.locator('.announcement-compact-regular').waitFor();
     assert.equal(await page.locator('#bonfire-announcement-panel').count(), 0);
     assert.ok((await page.locator('.bonfire-announcements').boundingBox()).height <= 40);
@@ -162,7 +167,7 @@ if (process.argv.includes('--serve')) {
     await page.getByRole('button', { name: '复制链接', exact: true }).click();
     assert.equal(await page.evaluate(() => window.copied), 'https://beings.town/api/announcements/notice-0');
     assert.equal(await page.evaluate(() => window.civicPwned), undefined);
-    await openDestination('公告');
+    await openDestination('announcements');
     await page.locator('.announcement-board .catalog-item').first().waitFor();
     await page.waitForFunction(() => !window.civicTown.loading);
     assert.match(await page.locator('#town-pagination').textContent(), /共 25 项/);
@@ -177,7 +182,7 @@ if (process.argv.includes('--serve')) {
     await page.locator('.announcement-board .catalog-item').first().click();
     await page.locator('.announcement-detail .reading-title').waitFor();
     await page.screenshot({ animations: 'disabled', path: 'output/playwright/civic-announcements.png' });
-    await openDestination('通讯录');
+    await openDestination('contacts');
     await page.locator('.contact-card').first().waitFor();
     assert.equal(await page.locator('.contact-card').count(), 3);
     await page.getByLabel('搜索通讯录').fill('小溪');
@@ -220,7 +225,7 @@ if (process.argv.includes('--serve')) {
     await page.getByRole('button', { name: '收起公告', exact: true }).tap();
     await page.locator('#bonfire-announcement-panel').waitFor({ state: 'detached' });
     await page.screenshot({ animations: 'disabled', path: 'output/playwright/civic-bonfire-mobile.png' });
-    await openDestination('通讯录');
+    await openDestination('contacts');
     await page.locator('.contact-card').first().waitFor();
     assert.equal(await page.locator('#town-view').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
     await page.screenshot({ animations: 'disabled', path: 'output/playwright/civic-contacts-mobile.png' });

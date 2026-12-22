@@ -9,6 +9,7 @@ import { t as homeText } from '../desktop/renderer/locales/home';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { destinations, showMoreFeatures } from '../desktop/renderer/app/components/workspace-options';
 import { NavigationIcon } from '../desktop/renderer/shared/icons/navigation';
+import { showTownEntry } from '../desktop/renderer/shared/lib/navigation';
 import {
   shortcutLabel,
   shortcutAria,
@@ -598,7 +599,7 @@ export function TownHome({
         <p>{t('shareWhatsNewAndSeeWhat')}</p>
       </div>
       <div className="ios-group ios-social-list">
-        {social().map((item) => (
+        {social().filter((item) => showTownEntry(item.view)).map((item) => (
           <button className="ios-list-row" key={item.view} onClick={() => navigate(item.view)}>
             <span className={`ios-icon-tile ${item.color}`}>
               <Icon name={item.icon} />
