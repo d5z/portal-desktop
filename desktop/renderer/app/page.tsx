@@ -263,7 +263,7 @@ export function App({ model }: { model: AppModel }) {
                         ref={chatPanel}
                         id="chat-view"
                         className="view"
-                        open={app.view === 'chat' || app.chatSplitVisible}
+                        open={app.chatVisible}
                         style={
                           { '--chat-pane-width': `${chatWidth}px` } as import('react').CSSProperties
                         }

@@ -5,7 +5,7 @@ import { build } from '../../scripts/renderer-build.mjs';
 
 export async function standaloneChat(
   directory,
-  { inspectSession = false, localFilePreview = false } = {},
+  { inspectSession = false, localFilePreview = false, development = false } = {},
 ) {
   const { outputFiles } = await build({
     stdin: {
@@ -37,7 +37,7 @@ export async function standaloneChat(
     jsx: 'automatic',
     platform: 'browser',
     format: 'iife',
-    define: { 'process.env.NODE_ENV': '"production"', PORTAL_DESKTOP_HOME_DEV: 'false' },
+    define: { 'process.env.NODE_ENV': development ? '"development"' : '"production"', PORTAL_DESKTOP_HOME_DEV: 'false' },
   });
   const assets = new Map([
     [

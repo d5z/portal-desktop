@@ -200,9 +200,14 @@
         text-overflow: ellipsis;
       }
       .settings-item:has(.desktop-theme-toolbar) {
-        grid-template-columns: minmax(0, 1fr) auto auto;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 4px;
         padding-block: 4px 12px;
+        .settings-item-copy {
+          margin-inline-end: auto;
+        }
         .settings-item-control,
         .desktop-theme-toolbar {
           display: contents;
@@ -212,7 +217,7 @@
           height: 44px;
         }
         #theme-toggle {
-          grid-column: 1 / -1;
+          flex-basis: 100%;
         }
       }
       .settings-item:has(.desktop-theme-color) {

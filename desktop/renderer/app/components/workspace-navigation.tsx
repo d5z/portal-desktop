@@ -230,9 +230,11 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
       {app.startup === 'ready' && (
         <button
           type="button"
+          id="rail-main-chat-trigger"
           className="rail-button rail-being"
           disabled={!canReturn}
           aria-label={canReturn ? t('backToMainChat', { name }) : name}
+          aria-keyshortcuts={shortcutAria(chatKeys)}
           title={canReturn ? t('backToChatTitle') : undefined}
           onClick={() => void app.returnToMainChat()}
         >
@@ -254,9 +256,12 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                       id="rail-chat-trigger"
                       tooltip={false}
                       label={t('chat')}
-                      keyBindings={chatKeys}
                       active={app.view === 'chat'}
-                      onClick={() => void app.returnToMainChat()}
+                      onClick={() =>
+                        app.openChatFromRail(() => {
+                          if (dshRuntime.rightbar.open) dshRuntime.closeRightbar();
+                        })
+                      }
                     >
                       <RailIcon name="chat" />
                     </RailButton>
@@ -450,7 +455,6 @@ export function BeingInfo({
       }[app.connection] || t('checkingConnection');
   const hidden =
     !app.beingInfoOpen || app.view !== 'chat' || (app.subagentSettingsOpen && !app.settingsRoute);
-  const browserAvailable = app.view === 'chat' && !(app.subagentSettingsOpen && !app.settingsRoute);
   const endpoint = app.snapshot?.settings.endpoint;
   const modelKey = JSON.stringify([
     endpoint,
@@ -685,7 +689,7 @@ export function BeingInfo({
                 active={!hidden && !privacyOpen && tab === 'computer'}
                 context={app.snapshot?.settings.endpoint || ''}
                 browserHost={browserHost}
-                available={browserAvailable}
+                available={!hidden && tab === 'computer'}
               />
             </section>
           </div>

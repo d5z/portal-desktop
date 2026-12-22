@@ -969,24 +969,27 @@ function VirtualTranscript({
     return next;
   }, [items]);
   const previousKeys = useRef(keys);
-  // Only compensate when paging actually shifts the reader's row. Anchoring to
-  // the end on every resize would pull the reader down on each streamed delta.
-  const currentRange = reader.viewport.current?.range;
-  const anchor = currentRange?.startIndex ?? 0;
-  const endAnchor = currentRange?.endIndex ?? anchor;
-  const previousKey = previousKeys.current[anchor];
-  const endPreviousKey = previousKeys.current[endAnchor];
-  const shifted =
-    (keys[anchor] !== previousKey && keys.includes(previousKey)) ||
-    (keys[endAnchor] !== endPreviousKey && keys.includes(endPreviousKey));
-  // A page can be inserted or trimmed after native input but before the
-  // scroll event. Apply the prefix correction on top of that movement.
+  // TanStack shifts its range and offset during render. A StrictMode replay
+  // must use the same pre-page coordinates until the new keys are committed.
+  const offsetBeforeShift = useMemo(() => {
+    const list = reader.viewport.current;
+    if (!list?.range || previousKeys.current === keys) return;
+    const { startIndex, endIndex } = list.range;
+    const shifted = [startIndex, endIndex].some((index) => {
+      const id = previousKeys.current[index];
+      return keys[index] !== id && keys.includes(id);
+    });
+    return shifted ? list.scrollOffset : undefined;
+  }, [keys, reader.viewport]);
+  // Keep native input that arrived before its scroll event. Apply the prefix
+  // correction only on the commit that replaces the previous keys.
   const beforeShift =
-    shifted && !reader.scrollLock.current ? reader.container.current?.scrollTop : undefined;
+    previousKeys.current !== keys && offsetBeforeShift != null && !reader.scrollLock.current
+      ? reader.container.current?.scrollTop
+      : undefined;
   const pendingScroll =
-    beforeShift === undefined
-      ? 0
-      : beforeShift - (reader.viewport.current?.scrollOffset ?? beforeShift);
+    beforeShift === undefined ? 0 : beforeShift - (offsetBeforeShift ?? beforeShift);
+  const currentRange = reader.viewport.current?.range;
   const readingId = reader.readingId;
   const reading = readingId ? keys.indexOf(readingId) : -1;
   // Mount the live tail directly on the first non-empty render so the initial
@@ -1005,12 +1008,21 @@ function VirtualTranscript({
   // before ResizeObserver reports its height. Keep the reader in both passes.
   function includeReader<T extends { startIndex: number; endIndex: number }>(range: T) {
     if (tailRange) return { ...range, ...tailRange };
-    if (reading < 0) return range;
-    return {
-      ...range,
-      startIndex: Math.min(range.startIndex, reading),
-      endIndex: Math.max(range.endIndex, reading),
-    };
+    if (reading < 0 || (reading >= range.startIndex && reading <= range.endIndex)) return range;
+    const startIndex = Math.min(range.startIndex, reading);
+    const endIndex = Math.max(range.endIndex, reading);
+    // A restored reply can put the estimate a page away. Mounting the gap
+    // would evict the visible body from the prefetch window. A scrollbar jump
+    // moves the old row off screen, so use the new range in that case.
+    if (endIndex - startIndex >= HISTORY_WINDOW_PAGE) {
+      const row = reader.viewport.current?.elementsCache
+        .get(keys[reading])
+        ?.getBoundingClientRect();
+      const box = reader.container.current?.getBoundingClientRect();
+      if (!row || !box || row.bottom <= box.top || row.top >= box.bottom) return range;
+      return { ...range, startIndex: reading, endIndex: reading };
+    }
+    return { ...range, startIndex, endIndex };
   }
   // Initial bottom alignment measures speculative rows. Only keep extra rows
   // once the reader has actually left the live tail in this conversation.
