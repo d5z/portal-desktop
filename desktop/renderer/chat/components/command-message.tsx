@@ -1,17 +1,27 @@
 import { useLocale } from '../../shared/hooks/use-locale';
 import { memo, type ComponentProps } from 'react';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
-import { composerCommands, parseComposerCommands } from '../models/composer-commands';
+import {
+  availableComposerCommands,
+  feedbackCommandDraft,
+  parseComposerCommands,
+} from '../models/composer-commands';
 import { stripClientMessageContext } from '../services/local-file-context';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 
-function commandContent(text: string) {
+function commandContent(text: string, feedback = false) {
   const clean = stripClientMessageContext(text);
-  const parsed = parseComposerCommands(clean);
+  const notes = feedback ? feedbackCommandDraft(clean) : undefined;
+  const parsed =
+    notes === undefined
+      ? parseComposerCommands(clean)
+      : { commands: ['feed' as const], rest: notes };
   const labels = parsed.commands.length ? (
     <span className="message-command-labels" data-with-body={!!parsed.rest.trim() || undefined}>
       {parsed.commands.map((id) => {
-        const command = composerCommands().find((command) => command.id === id)!;
+        const command = availableComposerCommands(true, feedback).find(
+          (command) => command.id === id,
+        )!;
         return (
           <span key={id} className="message-command-token" data-command={id} title={`/${id}`}>
             <ComposerMenuIcon chat kind={id} />
@@ -26,11 +36,12 @@ function commandContent(text: string) {
 
 export const CommandMessageMarkdown = memo(function CommandMessageMarkdown({
   content,
+  feedback,
   ...props
-}: ComponentProps<typeof ChatMessageMarkdown>) {
+}: ComponentProps<typeof ChatMessageMarkdown> & { feedback?: boolean }) {
   useLocale();
 
-  const message = commandContent(content);
+  const message = commandContent(content, feedback);
   return (
     <ChatMessageMarkdown {...props} sent content={message.text} leadingContent={message.labels} />
   );

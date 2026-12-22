@@ -1,5 +1,6 @@
 import type { ChatItem, Message } from './chat';
 import type { Run } from '../../shared/models/chat-activity';
+import { isFeedbackText } from '../../../shared/chat/feedback';
 import { isImageGenerationText } from '../../../shared/files/generation';
 import { MESSAGE_GROUP_GAP_MS } from './scenes';
 
@@ -133,6 +134,8 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
       previous.role === 'being' &&
       !previous.historyContentError &&
       !item.historyContentError &&
+      !isFeedbackText(previous.text) &&
+      !isFeedbackText(item.text) &&
       !isImageGenerationText(previous.text) &&
       !isImageGenerationText(item.text) &&
       previous.replyId === item.replyId &&

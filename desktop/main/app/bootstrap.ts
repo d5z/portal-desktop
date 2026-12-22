@@ -641,7 +641,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       browser: () => lifecycle.browser,
     });
     desktopNotifications.registerIpc(handle, exclusive);
-    registerDiagnosticsIpc({
+    desktopHome.home.collectFeedbackLogs = registerDiagnosticsIpc({
       handle,
       directory,
       store,

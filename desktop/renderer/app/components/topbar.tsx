@@ -1,3 +1,5 @@
+import { HOME_DEV } from '../../../shared/home/api';
+import { FeedbackForm } from '../../home/components/feedback-dialog';
 import { RailIcon } from '../../shared/icons/rail';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
@@ -238,7 +240,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             >
               <RailIcon name="settings" />
             </summary>
-            <AnimatePresence>
+            {/* Unmount the closing menu before the feedback window capture. */}
+            <AnimatePresence key={app.feedback ? 'feedback' : 'options'}>
               {expanded && (
                 <DropdownMenuMotion className="options-menu">
                   <NavigationMenuMotion
@@ -287,6 +290,23 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                             ›
                           </span>
                         </button>
+                        {HOME_DEV && (
+                          <button
+                            type="button"
+                            id="open-feedback"
+                            disabled={app.feedback?.kind === 'draft'}
+                            onClick={() => {
+                              toggle(false, true);
+                              app.openFeedback();
+                            }}
+                          >
+                            <Icon
+                              name="lucide-message-circle-question-mark"
+                              className="options-icon"
+                            />
+                            <span>{commonText('feedback')}</span>
+                          </button>
+                        )}
                         <UpdateMenu
                           state={app.updates.state}
                           checking={app.updates.checking}
@@ -406,6 +426,22 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
           </details>,
           document.body,
         )}
+        {HOME_DEV &&
+          app.feedback &&
+          app.feedback.kind !== 'draft' &&
+          createPortal(
+            <FeedbackForm
+              api={app.api}
+              context={app.homeState?.authenticated ? app.homeState.contextVersion : undefined}
+              entry={app.feedback}
+              onClose={app.closeFeedback}
+              signIn={() => {
+                app.closeFeedback();
+                void app.homeAction('login');
+              }}
+            />,
+            document.body,
+          )}
         {guideOpen &&
           createPortal(
             <GettingStarted app={app} onClose={() => setGuideOpen(false)} />,

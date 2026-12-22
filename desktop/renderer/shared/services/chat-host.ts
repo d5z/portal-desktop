@@ -1,7 +1,16 @@
+import type { FeedbackDraft } from '../../../shared/chat/feedback';
 import type { ChatEditCommand } from '../../../shared/host/window';
 
 interface ConversationActions {
   ready(): void;
+  feedback?(text: string): void;
+  requestFeedbackDraft?(fromFloatingComposer: boolean): string | undefined;
+  editFeedbackDraft?(
+    replyId: string,
+    text: string,
+    category?: FeedbackDraft['category'],
+    requestId?: string,
+  ): void;
   openExamples(fromFloatingComposer: boolean): void;
   edit(command: ChatEditCommand): Promise<boolean>;
   copyText(text: string): Promise<void>;

@@ -1,7 +1,7 @@
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { chatImageMime, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
-import { composerGuide } from '../services/composer-command-context';
+import { composerGuide, feedbackGuide } from '../services/composer-command-context';
 import { formatTime } from '../history/reconcile';
 import { t } from '../../locales/chat-runtime';
 import type {
@@ -218,6 +218,7 @@ export function createComposerDraft(
       files,
       message,
       sendOptions: {
+        feedbackDraftId: sendOptions.feedbackDraftId,
         intelligentUI:
           sendOptions.intelligentUI ??
           (state.intelligentUIEnabled && state.intelligentUIForMessage),
@@ -240,6 +241,7 @@ export function createComposerDraft(
     sceneId = state.currentScene.sceneId,
   ) {
     try {
+      if (sendOptions.feedbackDraftId) return feedbackGuide;
       const guide = composerGuide(
         text,
         !!sendOptions.uiAction ||

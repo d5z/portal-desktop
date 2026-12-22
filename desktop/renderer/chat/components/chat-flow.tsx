@@ -49,7 +49,7 @@ export function useChatFlow({ state, runtime }: ChatViewProps, following: boolea
     [state.historyLoading, timelineItems],
   );
   const letter = useContext(LetterArchive);
-  const main = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
+  const main = state.isMainChat;
   const letterAt = main && !state.historyLoading ? letter?.at : undefined;
   const history = useMemo(
     () => (letterAt === undefined ? placedItems : withLetterHistory(placedItems, letterAt)),

@@ -22,6 +22,7 @@ export async function createLogArchive(options: {
   installerDirectory?: string;
   destination: string;
   secrets: string[];
+  signal?: AbortSignal;
 }) {
   const entries: { file: string; status: string; bytes?: number; sourceBytes?: number }[] = [];
   await mkdir(options.destination, { recursive: true });
@@ -53,6 +54,7 @@ export async function createLogArchive(options: {
   }
   const collected = new Set<string>();
   const collect = async (source: string, name: string) => {
+    options.signal?.throwIfAborted();
     if (collected.has(name)) return;
     collected.add(name);
     let entry: ZipDeflate | undefined,
@@ -85,6 +87,7 @@ export async function createLogArchive(options: {
             autoClose: false,
           });
           for await (const chunk of stream) {
+            options.signal?.throwIfAborted();
             buffer += chunk;
             const end = buffer.lastIndexOf('\n');
             if (end >= 0) {
@@ -100,6 +103,7 @@ export async function createLogArchive(options: {
         await handle.close();
       }
     } catch (error) {
+      options.signal?.throwIfAborted();
       if (failure) throw failure;
       const code = (error as NodeJS.ErrnoException).code;
       entries.push({

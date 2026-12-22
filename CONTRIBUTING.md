@@ -75,6 +75,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | --- | --- |
 | Desktop code / 桌面代码 | `pnpm run check`, `pnpm test` |
 | Desktop updates / 客户端更新 | `pnpm test tests/updates`, `node tests/updates/update-progress.mjs` |
+| DEV feedback / DEV 问题反馈 | `pnpm test tests/home/feedback.test.ts tests/chat/composer-commands.test.ts`, `pnpm run build:chat`, `node tests/home/feedback-electron.mjs`, `node tests/app/logs-electron.mjs` (real ZIP collection with fixture logs, simulated Being, Home and object storage, no tickets created / 使用测试日志实际打包，模拟 Being、Home 和对象存储，不创建真实工单) |
 | Home cloud data / Home 云端数据 | `pnpm test tests/home/privacy.test.ts`, `node tests/home/privacy-electron.mjs` (isolated Home fixture / 使用隔离的模拟服务) |
 | Languages / 语言切换 | `pnpm test tests/i18n.test.ts`, `pnpm run test:web-styles`, `node tests/plugins/dsh-lifecycle.mjs`, `node tests/work/work-electron.mjs --work-i18n`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/chat/desktop-stream-electron.mjs`, `node tests/home/home-viewer-electron.mjs --packaged` |
 | Client cache / 客户端缓存 | `node tests/app/logs-electron.mjs`, `pnpm test tests/updates/installer-cache.test.ts tests/updates/macos-installer.test.ts tests/app/main-startup.test.ts` |

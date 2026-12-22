@@ -1,6 +1,7 @@
 import { translator } from '../../../shared/i18n';
 
 export const messages = {
+  feedback: { zh: '问题反馈', en: 'Send feedback' },
   beingBrand: { en: 'Being', zh: 'Being' },
   rereadLetter: { en: 'Read letter again', zh: '重读来信' },
   deliveryFolder: { en: 'Folder · View contents', zh: '文件夹 · 查看内容' },

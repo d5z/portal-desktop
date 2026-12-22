@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../locales/chat';
+import { t as feedbackText } from '../../locales/feedback';
 import { t as commonText } from '../../shared/locales/common';
 import {
   dispatchShortcuts,
@@ -9,6 +10,7 @@ import {
   useKeyboard,
   type useShortcutBindings,
 } from '../../shared/shortcuts';
+import { ChatFeedback } from '../../shared/components/chat-host';
 import { Icon } from '../../shared/icons/icon';
 import { EditContextMenu } from '../../shared/components/context-menu';
 import { ChatTooltipGroup } from '../../shared/components/chat-action-tooltip';
@@ -25,7 +27,7 @@ import {
 } from '../attachments/components/pending-attachments';
 import type { WorkSceneProgress } from '../../../shared/work/split';
 import type { useChatLayout } from '../hooks/use-chat-layout';
-import { parseComposerCommands } from '../models/composer-commands';
+import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
 import { composerUITarget } from '../models/composer-ui-target';
 import { ChatComposer } from './composer';
 import { ComposerAddMenu } from './composer-add-menu';
@@ -112,8 +114,31 @@ export function ComposerDock({
           : action === 'queue'
             ? t('queue')
             : t('sendMessage');
+  const feedback = state.isMainChat ? state.host?.actions.requestFeedbackDraft : undefined;
+  const activeFeedback = useContext(ChatFeedback).replyId;
+  function requestFeedback(text: string, inPopup: boolean) {
+    releaseAnchor();
+    scrollLock.current = true;
+    if (activeFeedback) {
+      if (!text) state.draft = '';
+      state.changed();
+      document.getElementById('feedback-description')?.focus();
+      return;
+    }
+    const feedbackDraftId = feedback?.(inPopup);
+    if (!feedbackDraftId) return;
+    state.draft = '';
+    state.changed();
+    void runtime.send(`/feed ${text || feedbackText('draftRequest')}`, [], {
+      feedbackDraftId,
+      intelligentUI: false,
+      preserveComposer: true,
+    });
+  }
   function sendDraft(mode?: 'interrupt', inPopup = false) {
     if (state.stopping) return;
+    const draft = feedback && feedbackCommandDraft(state.draft);
+    if (draft !== undefined) return requestFeedback(draft, inPopup);
     const { commands } = parseComposerCommands(state.draft);
     if (state.desktop && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();

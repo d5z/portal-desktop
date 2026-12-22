@@ -94,7 +94,12 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     expect(state.items.map((item:any) => item.text)).toEqual(['edited first', 'cancel', 'priority']);
     await cancel.cancelQueued();
     expect(state.queued).toBe(2);
-    await runtime.send('last', []);
+    await runtime.send('/feed last', [], {feedbackDraftId:'queued-draft'});
+    const last = state.items.at(-1);
+    await last.editQueued('/feed update');
+    expect([...rows.values()].find(row => row.text === '/feed update').sendOptions.feedbackDraftId).toBe('queued-draft');
+    await last.editQueued('last');
+    expect([...rows.values()].find(row => row.text === 'last').sendOptions.feedbackDraftId).toBeUndefined();
     // IndexedDB reads in UUID order. A reused position could put "last" ahead of "priority" on restart.
     const positions = new Map([...rows.values()].map(row => [row.text, row.order]));
     expect(positions.get('last')).toBeGreaterThan(positions.get('priority'));

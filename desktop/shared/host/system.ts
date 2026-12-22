@@ -71,6 +71,8 @@ export interface SystemAPI {
   clearClientCache(): Promise<boolean>;
   diagnostics(): Promise<DiagnosticReport>;
   openLogs(): Promise<void>;
+  captureFeedbackWindow(): Promise<ArrayBuffer | null>;
+  feedbackContext(): Promise<{ version: string; arch: string; osVersion: string }>;
   collectLogs(): Promise<string>;
   exportDiagnostics(): Promise<boolean>;
 }

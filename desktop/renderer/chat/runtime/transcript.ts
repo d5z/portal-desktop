@@ -1,3 +1,4 @@
+import { parseFeedbackDraft } from '../../../shared/chat/feedback';
 import { t } from '../../locales/chat-runtime';
 import type { ChatItem, ChatState, Message } from '../models/chat';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -166,6 +167,7 @@ export function createTranscript(
           ? progressBubbles[0]?.message.replyId || messageId
           : undefined,
       turnId: role === 'user' ? `turn-${options.nextId()}` : undefined,
+      feedbackDraftId: streaming && role === 'being' && !proactive ? feedbackDraftId : undefined,
       role,
       proactive,
       text,
@@ -316,6 +318,7 @@ export function createTranscript(
     cancelTextFrame();
     const visibleText = visibleMessageText('being', streamText, !completed);
     if (streamMessage && visibleText) {
+      if (!completed) streamMessage.feedbackDraftId = undefined;
       setMessageStreaming(streamMessage, false);
       updateMessage(streamMessage, visibleText);
     } else if (streamMessage) {
@@ -323,7 +326,31 @@ export function createTranscript(
       streamMessage = null;
     } else if (completed && visibleText) {
       streamMessage = addMessage('being', visibleText);
-      if (streamMessage) anchor(streamMessage);
+      if (streamMessage) {
+        if (feedbackDraftId) streamMessage.feedbackDraftId = feedbackDraftId;
+        anchor(streamMessage);
+      }
+    }
+    // Only the final reply of a locally requested /feed can open the editor.
+    // History, partial text and proactive messages never initiate a capture.
+    if (
+      completed &&
+      feedbackDraftId &&
+      streamMessage?.feedbackDraftId === feedbackDraftId &&
+      !streamMessage.proactive &&
+      !streamMessage.interim &&
+      !lifetime.aborted &&
+      state.isMainChat &&
+      streamMessage.sceneId === state.currentScene.sceneId
+    ) {
+      const draft = parseFeedbackDraft(streamMessage.text);
+      if (draft)
+        state.host?.actions.editFeedbackDraft?.(
+          streamMessage.id,
+          draft.description,
+          draft.category,
+          feedbackDraftId,
+        );
     }
   }
 
@@ -335,8 +362,10 @@ export function createTranscript(
   // History may settle the pending status before the first streamed token.
   // The writer still owns this request until its own reply boundary.
   let requestMessageId: string | undefined;
-  function resetReply(requestId?: string) {
+  let feedbackDraftId: string | undefined;
+  function resetReply(requestId?: string, draftId?: string) {
     requestMessageId = requestId;
+    feedbackDraftId = draftId;
     cancelTextFrame();
     streamMessage = null;
     streamText = '';

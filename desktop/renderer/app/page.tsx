@@ -40,6 +40,7 @@ import { createChatHost, useChatBridge } from './hooks/use-chat-bridge';
 import { WorkspaceNavigation, BeingInfo } from './components/workspace-navigation';
 import { PanelResizeHandle, usePanelWidth } from '../shared/components/panel-resize';
 import { UIExamplesPlace } from './components/ui-examples-place';
+import { FeedbackProvider } from './components/feedback-provider';
 import { Topbar } from './components/topbar';
 import { SceneRibbon, Companion } from './components/workspace';
 import { Browser } from '../browser/page';
@@ -410,7 +411,9 @@ export function App({ model }: { model: AppModel }) {
                                     : null
                                 }
                               >
-                                <DesktopConversation key={source} host={host} />
+                                <FeedbackProvider app={app}>
+                                  <DesktopConversation key={source} host={host} />
+                                </FeedbackProvider>
                               </LetterArchive.Provider>
                             )}
                           </ChatApprovalSlot.Provider>

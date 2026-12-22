@@ -1,3 +1,4 @@
+import { HOME_DEV } from '../../shared/home/api';
 import { clientVersion } from './branding';
 import { t } from '../locales/app';
 import { app, dialog, net, shell, type BrowserWindow } from 'electron';
@@ -124,6 +125,20 @@ export function registerDiagnosticsIpc(options: {
     };
   };
   handle('beings:diagnostics', diagnose);
+  if (HOME_DEV) {
+    handle('beings:feedback-window', async () => {
+      const window = getWindow();
+      if (!window?.isVisible() || window.isMinimized()) return null;
+      const image = await window.webContents.capturePage();
+      if (image.isEmpty() || window !== getWindow()) return null;
+      return Uint8Array.from(image.toPNG()).buffer;
+    });
+    handle('beings:feedback-context', () => ({
+      version: clientVersion(),
+      arch: process.arch,
+      osVersion: process.getSystemVersion(),
+    }));
+  }
   const capturePortalLogs = async () => {
     if (!store.connectionAllowed) throw new Error(t('signInToTheHomeAccount'));
     const state = { ...portal.state, logs: [...portal.state.logs] };
@@ -144,12 +159,13 @@ export function registerDiagnosticsIpc(options: {
       upgrade: options.upgrade(),
       runtimeDirectory: background.installedService?.root || directory,
     });
-    return { state, errors: await errorLog.recentText() };
+    return state;
   };
   handle('beings:portal-log-reference', async () => {
     const connection = store.connection;
     if (!connection) throw new Error(t('connectToABeingFirst'));
-    const { state, errors } = await capturePortalLogs();
+    const state = await capturePortalLogs();
+    const errors = await errorLog.recentText();
     if (connection !== store.connection) throw new Error(t('theConnectionChangedSelectThePortal'));
     return {
       endpoint: connection.endpoint,
@@ -168,31 +184,33 @@ export function registerDiagnosticsIpc(options: {
     const error = await shell.openPath(errorLog.directory);
     if (error) throw new Error(error);
   });
+  const collectLogs = async (destination: string, signal?: AbortSignal) => {
+    const connection = store.connection;
+    const secrets = [connection?.token || '', connection?.relaySecret || '', townCredentials.token];
+    const runtimeDirectories = [
+      background.installedService?.root || '',
+      portal.state.runtimePath || '',
+      directory,
+    ];
+    await capturePortalLogs();
+    signal?.throwIfAborted();
+    return createLogArchive({
+      logsDirectory: errorLog.directory,
+      runtimeDirectories,
+      installerDirectory: path.join(directory, 'client-updates'),
+      destination,
+      secrets,
+      signal,
+    });
+  };
   let collectingLogs: Promise<string> | undefined;
   handle('beings:collect-logs', () => {
-    if (!collectingLogs)
-      collectingLogs = (async () => {
-        const secrets = [
-          store.connection?.token || '',
-          store.connection?.relaySecret || '',
-          townCredentials.token,
-        ];
-        const runtimeDirectories = [
-          background.installedService?.root || '',
-          portal.state.runtimePath || '',
-          directory,
-        ];
-        await capturePortalLogs();
-        const file = await createLogArchive({
-          logsDirectory: errorLog.directory,
-          runtimeDirectories,
-          installerDirectory: path.join(directory, 'client-updates'),
-          destination: app.getPath('downloads'),
-          secrets,
-        });
+    collectingLogs ??= collectLogs(app.getPath('downloads'))
+      .then((file) => {
         shell.showItemInFolder(file);
         return file;
-      })().finally(() => {
+      })
+      .finally(() => {
         collectingLogs = undefined;
       });
     return collectingLogs;
@@ -211,6 +229,7 @@ export function registerDiagnosticsIpc(options: {
     });
     return true;
   });
+  return collectLogs;
 }
 
 export function startResourceMonitor(errorLog: ClientErrorLog) {

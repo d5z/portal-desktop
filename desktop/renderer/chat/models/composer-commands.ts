@@ -1,8 +1,11 @@
 import { localized } from '../../../shared/i18n';
+import { t as commonText } from '../../shared/locales/common';
 import { t } from '../../locales/chat-runtime';
+import { messages as feedbackMessages, t as feedbackText } from '../../locales/feedback';
 
 // i18n-data: Slash commands in saved drafts and chat history must parse in every language.
 const commandAliases = {
+  feed: ['反馈', '问题反馈'],
   connector: ['应用', '连接器'],
   work: ['事项', '工作', '项目', '任务'],
   scene: ['对话', '场景', '对话场景'],
@@ -68,6 +71,7 @@ export const composerCommands = localized(
 );
 export type ComposerCommand = ReturnType<typeof composerCommands>[number];
 export type ComposerCommandId = ComposerCommand['id'];
+export type ComposerToolId = ComposerCommandId | 'feed';
 
 function findCommand(token: string) {
   return composerCommands().find((command) =>
@@ -110,23 +114,47 @@ export function composerCommandQuery(text: string): string | null {
   return match[2].toLowerCase();
 }
 
-export function availableComposerCommands(desktop: boolean) {
-  return desktop
-    ? composerCommands()
-    : composerCommands().filter((command) => command.id !== 'work');
+export function availableComposerCommands(desktop: boolean, feedback = false) {
+  const commands = composerCommands();
+  if (!desktop) return commands.filter((command) => command.id !== 'work');
+  return feedback ? [...commands, feedbackCommand()] : commands;
 }
 
-export function matchingComposerCommands(query: string, desktop = true) {
-  return availableComposerCommands(desktop).filter((command) =>
+// Feedback consumes the whole description, including any other slash tokens.
+const feedbackCommand = localized(
+  () =>
+    ({
+      id: 'feed',
+      label: commonText('feedback'),
+      description: feedbackText('commandHint'),
+      aliases: commandAliases.feed,
+    }) as const,
+);
+
+export function feedbackCommandDraft(text: string) {
+  const match = /^\s*\/([^\s/]+)(?:\s+|$)/u.exec(text);
+  if (!match) return;
+  const command = feedbackCommand();
+  if (![command.id, ...command.aliases].some((name) => name === match[1].toLowerCase())) return;
+  const notes = text.slice(match[0].length);
+  return Object.values(feedbackMessages.draftRequest).some((request) => notes === request)
+    ? ''
+    : notes;
+}
+
+export function matchingComposerCommands(query: string, desktop = true, feedback = false) {
+  return availableComposerCommands(desktop, feedback).filter((command) =>
     [command.id, command.label, ...command.aliases].some((value) =>
       value.toLowerCase().includes(query),
     ),
   );
 }
 
-export function insertComposerCommand(text: string, id: ComposerCommandId): string {
+export function insertComposerCommand(text: string, id: ComposerToolId): string {
   const query = composerCommandQuery(text);
   const base = query === null ? text : text.slice(0, text.lastIndexOf('/'));
+  if (id === 'feed')
+    return feedbackCommandDraft(base) === undefined ? '/feed ' + base.trimStart() : base;
   const parsed = parseComposerCommands(base);
   if (parsed.commands.includes(id)) return base.trimEnd() + ' ';
   return `${parsed.prefix}${parsed.prefix && !/\s$/.test(parsed.prefix) ? ' ' : ''}/${id} ${parsed.rest}`;

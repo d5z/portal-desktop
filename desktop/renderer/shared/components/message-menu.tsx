@@ -27,6 +27,7 @@ export type MessageInfo = {
   time?: number;
   fallbackTime?: string;
   hasExtraActions?: boolean;
+  feedback?(text: string): void;
   conversationJSON?: () => string | Promise<string>;
 };
 export function useMessageMenu(copy: (text: string) => Promise<void>, scope: string) {
@@ -53,10 +54,10 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
   const [closing, setClosing] = useState(false);
   const [attachmentTarget, setAttachmentTarget] = useState<HTMLDivElement | null>(null);
   current.current = context;
-  const close = useCallback((restore = false) => {
+  const close = useCallback((restore = false, immediate = false) => {
     ++revision.current;
     const opener = current.current?.opener;
-    const exit = hideMenuPopover(menu.current);
+    const exit = !immediate && hideMenuPopover(menu.current);
     if (restore && opener?.isConnected) opener.focus({ preventScroll: true });
     if (exit) {
       setClosing(true);
@@ -350,6 +351,20 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
               >
                 <Icon name="chat-copy" />
                 {t('copy')}
+              </button>
+            )}
+            {context.feedback && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={busy}
+                onClick={() => {
+                  close(true, true);
+                  context.feedback?.(context.copyText || context.text);
+                }}
+              >
+                <Icon name="lucide-message-circle-question-mark" />
+                {t('feedback')}
               </button>
             )}
             {context.conversationJSON && (

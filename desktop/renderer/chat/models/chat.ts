@@ -36,6 +36,7 @@ export interface Message extends MessageScene {
   kind: 'message';
   id: string;
   turnId?: string;
+  feedbackDraftId?: string;
   /** Shared by speech fragments before the same reply boundary. */
   replyId?: string;
   /** Original message IDs represented by a combined display bubble. */
@@ -240,6 +241,12 @@ export class ChatState extends ChatEnvironment {
     ...(this.params.get('scene_strict') === '1' ? { strict: true } : {}),
   };
   readonly mainSceneId = this.params.get('main_scene_id');
+  get isMainChat() {
+    return !this.mainSceneId || this.currentScene.sceneId === this.mainSceneId;
+  }
+  get canRequestFeedback() {
+    return this.desktop && this.isMainChat && !!this.host?.actions.requestFeedbackDraft;
+  }
   activeScene: MessageScene = this.currentScene;
   historyScope: HistoryScope =
     this.currentScene.sceneId && this.params.get('scene_scope') !== 'all' ? 'current' : 'all';
@@ -303,6 +310,7 @@ export class ChatState extends ChatEnvironment {
   configLoading = false;
 }
 export interface ChatSendOptions {
+  feedbackDraftId?: string;
   mode?: 'interrupt';
   preserveComposer?: boolean;
   onAdmission?: (accepted: boolean) => void;

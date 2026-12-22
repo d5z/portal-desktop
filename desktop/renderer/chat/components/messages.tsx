@@ -29,6 +29,7 @@ import {
   quietProgressRuns,
 } from '../models/reply-bubbles';
 import { type PlaceTarget } from '../../shared/lib/navigation';
+import { FeedbackDraft, useFeedbackEditor } from './feedback-draft';
 import { ScheduledMessage } from './scheduling';
 import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling';
 import { readBodies } from '../history/transcript-memory';
@@ -221,8 +222,9 @@ export function ChatMessages({
     state.workSplits?.sceneId === state.currentScene.sceneId
       ? state.workSplits?.progress
       : undefined;
-  const isMainChat = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
+  const { isMainChat } = state;
   const archive = useContext(LetterArchive);
+  const feedback = useFeedbackEditor(state, timelineItems, historyStorageScope);
   const inferredPushes = useMemo(
     () =>
       isMainChat && state.currentScene.sceneId
@@ -435,6 +437,8 @@ export function ChatMessages({
       isMainChat &&
       item.role === 'being' &&
       (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
+    const feedbackReply = feedback.replies?.get(item.id);
+    const editingFeedback = item.id === feedback.replyId;
     const replyBody = chatConnectorCards?.bodies?.get(item.id) ?? item.text;
     const themePreview =
       (mobileWeb || state.desktop) && state.embedded && item.role === 'being' && !item.streaming
@@ -448,6 +452,8 @@ export function ChatMessages({
     let text = splitSchedulingHint(
       attachment ? originalMessageText(item) : (themePreview?.body ?? replyBody),
     ).text;
+    if (feedbackReply)
+      text = feedbackReply.draft?.description ?? feedbackReply.legacy ?? feedbackReply.notes;
     let mixedMedia = false;
     if (item.role === 'being') {
       if (text.includes('being.image-generation')) {
@@ -471,6 +477,8 @@ export function ChatMessages({
       text: text.trim() && (attachment || !isImageOnlyMarkdown(text)) ? text : '',
       time: item.createdAt,
       fallbackTime: item.timestamp,
+      feedback:
+        item.role !== 'system' && !feedback.replyId ? state.host?.actions.feedback : undefined,
       conversationJSON:
         item.role !== 'system'
           ? async () => {
@@ -604,19 +612,24 @@ export function ChatMessages({
                     ? sceneName(item, state.currentScene, state.sceneNames)
                     : undefined
                 }
-                bodyProps={(hasExtraActions) => ({
-                  className: 'message-bubble-body',
-                  tabIndex: 0,
-                  role: 'group',
-                  'aria-label': t('messageFrom', {
-                    value: item.role === 'user' ? t('you') : item.label,
-                  }),
-                  'aria-haspopup': 'menu',
-                  'aria-keyshortcuts': shortcutAria(shortcuts().context.keys),
-                  onContextMenu: (event) =>
-                    messageMenu.openMenu(event, { ...info, hasExtraActions }),
-                  onKeyDown: (event) => messageMenu.openMenu(event, { ...info, hasExtraActions }),
-                })}
+                bodyProps={(hasExtraActions) =>
+                  editingFeedback
+                    ? { className: 'message-bubble-body' }
+                    : {
+                        className: 'message-bubble-body',
+                        tabIndex: 0,
+                        role: 'group',
+                        'aria-label': t('messageFrom', {
+                          value: item.role === 'user' ? t('you') : item.label,
+                        }),
+                        'aria-haspopup': 'menu',
+                        'aria-keyshortcuts': shortcutAria(shortcuts().context.keys),
+                        onContextMenu: (event) =>
+                          messageMenu.openMenu(event, { ...info, hasExtraActions }),
+                        onKeyDown: (event) =>
+                          messageMenu.openMenu(event, { ...info, hasExtraActions }),
+                      }
+                }
                 mixedMedia={mixedMedia}
                 time={
                   shortTime && (
@@ -626,6 +639,7 @@ export function ChatMessages({
                   )
                 }
                 copy={
+                  !editingFeedback &&
                   !compactActions &&
                   info.text && (
                     <CopyMessage appearance="chat" text={info.text} copy={bridge.copyText} />
@@ -659,32 +673,34 @@ export function ChatMessages({
                     )}
                   </div>
                 }
-                actions={(mediaActions, hasExtraActions) => (
-                  <>
-                    <ChatActionTooltip
-                      content={t('moreMessageActions')}
-                      disabled={activeMenuMessageId === item.id}
-                    >
-                      <button
-                        type="button"
-                        className="message-more"
-                        aria-label={t('moreMessageActions')}
-                        aria-haspopup="menu"
-                        aria-expanded={activeMenuMessageId === item.id}
-                        onClick={(event) =>
-                          messageMenu.showMenu(
-                            event.currentTarget,
-                            { ...info, hasExtraActions },
-                            { mode: compactActions ? 'compact' : 'more' },
-                          )
-                        }
+                actions={(mediaActions, hasExtraActions) =>
+                  !editingFeedback && (
+                    <>
+                      <ChatActionTooltip
+                        content={t('moreMessageActions')}
+                        disabled={activeMenuMessageId === item.id}
                       >
-                        <Icon name="chat-more" width="16" height="16" />
-                      </button>
-                    </ChatActionTooltip>
-                    {mediaActions}
-                  </>
-                )}
+                        <button
+                          type="button"
+                          className="message-more"
+                          aria-label={t('moreMessageActions')}
+                          aria-haspopup="menu"
+                          aria-expanded={activeMenuMessageId === item.id}
+                          onClick={(event) =>
+                            messageMenu.showMenu(
+                              event.currentTarget,
+                              { ...info, hasExtraActions },
+                              { mode: compactActions ? 'compact' : 'more' },
+                            )
+                          }
+                        >
+                          <Icon name="chat-more" width="16" height="16" />
+                        </button>
+                      </ChatActionTooltip>
+                      {mediaActions}
+                    </>
+                  )
+                }
               >
                 {item.historyContentError && !item.streaming && !item.text.trim() ? (
                   <ChatStatusRow
@@ -705,6 +721,14 @@ export function ChatMessages({
                     processing={processing}
                     endpoint={item.attachmentEndpoint || historyEndpoint}
                     cacheScope={historyStorageScope}
+                  />
+                ) : feedback.edit && feedbackReply ? (
+                  <FeedbackDraft
+                    id={item.id}
+                    reply={feedbackReply}
+                    cardKey={feedback.cardKey(feedbackReply)}
+                    edit={feedback.edit}
+                    mount={editingFeedback ? feedback.mount : undefined}
                   />
                 ) : (
                   <ImageGenerationAnswer
@@ -773,6 +797,9 @@ export function ChatMessages({
                         }}
                         intelligentUI={item.role === 'being'}
                         commandLabels={item.role === 'user'}
+                        feedbackCommand={
+                          state.canRequestFeedback && item.sceneId === state.currentScene.sceneId
+                        }
                         storageKey={
                           state.intelligentUIStorageKey(
                             historyStorageScope,
@@ -831,6 +858,7 @@ export function ChatMessages({
   const historyRevision = useMemo(
     () => ({
       revision: state.historyRevision,
+      feedbackReply: feedback.replyId,
       showReasoning,
       highlighted,
       activeMenuMessageId,
@@ -845,6 +873,7 @@ export function ChatMessages({
     }),
     [
       state.historyRevision,
+      feedback.replyId,
       showReasoning,
       highlighted,
       activeMenuMessageId,
@@ -860,53 +889,56 @@ export function ChatMessages({
   );
 
   return (
-    <VirtualTranscript
-      items={visibleTimeline}
-      reader={reader}
-      state={state}
-      runtime={runtime}
-      history={history}
-    >
-      {(item, index, size) => (
-        <>
-          {item.id === letterRowId ? (
-            archive && <LetterCard {...archive} />
-          ) : item.kind === 'message' && item.archived ? (
-            <div
-              className={item.role === 'user' ? 'scene-loading-sent' : 'scene-loading-reply'}
-              aria-busy="true"
-              style={{ height: size }}
-            >
-              <div className="scene-loading-bubble" aria-hidden="true">
-                <i />
-                <i />
+    <>
+      <VirtualTranscript
+        items={visibleTimeline}
+        reader={reader}
+        state={state}
+        runtime={runtime}
+        history={history}
+      >
+        {(item, index, size) => (
+          <>
+            {item.id === letterRowId ? (
+              archive && <LetterCard {...archive} />
+            ) : item.kind === 'message' && item.archived ? (
+              <div
+                className={item.role === 'user' ? 'scene-loading-sent' : 'scene-loading-reply'}
+                aria-busy="true"
+                style={{ height: size }}
+              >
+                <div className="scene-loading-bubble" aria-hidden="true">
+                  <i />
+                  <i />
+                </div>
               </div>
-            </div>
-          ) : (
-            <TranscriptRow
-              item={item}
-              index={index}
-              revision={historyRevision}
-              render={
-                item.kind === 'separator' ||
-                (item.kind === 'run' && Boolean(item.end)) ||
-                (item.kind === 'message' && !item.streaming && state.sendingMessageId !== item.id)
-                  ? renderHistory
-                  : renderItem
-              }
-            />
-          )}
-          {receipts?.map((receipt) =>
-            receipt.scene === state.currentScene.sceneId &&
-            receipt.epoch === (state.historyEpoch ?? '') &&
-            (receipt.after === item.id ||
-              (item.kind === 'message' && item.sourceMessageIds?.includes(receipt.after))) ? (
-              <Fragment key={receipt.id}>{receipt.card}</Fragment>
-            ) : null,
-          )}
-        </>
-      )}
-    </VirtualTranscript>
+            ) : (
+              <TranscriptRow
+                item={item}
+                index={index}
+                revision={historyRevision}
+                render={
+                  item.kind === 'separator' ||
+                  (item.kind === 'run' && Boolean(item.end)) ||
+                  (item.kind === 'message' && !item.streaming && state.sendingMessageId !== item.id)
+                    ? renderHistory
+                    : renderItem
+                }
+              />
+            )}
+            {receipts?.map((receipt) =>
+              receipt.scene === state.currentScene.sceneId &&
+              receipt.epoch === (state.historyEpoch ?? '') &&
+              (receipt.after === item.id ||
+                (item.kind === 'message' && item.sourceMessageIds?.includes(receipt.after))) ? (
+                <Fragment key={receipt.id}>{receipt.card}</Fragment>
+              ) : null,
+            )}
+          </>
+        )}
+      </VirtualTranscript>
+      {feedback.form}
+    </>
   );
 }
 
