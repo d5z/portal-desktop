@@ -35,17 +35,20 @@
   opacity: var(--opacity-disabled-secondary);
 }
 
+.settings-item:has(.desktop-theme-toolbar) {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
 .desktop-theme-toolbar {
   align-items: center;
-  flex-wrap: nowrap;
   gap: 6px;
-  width: 256px;
   max-width: 100%;
 }
 
 .desktop-theme-toolbar .desktop-theme-select {
-  flex: 1 1 180px;
-  min-width: 0;
+  flex: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .desktop-theme-actions .desktop-theme-icon {
