@@ -221,10 +221,6 @@
   .ios-header .ios-back {
     margin-left: 0;
   }
-  .ios-header .web-connection-state {
-    white-space: nowrap;
-    overflow: hidden;
-  }
   dialog#web-search[open] {
     width: 100%;
     max-width: 100%;
@@ -246,8 +242,5 @@
   .ios-header {
     padding-block: env(safe-area-inset-top) 0;
     min-height: 44px;
-  }
-  .ios-header .web-connection-state {
-    display: none;
   }
 }

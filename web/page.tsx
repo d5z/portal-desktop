@@ -39,6 +39,7 @@ import {
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
 import { editScenes, loadScenes, type WebScenes } from './scenes';
+import { SbsControl } from '../desktop/renderer/shared/components/sbs-control';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
 import { isChatSceneActivityMap } from '../desktop/shared/chat/activity';
@@ -155,6 +156,16 @@ export function WebApp({
   );
 }
 
+function dismissNavigationPopovers() {
+  document
+    .querySelectorAll<HTMLElement>(
+      '.web-rail-popover:popover-open, .web-chat-scene :popover-open, .web-scene-toolbar :popover-open',
+    )
+    .forEach((menu) => {
+      menu.hidePopover();
+    });
+}
+
 function Workspace({
   letterEntry,
   installation,
@@ -222,6 +233,10 @@ function Workspace({
   const [sceneError, setSceneError] = useState('');
   const [chatSource, setChatSource] = useState('');
   const [wake, setWake] = useState<boolean>();
+  const [wakeUnavailable, setWakeUnavailable] = useState(false);
+  const [wakeActivity, setWakeActivity] = useState<{ origin: string; phase?: string }>();
+  const [sceneWake, setSceneWake] = useState<{ sceneId: string; show: boolean }>();
+  const [allScenes, setAllScenes] = useState(false);
   const [wakeBusy, setWakeBusy] = useState(false);
   const [chatPanel, setChatPanel] = useState<string | null>(null);
   const [sceneSwitching, setSceneSwitching] = useState(false);
@@ -239,7 +254,9 @@ function Workspace({
   const palette = desktopPalette === defaultThemes[theme] ? undefined : desktopPalette;
   const bindings = useShortcutBindings();
   const initialHistoryLimit = useEffectEvent(() => chatHistoryLimit);
+  const wakeDisabled = wakeBusy || status !== 'online' || sceneSwitching;
   const toggleWake = () => {
+    if (wakeDisabled || wake === undefined) return;
     setWakeBusy(true);
     post({ type: 'beings:sbs-toggle' });
   };
@@ -280,6 +297,7 @@ function Workspace({
   }, [searchOpen, search, chatSource]);
   const selectScene = (group: WebScenes, historySeq?: number) => {
     setSceneSwitching(true);
+    setAllScenes(group.scope === 'all');
     post({
       type: 'beings:session-select',
       scene: group.scenes.find((scene) => scene.scene_id === group.active),
@@ -289,6 +307,7 @@ function Workspace({
     });
   };
   const showScene = (next: WebScenes, historySeq?: number) => {
+    if (sceneRef.current?.active !== next.active) setSceneWake(undefined);
     sceneRef.current = next;
     setSceneGroup(next);
     selectScene(next, historySeq);
@@ -337,6 +356,10 @@ function Workspace({
     revisionRef.current = '';
     setSceneError('');
     setWake(undefined);
+    setWakeUnavailable(false);
+    setWakeActivity(undefined);
+    setSceneWake(undefined);
+    setAllScenes(false);
     setWakeBusy(false);
     setChatPanel(null);
     setSceneSwitching(false);
@@ -476,6 +499,10 @@ function Workspace({
       data.revision !== revisionRef.current
     )
       return;
+    if (data.type === 'beings:chat-pointerdown') {
+      dismissNavigationPopovers();
+      return;
+    }
     if (
       data.type === 'beings:mobile-navigation' &&
       canOpenMenu &&
@@ -557,9 +584,31 @@ function Workspace({
       data.type === 'beings:sbs-state' &&
       (typeof data.enabled === 'boolean' || data.known === false)
     ) {
+      setWakeUnavailable(data.known === false);
       setWake(data.known === false ? undefined : data.enabled);
       setWakeBusy(false);
     }
+    if (data.type === 'beings:sbs-activity') {
+      if (data.origin === null || data.origin === '') setWakeActivity(undefined);
+      else if (typeof data.origin === 'string' && data.origin.length <= 64)
+        setWakeActivity({
+          origin: data.origin,
+          phase: ['thinking', 'working', 'replying'].includes(data.phase) ? data.phase : undefined,
+        });
+    }
+    if (
+      data.type === 'beings:scene-sbs-state' &&
+      typeof data.sceneId === 'string' &&
+      data.sceneId === sceneRef.current?.active &&
+      typeof data.show === 'boolean'
+    )
+      setSceneWake({ sceneId: data.sceneId, show: data.show });
+    if (
+      data.type === 'beings:history-scope-state' &&
+      (data.sceneId === undefined || data.sceneId === sceneRef.current?.active) &&
+      (data.scope === 'current' || data.scope === 'all')
+    )
+      setAllScenes(data.scope === 'all');
     if (data.type === 'beings:open-settings') navigate('settings');
     if (data.type === 'beings:chat-search') openSearch();
     if (data.type === 'beings:home-chat') navigateTab('chat');
@@ -602,7 +651,11 @@ function Workspace({
   });
   useEffect(() => {
     window.addEventListener('message', receive);
-    return () => window.removeEventListener('message', receive);
+    window.addEventListener('blur', dismissNavigationPopovers);
+    return () => {
+      window.removeEventListener('message', receive);
+      window.removeEventListener('blur', dismissNavigationPopovers);
+    };
   }, []);
   const title = places().find(([key]) => key === route.view)?.[1] || t('chat');
   const activeTab = primaryTab(route.view);
@@ -620,6 +673,21 @@ function Workspace({
     sceneGroup?.generatedMainTitle && currentScene === sceneGroup.scenes[0]
       ? sharedText('mainChat')
       : currentScene?.scene_meta.scene_label;
+  const picker = sceneGroup &&
+    (sceneGroup.scenes.length > 1 || appearance.sceneCreationEnabled) && (
+      <ChatHistoryPicker
+        key={connection.endpoint}
+        sessions={sceneGroup.scenes}
+        mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
+        current={sceneGroup.active}
+        activity={sceneActivity}
+        select={openHistory}
+        remove={(id) => updateScenes({ remove: id })}
+        onCreate={appearance.sceneCreationEnabled ? () => setCreatingScene(true) : undefined}
+        disabled={sceneSwitching}
+      />
+    );
+  const visibleScene = sceneWake?.sceneId === sceneGroup?.active ? sceneWake : undefined;
   const openSettings = (tab: string) => {
     if (!wide && panelOpen) closeHome();
     setSettingsTab(tab);
@@ -687,7 +755,7 @@ function Workspace({
         />
       )}
       <main className="web-main" data-split={split || undefined}>
-        <header className={`ios-header${route.view === 'chat' ? ' compact' : ''}`}>
+        <header className={`ios-header${route.view === 'chat' ? ' web-chat-header' : ''}`}>
           <div>
             {phone && (
               <button
@@ -717,16 +785,39 @@ function Workspace({
                 <Icon name="back" size={23} />
               </button>
             )}
-            <div>
-              <h1>{route.view === 'chat' ? displayName || connection.name || 'Being' : title}</h1>
-              {route.view === 'chat' && (
-                <small className="web-connection-state">
-                  <span className={`web-dot ${status === 'online' ? 'online' : ''}`} />
-                  {connectionLabel}
-                </small>
-              )}
-            </div>
+            {route.view !== 'chat' ? (
+              <div>
+                <h1>{title}</h1>
+              </div>
+            ) : (
+              !phone && (
+                <div className="web-chat-scene" title={currentTitle}>
+                  {picker || <span>{currentTitle}</span>}
+                </div>
+              )
+            )}
           </div>
+          {route.view === 'chat' && (
+            <div className="web-chat-identity" title={connectionLabel}>
+              <SbsControl
+                key={connection.endpoint}
+                name={displayName || connection.name || 'Being'}
+                known={wake !== undefined && !wakeDisabled}
+                enabled={wake === true}
+                unavailable={wakeUnavailable || status === 'offline'}
+                origin={wakeActivity?.origin}
+                phase={wakeActivity?.phase}
+                showContent={visibleScene?.show ?? false}
+                allScenes={allScenes}
+                visibilityReady={!!visibleScene && !sceneSwitching}
+                onVisibility={(show) => {
+                  if (!visibleScene || sceneSwitching || allScenes) return;
+                  post({ type: 'beings:scene-sbs', sceneId: visibleScene.sceneId, show });
+                }}
+                onToggle={toggleWake}
+              />
+            </div>
+          )}
           <div className="ios-header-actions">
             {route.view === 'chat' && (
               <button
@@ -771,23 +862,7 @@ function Workspace({
           hidden={route.view !== 'chat' && !split}
           aria-label={t('beingChat')}
         >
-          {sceneGroup && (sceneGroup.scenes.length > 1 || appearance.sceneCreationEnabled) && (
-            <div className="web-scene-toolbar">
-              <ChatHistoryPicker
-                key={connection.endpoint}
-                sessions={sceneGroup.scenes}
-                mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
-                current={sceneGroup.active}
-                activity={sceneActivity}
-                select={openHistory}
-                remove={(id) => updateScenes({ remove: id })}
-                onCreate={
-                  appearance.sceneCreationEnabled ? () => setCreatingScene(true) : undefined
-                }
-                disabled={sceneSwitching}
-              />
-            </div>
-          )}
+          {(phone || split) && picker && <div className="web-scene-toolbar">{picker}</div>}
           {creatingScene && appearance.sceneCreationEnabled && (
             <SceneCreationForm
               create={(name) => updateScenes({ create: name })}
@@ -808,7 +883,12 @@ function Workspace({
               title={t('beingChat')}
               referrerPolicy="no-referrer"
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-              onLoad={sendPreferences}
+              onLoad={() => {
+                sendPreferences();
+                post({ type: 'beings:sbs-request' });
+                post({ type: 'beings:scene-sbs-request' });
+                post({ type: 'beings:history-scope-request' });
+              }}
             />
           )}
         </section>
@@ -865,7 +945,7 @@ function Workspace({
                   role="switch"
                   aria-label={appText('autonomousWake')}
                   aria-checked={wake === true}
-                  disabled={wake === undefined || wakeBusy || status !== 'online'}
+                  disabled={wake === undefined || wakeDisabled}
                   onClick={toggleWake}
                 >
                   <Glyph name="lucide-sun" />
@@ -911,7 +991,7 @@ function Workspace({
           select={setSettingsTab}
           appearance={appearance}
           wake={wake}
-          wakeDisabled={wakeBusy || status !== 'online'}
+          wakeDisabled={wakeDisabled}
           toggleWake={toggleWake}
         />
       )}

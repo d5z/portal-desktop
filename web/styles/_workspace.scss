@@ -51,24 +51,67 @@
     min-height: 64px;
     padding: 10px 22px;
   }
-  [data-view='chat'] .ios-header {
-    position: relative;
-    border: 0;
-    justify-content: flex-end;
-    > div:first-child {
-      position: absolute;
-      left: 50%;
-      transform: translateX(-50%);
-      max-width: calc(100% - 240px);
-      text-align: center;
+}
+
+.web-chat-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  border: 0;
+  gap: 8px;
+
+  .ios-header-actions {
+    justify-self: end;
+  }
+}
+
+.web-chat-identity {
+  min-width: 0;
+  max-width: min(240px, 38vw);
+  justify-self: center;
+}
+
+.web-chat-scene {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-ui);
+  font-weight: 550;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 761px) {
+  .web-chat-header {
+    min-height: 72px;
+    padding: 12px 24px 0;
+    align-items: start;
+    background: linear-gradient(var(--workspace-panel) 24%, transparent);
+
+    > div:first-child,
+    .ios-header-actions {
+      margin-top: 3px;
     }
-    h1 {
-      font-size: var(--font-sm);
-      font-weight: 500;
-      color: var(--secondary);
+
+    .web-chat-refresh,
+    .web-home-trigger {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
     }
   }
 }
+
+@media (max-width: 760px), (max-width: 1023px) and (pointer: coarse) and (max-height: 480px) {
+  .web-chat-header .web-chat-identity {
+    max-width: calc(100vw - 152px);
+
+    button {
+      min-height: 44px;
+      padding: 5px 12px;
+    }
+  }
+}
+
 .web-home-docked {
   display: flex;
   flex-direction: column;
@@ -317,23 +360,12 @@
   .ios-header .web-chat-refresh {
     display: none;
   }
-  .ios-header .web-connection-state {
-    justify-content: flex-start;
-  }
   #welcome {
     justify-content: safe center;
   }
   .web-home input {
     font-size: 16px;
   }
-}
-.web-connection-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: var(--font-xs);
-  color: var(--secondary);
 }
 .ios-header h1 {
   overflow: hidden;

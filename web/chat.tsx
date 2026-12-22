@@ -77,11 +77,15 @@ if (!portal && connection && new URL(connection.endpoint).origin === 'https://ec
   }
 }
 
+const revision = new URL(location.href).searchParams.get('revision');
 if (connection) {
   // Firefox can focus only the iframe on the first click after a popup closes.
   document.addEventListener(
     'pointerdown',
     (event) => {
+      // The parent document cannot light-dismiss its popovers from an iframe click.
+      if (revision && parent !== window)
+        parent.postMessage({ type: 'beings:chat-pointerdown', revision }, location.origin);
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       const editor = event.target.closest<HTMLElement>('#input[contenteditable="true"]');
       if (editor && document.activeElement !== editor) editor.focus({ preventScroll: true });
@@ -90,7 +94,6 @@ if (connection) {
   );
 }
 
-const revision = new URL(location.href).searchParams.get('revision');
 function WebChat() {
   useSwipe('#messages', !!revision && parent !== window, () => {
     if (innerWidth <= 760 || matchMedia('(pointer:coarse) and (max-height:480px)').matches)

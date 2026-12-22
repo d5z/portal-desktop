@@ -1,3 +1,5 @@
+@use '../../shared/styles/chat-menu';
+
 :root[data-chat-host='desktop'] #input-area #input-row {
   :is(.composer-add-trigger, #send-btn, [data-queue-save]) > svg {
     display: block;
@@ -42,6 +44,8 @@
 
 /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
 :root[data-chat-host='desktop'] .warm-tooltip__box {
+  @include chat-menu.opaque-surface;
+
   border: var(--chat-menu-border);
   box-shadow: var(--chat-menu-shadow);
 }

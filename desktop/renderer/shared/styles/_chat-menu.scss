@@ -1,3 +1,9 @@
+// Keep text behind a floating panel from showing through a translucent theme.
+@mixin opaque-surface {
+  background-color: var(--neutral-raised, Canvas);
+  background-image: linear-gradient(var(--chat-menu-surface), var(--chat-menu-surface));
+}
+
 @mixin surface(
   $background: var(--chat-menu-surface),
   $border: var(--chat-menu-border),

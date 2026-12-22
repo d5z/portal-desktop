@@ -1,12 +1,11 @@
 @media (min-width: 761px) and (max-width: 1023px) and (pointer: coarse) and (max-height: 480px) {
   .web-app[data-view='chat'] .ios-header {
-    justify-content: space-between;
     min-height: 48px;
+    align-items: center;
     padding: 2px 12px;
-    > div:first-child {
-      position: static;
-      transform: none;
-      text-align: left;
+    > div:first-child,
+    .ios-header-actions {
+      margin-top: 0;
     }
     .web-chat-refresh {
       display: none;

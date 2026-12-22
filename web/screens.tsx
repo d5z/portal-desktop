@@ -7,7 +7,7 @@ import welcome from './portal-welcome.module.scss';
 import { useState } from 'react';
 import { t as homeText } from '../desktop/renderer/locales/home';
 import { t as appText } from '../desktop/renderer/locales/app';
-import { destinations } from '../desktop/renderer/app/components/workspace-options';
+import { destinations, showMoreFeatures } from '../desktop/renderer/app/components/workspace-options';
 import { NavigationIcon } from '../desktop/renderer/shared/icons/navigation';
 import {
   shortcutLabel,
@@ -109,69 +109,73 @@ export function WebRail({
             <NavigationIcon name={glyph} />
           </button>
         ))}
-        <button
-          aria-label={appText('moreFeatures')}
-          title={appText('moreFeatures')}
-          popoverTarget="web-more-pages"
-          data-current={moreActive || undefined}
-        >
-          <RailIcon name="more" />
-        </button>
-        <div id="web-more-pages" className="web-rail-popover" popover="auto">
-          <header>
-            <strong>{appText('moreFeatures')}</strong>
-            <small>{appText('pinFeatures')}</small>
+        {showMoreFeatures && (
+          <>
             <button
-              aria-label={commonText('close')}
+              aria-label={appText('moreFeatures')}
+              title={appText('moreFeatures')}
               popoverTarget="web-more-pages"
-              popoverTargetAction="hide"
+              data-current={moreActive || undefined}
             >
-              <NavigationIcon name="rail-collapse" />
+              <RailIcon name="more" />
             </button>
-          </header>
-          {entries.map(([view, label, glyph]) => {
-            const pinned = pins.includes(view);
-            const action = appText(pinned ? 'unpin' : 'pinToLeft');
-            return (
-              <div className="web-pin-row" key={view}>
+            <div id="web-more-pages" className="web-rail-popover" popover="auto">
+              <header>
+                <strong>{appText('moreFeatures')}</strong>
+                <small>{appText('pinFeatures')}</small>
                 <button
+                  aria-label={commonText('close')}
                   popoverTarget="web-more-pages"
                   popoverTargetAction="hide"
-                  aria-current={active === view ? 'page' : undefined}
-                  onClick={() => navigate(view)}
                 >
-                  <NavigationIcon name={glyph} />
-                  {label}
+                  <NavigationIcon name="rail-collapse" />
                 </button>
-                <button
-                  aria-pressed={pinned}
-                  aria-label={appText('pinAction', { action, label })}
-                  title={action}
-                  onClick={() => {
-                    const next = pinned ? pins.filter((key) => key !== view) : [...pins, view];
-                    setPins(next);
-                    try {
-                      localStorage.setItem('town-web:pins', next.join(','));
-                    } catch {
-                      /* Session only. */
-                    }
-                  }}
-                >
-                  <NavigationIcon name="rail-pin" />
-                </button>
-              </div>
-            );
-          })}
-          <button
-            popoverTarget="web-more-pages"
-            popoverTargetAction="hide"
-            aria-current={active === 'discover' ? 'page' : undefined}
-            onClick={() => navigate('discover')}
-          >
-            <Icon name="discover" size={18} />
-            {t('discover')}
-          </button>
-        </div>
+              </header>
+              {entries.map(([view, label, glyph]) => {
+                const pinned = pins.includes(view);
+                const action = appText(pinned ? 'unpin' : 'pinToLeft');
+                return (
+                  <div className="web-pin-row" key={view}>
+                    <button
+                      popoverTarget="web-more-pages"
+                      popoverTargetAction="hide"
+                      aria-current={active === view ? 'page' : undefined}
+                      onClick={() => navigate(view)}
+                    >
+                      <NavigationIcon name={glyph} />
+                      {label}
+                    </button>
+                    <button
+                      aria-pressed={pinned}
+                      aria-label={appText('pinAction', { action, label })}
+                      title={action}
+                      onClick={() => {
+                        const next = pinned ? pins.filter((key) => key !== view) : [...pins, view];
+                        setPins(next);
+                        try {
+                          localStorage.setItem('town-web:pins', next.join(','));
+                        } catch {
+                          /* Session only. */
+                        }
+                      }}
+                    >
+                      <NavigationIcon name="rail-pin" />
+                    </button>
+                  </div>
+                );
+              })}
+              <button
+                popoverTarget="web-more-pages"
+                popoverTargetAction="hide"
+                aria-current={active === 'discover' ? 'page' : undefined}
+                onClick={() => navigate('discover')}
+              >
+                <Icon name="discover" size={18} />
+                {t('discover')}
+              </button>
+            </div>
+          </>
+        )}
       </div>
       <button
         className="web-options-trigger"
