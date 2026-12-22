@@ -231,6 +231,7 @@ try {
   // Capture the outbound navigation without opening a real Home authorization transaction.
   await page.evaluate(() => {
     window.open = () => ({
+      document: (window.popupDocument = document.implementation.createHTMLDocument()),
       closed: false,
       location: {
         replace(url) {
@@ -242,6 +243,10 @@ try {
   });
   await card.locator('[data-primary]').click();
   await page.waitForFunction(() => window.popupClosed);
+  assert.match(
+    await page.evaluate(() => window.popupDocument.querySelector('[role=status]').textContent),
+    /正在准备授权|Preparing authorization/,
+  );
   assert.equal(await page.evaluate(() => window.destination), undefined);
   assert.ok(!requests.some(([,path])=>path.endsWith('/confirm')));
   adopted=false;

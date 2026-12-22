@@ -77,6 +77,10 @@ export const messages = {
   openHome: { en: 'Open Being Home', zh: '打开 Being Home' },
   closeHome: { en: 'Close Being Home', zh: '关闭 Being Home' },
   refreshHome: { en: 'Refresh status', zh: '刷新状态' },
+  openingAuthorization: {
+    en: 'Preparing authorization. This tab will redirect automatically…',
+    zh: '正在准备授权，稍后将自动跳转…',
+  },
   connectApp: { en: 'Connect app', zh: '连接应用' },
   reviewInHome: {
     en: 'Review this app and its permissions in Being Home.',

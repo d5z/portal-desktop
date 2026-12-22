@@ -169,8 +169,15 @@ function createSession(
         // Create the window before awaiting Home so Safari keeps the user gesture.
         const tab = window.open('about:blank', '_blank');
         if (!tab) return undefined;
-        tab.opener = null;
         try {
+          tab.opener = null;
+          const popup = tab.document;
+          popup.title = t('connectApp');
+          const message = popup.createElement('p');
+          message.setAttribute('role', 'status');
+          message.textContent = t('openingAuthorization');
+          message.style.cssText = 'margin: 20vh 1rem; text-align: center; font: 16px system-ui';
+          popup.body.append(message);
           const card = await runChatConnectorAction(client, action, 'read', active);
           if (!active() || card?.status !== 'available') {
             tab.close();
