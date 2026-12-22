@@ -114,6 +114,8 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 客户端将含内联附件的单次 JSON 请求限制在 128 MiB。选择文件时先估算 Base64 总大小，发送前再核对编码后的请求大小。桌面发件箱保存原始图片字节，发送时才编码。桌面与 Web 图文消息的 `scene_meta.client_ref` 使用 `img_` 加 UUID，回执按房间和引用匹配。桌面混发文档时，只有文档进入网关，图片和文档说明随同一条请求发出，沿用网关的 `msg_` 引用。升级前已上传的附件继续原事务。
 
+旧版 Heart 有时只回传图文消息的文字。回执缺少附件引用时，客户端在同一房间内查找发送后新增的历史记录。仅当非空文字一致、时间相差不超过两分钟且只有一条已发出的图文消息符合条件时，才把历史序号绑定到原气泡。缓存保留本机图片引用，重载后仍能显示预览。运行 `node tests/attachments/attachments-electron.mjs` 核对发送和重载后的气泡数量与图片。
+
 图片预览以 Blob 保存在本机，按历史缓存范围、历史版本、房间和引用读取。桌面端收到回执后若预览写入失败，会提示用户并保留发件箱中的图片。重启时只重试保存预览，不重发消息。缺少引用的旧图文历史保留文字和图片占位。搜索、最近提问和事项来源只读取文字。
 
 桌面主对话发送其他附件时，[主进程](../desktop/main/chat/downloads.ts)核对上传时登记的原件、账号、Being、房间和文件校验值。上传成功并建立附件消息后，客户端等待解析接口回复，不设解析时限。服务端仍在排队、重试或解析时继续轮询，刷新后复用已保存的任务。用户可以手动取消。解析成功的附件在 Heart 的 `scene_meta.guide` 中带上解析资料和本地绝对路径，解析失败或结果不完整的附件只带本地路径。多附件沿用原顺序编号，整条消息只发送一次。路径可能包含系统用户名和目录名。已变更或无法核实的文件不带路径。如果也没有解析资料，用 `null` 标记对应序号，消息照常发送。取消发送、上传失败和投递状态不明仍按原发件箱规则处理。长资料分页时优先在说明中保留路径，路径列表过长时移至分页资料开头。路径用于定位，修改原件仍需用户明确要求和本机写入权限。附件网关及对象存储不会收到本地路径。
@@ -326,6 +328,8 @@ The desktop budget includes the Portal instructions and original file paths. If 
 Desktop and Web send PNG, JPEG, GIF and WebP images directly to Heart through [chat content blocks](../desktop/shared/chat/content.ts). The `content` array starts with an optional text block and contains one image block per selection, in order, with `media_type` and raw Base64 `data`. Images bypass file registration, upload and parsing. Home retains `message` and `attachments`. The client limits each JSON request containing inline files to 128 MiB. It estimates the total Base64 size at selection and checks the encoded request before sending.
 
 Desktop queues the original image bytes and encodes them at dispatch. Desktop and Web use `img_` plus a UUID for `scene_meta.client_ref` and match receipts by room and reference. When desktop users include documents, only the documents use the gateway. The single Heart request includes their guide and uses the gateway’s `msg_` reference. Already uploaded files finish their original transaction.
+
+When older Heart versions return only the caption, the client can associate a new history row with a single pending photo in the same room. The nonempty caption must match and the timestamps must be within two minutes. The cache retains the local image reference for reloads.
 
 The client stores preview Blobs locally by history scope, epoch, room and reference. If a preview write fails after admission, desktop shows a warning and retains the bytes in the outbox. On restart it retries only the local write. Legacy image rows without a reference keep their caption and an image placeholder. Search, recent questions and work source lookup read only the text.
 

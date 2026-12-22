@@ -144,7 +144,7 @@ export function createHistoryReconciler(
   >();
   // Local echoes waiting for their history sequence.
   let localEchoes: LocalEcho[] = [];
-  const ECHO_SCENE_FALLBACK_MS = 2 * 60 * 1000;
+  const ECHO_FALLBACK_MS = 2 * 60 * 1000;
   function normalizeEcho(text: string, role = 'being') {
     const body = visibleMessageText(role, text || '');
     return role === 'user' ? body.replace(/\r\n/g, '\n') : body.replace(/\s+/g, ' ').trim();
@@ -156,7 +156,7 @@ export function createHistoryReconciler(
     return (
       !Number.isFinite(localTime) ||
       !Number.isFinite(historyTime) ||
-      Math.abs(localTime - historyTime) <= ECHO_SCENE_FALLBACK_MS
+      Math.abs(localTime - historyTime) <= ECHO_FALLBACK_MS
     );
   }
   // A persistence acknowledgement identifies a row, not the whole breath.
@@ -475,6 +475,8 @@ export function createHistoryReconciler(
       changed();
       return;
     }
+    // A retry reuses the same bubble. Only the latest submission can match by caption.
+    if (role === 'user') localEchoes = localEchoes.filter((echo) => echo.message !== message);
     localEchoes.push({ role, texts, message, notedAt: Date.now(), historyFloor: cursor() });
     if (localEchoes.length > 40) localEchoes.shift();
   }
@@ -622,27 +624,41 @@ export function createHistoryReconciler(
     }
     const t = normalizeEcho(text, role);
     if (!t && role !== 'user') return false;
-    const candidates = localEchoes
+    const pending = localEchoes
       .map((echo, index) => ({ echo, index }))
       .filter(
         ({ echo }) =>
           !echo.message.historySeq &&
           state.items.includes(echo.message) &&
           echo.role === role &&
-          matchesEcho(echo.message, history, echo.texts, t) &&
           // Full rebuilds also revisit old identical user text. It cannot confirm a
           // submission made after that history cursor was already observed.
           (role !== 'user' || !history.historySeq || history.historySeq > echo.historyFloor),
       );
+    const candidates = pending.filter(({ echo }) =>
+      matchesEcho(echo.message, history, echo.texts, t),
+    );
     // A progress update and the final answer can legitimately have equal text.
     candidates.sort((a, b) => Number(!!a.echo.message.interim) - Number(!!b.echo.message.interim));
     const exact = candidates.find(({ echo }) => echoScenesMatch(scene, echo.message));
     let match = exact;
+    // Older Heart versions echo just the caption. Only bind a new row to one
+    // recent, submitted image in this room. An explicit reference always wins.
+    if (!match && role === 'user' && t && scene.sceneId && !history.attachmentRef) {
+      const photos = pending.filter(
+        ({ echo }) =>
+          echo.message.sceneId === scene.sceneId &&
+          !echo.message.queued &&
+          imageMessageId.test(echo.message.attachmentRef ?? '') &&
+          echo.texts.includes(t) &&
+          Math.abs((history.createdAt ?? Date.now()) - echo.notedAt) <= ECHO_FALLBACK_MS,
+      );
+      if (photos.length === 1) match = photos[0];
+    }
     if (!match && role === 'being') {
       const fallback = candidates.filter(
         ({ echo }) =>
-          Date.now() - echo.notedAt <= ECHO_SCENE_FALLBACK_MS &&
-          echoTimesMatch(echo.message, history),
+          Date.now() - echo.notedAt <= ECHO_FALLBACK_MS && echoTimesMatch(echo.message, history),
       );
       if (fallback.length === 1) match = fallback[0];
     }
