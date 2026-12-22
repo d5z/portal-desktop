@@ -281,6 +281,9 @@ export class AppModel extends Store {
   get chatSplitVisible() {
     return this.chatSplitOpen && !this.dismissSidePanel;
   }
+  get chatVisible() {
+    return this.view === 'chat' || this.chatSplitVisible;
+  }
   occupySidePanel = (dismiss: () => void) => {
     this.dismissSidePanel = dismiss;
     this.changed();
@@ -1013,15 +1016,31 @@ export class AppModel extends Store {
     this.chatSplitOpen = true;
     this.changed();
   }
-  closePlace = () => {
-    if (this.view === 'work' && this.work.views.deferNavigation(this.closePlace)) return;
+  openChatFromRail(closePluginPanel: () => void) {
+    if (!this.chatVisible) return void this.returnToMainChat();
+    this.showChatPage(() => {
+      this.beingInfoOpen = false;
+      this.plugins.closeSidebar();
+      this.dismissSidePanel?.();
+      closePluginPanel();
+    });
+  }
+  closePlace = () => this.showChatPage();
+  private showChatPage(beforeReveal?: () => void) {
+    if (
+      this.view === 'work' &&
+      this.work.views.deferNavigation(() => this.showChatPage(beforeReveal))
+    )
+      return;
+    beforeReveal?.();
+    if (this.view === 'chat') return this.revealChat();
     this.settingsRoute = '';
     this.settingsForwardRoute = '';
     this.view = 'chat';
     this.workspace.enter('chat');
     this.town.show('chat');
     this.revealChat();
-  };
+  }
   returnFromPlace = () => {
     if (this.settingsRoute === 'portal') this.returnToClientSettings();
     else this.town.returnToSource();

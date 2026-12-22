@@ -40,6 +40,22 @@ describe('plugin draft visibility', () => {
   });
 });
 describe('independent workspace panels', () => {
+  it('expands a visible history conversation without selecting the main scene', () => {
+    const main = { scene_id: 'desktop-main', scene_meta: { client: 'portal-desktop', scene_label: '主对话' } };
+    const other = { ...main, scene_id: 'desktop-other' };
+    const changeChatSession = vi.fn();
+    const app = new AppModel(api({ changeChatSession }).value);
+    app.applySnapshot({ ...state(), chatScene: other, chatSessions: [main, other] });
+    app.setChatHistoryScope('current');
+    app.openWork();
+    const closePluginPanel = vi.fn();
+    app.openChatFromRail(closePluginPanel);
+    expect(app.view).toBe('chat');
+    expect(app.snapshot?.chatScene).toEqual(other);
+    expect(app.chatHistoryScope).toBe('current');
+    expect(changeChatSession).not.toHaveBeenCalled();
+    expect(closePluginPanel).toHaveBeenCalledOnce();
+  });
   it('preserves chat and right-page state until their explicit controls change it', () => {
     const app = new AppModel(api().value);
     vi.spyOn(app.town, 'show').mockImplementation(() => {});

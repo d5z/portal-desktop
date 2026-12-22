@@ -49,7 +49,9 @@ flowchart TD
 
 [交互示例](../desktop/renderer/chat/ui-examples-main.tsx)使用独立入口 `beings://chat/ui-examples.html`，按需加载。桌面主对话不加载聊天文档。Web 通过 `conversation.html` 承载独立会话，并传入示例组件。仅[测试工具](../tests/support/standalone-chat.mjs)临时生成旧聊天文档。
 
-在桌面端点击「会话」时，普通分屏保留当前页面。若内置浏览器占用了右侧面板，会话在左侧打开，网页保持原状。Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog.tsx)在整个窗口居中。弹窗期间暂时隐藏浏览器的原生视图，关闭后恢复。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --workspace-chat` 验证这两种分屏。
+桌面端已显示对话时，点击左侧「对话」图标会收起其他分栏，让当前对话铺满工作区，保留历史范围和输入草稿。事项视图有未保存的修改时，先询问是否保存。对话隐藏时，首次点击会在当前页面旁打开主对话。若内置浏览器占用了右栏，主对话会替换左侧页面，网页保持原状。再次点击会关闭浏览器。左上角头像仍用于返回主对话。
+
+Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog.tsx)在整个窗口居中。弹窗期间暂时隐藏浏览器的原生视图，关闭后恢复。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --workspace-chat` 验证分栏切换、草稿保留和弹窗。
 
 默认的气泡布局按内容收窄短消息。桌面壳直接将布局偏好绑定到聊天容器和事项会话，选择后立即重排已显示的消息。Web 单独保存偏好，通过 `beings:reading` 的可选 `layout` 字段同步到聊天帧。切换到[对话流](../desktop/renderer/chat/styles/_flow-layout.scss)时，回复使用消息区的可用宽度，输入框保持原宽。主动推送由外层气泡统一承载正文，段落中的文件卡片保留上下间距。任务文档和成果预览保留原排版。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --message-layout` 验证布局切换和重载恢复。
 
@@ -351,7 +353,9 @@ When an HTTP 200 stream closes without a final reply, the client checks `/api/st
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
-Opening Chat on desktop keeps the current page in a normal split. When the built-in browser occupies the right pane, Chat replaces the left page and preserves the browser session. Being info uses a [native modal](../desktop/renderer/shared/components/dialog.tsx) centered in the window. The shell hides the native browser view until the modal closes. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --workspace-chat` to check both arrangements.
+When Chat is visible on desktop, clicking the Chat icon in the left rail expands the current conversation to fill the workspace. It preserves the history scope and draft, and prompts before leaving an edited Work view. When Chat is hidden, the first click opens the main conversation alongside the current page. If the built-in browser occupies the right pane, Chat replaces the left page and keeps the browser open. A second click closes the browser. The avatar still returns to the main conversation.
+
+Being info uses a [native modal](../desktop/renderer/shared/components/dialog.tsx) centered in the window. The shell hides the native browser view until the modal closes. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --workspace-chat` to check pane transitions, draft retention and the modal.
 
 Short messages size to their content in the default Bubbles layout. The desktop shell binds the selected layout directly to the chat container and Work sessions so visible messages reflow immediately. Web saves its own preference and sends the optional `layout` field with `beings:reading` to the chat frame. [Flow](../desktop/renderer/chat/styles/_flow-layout.scss) gives replies the available transcript width and keeps the composer at its original width. A proactive message shares one outer bubble across its text blocks, with vertical spacing around inline file cards. Task documents and result previews keep their own layouts. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --message-layout` to check switching and persistence.
 

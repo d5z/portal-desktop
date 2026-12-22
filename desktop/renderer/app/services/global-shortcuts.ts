@@ -40,7 +40,7 @@ export function runGlobalShortcut(app: AppModel, action: GlobalShortcut) {
     if (action === 'chat') {
       void app.returnToMainChat();
       requestAnimationFrame(() =>
-        document.getElementById('rail-chat-trigger')?.focus({ preventScroll: true }),
+        document.getElementById('rail-main-chat-trigger')?.focus({ preventScroll: true }),
       );
     } else if (action === 'search') {
       app.openSearch();
