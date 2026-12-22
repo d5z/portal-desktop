@@ -13,6 +13,8 @@
   outline-offset: -1px;
 }
 
+// Windows clips and outlines the native frame. Fill its corners without a second edge.
+html[data-platform='win32'] .workspace-body,
 html[data-fullscreen] .workspace-body {
   border-radius: 0;
   outline: none;
