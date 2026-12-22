@@ -332,6 +332,19 @@ export function connectorToolResults(
   return cards;
 }
 
+// Keep raw replies for card detection. Home management URLs are not user-facing.
+const managementURL = String.raw`https://(?:dev\.beings\.town/being-home|home\.beings\.town)/?#kit-connector/${uuid}(?:/${uuid})?(?![a-z0-9/_-])`;
+const linkLabel = /(?:链接[：:]|\blink:)[ \t]*(?:\r?\n[ \t]*)?/;
+const managementLink = new RegExp(
+  String.raw`(?:${linkLabel.source})?(?:\[[^\]\n]*\]\(${managementURL}\)|<${managementURL}>|\x60${managementURL}\x60|${managementURL})`,
+  'gi',
+);
+
+export function connectorReplyText(text: string) {
+  if (!text.includes('#kit-connector/')) return text;
+  return text.replace(managementLink, '').trim();
+}
+
 /** A standalone install reference can suggest a listed app. Never authorize or enable from text. */
 export function connectorInstallReply(text: string): ConnectionAction | undefined {
   const reply = text.trim();

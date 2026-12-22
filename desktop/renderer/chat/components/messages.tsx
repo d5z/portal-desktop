@@ -8,7 +8,7 @@ import { t as commonText } from '../../shared/locales/common';
 import { shortcutAria, shortcuts } from '../../shared/shortcuts';
 import { attachmentProcessing } from '../attachments/components/processing';
 import { beingFileBlocks } from '../../../shared/files/being';
-import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
+import { connectorReplyText, type ChatConnectorRecord } from '../../../shared/chat/connectors';
 import { imageGenerationBlocks } from '../../../shared/files/generation';
 import { Icon } from '../../shared/icons/icon';
 import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
@@ -445,9 +445,10 @@ export function ChatMessages({
     const notices = (item.sourceMessageIds || [item.id]).flatMap(
       (id) => bubbleNotices.get(id) || [],
     );
-    let text = splitSchedulingHint(
-      attachment ? originalMessageText(item) : (themePreview?.body ?? replyBody),
-    ).text;
+    const body = themePreview?.body ?? replyBody;
+    const reply = item.role === 'being' ? connectorReplyText(body) : body;
+    const displayBody = body && !reply && !cards ? t('connectorLinkHidden') : reply;
+    let text = splitSchedulingHint(attachment ? originalMessageText(item) : displayBody).text;
     let mixedMedia = false;
     if (item.role === 'being') {
       if (text.includes('being.image-generation')) {
@@ -708,7 +709,7 @@ export function ChatMessages({
                   />
                 ) : (
                   <ImageGenerationAnswer
-                    text={item.role === 'being' ? (themePreview?.body ?? replyBody) : ''}
+                    text={item.role === 'being' ? displayBody : ''}
                     streaming={item.streaming}
                     endpoint={historyEndpoint}
                     enabled={!mobileWeb}
