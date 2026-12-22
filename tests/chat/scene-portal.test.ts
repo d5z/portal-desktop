@@ -240,6 +240,7 @@ describe('scene Portal identity', () => {
     }
     const first = await send();
     expect(first).toContain('portal_client');
+    expect(first).toContain('设置 → 应用');
     expect(first.length).toBeLessThan(140);
     expect(await send()).toBeUndefined();
     current = b;

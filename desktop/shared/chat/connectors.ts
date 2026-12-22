@@ -3,6 +3,8 @@ import { HOME_BASE_URL, HOME_DEV, HOME_ORIGIN } from '../home/api';
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const id = new RegExp('^' + uuid + '$', 'i');
 export const CHAT_HOME_PLACE = HOME_DEV ? 'being-home-dev' : 'being-home';
+// i18n-data: Shared model guidance for Web and Desktop, never sent as user text.
+export const connectorGuide = `应用工具 ${CHAT_HOME_PLACE} kit_search_tools。`;
 const connection = new RegExp('^' + CHAT_HOME_PLACE + '/(' + uuid + ')$', 'i');
 const installHash = new RegExp('^#kit-connector/(' + uuid + ')$', 'i');
 const homeInstallURL = new URL(HOME_BASE_URL);

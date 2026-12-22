@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
-import { GuideDelivery, fitsInlineGuide } from '../../shared/chat/guide';
+import { GuideDelivery, fitsInlineGuide, withConnectorGuidance } from '../../shared/chat/guide';
 import { portalGuide } from '../../shared/chat/portal-context';
 import type { Connection } from './connection';
 
@@ -47,8 +47,10 @@ export class SceneGuides {
     let page: string | undefined;
     // Keep large parsed files and selections local. Do not slice JSON or turn a
     // partial set of instructions into an apparently complete one.
-    const guide = (details: string) =>
-      [base, originals, details, sourceHint].filter(Boolean).join('\n');
+    const guide = (details: string) => {
+      const rest = [originals, details, sourceHint].filter(Boolean).join('\n');
+      return base ? withConnectorGuidance(base, rest) : rest;
+    };
     if (!fitsInlineGuide(guide(context))) {
       let subject = clientRef?.startsWith('msg_') ? '附件解析资料' : '本轮详细资料';
       const notice = (id: string) =>

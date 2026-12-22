@@ -214,7 +214,7 @@ try {
     desktopStandalone: 1,
   });
   await page.evaluate(() => window.checkGuide());
-  const hint = '应用工具 being-home-dev kit_search_tools。';
+  const hint = '应用工具 being-home-dev kit_search_tools。连接或授权请点卡片，无卡去「设置 → 应用」。勿提 Home、管理链接及参数。';
   assert.deepEqual(
     sends.map((send) => send.scene_meta.guide),
     [hint, hint + '\nexisting', undefined, 'a'.repeat(900)],
