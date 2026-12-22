@@ -460,7 +460,7 @@ export function mountEnvelope(root, actions) {
   let arrival = [],
     physicalOpening = false;
   const [under, upperShade, cast, pageShade, slotShade, desk] =
-    'under upperShade cast pageShade slotShade desk'.split(' ').map($);
+    'under upper-shade cast page-shade slot-shade desk'.split(' ').map($);
   let slack = 0,
     grab = 0;
   let pressure = 0,

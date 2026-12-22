@@ -57,6 +57,122 @@ async function fixture(initial: 'live' | 'queued' | 'empty' | Promise<Response> 
   };
 }
 
+it.each(['idle', 'finished', 'replaced'])('checks the original stream and fresh history before reporting no reply (%s)', async state => {
+  const f = await fixture();
+  try {
+    f.emit('meta', {stream_id: 'original'});
+    f.emit('reasoning', {text: 'thinking'});
+    f.emit('message_stop');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.runs()[0].status).toBe('waiting');
+    f.emit('meta', {continuation:true});
+    f.emit('tool_use', {name:'read', id:'call'});
+    f.emit('tool_result', {tool_use_id:'call', content:'ok'});
+    f.emit('message_stop');
+    await vi.advanceTimersByTimeAsync(20);
+    f.fetcher.mockClear();
+    if (state !== 'idle') f.setActive(() => Response.json({
+      stream_id: state === 'finished' ? 'original' : 'other',
+      finished: state === 'finished', origin: 'callback',
+      events:[{seq:1,event:'content_block_delta',data:{delta:{text:'unrelated'}}}],
+    }));
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/stream/active','/api/history']);
+    const run = f.runs()[0];
+    expect(run).toMatchObject({status:'error', label:'这一轮没有产出回复', waitingForReply:false, replyConfirmed:false});
+    expect(f.state.sendWillQueue).toBe(false);
+    expect(f.state.items.some(item => item.kind === 'message' && item.text === 'unrelated')).toBe(false);
+    const html = renderToStaticMarkup(createElement(ChatActivity,{run,showDetails:false}));
+    expect(html).toContain('已执行的工具操作不会回滚');
+    expect(html).not.toContain('最终回复待确认');
+    f.setHistory(async () => Response.json({messages:[{seq:1,role:'being',from:'final',content:'late answer',scene_id:'desktop-test'}]}));
+    await f.runtime.refreshHistory();
+    expect(run).toMatchObject({status:'done',replyConfirmed:true,hint:''});
+    expect(f.fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/chat/stream')).toBe(false);
+  } finally { f.close(); }
+});
+
+it('resumes a running stream at the EOF cursor and keeps its tool log', async () => {
+  const f = await fixture();
+  try {
+    f.emit('meta', {stream_id:'original'});
+    f.emit('tool_use', {id:'call',name:'read'});
+    f.emit('tool_result', {tool_use_id:'call',content:'report'});
+    const stream = {stream_id:'original', scene_id:'desktop-test', origin:'human'};
+    f.setActive(() => Response.json({...stream,finished:false,next_seq:3,events:[]}));
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(f.runs()[0].end).toBeUndefined();
+    expect(f.fetcher.mock.calls.some(([url]) => new URL(url).searchParams.get('after') === '2' && new URL(url).pathname === '/api/stream/active')).toBe(true);
+    f.setActive(() => Response.json({...stream,finished:true,next_seq:5,events:[
+      {seq:3,event:'content_block_delta',data:{delta:{text:'recovered'}}},
+      {seq:4,event:'message_stop',data:{}},
+    ]}));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(f.runs()).toMatchObject([{status:'done', entries:[{result:'report'}]}]);
+    expect(f.fetcher.mock.calls.filter(([url])=>new URL(url).pathname==='/api/chat/stream')).toHaveLength(1);
+  } finally { f.close(); }
+});
+
+it('reads history again after a pre-EOF request returns an empty page', async () => {
+  const f = await fixture();
+  let finish!: () => void;
+  try {
+    f.setHistory(() => new Promise(resolve => {
+      finish = () => resolve(Response.json({messages:[]}));
+    }));
+    f.emit('meta', {stream_id:'original'});
+    await vi.advanceTimersByTimeAsync(20);
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.runs()[0].status).toBe('waiting');
+    f.setHistory(async () => Response.json({messages:[
+      {seq:1,role:'being',from:'final',content:'final answer',scene_id:'desktop-test'},
+    ]}));
+    finish();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs()[0]).toMatchObject({status:'done',replyConfirmed:true});
+  } finally { f.close(); }
+});
+
+it('keeps reading past a message stop and the wait deadline while Heart confirms the same stream', async () => {
+  const f = await fixture();
+  try {
+    f.setActive(() => Response.json({stream_id:'original',finished:false,next_seq:2,events:[]}));
+    f.emit('meta', {stream_id:'original'});
+    f.emit('message_stop');
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(f.runs()[0].end).toBeUndefined();
+    f.emit('meta', {continuation:true});
+    f.emit('content_block_delta', {delta:{text:'answer'}});
+    f.emit('message_stop');
+    f.finishStream();
+    f.setActive(() => new Response(null,{status:204}));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.runs()).toMatchObject([{status:'done',replyConfirmed:true}]);
+  } finally { f.close(); }
+});
+
+it('does not treat a failed history read or a partial page as proof of an empty reply', async () => {
+  const f = await fixture();
+  try {
+    const scene_id = 'desktop-test';
+    f.emit('meta', {stream_id:'original'});
+    await vi.advanceTimersByTimeAsync(20);
+    f.setHistory(async () => Response.json({messages:[{seq:1,role:'user',content:'long task',scene_id}]}));
+    await f.runtime.refreshHistory();
+    let reads = 0;
+    f.setHistory(async () => ++reads === 1 ? Response.json({messages:[{seq:2,role:'being',from:'partial',content:'working',scene_id}]}) : new Response(null,{status:503}));
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.runs()[0]).toMatchObject({status:'waiting',replyWait:{history:{failed:true}}});
+    f.setHistory(async () => Response.json({messages:[{seq:3,role:'being',from:'final',content:'report',scene_id}]}));
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(f.runs()[0]).toMatchObject({status:'done',replyConfirmed:true});
+  } finally { f.close(); }
+});
+
 const cutoff = '工具循环已断开：portal_work 用同样参数失败了 4 次。这一轮之后不再执行工具，请直接回应。';
 
 it('ends an unanswered Work loop cutoff on EOF and reconciles a late answer on refresh', async () => {
@@ -176,7 +292,7 @@ it.each(['interrupted', 'superseded'])('ends an empty SSE wait when history conf
 });
 
 it('does not stop a pending reply for old markers, another room, or a yield', async () => {
-  const f = await fixture('empty');
+  const f = await fixture('queued');
   try {
     const scene_id = 'desktop-test';
     const marker = {role:'system', type:'marker', content:'[breath interrupted]', scene_id};
@@ -187,7 +303,7 @@ it('does not stop a pending reply for old markers, another room, or a yield', as
       {...marker, seq:4, content:'[breath yielded]'},
     ]}));
     await vi.advanceTimersByTimeAsync(2100);
-    expect(f.runs()[0]).toMatchObject({status:'waiting', waitingForReply:true});
+    expect(f.runs()[0]).toMatchObject({status:'queued', waitingForReply:true});
   } finally { f.close(); }
 });
 
@@ -268,15 +384,15 @@ it('ignores an overdue history check that completes after tool progress cancelle
   } finally { finishRead?.(); f.close(); }
 });
 
-it.each(['queued', 'empty'] as const)('reports an unconfirmed result after a genuinely idle %s wait, without stopping the server', async initial => {
-  const f = await fixture(initial);
+it('keeps a 202 pending until the idle timeout without stopping the server', async () => {
+  const f = await fixture('queued');
   try {
-    expect(f.runs()[0].status).toBe(initial === 'queued' ? 'queued' : 'waiting');
+    expect(f.runs()[0].status).toBe('queued');
     await vi.advanceTimersByTimeAsync(300100);
     expect(f.runs()[0]).toMatchObject({status: 'timeout', outcome: 'timeout', label: '等待超时，结果待确认'});
-    expect(f.runs()[0].replyWait).toMatchObject({httpStatus: initial === 'queued' ? 202 : 200,
+    expect(f.runs()[0].replyWait).toMatchObject({httpStatus: 202,
       active: {status: 204, state: 'idle'}, history: {failed: false}});
-    expect(f.runs()[0].replyWait?.boundary).toBe(initial === 'empty' ? 'sse-eof' : undefined);
+    expect(f.runs()[0].replyWait?.boundary).toBeUndefined();
     expect(f.runs()[0].replyWait?.lastEvent).toBeUndefined();
     expect(f.activity.mock.lastCall?.[0]['desktop-test']).toBe('timeout');
     expect(f.fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/stop')).toBe(false);
@@ -646,11 +762,11 @@ it.each([200, 202])('ignores a late %i from an older interrupt after the replace
   } finally { f.close(); }
 });
 
-it('does not credit another persisted turn with answering the timed-out interrupted question', async () => {
+it('does not credit another persisted turn with answering the unanswered interrupted question', async () => {
   const f = await fixture('empty');
   try {
-    await vi.advanceTimersByTimeAsync(301000);
-    expect(f.runs()[0].status).toBe('timeout');
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.runs()[0].status).toBe('error');
     const scene_id = 'desktop-test';
     f.setHistory(async () => Response.json({messages:[
       {seq:1, role:'user', content:'long task', scene_id},

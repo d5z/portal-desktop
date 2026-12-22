@@ -128,6 +128,12 @@ review: try {
           }
           if (content.startsWith('排队')) return Response.json({queued:true},{status:202});
           const row = {seq:history.length+1,role:'user',content,scene_id:body.scene_id,at:new Date().toISOString()}; history.push(row);
+          if (content === '空回复回归') {
+            const events = [['meta',{stream_id:'no-reply'}],['reasoning',{text:'检查中'}],['message_stop',{}]];
+            globalThis.fixture.activeStream = {stream_id:'no-reply',finished:true,scene_id:body.scene_id,origin:'human'};
+            return new Response(events.map(([type,data])=>'event: '+type+'\\ndata: '+JSON.stringify({...data,scene_id:body.scene_id})+'\\n\\n').join(''),
+              {headers:{'content-type':'text/event-stream'}});
+          }
           if (content === '/work 目标创建异常回归') {
             const events = [
               ['tool_use',{name:'portal_work',id:'goal',input:{operation:'goal.create',input:{scope:'scene',request_id:'g'}}}],
@@ -256,6 +262,22 @@ review: try {
     assert.doesNotMatch(traces.join(''), /private-|fixture-|token=/);
     assert.deepEqual(errors, []);
     console.log('PASS Desktop send error tooltips, HTTP distinctions, retry counts and redacted diagnostics');
+    break review;
+  }
+  if (process.argv.includes('--no-reply')) {
+    await chat.locator('#input').fill('空回复回归');
+    await chat.locator('#send-btn').click();
+    await chat.getByText('这一轮没有产出回复',{exact:true}).waitFor();
+    await chat.getByRole('alert').filter({hasText:'已执行的工具操作不会回滚'}).waitFor();
+    await page.waitForFunction(()=>Object.values(window.fixtureApp.chatSceneActivity).includes('error'));
+    assert.equal(await chat.locator('.run-activity[data-reply-wait]').count(),0);
+    assert.equal(await application.evaluate(()=>globalThis.fixture.requests.length),1);
+    await chat.locator('#input').fill('继续核对结果');
+    await chat.locator('#send-btn').click();
+    await chat.getByText('回复：继续核对结果',{exact:true}).waitFor();
+    assert.equal(await application.evaluate(()=>globalThis.fixture.requests.length),2);
+    assert.deepEqual(errors,[]);
+    console.log('PASS Empty reply releases the desktop composer without automatic resubmission');
     break review;
   }
   if (process.argv.includes('--work-cutoff')) {

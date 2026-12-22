@@ -1,3 +1,5 @@
+import { HOME_DEV } from '../../../shared/home/api';
+import { FeedbackForm } from '../../home/components/feedback-dialog';
 import { RailIcon } from '../../shared/icons/rail';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
@@ -13,6 +15,7 @@ import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-
 import { NavigationMenuMotion } from '../../shared/components/animate-ui/navigation-menu-motion';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
+import { OptionsIcon } from '../../shared/icons/options-icon';
 import { SbsControl } from '../../shared/components/sbs-control';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -240,7 +243,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             >
               <RailIcon name="settings" />
             </summary>
-            <AnimatePresence>
+            {/* Unmount the closing menu before the feedback window capture. */}
+            <AnimatePresence key={app.feedback ? 'feedback' : 'options'}>
               {expanded && (
                 <DropdownMenuMotion className="options-menu">
                   <NavigationMenuMotion
@@ -272,7 +276,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                           aria-keyshortcuts={shortcutAria(settingsKeys)}
                           onClick={() => void app.openClientSettings()}
                         >
-                          <Icon name="menu-settings" className="options-icon" />
+                          <OptionsIcon action="settings" />
                           <span>{commonText('settings')}</span>
                           {settingsKeys[0] && <small>{shortcutLabel(settingsKeys[0])}</small>}
                         </button>
@@ -283,12 +287,26 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                           aria-expanded={help}
                           onClick={() => showHelp(true)}
                         >
-                          <Icon name="menu-help" className="options-icon" />
+                          <OptionsIcon action="help" />
                           <span>{t('chatAndHelp')}</span>
                           <span className="options-trailing" aria-hidden="true">
                             ›
                           </span>
                         </button>
+                        {HOME_DEV && (
+                          <button
+                            type="button"
+                            id="open-feedback"
+                            disabled={app.feedback?.kind === 'draft'}
+                            onClick={() => {
+                              toggle(false, true);
+                              app.openFeedback();
+                            }}
+                          >
+                            <OptionsIcon action="feedback" />
+                            <span>{commonText('feedback')}</span>
+                          </button>
+                        )}
                         <UpdateMenu
                           state={app.updates.state}
                           checking={app.updates.checking}
@@ -338,7 +356,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                             disabled={!!app.homeBusy}
                             onClick={() => void app.homeAction('logout')}
                           >
-                            <Icon name="menu-sign-out" className="options-icon" />
+                            <OptionsIcon action="signOut" />
                             <span>{t('signOut')}</span>
                           </button>
                         )}
@@ -408,6 +426,22 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
           </details>,
           document.body,
         )}
+        {HOME_DEV &&
+          app.feedback &&
+          app.feedback.kind !== 'draft' &&
+          createPortal(
+            <FeedbackForm
+              api={app.api}
+              context={app.homeState?.authenticated ? app.homeState.contextVersion : undefined}
+              entry={app.feedback}
+              onClose={app.closeFeedback}
+              signIn={() => {
+                app.closeFeedback();
+                void app.homeAction('login');
+              }}
+            />,
+            document.body,
+          )}
         {guideOpen &&
           createPortal(
             <GettingStarted app={app} onClose={() => setGuideOpen(false)} />,

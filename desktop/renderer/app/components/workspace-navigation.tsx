@@ -1,7 +1,7 @@
 import { RailIcon } from '../../shared/icons/rail';
 import type { ToolApprovalView } from '../../../shared/security';
 import { BeingOrb } from './being-orb';
-import { beingTabs, destinations } from './workspace-options';
+import { beingTabs, destinations, showMoreFeatures } from './workspace-options';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
@@ -315,23 +315,25 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                 ref={dshRuntime.setNavigationHost}
               />
             </div>
-            <RailButton
-              id="rail-more-trigger"
-              label={moreOpen ? t('collapseMoreFeatures') : t('moreFeatures')}
-              expanded={moreOpen}
-              active={entries.some((entry) => !pins.includes(entry.key) && entry.active)}
-              unread={entries.some((entry) => !pins.includes(entry.key) && entry.unread)}
-              onClick={() => setMoreOpen((open) => !open)}
-            >
-              {moreOpen ? <NavigationIcon name="rail-collapse" /> : <RailIcon name="more" />}
-            </RailButton>
+            {showMoreFeatures && (
+              <RailButton
+                id="rail-more-trigger"
+                label={moreOpen ? t('collapseMoreFeatures') : t('moreFeatures')}
+                expanded={moreOpen}
+                active={entries.some((entry) => !pins.includes(entry.key) && entry.active)}
+                unread={entries.some((entry) => !pins.includes(entry.key) && entry.unread)}
+                onClick={() => setMoreOpen((open) => !open)}
+              >
+                {moreOpen ? <NavigationIcon name="rail-collapse" /> : <RailIcon name="more" />}
+              </RailButton>
+            )}
           </div>
         </DockTooltipGroup>
       )}
       <div className="rail-settings-placeholder" aria-hidden="true" />
       {createPortal(
         <AnimatePresence>
-          {moreOpen && (
+          {showMoreFeatures && moreOpen && (
             <DockMorePanel key="dock-more" panel={morePanel} onClose={closeMore}>
               <header>
                 <div>

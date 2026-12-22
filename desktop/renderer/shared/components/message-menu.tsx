@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { messageTimeLabel, fullMessageTime } from '../lib/message-time';
+import { messageOverlayPosition } from '../lib/message-overlay';
 import { positionActionMenu } from '../lib/action-menu-position';
 import { isContextMenuShortcut } from '../shortcuts';
 
@@ -27,6 +28,7 @@ export type MessageInfo = {
   time?: number;
   fallbackTime?: string;
   hasExtraActions?: boolean;
+  feedback?(text: string): void;
   conversationJSON?: () => string | Promise<string>;
 };
 export function useMessageMenu(copy: (text: string) => Promise<void>, scope: string) {
@@ -38,6 +40,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         opener: HTMLElement;
         anchorLeft: number;
         anchorTop: number;
+        selection?: DOMRect;
         copyText: string;
         mode: MenuMode;
       })
@@ -53,10 +56,10 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
   const [closing, setClosing] = useState(false);
   const [attachmentTarget, setAttachmentTarget] = useState<HTMLDivElement | null>(null);
   current.current = context;
-  const close = useCallback((restore = false) => {
+  const close = useCallback((restore = false, immediate = false) => {
     ++revision.current;
     const opener = current.current?.opener;
-    const exit = hideMenuPopover(menu.current);
+    const exit = !immediate && hideMenuPopover(menu.current);
     if (restore && opener?.isConnected) opener.focus({ preventScroll: true });
     if (exit) {
       setClosing(true);
@@ -107,6 +110,10 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
       setContext({
         ...info,
         opener,
+        selection:
+          selected && selection?.rangeCount
+            ? selection.getRangeAt(0).getBoundingClientRect()
+            : undefined,
         anchorLeft: rect.left,
         anchorTop: rect.top,
         portal: opener.closest<HTMLElement>('dialog[open]') || document.body,
@@ -165,15 +172,20 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
     if (!node || !context) return;
     node.showPopover();
     const place = () => {
-      if (context.mode !== 'context') {
-        positionActionMenu(context.opener, node);
-        return;
-      }
-      const left = Math.max(8, Math.min(context.x, innerWidth - node.offsetWidth - 8));
-      const top = Math.max(8, Math.min(context.y, innerHeight - node.offsetHeight - 8));
-      node.style.left = `${left}px`;
-      node.style.top = `${top}px`;
-      node.style.transformOrigin = `${context.x - left}px ${context.y - top}px`;
+      const point = context.mode === 'context' ? { x: context.x, y: context.y } : undefined;
+      const position = messageOverlayPosition(
+        context.opener,
+        node.offsetWidth,
+        node.offsetHeight,
+        point && { point, selection: context.selection },
+      );
+      if (!position) return positionActionMenu(context.opener, node, point);
+      const rect = context.opener.getBoundingClientRect();
+      const x = point?.x ?? rect.left + rect.width / 2;
+      const y = point?.y ?? rect.top + rect.height / 2;
+      node.style.left = position.x + 'px';
+      node.style.top = position.y + 'px';
+      node.style.transformOrigin = `${x - position.x}px ${y - position.y}px`;
     };
     place();
     (node.querySelector<HTMLButtonElement>('button:not(:disabled)') || node).focus({
@@ -350,6 +362,20 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
               >
                 <Icon name="chat-copy" />
                 {t('copy')}
+              </button>
+            )}
+            {context.feedback && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={busy}
+                onClick={() => {
+                  close(true, true);
+                  context.feedback?.(context.copyText || context.text);
+                }}
+              >
+                <Icon name="lucide-message-circle-question-mark" />
+                {t('feedback')}
               </button>
             )}
             {context.conversationJSON && (

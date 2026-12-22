@@ -10,7 +10,7 @@ import {
   type AttachmentMessage,
   type AttachmentRequest,
 } from '../attachments/services/messages';
-import { parseComposerCommands } from '../models/composer-commands';
+import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
 import { inCurrentScene, stripSceneTransition } from '../models/scenes';
 import type {
   Attachment,
@@ -182,7 +182,13 @@ export function createSceneOutbox(
         return false;
       queued.claimed = true;
       try {
-        await queueStore.write({ ...saved, text });
+        // Removing /feed must also remove the reply schema when the queue drains or reloads.
+        const sendOptions =
+          entry.sendOptions?.feedbackDraftId && feedbackCommandDraft(text) === undefined
+            ? { ...entry.sendOptions, feedbackDraftId: undefined }
+            : entry.sendOptions;
+        await queueStore.write({ ...saved, text, sendOptions });
+        saved.sendOptions = entry.sendOptions = sendOptions;
         entry.text = entry.message.text = saved.text = text;
         onUserTextChanged(entry.message);
         queued.persisted = true;

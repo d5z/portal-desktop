@@ -3,6 +3,7 @@
   font:
     14px/1.5 system-ui,
     sans-serif;
+
   --secondary: #625d55;
   --hover: #4b310811;
 }
@@ -41,9 +42,9 @@ button:focus-visible {
 button:not(:disabled):hover {
   background: var(--hover);
 }
-/* 暖白 · 朱砂 */
 :host {
   overflow: hidden;
+
   --ground: #f2efe8;
   --stock: #e5dac7;
   --flap: #fcf6e9;
@@ -128,6 +129,7 @@ button:not(:disabled):hover {
   aspect-ratio: 1.59;
   container-type: inline-size;
   isolation: isolate;
+
   --laid: repeating-linear-gradient(
     0deg,
     #21100203 0 0.08cqw,
@@ -183,7 +185,7 @@ button:not(:disabled):hover {
 .bottom {
   filter: drop-shadow(0 -0.14cqw 0.08cqw #fffc) drop-shadow(0 -0.25cqw 0.3cqw #36211345);
 }
-.bottom:before {
+.bottom::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -254,7 +256,7 @@ button:not(:disabled):hover {
     0 18%
   );
 }
-#mail .lining:after {
+#mail .lining::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -279,7 +281,7 @@ button:not(:disabled):hover {
   height: 112%;
 }
 #curl {
-  transform-origin: 64.285714% 98.214286%;
+  transform-origin: 64.2857% 98.2143%;
 }
 #pull {
   z-index: 6;
@@ -293,7 +295,7 @@ button:not(:disabled):hover {
 #pull:focus-visible {
   outline: 0;
 }
-#mail:has(#pull:focus-visible):after {
+#mail:has(#pull:focus-visible)::after {
   content: '';
   position: absolute;
   inset: -8px -9% -8px -8px;
@@ -307,13 +309,13 @@ button:not(:disabled):hover {
 #pull:hover:not(:disabled) {
   background: none;
 }
-#pull:before {
+#pull::before {
   content: '';
   position: absolute;
   inset: -6% 0 auto;
   height: 26%;
 }
-#pull.peeled:before {
+#pull.peeled::before {
   inset: -32% 0 auto;
   height: 54%;
 }
@@ -334,6 +336,7 @@ button:not(:disabled):hover {
   display: grid;
   grid-template-rows: 1fr 1fr;
   outline: none;
+
   --inset: clamp(27px, 6vw, 52px);
   --pad: clamp(34px, 5.7vh, 52px);
   --leaf: color-mix(in srgb, #fcfaf4, var(--flap) 7%);
@@ -403,14 +406,14 @@ button:not(:disabled):hover {
   fill: color-mix(in srgb, var(--inside) 22%, var(--leaf));
   filter: drop-shadow(0 1.45px 0.65px #fff) drop-shadow(0 -1.2px 0.6px #46301652);
 }
-.upper:before,
-.lower:before {
+.upper::before,
+.lower::before {
   content: '';
   pointer-events: none;
   position: absolute;
   inset: 0;
 }
-.upper:before {
+.upper::before {
   background: linear-gradient(
     transparent 78%,
     #6e3d0306 95%,
@@ -418,8 +421,8 @@ button:not(:disabled):hover {
     #62381120
   );
 }
-.lower:before {
-  background: linear-gradient(#fff, rgba(255, 255, 255, 0.38) 3%, transparent 12%);
+.lower::before {
+  background: linear-gradient(#fff, rgb(255 255 255 / 38%) 3%, transparent 12%);
 }
 #hinge {
   perspective: var(--eye, 1500px);
@@ -463,7 +466,7 @@ button:not(:disabled):hover {
     0 6px 12px -8px #38240835,
     0 30px 54px -24px #30190a3b;
 }
-#sheet #upperShade {
+#sheet #upper-shade {
   background: linear-gradient(transparent, #3012023d);
   transform-origin: 50% 100%;
 }
@@ -472,15 +475,26 @@ button:not(:disabled):hover {
   filter: blur(8px);
   transform-origin: 50% 0;
 }
-#sheet #pageShade {
+#sheet #page-shade {
   background: linear-gradient(#32130533, #53341305);
 }
-#sheet #slotShade {
+#sheet #slot-shade {
   background: linear-gradient(transparent 36%, #34160538 50%, #31140250);
   height: 135%;
 }
 #web:not([data-mode='reading'])
-  :is(#mail, .lining, .pocket, #sheet, #leaf, #under, #cast, #upperShade, #slotShade, #pageShade) {
+  :is(
+    #mail,
+    .lining,
+    .pocket,
+    #sheet,
+    #leaf,
+    #under,
+    #cast,
+    #upper-shade,
+    #slot-shade,
+    #page-shade
+  ) {
   will-change: transform, opacity;
 }
 #web[data-mode='reading'] #leaf {
@@ -509,6 +523,7 @@ button:not(:disabled):hover {
   }
   #sheet {
     width: 92vw;
+
     --inset: 25px;
     --pad: 30px;
   }
@@ -530,9 +545,10 @@ button:not(:disabled):hover {
   }
 }
 #sheet {
-  --letter-font: Garamond, LetterSong, 'Songti SC', serif;
+  --letter-font: 'Garamond', 'LetterSong', 'Songti SC', serif;
   --title-font: var(--letter-font);
   --signature-font: var(--letter-font);
+
   font: 500 clamp(16px, 2.06dvh, 18px)/1.87 var(--letter-font);
   color: #352e25;
   letter-spacing: 0.019em;

@@ -158,7 +158,11 @@ export function HomePanel({
             </div>
           ) : section === 'library' ? (
             <Suspense fallback={<p role="status">{t('connecting')}</p>}>
-              <WebLibrary connection={connection} onConnect={() => selectSection('computer')} />
+              <WebLibrary
+                key={connection.endpoint}
+                connection={connection}
+                onConnect={() => selectSection('computer')}
+              />
             </Suspense>
           ) : section === 'apps' ? (
             <Apps key={connection.endpoint} connection={connection} town={town} />
@@ -253,13 +257,22 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       controller.abort();
     };
   }, [search, missing, revision, connection]);
+  const load = () => {
+    setMissing(false);
+    setRevision((value) => value + 1);
+  };
   if (selected && page)
     return (
-      <AppTools
-        kit={selected}
-        scope={{ connection, account: page.account, profile: page.profile }}
-        back={() => setSelected(undefined)}
-      />
+      <div data-no-swipe>
+        <AppTools
+          kit={selected}
+          scope={{ connection, account: page.account, profile: page.profile }}
+          back={(changed) => {
+            setSelected(undefined);
+            if (changed) load();
+          }}
+        />
+      </div>
     );
   const added =
     missing && page && runtimeFilter === 'all'
@@ -271,10 +284,6 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       : [];
   const connect = (kit: HomeConnectorCatalogItem) => {
     window.open(installURL(connection, kit.release_id), '_blank', 'noopener,noreferrer');
-  };
-  const load = () => {
-    setMissing(false);
-    setRevision((value) => value + 1);
   };
   return (
     <div className="connector-settings">
@@ -289,13 +298,13 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       {runtimeFilter === 'local' && <p className="field-help">{t('localAppsNote')}</p>}
       {loading && <p role="status">{homeText('loadingGroup')}</p>}
       {error && runtimeFilter !== 'local' && (
-        <div className="web-catalog-error" role="alert">
+        <div className="web-catalog-error" data-empty={!page || undefined} role="alert">
           <span>
             <Glyph className="connector-line-icon" name="info-20" aria-hidden="true" />
             {error}
           </span>
           <div>
-            {page && (
+            {(page || connection.portalAccount) && (
               <a href={appHome(connection)} target="_blank" rel="noreferrer">
                 {t('openHome')} ↗
               </a>
@@ -339,7 +348,10 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
           localKitsReady={false}
           preparingSourceId={undefined}
           prepareBusy={false}
-          onClear={() => setQuery('')}
+          onClear={() => {
+            setQuery('');
+            setRuntimeFilter('all');
+          }}
           onOpen={(kit) =>
             page.profile &&
             kit.installation_ids.some((id) =>
@@ -448,7 +460,11 @@ function Computer({
         const next = await computerStatus(connection, profile, signal);
         if (!disposed) {
           setData(next);
-          setError((previous) => (previous === t('computerFailed') ? previous : ''));
+          setError((previous) =>
+            previous === t('homeUnavailable') || previous === t('computerRouteUnavailable')
+              ? ''
+              : previous,
+          );
         }
       } catch (failure) {
         if (disposed) return;
@@ -481,9 +497,15 @@ function Computer({
     setBusy(true);
     setError('');
     setNotice('');
-    const tab = kind === 'open' ? window.open('about:blank', '_blank') : null;
-    if (tab) tab.opener = null;
+    let tab: Window | null = null;
     try {
+      if (
+        kind === 'open' &&
+        !window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)').matches
+      ) {
+        tab = window.open('about:blank', '_blank');
+        if (tab) tab.opener = null;
+      }
       const me = await computerIdentity(connection, signal);
       if (me.user.id !== account || me.being?.id !== profile || !me.computer_enabled) throw Error();
       const latest = await computerStatus(connection, profile, signal);
@@ -494,8 +516,13 @@ function Computer({
       )
         throw Error();
       if (kind === 'open') {
-        if (!tab || !latest.ready || !latest.computer) throw Error();
-        tab.location.replace(await openComputer(connection, latest.computer, signal));
+        if (!latest.ready || !latest.computer) throw Error();
+        if (tab?.closed) return;
+        const url = await openComputer(connection, latest.computer, signal);
+        signal.throwIfAborted();
+        if (tab?.closed) return;
+        if (tab) tab.location.replace(url);
+        else window.location.assign(url);
       } else {
         if (intent.current?.kind !== kind) intent.current = { kind, key: crypto.randomUUID() };
         const queued = await computerRequest<{ operation?: HomeOperation; status?: string }>(
@@ -519,7 +546,7 @@ function Computer({
       }
     } catch {
       tab?.close();
-      if (!signal.aborted) setError(t('computerFailed'));
+      if (!signal.aborted) setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
     } finally {
       if (!signal.aborted) setBusy(false);
     }

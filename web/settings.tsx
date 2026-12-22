@@ -1,3 +1,4 @@
+import { useSwipe } from './swipe';
 import { lazy, Suspense, useState, useRef, useEffect } from 'react';
 import {
   baseSettingsTabs,
@@ -58,7 +59,7 @@ export function WebSettings({
   close(): void;
   installation: InstallController;
   connection: WebConnection;
-  town: TownModel;
+  town?: TownModel;
   pairPrompt?: string;
   selected: string;
   select(id: string): void;
@@ -74,10 +75,17 @@ export function WebSettings({
   const compact = useSettingsMedia('(max-width: 720px)');
   const landscapePhone = useSettingsMedia('(pointer: coarse) and (max-height: 480px)');
   const hideShortcuts = compact || landscapePhone;
-  const selected = hideShortcuts && requestedTab === 'shortcuts' ? 'general' : requestedTab;
-  const busy = saving || (selected === 'town' && town.pairing.busy && !town.pairing.autoPairId);
+  const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
+    (item) =>
+      (town || (item.id !== 'town' && item.id !== 'plugins')) &&
+      item.id !== 'portal' &&
+      item.id !== 'work-agents' &&
+      !(hideShortcuts && item.id === 'shortcuts'),
+  );
+  const selected = tabs.some((tab) => tab.id === requestedTab) ? requestedTab : 'general';
+  const busy = saving || (selected === 'town' && town?.pairing.busy && !town.pairing.autoPairId);
   useEffect(() => {
-    if (selected !== 'town') return;
+    if (!town || selected !== 'town') return;
     void town.pairing.show(true);
     return () => {
       void town.pairing.close();
@@ -97,24 +105,33 @@ export function WebSettings({
     observer.observe(tab);
     return () => observer.disconnect();
   }, [compact, selected, query]);
-  const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
-    (item) =>
-      item.id !== 'portal' && item.id !== 'work-agents' && !(hideShortcuts && item.id === 'shortcuts'),
-  );
   const shortLabels: Record<string, string> = {
     appearance: t('appearance'),
   };
   const matches = tabs.filter((item) =>
     item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
-  const choose = (id: string) => {
+  const [searching, setSearching] = useState(false);
+  const [direction, setDirection] = useState('');
+  const choose = (id: string, side = '') => {
     if (busy) return;
+    setDirection(side);
+    setSearching(false);
     select(id);
     if (query) {
       setQuery('');
       heading.current?.focus();
     }
   };
+  useSwipe(
+    '#client-settings-dialog .settings-page',
+    compact && !busy && !detail && !searching && !query,
+    (side) => {
+      const index = tabs.findIndex((tab) => tab.id === selected);
+      const next = tabs[index + (side === 'left' ? 1 : -1)];
+      if (next) choose(next.id, side);
+    },
+  );
   return (
     <Dialog
       open
@@ -125,30 +142,40 @@ export function WebSettings({
     >
       <div className="client-settings-content">
         <div className="dialog-heading">
-          <label className="settings-nav-search">
-            <Icon name="search-20" fill="none" stroke="currentColor" strokeWidth={1.6} />
-            <input
-              type="search"
-              aria-label={t('searchSettings')}
-              placeholder={t('searchSettings')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === 'Escape' && query) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setQuery('');
-                  return;
-                }
-                if (matches.length && ['ArrowDown', 'Enter'].includes(e.key)) {
-                  e.preventDefault();
-                  if (e.key === 'Enter' && query.trim()) choose(matches[0].id);
-                  else document.getElementById('settings-tab-' + matches[0].id)?.focus();
-                }
-              }}
-            />
-          </label>
+          {compact && !searching && !query ? (
+            <div className="mobile-settings-title">
+              <strong>{common('settings')}</strong>
+              <button aria-label={t('searchSettings')} onClick={() => setSearching(true)}>
+                <Icon name="search-20" fill="none" stroke="currentColor" strokeWidth={1.6} />
+              </button>
+            </div>
+          ) : (
+            <label className="settings-nav-search">
+              <Icon name="search-20" fill="none" stroke="currentColor" strokeWidth={1.6} />
+              <input
+                autoFocus={compact && searching}
+                type="search"
+                aria-label={t('searchSettings')}
+                placeholder={t('searchSettings')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Escape' && query) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setQuery('');
+                    return;
+                  }
+                  if (matches.length && ['ArrowDown', 'Enter'].includes(e.key)) {
+                    e.preventDefault();
+                    if (e.key === 'Enter' && query.trim()) choose(matches[0].id);
+                    else document.getElementById('settings-tab-' + matches[0].id)?.focus();
+                  }
+                }}
+              />
+            </label>
+          )}
           <button
             className="close"
             disabled={busy}
@@ -156,8 +183,15 @@ export function WebSettings({
               if (button) button.autofocus = compact || matchMedia('(pointer: coarse)').matches;
             }}
             id="close-client-settings"
-            aria-label={t('closeSettings')}
-            onClick={close}
+            aria-label={compact && searching ? web('closeSearch') : t('closeSettings')}
+            onClick={
+              compact && searching
+                ? () => {
+                    setQuery('');
+                    setSearching(false);
+                  }
+                : close
+            }
           />
         </div>
         <div
@@ -219,18 +253,23 @@ export function WebSettings({
               {detail?.title ?? tabs.find((item) => item.id === selected)?.label}
             </h2>
           </div>
-          <div className="dialog-body settings-home-body settings-inline-body" key={selected}>
+          <div
+            className="dialog-body settings-home-body settings-inline-body"
+            key={selected}
+            data-swipe={direction}
+          >
             <div
               role="tabpanel"
               aria-labelledby="web-settings-heading"
               id={'settings-panel-' + selected}
             >
-              {selected === 'town' && (
+              {town && selected === 'town' && (
                 <TownAuth model={town} pairPrompt={pairPrompt} embedded inline />
               )}
               {selected === 'models' && (
                 <Suspense fallback={<p role="status">{t('loadingModels')}</p>}>
                   <WebModelSettings
+                    compact={compact}
                     connection={connection}
                     close={close}
                     onBusy={setSaving}
@@ -267,7 +306,7 @@ export function WebSettings({
               {selected === 'apps' && (
                 <HomePanel embedded town={town} connection={connection} close={close} />
               )}
-              {selected === 'plugins' && <GroveDirectory town={town} plugins />}
+              {town && selected === 'plugins' && <GroveDirectory town={town} plugins />}
               {selected === 'general' && (
                 <>
                   <section className="settings-group general-settings-group">
@@ -317,7 +356,7 @@ export function WebSettings({
                       </SettingsItem>
                     </div>
                   </section>
-                  <InstallApp controller={installation} />
+                  <InstallApp controller={installation} townAvailable={!!town} />
                 </>
               )}
             </div>

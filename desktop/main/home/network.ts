@@ -1,4 +1,4 @@
-import { accountMethods } from '../../shared/home/onboarding';
+import { accountMethod } from '../../shared/home/onboarding';
 import { t } from '../locales/home';
 import { privacyRoute, privacyRoutes } from '../../shared/home/privacy';
 import { connectorResourceMethods } from '../../shared/home/connectors';
@@ -35,7 +35,7 @@ export class ConnectorNetwork {
     if (request.headers.has('Origin') && request.headers.get('Origin') !== origin)
       return new Response(null, { status: 403 });
     const privacy = privacyRoute(url.pathname);
-    const account = accountMethods[url.pathname];
+    const account = accountMethod(url.pathname);
     const resourceMethods = account
       ? [account]
       : privacy
@@ -49,7 +49,11 @@ export class ConnectorNetwork {
           privacy || account
             ? 'Content-Type, X-Connector-Access, X-Home-Context, Idempotency-Key'
             : 'Content-Type, X-Connector-Access, X-Home-Session, X-Home-Endpoint',
-        'Access-Control-Expose-Headers': privacy ? 'Location' : 'X-Connector-Error',
+        'Access-Control-Expose-Headers': privacy
+          ? 'Location'
+          : account
+            ? 'ETag'
+            : 'X-Connector-Error',
       };
       if (request.method === 'OPTIONS')
         return new Response(null, { status: 204, headers: resourceHeaders });

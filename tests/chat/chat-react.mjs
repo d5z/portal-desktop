@@ -13,10 +13,15 @@ const markdownFence = language => `\`\`\`\`${language}\n${markdownSource}\n\`\`\
 let seq = 1;
 const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
-for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
+for (let i = 1; i <= 12; i++) {
+  append('user', `历史问题 ${i}`);
+  // Leave enough rows between the first question and the plan to exceed the reader's buffer.
+  if (i === 2) for (let part = 1; part <= 16; part++) append('being', `补充回复 ${part}`);
+  append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n'));
+}
 const websitePlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
-history[15].proactive = true;
-history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({
+history.at(-9).proactive = true;
+history.at(-9).content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({
   kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',steps:[
     {title:'制作首页',instruction:'交付首页',executor:'',after:0},
     {title:'制作议程',instruction:'交付议程页',executor:'',after:0},
@@ -29,9 +34,9 @@ history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n
     {question:'手册应如何交付？',options:['离线文件']},
   ],
 }) + '\n```\n\n首页和议程页可以并行制作。';
-history[16].content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
-history[18].content = `/work 请为 [@产品官网](beings://work/${websitePlanId}#plan) 安排任务`;
-history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
+history.at(-8).content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
+history.at(-6).content = `/work 请为 [@产品官网](beings://work/${websitePlanId}#plan) 安排任务`;
+history.at(-5).content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
   kind: 'goal', title: '搭建产品官网', summary: '交付可直接在浏览器预览的官网原型。', criteria: ['可离线打开'],
   questions: [
     {question:'官网需要包含哪些页面或板块？',detail:'页面范围决定网站的导航结构和这次交付的内容。',options:['单页落地页','多页面站点','先完成首页与产品介绍']},
@@ -41,7 +46,7 @@ history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.string
   steps: [{title:'制作官网',instruction:'交付静态首页',executor:'',after:0},{title:'检查布局',instruction:'核对移动端布局',executor:'internal',after:1}],
 }) + '\n```\n\n确定后我来安排执行。';
 history[0].at = '2024-01-02T03:04:05.000Z';
-history[21].content = '已生成 **小镇介绍页**。\n\n下面是文件信息： ' + JSON.stringify({type:'being.files',version:1,files:[{
+history.at(-3).content = '已生成 **小镇介绍页**。\n\n下面是文件信息： ' + JSON.stringify({type:'being.files',version:1,files:[{
   path:'artifacts/20261104-delivery-v5/index.html',name:'文件交付链路测试',
   url:'https://home.beings.town/v1/me/files/content?path=artifacts/20261104-delivery-v5/index.html',
   size:5446,content_type:'text/html',caption:'云电脑生成 · 自包含 · 无外链'
@@ -50,6 +55,7 @@ history[21].content = '已生成 **小镇介绍页**。\n\n下面是文件信息
 append('being', '打开篝火，然后看 `seeds`。\n\n```javascript\nconst safe = "<script>never()</script>";\n```\n\n`https://example.com/manual`\n\n| 列一 | 列二 |\n| --- | --- |\n| 内容 | 内容 |\n\n[恶意链接](javascript:alert(1))\n\n<img src=x onerror=alert(1)>');
 history.at(-1).content += '\n\n' + markdownFence('markdown');
 history.at(-1).content += '\n\n```md\n## 第二个文档\n\n独立切换。\n```';
+const lastHistorySeq = history.at(-1).seq;
 const presets = [{ id: 'a', label: 'Claude Alpha', provider: 'anthropic', model: 'alpha', has_key: true }, { id: 'b', label: 'DeepSeek Beta', provider: 'deepseek', model: 'beta', has_key: false },
   { id: 'local', label: 'Qwen Local', provider: 'self-hosted', model: 'local/qwen-fixture', has_key: false }];
 let config = { model: 'alpha', presets, thinking: 'medium', temperature: 0.7, sbs_enabled: false };
@@ -110,7 +116,9 @@ const server = createServer(async (request, response) => {
   }
   if (url.pathname === '/api/chat/stream') {
     let body = ''; for await (const chunk of request) body += chunk;
-    const input = JSON.parse(body); requests.push(input); append('user', input.message, input.scene_id);
+    const input = JSON.parse(body); requests.push(input);
+    append('user', input.message ?? input.content.find(part => part.type === 'text')?.text ?? '', input.scene_id);
+    history.at(-1).scene_meta = input.scene_meta;
     if (heldResponse) return json({ spliced: true }, 202);
     if (input.message === 'http-error') return json({ error: 'fixture request failed' }, 400);
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -172,7 +180,7 @@ try {
   const frame = page.frameLocator('#chat');
   const child = () => page.frames().find(frame => frame.url().includes('/chat.html'));
   const post = data => page.evaluate(data => document.querySelector('iframe').contentWindow.postMessage({revision:'fixture', ...data}, location.origin), data);
-  await frame.locator('[data-history-seq="23"]').waitFor();
+  await frame.locator(`[data-history-seq="${lastHistorySeq-2}"]`).waitFor();
   const deliveredFile = frame.getByRole('button', {name:'预览文件：文件交付链路测试',exact:true});
   await deliveredFile.waitFor();
   const deliveryMessage = deliveredFile.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " message ")][1]');
@@ -573,7 +581,7 @@ try {
   }
   await frame.locator('.chat-index-tick').first().click();
   await frame.locator('[data-history-seq="1"]').waitFor();
-  assert.equal(await frame.locator('[data-history-seq="25"]').count(),0);
+  assert.equal(await frame.locator(`[data-history-seq="${lastHistorySeq}"]`).count(),0);
   const messageFor = text => frame.getByText(text, { exact: true }).locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " message ")][1]');
   assert.equal(await frame.locator('.message .meta time').count(),0,'Bubble metadata no longer repeats timestamps');
   assert.ok(await frame.locator('.message-time-divider').count()>=2,'Calendar gaps retain timeline labels');
@@ -581,7 +589,7 @@ try {
   assert.match(await frame.locator('[role="menu"][aria-label="消息操作"] time').getAttribute('title'),/2024/,'Full time stays available in the message menu');
   await page.keyboard.press('Escape');
   await frame.locator('#chat-jump-latest').click();
-  await frame.locator('[data-history-seq="25"]').waitFor();
+  await frame.locator(`[data-history-seq="${lastHistorySeq}"]`).waitFor();
   assert.equal(await frame.locator('#messages img').count(), 0);
   assert.equal(await frame.locator('#messages a[href^="javascript:"]').count(), 0);
   assert.ok(await frame.locator('.hljs-keyword').count());
@@ -721,7 +729,12 @@ try {
   assert.equal(await frame.locator('.quiet-activity').count(), 0, 'Successful turns leave no thinking indicator');
   await post({type:'beings:reasoning-display',show:true});
   await frame.locator('.run-activity[data-outcome="done"]').waitFor();
-  assert.equal(requests.length, 1); assert.equal(requests[0].attachments[0].media_type, 'image/png'); assert.equal(requests[0].attachments[0].data, image.toString('base64'));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].attachments, undefined);
+  assert.deepEqual(requests[0].content, [
+    {type:'text', text:'send-test'},
+    {type:'image', media_type:'image/png', data:image.toString('base64')},
+  ]);
   assert.equal(await frame.locator('.run-activity').count(), 1, 'One process record per completed turn');
   assert.equal(await frame.locator('.run-activity.running').count(), 0);
   const chevronGap = summary => summary.evaluate(el =>
@@ -817,13 +830,22 @@ try {
   assert.equal(await frame.locator('#send-btn').getAttribute('aria-label'), '引导');
   await pasteDraft('');
   await frame.getByRole('button', {name:'停止处理',exact:true}).waitFor();
+  // Attachments queue until the active reply finishes. Text can still interrupt it.
   await frame.locator('#file-input').setInputFiles({ name: 'splice.txt', mimeType: 'text/plain', buffer: Buffer.from('splice attachment') });
   await frame.locator('#pending-files.active').waitFor();
   await child().waitForFunction(() => !document.querySelector('#send-btn').disabled);
   assert.equal(await frame.locator('#send-btn').isEnabled(), true, 'Attachments can be sent without text after reading completes');
-  await pasteDraft('additional input'); await frame.locator('#send-btn').click();
+  const beforeQueue = requests.length;
+  await pasteDraft('send later'); await frame.locator('#send-btn').click();
+  const queued = frame.locator('.composer-queue-item').filter({hasText:'send later'});
+  await queued.waitFor();
+  assert.equal(requests.length, beforeQueue);
+  await pasteDraft('additional input'); await input.press('Enter');
   await waitUntil(() => requests.at(-1)?.message === 'additional input', 'The interrupting message reaches the server');
-  assert.equal(requests.at(-1).attachments[0].data, Buffer.from('splice attachment').toString('base64'));
+  assert.equal(requests.at(-1).attachments, undefined);
+  await queued.hover();
+  await queued.getByRole('button', {name:/取消排队/}).click();
+  await queued.waitFor({state:'detached'});
   assert.equal(await frame.getByText(/消息已送达/).count(), 0, 'Interrupting a reply does not add a system bubble to the conversation');
   rejectStop = true;
   const activeDuringHold = await (await fetch(origin + '/api/stream/active')).json();
@@ -1029,7 +1051,7 @@ try {
     text: '/work ' + goalDraft, reference: false, append: true, expiresAt: Date.now() + 2500 });
   await page.waitForFunction(() => window.received.some(item => item.type === 'beings:scene-draft-result' && item.id === 'work-goal-draft' && item.ok));
   assert.equal(await input.evaluate(el=>el.editor.getMarkdown()), '/work 保留主对话草稿\n\n' + goalDraft);
-  assert(!requests.some(request => request.message.includes(goalDraft)));
+  assert(!requests.some(request => request.message?.includes(goalDraft)));
 
   // The plan is now outside the mounted rows. Return to its question.
   const websiteQuestion = frame.getByRole('button',{name:/跳转到提问 .*产品官网.*安排任务/});

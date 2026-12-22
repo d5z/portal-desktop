@@ -1,5 +1,6 @@
-import { CHAT_HOME_PLACE } from '../desktop/shared/chat/connectors';
-import { fitsInlineGuide } from '../desktop/shared/chat/guide';
+import { llmMethods } from '../desktop/shared/llm';
+import { connectorGuide } from '../desktop/shared/chat/connectors';
+import { fitsInlineGuide, withConnectorGuidance } from '../desktop/shared/chat/guide';
 import type { WebDeployment } from './deployment';
 import type { WebConnection } from './connection';
 import {
@@ -170,9 +171,11 @@ export function portalConnection(
     async portalFetch(input, init) {
       const url = new URL(input);
       const route = url.pathname.slice(new URL(api).pathname.length);
+      const method = init.method || 'GET';
+      const model = llmMethods[route];
       if (
         url.origin + url.pathname !== api + route ||
-        homeChatMethods[route] !== (init.method || 'GET')
+        (homeChatMethods[route] !== method && !model?.includes(method))
       )
         return new Response(null, { status: 404 });
       if (needsCheck) {
@@ -192,6 +195,19 @@ export function portalConnection(
         if (!(await checking))
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
       }
+      if (model && method !== 'GET') {
+        // A Home account can be rebound while the settings editor is open.
+        const me = await portalRequest(
+          portal,
+          'api/v1/me',
+          init.signal ?? AbortSignal.timeout(20000),
+          user,
+        );
+        if (me?.user?.id !== user || me.being?.being_id !== access.being) {
+          changed();
+          return Response.json({ error: 'session_user_changed' }, { status: 409 });
+        }
+      }
       const headers = new Headers({ 'X-Being-Portal': portal.base, 'X-Being-Expected-User': user });
       if (route === '/api/chat/stream') {
         headers.set('Accept', 'text/event-stream');
@@ -200,9 +216,7 @@ export function portalConnection(
           const guide = payload.scene_meta?.guide;
           // GuideDelivery omits unchanged hints. Only amend an explicit replacement.
           if (typeof guide === 'string') {
-            // i18n-ignore: Home tool hint for the model, matching Desktop's portalGuide.
-            const hint = `应用工具 ${CHAT_HOME_PLACE} kit_search_tools。`;
-            const next = guide ? hint + '\n' + guide : hint;
+            const next = withConnectorGuidance(connectorGuide, guide);
             if (fitsInlineGuide(next)) {
               payload.scene_meta.guide = next;
               init = { ...init, body: JSON.stringify(payload) };
@@ -218,11 +232,11 @@ export function portalConnection(
         cache: 'no-store',
         redirect: 'error',
       }).catch((error) => {
-        if (!init.signal?.aborted) needsCheck = true;
+        if (!model && !init.signal?.aborted) needsCheck = true;
         throw error;
       });
-      if (response.status >= 500) needsCheck = true;
-      if ([401, 403, 409].includes(response.status)) {
+      if (!model && response.status >= 500) needsCheck = true;
+      if (response.status === 401 || (!model && [403, 409].includes(response.status))) {
         needsCheck = true;
         changed();
       }

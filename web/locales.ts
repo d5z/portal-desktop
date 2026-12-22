@@ -9,13 +9,18 @@ export const messages = {
   grovePlugins: { en: 'Grove plugins', zh: 'Grove 插件' },
   groveLoadFailed: { en: 'Could not load Grove.', zh: '暂时无法读取 Grove 市集。' },
   noGroveItems: { en: 'No matching items', zh: '暂无匹配的内容' },
+  subagent: { en: 'subagent', zh: 'subagent' },
   subagentDesktop: {
     en: 'Configure local subagent models in the desktop app.',
     zh: '请在桌面客户端配置本机 subagent 模型。',
   },
-  modelDirectRequired: {
-    en: 'Being Home is connected. Use Desktop with a direct Being connection to change models.',
-    zh: 'Being Home 已连接。请在桌面客户端直连 Being 后更换模型。',
+  modelAccessDenied: {
+    en: 'Being Home denied access to model settings for this account.',
+    zh: 'Being Home 拒绝了当前账号访问模型设置的请求。',
+  },
+  modelUnavailable: {
+    en: 'Could not read model settings from Being Home. Retry or connect directly in Desktop.',
+    zh: '暂时无法从 Being Home 读取模型配置。请重试，或在桌面客户端直连 Being。',
   },
   desktopOnly: { en: 'Use Desktop', zh: '请用客户端' },
   localAppsNote: {
@@ -37,6 +42,14 @@ export const messages = {
   loginDisabled: { en: 'Portal login is not enabled.', zh: '本站登录服务尚未启用。' },
   loginCancelled: { en: 'Login cancelled', zh: '登录已取消' },
   loginIncomplete: { en: 'Login incomplete', zh: '登录未完成' },
+  loginDenied: {
+    en: 'Sign-in denied. Contact your administrator.',
+    zh: '登录请求被拒绝，请联系管理员。',
+  },
+  loginOpenFailed: {
+    en: 'Could not open sign-in. Use the button above to retry.',
+    zh: '未能打开登录页，请点击上方按钮重试。',
+  },
   computerRouteUnavailable: {
     en: 'Cloud computer is unavailable on this site. Try the desktop client.',
     zh: '本站暂时无法访问云电脑，请使用桌面客户端。',
@@ -64,6 +77,10 @@ export const messages = {
   openHome: { en: 'Open Being Home', zh: '打开 Being Home' },
   closeHome: { en: 'Close Being Home', zh: '关闭 Being Home' },
   refreshHome: { en: 'Refresh status', zh: '刷新状态' },
+  openingAuthorization: {
+    en: 'Preparing authorization. This tab will redirect automatically…',
+    zh: '正在准备授权，稍后将自动跳转…',
+  },
   connectApp: { en: 'Connect app', zh: '连接应用' },
   reviewInHome: {
     en: 'Review this app and its permissions in Being Home.',
@@ -71,6 +88,7 @@ export const messages = {
   },
   authorizeAgain: { en: 'Reauthorize original account', zh: '重新授权原账号' },
   toolAccess: { en: 'Tool permissions', zh: '工具权限' },
+  backToApps: { en: 'Back to apps', zh: '返回应用列表' },
   manageApp: { en: 'Manage', zh: '管理' },
   noComputer: {
     en: 'Cloud computer is not enabled for this Being.',
@@ -79,8 +97,12 @@ export const messages = {
   computerOff: { en: 'Not initialized', zh: '尚未初始化' },
   previewFailed: { en: 'Preview unavailable', zh: '预览连接失败' },
   computerFailed: {
-    en: 'Check pop-up permissions and refresh the computer status before retrying.',
-    zh: '请检查浏览器弹窗权限，刷新云电脑状态后重试。',
+    en: 'Cloud computer operation failed. Refresh its status and try again.',
+    zh: '云电脑操作失败，请刷新状态后重试。',
+  },
+  computerOpenFailed: {
+    en: 'Could not open the cloud desktop. Try again or use the desktop client.',
+    zh: '暂时无法打开云电脑，请重试或使用桌面客户端。',
   },
   openComputer: { en: 'Open desktop', zh: '打开桌面' },
   wakeComputer: { en: 'Start computer', zh: '启动云电脑' },
@@ -272,7 +294,6 @@ export const messages = {
   backToValue: { en: 'Back to {value}', zh: '返回{value}' },
   refreshingChat: { en: 'Refreshing chat', zh: '正在刷新对话' },
   refreshChat: { en: 'Refresh chat', zh: '刷新对话' },
-  moreChatActions: { en: 'More chat actions', zh: '更多对话操作' },
   connectTown: { en: 'Connect Town', zh: '连接 Town' },
   switchToDarkMode: { en: 'Switch to dark mode', zh: '切换深色主题' },
   switchToLightMode: { en: 'Switch to light mode', zh: '切换浅色主题' },
@@ -283,8 +304,6 @@ export const messages = {
     en: 'Tools and apps built by the community.',
     zh: '社区共同创造的工具与应用。',
   },
-  chatOptions: { en: 'Chat options', zh: '对话选项' },
-  closeChatOptions: { en: 'Close chat options', zh: '关闭对话选项' },
   closeSearch: { en: 'Close search', zh: '关闭搜索' },
   searchMessages: { en: 'Search messages', zh: '搜索对话内容' },
   searchChatHistory: { en: 'Search chat history…', zh: '搜索对话记录…' },
@@ -331,7 +350,12 @@ export const messages = {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
     zh: '无法读取此 Being 的对话目录，请检查浏览器存储后重试。',
   },
-  bottomNavigation: { en: 'Bottom navigation', zh: '底部导航' },
+  conversations: { en: 'Conversations', zh: '我的对话' },
+  quickChatHint: { en: 'Tap the icon to return to your chats', zh: '轻点图标，继续对话' },
+  standaloneChatHint: {
+    en: 'If needed, reconnect to Being when you open the app from your Home Screen.',
+    zh: '首次从主屏幕打开时，如未连接，请重新连接 Being。',
+  },
   mainNavigation: { en: 'Main navigation', zh: '主导航' },
   newsRulesAndEventsAroundTown: {
     en: 'News, rules, and events around Town',

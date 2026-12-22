@@ -48,7 +48,8 @@ it.skipIf(process.platform !== 'darwin')('halts after one conflicting engine att
   expect(await readFile(path.join(f.root, '.portal-start-failure'), 'utf8')).toBe('conflict');
 });
 
-it.skipIf(process.platform !== 'darwin')('allows five rapid crash retries then stops and preserves the last error', async () => {
+// Nine shell launches can exceed Vitest's five-second default on shared Intel runners.
+it.skipIf(process.platform !== 'darwin')('allows five rapid crash retries then stops and preserves the last error', { timeout: 15_000 }, async () => {
   const f = await fixture('configuration failed');
   for (let i = 0; i < 6; i++) expect(await f.run()).toBe(1);
   for (let i = 0; i < 3; i++) expect(await f.run()).toBe(0);

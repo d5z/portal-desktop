@@ -244,7 +244,7 @@ it.each(['timeout', 'reply'])('tracks a follow-up accepted after the previous re
   } finally {f.runtime.dispose();}
 });
 
-it.each(['reasoning', 'tool_use', 'content_block_delta'])('bounds an unresolved EOF after %s and releases another scene', async event => {
+it.each(['reasoning', 'tool_use', 'content_block_delta'])('confirms an empty reply on idle EOF after %s and releases another scene', async event => {
   const f = await fixture();
   try {
     await f.runtime.send('task without reply');
@@ -260,8 +260,8 @@ it.each(['reasoning', 'tool_use', 'content_block_delta'])('bounds an unresolved 
     f.setPost(()=>Response.json({queued:true},{status:202}));
     await f.runtime.send('next scene');
     expect(f.posts).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(302000);
-    expect(run).toMatchObject({outcome:'timeout',waitingForReply:false});
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(run).toMatchObject({outcome:'error',label:'这一轮没有产出回复',waitingForReply:false});
     expect(f.posts).toHaveLength(2);
     expect(f.posts[1]).toMatchObject({message:expect.stringContaining('next scene'),scene_id:'other'});
     expect(f.state.items.some(i=>i.kind==='message' && i.queued)).toBe(false);
@@ -401,8 +401,8 @@ it.each([false, true])('tracks a fresh 200 stream returned to a follow-up throug
     const runs = f.state.items.filter(i=>i.kind==='run');
     expect(runs).toHaveLength(2);
     expect(runs[1]).toMatchObject({status:replied ? 'done' : 'waiting'});
-    await vi.advanceTimersByTimeAsync(302000);
-    expect(runs[1]).toMatchObject({outcome:replied ? 'done' : 'timeout'});
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(runs[1]).toMatchObject({outcome:replied ? 'done' : 'error'});
     expect(f.posts).toHaveLength(2);
     expect(f.state.sendWillQueue).toBe(false);
   } finally {f.runtime.dispose();}
@@ -977,16 +977,16 @@ it.each([{status:503,body:{}},{status:200,body:{}},{status:200,body:null}])('doe
   } finally {f.runtime.dispose();}
 });
 
-it('releases a vanished stream with no reply after its bounded wait so another scene can send', async () => {
+it('releases a vanished stream with no reply after the reader grace period so another scene can send', async () => {
   const f = await fixture();
   try {
     await f.runtime.send('lost response'); await vi.advanceTimersByTimeAsync(20);
     f.emit('content_block_delta',{scene_id:'room',delta:{text:'unfinished fragment'}});
     f.setActive(null);
-    await vi.advanceTimersByTimeAsync(341000);
+    await vi.advanceTimersByTimeAsync(45000);
     expect(f.state.streaming).toBe(false);
     expect(f.state.thinking).toBe(false);
-    expect(f.state.items.find(i=>i.kind==='run' && i.sceneId==='room')).toMatchObject({outcome:'timeout',waitingForReply:false});
+    expect(f.state.items.find(i=>i.kind==='run' && i.sceneId==='room')).toMatchObject({outcome:'error',waitingForReply:false});
     expect(f.state.items.find(i=>i.kind==='message' && i.text==='unfinished fragment')).toMatchObject({streaming:false,interim:true});
     await f.runtime.selectScene({sceneId:'other',strict:true});
     await f.runtime.send('next request');
@@ -1191,8 +1191,8 @@ it('keeps a scene wait deadline and progress independent of another scene on the
     expect(run).toMatchObject({status:'waiting'});
     expect(waits().at(-1).lastProgressAt).toBe(initial.lastProgressAt);
     expect(waits().at(-1).waitDeadline).toBe(initial.waitDeadline);
-    await vi.advanceTimersByTimeAsync(240000);
-    expect(run).toMatchObject({outcome:'timeout',waitingForReply:false});
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(run).toMatchObject({outcome:'error',waitingForReply:false});
     expect(f.state.items.find(i=>i.kind==='message' && i.text==='another scene answer')).toMatchObject({sceneId:'other'});
     expect(f.fetcher.mock.calls.some(([url])=>new URL(url).pathname==='/api/stop')).toBe(false);
   } finally {f.runtime.dispose();}
@@ -1214,7 +1214,7 @@ it('does not restart the reply wait when a tool event repeats after a boundary',
     f.emit('tool_use', start);
     f.emit('tool_result', result);
     f.closeStream();
-    f.setActive(null);
+    f.setActiveRead(async () => new Response(null, {status:503}));
     await vi.advanceTimersByTimeAsync(240020);
     expect(run).toMatchObject({ outcome: 'timeout', entries: [{ result: 'report' }] });
   } finally { f.runtime.dispose(); }
@@ -1231,7 +1231,7 @@ it('starts a fresh wait when its own scene resumes processing', async () => {
     f.emit('tool_use', {scene_id:'room',id:'t',name:'read'});
     f.emit('tool_result', {scene_id:'room',tool_use_id:'t',content:'done'});
     f.emit('message_stop', {scene_id:'room'});
-    f.closeStream(); f.setActive(null);
+    f.closeStream(); f.setActiveRead(async () => new Response(null, {status:503}));
     await vi.advanceTimersByTimeAsync(240020);
     const run = f.state.items.find(i=>i.kind==='run')!;
     expect(run).toMatchObject({status:'waiting'});
@@ -1269,6 +1269,7 @@ it('reconciles a timed-out scene when its final reply arrives in history, withou
   const f = await fixture();
   try {
     f.setPost(()=>new Response(''));
+    f.setActiveRead(async () => new Response(null, {status:503}));
     await f.runtime.send('late result');
     await vi.advanceTimersByTimeAsync(300100);
     const run = f.state.items.find(i=>i.kind==='run')!;
@@ -1290,6 +1291,7 @@ it('does not let a newer request answer overwrite an older timeout in the same s
   const f = await fixture();
   try {
     f.setPost(()=>new Response(''));
+    f.setActiveRead(async () => new Response(null, {status:503}));
     await f.runtime.send('old request');
     await vi.advanceTimersByTimeAsync(300100);
     const old = f.state.items.find(i=>i.kind==='run')!;
@@ -1394,7 +1396,7 @@ it('settles only the previous messages of the scene with a continuation', () => 
   ], 'room')).toEqual([true, false, false, false, false]);
 });
 
-it.each(['disconnected', 'restarted'])('bounds an unfinished reply when the server has %s and lost its stream', async reason => {
+it.each(['disconnected', 'restarted'])('retains unfinished text and reports no final reply when the server has %s and lost its stream', async reason => {
   const f = await fixture();
   try {
     await f.runtime.send('first question');
@@ -1411,8 +1413,8 @@ it.each(['disconnected', 'restarted'])('bounds an unfinished reply when the serv
     await vi.advanceTimersByTimeAsync(100);
     expect(f.state.items.find(i => i.kind === 'message' && i.text === 'unfinished')).toMatchObject({streaming:false, interim:true});
     expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'waiting', waitingForReply:true});
-    await vi.advanceTimersByTimeAsync(301000);
-    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({outcome:'timeout'});
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({outcome:'error'});
     expect(f.state.sendWillQueue).toBe(false);
     expect(f.posts).toHaveLength(1);
   } finally { f.runtime.dispose(); }

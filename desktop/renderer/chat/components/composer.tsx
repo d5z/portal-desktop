@@ -13,7 +13,7 @@ import {
   composerCommandQuery,
   insertComposerCommand,
   matchingComposerCommands,
-  type ComposerCommandId,
+  type ComposerToolId,
 } from '../models/composer-commands';
 import { workDraftLink } from '../../shared/lib/navigation';
 
@@ -39,8 +39,12 @@ export function ChatComposer({
   const presentWorkReference = useRef(workReference);
   presentWorkReference.current = workReference;
   const extensions = useMemo(
-    () => composerEditorExtensions((href) => presentWorkReference.current?.(href)),
-    [],
+    () =>
+      composerEditorExtensions(
+        (href) => presentWorkReference.current?.(href),
+        () => state.canRequestFeedback,
+      ),
+    [state],
   );
   const [, redraw] = useReducer((version: number) => version + 1, 0);
   const id = useId();
@@ -79,14 +83,21 @@ export function ChatComposer({
         )
         .slice(0, 6)
     : [];
-  const commands = query === null ? [] : matchingComposerCommands(query, state.desktop);
+  const commands =
+    query === null
+      ? []
+      : matchingComposerCommands(
+          query,
+          state.desktop,
+          state.canRequestFeedback && state.draft.trimStart().lastIndexOf('/') === 0,
+        );
   const actions = commands.flatMap((command) =>
     command.id === 'ui' && onExamples ? [command.id, 'example' as const] : [command.id],
   );
   const optionCount = mentioning ? mentions.length : actions.length;
   const open = focused && !composing && dismissed !== state.draft && optionCount > 0;
   const active = Math.min(selected, optionCount - 1);
-  const select = (command: ComposerCommandId | 'example') => {
+  const select = (command: ComposerToolId | 'example') => {
     if (command === 'example') {
       setDismissed(state.draft);
       onExamples?.();
@@ -275,6 +286,9 @@ export function ChatComposer({
             queueEdit.onChange(value);
             return;
           }
+          // Native dialog teardown can restore focus during a React commit without onFocus.
+          if (!focused && root.current?.contains(root.current.ownerDocument.activeElement))
+            setFocused(true);
           const hadText = Boolean(state.draft.trim());
           state.draft = value;
           setSelected(0);

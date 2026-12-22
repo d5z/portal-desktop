@@ -170,13 +170,14 @@ async function run(browser) {
     await tabs.first().click();
     await dock.locator('.web-being-group').last().getByRole('button').first().click();
     await p.locator('.connector-card').filter({ hasText: kit.name }).click();
+    await p.locator('.connector-tools-toggle').click();
     const sw = p.getByRole('switch', { name: 'make_task' });
     await sw.click();
     await p.keyboard.press('Escape');
     assert.equal(writes, 0);
     await sw.click();
     await p.locator('dialog[open] .primary').click();
-    await p.locator('[role=switch][aria-checked=true]').waitFor();
+    await p.locator('.connector-tool input:checked').waitFor();
     assert.equal(writes, 1);
     await p.keyboard.press('Escape');
     await tabs.nth(2).click();
@@ -210,7 +211,8 @@ async function run(browser) {
           metrics.card <= 1,
       );
     }
-    await p.locator('.ios-tabbar button').last().click();
+    await p.locator('.mobile-menu-trigger').click();
+    await p.locator('#web-mobile-nav .drawer-account button[aria-label]').first().click();
     const settings = p.locator('#client-settings-dialog[open]');
     const body = settings.locator('.settings-inline-body');
     assert(
@@ -218,7 +220,7 @@ async function run(browser) {
         (node) => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
       ),
     );
-    for (const tab of ['town', 'models', 'appearance', 'shortcuts', 'general', 'apps']) {
+    for (const tab of ['models', 'appearance', 'general', 'apps']) {
       await settings.locator('#settings-tab-' + tab).click();
       await settings.locator('#settings-panel-' + tab).waitFor();
       assert(

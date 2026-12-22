@@ -1,6 +1,8 @@
-import { app, BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, screen, shell } from 'electron';
 import { spawn } from 'node:child_process';
-import { brandingPath } from './branding';
+import { brandingPath, CLIENT_NAME } from './branding';
+import { isPackagedClient } from './resources';
+import { repairTaskbarShortcuts, windowsAppId, windowsRelaunchTarget } from './windows-identity';
 import { refreshSystemTheme, watchSystemTheme } from './system-theme';
 import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 
@@ -9,6 +11,7 @@ import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 export const taskbarIconScript = String.raw`
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
+$requests=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.Encoding]::UTF8)
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -64,7 +67,7 @@ public static class PortalTaskbarIcons {
 '@
 $ownerProcess=0
 try {
-  while ($null -ne ($line=[Console]::ReadLine())) {
+  while ($null -ne ($line=$requests.ReadLine())) {
     try {
       $request=$line | ConvertFrom-Json
       $ownerProcess=[uint32]$request.process
@@ -98,8 +101,9 @@ export function installWindowsTaskbarIcons(
     ],
     { windowsHide: true, env: windowsEnvironment(process.env), stdio: ['pipe', 'pipe', 'pipe'] },
   );
+  const target = isPackagedClient() ? windowsRelaunchTarget(process.execPath) : undefined;
   let stopped = false,
-    dark = true,
+    icon = brandingPath('logo-white.ico'),
     timer: ReturnType<typeof setTimeout> | undefined;
   const windows = new Map<BrowserWindow, string>();
   const write = (data: object) => {
@@ -108,21 +112,24 @@ export function installWindowsTaskbarIcons(
   };
   const refresh = () => {
     clearTimeout(timer);
-    timer = setTimeout(
-      () =>
-        write({
-          windows: [...windows.values()],
-          icon: brandingPath(dark ? 'logo-white.ico' : 'logo-black.ico'),
-        }),
-      75,
-    );
+    timer = setTimeout(() => write({ windows: [...windows.values()], icon }), 75);
   };
+  function setRelaunchIcon(window: BrowserWindow) {
+    if (!target) return;
+    window.setAppDetails({
+      appId: windowsAppId(true),
+      appIconPath: icon,
+      relaunchCommand: '"' + target + '"',
+      relaunchDisplayName: CLIENT_NAME,
+    });
+  }
   const track = (_event: unknown, window: BrowserWindow) => {
     const handle = window.getNativeWindowHandle();
     const id = (
       handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE())
     ).toString();
     windows.set(window, id);
+    setRelaunchIcon(window);
     window.hookWindowMessage(0x001a, refreshSystemTheme);
     window.on('show', refresh);
     window.once('closed', () => {
@@ -142,7 +149,11 @@ export function installWindowsTaskbarIcons(
     stopped = true;
   });
   const stopTheme = watchTheme((value) => {
-    dark = value;
+    icon = brandingPath(value ? 'logo-white.ico' : 'logo-black.ico');
+    if (target) {
+      for (const window of windows.keys()) setRelaunchIcon(window);
+      repairTaskbarShortcuts(app.getPath('appData'), target, icon, shell, report);
+    }
     refresh();
   });
   app.on('browser-window-created', track);

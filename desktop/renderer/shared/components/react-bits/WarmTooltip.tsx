@@ -30,6 +30,7 @@ import {
   type Variants
 } from 'motion/react';
 
+import { messageOverlayPosition } from '../../lib/message-overlay';
 import './WarmTooltip.css';
 
 export type WarmTooltipSide = 'top' | 'bottom' | 'left' | 'right';
@@ -163,6 +164,15 @@ const anchorOf = (rect: DOMRect, side: WarmTooltipSide, gap: number): [number, n
   if (side === 'left') return [rect.left - gap, rect.top + rect.height / 2];
   return [rect.right + gap, rect.top + rect.height / 2];
 };
+
+function measuredAnchor(c: Payload, width: number, height: number): [number, number] {
+  if (!c.arrow && c.side === 'top') {
+    const position = messageOverlayPosition(c.trigger, width, height);
+    // layoutOf takes the bottom centre of a top tooltip.
+    if (position) return [position.x + width / 2, position.y + height];
+  }
+  return anchorOf(c.trigger.getBoundingClientRect(), c.side, c.gap);
+}
 
 const layoutOf = (x: number, y: number, width: number, height: number, side: WarmTooltipSide, view: Window | null | undefined) => {
   if (!view && typeof window === 'undefined') return { X: x, Y: y };
@@ -356,9 +366,9 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
     const c = st.current.current;
     const text = textRef.current;
     if (!c || !text || state !== 'open') return;
-    const [tx, ty] = anchorOf(c.trigger.getBoundingClientRect(), c.side, c.gap);
     const tw = text.offsetWidth + c.px * 2;
     const th = text.offsetHeight + c.py * 2;
+    const [tx, ty] = measuredAnchor(c, tw, th);
     const mode = st.current.mode;
     if (mode === 'move' && !reduce && travel > 0) {
       const spring = { type: 'spring' as const, duration: travel / 1000, bounce: 0.1 };
@@ -392,7 +402,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
       raf = view.requestAnimationFrame(() => {
         const c = st.current.current;
         if (!c) return;
-        const [tx, ty] = anchorOf(c.trigger.getBoundingClientRect(), c.side, c.gap);
+        const [tx, ty] = measuredAnchor(c, w.get(), h.get());
         ax.jump(tx);
         ay.jump(ty);
       });
@@ -410,7 +420,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
       owner.removeEventListener('visibilitychange', onHidden);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, current?.trigger.ownerDocument]);
+  }, [state, current?.trigger.ownerDocument, w, h]);
 
   useEffect(
     () => () => {

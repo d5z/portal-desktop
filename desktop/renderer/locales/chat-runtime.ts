@@ -221,6 +221,11 @@ export const messages = {
   thinkingStatus: { en: 'Thinking…', zh: '思考中' },
   stopped: { en: 'Stopped', zh: '已停止' },
   runInterrupted: { en: 'Run interrupted', zh: '运行中断' },
+  noReplyProduced: { en: 'This turn ended without a reply', zh: '这一轮没有产出回复' },
+  checkBeforeResending: {
+    en: 'You can send the message again. Check the results first. Actions already taken by tools are not undone.',
+    zh: '可以重新发送。已执行的工具操作不会回滚，请先核对结果，避免重复执行。',
+  },
   workLoopStopped: {
     en: 'Work calls stopped after repeated failures',
     zh: '事项工具连续失败，已停止调用',

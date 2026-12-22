@@ -19,6 +19,7 @@ export function ScheduledMessage({
   onPlace,
   intelligentUI = false,
   commandLabels = false,
+  feedbackCommand,
   storageKey,
   onContinue,
   onSnapshot,
@@ -44,6 +45,7 @@ export function ScheduledMessage({
   messageId?: string;
   intelligentUI?: boolean;
   commandLabels?: boolean;
+  feedbackCommand?: boolean;
   onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'];
 }) {
   const content = splitSchedulingHint(text);
@@ -142,7 +144,14 @@ export function ScheduledMessage({
       />
     );
   if (commandLabels)
-    return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;
+    return (
+      <CommandMessageMarkdown
+        feedback={feedbackCommand}
+        content={content.text}
+        className="content"
+        onPlace={onPlace}
+      />
+    );
   return (
     <ChatMessageMarkdown
       content={content.text}

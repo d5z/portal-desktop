@@ -141,11 +141,34 @@ try {
   await text('云端').click();
   assert.equal(await text('Local Demo').count(), 0);
   await text('Cloud Demo').click();
+  assert.equal(await panel.locator('.web-app-detail a').count(), 0);
+  const summary = panel.locator('.connector-tools-toggle');
+  await summary.getByText('已启用 0/1 个').waitFor();
+  assert.equal(await summary.getAttribute('aria-expanded'), 'false');
+  await summary.click();
+  const toolSearch = panel.getByRole('searchbox', { name: '搜索工具' });
+  await toolSearch.fill('unknown-tool');
+  assert.equal(await panel.getByRole('switch').count(), 0);
+  await toolSearch.fill('items read');
   const toggle = panel.getByRole('switch', { name: 'read.items' });
   await toggle.click();
-  await panel.locator('[role=switch][aria-checked=true]').waitFor();
+  await summary.getByText('已启用 1/1 个').waitFor();
+  assert.equal(await toggle.isChecked(), true);
   assert.equal(write.being_profile_id, 'profile');
   assert.equal(write.enabled, true);
+  const backToApps = panel.getByRole('button', { name: '返回应用列表' });
+  for (const width of [280, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const rect = await backToApps.boundingBox();
+    assert.ok(rect.width >= 44 && rect.height >= 44);
+    assert.ok(
+      await panel
+        .locator('.connector-detail-heading')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+  }
+  await backToApps.click();
+  await text('Cloud Demo').waitFor();
   await page.locator('#settings-tab-general').click();
   await page.setViewportSize({ width: 390, height: 844 });
   const dialog = page.locator('#client-settings-dialog');
@@ -174,7 +197,8 @@ try {
     content: '.settings-tabs button[role=tab] {font-size: 22px !important}',
   });
   await page.setViewportSize({ width: 280, height: 660 });
-  for (const id of ['plugins', 'shortcuts', 'general']) {
+  assert.equal(await nav.locator('#settings-tab-shortcuts').count(), 0);
+  for (const id of ['models', 'apps', 'general']) {
     const tab = page.locator('#settings-tab-' + id);
     await tab.click();
     await tab.hover();
@@ -207,9 +231,11 @@ try {
   await page.locator('#web-language').selectOption('zh');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#settings-tab-general').press('End');
-  await page.locator('#settings-panel-plugins').waitFor();
-  await page.locator('#settings-tab-plugins').press('Home');
-  await page.locator('#settings-panel-town').waitFor();
+  await page.locator('#settings-panel-apps').waitFor();
+  await page.locator('#settings-tab-apps').press('Home');
+  await page.locator('#settings-panel-models').waitFor();
+  assert.equal(await nav.locator('#settings-tab-town,#settings-tab-plugins').count(), 0);
+  await dialog.locator('.mobile-settings-title button').click();
   const search = dialog.locator('.settings-nav-search input');
   await search.fill('通用');
   await search.press('Enter');
@@ -224,11 +250,14 @@ try {
   await text('已添加（1）').waitFor();
   missing = 'both';
   await panel.getByRole('button', { name: '刷新', exact: true }).click();
+  await panel.getByRole('alert').waitFor();
+  assert.equal(await panel.locator('.web-grove-directory').count(), 0);
+  await page.setViewportSize({ width: 1240, height: 844 });
   await text('Grove 市集').waitFor();
   const card = panel.locator('summary').filter({ hasText: 'cursor' });
   await card.waitFor();
   assert.equal(await panel.getByText(/不包含账号连接状态/).count(), 0);
-  for (const width of [390, 1240]) {
+  for (const width of [820, 1240]) {
     await page.setViewportSize({ width, height: 844 });
     assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     assert.ok(

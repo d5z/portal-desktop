@@ -1,0 +1,484 @@
+.dialog {
+  --inset: clamp(16px, 4vw, 26px);
+  --field-surface: var(--bg);
+  --field-radius: var(--radius-sm);
+  --accent: var(--theme-accent, #176ce0);
+  --button-text: var(--neutral-0);
+
+  width: min(664px, calc(100vw - 24px));
+  -webkit-app-region: no-drag;
+}
+
+.dialog[data-capturing],
+.dialog[data-capturing]::backdrop {
+  visibility: hidden;
+}
+
+.dialog button {
+  flex-shrink: 0;
+}
+
+.dialog .heading {
+  align-items: flex-start;
+  padding: 22px var(--inset) 16px;
+}
+
+.heading p {
+  margin: 5px 0 0;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
+}
+
+.dialog .body {
+  padding: 4px var(--inset) 20px;
+  scrollbar-gutter: auto;
+}
+
+.dialog .body > label,
+.dialog .fields label,
+.attach strong {
+  color: var(--text);
+  font-weight: 600;
+  font-size: var(--font-ui);
+  line-height: var(--lh-ui);
+}
+
+.body textarea {
+  width: 100%;
+  display: block;
+  resize: vertical;
+  height: clamp(88px, 15dvh, 152px);
+  min-height: 76px;
+  max-height: 42dvh;
+  padding: 11px 12px;
+  line-height: var(--lh-body);
+}
+
+.body textarea::placeholder {
+  color: var(--muted);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 16px;
+}
+
+.fields select {
+  width: 100%;
+}
+
+.fields > div {
+  min-width: 0;
+}
+
+.attach {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.attach {
+  flex-wrap: wrap;
+  margin: 18px 0 8px;
+}
+
+.attach > div,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attach button,
+.dialog .footer label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  cursor: pointer;
+  color: var(--text);
+  font-size: var(--font-sm);
+}
+
+.attach button {
+  padding: 5px 9px;
+  border-radius: var(--radius-compact);
+  background: var(--hover);
+  font-weight: 500;
+  line-height: var(--lh-ui);
+}
+
+.dialog .attach button:hover:enabled {
+  background: var(--pressed);
+}
+
+.attach svg,
+.file svg,
+.shot svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+
+.shot {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 100%;
+  height: clamp(120px, 24dvh, 230px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--neutral-card);
+  padding: 10px;
+  cursor: zoom-in;
+  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.shot img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--selection-shadow);
+}
+
+.shot svg {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  color: var(--secondary);
+}
+
+.count {
+  margin-left: 8px;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.thumbnails {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 76px));
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.file {
+  position: relative;
+  aspect-ratio: 1;
+}
+
+.thumbnail {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--neutral-card);
+  cursor: zoom-in;
+}
+
+.thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.file .remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-circle);
+  background: var(--control);
+  box-shadow: var(--selection-shadow);
+}
+
+.file .remove:hover:enabled {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.dialog .footer {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px var(--inset) 18px;
+}
+
+.footer [role='alert'] {
+  flex-basis: 100%;
+}
+
+.log {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.log .hint {
+  margin: 3px 0 0;
+}
+
+.footer label input {
+  margin: 0 2px 0 0;
+}
+
+.actions {
+  margin-left: auto;
+}
+
+.actions button {
+  min-width: 72px;
+  min-height: 36px;
+  font-size: var(--font-ui);
+}
+
+.hint {
+  margin: 8px 0 0;
+  font-size: var(--font-xs);
+  color: var(--secondary);
+}
+
+@media (max-width: 480px) {
+  .fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .dialog .heading {
+    padding-block: 14px 8px;
+  }
+
+  .attach button {
+    padding: 6px;
+    font-size: var(--font-xs);
+  }
+
+  .dialog .footer {
+    padding-block: 12px;
+  }
+
+  .actions button {
+    min-width: 0;
+    padding-inline: 10px;
+  }
+}
+
+.inline {
+  --field-height: 34px;
+  --field-surface: var(--dialogue-paper);
+  --field-radius: var(--radius-sm);
+  --field-edge: var(--dialogue-edge);
+
+  margin-top: 10px;
+  color: var(--chat-ink);
+  font-size: var(--font-ui);
+  line-height: var(--lh-ui);
+  -webkit-app-region: no-drag;
+
+  &[data-capturing='initial'] {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    transition:
+      height 180ms ease-out,
+      opacity 140ms ease-out;
+
+    @starting-style {
+      height: 0;
+      opacity: 0;
+    }
+  }
+
+  // Keep the row in place while the native capture excludes local edits and images.
+  &[data-capturing='retake'] :is(textarea, input, select, img) {
+    visibility: hidden;
+  }
+
+  textarea {
+    field-sizing: content;
+    height: auto;
+    min-height: 76px;
+    max-height: max(120px, 36dvh);
+    border: 1px solid var(--field-edge);
+    background: var(--field-surface);
+    color: inherit;
+    border-radius: var(--field-radius);
+    resize: none;
+    font-family: inherit;
+    font-size: var(--font-body);
+    line-height: var(--chat-message-line-height);
+    padding: 9px 11px;
+
+    &:focus {
+      outline: 2px solid transparent;
+      border-color: var(--focus-ring);
+      box-shadow: 0 0 0 3px var(--field-highlight);
+    }
+  }
+
+  .fields {
+    gap: 10px;
+
+    label {
+      margin: 12px 0 5px;
+      color: var(--secondary);
+      font-weight: 500;
+    }
+
+    input,
+    select {
+      padding: 6px 9px;
+      font-size: var(--font-sm);
+    }
+  }
+
+  .attach {
+    margin: 0;
+  }
+
+  .attach > div {
+    gap: 3px;
+  }
+
+  .attach button,
+  .useDraft {
+    background: transparent;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+    padding: 6px;
+    border-radius: var(--radius-compact);
+
+    &:hover:enabled {
+      background: var(--dialogue-inset);
+      color: var(--chat-ink);
+    }
+  }
+
+  .useDraft {
+    margin-left: auto;
+  }
+
+  .count {
+    margin: 0;
+    font-size: var(--font-xs);
+  }
+
+  .shot {
+    width: 68px;
+    height: 42px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    background: var(--dialogue-paper);
+  }
+
+  .shot img {
+    object-fit: contain;
+    box-shadow: none;
+  }
+
+  .shot svg {
+    display: none;
+  }
+
+  .media .hint {
+    order: 1;
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .thumbnails {
+    flex-basis: 100%;
+    order: 2;
+    grid-template-columns: repeat(5, minmax(0, 54px));
+    padding: 6px 5px 2px 0;
+  }
+
+  .hint {
+    line-height: var(--lh-ui);
+    font-size: var(--font-xs);
+    color: var(--secondary);
+  }
+
+  .log label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .actions {
+    gap: 4px;
+  }
+
+  .actions button,
+  .inlineFooter > button {
+    border-radius: var(--radius-md);
+    min-width: 0;
+    min-height: 32px;
+    font-size: var(--font-sm);
+    padding: 6px 12px;
+    font-weight: 500;
+    background: transparent;
+    color: var(--secondary);
+
+    &:hover:enabled {
+      background: var(--dialogue-inset);
+    }
+
+    &:global(.primary) {
+      color: var(--dialogue-on-primary);
+      background: var(--dialogue-primary);
+
+      &:hover:enabled {
+        background: var(--dialogue-hover);
+      }
+
+      &:disabled {
+        background: var(--dialogue-disabled);
+        color: var(--dialogue-disabled-ink);
+      }
+    }
+  }
+}
+
+.media,
+.inlineFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.inlineFooter {
+  margin-top: 14px;
+  justify-content: space-between;
+}
+
+@container (max-width: 380px) {
+  .inline .fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .inline .actions button {
+    padding-inline: 9px;
+  }
+}

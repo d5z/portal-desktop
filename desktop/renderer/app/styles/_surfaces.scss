@@ -1,3 +1,4 @@
+@use '../../shared/styles/options-icon';
 @use './settings/surface-base';
 
 #client-settings-dialog .general-settings-group {
@@ -156,14 +157,7 @@
 }
 
 .options-icon {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  @include options-icon.icon;
 }
 
 #options-home > button :is(small, .options-trailing) {

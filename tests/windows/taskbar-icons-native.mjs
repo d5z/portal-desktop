@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
@@ -15,14 +15,22 @@ if (process.platform !== 'win32') {
 }
 const root = await mkdtemp(path.join(os.tmpdir(), 'portal-taskbar-'));
 const entry = path.join(root, 'main.cjs');
+const install = path.join(root, '安装目录', 'Portal Desktop');
+const branding = path.join(install, 'resources', 'branding');
+await mkdir(branding, { recursive: true });
+for (const file of ['logo.png', 'logo-black.ico', 'logo-white.ico'])
+  await copyFile(path.resolve('resources/branding', file), path.join(branding, file));
 await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
-  import {app,BrowserWindow} from 'electron';
+  import {app,BrowserWindow,shell} from 'electron';
+  import {repairTaskbarShortcuts,windowsAppId} from './desktop/main/app/windows-identity';
   import {installWindowsTaskbarIcons} from './desktop/main/app/taskbar-icons';
   import {brandingPath} from './desktop/main/app/branding';
   app.setPath('userData', ${JSON.stringify(path.join(root, 'profile'))});
-  app.setAppPath(${JSON.stringify(process.cwd())});
+  app.setAppPath(${JSON.stringify(install)});
   app.whenReady().then(() => {
     globalThis.iconErrors=[];
+    globalThis.repairPin=(root,target,icon)=>repairTaskbarShortcuts(root,target,icon,shell,error=>globalThis.iconErrors.push(error.message));
+    globalThis.appId=windowsAppId(true);
     installWindowsTaskbarIcons(error=>globalThis.iconErrors.push(error.message), apply=>{
       globalThis.setIconTheme=apply; apply(true); return ()=>{};
     });
@@ -71,6 +79,22 @@ let application;
 try {
   const require = createRequire(import.meta.url);
   application = await launchDesktop({executablePath:require('electron'),args:[entry],env:{...process.env,PORTAL_DESKTOP_USER_DATA:path.join(root,'profile')}});
+  // Exercise Electron's real shell link APIs in a private folder, never the user's pins.
+  const pins=path.join(root,'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar');
+  await mkdir(pins,{recursive:true});
+  const link=path.join(pins,'Portal Desktop.lnk');
+  const target=path.join(install,'Being.exe');
+  const icon=path.join(branding,'logo-black.ico');
+  const old=path.join(install,'portal-desktop.exe');
+  const migrated=await application.evaluate(({shell},{link,root,old,target,icon})=>{
+    const appUserModelId=globalThis.appId;
+    if(!shell.writeShortcutLink(link,'create',{target:old,appUserModelId,args:'--fixture'}))
+      throw new Error('Could not create the test shortcut');
+    globalThis.repairPin(root,target,icon);
+    const result=shell.readShortcutLink(link);
+    return {target:result.target,icon:result.icon,index:result.iconIndex,args:result.args,owned:result.appUserModelId===appUserModelId};
+  },{link,root,old,target,icon});
+  assert.deepEqual(migrated,{target,icon,index:0,args:'--fixture',owned:true});
   const handles = () => application.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().map(window => window.getNativeWindowHandle().readBigUInt64LE().toString()));
   const waitForTheme = async dark => {
     const deadline=Date.now()+20000;

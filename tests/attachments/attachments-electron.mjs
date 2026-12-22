@@ -74,6 +74,10 @@ try {
         if(p.endsWith('/api/stream/active'))return textStream ? Response.json({stream_id:'probe',scene_id:'room',origin:'human',finished:false,next_seq:liveEvents.length+1,events:liveEvents}) : new Response(null,{status:204});
         if(p.endsWith('/api/chat/stream')){
           const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message??b.content.find(part=>part.type==='text')?.text??'',scene_meta:b.scene_meta,scene_id:'room',at:new Date().toISOString()});
+          if(history.at(-1).content==='仅回传图片说明'){
+            delete history.at(-1).scene_meta;
+            history.push({seq:history.length+1,role:'being',content:'已收到图片说明',scene_id:'room',at:new Date().toISOString()});
+          }
           if(b.message!=='监听流式回复')return Response.json({}, {status:202});
           return new Response(new ReadableStream({start(controller){textStream=controller;globalThis.fixture.event('meta',{stream_id:'probe',scene_id:'room'});}}),{headers:{'Content-Type':'text/event-stream'}});
         }
@@ -340,5 +344,19 @@ try {
     return [tile.offsetWidth, tile.offsetHeight, getComputedStyle(img).objectFit];
   }), [80, 80, 'cover']);
   assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),sendCount);
+  const captionPicker=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'添加附件和工具'}).click();
+  await page.getByRole('menuitem',{name:/上传附件/}).click();
+  await (await captionPicker).setFiles([imageFile]);
+  await page.locator('#input').fill('仅回传图片说明');
+  await page.locator('#send-btn').click();
+  const captionMessage=page.locator('.message.user').filter({hasText:'仅回传图片说明'});
+  for(const reload of [false,true]){
+    if(reload)await page.reload();
+    await page.getByText('已收到图片说明',{exact:true}).waitFor();
+    assert.equal(await captionMessage.count(),1,'Caption should stay with its local photo');
+    await captionMessage.locator('img[alt="pixel.png"]').waitFor();
+    assert.equal(await application.evaluate(()=>globalThis.fixture.sends.length),sendCount+1);
+  }
   assert.deepEqual(errors,[]); console.log('PASS Electron attachment upload, recovery, image preview and live chat scroll/paint stability');
 } finally {await application?.close();await rm(directory,{recursive:true,force:true});}

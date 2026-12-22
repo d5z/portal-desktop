@@ -187,10 +187,12 @@ try{
   await page.waitForFunction(()=>[...document.querySelectorAll('.iui-app input[type=number]')].some(el=>el.value==='6'));
   for (const [index, [button, description]] of [['继续外层计划','细化外层'],['继续模拟计划','细化模拟']].entries()) {
     // Deliberately select another artifact first to catch stale context reuse.
+    await page.locator('#messages').evaluate(el => { el.scrollTop = 0; });
     await page.locator('.iui-surface').filter({has:page.getByRole('slider',{name:'温度'})}).getByRole('button',{name:'带入草稿',exact:true}).click();
     await page.getByRole('button',{name:'取消本条界面修改',exact:true}).click();
     await composer.fill('保留已有要求');
     const before=sends.length;
+    await page.locator('#messages').evaluate(el => { el.scrollTop = el.scrollHeight; });
     await continueSurface.getByRole('button',{name:'展开界面',exact:true}).click();
     await continueSurface.getByRole('button',{name:button,exact:true}).click();
     assert.equal(sends.length,before,'Continue must wait for user submission');

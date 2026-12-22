@@ -52,8 +52,7 @@
 
 @media (max-width: 760px), (hover: none) and (pointer: coarse) {
   .web-app[data-chat-panel='model'] .ios-header,
-  .web-app[data-chat-panel='model'] .web-scene-toolbar,
-  .web-app[data-chat-panel='model'] .ios-tabbar {
+  .web-app[data-chat-panel='model'] .web-scene-toolbar {
     display: none;
   }
 }

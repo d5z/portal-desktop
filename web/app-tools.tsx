@@ -10,12 +10,23 @@ import type {
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { t as home } from '../desktop/renderer/locales/home';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
-import { appRequest, appIdentity, installURL } from './home';
+import { ConnectorIcon } from '../desktop/renderer/shared/components/connector-icon';
+import { Icon } from '../desktop/renderer/shared/icons/icon';
+import {
+  connectorAccountStatus,
+  ConnectorResources,
+} from '../desktop/renderer/connectors/components/connector-detail';
+import { accountInstallation, toolKey } from '../desktop/renderer/connectors/models/catalog';
+import { disconnectApp } from './app-disconnect';
+import { appRequest, appIdentity } from './home';
 import type { WebConnection } from './connection';
 import { t } from './locales';
 
 type Scope = { connection: WebConnection; account: string; profile: string };
-type Group = { id: string; connectionId: string; name: string; tools: HomeConnectorTool[] };
+type Detail = Extract<HomeAppDetail, { kind: 'cloud_connector' }>;
+const root = (id: string) => '/v1/me/kit-installations/' + encodeURIComponent(id);
+const idleTools = new Set<string>();
+
 export function AppTools({
   kit,
   scope,
@@ -23,203 +34,372 @@ export function AppTools({
 }: {
   kit: HomeConnectorCatalogItem;
   scope: Scope;
-  back(): void;
+  back(changed: boolean): void;
 }) {
-  const [groups, setGroups] = useState<Group[]>();
-  const [search, setSearch] = useState('');
+  const [page, setPage] = useState<{
+    detail: Detail;
+    installs: HomeConnectorInstallation[];
+    accountId?: string;
+  }>();
+  const [preferred, setPreferred] = useState<string>();
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [confirmation, setConfirmation] = useState<{ id: string; tool: HomeConnectorTool }>();
+  const [saving, setSaving] = useState<'one' | 'all' | 'disconnect'>();
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState('');
+  const changed = useRef(false);
+  const requests = useRef(new Map<string, { revision: number; id: string }>());
+  const busy = !!saving;
+  const [accessEnabled, setAccessEnabled] = useState<boolean>();
+  const [loading, setLoading] = useState(true);
+  const [tools, setTools] = useState<HomeConnectorTool[]>();
+  const [confirmation, setConfirmation] = useState<HomeConnectorTool | HomeConnectorTool[]>();
   const active = useRef<AbortController | null>(null);
-  const root = (id: string) => '/v1/me/kit-installations/' + encodeURIComponent(id);
+  const { connection, profile } = scope;
+  const detail = page?.detail.connector;
+  const app = page?.detail.app ?? kit;
+  const selected = page?.accountId;
+  const account = detail?.accounts.find((item) => item.id === selected);
+  const installation = accountInstallation(account, page?.installs ?? []);
+  const refresh = () => {
+    setLoading(true);
+    setConfirmation(undefined);
+    setDisconnecting(false);
+    setDisconnectError('');
+    setRevision((value) => value + 1);
+  };
+
   useEffect(() => {
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
     let timer: number;
-    async function load(attempt: number) {
-      const detail = await appRequest<HomeAppDetail>(
-        scope.connection,
+    setError('');
+    async function load() {
+      const result = await appRequest<HomeAppDetail>(
+        connection,
         '/v1/me/app-catalog/' + encodeURIComponent(kit.release_id),
         signal,
       );
-      if (detail.kind !== 'cloud_connector' || detail.app.release_id !== kit.release_id)
+      if (result.kind !== 'cloud_connector' || result.app.release_id !== kit.release_id)
         throw Error();
-      const results = await Promise.all(
-        detail.app.installation_ids.map(async (id) => {
-          const [install, access, tools] = await Promise.all([
-            appRequest<HomeConnectorInstallation>(scope.connection, root(id), signal),
-            appRequest<HomeConnectorBeingAccess>(
-              scope.connection,
-              root(id) + '/being-access',
-              signal,
-            ),
-            appRequest<HomeConnectorTool[]>(
-              scope.connection,
-              root(id) + '/connector-tools',
-              signal,
-            ),
-          ]);
-          if (
-            install.id !== id ||
-            install.root_release_id !== kit.release_id ||
-            install.status !== 'ready' ||
-            install.desired_state !== 'enabled' ||
-            access.being_profile_id !== scope.profile ||
-            !access.enabled
-          )
-            return [];
-          return detail.connector.accounts
-            .filter((a) => a.usable && !a.grant_revoked && a.installation_ids.includes(id))
-            .map((a) => ({
-              id,
-              connectionId: a.id,
-              name: a.display_name || kit.name,
-              tools: tools.filter((tool) => tool.connection_id === a.id),
-            }));
+      const installs = await Promise.all(
+        result.app.installation_ids.map(async (id) => {
+          const install = await appRequest<HomeConnectorInstallation>(connection, root(id), signal);
+          if (install.id !== id || install.root_release_id !== kit.release_id) throw Error();
+          return install;
         }),
       );
       if (signal.aborted) return;
-      const visible = results.flat();
-      if (visible.some((group) => !group.tools.length) && attempt < 3) {
-        timer = window.setTimeout(() => void load(attempt + 1).catch(fail), 3000);
+
+      const accounts = result.connector.accounts;
+      const current =
+        accounts.find((item) => item.id === preferred) ??
+        accounts.find((item) => item.usable && accountInstallation(item, installs)) ??
+        accounts[0];
+      setPage({ detail: result, installs, accountId: current?.id });
+      setAccessEnabled(undefined);
+      setTools(undefined);
+      const install = accountInstallation(current, installs);
+      if (
+        !current?.usable ||
+        current.grant_revoked ||
+        current.status === 'reauth_required' ||
+        !install ||
+        !['ready', 'degraded'].includes(install.status) ||
+        install.desired_state !== 'enabled'
+      ) {
+        setError(t('reviewInHome'));
+        setLoading(false);
         return;
       }
-      setGroups(visible);
-      if (!visible.length) setError(t('reviewInHome'));
-      else if (visible.some((group) => !group.tools.length))
-        setError(home('couldntLoadToolsAfterThreeRetries'));
+      const path = root(install.id);
+      const access = await appRequest<HomeConnectorBeingAccess>(
+        connection,
+        path + '/being-access',
+        signal,
+      );
+      if (signal.aborted) return;
+      if (access.being_profile_id !== profile) throw Error();
+      setAccessEnabled(access.enabled);
+      if (!access.enabled) {
+        setError(t('reviewInHome'));
+        setLoading(false);
+        return;
+      }
+      async function read(attempt: number) {
+        const rows = await appRequest<HomeConnectorTool[]>(
+          connection,
+          path + '/connector-tools',
+          signal,
+        );
+        if (signal.aborted) return;
+        const visible = rows.filter((tool) => tool.connection_id === current?.id);
+        if (!visible.length && attempt < 3) {
+          timer = window.setTimeout(() => void read(attempt + 1).catch(fail), 3000);
+          return;
+        }
+        setTools(visible);
+        if (!visible.length) setError(home('couldntLoadToolsAfterThreeRetries'));
+        setLoading(false);
+      }
+      await read(0);
     }
     function fail() {
-      if (!signal.aborted) setError(home('couldntLoadToolSettings'));
+      if (signal.aborted) return;
+      setTools(undefined);
+      setError(home('couldntLoadToolSettings'));
+      setLoading(false);
     }
-    void load(0).catch(fail);
+    void load().catch(fail);
     return () => {
       clearTimeout(timer);
       active.current = null;
       controller.abort();
     };
-  }, [kit, scope.profile, scope.connection]);
+  }, [kit.release_id, profile, connection, revision, preferred]);
 
-  async function toggle(id: string, tool: HomeConnectorTool) {
+  const candidates = tools?.filter((tool) => !tool.enabled && tool.account_authorized) ?? [];
+  async function disconnect() {
     const signal = active.current?.signal;
-    if (!signal) return;
+    if (!signal || busy || loading || !page || !disconnecting) return;
+    setDisconnecting(false);
+    changed.current = true;
+    setSaving('disconnect');
+    setDisconnectError('');
+    try {
+      await disconnectApp(scope, page.detail, requests.current, signal);
+      if (!signal.aborted) back(true);
+    } catch {
+      if (signal.aborted) return;
+      setSaving(undefined);
+      setPage(undefined);
+      setTools(undefined);
+      refresh();
+      setDisconnectError(home('partialDisconnect'));
+    }
+  }
+
+  async function toggle(target: HomeConnectorTool | HomeConnectorTool[]) {
+    const signal = active.current?.signal;
+    if (!signal || busy || loading || !installation || !account) return;
+    const batch = Array.isArray(target);
+    const rows = batch ? target : [target];
+    if (
+      !rows.length ||
+      rows.some((row) => row.connection_id !== account.id || !tools?.includes(row))
+    )
+      return;
     setConfirmation(undefined);
-    setBusy(true);
+    setSaving(batch ? 'all' : 'one');
     setError('');
     try {
-      const me = await appIdentity(scope.connection, signal);
-      if (me.user.id !== scope.account || me.being?.id !== scope.profile) throw Error();
-      const input: HomeConnectorToolChange = {
+      const me = await appIdentity(connection, signal);
+      if (me.user.id !== scope.account || me.being?.id !== profile) throw Error();
+      const changes = rows.map((tool): HomeConnectorToolChange => ({
         component_id: tool.component_id,
         connection_id: tool.connection_id,
         export: tool.export,
         contract_digest: tool.contract_digest,
         expected_revision: tool.revision,
-        being_profile_id: scope.profile,
+        ...(!batch && { being_profile_id: profile }),
         request_id: crypto.randomUUID(),
         enabled: !tool.enabled,
         confirm_write: !tool.enabled && !tool.read_only,
-      };
-      const next = await appRequest<HomeConnectorTool>(
-        scope.connection,
-        root(id) + '/connector-tools',
-        signal,
-        'PUT',
-        input,
-      );
-      if (
-        next.component_id !== tool.component_id ||
-        next.export !== tool.export ||
-        next.connection_id !== tool.connection_id ||
-        next.enabled !== input.enabled
-      )
-        throw Error();
-      setGroups((current) =>
-        current?.map((group) => ({
-          ...group,
-          tools: group.tools.map((row) => (row === tool ? next : row)),
-        })),
+      }));
+      const path = root(installation.id) + '/connector-tools';
+      const updated = batch
+        ? await appRequest<HomeConnectorTool[]>(connection, path + '/enable-all', signal, 'POST', {
+            tools: changes,
+          })
+        : [await appRequest<HomeConnectorTool>(connection, path, signal, 'PUT', changes[0])];
+      if (signal.aborted) return;
+      const updates = new Map(updated.map((row) => [toolKey(row), row]));
+      if (rows.some((row) => updates.get(toolKey(row))?.enabled !== !row.enabled)) throw Error();
+      const requested = new Set(rows);
+      setTools((current) =>
+        current?.map((row) => (requested.has(row) ? updates.get(toolKey(row))! : row)),
       );
     } catch {
       if (!signal.aborted) setError(home('couldntLoadToolSettings'));
     } finally {
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) setSaving(undefined);
     }
   }
+
   return (
-    <>
-      <div className="home-sections">
-        <button onClick={back}>‹ {common('back')}</button>
-        <strong>{kit.name}</strong>
-        <a href={installURL(scope.connection, kit.release_id)} rel="noreferrer" target="_blank">
-          {t('manageApp')} ↗
-        </a>
+    <div className="connector-settings web-app-detail">
+      <div className="connector-detail">
+        <div className="connector-detail-heading">
+          <button
+            className="web-app-back"
+            type="button"
+            aria-label={t('backToApps')}
+            title={t('backToApps')}
+            onClick={() => back(changed.current)}
+            disabled={busy}
+          >
+            <Icon
+              className="connector-line-icon"
+              name="chevron-left-20"
+              width="22"
+              height="22"
+              aria-hidden="true"
+            />
+          </button>
+          <ConnectorIcon name={app.name} iconURL={kit.icon_url} />
+          <div className="connector-detail-name">
+            <h3>{detail?.name || app.name}</h3>
+            <div className="connector-runtime-tabs" aria-label={home('runtime')}>
+              <span className="connector-runtime-tab">{home('cloud')}</span>
+            </div>
+          </div>
+          <div className="connector-detail-actions">
+            <button
+              className="connector-refresh"
+              aria-label={home('refreshConnectionStatus')}
+              disabled={busy || loading}
+              onClick={refresh}
+            >
+              <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
+            </button>
+            {!!detail?.accounts.length && (
+              <button
+                type="button"
+                className="danger"
+                disabled={busy || loading}
+                onClick={() => setDisconnecting(true)}
+              >
+                {home('disconnect')}
+              </button>
+            )}
+          </div>
+        </div>
+        {app.description && <p className="connector-detail-description">{app.description}</p>}
+        {page && !!detail?.accounts.length && (
+          <section className="connector-account">
+            <h4>{home('account')}</h4>
+            <div className="connector-accounts">
+              {detail.accounts.map((item) => {
+                const installed = accountInstallation(item, page.installs);
+                const { active: connected, label } = connectorAccountStatus(
+                  item,
+                  installed,
+                  item.id === selected && accessEnabled === false,
+                );
+                return (
+                  <div key={item.id} className="connector-account-entry">
+                    <button
+                      type="button"
+                      className="connector-account-row"
+                      aria-pressed={selected === item.id}
+                      disabled={busy || loading}
+                      onClick={() => {
+                        if (selected === item.id) return;
+                        setTools(undefined);
+                        setPreferred(item.id);
+                        refresh();
+                      }}
+                    >
+                      <span className="connector-account-name">
+                        {item.display_name || 'default'}
+                      </span>
+                      <strong
+                        className={connected && !item.grant_revoked ? undefined : 'is-disconnected'}
+                      >
+                        {item.grant_revoked ? home('reconnectNeeded') : label}
+                      </strong>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+        {disconnectError && (
+          <p className="form-error" role="alert">
+            {disconnectError}
+          </p>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        {!detail && loading && <p role="status">{t('connecting')}</p>}
+        {detail && (
+          <ConnectorResources
+            key={selected}
+            kit={app}
+            detail={detail}
+            account={account}
+            installation={installation}
+            busy={busy || loading}
+            tools={tools}
+            toolsLoading={loading}
+            toolsError=""
+            enablingAll={saving === 'all'}
+            toolBusy={idleTools}
+            onLoadTools={refresh}
+            onEnableAll={
+              candidates.length
+                ? () =>
+                    candidates.some((tool) => !tool.read_only)
+                      ? setConfirmation(candidates)
+                      : void toggle(candidates)
+                : undefined
+            }
+            onToggleTool={(_, tool) =>
+              !tool.enabled && !tool.read_only ? setConfirmation(tool) : void toggle(tool)
+            }
+          />
+        )}
       </div>
-      {error && <p role="alert">{error}</p>}
-      {!groups && !error && <p role="status">{t('connecting')}</p>}
-      {!!groups?.length && (
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={home('searchTools')}
-          aria-label={home('searchTools')}
-        />
+      {disconnecting && detail && (
+        <Dialog
+          open
+          aria-labelledby="web-disconnect-title"
+          aria-describedby="web-disconnect-description"
+          onClose={() => setDisconnecting(false)}
+        >
+          <div className="dialog-heading">
+            <h2 id="web-disconnect-title">{home('confirmDisconnection')}</h2>
+          </div>
+          <div className="dialog-body" id="web-disconnect-description">
+            <strong>{detail.name || app.name}</strong>
+            <p>{home('disconnectAccounts', { length: detail.accounts.length })}</p>
+          </div>
+          <div className="dialog-footer">
+            <button autoFocus onClick={() => setDisconnecting(false)}>
+              {common('cancel')}
+            </button>
+            <button className="primary" onClick={() => void disconnect()}>
+              {home('confirmDisconnect')}
+            </button>
+          </div>
+        </Dialog>
       )}
-      {groups?.map((group) => (
-        <section key={group.id + '/' + group.connectionId}>
-          <h3>
-            {group.name} · {common('tools')} {group.tools.filter((tool) => tool.enabled).length}/
-            {group.tools.length}
-          </h3>
-          {group.tools
-            .filter((tool) =>
-              (tool.export + ' ' + tool.description)
-                .toLowerCase()
-                .includes(search.trim().toLowerCase()),
-            )
-            .map((tool) => (
-              <div className="home-app-row" key={tool.component_id + '/' + tool.export}>
-                <div>
-                  <strong>{tool.export}</strong>
-                  <p>{tool.description}</p>
-                  {!tool.read_only && <small>{home('canModifyThirdPartyData')}</small>}
-                </div>
-                <button
-                  role="switch"
-                  aria-label={tool.export}
-                  aria-checked={tool.enabled}
-                  disabled={busy || !tool.account_authorized}
-                  onClick={() =>
-                    !tool.enabled && !tool.read_only
-                      ? setConfirmation({ id: group.id, tool })
-                      : void toggle(group.id, tool)
-                  }
-                />
-              </div>
-            ))}
-        </section>
-      ))}
       {confirmation && (
         <Dialog open aria-labelledby="web-write-title" onClose={() => setConfirmation(undefined)}>
           <div className="dialog-heading">
             <h2 id="web-write-title">{home('enableWriteTools')}</h2>
           </div>
           <div className="dialog-body">
-            {confirmation.tool.export} · {home('canModifyThirdPartyData')}
+            {Array.isArray(confirmation)
+              ? home('enableToolsConfirm', {
+                  length: confirmation.length,
+                  writes: confirmation.filter((tool) => !tool.read_only).length,
+                })
+              : confirmation.export + ' · ' + home('canModifyThirdPartyData')}
           </div>
           <div className="dialog-footer">
             <button onClick={() => setConfirmation(undefined)}>{common('cancel')}</button>
-            <button
-              className="primary"
-              onClick={() => void toggle(confirmation.id, confirmation.tool)}
-            >
+            <button className="primary" onClick={() => void toggle(confirmation)}>
               {home('confirmEnableTools')}
             </button>
           </div>
         </Dialog>
       )}
-    </>
+    </div>
   );
 }

@@ -1,3 +1,5 @@
+@use '../../desktop/renderer/shared/styles/options-icon';
+
 .web-main {
   flex: 1;
   display: flex;
@@ -154,7 +156,17 @@
     color: var(--secondary);
   }
 }
+#web-settings-menu .options-icon,
+#web-mobile-nav .drawer-account .options-icon,
+#web-mobile-nav #drawer-more .options-icon {
+  @include options-icon.icon;
+}
+
 #web-settings-menu {
+  .options-trailing {
+    margin-inline-start: auto;
+    color: var(--secondary);
+  }
   top: auto;
   bottom: 12px;
   width: 224px;

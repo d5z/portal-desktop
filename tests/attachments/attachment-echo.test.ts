@@ -43,6 +43,43 @@ beforeEach(() => {
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
 async function start(){const state=new ChatState();const runtime=createChatRuntime(state);const starting=runtime.start();await vi.advanceTimersByTimeAsync(50);await starting;await vi.advanceTimersByTimeAsync(0);return {state,runtime};}
 describe('desktop attachment queue and echo',()=>{
+  it('keeps one photo bubble when history only echoes its caption, without swallowing a repeat', async () => {
+    const {state,runtime}=await start();
+    try {
+      await runtime.send('描述图片',[{...file(),name:'photo.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(0);
+      const caption={role:'user',content:'描述图片',scene_id:'room',at:new Date().toISOString()};
+      history=[{...caption,seq:1},{...caption,seq:2}];
+      const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
+      expect(posts).toHaveLength(1);
+      expect(state.items.filter(i=>i.kind==='message' && i.role==='user')).toMatchObject([
+        {historySeq:1,attachmentRef:posts[0].scene_meta.client_ref,attachmentUploads:[{name:'photo.png'}]},
+        {historySeq:2,text:'描述图片'},
+      ]);
+    } finally {runtime.dispose();}
+  });
+
+  it('ignores older, other-room and conflicting image receipts before a caption-only echo', async () => {
+    const {state,runtime}=await start();
+    try {
+      await runtime.send('caption',[{...file(),name:'photo.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(0);
+      const row={role:'user',content:'caption',scene_id:'room'};
+      history=[
+        {...row,seq:1,at:new Date(Date.now()-180000).toISOString()},
+        {...row,seq:2,scene_id:'other'},
+        {...row,seq:3,scene_meta:{client_ref:'img_'+crypto.randomUUID()}},
+        {...row,seq:4,content:posts[0].content},
+      ];
+      const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
+      const items=state.items.filter(i=>i.kind==='message' && i.role==='user');
+      expect(items).toHaveLength(4);
+      expect(items.find(i=>i.kind==='message' && i.attachmentUploads)).toMatchObject({
+        historySeq:4,attachmentRef:posts[0].scene_meta.client_ref,
+      });
+    } finally {runtime.dispose();}
+  });
+
   it('matches a same-caption image receipt by its client reference after a rejection', async () => {
     const {state,runtime}=await start();
     try {

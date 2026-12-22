@@ -1,3 +1,4 @@
+import { useSwipe } from './swipe';
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
 import { activeDesktopTheme, defaultThemes, readBeingThemeProposal } from '../desktop/shared/theme';
 import { BeingOrb } from '../desktop/renderer/app/components/being-orb';
@@ -14,7 +15,7 @@ import { t } from './locales';
 import { t as sharedText } from '../desktop/shared/locales/common';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { installWebViewport } from './viewport';
 import { HomePanel } from './home-panel';
 import { Town } from '../desktop/renderer/town/page';
@@ -24,6 +25,7 @@ import { TownAuth } from '../desktop/renderer/town/components/auth';
 import { TownComposer } from '../desktop/renderer/town/components/composer';
 import { SceneStore } from '../desktop/renderer/shared/models/scene';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
+import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
 import { createTownAPI } from './town-api';
 import {
@@ -37,6 +39,7 @@ import {
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
 import { editScenes, loadScenes, type WebScenes } from './scenes';
+import { SbsControl } from '../desktop/renderer/shared/components/sbs-control';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
 import { isChatSceneActivityMap } from '../desktop/shared/chat/activity';
@@ -70,14 +73,21 @@ const places = localized(() => [
   ['scrolls', commonText('scrolls')],
   ['kits', t('groveMarketplace')],
 ]);
+const inactiveTown = new Store();
 const readRoute = () => {
   const [view, id] = location.hash.slice(1).split('/');
+  if (workspaceSize() === 'phone' && view !== 'settings') return { view: 'chat', id: undefined };
   return {
     view: places().some(([key]) => key === view) ? view : 'chat',
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
   };
 };
-const workspaceSize = () => (innerWidth >= 1024 ? 'wide' : innerWidth > 760 ? 'tablet' : 'phone');
+const workspaceSize = () =>
+  innerWidth >= 1024
+    ? 'wide'
+    : matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)').matches
+      ? 'phone'
+      : 'tablet';
 
 export function WebApp({
   installation,
@@ -146,6 +156,16 @@ export function WebApp({
   );
 }
 
+function dismissNavigationPopovers() {
+  document
+    .querySelectorAll<HTMLElement>(
+      '.web-rail-popover:popover-open, .web-chat-scene :popover-open, .web-scene-toolbar :popover-open',
+    )
+    .forEach((menu) => {
+      menu.hidePopover();
+    });
+}
+
 function Workspace({
   letterEntry,
   installation,
@@ -176,6 +196,7 @@ function Workspace({
   const [splitOpen, setSplitOpen] = useState(true);
   const [size, setSize] = useState(workspaceSize);
   const wide = size === 'wide';
+  const phone = size === 'phone';
   // Only an explicitly opened or used panel follows the user into overlay mode.
   const [homeOpen, setHomeOpen] = useState<boolean>();
   const homeTrigger = useRef<HTMLButtonElement>(null);
@@ -192,12 +213,12 @@ function Workspace({
   };
   const [pairPrompt, setPairPrompt] = useState<string>();
   useEffect(() => {
+    if (phone) return;
     void loadTownConnection()
       .then((value) => setPairPrompt(pairingPrompt(value)))
       .catch(() => {});
-  }, []);
+  }, [phone]);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [chatActions, setChatActions] = useState(false);
   const [refreshId, setRefreshId] = useState('');
   const refreshRef = useRef('');
   refreshRef.current = refreshId;
@@ -212,6 +233,10 @@ function Workspace({
   const [sceneError, setSceneError] = useState('');
   const [chatSource, setChatSource] = useState('');
   const [wake, setWake] = useState<boolean>();
+  const [wakeUnavailable, setWakeUnavailable] = useState(false);
+  const [wakeActivity, setWakeActivity] = useState<{ origin: string; phase?: string }>();
+  const [sceneWake, setSceneWake] = useState<{ sceneId: string; show: boolean }>();
+  const [allScenes, setAllScenes] = useState(false);
   const [wakeBusy, setWakeBusy] = useState(false);
   const [chatPanel, setChatPanel] = useState<string | null>(null);
   const [sceneSwitching, setSceneSwitching] = useState(false);
@@ -220,7 +245,6 @@ function Workspace({
   const revisionRef = useRef('');
   const {
     colorScheme: theme,
-    setTheme,
     desktopPalette,
     readingSize,
     chatLayout,
@@ -230,13 +254,17 @@ function Workspace({
   const palette = desktopPalette === defaultThemes[theme] ? undefined : desktopPalette;
   const bindings = useShortcutBindings();
   const initialHistoryLimit = useEffectEvent(() => chatHistoryLimit);
+  const wakeDisabled = wakeBusy || status !== 'online' || sceneSwitching;
   const toggleWake = () => {
+    if (wakeDisabled || wake === undefined) return;
     setWakeBusy(true);
     post({ type: 'beings:sbs-toggle' });
   };
   const frame = useRef<HTMLIFrameElement>(null);
-  const notify = (message: unknown) =>
-    setToast(message instanceof Error ? message.message : String(message));
+  const notify = useCallback(
+    (message: unknown) => setToast(message instanceof Error ? message.message : String(message)),
+    [setToast],
+  );
   const navigate = (view: string, id?: string) => {
     if (!places().some(([key]) => key === view)) return;
     location.hash = view + (id ? '/' + encodeURIComponent(id) : '');
@@ -269,6 +297,7 @@ function Workspace({
   }, [searchOpen, search, chatSource]);
   const selectScene = (group: WebScenes, historySeq?: number) => {
     setSceneSwitching(true);
+    setAllScenes(group.scope === 'all');
     post({
       type: 'beings:session-select',
       scene: group.scenes.find((scene) => scene.scene_id === group.active),
@@ -278,6 +307,7 @@ function Workspace({
     });
   };
   const showScene = (next: WebScenes, historySeq?: number) => {
+    if (sceneRef.current?.active !== next.active) setSceneWake(undefined);
     sceneRef.current = next;
     setSceneGroup(next);
     selectScene(next, historySeq);
@@ -326,6 +356,10 @@ function Workspace({
     revisionRef.current = '';
     setSceneError('');
     setWake(undefined);
+    setWakeUnavailable(false);
+    setWakeActivity(undefined);
+    setSceneWake(undefined);
+    setAllScenes(false);
     setWakeBusy(false);
     setChatPanel(null);
     setSceneSwitching(false);
@@ -344,7 +378,9 @@ function Workspace({
       setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));
     }
   }, [connection]);
-  const [resources] = useState(() => {
+  const [resources, setResources] = useState<{ town: TownModel; scenes: SceneStore }>();
+  useEffect(() => {
+    if (phone) return;
     const transport = createTownAPI(connection.portalFetch ? connection : undefined);
     const scenes = new SceneStore();
     const town = new TownModel(
@@ -372,11 +408,17 @@ function Workspace({
       () => true,
     );
     town.supportsLocalKits = false;
-    return { transport, town, scenes };
-  });
-  const town = useModel(resources.town);
-  useEffect(() => {
     const stop = town.start();
+    setResources({ town, scenes });
+    return () => {
+      stop();
+      transport.dispose();
+      setResources(undefined);
+    };
+  }, [phone, connection, notify]);
+  const town = phone ? undefined : resources?.town;
+  useModel(town ?? inactiveTown);
+  useEffect(() => {
     const change = () => {
       const page = readRoute();
       setLocation((previous) =>
@@ -385,17 +427,20 @@ function Workspace({
           : { route: page, settingsOpen: false },
       );
     };
+    if (phone)
+      setLocation((prev) =>
+        prev.route.view === 'chat' ? prev : { ...prev, route: { view: 'chat', id: undefined } },
+      );
     window.addEventListener('hashchange', change);
     return () => {
-      stop();
-      resources.transport.dispose();
       window.removeEventListener('hashchange', change);
     };
-  }, [resources, town]);
+  }, [phone]);
   useEffect(() => {
-    resources.scenes.configure(connection.name, connection.endpoint);
+    resources?.scenes.configure(connection.name, connection.endpoint);
   }, [resources, connection]);
   useEffect(() => {
+    if (!town || !resources) return;
     const view =
       route.view === 'directory'
         ? 'town'
@@ -438,6 +483,11 @@ function Workspace({
     const timer = setTimeout(() => setToast(''), 4500);
     return () => clearTimeout(timer);
   }, [toast, setToast]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const canOpenMenu =
+    size === 'phone' && !settingsOpen && !panelOpen && !searchOpen && !creatingScene;
+  useEffect(() => setMenuOpen(false), [route.view, route.id, size, settingsOpen]);
+  useSwipe('.web-main', canOpenMenu && !menuOpen, () => setMenuOpen(true));
   const receive = useEffectEvent((event: MessageEvent) => {
     const data = event.data;
     if (
@@ -449,6 +499,17 @@ function Workspace({
       data.revision !== revisionRef.current
     )
       return;
+    if (data.type === 'beings:chat-pointerdown') {
+      dismissNavigationPopovers();
+      return;
+    }
+    if (
+      data.type === 'beings:mobile-navigation' &&
+      canOpenMenu &&
+      route.view === 'chat' &&
+      !chatPanel
+    )
+      setMenuOpen(true);
     if (data.type === 'beings:apply-theme-proposal') {
       const proposal = readBeingThemeProposal(data.proposal);
       if (!proposal) return;
@@ -523,9 +584,31 @@ function Workspace({
       data.type === 'beings:sbs-state' &&
       (typeof data.enabled === 'boolean' || data.known === false)
     ) {
+      setWakeUnavailable(data.known === false);
       setWake(data.known === false ? undefined : data.enabled);
       setWakeBusy(false);
     }
+    if (data.type === 'beings:sbs-activity') {
+      if (data.origin === null || data.origin === '') setWakeActivity(undefined);
+      else if (typeof data.origin === 'string' && data.origin.length <= 64)
+        setWakeActivity({
+          origin: data.origin,
+          phase: ['thinking', 'working', 'replying'].includes(data.phase) ? data.phase : undefined,
+        });
+    }
+    if (
+      data.type === 'beings:scene-sbs-state' &&
+      typeof data.sceneId === 'string' &&
+      data.sceneId === sceneRef.current?.active &&
+      typeof data.show === 'boolean'
+    )
+      setSceneWake({ sceneId: data.sceneId, show: data.show });
+    if (
+      data.type === 'beings:history-scope-state' &&
+      (data.sceneId === undefined || data.sceneId === sceneRef.current?.active) &&
+      (data.scope === 'current' || data.scope === 'all')
+    )
+      setAllScenes(data.scope === 'all');
     if (data.type === 'beings:open-settings') navigate('settings');
     if (data.type === 'beings:chat-search') openSearch();
     if (data.type === 'beings:home-chat') navigateTab('chat');
@@ -551,7 +634,7 @@ function Workspace({
             sceneRef.current?.scenes.some((scene) => scene.scene_id === entry.sceneId),
         ),
       );
-    if (data.type === 'beings:scene-draft-result' && !resources.town.receiveContactDraft(data))
+    if (data.type === 'beings:scene-draft-result' && !town?.receiveContactDraft(data))
       notify(data.ok ? t('quoteAddedToYourDraft') : t('finishYourCurrentDraftBeforeAdding'));
     if (
       data.type === 'beings:scene-select' &&
@@ -568,7 +651,11 @@ function Workspace({
   });
   useEffect(() => {
     window.addEventListener('message', receive);
-    return () => window.removeEventListener('message', receive);
+    window.addEventListener('blur', dismissNavigationPopovers);
+    return () => {
+      window.removeEventListener('message', receive);
+      window.removeEventListener('blur', dismissNavigationPopovers);
+    };
   }, []);
   const title = places().find(([key]) => key === route.view)?.[1] || t('chat');
   const activeTab = primaryTab(route.view);
@@ -587,10 +674,29 @@ function Workspace({
     sceneGroup?.generatedMainTitle && currentScene === sceneGroup.scenes[0]
       ? sharedText('mainChat')
       : currentScene?.scene_meta.scene_label;
+  const picker = sceneGroup &&
+    (sceneGroup.scenes.length > 1 || appearance.sceneCreationEnabled) && (
+      <ChatHistoryPicker
+        key={connection.endpoint}
+        sessions={sceneGroup.scenes}
+        mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
+        current={sceneGroup.active}
+        activity={sceneActivity}
+        select={openHistory}
+        remove={(id) => updateScenes({ remove: id })}
+        onCreate={appearance.sceneCreationEnabled ? () => setCreatingScene(true) : undefined}
+        disabled={sceneSwitching}
+      />
+    );
+  const visibleScene = sceneWake?.sceneId === sceneGroup?.active ? sceneWake : undefined;
   const openSettings = (tab: string) => {
     if (!wide && panelOpen) closeHome();
     setSettingsTab(tab);
     navigate('settings');
+  };
+  const about = (action: 'being' | 'privacy') => {
+    navigate('chat');
+    post({ type: 'beings:chat-action', action });
   };
   const signOut = () => {
     try {
@@ -610,29 +716,67 @@ function Workspace({
       data-view={route.view}
       data-chat-panel={route.view === 'chat' ? chatPanel : undefined}
     >
-      <WebRail
-        active={route.view}
-        canReturnToMainChat={
-          !sceneSwitching && (route.view !== 'chat' || currentScene !== sceneGroup?.scenes[0])
-        }
-        reread={reread}
-        signOut={logout ?? signOut}
-        about={(action) => {
-          navigate('chat');
-          post({ type: 'beings:chat-action', action });
-        }}
-        name={displayName || connection.name || 'Being'}
-        navigate={navigateTab}
-        searchOpen={searchOpen}
-        search={openSearch}
-      />
+      {!phone && (
+        <WebRail
+          active={route.view}
+          canReturnToMainChat={
+            !sceneSwitching && (route.view !== 'chat' || currentScene !== sceneGroup?.scenes[0])
+          }
+          signOut={logout ?? signOut}
+          about={about}
+          name={displayName || connection.name || 'Being'}
+          navigate={navigateTab}
+          searchOpen={searchOpen}
+          search={openSearch}
+        />
+      )}
+      {menuOpen && canOpenMenu && (
+        <MobileNavigation
+          active={route.view}
+          logo={theme === 'dark' ? logoWhite : logo}
+          navigate={navigateTab}
+          close={() => setMenuOpen(false)}
+          search={openSearch}
+          about={about}
+          signOut={logout ?? signOut}
+          refresh={chatSource && !sceneSwitching && !refreshId ? refreshChat : undefined}
+          group={sceneGroup}
+          select={(id) => {
+            openHistory(id);
+            navigate('chat');
+          }}
+          busy={sceneSwitching}
+          create={
+            appearance.sceneCreationEnabled && sceneGroup
+              ? () => {
+                  navigate('chat');
+                  setCreatingScene(true);
+                }
+              : undefined
+          }
+          name={displayName || connection.name || 'Being'}
+          online={status === 'online'}
+        />
+      )}
       <main className="web-main" data-split={split || undefined}>
-        <header className={`ios-header${route.view === 'chat' ? ' compact' : ''}`}>
+        <header className={`ios-header${route.view === 'chat' ? ' web-chat-header' : ''}`}>
           <div>
+            {phone && (
+              <button
+                type="button"
+                className="mobile-menu-trigger"
+                aria-label={t('mainNavigation')}
+                aria-haspopup="dialog"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(true)}
+              >
+                <span />
+              </button>
+            )}
             {canSplit && (
               <SplitChatToggle expanded={split} onToggle={() => setSplitOpen(!splitOpen)} />
             )}
-            {!home && (
+            {!home && !phone && (
               <button
                 className="ios-back"
                 onClick={() => navigate(route.id ? route.view : activeTab)}
@@ -645,16 +789,39 @@ function Workspace({
                 <Icon name="back" size={23} />
               </button>
             )}
-            <div>
-              <h1>{route.view === 'chat' ? displayName || connection.name || 'Being' : title}</h1>
-              {route.view === 'chat' && (
-                <small className="web-connection-state">
-                  <span className={`web-dot ${status === 'online' ? 'online' : ''}`} />
-                  {connectionLabel}
-                </small>
-              )}
-            </div>
+            {route.view !== 'chat' ? (
+              <div>
+                <h1>{title}</h1>
+              </div>
+            ) : (
+              !phone && (
+                <div className="web-chat-scene" title={currentTitle}>
+                  {picker || <span>{currentTitle}</span>}
+                </div>
+              )
+            )}
           </div>
+          {route.view === 'chat' && (
+            <div className="web-chat-identity" title={connectionLabel}>
+              <SbsControl
+                key={connection.endpoint}
+                name={displayName || connection.name || 'Being'}
+                known={wake !== undefined && !wakeDisabled}
+                enabled={wake === true}
+                unavailable={wakeUnavailable || status === 'offline'}
+                origin={wakeActivity?.origin}
+                phase={wakeActivity?.phase}
+                showContent={visibleScene?.show ?? false}
+                allScenes={allScenes}
+                visibilityReady={!!visibleScene && !sceneSwitching}
+                onVisibility={(show) => {
+                  if (!visibleScene || sceneSwitching || allScenes) return;
+                  post({ type: 'beings:scene-sbs', sceneId: visibleScene.sceneId, show });
+                }}
+                onToggle={toggleWake}
+              />
+            </div>
+          )}
           <div className="ios-header-actions">
             {route.view === 'chat' && (
               <button
@@ -681,32 +848,13 @@ function Workspace({
                 <Glyph name="person" />
               </button>
             )}
-            {route.view === 'chat' && (
-              <button
-                className="ios-round-button ios-mobile-chat-menu"
-                aria-haspopup="dialog"
-                aria-expanded={chatActions}
-                aria-label={t('moreChatActions')}
-                onClick={() => setChatActions(true)}
-              >
-                <Icon name="more" />
-              </button>
-            )}
-            {route.view === 'chat' ? null : route.view === 'town' ? (
+            {town && route.view === 'town' && (
               <button
                 className="ios-round-button"
                 aria-label={t('connectTown')}
                 onClick={() => void town.pairing.show()}
               >
                 <Icon name="link" />
-              </button>
-            ) : (
-              <button
-                className="ios-round-button"
-                aria-label={theme === 'light' ? t('switchToDarkMode') : t('switchToLightMode')}
-                onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-              >
-                <Icon name={theme === 'light' ? 'moon' : 'sun'} />
               </button>
             )}
           </div>
@@ -718,23 +866,7 @@ function Workspace({
           hidden={route.view !== 'chat' && !split}
           aria-label={t('beingChat')}
         >
-          {sceneGroup && (sceneGroup.scenes.length > 1 || appearance.sceneCreationEnabled) && (
-            <div className="web-scene-toolbar">
-              <ChatHistoryPicker
-                key={connection.endpoint}
-                sessions={sceneGroup.scenes}
-                mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
-                current={sceneGroup.active}
-                activity={sceneActivity}
-                select={openHistory}
-                remove={(id) => updateScenes({ remove: id })}
-                onCreate={
-                  appearance.sceneCreationEnabled ? () => setCreatingScene(true) : undefined
-                }
-                disabled={sceneSwitching}
-              />
-            </div>
-          )}
+          {(phone || split) && picker && <div className="web-scene-toolbar">{picker}</div>}
           {creatingScene && appearance.sceneCreationEnabled && (
             <SceneCreationForm
               create={(name) => updateScenes({ create: name })}
@@ -755,29 +887,35 @@ function Workspace({
               title={t('beingChat')}
               referrerPolicy="no-referrer"
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-              onLoad={sendPreferences}
+              onLoad={() => {
+                sendPreferences();
+                post({ type: 'beings:sbs-request' });
+                post({ type: 'beings:scene-sbs-request' });
+                post({ type: 'beings:history-scope-request' });
+              }}
             />
           )}
         </section>
-        <section className="ios-scroll-page" hidden={route.view === 'chat'}>
-          {route.view === 'town' && (
-            <TownHome
-              navigate={navigate}
-              paired={town.live?.phase === 'connected'}
-              pair={() => void town.pairing.show()}
-            />
-          )}
-          {route.view === 'discover' && <DiscoverHome navigate={navigate} />}
-          <div id={size === 'phone' ? undefined : 'place-panel'} className="web-town" hidden={home}>
-            <div className="ios-detail-description">
-              {route.view === 'kits'
-                ? t('marketplaceIntro')
-                : definitions()[route.view === 'directory' ? 'town' : route.view]?.description}
+        {town && (
+          <section className="ios-scroll-page" hidden={route.view === 'chat'}>
+            {route.view === 'town' && (
+              <TownHome
+                navigate={navigate}
+                paired={town.live?.phase === 'connected'}
+                pair={() => void town.pairing.show()}
+              />
+            )}
+            {route.view === 'discover' && <DiscoverHome navigate={navigate} />}
+            <div id="place-panel" className="web-town" hidden={home}>
+              <div className="ios-detail-description">
+                {route.view === 'kits'
+                  ? t('marketplaceIntro')
+                  : definitions()[route.view === 'directory' ? 'town' : route.view]?.description}
+              </div>
+              <Town model={town} />
             </div>
-            <Town model={town} />
-          </div>
-        </section>
-        <MobileNavigation active={activeTab} navigate={navigateTab} />
+          </section>
+        )}
       </main>
       {panelOpen && (
         <HomePanel
@@ -811,7 +949,7 @@ function Workspace({
                   role="switch"
                   aria-label={appText('autonomousWake')}
                   aria-checked={wake === true}
-                  disabled={wake === undefined || wakeBusy || status !== 'online'}
+                  disabled={wake === undefined || wakeDisabled}
                   onClick={toggleWake}
                 >
                   <Glyph name="lucide-sun" />
@@ -857,89 +995,14 @@ function Workspace({
           select={setSettingsTab}
           appearance={appearance}
           wake={wake}
-          wakeDisabled={wakeBusy || status !== 'online'}
+          wakeDisabled={wakeDisabled}
           toggleWake={toggleWake}
         />
       )}
-      {!(settingsOpen && settingsTab === 'town') && (
+      {town && !(settingsOpen && settingsTab === 'town') && (
         <TownAuth model={town} pairPrompt={pairPrompt} />
       )}
-      <TownComposer model={town} />
-      <Dialog
-        open={chatActions}
-        onClose={() => setChatActions(false)}
-        id="ios-chat-actions"
-        aria-labelledby="ios-chat-actions-title"
-        dismissOnBackdrop
-      >
-        <div className="dialog-heading">
-          <h2 id="ios-chat-actions-title">{t('chatOptions')}</h2>
-          <button
-            className="close"
-            aria-label={t('closeChatOptions')}
-            onClick={() => setChatActions(false)}
-          />
-        </div>
-        <div className="ios-action-list">
-          <button
-            disabled={refreshDisabled}
-            onClick={() => {
-              setChatActions(false);
-              refreshChat();
-            }}
-          >
-            <Glyph name="refresh" />
-            {refreshId ? t('refreshingChat') : t('refreshChat')}
-          </button>
-          <button
-            onClick={() => {
-              setChatActions(false);
-              setSearchOpen(true);
-            }}
-          >
-            <Icon name="search" />
-            {t('searchChats')}
-          </button>
-          <button
-            onClick={() => {
-              setChatActions(false);
-              openSettings('models');
-            }}
-          >
-            <Icon name="sliders" />
-            {commonText('modelSettings')}
-          </button>
-          <button
-            onClick={() => {
-              setChatActions(false);
-              post({ type: 'beings:chat-action', action: 'being' });
-            }}
-          >
-            <Icon name="info" />
-            {t('aboutBeing')}
-          </button>
-          {reread && (
-            <button
-              onClick={() => {
-                setChatActions(false);
-                reread();
-              }}
-            >
-              <Glyph name="menu-help" />
-              {commonText('rereadLetter')}
-            </button>
-          )}
-          <button
-            onClick={() => {
-              setChatActions(false);
-              (logout ?? signOut)();
-            }}
-          >
-            <Glyph name="menu-sign-out" />
-            {appText('signOut')}
-          </button>
-        </div>
-      </Dialog>
+      {town && <TownComposer model={town} />}
       <Dialog
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
@@ -1089,7 +1152,7 @@ function ConnectionDialog({
             onChange={(event) => setLink(event.target.value)}
             required
           />
-          <p className="field-help">{t('townUsesASeparateIdentityPair')}</p>
+          <p className="field-help town-pair-hint">{t('townUsesASeparateIdentityPair')}</p>
           {error && (
             <p className="form-error" role="alert">
               {error}

@@ -2,10 +2,12 @@ import { portalGuide } from '../../desktop/shared/chat/portal-context';
 import { fitsInlineGuide } from '../../desktop/shared/chat/guide';
 import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { composerCommandQuery, insertComposerCommand, matchingComposerCommands, parseComposerCommands } from '../../desktop/renderer/chat/models/composer-commands';
-import { composerGuide } from '../../desktop/renderer/chat/services/composer-command-context';
+import { availableComposerCommands, composerCommandQuery, feedbackCommandDraft, insertComposerCommand, matchingComposerCommands, parseComposerCommands } from '../../desktop/renderer/chat/models/composer-commands';
+import { composerGuide, feedbackFormat, feedbackGuide } from '../../desktop/renderer/chat/services/composer-command-context';
 import { stripClientMessageContext } from '../../desktop/renderer/chat/services/local-file-context';
-import { ChatState } from '../../desktop/renderer/chat/models/chat';
+import { parseFeedbackDraft } from '../../desktop/shared/chat/feedback';
+import { feedbackReplies } from '../../desktop/renderer/chat/models/feedback-drafts';
+import { ChatState, type Message } from '../../desktop/renderer/chat/models/chat';
 import { createChatRuntime } from '../support/scene-runtime';
 import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
 import { HistoryCache } from '../../desktop/renderer/chat/history/history-cache';
@@ -160,6 +162,78 @@ it('leaves room for the confirmed plan references without generic /work examples
   expect(guide).toContain('portal_work');
   expect(guide).not.toContain('task.create.help');
   expect(guide).not.toContain('run.send');
+});
+
+it('offers feedback only with desktop form support and does not reinterpret historical tokens', () => {
+  expect(fitsInlineGuide(feedbackGuide)).toBe(true);
+  expect(matchingComposerCommands('feed')).toEqual([]);
+  expect(matchingComposerCommands('feed', false, true)).toEqual([]);
+  for (const name of ['fee', 'feed', '反馈', '问题反馈']) {
+    expect(matchingComposerCommands(name, true, true).map(command => command.id)).toEqual(['feed']);
+  }
+  expect(availableComposerCommands(true, true).map(command => command.id)).toContain('feed');
+  expect(availableComposerCommands(true).map(command => command.id)).not.toContain('feed');
+  expect(insertComposerCommand('/fee', 'feed')).toBe('/feed ');
+  expect(insertComposerCommand('图标缺失', 'feed')).toBe('/feed 图标缺失');
+  expect(insertComposerCommand('/feed 图标缺失', 'feed')).toBe('/feed 图标缺失');
+  expect(feedbackCommandDraft('/feed')).toBe('');
+  expect(feedbackCommandDraft('  /FEED  第一行\n第二行')).toBe('第一行\n第二行');
+  expect(feedbackCommandDraft('/反馈 /image 原样保留')).toBe('/image 原样保留');
+  expect(feedbackCommandDraft('/问题反馈 描述')).toBe('描述');
+  expect(parseComposerCommands('/feed /work 示例').commands).toEqual([]);
+  for (const text of ['/feed/path', '/feed.txt', '/feedback', '/work /feed', '聊聊 /feed', '/fee 描述']) {
+    expect(feedbackCommandDraft(text)).toBeUndefined();
+  }
+});
+
+it('restores only a matching completed feedback reply, without treating a follow-up question as draft text', () => {
+  const message = (id: string, role: Message['role'], text: string, fields: Partial<Message> = {}): Message => ({
+    kind: 'message', sceneId: 'main', id, role, text, streaming: false, timestamp: '', label: '', consecutive: false, ...fields,
+  });
+  const rows = [
+    message('a', 'user', '/feed icon'),
+    message('b', 'being', 'update', { proactive: true }),
+    message('c', 'being', 'other', { sceneId: 'other' }),
+    message('d', 'being', 'working', { interim: true }),
+    message('e', 'being', 'draft'),
+    message('f', 'being', 'unrelated'),
+    message('g', 'user', '/feed'),
+    message('h', 'system', 'stopped', { notice: 'stop' }),
+    message('i', 'being', 'after stop'),
+    message('j', 'user', '/feed'),
+    message('k', 'being', 'partial', { persistedFrom: 'partial' }),
+    message('l', 'user', '/feed'),
+    message('m', 'user', 'ordinary question'),
+    message('n', 'being', 'ordinary answer'),
+    message('o', 'user', '/反馈'),
+    message('p', 'being', 'second draft'),
+  ];
+  expect([...feedbackReplies(rows, 'main')]).toEqual([
+    ['e', { notes: 'icon', legacy: 'draft' }], ['p', { notes: '', legacy: 'second draft' }],
+  ]);
+  const draft = {type:'being.feedback',version:1,description:'图标缺失',category:'bug'};
+  const result = feedbackReplies([message('receipt','being',JSON.stringify(draft))], 'main');
+  expect(result.get('receipt')?.draft).toEqual(draft);
+  for (const text of ['你想反馈什么问题或建议？直接描述就好。','要反馈刚才的问题吗？','{"type":"being.feedback"']) {
+    const items=[message('cmd','user','/feed'), message('reply','being',text)];
+    expect(feedbackReplies(items, 'main').get('reply')?.legacy).toBeUndefined();
+  }
+});
+
+it('accepts only the documented v1 feedback fields and rejects actions or account data', () => {
+  const draft={type:'being.feedback',version:1,category:'feature_request',description:'建议支持快捷键'};
+  const json=JSON.stringify(draft);
+  expect(parseFeedbackDraft(json)).toEqual(draft);
+  expect(parseFeedbackDraft('```json\n'+json+'\n```')).toEqual(draft);
+  for(const patch of [{version:2},{type:'other'},{description:1},{category:'unknown'},{email:'test@example.com'},{submit:true},{description:'x'.repeat(65536)}])
+    expect(parseFeedbackDraft(JSON.stringify({...draft,...patch}))).toBeUndefined();
+  for(const value of [json.slice(0,-1),json+' comment','example '+json])expect(parseFeedbackDraft(value)).toBeUndefined();
+  expect(feedbackGuide).toContain('being.feedback');
+  expect(stripClientMessageContext('/feed 图标异常\n\n'+feedbackFormat)).toBe('/feed 图标异常');
+  for (const edited of ['/feed', '/反馈 图标异常', '/FEED\n更新']) {
+    expect(stripClientMessageContext(edited+'\n\n'+feedbackFormat)).toBe(edited);
+  }
+  expect(stripClientMessageContext('保留原文\n\n'+feedbackFormat)).toBe('保留原文\n\n'+feedbackFormat);
 });
 
 it('recognizes only explicit leading slash commands, including aliases and combinations', () => {

@@ -20,6 +20,32 @@ function snapshot(being: string): Snapshot {
   };
 }
 
+it('keeps the active feedback editor when a menu tries to open another form', () => {
+  const app = new AppModel({} as DesktopAPI);
+  const entry = { kind: 'draft' as const, text: 'original', replyId: 'fixture' };
+  app.openFeedback(entry);
+  app.openFeedback();
+  app.openFeedback({ kind: 'message', text: 'other' });
+  expect(app.feedback).toBe(entry);
+  app.closeFeedback();
+  app.openFeedback();
+  expect(app.feedback?.kind).toBe('client');
+});
+
+it.each(['message', 'draft'] as const)('dismisses %s feedback on scene change but keeps standalone feedback', (kind) => {
+  const app = new AppModel({} as DesktopAPI);
+  app.applySnapshot(snapshot('first'));
+  const entry = { kind, text: 'conversation text', replyId: 'fixture' };
+  app.openFeedback(entry);
+  app.applySnapshot(snapshot('first'));
+  expect(app.feedback).toEqual(entry);
+  app.applySnapshot({ ...snapshot('first'), chatScene: snapshot('second').chatScene });
+  expect(app.feedback).toBeUndefined();
+  app.openFeedback();
+  app.applySnapshot(snapshot('first'));
+  expect(app.feedback).toBeDefined();
+});
+
 it('ignores a pending session choice after reconnecting to the same endpoint', async () => {
   let finish!: (state: Snapshot) => void;
   const pending = new Promise<Snapshot>((resolve) => {

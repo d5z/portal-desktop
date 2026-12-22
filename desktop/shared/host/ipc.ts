@@ -139,6 +139,8 @@ export interface DesktopRequests {
 
   'beings:workspace': Desktop['openWorkspace'];
   'beings:logs': Desktop['openLogs'];
+  'beings:feedback-context': Desktop['feedbackContext'];
+  'beings:feedback-window': Desktop['captureFeedbackWindow'];
   'beings:collect-logs': Desktop['collectLogs'];
   'beings:portal-log-reference': Desktop['portalLogReference'];
   'beings:clear-client-cache': Desktop['clearClientCache'];

@@ -16,6 +16,7 @@ export function createReplyWait(
     activity,
     restoredHistory,
     reconcileHistory,
+    refreshHistory,
     checkActiveStream,
     recoverViaHistory,
     publishStreamState,
@@ -23,6 +24,7 @@ export function createReplyWait(
     activity: ReturnType<typeof createStreamActivity>;
     restoredHistory: HistoryOptions['restoredHistory'];
     reconcileHistory: ReturnType<typeof createHistorySync>['reconcileHistory'];
+    refreshHistory(): Promise<void>;
     checkActiveStream(): Promise<NonNullable<ReplyWaitDiagnostics['active']>>;
     recoverViaHistory(source?: 'checked'): Promise<boolean>;
     publishStreamState(): void;
@@ -72,24 +74,20 @@ export function createReplyWait(
     if (!turn.pendingReply) return;
     if (turn.pendingReply.phase !== 'queued') turn.pendingReply.diagnostics.boundary = boundary;
     if (settlePendingReply()) return;
-    if (turn.pendingReply.workLoopStopped && boundary !== 'message-stop') {
-      finishPendingReply();
-      return;
-    }
     // Heart can end a breath during a scene switch without emitting a reply.
     // Keep the submitted request unresolved instead of showing a success check.
     turn.pendingReply.phase = 'reply';
     startCatchUpWatcher();
     publishStreamState();
   }
-  function finishPendingReply(answer?: Message, idle = false) {
+  function finishPendingReply(result: Message | 'no-reply' | 'server-idle' | 'deadline') {
     if (!turn.pendingReply) return;
-    const outcome = answer ? 'done' : turn.pendingReply.workLoopStopped ? 'error' : 'timeout';
-    logReplyWait(
-      outcome === 'done' ? 'replied' : outcome === 'error' ? 'work-loop-stopped' : 'timeout',
-      turn.pendingReply,
-      outcome === 'timeout' ? (idle ? 'server-idle' : 'deadline') : undefined,
-    );
+    const answer = typeof result === 'object' ? result : undefined;
+    const timeout = result === 'server-idle' || result === 'deadline' ? result : undefined;
+    const cutoff = turn.pendingReply.workLoopStopped;
+    const outcome = answer ? 'done' : timeout ? 'timeout' : 'error';
+    const event = cutoff ? 'work-loop-stopped' : 'no-reply';
+    logReplyWait(answer ? 'replied' : timeout ? 'timeout' : event, turn.pendingReply, timeout);
     turn.unresolvedReply = !answer && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
     turn.pendingReply = null;
     stopCatchUpWatcher();
@@ -103,15 +101,19 @@ export function createReplyWait(
         outcome === 'timeout' ? turn.unresolvedReply?.reply.diagnostics : undefined;
       turn.run.replyConfirmed = !!answer;
       turn.run.status = turn.run.outcome = outcome;
-      if (outcome === 'error') {
-        turn.run.label = t('workLoopStopped');
-        turn.run.hint = t('checkWorkReceipts');
+      if (answer) {
+        turn.run.label = t('replied');
+        turn.run.hint = '';
+      } else if (timeout) {
+        turn.run.label = t('waitTimedOutResultUnconfirmed');
+        turn.run.hint = timeout === 'server-idle' ? t('idleTimeout') : t('replyTimeout');
       } else {
-        turn.run.label = answer ? t('replied') : t('waitTimedOutResultUnconfirmed');
-        turn.run.hint = answer ? '' : idle ? t('idleTimeout') : t('replyTimeout');
+        turn.run.label = cutoff ? t('workLoopStopped') : t('noReplyProduced');
+        turn.run.hint = cutoff ? t('checkWorkReceipts') : t('checkBeforeResending');
       }
     }
     turn.settled = true;
+    if (!turn.streaming) activity.hideActivity();
     changed();
   }
   // History rows are ordered by sequence. Once the question has an echo,
@@ -136,6 +138,7 @@ export function createReplyWait(
         inCurrentScene(item, state.currentScene) &&
         !item.streaming &&
         !item.interim &&
+        !item.historyContentError &&
         !reply.baseline.has(item) &&
         !restoredHistory?.has(item) &&
         ((persisted && item.historySeq) ||
@@ -179,29 +182,50 @@ export function createReplyWait(
     const deadline = (reply.waitDeadline ??= Date.now() + CATCH_UP_ABSOLUTE_MAX_MS);
     logReplyWait('started');
     let delay = CATCH_UP_INITIAL_MS;
+    const { diagnostics } = reply;
+    // A 202 follows a shared reader. Its EOF may belong to the previous input.
+    const closed =
+      diagnostics.httpStatus === 200 &&
+      !!diagnostics.boundary &&
+      diagnostics.boundary !== 'message-stop';
+    const streamId = turn.recoveryId;
+    const current = () =>
+      !lifetime.aborted && generation === catchUpGeneration && turn.pendingReply === reply;
     const tick = async () => {
       catchUpTimer = null;
-      if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
-      await reconcileHistory({ preserve: true });
-      // Progress, cancellation, or a new wait may arrive while history loads.
-      if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
-      reply.diagnostics.history = { at: Date.now(), failed: !!state.historyLoadFailed };
-      if (settlePendingReply()) return;
+      if (!current()) return;
       const active = await checkActiveStream();
-      if (generation !== catchUpGeneration || turn.pendingReply !== reply) return;
-      reply.diagnostics.active = active;
-      changed();
-      if (!turn.pendingReply || catchUpTimer) return;
-      if (Date.now() >= deadline) {
-        finishPendingReply();
+      if (!current()) return;
+      diagnostics.active = active;
+      const running = active.state === 'running' && active.streamId === streamId;
+      const ended =
+        closed &&
+        (active.state === 'idle' ||
+          active.state === 'finished' ||
+          (active.state === 'running' && !!streamId && !running));
+      // An in-flight read started before the terminal observation may miss the reply.
+      if (ended) await refreshHistory();
+      else await reconcileHistory({ preserve: true });
+      if (!current()) return;
+      diagnostics.history = { at: Date.now(), failed: state.historyLoadFailed };
+      if (settlePendingReply()) return;
+      if (ended && !state.historyLoadFailed && !turn.streaming && !transport.inFlight) {
+        finishPendingReply('no-reply');
         return;
       }
-      // A live stream may belong to an earlier turn; keep watching queued work.
+      changed();
+      if (!running && Date.now() >= deadline) {
+        finishPendingReply('deadline');
+        return;
+      }
       delay = Math.min(delay * 2, CATCH_UP_MAX_INTERVAL_MS);
-      catchUpTimer = setTimeout(tick, Math.min(delay, Math.max(0, deadline - Date.now())));
+      catchUpTimer = setTimeout(tick, running ? delay : Math.min(delay, deadline - Date.now()));
     };
-    catchUpTimer = setTimeout(tick, Math.min(delay, Math.max(0, deadline - Date.now())));
-    void checkActiveStream();
+    catchUpTimer = setTimeout(
+      tick,
+      closed && reply.workLoopStopped ? 0 : Math.min(delay, Math.max(0, deadline - Date.now())),
+    );
+    if (!closed) void checkActiveStream();
   }
 
   function captureActivity() {
@@ -296,7 +320,7 @@ export function createReplyWait(
       reason: 'server-idle-without-reply',
       idleMs: now - reply.idleSince!,
     });
-    finishPendingReply(undefined, true);
+    finishPendingReply('server-idle');
     publishStreamState();
   }
 

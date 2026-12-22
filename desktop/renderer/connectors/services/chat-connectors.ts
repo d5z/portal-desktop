@@ -26,6 +26,7 @@ import type { AppModel } from '../../app/models/app';
 import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
 
 export type BrowserConnectorClient = Pick<AppModel, 'chatReauthorizationIntents'> & {
+  canConnect: (release: string, detail: HomeConnectorDetail) => boolean;
   verifyPortalBeing?: () => Promise<boolean>;
   resources: ConnectorResources;
   connection: { endpoint: string; being: string };
@@ -233,6 +234,8 @@ async function resolveChatConnectorAction(
       !detail.connector.accounts.some((account) => account.usable)
     )
       return null;
+    if ('resources' in app && !app.canConnect(action.releaseId, detail.connector))
+      return { ...card, status: 'connecting' };
     if ('openAppSettings' in app && operation === 'connect' && current()) {
       app.openAppSettings({ ...detail.app, icon_url: iconURL ?? null });
       return { ...card, status: 'connecting' };

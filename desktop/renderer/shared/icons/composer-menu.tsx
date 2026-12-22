@@ -1,6 +1,7 @@
 import { Icon } from './icon';
 
 export type ComposerMenuIconKind =
+  | 'feed'
   | 'file'
   | 'ui'
   | 'image'
@@ -12,6 +13,7 @@ export type ComposerMenuIconKind =
   | 'connector'
   | 'example';
 const chatIcons = {
+  feed: 'lucide-message-circle-question-mark',
   file: 'chat-upload',
   ui: 'chat-spark',
   image: 'chat-image',
@@ -34,7 +36,7 @@ export function ComposerMenuIcon({
     <span className="composer-menu-icon" data-kind={kind} aria-hidden="true">
       <Icon
         name={
-          chat || kind === 'work' || kind === 'scene' || kind === 'connector'
+          chat || kind === 'feed' || kind === 'work' || kind === 'scene' || kind === 'connector'
             ? chatIcons[kind]
             : `composer-${kind}`
         }

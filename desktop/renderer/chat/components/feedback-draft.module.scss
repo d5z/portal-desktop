@@ -1,0 +1,56 @@
+@media (max-width: 680px) {
+  div:has(> .card) {
+    --chat-text-bubble-max-width: 100%;
+  }
+}
+
+.card {
+  contain-intrinsic-inline-size: var(--chat-content-width, 560px);
+  max-width: 100%;
+  scroll-margin-block: 12px;
+  container-type: inline-size;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-ui);
+  line-height: 24px;
+  color: var(--chat-ink);
+
+  button {
+    margin-inline-start: auto;
+    color: var(--chat-action);
+    background: var(--dialogue-inset);
+    border-radius: var(--radius-sm);
+    padding: 3px 10px;
+    font-size: var(--font-sm);
+    font-weight: 500;
+
+    &:hover:enabled {
+      background: var(--dialogue-edge);
+    }
+
+    &:disabled {
+      color: var(--secondary);
+    }
+  }
+}
+
+.summary {
+  margin-top: 8px;
+  white-space: pre-wrap;
+  line-height: var(--lh-body);
+}
+
+.submitted > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui);
+
+  svg {
+    color: var(--green);
+  }
+}

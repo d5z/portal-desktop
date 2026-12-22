@@ -92,6 +92,6 @@ location ~ ^/app/(auth|api)/ {
 
 ## 能力与验收
 
-独立 Portal 只开放 4 个认证入口、7 个账号操作和 4 个聊天操作。资料库、云电脑、应用、原生附件网关及模型设置需要各自接口开放，不能拿手动 Loom 或用户中心 Cookie 代用。登录后按本人、资格、开通、首次使用的顺序核对。只在用户明确确认后写已读，存量用户直接进入对话。
+独立 Portal 使用具名路由。模型设置通过 Home 的 `portal/api/v1/me/heart/chat/api/llm/` 请求，方法与 Desktop 共用 `llmMethods`。资料库、云电脑、应用、原生附件网关及模型设置需要各自接口开放，不能拿手动 Loom 或用户中心 Cookie 代用。登录后按本人、资格、开通、首次使用的顺序核对。只在用户明确确认后写已读，存量用户直接进入对话。
 
 2026-12-18 只读检查时，DEV 的原生配置和 OpenAPI 正常，OIDC 发现入口返回 200，带本机站点标识的 Portal 会话返回 404 portal_disabled。独立测试 `node tests/portal-login.mjs` 使用本地替身。真实登录、注册、跨端读信、跨标签切号、重启恢复、HTTPS Cookie 和 OSS 网关仍需联调。

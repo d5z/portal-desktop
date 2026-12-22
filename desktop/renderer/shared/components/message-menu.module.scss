@@ -37,6 +37,7 @@
 
 :global(:root[data-chat-host='desktop']) .menu {
   @include chat-menu.surface;
+  @include chat-menu.opaque-surface;
 
   padding: var(--chat-menu-inset);
 }

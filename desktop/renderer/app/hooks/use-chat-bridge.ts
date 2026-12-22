@@ -17,9 +17,11 @@ import {
   runChatConnectorAction,
 } from '../../connectors/services/chat-connectors';
 
+import { HOME_DEV } from '../../../shared/home/api';
 import { ChatHost } from '../../shared/services/chat-host';
 
 export function createChatHost(app: AppModel, source: string) {
+  let pendingFeedback: { id: string; context: string | undefined } | undefined;
   return new ChatHost(source, {
     ready() {
       if (app.chatSource === source) app.frameLoaded();
@@ -30,6 +32,38 @@ export function createChatHost(app: AppModel, source: string) {
       if (fromFloatingComposer && app.floatingComposerOpen)
         void app.run(async () => app.api.showFloatingComposerChat?.());
     },
+    feedback: HOME_DEV
+      ? (text) => {
+          if (app.chatSource === source) app.openFeedback({ kind: 'message', text });
+        }
+      : undefined,
+    requestFeedbackDraft: HOME_DEV
+      ? (fromFloatingComposer) => {
+          if (app.chatSource !== source) return;
+          if (!app.homeState?.authenticated) {
+            void app.homeAction('login');
+            return;
+          }
+          pendingFeedback = { id: crypto.randomUUID(), context: app.homeState.contextVersion };
+          if (fromFloatingComposer && app.floatingComposerOpen)
+            void app.run(async () => app.api.showFloatingComposerChat?.());
+          return pendingFeedback.id;
+        }
+      : undefined,
+    editFeedbackDraft: HOME_DEV
+      ? (replyId, text, category, requestId) => {
+          if (app.chatSource !== source || app.feedback) return;
+          if (
+            requestId &&
+            (pendingFeedback?.id !== requestId ||
+              !app.homeState?.authenticated ||
+              pendingFeedback.context !== app.homeState.contextVersion)
+          )
+            return;
+          pendingFeedback = undefined;
+          app.openFeedback({ kind: 'draft', text, category, replyId });
+        }
+      : undefined,
     edit: app.api.editChat,
     copyText: app.api.copyText,
   });

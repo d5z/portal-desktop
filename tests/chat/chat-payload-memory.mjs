@@ -406,22 +406,41 @@ try {
   assert.ok(!details.includes(1));
   // Hold the file list until its placeholder straddles the reading boundary.
   const placeholder = desktop.locator('[data-history-seq="393"] .attachment-fallback');
-  await desktop.locator('#messages').hover();
+  // Scroll without wheel momentum so only the delayed file response changes
+  // the measured rows. The following pagination tests still use the mouse.
+  const messages = desktop.locator('#messages');
   for (let step = 0; step < 10 && !(await placeholder.count()); step++) {
-    await desktop.mouse.wheel(0, -350);
-    await desktop.waitForTimeout(60);
+    await messages.evaluate(async el => {
+      el.scrollBy({ top: -350, behavior: 'instant' });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
   }
   await placeholder.waitFor();
-  await placeholder.evaluate(async node => {
-    const el = node.closest('#messages');
-    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top
-      - parseFloat(getComputedStyle(el).scrollPaddingTop) + 12;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
   const next = desktop.locator('[data-history-seq="394"]');
-  const y = await next.evaluate(node => node.getBoundingClientRect().top);
+  const { y, mounted } = await messages.evaluate(async el => {
+    const deadline = performance.now() + 10000;
+    let previous, stable = 0;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const node = el.querySelector('[data-history-seq="393"] .attachment-fallback');
+      const reply = el.querySelector('[data-history-seq="394"]');
+      if (!node || !reply) { stable = 0; continue; }
+      const delta = node.getBoundingClientRect().top - el.getBoundingClientRect().top
+        - parseFloat(getComputedStyle(el).scrollPaddingTop) + 12;
+      if (Math.abs(delta) >= 1) {
+        el.scrollTop += delta;
+        stable = 0;
+        continue;
+      }
+      const y = reply.getBoundingClientRect().top;
+      stable = y === previous ? stable + 1 : 0;
+      previous = y;
+      if (stable >= 3) return { y, mounted: !!el.querySelector('[data-history-seq="371"]') };
+    }
+    throw new Error('Attachment placeholder and next reply did not settle at the reading boundary');
+  });
   // Probe beyond the 18 retained neighbours but inside the body prefetch window.
-  assert.equal(await desktop.locator('[data-history-seq="371"]').count(), 0);
+  assert.equal(mounted, false);
   const wasPrefetched = details.includes(371);
   delayedFiles.resolve();
   await desktop.locator('[data-history-seq="393"] .attachment-card').nth(3).waitFor();
@@ -565,6 +584,7 @@ try {
     return runs.length > 0 && runs.length < 20;
   });
   const transcript = tools.locator('#messages');
+  await tools.locator('[data-history-seq="400"]').waitFor();
   await transcript.hover();
   await tools.mouse.wheel(0, -22);
   await tools.waitForFunction(() =>

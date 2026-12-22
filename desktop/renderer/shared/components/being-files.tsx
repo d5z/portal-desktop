@@ -26,6 +26,7 @@ export function HomeFileLink({ path, children }: { path?: string; children: Reac
     <button
       type="button"
       className={styles.link}
+      data-slot="home-file-link"
       disabled={!path || !open}
       title={
         !path

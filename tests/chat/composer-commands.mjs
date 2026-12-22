@@ -43,10 +43,9 @@ try {
   await input.fill('/');
   await picker.waitFor();
   assert.deepEqual(await picker.locator('strong').allTextContents(),
-    ['连接器', '事项', '对话', '出图', '智能 UI', '生成文档', '使用云电脑', 'Subagent']);
+    ['连接器', '对话', '出图', '智能 UI', '生成文档', '使用云电脑', 'Subagent']);
   await input.press('ArrowDown');
-  assert.equal(await picker.getByRole('option', { selected: true }).locator('strong').textContent(), '事项');
-  await input.press('ArrowDown');
+  assert.equal(await picker.getByRole('option', { selected: true }).locator('strong').textContent(), '对话');
   await input.press('ArrowDown');
   await input.press('ArrowDown');
   assert.equal(await picker.getByRole('option', { selected: true }).locator('strong').textContent(), '智能 UI');

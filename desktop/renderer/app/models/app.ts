@@ -15,6 +15,7 @@ import type {
   HomeAction,
   HomeState,
 } from '../../../shared/home/api';
+import type { FeedbackEntry } from '../../home/services/feedback';
 import { WorkModel } from '../../work/models/work';
 import { BeingModel } from '../../chat/models/being-model';
 import { beingModelRequest } from '../../shared/services/being-model';
@@ -80,6 +81,16 @@ export class AppModel extends Store {
   homeState?: HomeState;
   homeBusy?: HomeAction;
   rereading = false;
+  feedback?: FeedbackEntry;
+  openFeedback(entry: FeedbackEntry = { kind: 'client' }) {
+    if (this.feedback) return;
+    this.feedback = entry;
+    this.changed();
+  }
+  closeFeedback = () => {
+    this.feedback = undefined;
+    this.changed();
+  };
   refreshHome = () => {
     void this.api.home
       ?.refresh()
@@ -128,6 +139,8 @@ export class AppModel extends Store {
       state.accountId !== this.homeState?.accountId ||
       state.desktopAccess !== this.homeState?.desktopAccess ||
       state.sessionVersion !== this.homeState?.sessionVersion;
+    if (identityChanged || state.contextVersion !== this.homeState?.contextVersion)
+      this.feedback = undefined;
     this.homeState = state;
     if (identityChanged) {
       this.rereading = false;
@@ -667,6 +680,7 @@ export class AppModel extends Store {
       this.snapshot?.settings.being === next.settings.being,
     );
     const sameChat = sameBeing && this.snapshot?.chatScene?.scene_id === next.chatScene?.scene_id;
+    if (!sameChat && this.feedback && this.feedback.kind !== 'client') this.feedback = undefined;
     if (!sameChat || reload) this.subagentTaskIds = [];
     if (reload || !hasToken || !sameBeing) this.portal.reset();
     reload ||= Boolean(this.snapshot && !sameBeing);

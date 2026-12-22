@@ -125,7 +125,8 @@ test('proxy only permits named resources, checks write origin and preserves PUT 
   assert.equal(await request(path, 'PUT'), 403);
   assert.equal(await request(path, 'PUT', 'https://unrelated.example'), 403);
   assert.equal(await request(path.replace('id-1', 'a%2Fb'), 'GET'), 404);
-  assert.equal(await request('api/v1/me/files', 'GET'), 404);
+  assert.equal(await request('api/v1/me/files', 'PUT'), 405);
+  assert.equal(await request('api/v1/me/files/other', 'GET'), 404);
   assert.equal(await request(path, 'PUT', 'https://web.example'), 204);
   assert.equal(await request('api/v1/me/computer/ensure', 'POST', 'https://web.example'), 204);
   assert.equal(await request('api/v1/me/computer/stop', 'GET'), 405);

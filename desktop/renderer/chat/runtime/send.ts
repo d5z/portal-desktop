@@ -6,6 +6,7 @@ import { chatContent, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/conten
 import type { AttachmentContext } from '../../../shared/chat/guide';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
+import { feedbackFormat } from '../services/composer-command-context';
 import { parseComposerCommands } from '../models/composer-commands';
 import type { Message, ChatState, ChatSendOptions, Attachment } from '../models/chat';
 import type { createStreamActivity } from './stream-activity';
@@ -136,6 +137,7 @@ export function createMessageSender(
       removeMessage(message);
       return send(text, files, {
         isManualRetry: true,
+        feedbackDraftId: target?.feedbackDraftId,
         guide,
         queuedMessage: target ?? undefined,
       });
@@ -252,6 +254,8 @@ export function createMessageSender(
       sendOptions.queuedMessage,
       spliceMsg || `[${files.length} file(s)]`,
     );
+    if (localMessage && sendOptions.feedbackDraftId)
+      localMessage.feedbackDraftId = sendOptions.feedbackDraftId;
     if (!webImageRef) showInlineFiles(localMessage, files, spliceMsg);
     const saveWebImages = attachWebImages(localMessage, files, spliceMsg, webImageRef);
     noteLocalEcho('user', spliceMsg, state.currentScene, localMessage);
@@ -330,7 +334,7 @@ export function createMessageSender(
       return;
     }
     if (res.ok && res.body) {
-      transcript.resetReply();
+      transcript.resetReply(undefined, sendOptions.feedbackDraftId);
       turn.streamId = turn.lastStreamId = null;
       turn.streaming = false;
       setStatus('thinking');
@@ -385,7 +389,12 @@ export function createMessageSender(
     const filesToSend = filesOverride ?? composer.snapshot();
     if (!msg && !filesToSend.length && !sendOptions.attachmentContext) return;
     const sendingScene = { ...state.currentScene };
-    const content = chatContent(msg, filesToSend, homeChat);
+    // Keep the response schema out of the local bubble, outbox and queued edits.
+    const content = chatContent(
+      sendOptions.feedbackDraftId ? msg + '\n\n' + feedbackFormat : msg,
+      filesToSend,
+      homeChat,
+    );
     const webImageRef =
       !state.desktop && !sendOptions.attachmentContext && 'content' in content
         ? (sendOptions.queuedMessage?.attachmentRef ?? 'img_' + crypto.randomUUID())
@@ -452,7 +461,9 @@ export function createMessageSender(
       : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
     if (!webImageRef) showInlineFiles(localMessage, filesToSend, msg);
     const saveWebImages = attachWebImages(localMessage, filesToSend, msg, webImageRef);
-    transcript.resetReply(localMessage?.id);
+    if (localMessage && sendOptions.feedbackDraftId)
+      localMessage.feedbackDraftId = sendOptions.feedbackDraftId;
+    transcript.resetReply(localMessage?.id, localMessage?.feedbackDraftId);
     turn.pendingReply = {
       baseline: replyBaseline,
       submittedAt,
@@ -652,8 +663,7 @@ export function createMessageSender(
     try {
       const result = await consumeChatStream(res);
       if (result === 'done' && turn.pendingReply) {
-        // Reasoning/tool events are not a final reply. Every unresolved EOF
-        // needs a bounded wait, retaining any newer splice request's baseline.
+        // The response ended. Check the original stream and history before releasing the queue.
         removeThinkingIndicator();
         settleReplyBoundary('sse-eof');
       }

@@ -188,6 +188,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     activity,
     restoredHistory: options.restoredHistory,
     reconcileHistory,
+    refreshHistory: history.refreshHistory,
     checkActiveStream,
     recoverViaHistory,
     publishStreamState,
@@ -265,6 +266,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   // Continue at the live cursor and keep the text already rendered.
   function cutoverToReplay(streamId: string, fromSeq: number) {
     cancelPoll();
+    stopCatchUpWatcher();
     turn.reader?.abort();
     turn.reader = null;
     turn.recovery = null;
@@ -628,10 +630,17 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   function replayStream(data: ActiveStream) {
-    if (options.routeReplay?.(data)) return;
+    const direct = turn.pendingReply?.diagnostics.httpStatus === 200;
+    if (!direct && options.routeReplay?.(data)) return;
     if (lifetime.aborted || transport.inFlight || turn.streaming) return;
     // If the stream already finished, its content is in history — skip replay to avoid duplicates
     if (data.finished || (turn.stopped && data.stream_id === turn.recoveryId)) return;
+    // The Being's active slot may already belong to a different breath.
+    // Resume the original cursor without replaying its tool log from scratch.
+    if (direct) {
+      if (data.stream_id === turn.recoveryId) cutoverToReplay(data.stream_id, turn.seq);
+      return;
+    }
     // This runtime may only own the replay transport. Event scene IDs, not
     // the selected desktop scene, determine which runtime has actual work.
     turn.replayTransportOnly = true;

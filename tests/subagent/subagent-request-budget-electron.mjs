@@ -135,13 +135,13 @@ try {
   assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
   const page = await app.firstWindow();
   await page.waitForFunction(() => !!window.beings);
-  await page.evaluate(async ({ endpoint, base, workspace, config }) => {
+  await page.evaluate(async ({ endpoint, base, config }) => {
     const { settings } = await window.beings.snapshot();
-    await window.beings.save({ ...settings, connectionLink: endpoint + '/?token=local-budget-fixture', workspace, portalConfigPath: config,
+    await window.beings.save({ ...settings, connectionLink: endpoint + '/?token=local-budget-fixture', portalConfigPath: config,
       allowExec: true, kitsEnabled: false, permissionMode: 'full-access', autoStart: false, backgroundEnabled: false,
       subagentInherit: false, subagentSetup: { enabled: true, provider: 'portal-custom', api: 'openai-completions',
         model: 'fixture', base_url: base, api_key: 'local-model-fixture', thinking: 'off' } });
-  }, { endpoint, base: origin + '/llm/fixture/v1', workspace, config });
+  }, { endpoint, base: origin + '/llm/fixture/v1', config });
   await page.waitForFunction(async () => (await window.beings.snapshot()).portal.phase === 'connected');
   const scene = await page.evaluate(async () => (await window.beings.snapshot()).chatScene?.scene_id);
   assert.ok(scene);

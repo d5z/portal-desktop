@@ -53,21 +53,87 @@
   width: clamp(58px, 12vw, 90px);
   aspect-ratio: 1.59;
   flex: none;
-  border-radius: 3px;
-  transform: rotate(-3deg);
-  background:
-    linear-gradient(32deg, transparent 47%, #91342655 49%, transparent 51%) left bottom / 51% 80%
-      no-repeat,
-    linear-gradient(-32deg, transparent 47%, #91342655 49%, transparent 51%) right bottom / 51% 80%
-      no-repeat,
-    #c9553b;
-  box-shadow: 0 3px 6px #40130026;
+  border-radius: 1px;
+  transform: rotate(-3.4deg);
+  background: linear-gradient(108deg, #fff2, #1809001f 48%, #210f0306), #e5dac7;
+  box-shadow:
+    0 1px 1px #3d251c40,
+    0 4px 7px -2px #42241142;
+
   &::before {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(#f68a62, #e36243);
-    clip-path: polygon(0 0, 100% 0, 100% 16%, 50% 66%, 0 16%);
+    background: linear-gradient(165deg, #f5eddf, #e5dac7);
+    clip-path: polygon(0 100%, 44% 45%, 56% 45%, 100% 100%);
+  }
+}
+
+.flap {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 1px 1px #371a0f40);
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+  }
+
+  &::before {
+    inset: 0;
+    background: linear-gradient(162deg, #fffaf0, #f7efe1);
+    clip-path: polygon(0 0, 100% 0, 100% 18%, 56% 61%, 53% 63%, 50% 64%, 47% 63%, 44% 61%, 0 18%);
+  }
+
+  &::after {
+    top: 30%;
+    left: 43.5%;
+    width: 13%;
+    aspect-ratio: 36 / 32;
+    background: #943421;
+    mask: url('../../../../resources/branding/tray-black@2x.png') center / contain no-repeat;
+  }
+}
+
+.strip {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 14%;
+  background: repeating-linear-gradient(0deg, #e5dac755 0 0.5px, transparent 0.5px 2px), #fcf6e9;
+  border-bottom: 1px dashed #b8a78f80;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 8%;
+    right: -6%;
+    width: 15%;
+    height: 100%;
+    border-radius: 1px 4px 4px 1px;
+    background: linear-gradient(90deg, #902815, #c34b31 18%, #ad331e);
+    box-shadow: 0 1px 1px #40130040;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 27%;
+    right: -1%;
+    width: 7%;
+    height: 64%;
+    background: #fff3df;
+    clip-path: polygon(
+      0 50%,
+      38% 0,
+      50% 12%,
+      28% 42%,
+      100% 42%,
+      100% 58%,
+      28% 58%,
+      50% 88%,
+      38% 100%
+    );
   }
 }
 
@@ -79,7 +145,7 @@
   content: '';
   position: absolute;
   top: -4px;
-  right: -4px;
+  left: -4px;
   width: 10px;
   height: 10px;
   border-radius: 50%;

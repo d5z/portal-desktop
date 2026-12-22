@@ -14,7 +14,7 @@ export function createModelSettings(
   state: ChatState,
   options: ModelOptions,
   lifetime: AbortSignal,
-  { fetch, apiUrl, homeChat, configHeaders }: ReturnType<typeof createChatTransport>,
+  { fetch, apiUrl, canConfigureSbs, configHeaders }: ReturnType<typeof createChatTransport>,
   { setTimeout, clearTimeout }: ReturnType<typeof createStreamScheduler>,
   changed: () => void,
   effectiveDotClass: () => string,
@@ -138,7 +138,7 @@ export function createModelSettings(
   }
 
   async function toggleSbs() {
-    if (homeChat) return;
+    if (!canConfigureSbs) return;
     if (sbsToggling) return;
     sbsToggling = true;
     try {
@@ -157,7 +157,7 @@ export function createModelSettings(
   }
 
   function loadSbsState(): Promise<boolean | undefined> {
-    if (homeChat) return Promise.resolve(undefined);
+    if (!canConfigureSbs) return Promise.resolve(undefined);
     const owner = options.historyOwner?.();
     if (owner) return owner.loadSbsState();
     // Initial loading and the desktop refresh can ask together. Share that read,

@@ -249,6 +249,8 @@ export function createChatTransport(
     traceNetwork,
     configHeaders,
     homeChat,
+    // Web Portal supports the model routes. Native Home sessions only expose chat.
+    canConfigureSbs: homeSession === null,
     cacheEndpoint,
     get revision() {
       return chatRequestRevision;

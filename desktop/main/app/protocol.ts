@@ -1,4 +1,4 @@
-import { accountMethods } from '../../shared/home/onboarding';
+import { accountMethod } from '../../shared/home/onboarding';
 import { t } from '../locales/app';
 import { localeTag } from '../../shared/i18n';
 import { protocol, session } from 'electron';
@@ -230,7 +230,7 @@ export function createLocalRequestHandler(
       url.hostname === 'desktop' &&
       (url.pathname.startsWith('/api/v1/me/') ||
         url.pathname.startsWith('/api/v1/local-kit-bundles/') ||
-        accountMethods[url.pathname] ||
+        accountMethod(url.pathname) ||
         privacyRoute(url.pathname) ||
         connectorResourceMethods(url.pathname)) &&
       connectors

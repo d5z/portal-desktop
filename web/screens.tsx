@@ -1,7 +1,13 @@
+import { TOWN_ORIGIN } from '../desktop/shared/town/client';
+import { Dialog } from '../desktop/renderer/shared/components/dialog';
+import { t as sharedText } from '../desktop/shared/locales/common';
+import type { WebScenes } from './scenes';
+import { useSwipe } from './swipe';
 import welcome from './portal-welcome.module.scss';
 import { useState } from 'react';
+import { t as homeText } from '../desktop/renderer/locales/home';
 import { t as appText } from '../desktop/renderer/locales/app';
-import { destinations } from '../desktop/renderer/app/components/workspace-options';
+import { destinations, showMoreFeatures } from '../desktop/renderer/app/components/workspace-options';
 import { NavigationIcon } from '../desktop/renderer/shared/icons/navigation';
 import {
   shortcutLabel,
@@ -9,6 +15,7 @@ import {
   shortcutKeys,
   useShortcutBindings,
 } from '../desktop/renderer/shared/shortcuts';
+import { OptionsIcon } from '../desktop/renderer/shared/icons/options-icon';
 import { RailIcon } from '../desktop/renderer/shared/icons/rail';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { localized } from '../desktop/shared/i18n';
@@ -40,7 +47,6 @@ export function WebRail({
   search,
   searchOpen,
   signOut,
-  reread,
   about,
 }: {
   active: string;
@@ -50,7 +56,6 @@ export function WebRail({
   search(): void;
   searchOpen: boolean;
   signOut(): void;
-  reread?: () => void;
   about?: (action: 'being' | 'privacy') => void;
 }) {
   const bindings = useShortcutBindings();
@@ -107,69 +112,73 @@ export function WebRail({
             <NavigationIcon name={glyph} />
           </button>
         ))}
-        <button
-          aria-label={appText('moreFeatures')}
-          title={appText('moreFeatures')}
-          popoverTarget="web-more-pages"
-          data-current={moreActive || undefined}
-        >
-          <RailIcon name="more" />
-        </button>
-        <div id="web-more-pages" className="web-rail-popover" popover="auto">
-          <header>
-            <strong>{appText('moreFeatures')}</strong>
-            <small>{appText('pinFeatures')}</small>
+        {showMoreFeatures && (
+          <>
             <button
-              aria-label={commonText('close')}
+              aria-label={appText('moreFeatures')}
+              title={appText('moreFeatures')}
               popoverTarget="web-more-pages"
-              popoverTargetAction="hide"
+              data-current={moreActive || undefined}
             >
-              <NavigationIcon name="rail-collapse" />
+              <RailIcon name="more" />
             </button>
-          </header>
-          {entries.map(([view, label, glyph]) => {
-            const pinned = pins.includes(view);
-            const action = appText(pinned ? 'unpin' : 'pinToLeft');
-            return (
-              <div className="web-pin-row" key={view}>
+            <div id="web-more-pages" className="web-rail-popover" popover="auto">
+              <header>
+                <strong>{appText('moreFeatures')}</strong>
+                <small>{appText('pinFeatures')}</small>
                 <button
+                  aria-label={commonText('close')}
                   popoverTarget="web-more-pages"
                   popoverTargetAction="hide"
-                  aria-current={active === view ? 'page' : undefined}
-                  onClick={() => navigate(view)}
                 >
-                  <NavigationIcon name={glyph} />
-                  {label}
+                  <NavigationIcon name="rail-collapse" />
                 </button>
-                <button
-                  aria-pressed={pinned}
-                  aria-label={appText('pinAction', { action, label })}
-                  title={action}
-                  onClick={() => {
-                    const next = pinned ? pins.filter((key) => key !== view) : [...pins, view];
-                    setPins(next);
-                    try {
-                      localStorage.setItem('town-web:pins', next.join(','));
-                    } catch {
-                      /* Session only. */
-                    }
-                  }}
-                >
-                  <NavigationIcon name="rail-pin" />
-                </button>
-              </div>
-            );
-          })}
-          <button
-            popoverTarget="web-more-pages"
-            popoverTargetAction="hide"
-            aria-current={active === 'discover' ? 'page' : undefined}
-            onClick={() => navigate('discover')}
-          >
-            <Icon name="discover" size={18} />
-            {t('discover')}
-          </button>
-        </div>
+              </header>
+              {entries.map(([view, label, glyph]) => {
+                const pinned = pins.includes(view);
+                const action = appText(pinned ? 'unpin' : 'pinToLeft');
+                return (
+                  <div className="web-pin-row" key={view}>
+                    <button
+                      popoverTarget="web-more-pages"
+                      popoverTargetAction="hide"
+                      aria-current={active === view ? 'page' : undefined}
+                      onClick={() => navigate(view)}
+                    >
+                      <NavigationIcon name={glyph} />
+                      {label}
+                    </button>
+                    <button
+                      aria-pressed={pinned}
+                      aria-label={appText('pinAction', { action, label })}
+                      title={action}
+                      onClick={() => {
+                        const next = pinned ? pins.filter((key) => key !== view) : [...pins, view];
+                        setPins(next);
+                        try {
+                          localStorage.setItem('town-web:pins', next.join(','));
+                        } catch {
+                          /* Session only. */
+                        }
+                      }}
+                    >
+                      <NavigationIcon name="rail-pin" />
+                    </button>
+                  </div>
+                );
+              })}
+              <button
+                popoverTarget="web-more-pages"
+                popoverTargetAction="hide"
+                aria-current={active === 'discover' ? 'page' : undefined}
+                onClick={() => navigate('discover')}
+              >
+                <Icon name="discover" size={18} />
+                {t('discover')}
+              </button>
+            </div>
+          </>
+        )}
       </div>
       <button
         className="web-options-trigger"
@@ -236,7 +245,7 @@ export function WebRail({
               aria-keyshortcuts={shortcutAria(shortcutKeys('settings', bindings))}
               onClick={() => navigate('settings')}
             >
-              <Glyph name="menu-settings" />
+              <OptionsIcon action="settings" />
               {commonText('settings')}
               <kbd>{shortcutKeys('settings', bindings).slice(0, 1).map(shortcutLabel)}</kbd>
             </button>
@@ -246,18 +255,14 @@ export function WebRail({
                 setHelp(true);
               }}
             >
-              <Glyph name="menu-help" />
+              <OptionsIcon action="help" />
               {appText('chatAndHelp')}
-              <Glyph name="chat-chevron-right" />
+              <span className="options-trailing" aria-hidden="true">
+                ›
+              </span>
             </button>
-            {reread && (
-              <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={reread}>
-                <Glyph name="menu-help" />
-                {commonText('rereadLetter')}
-              </button>
-            )}
             <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={signOut}>
-              <Glyph name="menu-sign-out" />
+              <OptionsIcon action="signOut" />
               {appText('signOut')}
             </button>
           </>
@@ -266,29 +271,183 @@ export function WebRail({
     </nav>
   );
 }
+// Only anonymous public pages. The scrolls API requires a Town identity.
+const publicPages = new Map([
+  ['seeds', '/seeds'],
+  ['embers', '/embers'],
+  ['kits', '/grove'],
+]);
 export function MobileNavigation({
+  logo,
   active,
   navigate,
+  close,
+  search,
+  refresh,
+  about,
+  signOut,
+  group,
+  select,
+  create,
+  name,
+  online,
+  busy,
 }: {
   active: string;
+  logo: string;
   navigate(view: string): void;
+  close(): void;
+  search(): void;
+  refresh?: () => void;
+  about(action: 'being' | 'privacy'): void;
+  signOut(): void;
+  group?: WebScenes | null;
+  select(id: string): void;
+  create?: () => void;
+  name: string;
+  online: boolean;
+  busy: boolean;
 }) {
+  const [more, setMore] = useState(false);
+  useSwipe('#web-mobile-nav', true, close);
+  const run = (action: () => void) => {
+    close();
+    action();
+  };
+  const others = group?.scenes.slice(1).reverse() ?? [];
   return (
-    <nav className="ios-tabbar" aria-label={t('bottomNavigation')}>
-      {tabs().map((tab) => (
-        <button
-          key={tab.view}
-          title={tab.label}
-          aria-label={tab.label}
-          className={active === tab.view ? 'active' : ''}
-          aria-current={active === tab.view ? 'page' : undefined}
-          onClick={() => navigate(tab.view)}
-        >
-          <Icon name={tab.icon} size={24} />
-          <span>{tab.label}</span>
+    <Dialog
+      open
+      onClose={close}
+      id="web-mobile-nav"
+      aria-label={t('mainNavigation')}
+      onClick={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          event.clientX >= event.currentTarget.getBoundingClientRect().right
+        )
+          close();
+      }}
+    >
+      <div className="drawer-top">
+        <strong tabIndex={-1} autoFocus>
+          <img src={logo} alt="" />
+          Being
+        </strong>
+        <button aria-label={t('searchChats')} onClick={() => run(search)}>
+          <Icon name="search" size={24} />
         </button>
-      ))}
-    </nav>
+      </div>
+      <nav aria-label={t('mainNavigation')}>
+        <button
+          disabled={busy}
+          aria-current={
+            active === 'chat' && (!group || group.active === group.scenes[0]?.scene_id)
+              ? 'page'
+              : undefined
+          }
+          onClick={() => run(() => navigate('chat'))}
+        >
+          <Icon name="chat" />
+          {sharedText('mainChat')}
+        </button>
+        {create && (
+          <button disabled={busy} onClick={() => run(create)}>
+            <span className="drawer-plus" aria-hidden="true">
+              +
+            </span>
+            {commonText('newConversation')}
+          </button>
+        )}
+        <section className="drawer-discover">
+          <h3>{t('discover')}</h3>
+          {discover().map(({ view, title, icon }) => {
+            const path = publicPages.get(view);
+            return (
+              path && (
+                <a
+                  key={view}
+                  href={new URL(path, TOWN_ORIGIN).href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Icon name={icon} size={21} />
+                  <span>{title}</span>
+                  <Glyph name="arrow-up-right-16" aria-hidden="true" />
+                </a>
+              )
+            );
+          })}
+        </section>
+        {others.length > 0 && (
+          <section className="drawer-history">
+            <h3>{t('conversations')}</h3>
+            {others.map((scene) => (
+              <button
+                key={scene.scene_id}
+                disabled={busy}
+                aria-current={
+                  active === 'chat' && group?.active === scene.scene_id ? 'page' : undefined
+                }
+                onClick={() => run(() => select(scene.scene_id))}
+              >
+                <span>{scene.scene_meta.scene_label}</span>
+              </button>
+            ))}
+          </section>
+        )}
+      </nav>
+      <footer>
+        {more && (
+          <div id="drawer-more">
+            <button disabled={!refresh} onClick={() => refresh && run(refresh)}>
+              <Icon name="refresh" />
+              {t('refreshChat')}
+            </button>
+            <button onClick={() => run(() => about('being'))}>
+              <Icon name="info" />
+              {t('aboutBeing')}
+            </button>
+            <button onClick={() => run(() => about('privacy'))}>
+              <Glyph name="lucide-shield-check" />
+              {appText('privacy')}
+            </button>
+            <button
+              onClick={() => {
+                if (window.confirm(homeText('signOutConfirm'))) run(signOut);
+              }}
+            >
+              <OptionsIcon action="signOut" />
+              {appText('signOut')}
+            </button>
+          </div>
+        )}
+        <div className="drawer-account">
+          <button
+            className="drawer-profile"
+            aria-expanded={more}
+            aria-controls="drawer-more"
+            onClick={() => setMore(!more)}
+          >
+            <span className="drawer-avatar">
+              {Array.from(name)[0]}
+              <i className={'web-dot' + (online ? ' online' : '')} />
+            </span>
+            <span className="drawer-name">
+              <strong>{name}</strong>
+              <small>{appText('chatAndHelp')}</small>
+            </span>
+            <Icon name="chevron" size={16} />
+          </button>
+          <button
+            aria-label={commonText('settings')}
+            onClick={() => run(() => navigate('settings'))}
+          >
+            <OptionsIcon action="settings" />
+          </button>
+        </div>
+      </footer>
+    </Dialog>
   );
 }
 export function ChatWelcome({

@@ -5,7 +5,13 @@ import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import type { InstallController } from './install';
 
-export function InstallApp({ controller }: { controller: InstallController }) {
+export function InstallApp({
+  controller,
+  townAvailable,
+}: {
+  controller: InstallController;
+  townAvailable: boolean;
+}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [guide, setGuide] = useState(false);
   const [notice, setNotice] = useState('');
@@ -46,7 +52,11 @@ export function InstallApp({ controller }: { controller: InstallController }) {
             >
               <span className="ios-row-copy">
                 <strong>{title}</strong>
-                <small>{state.busy ? t('confirmInYourBrowser') : t('quickAccessHint')}</small>
+                <small>
+                  {state.busy
+                    ? t('confirmInYourBrowser')
+                    : t(townAvailable ? 'quickAccessHint' : 'quickChatHint')}
+                </small>
               </span>
               <Icon name="chevron" size={16} />
             </button>
@@ -78,7 +88,7 @@ export function InstallApp({ controller }: { controller: InstallController }) {
             <img src="./icons/app-192.png" alt={t('beingsTownAppIcon')} />
             <div>
               <strong>{commonText('beingBrand')}</strong>
-              <p>{t('keepYourChatsAndTownNearby')}</p>
+              <p>{t(townAvailable ? 'keepYourChatsAndTownNearby' : 'quickChatHint')}</p>
             </div>
           </div>
           {!controller.secure && (
@@ -92,7 +102,9 @@ export function InstallApp({ controller }: { controller: InstallController }) {
           <p className="field-help">
             {ios ? t('cantFindItCheckEditActions') : t('ifYouCantFindTheInstall')}
           </p>
-          <p className="field-help">{t('standaloneConnectionHint')}</p>
+          <p className="field-help">
+            {t(townAvailable ? 'standaloneConnectionHint' : 'standaloneChatHint')}
+          </p>
         </div>
         <div className="dialog-footer">
           <button className="primary" onClick={() => setGuide(false)}>

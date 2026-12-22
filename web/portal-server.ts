@@ -4,6 +4,7 @@ import { appMethods, computerMethod } from './app-routes';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { homeBase, siteBase } from '../desktop/shared/home/environment';
+import { llmMethods } from '../desktop/shared/llm';
 import { accountMethods, homeChatMethods } from '../desktop/shared/home/onboarding';
 export { attachmentAPI } from './attachment-api';
 
@@ -41,6 +42,7 @@ export function webSettings(dev: boolean, env = process.env, vite = false) {
 export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof webSettings>) {
   if (!sites.length) return;
   const routes = new Map<string, string>([
+    ['api/v1/me/files', 'GET'],
     ['api/v1/me/files/content', 'GET'],
     ['auth/session', 'GET'],
     ['auth/login', 'POST'],
@@ -50,6 +52,11 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
   for (const [path, method] of Object.entries(accountMethods)) routes.set('api' + path, method);
   for (const [path, method] of Object.entries(homeChatMethods))
     routes.set('api/v1/me/heart/chat' + path, method);
+  const modelRoutes = new Map(
+    Object.entries(llmMethods).map(
+      ([path, methods]) => ['api/v1/me/heart/chat' + path, methods] as const,
+    ),
+  );
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const fail = (status: number) => {
       res.writeHead(status, { 'Cache-Control': 'no-store' });
@@ -91,10 +98,12 @@ export function portalServer({ sites, accountBase, clientId }: ReturnType<typeof
       return next();
     }
     const method = routes.get(path) ?? computerMethod(path);
-    const methods: readonly string[] = method ? [method] : appMethods(path);
+    const methods: readonly string[] = method
+      ? [method]
+      : (modelRoutes.get(path) ?? appMethods(path));
     if (!methods.length) return fail(404);
     if (!methods.includes(req.method || '')) return fail(405);
-    const write = req.method === 'POST' || req.method === 'PUT';
+    const write = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH';
     const callback = path === 'auth/callback';
     if (
       (callback &&

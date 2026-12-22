@@ -37,37 +37,10 @@
   margin-left: -10px;
 }
 
-.ios-tabbar {
-  display: none;
-}
-
 .ios-header-actions {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.ios-mobile-chat-menu {
-  display: none;
-}
-
-.ios-action-list {
-  padding: 0 16px 16px;
-}
-
-.ios-action-list button {
-  display: flex;
-  width: 100%;
-  gap: 14px;
-  align-items: center;
-  padding: 18px 8px;
-  border-radius: var(--radius-xs);
-  text-align: left;
-  font-size: var(--font-body);
-}
-
-.ios-action-list button + button {
-  border-top: 1px solid var(--ios-separator);
 }
 
 .ios-scroll-page {

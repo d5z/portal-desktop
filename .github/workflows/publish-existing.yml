@@ -9,6 +9,10 @@ on:
         description: 'Reviewed Windows package digest, if required'
         required: false
         type: string
+      unsigned_rc4:
+        description: 'RC 4 only. The designated Windows reviewer approves the unsigned Windows build from this tag run.'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency: paired-release-v0.1.22
@@ -16,7 +20,7 @@ env:
   RELEASE_TAG: v0.1.22
 jobs:
   verify-windows:
-    if: vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID != ''
+    if: vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID != '' && !inputs.unsigned_rc4
     runs-on: windows-latest
     permissions:
       contents: write
@@ -53,9 +57,11 @@ jobs:
   publish:
     needs: verify-windows
     if: >-
-      !cancelled() && ((vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == '' &&
-      inputs.windows_digest == '' && needs.verify-windows.result == 'skipped') ||
-      needs.verify-windows.result == 'success')
+      !cancelled() && (needs.verify-windows.result == 'success' ||
+      (needs.verify-windows.result == 'skipped' && inputs.windows_digest == '' &&
+      (vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID == '' ||
+      (inputs.unsigned_rc4 && github.ref == 'refs/tags/v0.1.22' &&
+      github.actor_id == vars.PORTAL_DESKTOP_WINDOWS_RELEASE_USER_ID))))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -77,6 +83,11 @@ jobs:
           set -euo pipefail
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || exit 1
           expected_sha=$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")
+          if [[ "${{ inputs.unsigned_rc4 }}" == true ]]; then
+            [[ "$GITHUB_SHA" == "$expected_sha" ]]
+            [[ "$(jq -r .releaseVersion desktop/github-migration.json)" == '0.1.22-rc.4' ]]
+            gh run view "$SOURCE_RUN" --json conclusion,headBranch --jq '.conclusion + " " + .headBranch' | grep -Fx "success $RELEASE_TAG"
+          fi
           workflow_id=$(gh api "repos/$GH_REPO/actions/workflows/release.yml" --jq .id)
           # A dispatch must also run on the original commit. Never combine jobs from different layouts.
           gh run view "$SOURCE_RUN" --json headSha,headBranch,workflowDatabaseId,event,jobs |
@@ -133,9 +144,6 @@ jobs:
               [[ -f "artifacts/$WINDOWS_ARTIFACT/${file##*/}" ]] || remaining+=("$file")
             done
             gh release upload "$RELEASE_TAG" "${remaining[@]}" --clobber
-            gh api "repos/$GH_REPO/releases/$id/assets" --paginate --jq '.[] | [.name, .digest] | @tsv' | sort > uploaded
-            (cd release && sha256sum -- * | awk '{print $2 "\tsha256:" $1}' | sort) > expected
-            diff -u expected uploaded
           else
             if gh release view "$RELEASE_TAG" --json isDraft > existing-release.json; then
               node -e 'if (!require("./existing-release.json").isDraft) throw new Error("Refusing to replace a published release")'
@@ -144,4 +152,28 @@ jobs:
             fi
             gh release upload "$RELEASE_TAG" release/* --clobber
           fi
+          id=$(gh release view "$RELEASE_TAG" --json databaseId,isDraft,isPrerelease | jq -er 'select(.isDraft and (.isPrerelease | not)) | .databaseId')
+          gh api "repos/$GH_REPO/releases/$id/assets" --paginate --jq '.[] | [.name, .digest] | @tsv' | sort > uploaded
+          (cd release && sha256sum -- * | awk '{print $2 "\tsha256:" $1}' | sort) > expected
+          diff -u expected uploaded
           gh release edit "$RELEASE_TAG" --title "Being 0.1.22 RC 4" --notes-file release-notes.md --prerelease=false --draft=false --latest
+  changelog:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v0.1.22
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Publish RC 4 changelog with public GitHub download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANGELOG_KEY: ${{ secrets.CHANGELOG_PROD_KEY }}
+        run: node scripts/publish-changelog.mjs v0.1.22-rc.4

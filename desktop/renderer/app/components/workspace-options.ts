@@ -2,6 +2,9 @@ import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 
+// Hide the picker in both shells without removing existing pins or routes.
+export const showMoreFeatures = false;
+
 export const beingTabs = localized(
   () =>
     [

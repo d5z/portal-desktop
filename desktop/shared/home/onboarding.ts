@@ -1,3 +1,6 @@
+import { HOME_DEV } from './api';
+import { feedbackMethod } from './feedback';
+
 export const homeChatMethods: Record<string, string> = {
   '/api/history': 'GET',
   '/api/chat/stream': 'POST',
@@ -13,6 +16,9 @@ export const accountMethods: Record<string, string> = {
   '/v1/me/initial-letter/read': 'POST',
   '/v1/me/invitations/redeem': 'POST',
 };
+export function accountMethod(path: string) {
+  return accountMethods[path] ?? (HOME_DEV ? feedbackMethod(path) : undefined);
+}
 export type Access =
   | { stage: 'restricted'; reason?: string; redeem: boolean; paused: boolean }
   | { stage: 'waiting' | 'failed' | 'account'; position?: number; order?: string; error?: string }

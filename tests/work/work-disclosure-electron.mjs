@@ -97,11 +97,11 @@ try {
   assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
   const page = await app.firstWindow();
   await page.waitForFunction(() => !!window.beings);
-  await page.evaluate(async ({ endpoint, workspace, config }) => {
+  await page.evaluate(async ({ endpoint, config }) => {
     const { settings } = await window.beings.snapshot();
-    await window.beings.save({ ...settings, connectionLink: endpoint + '/?token=local-work-reads-fixture', workspace, portalConfigPath: config,
+    await window.beings.save({ ...settings, connectionLink: endpoint + '/?token=local-work-reads-fixture', portalConfigPath: config,
       allowExec: true, kitsEnabled: false, permissionMode: 'full-access', autoStart: false, backgroundEnabled: false });
-  }, { endpoint, workspace, config });
+  }, { endpoint, config });
   const deadline = Date.now() + 15000;
   while (!relay && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
   assert.ok(relay, 'Packaged Portal did not connect');

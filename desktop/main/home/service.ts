@@ -1,4 +1,6 @@
-import { accountAccess, invitation } from '../../shared/home/onboarding';
+import { feedbackLogArchive, feedbackMethod } from '../../shared/home/feedback';
+import { HomeFeedback, type FeedbackLogCollector } from './feedback';
+import { accountAccess, accountMethod, invitation } from '../../shared/home/onboarding';
 import { t } from '../locales/home';
 import {
   browserBlocked,
@@ -80,6 +82,8 @@ export class HomeService {
     private closeWebTools?: () => void,
     private directLoom = () => false,
   ) {}
+  private readonly feedback = new HomeFeedback();
+  collectFeedbackLogs?: FeedbackLogCollector;
   private verifiedSession = -1;
   onAccessReady?: (heart: HomeHeart) => void;
   private requestedConnection?: string;
@@ -135,12 +139,14 @@ export class HomeService {
   }
   update(patch: Partial<HomeState> = {}) {
     const accountId = this.client.accountId || undefined;
+    const contextVersion = `${this.client.sessionVersion}:${this.generation}`;
+    if (contextVersion !== this.state.contextVersion) this.feedback.reset();
     const current = this.state.accountId === accountId ? this.state : { viewer: 'closed' as const };
     this.state = {
       ...current,
       ...patch,
       accountId,
-      contextVersion: `${this.client.sessionVersion}:${this.generation}`,
+      contextVersion,
       authenticated: this.client.authenticated,
       authenticating: this.client.authenticating,
     };
@@ -452,6 +458,15 @@ export class HomeService {
       this.verifiedSession === this.client.sessionVersion;
     if (!current()) return new Response(null, { status: 409 });
     const path = new URL(request.url).pathname;
+    if (accountMethod(path) !== request.method) return new Response(null, { status: 405 });
+    if (feedbackMethod(path)) {
+      const scope =
+        request.method === 'GET' && path !== feedbackLogArchive ? 'being:read' : 'account:write';
+      if (this.state.access?.stage !== 'ready' || !this.client.scopes.includes(scope))
+        return new Response(null, { status: 403 });
+      const response = await this.feedback.handle(request, this.client, this.collectFeedbackLogs);
+      return current() ? response : new Response(null, { status: 409 });
+    }
     const input = request.method === 'POST' ? await request.json().catch(() => null) : null;
     if (!current()) return new Response(null, { status: 409 });
     const access = this.state.access;

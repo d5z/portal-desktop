@@ -271,7 +271,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   // Feed real history through the API instead of calling retired DOM globals.
   await page.reload();
   await waitForChatReady(page);
-  await childFrame.waitForFunction(() => document.querySelectorAll('.message.user').length === 13);
+  await childFrame.waitForFunction(() => document.querySelectorAll('.chat-index-tick').length === 13);
   await frame.locator('#input').fill('索引跳转保留的草稿');
   await frame.locator('#messages').hover();
   await page.mouse.wheel(0, -100000);
@@ -279,10 +279,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   await frame.locator('#chat-jump-latest').waitFor();
   assert.equal(await frame.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '索引跳转保留的草稿');
   const readingPosition = await childFrame.evaluate(() => document.querySelector('#messages').scrollTop);
+  const previousCount = await frame.locator('#chat-jump-latest').textContent();
   appendHistory('being', '索引浏览时收到新回复。');
   await page.waitForTimeout(1600); // Pass the attention-refresh debounce.
   await childFrame.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await frame.getByText('索引浏览时收到新回复。', { exact: true }).waitFor();
+  // At the top, the virtualized transcript only mounts the visible rows and a buffer.
+  await childFrame.waitForFunction(count => document.querySelector('#chat-jump-latest').textContent !== count, previousCount);
   await page.waitForTimeout(100);
   assert.equal(await childFrame.evaluate(() => document.querySelector('#messages').scrollTop), readingPosition);
   await openOptions(page);
@@ -312,6 +314,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   assert.equal(await page.locator('#toggle-chat-search').getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('#chat-search-panel').evaluate(el => el.open), false);
   await clickChatControl(page, '#chat-jump-latest');
+  await frame.getByText('索引浏览时收到新回复。', { exact: true }).waitFor();
   await childFrame.waitForFunction(() => {
     const messages = document.querySelector('#messages');
     return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 2;
@@ -391,8 +394,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   app = await launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile } });
   const restored = await app.firstWindow();
   await waitForChatReady(restored);
+  await restored.locator('#chat-frame').getByRole('button', { name: /跳转到提问.*请帮我写一份问候/ }).click();
   await restored.locator('#chat-frame').getByText('本机 Portal 已完成操作。', { exact: false }).waitFor();
-  await restored.locator('#chat-frame').getByRole('button', { name: /跳转到提问.*请帮我写一份问候/ }).waitFor();
   assert.equal(await restored.locator('#chat-frame').getByRole('button', { name: /跳转到提问.*第一项/ }).count(), 1, 'Restart preserves cached history absent from the latest server response');
   assert.equal((await restored.evaluate(() => window.beings.snapshot())).settings.hasToken, true);
   assert.equal(await restored.evaluate(() => window.beings.appearance()), 'dark');

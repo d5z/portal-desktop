@@ -7,7 +7,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   availableComposerCommands,
   insertComposerCommand,
-  type ComposerCommandId,
+  type ComposerToolId,
 } from '../models/composer-commands';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import type { ChatState } from '../models/chat';
@@ -22,7 +22,7 @@ export function ComposerAddMenu({
 }: {
   state: ChatState;
   onUpload?: () => void;
-  onSelect: (command: ComposerCommandId) => void;
+  onSelect: (command: ComposerToolId) => void;
   uploadUnavailable?: string;
   floating?: boolean;
   onReturnFocus?: () => void;
@@ -175,7 +175,7 @@ export function ComposerAddMenu({
             <div role="separator" />
           </>
         )}
-        {availableComposerCommands(state.desktop).map((command) => (
+        {availableComposerCommands(state.desktop, state.canRequestFeedback).map((command) => (
           <button
             key={command.id}
             className="composer-command-main"

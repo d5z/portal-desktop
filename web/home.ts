@@ -80,7 +80,7 @@ export async function homeRequest<T>(
       code: value?.error,
     });
   }
-  return response.json();
+  return response.status === 204 ? {} : response.json();
 }
 
 export async function identity(connection: WebConnection, signal: AbortSignal) {
@@ -191,12 +191,15 @@ export async function catalog(connection: WebConnection, signal: AbortSignal, qu
   return { kits, installations: installed?.items ?? [], installationsAvailable: !!installed };
 }
 
-export async function listFiles(path: string, signal: AbortSignal) {
+export type WorkspaceOwner = Pick<HomeIdentity, 'user' | 'being' | 'lifecycle'>;
+
+export async function listFiles(connection: WebConnection, path: string, signal: AbortSignal) {
   const directory = workspacePath(path, true);
-  const data = await homeRequest<HomeFileList>(
-    '/v1/me/files' + (directory ? '?' + new URLSearchParams({ path: directory }) : ''),
-    signal,
-  );
+  const route = '/v1/me/files' + (directory ? '?' + new URLSearchParams({ path: directory }) : '');
+  const account = connection.portalAccount;
+  const data = account
+    ? await portalRequest(account.portal, 'api' + route, signal, account.user)
+    : await homeRequest<HomeFileList>(route, signal);
   return workspaceListing(data, directory, () => t('homeUnavailable'));
 }
 
@@ -204,7 +207,7 @@ export async function fileBlob(
   connection: WebConnection,
   path: string,
   signal: AbortSignal,
-  before: Pick<HomeIdentity, 'user' | 'being' | 'lifecycle'>,
+  before: WorkspaceOwner,
   preview: boolean,
 ) {
   const safe = workspacePath(path);
@@ -245,7 +248,7 @@ export async function readFile(
   connection: WebConnection,
   path: string,
   signal: AbortSignal,
-  owner?: HomeIdentity,
+  owner?: WorkspaceOwner,
 ) {
   const { blob, ...file } = await fileBlob(
     connection,

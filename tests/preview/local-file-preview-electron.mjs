@@ -120,8 +120,9 @@ try {
   const card = chat.getByRole('button', {name:'预览文件：八字排盘工具.html', exact:true});
   await card.waitFor();
   const cardSize = button => button.evaluate(node => {
-    const {width, height} = node.closest('[data-slot="file-card"]').getBoundingClientRect();
-    return {width, height};
+    // Compare layout pixels, independent of subpixel rounding during hover.
+    const card = node.closest('[data-slot="file-card"]');
+    return { width: card.offsetWidth, height: card.offsetHeight };
   });
   const assertUnavailableLinkStyle = async button => {
     await button.waitFor();
@@ -251,10 +252,12 @@ try {
   if (process.env.LOCAL_FILE_CARD_SCREENSHOT) {
     await chat.locator('.message.being .content').screenshot({path:process.env.LOCAL_FILE_CARD_SCREENSHOT});
   }
-  const originalSize = await cardSize(card);
   await card.click();
   const preview = page.frameLocator('iframe[title="HTML 文件预览"]');
   await preview.getByRole('heading', {name:'当前对话生成的页面'}).waitFor();
+  // Compare all three states with the same preview pane open.
+  await card.hover();
+  const originalSize = await cardSize(card);
   // Refreshing the open preview must invalidate the chat card without a chat
   // focus/click triggering its own independent filesystem check.
   await rm(file);

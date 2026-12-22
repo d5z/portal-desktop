@@ -1,3 +1,4 @@
+import { objectGrant, storageOrigin } from './object-storage';
 import { t } from '../locales/chat';
 import { createHash } from 'node:crypto';
 import { MAX_ATTACHMENT_BYTES, attachmentError } from '../../shared/files/attachments';
@@ -20,41 +21,6 @@ export function attachmentRoute(path: string, method: string) {
   )
     return method === 'GET';
   return method === 'POST' && new RegExp(`^/api/attachments/${id}/parse$`).test(path);
-}
-function base(raw: string) {
-  const url = new URL(raw);
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.pathname !== '/'
-  )
-    throw new Error(t('theAttachmentServiceRequiresAnHttps'));
-  return url.origin;
-}
-function objectGrant(grant: any, method: string) {
-  const url = new URL(grant?.url);
-  const custom = (process.env.PORTAL_ATTACHMENT_OSS_ORIGINS || '')
-    .split(',')
-    .filter(Boolean)
-    .map((x) => base(x.trim()));
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    (url.port && !custom.includes(url.origin)) ||
-    grant.method !== method ||
-    (!/^[a-z0-9-]+\.oss-[a-z0-9-]+\.aliyuncs\.com$/.test(url.hostname) &&
-      !custom.includes(url.origin))
-  )
-    throw new Error(t('untrustedAttachmentStorageAddress'));
-  const headers = new Headers(grant.headers || {});
-  for (const key of headers.keys())
-    if (!/^(content-type|content-md5|content-length|range|x-oss-[a-z0-9-]+)$/.test(key))
-      throw new Error(t('invalidObjectStorageRequestHeader'));
-  return { url: url.href, headers };
 }
 async function bounded(response: Response, limit: number) {
   if (Number(response.headers.get('content-length')) > limit)
@@ -89,8 +55,10 @@ export async function handleAttachment(
   if (connection.authMode === 'relay_header')
     return Response.json({ error: t('attachmentAuthRequired') }, { status: 409 });
   const local = new URL(request.url);
-  const gateway = base(process.env.PORTAL_ATTACHMENT_GATEWAY_URL || 'https://beings.town');
-  const heart = base(process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || 'https://echo.beings.town');
+  const gateway = storageOrigin(process.env.PORTAL_ATTACHMENT_GATEWAY_URL || 'https://beings.town');
+  const heart = storageOrigin(
+    process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || 'https://echo.beings.town',
+  );
   if (
     new URL(connection.endpoint).origin !== heart ||
     (heart !== 'https://echo.beings.town' && !process.env.PORTAL_ATTACHMENT_GATEWAY_URL)
