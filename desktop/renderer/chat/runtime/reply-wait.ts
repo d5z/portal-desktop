@@ -326,9 +326,19 @@ export function createReplyWait(
       turn.run === turn.unresolvedReply.run &&
       (turn.run.outcome === 'timeout' || turn.run.outcome === 'error')
     ) {
-      const answer = findReplyResult(turn.unresolvedReply.reply);
+      const { reply, sendTimeoutNoticeId } = turn.unresolvedReply;
+      if (sendTimeoutNoticeId) {
+        // Without a POST acknowledgement, a recent reply alone is not proof of delivery.
+        const request = state.items.find((item) => item.id === reply.requestMessageId);
+        if (request?.kind !== 'message' || !request.historySeq) return;
+      }
+      const answer = findReplyResult(reply);
       if (!answer) return;
       if (answer.kind === 'separator') return interruptPendingReply(answer);
+      if (sendTimeoutNoticeId) {
+        if (!answer.historySeq) return;
+        state.items = state.items.filter((item) => item.id !== sendTimeoutNoticeId);
+      }
       // Only reconcile the latest unresolved request. A newer send clears
       // this reference, so its answer cannot retroactively finish this run.
       const { progressMessageId } = turn.run;

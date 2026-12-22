@@ -3,6 +3,7 @@ import type { ChatSceneActivity } from '../../../shared/chat/activity';
 
 export class ChatSceneStatuses {
   live: Record<string, ChatSceneActivity> = {};
+  liveSince = new Map<string, number>();
   private recovered: Record<string, ChatSceneActivity> = {};
   private observed = new Set<string>();
 
@@ -22,6 +23,14 @@ export class ChatSceneStatuses {
   }
 
   observe(activity: Record<string, ChatSceneActivity>) {
+    // Publishing a different room must not restart this room's status animation.
+    const now = Date.now();
+    this.liveSince = new Map(
+      Object.entries(activity).map(([id, status]) => [
+        id,
+        this.live[id] === status ? (this.liveSince.get(id) ?? now) : now,
+      ]),
+    );
     this.live = activity;
     for (const id of Object.keys(activity)) {
       this.observed.add(id);

@@ -3,6 +3,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {ChatState} from '../../desktop/renderer/chat/models/chat';
 import {createChatRuntime} from '../support/scene-runtime';
 import {sceneItems} from '../../desktop/renderer/chat/models/scenes';
+import {ChatSceneStatuses} from '../../desktop/renderer/shared/models/chat-scene-statuses';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -326,6 +327,43 @@ it.each(['Web', 'Home'])('ignores desktop proxy headers on a %s authentication f
   } finally { f.runtime.dispose(); }
 });
 
+it('does not restart the sidebar error interval when another scene changes', () => {
+  const statuses = new ChatSceneStatuses();
+  statuses.observe({room:'error'});
+  const start = statuses.liveSince.get('room');
+  vi.advanceTimersByTime(7000);
+  statuses.observe({room:'error', other:'working'});
+  expect(statuses.liveSince.get('room')).toBe(start);
+  expect(statuses.current.room).toBe('error');
+  statuses.observe({room:'thinking'});
+  statuses.observe({room:'error'});
+  expect(statuses.liveSince.get('room')).toBe(Date.now());
+});
+
+it('recovers a timed-out POST only after history confirms the question and its answer', async () => {
+  const f = await fixture();
+  try {
+    f.setPost(() => new Response('', {status:408}));
+    await f.runtime.send('lost receipt');
+    await vi.advanceTimersByTimeAsync(20);
+    const run = f.state.items.find(item => item.kind === 'run');
+    const hasNotice = () => f.state.items.some(item =>
+      item.kind === 'message' && item.text.includes('发送请求超时'));
+    expect(f.state.streaming).toBe(false);
+    expect(run).toMatchObject({outcome:'error'});
+    expect(hasNotice()).toBe(true);
+    f.history.push({seq:1,role:'being',scene_id:'room',content:'previous reply'});
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(hasNotice()).toBe(true);
+    f.history.push({seq:2,role:'user',scene_id:'room',content:'lost receipt'},
+      {seq:3,role:'being',from:'final',scene_id:'room',content:'late answer'});
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(run).toMatchObject({outcome:'done',replyConfirmed:true});
+    expect(hasNotice()).toBe(false);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
 it('clears a terminal scene error when the next turn starts', async () => {
   const activity = vi.fn();
   const f = await fixture('', { onSceneActivity: activity });
@@ -515,6 +553,29 @@ it('aggregates callback continuations and tool failures within one stream, but s
     expect(runs).toHaveLength(2);
     expect(runs[1]).toMatchObject({streamId:'callback-two',entries:[expect.objectContaining({type:'think'})]});
   } finally {f.runtime.dispose();}
+});
+
+it('clears SBS between replies on an open transport and resumes on fresh progress', async () => {
+  const f = await fixture();
+  try {
+    const active = {stream_id:'sbs-open',origin:'callback',scene_id:null,finished:false};
+    f.setActive({...active,next_seq:2,events:[
+      {seq:1,event:'reasoning',data:{scene_id:null,text:'first'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(f.state.sbsStreamingOrigin).toBe('callback');
+    f.setActive({...active,next_seq:3,events:[
+      {seq:2,event:'message_stop',data:{scene_id:null}},
+    ]});
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(f.state.sbsStreamingOrigin).toBeUndefined();
+    expect(f.state.sbsActivityPhase).toBeUndefined();
+    f.setActive({...active,next_seq:4,events:[
+      {seq:3,event:'reasoning',data:{scene_id:null,text:'second'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.state.sbsStreamingOrigin).toBe('callback');
+  } finally { f.runtime.dispose(); }
 });
 
 it('identifies SBS before its first delta even when the discovery response omits scene_id', async () => {

@@ -22,7 +22,7 @@ export class StreamTurn {
   run: Run | null = null;
   pendingReply: PendingReply | null = null;
   // A timeout or a tool loop cutoff releases the queue without discarding a late answer.
-  unresolvedReply: { reply: PendingReply; run: Run } | null = null;
+  unresolvedReply: { reply: PendingReply; run: Run; sendTimeoutNoticeId?: string } | null = null;
   settled = false;
   stopped = false;
   context = '';

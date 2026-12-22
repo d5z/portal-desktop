@@ -138,6 +138,8 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [场景协调器](../desktop/renderer/chat/runtime/scenes.ts)在首次恢复、切换场景和手动刷新时读取场景缓存。空闲轮询只检查活动流和增量历史，空结果不重载旧正文。初次向空时间线插入历史时，直接追加已排序去重的记录。已有消息时仍按序号和本地回显合并。
 
+顶部状态表示自主活动，单次回复结束即收起，即使同一连接仍在等待后续事件。侧栏状态表示当前对话，失败提示保留 6 秒，消息和对话列表仍保留失败记录。普通发送请求超时后释放输入并主动读取历史，仅在历史中确认原问题和对应回复后撤销超时提示，恢复查询不重发请求。
+
 [对话图片](../desktop/renderer/chat/styles/_media.scss)按 `--chat-image-tile-size` 预留 80 × 80 CSS 像素，加载占位、直传图片和附件缩略图共用尺寸。缩略图用 `object-fit: cover` 居中裁切，点击查看原图。宽度与容器上限分别声明，避免按内容收窄的气泡受原图比例影响。运行 `node tests/attachments/chat-media-layout.mjs` 核对横竖图加载前后的尺寸和文字位置。
 
 桌面端的 Markdown 文件链接和工具产物由 [LocalFileLink](../desktop/renderer/shared/components/local-file-link.tsx) 在首次渲染和滚回时直接显示完整卡片。检查结果返回前禁用预览，确认文件可用后才启用本地文件菜单。文件缺失或恢复时保留卡片尺寸，避免推移同一条回复的后续段落。运行 `node tests/chat/chat-history-window.mjs` 验证主动推送中多张卡片的检查前后位置，运行 `node tests/preview/local-file-preview-electron.mjs` 验证删除和恢复。
@@ -370,6 +372,8 @@ The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) own
 Desktop [chat request diagnostics](../desktop/shared/chat/network.ts) distinguish timeouts, network failures, rejected credentials (401) and insufficient permissions (403). The proxy clears its 30-second timer when response headers arrive. Only locally generated errors carry `X-Portal-Chat-Error`. Upstream status, Content-Type and body pass through unchanged. Compare `[chat-network]` and `[chat-proxy]` in `client-runtime.log`. Proxy failures record source, path, method, stage, duration, status, category and available network codes without queries, credentials or bodies. Refresh history before resending after a timeout. Run `node tests/chat/chat-sessions-electron.mjs --send-errors` to check the messages and retry counts.
 
 The [scene coordinator](../desktop/renderer/chat/runtime/scenes.ts) reads cached scene rows on initial restore, scene changes and manual refresh. Idle polls check active streams and incremental history without reloading archived bodies on empty responses. An empty timeline accepts sorted, deduplicated history directly. Existing timelines reconcile sequence numbers and local echoes.
+
+The top indicator tracks autonomous activity and clears at a reply boundary even if the transport stays open. The sidebar shows a scene failure for six seconds without clearing the transcript or scene list. After an ordinary send times out, release input and read history without resubmitting. Clear the timeout notice only after matching the saved request and its reply.
 
 Desktop chat prefetches attachment metadata within the transcript cache window, with up to three background reads at once. Mounted rows share those reads. Markdown file links reserve the full card before local checks complete. Gateway thumbnails and direct image previews each have a 24 MiB cache budget. Direct image previews enter the cache after the IndexedDB transaction commits. If a partially visible loading placeholder is about to be replaced, the next visible message anchors the viewport. The coordinator also tracks the latest question, pending deliveries and active transfers. The [attachment reader](../desktop/renderer/chat/attachments/services/messages.ts) shares requests per account and caches the last 100 details written. Removing a queue entry releases file references and queue callbacks. Retryable entries keep their files. Mounted image previews release their local object URLs on unmount.
 

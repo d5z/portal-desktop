@@ -475,6 +475,22 @@ export function createMessageSender(
     let res;
     turn.reader = new AbortController();
     const sendController = turn.reader;
+    // A lost POST receipt is ambiguous. Release input immediately and check history
+    // without sending the question again or taking ownership of another turn.
+    const reconcileTimeout = () => {
+      const reply = turn.pendingReply;
+      turn.pendingReply = null;
+      stopCatchUpWatcher();
+      const notice = addMessageNotice('⚠ ' + t('sendTimeout'), localMessage);
+      setStatus('error');
+      releasePost();
+      if (!reply || !notice || !turn.run?.end || turn.run.outcome !== 'error') return;
+      const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id };
+      turn.unresolvedReply = unresolved;
+      void history.refreshHistory().then(() => {
+        if (!lifetime.aborted && turn.unresolvedReply === unresolved) wait.settleHistoryReply();
+      });
+    };
     // Losing the response does not mean the server rolled back a work command.
     const workRequest =
       !homeChat &&
@@ -535,11 +551,7 @@ export function createMessageSender(
       }
       if (e instanceof Error && e.name === 'TimeoutError') {
         clearFetchRetryStatus();
-        turn.pendingReply = null;
-        stopCatchUpWatcher();
-        addMessageNotice('⚠ ' + t('sendTimeout'), localMessage);
-        setStatus('error');
-        return releasePost();
+        return reconcileTimeout();
       }
       handleStreamError(e, msg, filesToSend, guide, localMessage);
       finalizeSendCleanup();
@@ -601,6 +613,8 @@ export function createMessageSender(
     }
 
     if (!res.ok) {
+      if (failure === 'timeout' && !sendOptions.attachmentDelivery && !workRequest)
+        return reconcileTimeout();
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {

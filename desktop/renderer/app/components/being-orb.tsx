@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { ChatSceneActivity } from '../../../shared/chat/activity';
 import { t } from '../../locales/app';
 import orb from '../assets/being-light.jpg?url&inline';
@@ -55,6 +55,7 @@ export function BeingOrb({
   online,
   pending,
   activity,
+  activitySince,
   visible,
 }: {
   name: string;
@@ -64,10 +65,25 @@ export function BeingOrb({
   online: boolean;
   pending: boolean;
   activity?: ChatSceneActivity;
+  activitySince?: number;
   visible: boolean;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const state = orbState(online, pending, activity);
+  const status = orbState(online, pending, activity);
+  // The transcript and scene picker retain the failure. Only the avatar returns to standby.
+  const errorUntil = status === 'error' && activitySince !== undefined ? activitySince + 6000 : 0;
+  const [expired, setExpired] = useState(0);
+  useLayoutEffect(() => {
+    if (!errorUntil) return;
+    const remaining = errorUntil - Date.now();
+    if (remaining <= 0) {
+      setExpired(errorUntil);
+      return;
+    }
+    const timer = window.setTimeout(() => setExpired(errorUntil), remaining);
+    return () => window.clearTimeout(timer);
+  }, [errorUntil]);
+  const state = errorUntil && expired === errorUntil ? 'idle' : status;
   // A completed turn from history must not animate when the panel opens.
   const [completion, setCompletion] = useState<'idle' | 'armed' | 'playing'>('idle');
   const active = visible && (state === 'thinking' || state === 'working' || state === 'waiting');

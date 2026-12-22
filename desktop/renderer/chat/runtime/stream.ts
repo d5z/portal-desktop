@@ -880,7 +880,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     isSceneStreaming: () =>
       turn.streaming && !turn.autonomous && !turn.replayTransportOnly && !turn.settled,
     activeAutonomousOrigin: () =>
-      turn.streaming && !turn.autonomousHandedOff ? turn.autonomousOrigin : undefined,
+      turn.streaming && !turn.settled && !turn.autonomousHandedOff
+        ? turn.autonomousOrigin
+        : undefined,
     autonomousPhase: () =>
       turn.phase === 'tool' ? 'working' : turn.phase === 'text' ? 'replying' : 'thinking',
 

@@ -540,6 +540,9 @@ export function BeingInfo({
             online={app.beingConnected && app.connection === 'online'}
             visible={!hidden && !privacyOpen}
             activity={hidden || privacyOpen ? undefined : activity}
+            activitySince={
+              currentScene ? app.chatSceneStatuses.liveSince.get(currentScene) : undefined
+            }
             pending={
               !!approval && approval.endpoint === endpoint && approval.sceneId === currentScene
             }
