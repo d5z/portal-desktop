@@ -131,6 +131,7 @@ export function Browser({ model: app }: { model: AppModel }) {
   const act = (action: BrowserAction) => void app.run(() => app.api.browserAction(action));
   return (
     <WorkspaceDrawer
+      data-chat-preview=""
       id="browser-panel"
       ref={panel}
       aria-label={t('builtInBrowser')}

@@ -73,6 +73,7 @@ export function useMessageScroll(
     offset: number;
     scrollTop: number;
     width: number;
+    preview?: { following: boolean };
   } | null>(null);
   const remember = useCallback(() => {
     const el = container.current;
@@ -150,7 +151,7 @@ export function useMessageScroll(
     observedTop.current = null;
   }, []);
   const layout = useCallback(
-    (follow = true) => {
+    (source: 'scroll' | 'resize' | 'drawer' = 'resize') => {
       const el = container.current;
       if (!el || !el.clientWidth || !el.clientHeight) return;
       const floor = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -158,16 +159,20 @@ export function useMessageScroll(
       // clamping after shrink and delayed scroll events must not cancel following.
       const delta =
         observedTop.current === null ? 0 : el.scrollTop - Math.min(observedTop.current, floor);
-      const moved = Math.abs(delta) > 0.5;
       const saved = reading.current;
-      const reflow = saved && saved.width !== el.clientWidth;
-      if (moved && !reflow) {
+      // Drawer measurement briefly hides the panel. Chrome may clamp scrollTop
+      // to the wider layout's floor before the first animation frame restores the width.
+      const reflow = source === 'drawer' || (saved && saved.width !== el.clientWidth);
+      const moved = !reflow && Math.abs(delta) > 0.5;
+      const preview = !moved && saved?.node.isConnected && saved.preview;
+      if (moved) {
         // Even a one-pixel upward gesture releases the live tail.
         scrollLock.current = delta > 0 && floor - el.scrollTop <= 2;
       }
+      if (preview && source === 'drawer') scrollLock.current = false;
       if (scrollLock.current) {
         remainder.current = 0;
-        if (follow || !moved) el.scrollTop = floor;
+        if (source !== 'scroll' || !moved) el.scrollTop = floor;
       } else if (saved?.node.isConnected) {
         // Content-space movement excludes concurrent user scrolling. Native
         // overflow anchoring is disabled so this shift is applied exactly once.
@@ -190,7 +195,21 @@ export function useMessageScroll(
         remainder.current = target - el.scrollTop;
       } else remainder.current = 0;
       observedTop.current = el.scrollTop;
-      remember();
+      // Keep the clicked control through every frame of the drawer animation.
+      // Picking the top paragraph again can lose several screens of wrapped text.
+      // The window may resize or the reader may open a second link in the same drawer.
+      const restored =
+        preview &&
+        source === 'drawer' &&
+        !document.querySelector('[data-chat-preview]:not([hidden])');
+      if (preview && !restored) {
+        saved.scrollTop = el.scrollTop;
+        saved.width = el.clientWidth;
+        remainder.current = 0;
+      } else {
+        if (restored && preview.following && floor - el.scrollTop <= 2) scrollLock.current = true;
+        remember();
+      }
       publish();
     },
     [container, remember, publish, scrollLock],
@@ -297,6 +316,7 @@ export function useMessageScroll(
       frame.current = 0;
     };
   }, [container, schedule, layout]);
+  useEventListener('beings:drawer-motion', () => layout('drawer'));
   useEventListener(
     'keydown',
     (event: KeyboardEvent) => {
@@ -329,8 +349,26 @@ export function useMessageScroll(
     subscribe,
     getSnapshot,
     onClickCapture(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const node = event.target.closest(
+        'a[href], [data-slot="file-card-open"], [data-slot="home-file-link"], .chat-local-file-link, .attachment-file-main',
+      );
+      const row = node?.closest<HTMLElement>('#chat-frame [data-row-id]');
+      const el = container.current;
+      if (node && row && el) {
+        observedTop.current = el.scrollTop;
+        remainder.current = 0;
+        reading.current = {
+          id: row.dataset.rowId,
+          node,
+          offset: node.getBoundingClientRect().top - el.getBoundingClientRect().top,
+          scrollTop: el.scrollTop,
+          width: el.clientWidth,
+          preview: reading.current?.preview ?? { following: scrollLock.current },
+        };
+        return;
+      }
       if (
-        !(event.target instanceof Element) ||
         !event.target.closest(
           '.run-activity summary, [data-work-plan] button, [data-work-proposal] button',
         )
@@ -359,7 +397,7 @@ export function useMessageScroll(
       touchY.current = y;
     },
     onScroll() {
-      layout(false);
+      layout('scroll');
     },
   };
 }
