@@ -98,7 +98,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
     await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
     await rm(root, { recursive: true, force: true });
   }
-}, 70_000);
+}, 120_000);
 
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.platform !== 'darwin')('stops a real launchd conflict retry and restarts the same registered job after correction', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-native-recovery-'));

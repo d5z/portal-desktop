@@ -335,11 +335,11 @@
         align-items: flex-start;
         flex-direction: column;
         gap: 4px;
+      }
 
-        h3 {
-          max-width: 100%;
-          font-size: var(--font-lg);
-        }
+      .connector-detail-name h3 {
+        max-width: 100%;
+        font-size: var(--font-lg);
       }
 
       .connector-card-icon {

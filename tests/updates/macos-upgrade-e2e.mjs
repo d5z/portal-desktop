@@ -144,9 +144,10 @@ try {
     await window.beings.save({ ...settings, ...input, backgroundEnabled: true, autoStart: false, allowExec: true, kitsEnabled: true, permissionMode: 'full-access' });
     await window.beings.stopPortal();
     await window.beings.save({ ...(await window.beings.snapshot()).settings, backgroundEnabled: false });
-  }, { connectionLink, portalName: 'upgrade-fixture', workspace, portalConfigPath: configPath, portalEnvironmentPath: `${path.join(root, 'custom bin')}:${process.env.PATH}` });
+  }, { connectionLink, portalName: 'upgrade-fixture', portalConfigPath: configPath, portalEnvironmentPath: `${path.join(root, 'custom bin')}:${process.env.PATH}` });
   await until('old Portal connects', async () => (await page.evaluate(() => window.beings.snapshot())).portal.phase === 'connected');
   const before = await page.evaluate(() => window.beings.snapshot()), oldPid = app.process().pid;
+  assert.equal(before.settings.workspace, workspace);
   ownedPortalPids.add(before.portal.pid);
   const oldTools = (await rpc('tools/list')).tools.map(tool => tool.name).sort();
   assert(oldTools.includes('portal_exec'));
@@ -224,6 +225,9 @@ try {
   for (const waiter of pending.values()) clearTimeout(waiter.timer);
   for (const client of wss.clients) client.terminate();
   wss.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-  await pause(500);
-  if (passed) await rm(root, { recursive: true, force: true });
+  if (passed) {
+    await until('upgraded client exits before profile removal', async () =>
+      !(await clients()).some(p => p.pid === upgradedPid && p.executable === executable));
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 }

@@ -30,10 +30,10 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   });
   const config = path.join(dir, 'portal.toml');
   await writeFile(config, `workspace = ${JSON.stringify(dir)}\nkits_dir = ${JSON.stringify(path.join(dir, 'kits'))}\nkits_enabled = true\n`);
-  await page.evaluate(async ({ dir, config }) => {
+  await page.evaluate(async config => {
     const { settings } = await window.beings.snapshot();
-    await window.beings.save({ ...settings, connectionLink: 'http://127.0.0.1:1/willow/?token=local-ui-test', workspace: dir, portalConfigPath: config, backgroundEnabled: false, autoStart: false });
-  }, { dir, config });
+    await window.beings.save({ ...settings, connectionLink: 'http://127.0.0.1:1/willow/?token=local-ui-test', portalConfigPath: config, backgroundEnabled: false, autoStart: false });
+  }, config);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await app.evaluate(({ protocol }, bundle) => {
     globalThis.townRequests = [];
@@ -130,7 +130,8 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   await page.locator('#place-panel').waitFor();
   assert.equal(await page.locator('dialog#place-panel').count(), 0);
   await page.locator('.workspace-content').evaluate(async el => {
-    await Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
+    const transitions = el.getAnimations({ subtree: true }).filter(animation => animation instanceof CSSTransition);
+    await Promise.all(transitions.map(animation => animation.finished.catch(() => {})));
   });
   assert.deepEqual(await page.locator('.workspace-body').evaluate(element => {
     const chat = element.querySelector('#chat-view').getBoundingClientRect();

@@ -326,7 +326,8 @@ export class PortalSupervisor extends EventEmitter {
           identity: `${new URL(connection.endpoint).host.toLowerCase()}/${connection.being}`,
           nonce,
           before: startedAt,
-          after: Date.now(),
+          // Windows CIM can report creation one millisecond past Node's truncated clock.
+          after: Date.now() + 1,
         });
       } catch (error) {
         this.line(t('saveRecoveryError', { message: (error as Error).message }));

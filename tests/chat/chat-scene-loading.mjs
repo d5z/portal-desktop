@@ -87,7 +87,8 @@ try{
   assert.deepEqual(mounted, Array.from({length:mounted.length}, (_, i) => 103 - mounted.length + i),
     'The virtual window ends on the latest message of the selected scene');
   // Background/manual refresh does not unmount a conversation the user is reading.
-  const id=await frame.locator('.message').first().getAttribute('data-message-id');
+  // The overscan rows can unmount as the virtual list measures the initial page.
+  const id=await frame.locator('.message[data-history-seq="102"]').getAttribute('data-message-id');
   mode='hold';await post({type:'beings:chat-refresh',revision:'fixture',id:'refresh'});
   const refresh=await nextRequest();
   assert.equal(await loading.count(),0);

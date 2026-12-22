@@ -234,14 +234,13 @@ try {
   holdReads = true;
   await until(async () => { await request(); return pendingReads.length > 0; });
   enabled = false;
-  // Settle the shared read before requesting the changed value. Polling with
-  // extra GETs can otherwise race the model settings read in the next step.
-  const beforeRelease = await page.evaluate(() => window.sbsStates.length);
+  // A refresh may share the in-flight read. Hold the next GET until it has
+  // captured the changed value, then settle it before opening model settings.
+  release(pendingReads);
+  await until(async () => { await request(); return pendingReads.length > 0; });
+  assert.equal(reads.at(-1).sbs_enabled, false, 'SBS request reads the server instead of the memory snapshot');
   holdReads = false; release(pendingReads);
-  await page.waitForFunction(index => window.sbsStates.length > index, beforeRelease);
-  const beforeRequest = reads.length;
-  await request(); await confirmed(false);
-  assert.ok(reads.length > beforeRequest, 'SBS request reads the server instead of the memory snapshot');
+  await confirmed(false);
 
   // Ordinary Loom config reads and focus refreshes also notify the shell.
   enabled = true;
@@ -269,15 +268,28 @@ try {
   await button.click(); await confirmed(true);
 
   // An older pending GET cannot undo a subsequently confirmed successful toggle.
-  holdReads = true;
-  // A focus/config read from the previous step may still be shared by the
-  // runtime. Request again once it settles until this fixture holds a new GET.
-  await until(async () => { await request(); return pendingReads.length > 0; });
-  await button.click();
-  await confirmed(false);
-  const beforeLateRead = await page.evaluate(() => window.sbsStates.length);
-  holdReads = false; release(pendingReads);
+  // Capture a completed GET before delivering it to the frame. Holding an open
+  // server connection can block the PATCH on the same URL in Chromium.
+  let stale;
+  const deliver = Promise.withResolvers();
+  await page.route(origin + '/api/llm/config', async route => {
+    const response = await route.fetch();
+    stale = await response.json();
+    await deliver.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  let beforeLateRead;
+  try {
+    await until(async () => { await request(); return stale; });
+    assert.equal(stale.sbs_enabled, true);
+    await button.click();
+    await confirmed(false);
+    beforeLateRead = await page.evaluate(() => window.sbsStates.length);
+  } finally {
+    deliver.resolve();
+  }
   await request();
+  await page.waitForFunction(index => window.sbsStates.length > index, beforeLateRead);
   await confirmed(false);
   assert.equal(await page.evaluate(index => window.sbsStates.slice(index).some(state => state.enabled === true), beforeLateRead), false);
 

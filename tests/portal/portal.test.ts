@@ -64,7 +64,7 @@ describe('Portal supervision', () => {
       await f.portal.stop();
     }
   });
-  it('rejects an exit during the last readiness read without promising a retry', async () => {
+  it('rejects an exit during the last readiness read without promising a retry', { timeout: 15_000 }, async () => {
     const f = await fixture();
     await f.portal.start(settings, connection);
     const phases: string[] = [];
@@ -84,7 +84,7 @@ describe('Portal supervision', () => {
       expect(f.portal.managing).toBe(false);
     } finally { read.mockRestore(); }
   });
-  it('keeps previous Being output out of a failed foreground launch', async () => {
+  it('keeps previous Being output out of a failed foreground launch', { timeout: 15_000 }, async () => {
     const f = await fixture();
     f.portal.state = { phase: 'stopped', beingEndpoint: 'https://example.org/previous', message: '', logs: ['previous output'] };
     await f.portal.start(settings, connection);

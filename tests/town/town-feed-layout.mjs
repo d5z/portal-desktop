@@ -1,5 +1,6 @@
 // Render the real workspace and Town models with isolated, representative message fixtures.
 import assert from 'node:assert/strict';
+import { openNavigation } from '../support/desktop.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -40,7 +41,7 @@ try {
     app.api.copyText = async text => { window.fixtureCopied = text; };
   });
   const navigate = async name => {
-    await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name,exact:true}).click();
+    await openNavigation(page, name);
     await page.locator('.social-message').first().waitFor();
   };
   const metrics = async () => page.evaluate(() => {

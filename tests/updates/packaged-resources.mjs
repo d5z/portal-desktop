@@ -85,7 +85,10 @@ try {
   const api = {
     // A restored Home session refreshes its OAuth token to look up the native binding.
     '/native/oauth/token': { access_token: 'fixture', refresh_token: 'fixture', token_type: 'Bearer', expires_in: 3600 },
-    '/v1/me': { being: { id: 'p', being_id: 'test' }, storage: { status: 'ready' }, computer_enabled: true },
+    '/v1/me': { user: { id: 'fixture' }, being: { id: 'p', being_id: 'test' }, storage: { status: 'ready' }, computer_enabled: true },
+    '/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/v1/me/onboarding': { status: 'ready', being_id: 'test' },
+    '/v1/me/first-use': { being_id: 'test', version: '1', requires_read: false, read_at: '2026-12-18T00:00:00Z' },
     '/v1/me/heart': { configured: true, heart_being_id: 'test', origin },
     '/v1/me/computer': computer, '/v1/me/computer/browser': { ready: true },
     '/v1/me/computer/desktop-ticket': { ticket: 'fixture', connect_url: 'https://' + host + '/desktop/connect?ticket=fixture', expires_at: new Date(Date.now() + 120000).toISOString() },

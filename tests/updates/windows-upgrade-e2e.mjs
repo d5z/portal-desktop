@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
@@ -168,9 +168,10 @@ try {
   await page.evaluate(async input => {
     const { settings } = await window.beings.snapshot();
     await window.beings.save({ ...settings, ...input, backgroundEnabled: true, autoStart: false, allowExec: true, kitsEnabled: true, permissionMode: 'full-access' });
-  }, { connectionLink: `http://127.0.0.1:${server.address().port}/upgrade-fixture/?token=${token}`, portalName: 'upgrade-fixture', workspace, portalConfigPath: configPath });
+  }, { connectionLink: `http://127.0.0.1:${server.address().port}/upgrade-fixture/?token=${token}`, portalName: 'upgrade-fixture', ...(legacy ? { workspace } : {}), portalConfigPath: configPath });
   await until('old client Portal connects', async () => (await page.evaluate(() => window.beings.snapshot())).portal.phase === 'connected');
   const before = await page.evaluate(() => window.beings.snapshot());
+  assert.equal(before.settings.workspace, workspace);
   await page.evaluate(() => window.beings.appearance('dark'));
   const oldClientPid = await app.evaluate(() => process.pid);
   const oldPortal = await rememberPortal(before.portal.pid);
@@ -195,6 +196,8 @@ try {
   console.log('Old client exited; waiting for the independent installer and new client.');
   // Give the independent installer the same budget as a direct Setup invocation.
   upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed && p.ProcessId !== oldClientPid)?.ProcessId, setupTimeout);
+  // The client process appears before setup finishes. Allow the service
+  // migration and the live CIM identity check their own time on hosted Windows.
   const state = await until('new bundled Portal connects', async () => {
     const service = await json(path.join(profile, 'portal-service.json')).catch(() => null);
     if (service?.bundleId !== bundle.id) return false;
@@ -204,7 +207,7 @@ try {
     if (!identity) return false;
     ownedProcesses.set(identity.pid, identity);
     return sample;
-  });
+  }, 120_000);
   await until('installation transaction commits', async () => !(await readdir(profile)).includes('client-install.json'));
   const after = await json(path.join(profile, 'connection.json')), service = await json(path.join(profile, 'portal-service.json'));
   for (const key of ['endpoint', 'being', 'workspace', 'portalName', 'portalConfigPath', 'backgroundEnabled', 'autoStart', 'allowExec', 'kitsEnabled', 'permissionMode']) assert.deepEqual(after.settings[key], before.settings[key], key);
@@ -221,8 +224,8 @@ try {
   assert.equal(await readFile(path.join(profile, 'retained.txt'), 'utf8'), 'Keep user profile');
   const appearance = await json(path.join(profile, 'appearance.json'));
   assert.equal(appearance.mode ?? appearance.theme, 'dark');
-  // Retain the old tools and verify that the bundled runtime exposes the Work tools.
-  const expectedTools = new Set([...oldTools, 'portal_file_copy', 'portal_subagent_control',
+  // Retain the old tools and verify the bundled file and Work tools added since the baseline.
+  const expectedTools = new Set([...oldTools, 'portal_file_copy', 'portal_file_manage', 'portal_subagent_control',
     'portal_subagent_log', 'portal_subagent_spawn', 'portal_subagent_status', 'portal_client', 'portal_work']);
   assert.deepEqual((await rpc('tools/list')).tools.map(tool => tool.name).sort(), [...expectedTools].sort());
   assert.notEqual((await rpc('tools/call', { name: 'portal_file_copy', arguments: { path: 'retained.txt', destination: 'after-upgrade-copy.txt' } })).isError, true);
@@ -240,9 +243,15 @@ try {
   if (legacy) {
     assert.equal(sha(await readFile(baselineExe)), sha(await readFile(installed)));
     await assert.rejects(access(path.join(installation.desktop, 'Being.lnk')), { code: 'ENOENT' });
-    const menuLink = path.join(installation.programs, 'Being.lnk');
-    const target = await powershell(`(New-Object -ComObject WScript.Shell).CreateShortcut(${psQuote(menuLink)}).TargetPath`);
-    assert.equal(target.toLowerCase(), installed.toLowerCase());
+    // Read the Unicode shell link. WScript loses non-ANSI characters and
+    // the shell can expand the runner's short TEMP directory name.
+    const target = await powershell(`
+      $programs = (New-Object -ComObject Shell.Application).NameSpace(${psQuote(installation.programs)})
+      $shortcut = $programs.ParseName('Being.lnk')
+      if (!$shortcut -or !$shortcut.IsLink) { throw 'Missing Being start menu shortcut' }
+      [Console]::Write($shortcut.GetLink.Path)
+    `);
+    assert.equal((await realpath(target)).toLowerCase(), (await realpath(installed)).toLowerCase());
   }
   console.log(`PASS: ${previous} → ${pkg.version}, verified Setup download, old Portal stop, actual installer handoff and automatic relaunch; config/credentials/files/tools preserved, running Portal hash matches client bundle, one stable client and engine.`);
   // A user can also open Setup while the client is still running. Exercise

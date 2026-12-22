@@ -28,7 +28,7 @@
     span {
       width: 20px;
       height: 10px;
-      border-block: 2px solid currentColor;
+      border-block: 2px solid currentcolor;
     }
   }
   .web-app:has(#web-mobile-nav[open]) > .web-main {
@@ -153,7 +153,7 @@
           width: 16px;
           height: 16px;
           fill: none;
-          stroke: currentColor;
+          stroke: currentcolor;
           stroke-width: 1.5;
           color: var(--secondary);
         }
@@ -203,7 +203,7 @@
         width: 20px;
         height: 20px;
         fill: none;
-        stroke: currentColor;
+        stroke: currentcolor;
         stroke-width: 1.7;
       }
       button:last-child {
@@ -383,13 +383,13 @@
         }
         .settings-item-copy {
           gap: 8px;
-          .settings-item-label {
-            font-size: 17px;
-          }
-          small {
-            font-size: 14px;
-            line-height: 1.6;
-          }
+        }
+        .settings-item-copy .settings-item-label {
+          font-size: 17px;
+        }
+        .settings-item-copy small {
+          font-size: 14px;
+          line-height: 1.6;
         }
         button {
           width: 100%;
@@ -498,7 +498,7 @@
         background: transparent;
         position: relative;
       }
-      .connector-card + .connector-card:before {
+      .connector-card + .connector-card::before {
         content: '';
         height: 1px;
         position: absolute;

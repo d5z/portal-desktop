@@ -9,6 +9,7 @@ import { browserAssets } from '../support/browser-assets.mjs';
 
 const assets = await standaloneChat();
 const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import {useState} from 'react';
   import {createRoot} from 'react-dom/client';
   import {PermissionSettings,ToolApprovalDialog} from './desktop/renderer/app/components/permissions';
   import {WorkBlockerDialog} from './desktop/renderer/work/components/blocker-dialog';
@@ -44,7 +45,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   window.connectChat=()=>{app.chatSource='beings://chat/';};
   window.reviewDeferred=()=>{app.work.blockerItemId='work_fixture';app.work.changed();};
   window.permissionMode=()=>app.snapshot.settings.permissionMode;
-  function Permissions(){useModel(app);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app}/></>;}
+  function Permissions(){useModel(app);const [request,setRequest]=useState(null);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app} request={request} setRequest={setRequest}/></>;}
   const run={kind:'run',id:'failure',start:1,end:1000,status:'done',outcome:'done',label:'执行记录',entries:[{type:'tool',id:'timeout',name:'portal_exec',done:true,error:true,result:'命令运行超过 30 秒，进程已终止。',nextAction:'查看已保留的输出；长任务使用 background=true。',resultDetail:'started\\nCommand timed out after 30s',durationMs:30000}]};
   createRoot(document.getElementById('root')).render(<><div className="workspace-stage" style={{height:'100vh'}}><main style={{marginLeft:340,padding:24,width:'min(660px, 100%)'}}><ChatActivity run={run}/></main></div><Permissions/></>);
 `},bundle:true,write:false,outdir:'/fixture',jsx:'automatic',loader:{'.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"','import.meta.env.DEV':'false'}});
@@ -170,7 +171,12 @@ try {
   const dialog=await page.locator('dialog[open]').boundingBox();assert.ok(dialog.width<=390);
   await page.screenshot({path:'output/playwright/portal-approval-dark-narrow.png'});
   await page.keyboard.press('Escape');
-  assert.equal((await page.evaluate(()=>window.answers)).at(-1).allowed,false);
+  await approvalDialog.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.answers.length),2,'Escape defers the decision');
+  await page.getByRole('button',{name:'等待审批'}).click();
+  await approvalDialog.getByRole('button',{name:'拒绝',exact:true}).click();
+  await approvalDialog.waitFor({state:'hidden'});
+  assert.deepEqual((await page.evaluate(()=>window.answers)).at(-1),{id:'third',allowed:false});
   for (const [title, scope, button, allowed] of [['Codex 执行器', 'turn', '允许本轮', true], ['DeepSeek Harness', undefined, '拒绝', false]]) {
     await page.evaluate(({title, scope})=>window.approval(title, {title, scope, message:'允许这次操作？', detail:'index.html'}), {title, scope});
     const approval = page.getByRole('dialog', { name:'此操作需要你的允许' });

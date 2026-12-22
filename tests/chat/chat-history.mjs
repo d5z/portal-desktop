@@ -69,19 +69,34 @@ async function readHistory(count) {
   const rows = await page.locator('#messages').evaluate(async (el,count)=>{
     const seen=new Map();
     const settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    await document.fonts.ready;
     el.scrollTop=el.scrollHeight;
     await settle();
-    for(let step=0;step<count+20;step++){
+    const deadline = performance.now() + 30000;
+    while (performance.now() < deadline) {
       const nodes=el.querySelectorAll('.message[data-history-seq]');
       if(nodes.length>40) throw new Error('Unbounded history DOM: '+nodes.length);
       for(const node of nodes) seen.set(node.dataset.historySeq,node.innerText);
       if(seen.size>=count) break;
-      el.scrollTop-=el.clientHeight;
+      // Page prepends and archived message bodies are separate IndexedDB
+      // reads. Let visible placeholders hydrate before scrolling past them.
+      const viewport = el.getBoundingClientRect();
+      const pending = [...el.querySelectorAll('.scene-loading-bubble')].some(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.bottom > viewport.top && rect.top < viewport.bottom;
+      });
+      if (!pending && !el.querySelector('.history-page-loading')) el.scrollTop -= el.clientHeight / 2;
       await settle();
+    }
+    if (seen.size !== count) {
+      const seqs = [...seen.keys()].map(Number);
+      throw new Error('History traversal incomplete: ' + JSON.stringify({
+        count, seen: seen.size, oldest: Math.min(...seqs), newest: Math.max(...seqs),
+        top: el.scrollTop, height: el.scrollHeight, pending: el.querySelectorAll('.scene-loading-bubble').length,
+      }));
     }
     return [...seen];
   },count);
-  assert.equal(rows.length,count,'Every history row must remain reachable');
   return new Map(rows);
 }
 async function cached() {
@@ -291,11 +306,28 @@ try {
   await waitCache(50);
   queries.length = 0;
   await open('&history_limit=500');
-  await readHistory(450);
   await waitCache(450);
-  assert.ok(queries.includes('450'), 'Larger initial pages preserve the incremental cursor');
-  await open('&history_limit=500');
   await readHistory(450);
+  assert.ok(queries.includes('450'), 'Larger initial pages preserve the incremental cursor');
+  // Reproduce a scroll that re-enters the preload margin before Chromium
+  // delivers the previous exit. The real observer still drives pagination.
+  await page.addInitScript(() => {
+    if (!location.search.includes('batch_history')) return;
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(callback, options) {
+        super((entries, observer) => {
+          const last = entries.at(-1);
+          if (options?.root?.id === 'messages' && last?.isIntersecting) {
+            window.batchedHistory = true;
+            callback([{ target: last.target, isIntersecting: false }, last], observer);
+          } else callback(entries, observer);
+        }, options);
+      }
+    };
+  });
+  await open('&history_limit=500&batch_history=1');
+  await readHistory(450);
+  assert.equal(await page.evaluate(() => window.batchedHistory), true);
   history = history.slice(-5);
   // The network page preference must never truncate a cached scene, even offline.
   offline = true;

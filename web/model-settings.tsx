@@ -87,9 +87,7 @@ type ModelProps = {
 
 function BeingModelSettings({ connection, close, onDetailChange, onBusy }: ModelProps) {
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState<
-    'modelAccessDenied' | 'modelUnavailable' | 'homeUnavailable'
-  >();
+  const [error, setError] = useState<'denied' | 'model' | 'home'>();
   const [model, setModel] = useState<{
     state: ChatState;
     runtime: Pick<ChatRuntime, 'request' | 'loadLlmConfig' | 'applyConfigChange'>;
@@ -121,12 +119,11 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
                 .catch(() => null)
             : null;
           if (!config || typeof config !== 'object' || Array.isArray(config) || config.error) {
-            if (!signal.aborted)
-              setError(initial.status === 403 ? 'modelAccessDenied' : 'modelUnavailable');
+            if (!signal.aborted) setError(initial.status === 403 ? 'denied' : 'model');
             return;
           }
         } else if (!resolved.token) {
-          setError('modelUnavailable');
+          setError('model');
           return;
         }
         if (signal.aborted) return;
@@ -172,14 +169,23 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
         });
       })
       .catch(() => {
-        if (!signal.aborted) setError(checkingIdentity ? 'homeUnavailable' : 'modelUnavailable');
+        if (!signal.aborted) setError(checkingIdentity ? 'home' : 'model');
       });
     return () => controller.abort();
   }, [connection, attempt]);
   if (error)
     return (
       <div className="settings-section-card home-model-access">
-        <SettingsItem label={portalText('modelSettingsUnavailable')} description={webText(error)}>
+        <SettingsItem
+          label={portalText('modelSettingsUnavailable')}
+          description={webText(
+            error === 'denied'
+              ? 'modelAccessDenied'
+              : error === 'home'
+                ? 'homeUnavailable'
+                : 'modelUnavailable',
+          )}
+        >
           <button type="button" className="button" onClick={() => setAttempt((value) => value + 1)}>
             {t('retry')}
           </button>
