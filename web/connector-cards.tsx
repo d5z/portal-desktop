@@ -25,11 +25,8 @@ import {
   type HomeConnectorEnableState,
 } from '../desktop/shared/home/api';
 import type { WebConnection } from './connection';
-import { appHome, appIdentity, appRequest, currentConnection, installURL } from './home';
+import { appIdentity, appRequest, currentConnection } from './home';
 import { t } from './locales';
-import { PortalError } from './portal';
-
-class CatalogUnavailable extends Error {}
 
 type Props = ComponentProps<typeof ConnectorCard>;
 type Session = { bridge: Props['bridge']; active: () => boolean };
@@ -74,22 +71,11 @@ function createSession(
           const me = await appIdentity(connection, signal);
           if (me.user.id !== account || !active()) throw Error(t('homeMismatch'));
         }
-        try {
-          return await appRequest<T>(connection, path, signal, method, body);
-        } catch (error) {
-          // Only offer a Home handoff after the account and Being have been verified.
-          if (
-            connection.portalAccount &&
-            path.startsWith('/v1/me/app-catalog/') &&
-            (error instanceof TypeError ||
-              (error instanceof PortalError && [404, 405].includes(error.status)))
-          )
-            throw new CatalogUnavailable();
-          throw error;
-        }
+        return appRequest<T>(connection, path, signal, method, body);
       },
     },
   };
+  const connections = new Map<string, { id: string; expires: number }>();
   let refreshing = false;
   let poll: number | undefined;
   let attempts = 0;
@@ -108,6 +94,29 @@ function createSession(
         return;
       }
       let pending = false;
+      for (const [release, intent] of connections) {
+        if (Date.now() >= intent.expires) {
+          connections.delete(release);
+          continue;
+        }
+        const path = '/v1/me/kit-connector-enables/' + encodeURIComponent(intent.id);
+        const matches = (state: HomeConnectorEnableState) =>
+          state.id === intent.id &&
+          state.release_id === release &&
+          connections.get(release) === intent;
+        let state = await client.resources.request<HomeConnectorEnableState>(context, path);
+        if (!matches(state)) continue;
+        if (state.status === 'awaiting_account')
+          state = await client.resources.request<HomeConnectorEnableState>(
+            context,
+            path + '/advance',
+            'POST',
+            {},
+          );
+        if (!matches(state)) continue;
+        if (state.status === 'preparing') pending = true;
+        else if (state.status !== 'awaiting_account') connections.delete(release);
+      }
       for (const { id, action } of client.chatReauthorizationIntents.values()) {
         const path = '/v1/me/kit-connector-enables/' + encodeURIComponent(id);
         const state = await client.resources.request<HomeConnectorEnableState>(context, path);
@@ -167,44 +176,64 @@ function createSession(
             tab.close();
             return card;
           }
-          let destination = installURL(connection, action.releaseId);
-          if (action.kind === 'reauthorize') {
-            const preview = await client.resources.request<HomeConnectorPreview>(
-              context,
-              '/v1/me/kit-releases/' + action.releaseId + '/connector-preview',
-              'POST',
-              { connection_id: action.connectionId, reauthorize: true },
-            );
+          const preview = await client.resources.request<HomeConnectorPreview>(
+            context,
+            '/v1/me/kit-releases/' + action.releaseId + '/connector-preview',
+            'POST',
+            action.kind === 'connect'
+              ? { method: 'oauth2' }
+              : { connection_id: action.connectionId, reauthorize: true },
+          );
+          const expires = Date.parse(preview.expires_at);
+          if (
+            !active() ||
+            tab.closed ||
+            !preview.id ||
+            preview.requires_adoption !== false ||
+            !(expires > Date.now()) ||
+            (action.kind === 'reauthorize' && Date.parse(action.expires_at) <= Date.now())
+          )
+            throw Error(t('homeUnavailable'));
+          const next = await client.resources.request<HomeConnectorEnableState>(
+            context,
+            '/v1/me/kit-connector-enables/' + encodeURIComponent(preview.id) + '/confirm',
+            'POST',
+            { adopt: false },
+          );
+          if (
+            !active() ||
+            next.id !== preview.id ||
+            next.release_id !== action.releaseId ||
+            (action.kind === 'reauthorize' &&
+              !matchesReauthorizationIntent(next, preview.id, action))
+          )
+            throw Error(t('homeMismatch'));
+          let destination: URL | undefined;
+          if (next.status === 'awaiting_account' && next.authorization_url) {
+            destination = new URL(next.authorization_url);
             if (
-              !preview.id ||
-              preview.requires_adoption ||
-              Date.parse(action.expires_at) <= Date.now()
+              destination.protocol !== 'https:' ||
+              destination.username ||
+              destination.password ||
+              destination.hash
             )
               throw Error(t('homeUnavailable'));
-            const next = await client.resources.request<HomeConnectorEnableState>(
-              context,
-              '/v1/me/kit-connector-enables/' + encodeURIComponent(preview.id) + '/confirm',
-              'POST',
-              { adopt: false },
-            );
-            if (!matchesReauthorizationIntent(next, preview.id, action) || !active())
-              throw Error(t('homeMismatch'));
-            const key = reauthorizationKey(context, action);
-            attempts = 0;
-            client.chatReauthorizationIntents.set(key, { id: preview.id, action, context });
-            if (next.status === 'ready' || next.status === 'preparing') {
-              if (next.status === 'preparing') checkPending();
-              tab.close();
-              return { ...card, status: next.status === 'ready' ? 'ready' : 'connecting' };
-            }
-            if (next.status !== 'awaiting_account' || !next.authorization_url)
-              throw Error(t('homeUnavailable'));
-            const url = new URL(next.authorization_url);
-            if (url.protocol !== 'https:' || url.username || url.password || url.hash)
-              throw Error(t('homeUnavailable'));
-            destination = url.href;
+          } else if (next.status !== 'ready' && next.status !== 'preparing') {
+            throw Error(t('homeUnavailable'));
           }
-          tab.location.replace(destination);
+          attempts = 0;
+          if (action.kind === 'reauthorize') {
+            const key = reauthorizationKey(context, action);
+            client.chatReauthorizationIntents.set(key, { id: preview.id, action, context });
+          } else if (next.status !== 'ready') {
+            connections.set(action.releaseId, { id: preview.id, expires });
+          }
+          if (!destination) {
+            if (next.status === 'preparing') checkPending();
+            tab.close();
+            return { ...card, status: next.status === 'ready' ? 'ready' : 'connecting' };
+          }
+          tab.location.replace(destination.href);
           // A separate window may close without a visibilitychange in the original tab.
           const timer = window.setInterval(() => {
             if (!tab.closed) return;
@@ -271,75 +300,33 @@ export function WebConnectorCard(props: Props) {
   const session = useContext(SessionContext);
   const connection = useContext(WebConnectionContext);
   const action = props.entries[0]?.action;
-  const [handoff, setHandoff] = useState<{ session: Session; release: string }>();
   const bridge = useMemo<Props['bridge'] | null>(
     () =>
       session && {
         ...session.bridge,
         async connectorCard(item, operation) {
           try {
-            const result = await session.bridge.connectorCard(item, operation);
-            if (session.active() && item.kind === 'connect') setHandoff(undefined);
-            // Preserve Desktop's distinction between a rejected action and a failed read.
-            return result;
-          } catch (error) {
-            if (session.active() && item.kind === 'connect')
-              setHandoff(
-                error instanceof CatalogUnavailable
-                  ? { session, release: item.releaseId }
-                  : undefined,
-              );
+            return await session.bridge.connectorCard(item, operation);
+          } catch {
             return undefined;
           }
         },
       },
     [session],
   );
-  if (session?.active() && bridge) {
-    const showHome =
-      connection &&
-      !props.cancelled &&
-      action?.kind === 'connect' &&
-      handoff?.session === session &&
-      handoff.release === action.releaseId;
-    return (
-      <>
-        <ConnectorCard {...props} bridge={bridge} />
-        {showHome && (
-          <a
-            className="web-connector-home"
-            href={installURL(connection, action.releaseId)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t('openHome')} ↗
-          </a>
-        )}
-      </>
-    );
-  }
+  if (session?.active() && bridge) return <ConnectorCard {...props} bridge={bridge} />;
   if (!action) return <ConnectorCard {...props} />;
   if (connection?.portalAccount) return null;
-  const connect = action.kind === 'connect';
   return (
     <div className="chat-connector-card web-home-card">
       <strong>
-        {connect
+        {action.kind === 'connect'
           ? t('connectApp')
           : action.kind === 'reauthorize'
             ? t('authorizeAgain')
             : t('toolAccess')}
       </strong>
-      <span>{connect ? t('reviewInHome') : t('homeUnavailable')}</span>
-      {connection && currentConnection(connection) && (
-        <a
-          target="_blank"
-          rel="noreferrer"
-          href={connect ? installURL(connection, action.releaseId) : appHome(connection)}
-        >
-          {t('openHome')} ↗
-        </a>
-      )}
+      <span>{t('homeUnavailable')}</span>
     </div>
   );
 }

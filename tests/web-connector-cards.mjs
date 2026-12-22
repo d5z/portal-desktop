@@ -108,6 +108,9 @@ try {
   page.setDefaultTimeout(4000);
   let being = 'other';
   const requests = [];
+  let adopted = true;
+  let authorized = false;
+  const oauth = 'https://login.example/authorize?client_id=fixture';
   const sends = [];
   await page.route('**/*', async (route) => {
     const req = route.request();
@@ -147,12 +150,22 @@ try {
         headers,
         json: { user: { id: 'user' }, being: { id: 'profile', being_id: being } },
       });
+    if (path === '/kit-releases/' + release + '/connector-preview') {
+      assert.deepEqual(req.postDataJSON(), {method:'oauth2'});
+      return route.fulfill({headers,json:{id:'intent',requires_adoption:adopted,expires_at:new Date(Date.now()+60000).toISOString()}});
+    }
+    if (path.startsWith('/kit-connector-enables/intent')) {
+      if(path.endsWith('/confirm')) assert.deepEqual(req.postDataJSON(),{adopt:false});
+      if(path.endsWith('/advance')) authorized=true;
+      return route.fulfill({headers,json:{id:'intent',release_id:release,status:authorized?'ready':'awaiting_account',authorization_url:oauth}});
+    }
+    if(path === '/kit-installations/inst') return route.fulfill({headers,json:{status:'ready',desired_state:'enabled'}});
     if (path === '/app-catalog/' + release)
       return route.fulfill({
         headers,
         json: {
           kind: 'cloud_connector',
-          app: { release_id: release, availability: 'listed', name: 'Gmail', installation_ids: [] },
+          app: { release_id: release, availability: 'listed', name: 'Gmail', installation_ids: authorized ? ['inst'] : [] },
           connector: { methods: ['oauth2'], accounts: [] },
         },
       });
@@ -224,16 +237,30 @@ try {
           window.destination = url;
         },
       },
-      close() {},
+      close() { window.popupClosed = true; },
     });
   });
   await card.locator('[data-primary]').click();
+  await page.waitForFunction(() => window.popupClosed);
+  assert.equal(await page.evaluate(() => window.destination), undefined);
+  assert.ok(!requests.some(([,path])=>path.endsWith('/confirm')));
+  adopted=false;
+  await card.locator('button').click();
+  await card.locator('[data-primary]').click();
   await page.waitForFunction(() => window.destination);
-  assert.equal(await page.evaluate(() => window.destination), home + '#kit-connector/' + release);
+  assert.equal(await page.evaluate(() => window.destination), oauth);
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await card.locator('[data-ready=true]').waitFor();
+  assert.deepEqual(requests.filter(([method])=>method==='POST').map(([,path])=>path),[
+    '/kit-releases/'+release+'/connector-preview',
+    '/kit-releases/'+release+'/connector-preview',
+    '/kit-connector-enables/intent/confirm',
+    '/kit-connector-enables/intent/advance',
+  ]);
   assert.equal(await page.evaluate(() => window.preview()), 'preview');
   assert.ok(
     requests.every(
-      ([method, , user, portal]) => method === 'GET' && user === 'user' && portal === base,
+      ([, , user, portal]) => user === 'user' && portal === base,
     ),
   );
   assert.deepEqual(errors, []);

@@ -446,7 +446,7 @@ export function ChatMessages({
       (id) => bubbleNotices.get(id) || [],
     );
     const body = themePreview?.body ?? replyBody;
-    const reply = item.role === 'being' ? connectorReplyText(body) : body;
+    const reply = item.role === 'being' ? connectorReplyText(body, !!cards) : body;
     const displayBody = body && !reply && !cards ? t('connectorLinkHidden') : reply;
     let text = splitSchedulingHint(attachment ? originalMessageText(item) : displayBody).text;
     let mixedMedia = false;

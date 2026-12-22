@@ -333,16 +333,41 @@ export function connectorToolResults(
 }
 
 // Keep raw replies for card detection. Home management URLs are not user-facing.
-const managementURL = String.raw`https://(?:dev\.beings\.town/being-home|home\.beings\.town)/?#kit-connector/${uuid}(?:/${uuid})?(?![a-z0-9/_-])`;
+const homeBase = String.raw`https://(?:dev\.beings\.town/being-home|home\.beings\.town)/?`;
+const managementURL = String.raw`${homeBase}#(?:kit-connector|kit-installed|kit-install)/${uuid}(?:/${uuid})?(?![a-z0-9/_-])`;
 const linkLabel = /(?:链接[：:]|\blink:)[ \t]*(?:\r?\n[ \t]*)?/;
 const managementLink = new RegExp(
   String.raw`(?:${linkLabel.source})?(?:\[[^\]\n]*\]\(${managementURL}\)|<${managementURL}>|\x60${managementURL}\x60|${managementURL})`,
   'gi',
 );
+// Only match a bare Home landing page, never a file, callback or other resource.
+const landingPage = new RegExp(String.raw`${homeBase}(?=$|[\s。，、；！？）)\]>\x60])`, 'i');
+const connectionHint = /连接|授权|安装|卡片|开启工具|connect\b|authorize\b|install\b|card\b/i;
 
-export function connectorReplyText(text: string) {
-  if (!text.includes('#kit-connector/')) return text;
-  return text.replace(managementLink, '').trim();
+export function connectorReplyText(text: string, hasCard = false) {
+  if (!/beings\.town/i.test(text)) return text;
+  const body = text.replace(managementLink, '');
+  if (!landingPage.test(body)) return body === text ? text : body.trim();
+  return body
+    .split('\n')
+    .map((line) => {
+      if (!landingPage.test(line) || (!hasCard && !connectionHint.test(text))) return line;
+      if (
+        /^\s*(?:[-*]\s*)?(?:如果|若|如未|if\b)/i.test(line) &&
+        connectionHint.test(line) &&
+        !/https?:\/\//i.test(line.replace(landingPage, ''))
+      )
+        return '';
+      return line.replace(
+        new RegExp(
+          String.raw`\[[^\]\n]*\]\(${landingPage.source}\)|<${landingPage.source}>|\x60${landingPage.source}\x60|${landingPage.source}`,
+          'gi',
+        ),
+        '',
+      );
+    })
+    .join('\n')
+    .trim();
 }
 
 /** A standalone install reference can suggest a listed app. Never authorize or enable from text. */

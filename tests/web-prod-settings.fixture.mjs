@@ -103,11 +103,12 @@ try {
   await page.goto(site);
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const link = page.locator('.web-connector-home');
-  await link.waitFor();
-  assert.equal(await link.getAttribute('href'), home + '#kit-connector/' + release);
+  await page.locator('.chat-connector-card button').waitFor();
+  assert.equal(await link.count(), 0);
   mode = 'wrong';
   await page.locator('.chat-connector-card button').click();
-  await link.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => !document.querySelector('.chat-connector-card button:disabled'));
+  assert.equal(await link.count(), 0);
   mode = 'available';
   await page.locator('.chat-connector-card button').click();
   await page.locator('.chat-connector-card [data-primary]').waitFor();
@@ -115,7 +116,7 @@ try {
   mode = 'ready';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.locator('[data-ready=true]').waitFor();
-  console.log('GitHub handoff, identity isolation, available and ready passed');
+  console.log('GitHub without management links, identity isolation, available and ready passed');
   await page.evaluate(() => window.view('home'));
   await page.getByRole('tab', { name: 'subagent' }).click();
   await page.getByText(/Configure local subagent|本机 subagent/).waitFor();

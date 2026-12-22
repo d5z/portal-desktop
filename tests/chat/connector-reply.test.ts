@@ -26,3 +26,15 @@ it('keeps the original install reply available for trusted card detection', () =
   expect(connectorInstallReply(url)).toEqual({ kind: 'connect', releaseId: id });
   expect(connectorInstallReply('点击 ' + url)).toBeUndefined();
 });
+
+it('removes Home landing page instructions only in connector replies', () => {
+  const root = 'https://home.beings.town/';
+  const hint =
+    '如果没看到卡片，就直接打开 ' + root + ' 找 Microsoft Teams 这一项，安装到 home-dev。';
+  expect(connectorReplyText('已找到 Teams。\n\n' + hint)).toBe('已找到 Teams。');
+  expect(connectorReplyText(root, true)).toBe('');
+  expect(connectorReplyText('官网 ' + root)).toBe('官网 ' + root);
+  expect(connectorReplyText('连接后下载 ' + root + 'files/demo')).toContain(root + 'files/demo');
+  expect(connectorReplyText('请授权 [Home](https://dev.beings.town/being-home/)')).toBe('请授权');
+  expect(connectorReplyText(prod.replace('kit-connector', 'kit-installed'))).toBe('');
+});

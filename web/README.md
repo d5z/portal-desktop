@@ -46,7 +46,7 @@ Portal 登录后，云电脑通过同站会话访问 `api/v1/me` 和 `api/v1/me/
 
 Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器需要登录与当前 Being 匹配的 Home 账号，并允许跨域读取文件。图片、音频、PDF、XLSX、PPTX、文本及代码按需加载，HTML 仅显示无脚本的静态预览。超过 8 MiB 的文件请在 Home 中打开。
 
-聊天帧使用桌面端的消息样式和 Connector 回执解析。首次连接会打开 Home 的应用页。重新授权仅限回执指定的原 OAuth2 账号。涉及接管旧授权的操作请在 Home 处理。图片生成状态查询仅为生产 Echo 连接启用，需浏览器能访问对应的 Being 图片网关。
+聊天帧使用桌面端的消息样式和 Connector 回执解析。首次连接 OAuth 应用时，点击卡片后由 Home 预览并确认连接，再打开服务商授权页。聊天卡片不提供 Home 管理链接，也不会自动接管旧授权。重新授权仅限回执指定的原 OAuth2 账号。涉及接管旧授权的操作请在 Home 处理。图片生成状态查询仅为生产 Echo 连接启用，需浏览器能访问对应的 Being 图片网关。
 
 使用 Portal 登录时，云电脑就绪后自动显示预览，默认仅观看。在放大面板中点击「接管浏览器」，Home 确认控制权后才会发送鼠标和键盘操作。点击「交还 Being」、收起面板或切换到后台时会请求释放控制权。部署时将站点路径下的 `api/v1/me/computer/preview` WebSocket 升级请求转给 Being Web 的 Node 服务，保留 Host、Origin 和 Cookie。服务端换取临时桌面会话，使用 RFB 实时画面，旧版 Home 未提供 live_view 时读取 JPEG 帧。画面准备期间复用同一桌面会话，短暂切换标签页保留连接 15 秒。点击放大后，电脑画面占满现有 Being Home 右栏，对话仍可操作。左上角可以收起或恢复对话，右上角关闭或在电脑栏按 Esc 返回预览。窄屏沿用原有 Being Home 面板。右下角可刷新状态，更多菜单可重连、关闭浏览器预览、清除浏览器数据（需要 Portal 支持 POST `api/v1/me/computer/browser/reset`）、停机和退出登录。预览失败时可重试或单独打开桌面。独立测试 `node tests/web-computer-preview.mjs` 使用 Chrome 和模拟 Home。
 
