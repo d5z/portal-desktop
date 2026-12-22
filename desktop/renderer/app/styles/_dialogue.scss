@@ -4,6 +4,8 @@ body {
   @include dialogue-palette.colors;
 
   --workspace-rail-width: 66px;
+  --rail-menu-size: 40px;
+  --rail-menu-inset: calc((var(--workspace-rail-width) - var(--rail-menu-size)) / 2);
 }
 
 body[data-view='chat'] {
@@ -93,7 +95,7 @@ body {
     }
   }
   .workspace-rail {
-    padding: 44px 8px 2px;
+    padding: 44px 8px var(--rail-menu-inset);
     .rail-navigation {
       --rail-icon-gap: 4px;
 
@@ -146,15 +148,6 @@ body {
         outline: 2px solid var(--focus-ring);
         outline-offset: 2px;
       }
-    }
-  }
-  #conversation-options.rail-settings-menu {
-    left: calc(var(--workspace-rail-width) / 2 - 20px);
-    bottom: 2px;
-    #options-trigger {
-      width: 40px;
-      height: 40px;
-      border-radius: 14px;
     }
   }
 }

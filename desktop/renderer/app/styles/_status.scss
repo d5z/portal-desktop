@@ -19,7 +19,7 @@
 }
 
 .rail-settings-placeholder {
-  height: 44px;
+  height: var(--rail-menu-size);
   flex-shrink: 0;
 }
 
@@ -72,15 +72,15 @@
 #conversation-options.rail-settings-menu {
   position: fixed;
   z-index: 150;
-  left: 16px;
-  bottom: 16px;
+  left: var(--rail-menu-inset);
+  bottom: var(--rail-menu-inset);
   -webkit-app-region: no-drag;
 }
 
 .rail-settings-menu #options-trigger {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-circle);
+  width: var(--rail-menu-size);
+  height: var(--rail-menu-size);
+  border-radius: var(--radius-lg);
   display: grid;
   place-items: center;
   background: transparent;
@@ -94,6 +94,7 @@
 
 #conversation-options.rail-settings-menu[open] > #options-trigger {
   background: var(--navigation-selected);
+  box-shadow: var(--control-shadow);
   color: var(--text);
 }
 
@@ -102,15 +103,9 @@
 }
 
 .rail-settings-menu #options-trigger svg {
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   fill: none;
-}
-
-@media (max-width: 800px) {
-  #conversation-options.rail-settings-menu {
-    left: 10px;
-  }
 }
 
 #conversation-options.rail-settings-menu::details-content {
@@ -119,7 +114,7 @@
 
 #conversation-options.rail-settings-menu .options-menu {
   position: absolute;
-  inset: auto auto 56px 0;
+  inset: auto auto calc(var(--rail-menu-size) + 8px) 0;
   max-height: calc(100vh - 100px);
   overflow: auto;
   transform-origin: bottom left;
