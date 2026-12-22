@@ -8,6 +8,8 @@ const routes = (
     'installations',
     'app-detail',
     'installation',
+    'lifecycle',
+    'remove-account',
     'get-being-access',
     'tools',
     'set-tool',

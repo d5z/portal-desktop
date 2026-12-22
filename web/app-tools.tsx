@@ -17,6 +17,7 @@ import {
   ConnectorResources,
 } from '../desktop/renderer/connectors/components/connector-detail';
 import { accountInstallation, toolKey } from '../desktop/renderer/connectors/models/catalog';
+import { disconnectApp } from './app-disconnect';
 import { appRequest, appIdentity } from './home';
 import type { WebConnection } from './connection';
 import { t } from './locales';
@@ -33,7 +34,7 @@ export function AppTools({
 }: {
   kit: HomeConnectorCatalogItem;
   scope: Scope;
-  back(): void;
+  back(changed: boolean): void;
 }) {
   const [page, setPage] = useState<{
     detail: Detail;
@@ -43,7 +44,11 @@ export function AppTools({
   const [preferred, setPreferred] = useState<string>();
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState<'one' | 'all'>();
+  const [saving, setSaving] = useState<'one' | 'all' | 'disconnect'>();
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState('');
+  const changed = useRef(false);
+  const requests = useRef(new Map<string, { revision: number; id: string }>());
   const busy = !!saving;
   const [accessEnabled, setAccessEnabled] = useState<boolean>();
   const [loading, setLoading] = useState(true);
@@ -59,6 +64,8 @@ export function AppTools({
   const refresh = () => {
     setLoading(true);
     setConfirmation(undefined);
+    setDisconnecting(false);
+    setDisconnectError('');
     setRevision((value) => value + 1);
   };
 
@@ -153,6 +160,26 @@ export function AppTools({
   }, [kit.release_id, profile, connection, revision, preferred]);
 
   const candidates = tools?.filter((tool) => !tool.enabled && tool.account_authorized) ?? [];
+  async function disconnect() {
+    const signal = active.current?.signal;
+    if (!signal || busy || loading || !page || !disconnecting) return;
+    setDisconnecting(false);
+    changed.current = true;
+    setSaving('disconnect');
+    setDisconnectError('');
+    try {
+      await disconnectApp(scope, page.detail, requests.current, signal);
+      if (!signal.aborted) back(true);
+    } catch {
+      if (signal.aborted) return;
+      setSaving(undefined);
+      setPage(undefined);
+      setTools(undefined);
+      refresh();
+      setDisconnectError(home('partialDisconnect'));
+    }
+  }
+
   async function toggle(target: HomeConnectorTool | HomeConnectorTool[]) {
     const signal = active.current?.signal;
     if (!signal || busy || loading || !installation || !account) return;
@@ -209,7 +236,7 @@ export function AppTools({
             type="button"
             aria-label={t('backToApps')}
             title={t('backToApps')}
-            onClick={back}
+            onClick={() => back(changed.current)}
             disabled={busy}
           >
             <Icon
@@ -236,6 +263,16 @@ export function AppTools({
             >
               <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
             </button>
+            {!!detail?.accounts.length && (
+              <button
+                type="button"
+                className="danger"
+                disabled={busy || loading}
+                onClick={() => setDisconnecting(true)}
+              >
+                {home('disconnect')}
+              </button>
+            )}
           </div>
         </div>
         {app.description && <p className="connector-detail-description">{app.description}</p>}
@@ -279,6 +316,11 @@ export function AppTools({
             </div>
           </section>
         )}
+        {disconnectError && (
+          <p className="form-error" role="alert">
+            {disconnectError}
+          </p>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
@@ -313,6 +355,30 @@ export function AppTools({
           />
         )}
       </div>
+      {disconnecting && detail && (
+        <Dialog
+          open
+          aria-labelledby="web-disconnect-title"
+          aria-describedby="web-disconnect-description"
+          onClose={() => setDisconnecting(false)}
+        >
+          <div className="dialog-heading">
+            <h2 id="web-disconnect-title">{home('confirmDisconnection')}</h2>
+          </div>
+          <div className="dialog-body" id="web-disconnect-description">
+            <strong>{detail.name || app.name}</strong>
+            <p>{home('disconnectAccounts', { length: detail.accounts.length })}</p>
+          </div>
+          <div className="dialog-footer">
+            <button autoFocus onClick={() => setDisconnecting(false)}>
+              {common('cancel')}
+            </button>
+            <button className="primary" onClick={() => void disconnect()}>
+              {home('confirmDisconnect')}
+            </button>
+          </div>
+        </Dialog>
+      )}
       {confirmation && (
         <Dialog open aria-labelledby="web-write-title" onClose={() => setConfirmation(undefined)}>
           <div className="dialog-heading">

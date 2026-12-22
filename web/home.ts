@@ -80,7 +80,7 @@ export async function homeRequest<T>(
       code: value?.error,
     });
   }
-  return response.json();
+  return response.status === 204 ? {} : response.json();
 }
 
 export async function identity(connection: WebConnection, signal: AbortSignal) {

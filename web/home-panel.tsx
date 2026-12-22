@@ -257,13 +257,20 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       controller.abort();
     };
   }, [search, missing, revision, connection]);
+  const load = () => {
+    setMissing(false);
+    setRevision((value) => value + 1);
+  };
   if (selected && page)
     return (
       <div data-no-swipe>
         <AppTools
           kit={selected}
           scope={{ connection, account: page.account, profile: page.profile }}
-          back={() => setSelected(undefined)}
+          back={(changed) => {
+            setSelected(undefined);
+            if (changed) load();
+          }}
         />
       </div>
     );
@@ -277,10 +284,6 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       : [];
   const connect = (kit: HomeConnectorCatalogItem) => {
     window.open(installURL(connection, kit.release_id), '_blank', 'noopener,noreferrer');
-  };
-  const load = () => {
-    setMissing(false);
-    setRevision((value) => value + 1);
   };
   return (
     <div className="connector-settings">

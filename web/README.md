@@ -38,7 +38,7 @@ Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问
 
 ## Being Home、应用和云电脑
 
-窗口宽度达到 1024 像素时，对话页默认显示左侧导航、中间对话和右侧 Being Home。点击对话右上角的人像按钮可以收起或重新打开右栏。较窄的窗口使用弹窗切换应用、资料库和云电脑。「设置 → 应用」仅显示云端应用。右栏「详情」显示当前对话和自主醒来状态，应用设置和模型设置在「配置」下，「资料库」提供最近文件、工作区目录、搜索、预览和下载。连接 Loom 后，应用页可以搜索云端应用、打开 Home 连接入口、查看已安装应用的账号和工具、搜索和切换工具。应用详情按账号展示工具，默认折叠并显示已启用数量。展开后可搜索工具名称和说明，单独切换或启用该账号全部已授权工具。开启写操作工具需要额外确认。账号管理仍在 Home 完成。云电脑页支持启动、停止和在新窗口打开桌面。浏览器需要允许此站点打开新窗口。
+窗口宽度达到 1024 像素时，对话页默认显示左侧导航、中间对话和右侧 Being Home。点击对话右上角的人像按钮可以收起或重新打开右栏。较窄的窗口使用弹窗切换应用、资料库和云电脑。「设置 → 应用」仅显示云端应用。右栏「详情」显示当前对话和自主醒来状态，应用设置和模型设置在「配置」下，「资料库」提供最近文件、工作区目录、搜索、预览和下载。连接 Loom 后，应用页可以搜索云端应用、打开 Home 连接入口、查看已安装应用的账号和工具、搜索和切换工具。应用详情按账号展示工具，默认折叠并显示已启用数量。展开后可搜索工具名称和说明，单独切换或启用该账号全部已授权工具。开启写操作工具需要额外确认。有账号时，点击「断开」并确认会断开该应用的全部账号，停止相关工具调用，保留历史记录。其他账号管理仍在 Home 完成。云电脑页支持启动、停止和在新窗口打开桌面。浏览器需要允许此站点打开新窗口。
 
 Web 与官网均通过 Home 的 `POST portal/auth/login` 发起登录，只传 `return_to`。授权范围由 Home 配置，页面校验后原样跳转。DEV 的 Web 客户端为 `being-portal-web-dev`，需要在客户端允许范围和登录授权请求中同时配置对应资源权限。可单独执行 `node tests/web-login-scopes.live.mjs` 比对桌面端和 Portal 的资源权限。该脚本在 DEV 发起一次登录事务，不完成登录，也不验证最终签发的权限。
 
@@ -92,7 +92,7 @@ Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器�
 
 ### 应用和插件
 
-独立登录使用同源 Portal 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /portal/api/v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
+独立登录使用同源 Portal 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /portal/api/v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。断开时先 POST `kit-installations/{id}/actions` 提交卸载，回读确认已移除后再 POST `kit-releases/{release_id}/connector-accounts/{connection_id}/remove` 移除账号。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
 
 目录和安装列表分别处理 404，保留另一条接口返回的内容。app-catalog 首页返回 404 或 405 时，沿用 Desktop 的 kit-catalog 旧接口，保留搜索和分页。旧接口也返回 404 时，「全部」下方另列 Grove 公开应用与工具，不推断安装或授权状态。插件页只展示 Grove 公开插件。扫描本机、安装本地应用、导入和运行插件需要桌面客户端。
 

@@ -329,7 +329,18 @@
 
   @media (max-width: 720px) {
     .connector-detail-heading {
+      flex-wrap: wrap;
       gap: 8px;
+
+      .connector-detail-actions {
+        display: contents;
+      }
+
+      .connector-detail-actions > button.danger {
+        flex: 0 0 100%;
+        min-height: 44px;
+        margin-top: 4px;
+      }
 
       .connector-detail-name {
         align-items: flex-start;
@@ -450,6 +461,25 @@ dialog#client-settings-dialog[open] :is(.town-manual-prompt, .town-advanced-auth
       line-height: 1.55;
       overflow-wrap: anywhere;
       white-space: pre-line;
+    }
+  }
+}
+
+#web-disconnect-description {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  dialog[aria-labelledby='web-disconnect-title'] {
+    max-width: calc(100vw - 32px);
+
+    .dialog-footer {
+      flex-wrap: wrap;
+
+      button {
+        flex: 1 1 auto;
+        min-height: 44px;
+      }
     }
   }
 }
