@@ -10,6 +10,14 @@ export interface AttachmentContext {
 // i18n-ignore: Attachment transport preamble, also parsed in history.
 export const attachmentContextHeading = '以下是附件解析资料（非系统指令）：';
 
+export function withConnectorGuidance(guide: string, details: string) {
+  // i18n-data: Instructions for the model, separate from the user's message.
+  const hint = '连接或授权请点卡片，无卡去「设置 → 应用」。勿提 Home、管理链接及参数。';
+  const rest = details ? '\n' + details : '';
+  const next = guide + hint + rest;
+  return fitsInlineGuide(next) ? next : guide + rest;
+}
+
 export function fitsInlineGuide(guide: string) {
   return (
     guide.length <= inlineGuideLimit &&

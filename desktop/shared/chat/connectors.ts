@@ -3,6 +3,8 @@ import { HOME_BASE_URL, HOME_DEV, HOME_ORIGIN } from '../home/api';
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const id = new RegExp('^' + uuid + '$', 'i');
 export const CHAT_HOME_PLACE = HOME_DEV ? 'being-home-dev' : 'being-home';
+// i18n-data: Shared model guidance for Web and Desktop, never sent as user text.
+export const connectorGuide = `应用工具 ${CHAT_HOME_PLACE} kit_search_tools。`;
 const connection = new RegExp('^' + CHAT_HOME_PLACE + '/(' + uuid + ')$', 'i');
 const installHash = new RegExp('^#kit-connector/(' + uuid + ')$', 'i');
 const homeInstallURL = new URL(HOME_BASE_URL);
@@ -330,6 +332,36 @@ export function connectorToolResults(
     if (enablement) cards.push(enablement);
   }
   return cards;
+}
+
+// Keep raw replies for card detection. Home management URLs are not user-facing.
+const homeBase = String.raw`https://(?:dev\.beings\.town/being-home|home\.beings\.town)/?`;
+const managementURL = String.raw`${homeBase}#(?:kit-connector|kit-installed|kit-install)/${uuid}(?:/${uuid})?(?![a-z0-9/_-])`;
+const linkLabel = /(?:链接[：:]|\blink:)[ \t]*(?:\r?\n[ \t]*)?/;
+const managementLink = new RegExp(
+  String.raw`(?:${linkLabel.source})?(?:\[[^\]\n]*\]\(${managementURL}\)|<${managementURL}>|\x60${managementURL}\x60|${managementURL})`,
+  'gi',
+);
+// Only match a bare Home landing page, never a file, callback or other resource.
+const landingPage = new RegExp(String.raw`${homeBase}(?=$|[\s。，、；！？）)\]>\x60])`, 'i');
+const connectionHint = /连接|授权|安装|卡片|开启工具|connect\b|authorize\b|install\b|card\b/i;
+
+const landingLink = new RegExp(
+  String.raw`\[[^\]\n]*\]\(${landingPage.source}\)|<${landingPage.source}>|\x60${landingPage.source}\x60|${landingPage.source}`,
+  'gi',
+);
+// i18n-data: Match Chinese fallback instructions in incoming replies, not UI copy.
+const missingCardHint = new RegExp(
+  String.raw`^[ \t]*(?:[-*][ \t]*)?(?:如果|若|如)(?:没看到|看不到|未看到|没有看到)卡片[，,]?(?:就)?(?:直接)?打开[ \t]*${landingPage.source}(?![^\n。！？]*https?://)[^\n。！？]*[。！？]?`,
+  'gim',
+);
+
+export function connectorReplyText(text: string, hasCard = false) {
+  if (!/beings\.town/i.test(text)) return text;
+  const body = text.replace(managementLink, '');
+  if (!landingPage.test(body) || (!hasCard && !connectionHint.test(text)))
+    return body === text ? text : body.trim();
+  return body.replace(missingCardHint, '').replace(landingLink, '').trim();
 }
 
 /** A standalone install reference can suggest a listed app. Never authorize or enable from text. */

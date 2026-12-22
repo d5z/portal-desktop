@@ -1,7 +1,7 @@
 // i18n-data: stable model instructions and markers for reading prior conversation history.
 import type { ChatScene } from './scenes';
 import type { PortalPhase } from '../host/portal';
-import { HOME_DEV } from '../home/api';
+import { connectorGuide } from './connectors';
 
 const noticePattern = /^【客户端场景与 Portal：[^\r\n】]*】\r?\n\r?\n/;
 const states: Record<PortalPhase, string> = {
@@ -26,8 +26,7 @@ export function stripScenePortalNotice(text: string): string {
 
 export function portalGuide(scene: ChatScene): string {
   const { portal_name, portal_status } = scene.scene_meta;
-  const home = HOME_DEV ? 'being-home-dev' : 'being-home';
   const portal = portal_name ? label(portal_name) : '未确认';
   const status = portal_status ? states[portal_status] : '未确认';
-  return `本机 Portal ${portal}（${status}）。工具入口 portal_client {"operation":"/help"}，应用工具 ${home} kit_search_tools。`;
+  return `本机 Portal ${portal}（${status}）。工具入口 portal_client {"operation":"/help"}，${connectorGuide}`;
 }

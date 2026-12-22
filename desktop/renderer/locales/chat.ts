@@ -7,6 +7,10 @@ export const messages = {
     en: 'Reply briefly in English with linked task titles and the English status names shown in the panel.',
     zh: '用任务标题链接和简短中文回复，状态用面板里的中文名称。',
   },
+  connectorLinkHidden: {
+    en: 'To connect an app, open Settings → Apps.',
+    zh: '请前往「设置 → 应用」连接应用。',
+  },
   off: { en: 'Off', zh: '关闭' },
   low: { en: 'Low', zh: '低' },
   medium: { en: 'Medium', zh: '中' },
