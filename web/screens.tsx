@@ -7,7 +7,10 @@ import welcome from './portal-welcome.module.scss';
 import { useState } from 'react';
 import { t as homeText } from '../desktop/renderer/locales/home';
 import { t as appText } from '../desktop/renderer/locales/app';
-import { destinations, showMoreFeatures } from '../desktop/renderer/app/components/workspace-options';
+import {
+  destinations,
+  showMoreFeatures,
+} from '../desktop/renderer/app/components/workspace-options';
 import { NavigationIcon } from '../desktop/renderer/shared/icons/navigation';
 import {
   shortcutLabel,

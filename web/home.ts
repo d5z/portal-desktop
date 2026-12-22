@@ -80,7 +80,9 @@ export async function homeRequest<T>(
       code: value?.error,
     });
   }
-  return response.status === 204 ? {} : response.json();
+  // Match portalRequest for successful actions that return no JSON body.
+  const value: unknown = response.status === 204 ? {} : await response.json();
+  return value as T;
 }
 
 export async function identity(connection: WebConnection, signal: AbortSignal) {

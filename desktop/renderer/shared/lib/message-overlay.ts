@@ -23,7 +23,13 @@ export function messageOverlayPosition(
   const next = message.nextElementSibling;
   const nearby: DOMRect[] = [];
   const summaries: DOMRect[] = [];
-  const rows = [message, previous, next, previous?.previousElementSibling, next?.nextElementSibling];
+  const rows = [
+    message,
+    previous,
+    next,
+    previous?.previousElementSibling,
+    next?.nextElementSibling,
+  ];
   const labels = '.run-activity > summary, .run-summary, .message-time-divider';
   for (const item of rows) {
     if (!item) continue;
