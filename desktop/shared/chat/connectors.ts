@@ -348,6 +348,7 @@ const landingLink = new RegExp(
   String.raw`\[[^\]\n]*\]\(${landingPage.source}\)|<${landingPage.source}>|\x60${landingPage.source}\x60|${landingPage.source}`,
   'gi',
 );
+// i18n-data: Match Chinese fallback instructions in incoming replies, not UI copy.
 const missingCardHint = new RegExp(
   String.raw`^[ \t]*(?:[-*][ \t]*)?(?:如果|若|如)(?:没看到|看不到|未看到|没有看到)卡片[，,]?(?:就)?(?:直接)?打开[ \t]*${landingPage.source}(?![^\n。！？]*https?://)[^\n。！？]*[。！？]?`,
   'gim',
