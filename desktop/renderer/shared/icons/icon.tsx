@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 import {
+  Braces,
   Check,
   ChevronDown,
   ChevronRight,
@@ -52,6 +53,7 @@ const glyphs = {
   ...navigationGlyphs,
   ...contentGlyphs,
   'chat-agent': UserRound,
+  'chat-json': Braces,
   'chat-busy': LoaderCircle,
   'chat-check': Check,
   'chat-chevron-down': ChevronDown,

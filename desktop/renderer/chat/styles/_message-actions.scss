@@ -119,7 +119,11 @@
       :has(> .message-action-space:hover):not(
         :has(.message-media-actions > :is(#{$feedback}):hover)
       ),
-      :has(:focus-visible, .message-hover-buttons [aria-haspopup][aria-expanded='true'])
+      :has(
+        :focus-visible,
+        .message-hover-buttons [aria-haspopup][aria-expanded='true'],
+        .message-hover-buttons [data-copy-message='copied']
+      )
     ) {
       .message-hover-actions {
         opacity: 0;
@@ -153,6 +157,27 @@
   }
   .message-hover-buttons {
     gap: 4px;
+
+    button:is(.message-more, [data-copy-message]) {
+      border-radius: 7px;
+      transition:
+        background-color var(--ui-motion-fast) ease,
+        color var(--ui-motion-fast) ease;
+
+      &:hover:not(:disabled, [data-copy-message='copied'], [data-copy-failed]),
+      &[aria-expanded='true'] {
+        color: var(--chat-ink);
+      }
+
+      &[aria-expanded='true'] {
+        box-shadow: inset 0 0 0 1px var(--neutral-border);
+      }
+
+      &[data-copy-message='copied'] {
+        color: var(--green, light-dark(#237a49, #79d69c));
+        background: color-mix(in srgb, currentColor 10%, transparent);
+      }
+    }
   }
 
   .message-hover-buttons button,

@@ -1,33 +1,50 @@
 @use '../styles/chat-menu';
 
+.menu,
+.notice {
+  --chat-menu-surface: light-dark(
+    var(--neutral-main, white),
+    color-mix(in srgb, var(--neutral-main, #141414), var(--neutral-text, white) 9%)
+  );
+
+  @include chat-menu.opaque-surface;
+
+  border: 1px solid var(--neutral-border, var(--border));
+  border-radius: 12px;
+  box-shadow: var(--chat-menu-shadow, var(--popover-shadow));
+  color: var(--neutral-text, var(--text));
+}
+
 .menu {
   @include chat-menu.popover-presence;
+
+  --chat-menu-inset: 6px;
+  --chat-menu-row-radius: 7px;
 
   position: fixed;
   inset: auto;
   margin: 0;
-  width: 220px;
-  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(184px, calc(100vw - 16px));
+  max-width: min(280px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;
-  padding: 4px;
-  background: var(--chat-menu-surface, var(--bg));
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--chat-menu-shadow, 0 5px 14px #0002);
+  padding: var(--chat-menu-inset);
   font-family: inherit;
   font-size: var(--font-sm);
   line-height: var(--lh-ui);
-
-  &[data-extra-actions] {
-    width: min(248px, calc(100vw - 16px));
-  }
 }
 
 .info {
-  padding: 4px 8px;
-  color: var(--secondary, var(--text-dim));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 11px 9px;
+  margin: 0 0 4px;
+  border-bottom: 1px solid var(--neutral-border, var(--border));
+  color: var(--neutral-secondary, var(--text-dim));
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -35,15 +52,16 @@
   font-size: var(--font-xs);
 }
 
-:global(:root[data-chat-host='desktop']) .menu {
-  @include chat-menu.surface;
-  @include chat-menu.opaque-surface;
-
-  padding: var(--chat-menu-inset);
-}
-
 .menu [role='menuitem'] {
   @include chat-menu.action-row;
+
+  gap: 10px;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+
+  @media (pointer: fine) {
+    min-height: 36px;
+  }
 }
 
 .menu > button svg,
@@ -98,15 +116,18 @@
 
 .notice {
   position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   bottom: 100px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1001;
-  border-radius: var(--radius-md);
-  padding: 8px 14px;
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 4px 20px #0002;
-  font-size: var(--font-xs);
+  padding: 9px 14px;
+  font-size: var(--font-sm);
   pointer-events: none;
+
+  svg {
+    color: var(--green, light-dark(#237a49, #79d69c));
+  }
 }

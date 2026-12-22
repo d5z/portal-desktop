@@ -253,24 +253,23 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
       },
       options,
     );
-    const resize = context.hasExtraActions
-      ? new ResizeObserver(() => {
-          if (!node.matches(':popover-open')) return;
-          if (!context.opener.isConnected) {
-            close();
-            return;
-          }
-          place();
-          if (document.activeElement === node)
-            node
-              .querySelector<HTMLButtonElement>('button:not(:disabled)')
-              ?.focus({ preventScroll: true });
-        })
-      : undefined;
-    resize?.observe(node);
+    // Attachment actions and copy errors can both change the menu's intrinsic size.
+    const resize = new ResizeObserver(() => {
+      if (!node.matches(':popover-open')) return;
+      if (!context.opener.isConnected) {
+        close();
+        return;
+      }
+      place();
+      if (document.activeElement === node)
+        node
+          .querySelector<HTMLButtonElement>('button:not(:disabled)')
+          ?.focus({ preventScroll: true });
+    });
+    resize.observe(node);
     return () => {
       listeners.abort();
-      resize?.disconnect();
+      resize.disconnect();
       if (node.matches(':popover-open')) node.hidePopover();
     };
   }, [context, close]);
@@ -330,6 +329,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         <span className="glide-select__pill" aria-hidden="true" />
         {timestamp && (
           <div className={styles.info}>
+            <Icon name="chat-clock" width="14" height="14" />
             <time
               title={timestamp}
               dateTime={
@@ -385,7 +385,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
                 disabled={busy}
                 onClick={() => void copyValue(context.conversationJSON!)}
               >
-                <Icon name="chat-copy" />
+                <Icon name="chat-json" />
                 {t('copyConversationStreamJson')}
               </button>
             )}
@@ -411,6 +411,7 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
         {notice &&
           createPortal(
             <div className={styles.notice} role="status">
+              <Icon name="chat-check" width="16" height="16" />
               <CopySuccessText>{notice.text}</CopySuccessText>
             </div>,
             notice.portal,

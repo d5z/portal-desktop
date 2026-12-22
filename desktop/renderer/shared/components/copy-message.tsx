@@ -28,6 +28,7 @@ export function CopyMessage({
       type="button"
       className={clsx(styles.button, appearance === 'chat' && styles.chat)}
       data-copy-failed={failed || undefined}
+      data-copy-message={result || 'idle'}
       aria-label={status || label}
       title={appearance === 'chat' ? undefined : status || label}
       onClick={async (event) => {
