@@ -40,6 +40,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
     trigger = useRef<HTMLElement>(null);
   const helpButton = useRef<HTMLButtonElement>(null),
     backButton = useRef<HTMLButtonElement>(null);
+  const refreshDisabled = !app.snapshot || !app.chatSource || app.chatLoading;
   const pendingFocus = useRef<number | null>(null);
   const pendingSectionFocus = useRef<'help' | 'back' | null>(null);
   useLayoutEffect(() => {
@@ -152,7 +153,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
           id="refresh-chat"
           className="topbar-icon-button"
           label={t('refreshBeingChat')}
-          disabled={!app.chatSource || app.chatLoading}
+          disabled={refreshDisabled}
+          title={refreshDisabled ? '' : t('refreshBeingChat')}
           aria-busy={app.chatLoading}
           onClick={app.refreshChat}
         >

@@ -450,13 +450,20 @@ describe("React desktop state lifecycle", () => {
     app.applySnapshot(initial);
     app.navigate("bonfire");
     app.toggleChatSplit();
+    expect(app.canReturnToMainChat).toBe(true);
     await app.returnToMainChat();
     expect(app.view).toBe("bonfire");
     expect(app.chatSplitOpen).toBe(true);
     expect(app.snapshot?.chatScene?.scene_id).toBe(main.scene_id);
+    expect(app.canReturnToMainChat).toBe(false);
     expect(changeChatSession).toHaveBeenCalledTimes(1);
     await app.returnToMainChat();
     expect(changeChatSession).toHaveBeenCalledTimes(1);
+    app.setChatHistoryScope('current');
+    expect(app.canReturnToMainChat).toBe(true);
+    app.setChatHistoryScope('all');
+    app.toggleChatSplit();
+    expect(app.canReturnToMainChat).toBe(true);
   });
   it('refreshes the scene list and opens the selected conversation in the existing chat pane', async () => {
     const main = { scene_id: 'desktop-main', scene_meta: { client: 'portal-desktop', scene_label: '主对话' } };

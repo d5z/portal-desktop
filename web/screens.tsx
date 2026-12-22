@@ -34,6 +34,7 @@ export const primaryTab = (view: string) =>
         : 'chat';
 export function WebRail({
   active,
+  canReturnToMainChat,
   name,
   navigate,
   search,
@@ -43,6 +44,7 @@ export function WebRail({
   about,
 }: {
   active: string;
+  canReturnToMainChat: boolean;
   name: string;
   navigate(view: string): void;
   search(): void;
@@ -68,7 +70,8 @@ export function WebRail({
       <button
         className="web-monogram"
         aria-label={name}
-        title={name}
+        disabled={!canReturnToMainChat}
+        title={canReturnToMainChat ? name : undefined}
         onClick={() => navigate('chat')}
       >
         {Array.from(name.trim())[0]?.toUpperCase() || 'B'}

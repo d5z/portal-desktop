@@ -141,6 +141,10 @@ body {
       outline: 1px solid #ffffffe6;
       color: #1b1b1f;
       background: linear-gradient(135deg, #d0e4ff 14.286%, #bff0f5 85.714%);
+      &:disabled {
+        opacity: 1;
+        cursor: default;
+      }
       &:hover:not(:disabled, :active) {
         filter: brightness(0.95);
       }

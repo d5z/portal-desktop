@@ -152,6 +152,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
     plugins = useModel(app.plugins);
   const beingId = (app.snapshot?.settings.being || '').trim();
   const name = app.beingDisplayName;
+  const canReturn = app.canReturnToMainChat;
   const [pins, setPins] = useState(readPinnedNavigation);
   const [order, setOrder] = useState<string[]>(() => {
     try {
@@ -230,8 +231,9 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
         <button
           type="button"
           className="rail-button rail-being"
-          aria-label={t('backToMainChat', { name })}
-          title={t('backToChatTitle')}
+          disabled={!canReturn}
+          aria-label={canReturn ? t('backToMainChat', { name }) : name}
+          title={canReturn ? t('backToChatTitle') : undefined}
           onClick={() => void app.returnToMainChat()}
         >
           <span className="rail-scene-avatar" aria-hidden="true">

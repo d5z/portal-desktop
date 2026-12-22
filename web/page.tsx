@@ -582,6 +582,7 @@ function Workspace({
         ? commonText('connected')
         : t('connecting');
   const currentScene = sceneGroup?.scenes.find((scene) => scene.scene_id === sceneGroup.active);
+  const refreshDisabled = Boolean(refreshId) || sceneSwitching || !chatSource;
   const currentTitle =
     sceneGroup?.generatedMainTitle && currentScene === sceneGroup.scenes[0]
       ? sharedText('mainChat')
@@ -611,6 +612,9 @@ function Workspace({
     >
       <WebRail
         active={route.view}
+        canReturnToMainChat={
+          !sceneSwitching && (route.view !== 'chat' || currentScene !== sceneGroup?.scenes[0])
+        }
         reread={reread}
         signOut={logout ?? signOut}
         about={(action) => {
@@ -656,9 +660,9 @@ function Workspace({
               <button
                 className="ios-round-button web-chat-refresh"
                 aria-label={refreshId ? t('refreshingChat') : t('refreshChat')}
-                title={t('refreshChat')}
+                title={refreshDisabled ? undefined : t('refreshChat')}
                 aria-busy={Boolean(refreshId)}
-                disabled={Boolean(refreshId) || sceneSwitching || !chatSource}
+                disabled={refreshDisabled}
                 onClick={refreshChat}
               >
                 <Glyph name="refresh" />
@@ -878,7 +882,7 @@ function Workspace({
         </div>
         <div className="ios-action-list">
           <button
-            disabled={Boolean(refreshId) || sceneSwitching || !chatSource}
+            disabled={refreshDisabled}
             onClick={() => {
               setChatActions(false);
               refreshChat();

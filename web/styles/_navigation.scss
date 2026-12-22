@@ -24,7 +24,7 @@
     padding: 0;
     border-radius: 14px;
     color: var(--secondary);
-    &:hover,
+    &:enabled:hover,
     &:focus-visible {
       color: var(--text);
       background: var(--hover);
@@ -49,12 +49,16 @@
     outline: 1px solid #ffffffe6;
     font-size: 15px;
     font-weight: 600;
-    &:hover {
+    &:enabled:hover {
       filter: brightness(0.95);
     }
     &:focus-visible {
       outline: 2px solid var(--ios-blue);
     }
+  }
+  .web-app & button.web-monogram:disabled {
+    opacity: 1;
+    cursor: default;
   }
   > .web-options-trigger {
     align-self: end;

@@ -759,6 +759,9 @@ export class AppModel extends Store {
   readonly changeChatSession = this.sessions.changeChatSession;
   readonly finishHistoryTarget = this.sessions.finishHistoryTarget;
   readonly returnToMainChat = this.sessions.returnToMainChat;
+  get canReturnToMainChat() {
+    return (this.view !== 'chat' && !this.chatSplitVisible) || !!this.sessions.mainChatTarget;
+  }
   readonly setChatHistoryScope = this.sessions.setChatHistoryScope;
   readonly changeChatHistoryScope = this.sessions.changeChatHistoryScope;
   changeChatSbsVisibility(show: boolean) {

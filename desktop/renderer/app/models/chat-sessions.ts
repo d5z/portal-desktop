@@ -125,15 +125,18 @@ export class ChatSessions {
       revision: new URL(app.chatSource).searchParams.get('revision'),
     });
   };
+  get mainChatTarget() {
+    const { snapshot, chatHistoryScope } = this.app;
+    const main = snapshot?.chatSessions?.[0];
+    return main && (main.scene_id !== snapshot?.chatScene?.scene_id || chatHistoryScope !== 'all')
+      ? main.scene_id
+      : undefined;
+  }
   returnToMainChat = async () => {
     const app = this.app;
     app.navigate('chat');
-    const main = app.snapshot?.chatSessions?.[0];
-    if (
-      main &&
-      (main.scene_id !== app.snapshot?.chatScene?.scene_id || app.chatHistoryScope !== 'all')
-    )
-      await app.run(() => this.changeChatSession('select', main.scene_id));
+    const target = this.mainChatTarget;
+    if (target) await app.run(() => this.changeChatSession('select', target));
   };
 
   setChatHistoryScope = (scope: HistoryScope) => {
