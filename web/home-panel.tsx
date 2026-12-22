@@ -457,7 +457,11 @@ function Computer({
         const next = await computerStatus(connection, profile, signal);
         if (!disposed) {
           setData(next);
-          setError((previous) => (previous === t('computerFailed') ? previous : ''));
+          setError((previous) =>
+            previous === t('homeUnavailable') || previous === t('computerRouteUnavailable')
+              ? ''
+              : previous,
+          );
         }
       } catch (failure) {
         if (disposed) return;
@@ -490,9 +494,15 @@ function Computer({
     setBusy(true);
     setError('');
     setNotice('');
-    const tab = kind === 'open' ? window.open('about:blank', '_blank') : null;
-    if (tab) tab.opener = null;
+    let tab: Window | null = null;
     try {
+      if (
+        kind === 'open' &&
+        !window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)').matches
+      ) {
+        tab = window.open('about:blank', '_blank');
+        if (tab) tab.opener = null;
+      }
       const me = await computerIdentity(connection, signal);
       if (me.user.id !== account || me.being?.id !== profile || !me.computer_enabled) throw Error();
       const latest = await computerStatus(connection, profile, signal);
@@ -503,8 +513,13 @@ function Computer({
       )
         throw Error();
       if (kind === 'open') {
-        if (!tab || !latest.ready || !latest.computer) throw Error();
-        tab.location.replace(await openComputer(connection, latest.computer, signal));
+        if (!latest.ready || !latest.computer) throw Error();
+        if (tab?.closed) return;
+        const url = await openComputer(connection, latest.computer, signal);
+        signal.throwIfAborted();
+        if (tab?.closed) return;
+        if (tab) tab.location.replace(url);
+        else window.location.assign(url);
       } else {
         if (intent.current?.kind !== kind) intent.current = { kind, key: crypto.randomUUID() };
         const queued = await computerRequest<{ operation?: HomeOperation; status?: string }>(
@@ -528,7 +543,7 @@ function Computer({
       }
     } catch {
       tab?.close();
-      if (!signal.aborted) setError(t('computerFailed'));
+      if (!signal.aborted) setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
     } finally {
       if (!signal.aborted) setBusy(false);
     }

@@ -93,8 +93,12 @@ export const messages = {
   computerOff: { en: 'Not initialized', zh: '尚未初始化' },
   previewFailed: { en: 'Preview unavailable', zh: '预览连接失败' },
   computerFailed: {
-    en: 'Check pop-up permissions and refresh the computer status before retrying.',
-    zh: '请检查浏览器弹窗权限，刷新云电脑状态后重试。',
+    en: 'Cloud computer operation failed. Refresh its status and try again.',
+    zh: '云电脑操作失败，请刷新状态后重试。',
+  },
+  computerOpenFailed: {
+    en: 'Could not open the cloud desktop. Try again or use the desktop client.',
+    zh: '暂时无法打开云电脑，请重试或使用桌面客户端。',
   },
   openComputer: { en: 'Open desktop', zh: '打开桌面' },
   wakeComputer: { en: 'Start computer', zh: '启动云电脑' },
