@@ -65,7 +65,8 @@ html[data-platform='win32'] .workspace-stage .topbar {
 }
 
 .workspace-body > #being-info,
-.workspace-content > #chat-view {
+.workspace-content > #chat-view,
+.workspace-content.split-chat > #place-panel {
   --panel-border: var(--workspace-panel-border);
 }
 
@@ -430,6 +431,10 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   background: var(--bg);
   box-shadow: var(--panel-shadow);
   overflow: clip;
+}
+
+.workspace-content:where(.split-chat) > :is(#chat-view, #place-panel) {
+  box-shadow: var(--control-shadow);
 }
 
 .workspace-content:has(> #place-panel > [data-things-surface]) {
