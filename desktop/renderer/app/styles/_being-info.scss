@@ -275,9 +275,9 @@
 }
 
 #being-info #being-computer-panel .being-computer-screen,
-#being-info #being-computer-panel .being-computer-preview {
-  border: 0;
+#being-info #being-computer-panel .being-computer-live-preview {
   border-radius: var(--utility-radius);
-  background: var(--utility-group);
-  box-shadow: none;
+  background: var(--dialogue-inset);
+  outline: 1px solid var(--dialogue-edge);
+  outline-offset: -1px;
 }
