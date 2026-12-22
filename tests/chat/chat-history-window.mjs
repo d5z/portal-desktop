@@ -10,8 +10,8 @@ const olderPage = Promise.withResolvers();
 for (let i = 0; i < 100; i++) {
   for (const role of ['user', 'being']) history.push({ seq: seq++, role, content: `${role} 历史 ${i}\n\n第二段\n\n第三段`, scene_id: 'desktop-fixture', at: new Date().toISOString() });
 }
-// Restoring this reply moves the reader by more than five estimated row heights.
-history[119].content = Array.from({length:35}, (_, i) => `文件说明第 ${i} 段`).join('\n\n');
+// Restoring this reply shifts the estimated viewport by more than a page.
+history[119].content = Array.from({length:135}, (_, i) => `文件说明第 ${i} 段`).join('\n\n');
 const event = (response, name, data) => response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
@@ -240,61 +240,74 @@ try {
   // A fresh cache and delayed history expose late prefetches and input lost
   // when the list prepends or trims a page in the middle of a gesture.
   await page.close();
-  const cold = await browser.newPage({viewport:{width:1100,height:850}});
-  cold.on('pageerror', error => errors.push(error.message));
-  await cold.route('**/api/history*', async route => {
-    if (new URL(route.request().url()).searchParams.get('limit') === '40')
-      await new Promise(resolve => setTimeout(resolve, 90));
-    await route.continue();
-  });
-  await cold.goto('http://127.0.0.1:'+server.address().port);
-  const transcript = cold.frameLocator('#chat').locator('#messages');
-  await transcript.locator('[data-history-seq="200"]').waitFor();
-  await setLayout('flow', cold);
-  const motion = await transcript.evaluate(async el => {
-    const tick = () => new Promise(requestAnimationFrame);
-    await tick();
-    await tick();
-    const top = el.getBoundingClientRect().top + 24;
-    const bottom = top + el.clientHeight - 170;
-    const samples = [];
-    let maxError = 0, stalled = 0, peak = 0;
-    let time = await tick();
-    for (const [delta, steps, destination] of [[-350, 22], [350, 8], [-350, 150, 1], [350, 150, 200]]) {
-      for (let i = 0; i < steps; i++) {
-        const rows = [...el.querySelectorAll('.message')];
-        peak = Math.max(peak, rows.length);
-        // Track a row in the overlap of consecutive viewports, even when a
-        // page change makes the absolute scrollbar offset meaningless.
-        const anchor = rows.find(node => {
-          const box = node.getBoundingClientRect();
-          return box.bottom > top + Math.max(0, delta) && box.top < bottom + Math.min(0, delta);
-        });
-        if (!anchor) throw Error('Empty viewport during continuous scrolling');
-        const y = anchor.getBoundingClientRect().top;
-        const before = el.scrollTop;
-        el.scrollTop += delta;
-        const applied = el.scrollTop - before;
-        const now = await tick();
-        samples.push(now - time);
-        time = now;
-        if (!anchor.isConnected) throw Error('Visible message unmounted during paging');
-        maxError = Math.max(maxError, Math.abs(anchor.getBoundingClientRect().top - y + applied));
-        if (!applied) {
-          const edge = delta < 0 ? 1 : 200;
-          if (el.querySelector(`[data-history-seq="${edge}"]`)) break;
-          stalled++;
-        }
-      }
-      if (destination && !el.querySelector(`[data-history-seq="${destination}"]`))
-        throw Error('Did not reach message ' + destination);
+  async function checkPaging(development) {
+    const cold = await browser.newPage({viewport:{width:1100,height:850}});
+    cold.on('pageerror', error => errors.push(error.message));
+    if (development) {
+      // StrictMode renders a prepend twice before the first DOM commit.
+      const dev = await standaloneChat(undefined, { development: true });
+      await cold.route('**/chat.js', route => route.fulfill({
+        contentType: 'text/javascript', body: dev.get('/chat.js'),
+      }));
     }
-    return {maxError, stalled, peak, p95: samples.sort((a,b) => a-b)[Math.floor(samples.length * .95)]};
-  });
-  console.log('Continuous scroll', motion);
-  assert.ok(motion.maxError < 3, 'Page changes must preserve the full input distance');
-  assert.ok(motion.stalled < 3, 'Fetch older messages before the gesture reaches a page boundary');
-  assert.ok(motion.peak <= 40, 'Fast reversals must keep the transcript virtualized');
+    await cold.route('**/api/history*', async route => {
+      if (new URL(route.request().url()).searchParams.get('limit') === '40')
+        await new Promise(resolve => setTimeout(resolve, 90));
+      await route.continue();
+    });
+    await cold.goto('http://127.0.0.1:'+server.address().port);
+    const transcript = cold.frameLocator('#chat').locator('#messages');
+    await transcript.locator('[data-history-seq="200"]').waitFor();
+    await setLayout('flow', cold);
+    const motion = await transcript.evaluate(async el => {
+      const tick = () => new Promise(requestAnimationFrame);
+      await tick();
+      await tick();
+      const top = el.getBoundingClientRect().top + 24;
+      const bottom = top + el.clientHeight - 170;
+      const samples = [];
+      let maxError = 0, stalled = 0, peak = 0;
+      let time = await tick();
+      for (const [delta, steps, destination] of [[-350, 22], [350, 8], [-350, 150, 1], [350, 150, 200]]) {
+        for (let i = 0; i < steps; i++) {
+          const rows = [...el.querySelectorAll('.message')];
+          // Archived placeholders also occupy the mounted row budget.
+          peak = Math.max(peak, el.querySelectorAll('[data-row-id]').length);
+          // Track a row in the overlap of consecutive viewports, even when a
+          // page change makes the absolute scrollbar offset meaningless.
+          const anchor = rows.find(node => {
+            const box = node.getBoundingClientRect();
+            return box.bottom > top + Math.max(0, delta) && box.top < bottom + Math.min(0, delta);
+          });
+          if (!anchor) throw Error('Empty viewport during continuous scrolling');
+          const y = anchor.getBoundingClientRect().top;
+          const before = el.scrollTop;
+          el.scrollTop += delta;
+          const applied = el.scrollTop - before;
+          const now = await tick();
+          samples.push(now - time);
+          time = now;
+          if (!anchor.isConnected) throw Error('Visible message unmounted during paging');
+          maxError = Math.max(maxError, Math.abs(anchor.getBoundingClientRect().top - y + applied));
+          if (!applied) {
+            const edge = delta < 0 ? 1 : 200;
+            if (el.querySelector(`[data-history-seq="${edge}"]`)) break;
+            stalled++;
+          }
+        }
+        if (destination && !el.querySelector(`[data-history-seq="${destination}"]`))
+          throw Error('Did not reach message ' + destination);
+      }
+      return {maxError, stalled, peak, p95: samples.sort((a,b) => a-b)[Math.floor(samples.length * .95)]};
+    });
+    console.log('Continuous scroll', { development, ...motion });
+    assert.ok(motion.maxError < 3, 'Page changes must preserve the full input distance');
+    assert.ok(motion.stalled < 3, 'Fetch older messages before the gesture reaches a page boundary');
+    assert.ok(motion.peak <= 40, 'Fast reversals must keep the transcript virtualized');
+    await cold.close();
+  }
+  await checkPaging(true);
+  await checkPaging(false);
 
   // Embed multi-aspect images across pages so virtual rows unmount and remount
   // during up/down scrolling; verify zero height jumps and zero loading flashes.
@@ -303,7 +316,6 @@ try {
     const imgUrl = idx % 28 === 19 ? `${baseUrl}/fixture-wide.svg` : `${baseUrl}/fixture-tall.svg`;
     history[idx].content = `${history[idx].content}\n\n![示意图 ${idx}](${imgUrl})`;
   }
-  await cold.close();
   const mediaPage = await browser.newPage({viewport:{width:1100,height:850}});
   mediaPage.on('pageerror', error => errors.push(error.message));
   await mediaPage.goto(baseUrl);
