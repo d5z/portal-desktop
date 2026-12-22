@@ -217,7 +217,7 @@
           height: 44px;
         }
         #theme-toggle {
-          flex-basis: 100%;
+          flex-basis: min(180px, 100%);
         }
       }
       .settings-item:has(.desktop-theme-color) {
