@@ -24,6 +24,8 @@ macOS 的兼容 ZIP 由同一份 Being.app 单独签名，保留旧更新器检�
 
 Windows 安装程序沿用原有 GUID。覆盖旧安装时，保留用户对快捷方式的取舍，将原来指向本次安装的登录启动项改为 `Being.exe`，并额外提供旧更新器调用的 `portal-desktop.exe` 入口。新装与后续更新只保留 `Being.exe`。两端沿用原有用户目录、凭据和签名身份。
 
+Windows 任务栏可能保留原快捷方式的副本。安装版启动和系统主题变化时，客户端检查已固定的 Portal Desktop 和 Being 快捷方式。仅当应用标识和安装目录都匹配时，才将旧入口更新为同目录的 `Being.exe` 并同步图标。客户端不会新增固定项。验证时先固定旧版，再升级并从任务栏重新启动，检查浅色、深色主题下的图标和下次更新后的启动路径。
+
 ## 本地数据验收
 
 从 Portal Desktop 0.1.21 升级到 Being 时，Electron 内部名称仍为 `portal-desktop`。旧版本默认使用 `appData/portal-desktop`，仅当连接文件只在 `appData/Beings` 中时沿用后者。更名不会创建 `appData/Being`。会话列表和 Chromium 历史缓存共用[选中的数据目录](work-storage.md#先定位目录)。
