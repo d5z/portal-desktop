@@ -19,6 +19,7 @@ import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
 import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
 import { ChatHostContext } from '../shared/components/chat-host';
+import { FileReviewContext } from '../shared/components/file-review-context';
 import { DesktopConversation } from '../chat/desktop-conversation';
 import { useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import type { AppModel } from './models/app';
@@ -39,6 +40,8 @@ import { TownAuth } from '../town/components/auth';
 import { TownComposer } from '../town/components/composer';
 import { KitInstall, KitDelete } from '../town/components/kit-dialogs';
 import { ChatSearch } from './components/search';
+import { AccessModeProvider, FullAccessStatus } from './components/access-mode';
+import { FirstAccess } from './components/local-permissions';
 import { ClientSettings } from './components/settings';
 import { SubagentModelSettings } from './components/model-settings';
 import { SubagentTasks } from '../subagent/components/tasks';
@@ -53,6 +56,13 @@ import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../sh
 import logo from '../../../resources/branding/logo.png';
 import logoWhite from '../../../resources/branding/logo-white.png';
 export function App({ model }: { model: AppModel }) {
+  return (
+    <AccessModeProvider model={model}>
+      <Client model={model} />
+    </AccessModeProvider>
+  );
+}
+function Client({ model }: { model: AppModel }) {
   useLocale();
 
   const app = useModel(model),
@@ -178,6 +188,7 @@ export function App({ model }: { model: AppModel }) {
                   )}
                   <WorkspaceNavigation app={app} />
                   <div className="workspace-stage">
+                    <FullAccessStatus />
                     <div
                       className={`workspace-content${app.view !== 'chat' && app.chatSplitVisible ? ' split-chat' : ''}`}
                     >
@@ -195,6 +206,7 @@ export function App({ model }: { model: AppModel }) {
                       >
                         <Topbar model={app} />
                         <SceneRibbon model={app.workspace} />
+                        <FirstAccess app={app} />
                         <PanelResizeHandle
                           panel={chatPanel}
                           label={t('resizeSideChat')}
@@ -321,7 +333,11 @@ export function App({ model }: { model: AppModel }) {
                           data-chat-host="desktop"
                           data-theme={app.colorScheme}
                         >
-                          {host && <DesktopConversation key={source} host={host} />}
+                          {host && (
+                            <FileReviewContext.Provider value={app.api}>
+                              <DesktopConversation key={source} host={host} />
+                            </FileReviewContext.Provider>
+                          )}
                         </div>
                         <Companion model={app.workspace} />
                       </WorkspaceDrawer>
@@ -407,7 +423,12 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
           (plugin) => plugin.enabled && plugin.manifest.id === plugins.selected?.id,
         )
       : undefined;
-  if (view === 'work') return <WorkPlace app={app} />;
+  if (view === 'work')
+    return (
+      <FileReviewContext.Provider value={app.api}>
+        <WorkPlace app={app} />
+      </FileReviewContext.Provider>
+    );
   return (
     <>
       <PlaceHeading

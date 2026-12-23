@@ -1,6 +1,7 @@
 import type { ChatEditCommand } from '../../../shared/host/window';
 
 interface ConversationActions {
+  hasScene?(id: string): boolean;
   ready(): void;
   openExamples(fromFloatingComposer: boolean): void;
   edit(command: ChatEditCommand): Promise<boolean>;

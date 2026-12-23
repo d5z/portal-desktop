@@ -15,37 +15,56 @@ import type {
   HomeConnectorPreview,
   HomeLocalKitDetail,
 } from '../../../shared/home/api';
+import type { LocalKit } from '../../../shared/host/tools';
 import type { AppModel, ChatReauthorizationTarget } from '../../app/models/app';
 import { ConnectorSession } from '../runtime/connector-session';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
 import { publicErrorMessage } from '../../../shared/errors';
-import { ConnectorDetailView } from './connector-detail';
+import { ConnectorDetailView, LocalKitView } from './connector-detail';
 import {
   accountInstallation,
+  independentAccess,
+  usableAccount,
   isLocalKit,
   isWeixinPreview,
   localKitDetail,
+  linkedLocalKit,
   localKitFor,
   localSourceId,
 } from '../models/catalog';
 import { useConnectorCatalog } from '../hooks/use-connector-catalog';
 import { useConnectorTools } from '../hooks/use-connector-tools';
+import { LocalToolAccess, LocalToolGroups } from '../../town/components/local-tool-access';
 import { ConnectorCatalog, ConnectorToolbar } from './connector-catalog';
 
 type ConnectorSettingsProps = {
   model: AppModel;
+  initialRuntime?: 'local' | 'cloud';
   onDetailChange?: (detail: SettingsDetail | null) => void;
 };
 
 export function ConnectorSettings(props: ConnectorSettingsProps) {
   const { model } = props;
   const api = model.api.home?.connectors;
+  if (props.initialRuntime === 'local' && !api) return <LocalToolGroups town={model.town} />;
   if (!api) return <p className="field-help">{t('connectorDisabled')}</p>;
-  return <ConnectorManager key={model.homeState?.contextVersion} {...props} api={api} />;
+  return (
+    <ConnectorManager
+      key={JSON.stringify([
+        model.homeState?.contextVersion,
+        model.homeState?.sessionVersion,
+        model.homeState?.beingProfileId,
+        props.initialRuntime,
+      ])}
+      {...props}
+      api={api}
+    />
+  );
 }
 
 function ConnectorManager({
   model,
+  initialRuntime,
   onDetailChange,
   api,
 }: ConnectorSettingsProps & { api: HomeConnectorAPI }) {
@@ -77,10 +96,16 @@ function ConnectorManager({
     installLocal,
     toolbar,
     list,
-  } = useConnectorCatalog(model, api, () => {
-    cancelToolConfirmation();
-    setQRTarget(undefined);
-  });
+  } = useConnectorCatalog(
+    model,
+    api,
+    () => {
+      cancelToolConfirmation();
+      setQRTarget(undefined);
+    },
+    initialRuntime,
+  );
+  const [localDirectory, setLocalDirectory] = useState<string>();
   const [pendingConnection, setPendingConnection] = useState<string>();
   const [detail, setDetail] = useState<HomeConnectorDetail>();
   const [localDetail, setLocalDetail] = useState<HomeLocalKitDetail>();
@@ -112,18 +137,20 @@ function ConnectorManager({
   const activeAccount = detail?.accounts.find((account) => account.id === accountId);
   const activeInstallation = accountInstallation(activeAccount, installations);
   const activeInstallationId = activeInstallation?.id;
+  const independent =
+    !!activeAccount && !!detail && independentAccess(activeAccount, detail.accounts, installations);
   const {
     tools,
     toolBusy,
     beingAccess,
+    savingAccess,
+    toggleAccess,
     toolsLoading,
     toolsError,
     enablingAll,
     toolConfirmation,
     cancelToolConfirmation,
     resetTools,
-    clearTools,
-    refreshAuthorizedTools,
     loadTools,
     toggleTool,
     enableAllTools,
@@ -132,6 +159,8 @@ function ConnectorManager({
     session,
     activeAccount,
     activeInstallation,
+    independent,
+    releaseId: selected?.release_id,
     navigation,
     setError,
     currentAccount: () => page.current && preferredAccounts.current.get(page.current.release_id),
@@ -190,7 +219,7 @@ function ConnectorManager({
         setFlow(undefined);
         setPreview((current) => (current?.id === next.id ? undefined : current));
         setError('');
-        if (reauthorized && next.installation_id) refreshAuthorizedTools(next.installation_id);
+        if (reauthorized && next.installation_id) void loadTools(next.installation_id, true);
       },
       (releaseId, error) => {
         if (request === navigation.current && page.current?.release_id === releaseId)
@@ -200,7 +229,7 @@ function ConnectorManager({
   };
 
   const poll = useMemoizedFn((force = false) => {
-    if (mutating.current || qrTarget) return;
+    if (mutating.current || qrTarget || savingAccess) return;
     void synchronize()
       .then(async (changed) => {
         const preparing = installationsRef.current.some(
@@ -211,11 +240,13 @@ function ConnectorManager({
         );
         if (!changed && !force && !preparing) return;
         await load();
-        if (page.current)
+        if (page.current) {
           await refreshDetail(
             page.current.release_id,
             preferredAccounts.current.get(page.current.release_id),
           );
+          if (force && activeInstallationId) await loadTools(activeInstallationId, true);
+        }
       })
       .catch((e) => setError(publicErrorMessage(e, t('couldntUpdateTheConnectionStatusTry'))));
   });
@@ -238,6 +269,7 @@ function ConnectorManager({
   }, [session, poll]);
 
   const back = () => {
+    setLocalDirectory(undefined);
     resetTools();
     navigation.current++;
     setDisconnectConfirmation(undefined);
@@ -663,11 +695,18 @@ function ConnectorManager({
     }
   };
 
+  const permission = selected && linkedLocalKit(selected, localKits);
+  const localAccess = (kit?: LocalKit) =>
+    kit && model.api.localToolPermissions && model.api.setLocalToolEnabled ? (
+      <LocalToolAccess town={model.town} kit={kit} showTools />
+    ) : null;
+  const access = localAccess(permission);
   const localKit =
     selected &&
     (localKitFor(selected, localKits) ||
       (localDetail && localKits.find((item) => item.name === localDetail.install_manifest.name)));
 
+  if (!authenticated && initialRuntime === 'local') return <LocalToolGroups town={model.town} />;
   if (!authenticated && catalogLoading && !authenticating)
     return <ConnectorLoading label={t('loadingApps')} />;
   if (!authenticated)
@@ -692,6 +731,26 @@ function ConnectorManager({
       </section>
     );
 
+  if (localDirectory) {
+    const installed = localKits.find((item) => item.directory === localDirectory);
+    return (
+      <section className="connector-settings" aria-label={t('apps')}>
+        {installed ? (
+          <LocalKitView
+            kit={installed}
+            localKit={installed}
+            localKitsReady={localKitsReady}
+            busy={prepareBusy}
+            onDeleteLocal={(kit) => model.town.tools.requestDelete(kit)}
+            access={localAccess(installed)}
+          />
+        ) : (
+          <p role="status">{localKitsError || t('notInstalled')}</p>
+        )}
+      </section>
+    );
+  }
+
   const weixinSelected =
     detail?.pairing === 'weixin_qr' ||
     tools?.some(
@@ -704,19 +763,17 @@ function ConnectorManager({
     weixinSelected &&
     !authenticating && (
       <WeixinAutoChannelSettingsCard
-        key={JSON.stringify([activeAccount.id, activeInstallation.id])}
+        key={JSON.stringify([activeAccount.id, activeInstallation.id, beingAccess?.enabled])}
         resources={resources}
         connectionId={activeAccount.id}
         installationId={activeInstallation.id}
         profileId={beingAccess?.being_profile_id}
-        canInitialize={
-          activeAccount.usable &&
-          activeAccount.status !== 'reauth_required' &&
+        canEnable={
+          usableAccount(activeAccount, activeInstallation) &&
           activeInstallation.status === 'ready' &&
-          activeInstallation.desired_state === 'enabled' &&
           beingAccess?.enabled === true
         }
-        busy={busy || Boolean(qrTarget)}
+        busy={busy || savingAccess || Boolean(qrTarget)}
         onToolsChanged={() => void loadTools(activeInstallation.id, true)}
         onReconnect={() => void connect(selected, activeAccount, undefined, true)}
       />
@@ -738,7 +795,7 @@ function ConnectorManager({
         )
           return;
         const old = qrTarget.account;
-        clearTools();
+        resetTools();
         if (next.connection_id) preferredAccounts.current.set(next.release_id, next.connection_id);
         if (old && old.id !== next.connection_id) {
           await session.removeReplacedAccount(
@@ -836,11 +893,13 @@ function ConnectorManager({
             </button>
           )}
           {pairingPanel}
+          {(!isLocalKit(selected) || (!detail && !busy)) && access}
           {detail && (
             <ConnectorDetailView
               kit={selected}
               detail={detail}
               autoChannel={autoChannel}
+              access={access}
               localKit={localKit}
               localDetail={localDetail}
               localKitsReady={localKitsReady}
@@ -862,7 +921,7 @@ function ConnectorManager({
               method={method}
               values={values}
               adopt={adopt}
-              busy={busy || Boolean(qrTarget)}
+              busy={busy || savingAccess || Boolean(qrTarget)}
               toolBusy={toolBusy}
               onToggleTool={toggleTool}
               onConnect={(account, method) => void connect(selected, account, method)}
@@ -873,6 +932,9 @@ function ConnectorManager({
               onCancel={() => void cancelAuthorization()}
               onOpenAuthorization={() => void openAuthorization()}
               beingAccess={beingAccess}
+              beingName={model.homeBeingName || 'Being'}
+              independent={independent}
+              onToggleAccess={toggleAccess}
               onRestoreConnection={restoreConnection}
               tools={tools}
               toolsLoading={toolsLoading}
@@ -889,8 +951,17 @@ function ConnectorManager({
       ) : (
         <ConnectorCatalog
           {...list}
+          customTools={
+            toolbar.runtimeFilter === 'local' && (
+              <LocalToolAccess town={model.town} kind="custom" query={toolbar.query} />
+            )
+          }
           pendingConnection={pendingConnection}
           onOpen={openKit}
+          onOpenLocal={(kit) => {
+            setLocalDirectory(kit.directory);
+            onDetailChange?.({ id: kit.directory, title: t('appDetails'), back });
+          }}
           onConnect={connect}
         />
       )}

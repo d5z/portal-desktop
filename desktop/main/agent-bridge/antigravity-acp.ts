@@ -194,7 +194,7 @@ export function startAntigravityTurn(options: AgentCliTurn & { model?: string })
     const update = params.update;
     appendUpdate(steps, update);
   };
-  rpc.start(program, [...args, 'acp', '--dangerously-skip-permissions'], env, cwd);
+  rpc.start(program, [...args, 'acp'], env, cwd);
   const ready = (async () => {
     const initialized = await rpc.request<{ protocolVersion: number }>('initialize', {
       protocolVersion: 1,

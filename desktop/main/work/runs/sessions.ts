@@ -72,9 +72,17 @@ export async function startSession(
     executor || 'internal',
     snapshot.agents,
   );
-  const requested =
-    input.workdir ?? (await ctx.projects.allocateExecutionDirectory(runtime.endpoint));
-  const workdir = await executionDirectory(ctx, runtime.endpoint, requested, snapshot.projects);
+  // Only a new internal task with no explicit location uses the host's current default.
+  const defaultFolder =
+    !input.workdir && (!executor || executor === 'internal') ? runtime.workspace : undefined;
+  const workdir = defaultFolder
+    ? await resolveExecutionDirectory(defaultFolder)
+    : await executionDirectory(
+        ctx,
+        runtime.endpoint,
+        input.workdir ?? (await ctx.projects.allocateExecutionDirectory(runtime.endpoint)),
+        snapshot.projects,
+      );
   const managed = ctx.projects.isManagedDirectory(workdir);
   if (ctx.current().endpoint !== runtime.endpoint) throw new AgentError(t('beingChanged'), 409);
   if (executor && executor !== 'internal') {
@@ -107,7 +115,7 @@ export async function startSession(
     });
     return Response.json(receipt, { status: 201, headers });
   }
-  if (!managed) {
+  if (!managed && !defaultFolder) {
     // Explicit submission authorizes the imported directory for the internal runtime.
     const directoryKey = workDirectoryKey(workdir);
     const workspaceOwner = snapshot.items?.find(

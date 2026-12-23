@@ -31,19 +31,21 @@ export async function portalRequest(
   input: object,
   signal: AbortSignal,
   headers: Record<string, string>,
-  launch?: LaunchTransport,
+  launch?: Pick<LaunchTransport, 'key' | 'submissionId' | 'beforePortalSubmit' | 'onSubmit'>,
 ) {
   const capability = await portalCapability(runtime);
+  const changed = () =>
+    Response.json({ error: t('portalChangedTryAgain') }, { status: 409, headers });
+  if (!ctx.host.isCurrentRuntime(runtime)) return changed();
   if (!capability) return Response.json({ error: t('workApiMissing') }, { status: 503, headers });
   if ('modelSelection' in input && capability.modelSelection !== true)
     return Response.json({ error: t('portalModelUnsupported') }, { status: 400, headers });
-  if (launch?.onPortalSend)
-    await launch.onPortalSend(
+  if (launch?.beforePortalSubmit) {
+    await launch.beforePortalSubmit(
       (typeof capability.launchAdmission === 'string' && capability.launchAdmission) || undefined,
     );
-  const current = ctx.current();
-  if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid)
-    return Response.json({ error: t('portalChangedTryAgain') }, { status: 409, headers });
+  }
+  if (launch?.beforePortalSubmit && !ctx.host.isCurrentRuntime(runtime)) return changed();
   const binary = input instanceof ReadableStream;
   const request: RequestInit & { duplex?: 'half' } = {
     method: 'POST',
@@ -52,11 +54,14 @@ export async function portalRequest(
     headers: {
       'Content-Type': binary ? 'application/octet-stream' : 'application/json',
       Authorization: `Bearer ${capability.token}`,
+      ...(launch?.submissionId ? { 'X-Work-Submission': launch.submissionId } : {}),
       ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}),
     },
     signal,
     redirect: 'error',
   };
+  signal.throwIfAborted();
+  launch?.onSubmit?.();
   const response = await ctx.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, request);
   return new Response(response.body, {
     status: response.status,

@@ -6,7 +6,6 @@ import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import type { PermissionMode } from '../../shared/security';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkModelSelection } from '../../shared/work/domain';
 import type { WorkModelGroup } from '../../shared/work/types';
@@ -51,7 +50,7 @@ export class GeminiAdapter implements AgentAdapter {
   readonly name = agvExecutor.name;
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
-  permissionMode: () => PermissionMode = () => 'supervised';
+  supportsScopedExecution = () => false;
   private active = new Map<string, ActiveRun>();
   constructor(
     private directory: string,
@@ -118,7 +117,7 @@ export class GeminiAdapter implements AgentAdapter {
   async status() {
     const command = await this.command();
     const available = !!command;
-    const canExecute = available && this.allowExec() && this.permissionMode() === 'full-access';
+    const canExecute = available && this.allowExec() && this.supportsScopedExecution();
     return {
       id: this.id,
       name: this.name,
@@ -135,7 +134,7 @@ export class GeminiAdapter implements AgentAdapter {
           ? t('executionDisabled')
           : canExecute
             ? undefined
-            : t('fullAccessRequired', { name: this.name }),
+            : t('scopedExecutionUnavailable', { name: this.name }),
     };
   }
 
@@ -310,7 +309,11 @@ export class GeminiAdapter implements AgentAdapter {
     onCreated?: (id: string) => Promise<void>,
     model?: string,
   ) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     if (this.active.has(id)) throw new AgentError(t('sessionRunning', { name: this.name }), 409);
     const active: ActiveRun = {};
     this.active.set(id, active);
@@ -361,8 +364,18 @@ export class GeminiAdapter implements AgentAdapter {
           session.geminiId = nativeId;
           if (session.model) await recordRun();
           else if (changed) await this.save(id, session);
+          requireExternalExecution(
+            this.supportsScopedExecution(),
+            this.allowExec(),
+            this.executionEnabled(),
+          );
         },
       };
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       const transport =
         cli === 'agy'
           ? startAntigravityTurn({ ...options, model: session.model })
@@ -397,7 +410,7 @@ export class GeminiAdapter implements AgentAdapter {
     onSession,
     steps,
   }: AgentCliTurn) {
-    const flags = ['--approval-mode', 'yolo'];
+    const flags: string[] = [];
     if (existingId) flags.push('--resume', existingId);
     const child = spawn(program, [...args, '--output-format', 'stream-json', ...flags], {
       cwd,

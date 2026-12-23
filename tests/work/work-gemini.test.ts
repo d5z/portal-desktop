@@ -13,7 +13,7 @@ it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replay
   const initialPrompt = '任务：ACP task';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
   const adapter = new GeminiAdapter(path.join(directory, 'sessions'), '', undefined, [directory, path.dirname(process.execPath)]);
-  adapter.permissionMode = () => 'full-access';
+  adapter.supportsScopedExecution = () => true;
   network.bridge = new AgentBridge([adapter]);
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['scene'];
@@ -124,7 +124,7 @@ it('dispatches AGV through Work and retains results, resume context, and cancell
   network.sceneIds = () => ['scene'];
   const openBridge = () => {
     const adapter = new GeminiAdapter(sessions, '', undefined, [directory, path.dirname(process.execPath)]);
-    adapter.permissionMode = () => 'full-access';
+    adapter.supportsScopedExecution = () => true;
     return new AgentBridge([adapter]);
   };
   const request = (resource: string, body?: object, method = body ? 'POST' : 'GET') => network.handle(new Request(`beings://desktop/api/${resource}`, {
@@ -136,7 +136,7 @@ it('dispatches AGV through Work and retains results, resume context, and cancell
 const { readFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('0.32.1'); process.exit(0); }
-if (!args.includes('stream-json') || !args.includes('yolo')) process.exit(42);
+if (!args.includes('stream-json') || args.includes('yolo')) process.exit(42);
 const message = readFileSync(0, 'utf8');
 if (message === 'auth error') { console.error('Please set an Auth method in fixture-private-path'); process.exit(41); }
 const session = '7657508f-c2ed-4be6-b98c-4a77681f71d0';

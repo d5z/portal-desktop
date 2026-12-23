@@ -1,5 +1,6 @@
 // Exercise the real React UI against Home's current-account lifecycle contract.
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
@@ -20,7 +21,8 @@ try {
   await page.goto(origin);
   await page.evaluate(() => {
     const f = window.connectorFixture = { accounts: {}, installed: [], enables: {}, previews: [], opened: [], removed: [], lifecycleCalls: [], receipts: {}, accesses: {}, toolCalls: [], calls: {}, authorized: false, authenticated: false, authenticating: false, listeners: [] };
-    const kits = ['GitHub', 'Slack', 'API Only', 'Slow', 'Failure'].map(name => ({ release_id: name, kit_id: name, name, version: '1.0.0', category: '生产力', requires_accounts: true, account_providers: [name], description: '连接你的应用，使用账户中的工具。', availability: 'listed' }));
+    const kits = ['GitHub', 'Slack', 'API Only', 'Slow', 'Failure'].map(name => ({ release_id: name, kit_id: name, name, version: '1.0.0', category: '生产力', runtimes: ['cloud'], requires_accounts: true, account_providers: [name], description: '连接你的应用，使用账户中的工具。', availability: 'listed' }));
+    f.kits = kits;
     f.addAccount = (release, id, name, installed = true) => {
       const account = { id, auth_type: 'oauth2', display_name: name, status: 'active', usable: true, grant_revoked: false, requires_adoption: false, installation_ids: installed ? [id + '-install'] : [], enable_id: null };
       (f.accounts[release] ??= []).push(account);
@@ -42,7 +44,7 @@ try {
         f.calls[release] = (f.calls[release] || 0) + 1;
         if (f.holdDetail === release) await new Promise(resolve => { f.releaseDetail = resolve; });
         if (f.failDetail === release) throw new Error('无法读取应用连接选项。');
-        return { name: release, skills: release === 'GitHub' ? [{ export: 'search', name: 'Search repositories', description: 'Find repositories by name and topic.' }, { export: 'issues', name: 'Manage issues', description: 'Read and update issues with natural language.' }] : [], accounts: structuredClone(currentAccounts(release)), methods: f.methods?.[release] || [{ method: release === 'API Only' ? 'api_key' : 'oauth2', fields: release === 'API Only' ? [{ name: 'api_key', label: 'API Key', required: true, secret: true }] : [] }] };
+        return { name: kits.find(kit => kit.release_id === release).name, pairing: f.channelRelease === release ? 'weixin_qr' : undefined, skills: release === 'GitHub' ? [{ export: 'search', name: 'Search repositories', description: 'Find repositories by name and topic.' }, { export: 'issues', name: 'Manage issues', description: 'Read and update issues with natural language.' }] : [], accounts: structuredClone(currentAccounts(release)), methods: f.methods?.[release] || [{ method: release === 'API Only' ? 'api_key' : 'oauth2', fields: release === 'API Only' ? [{ name: 'api_key', label: 'API Key', required: true, secret: true }] : [] }] };
       },
       tools: async id => {
         f.toolCalls.push(id);
@@ -54,6 +56,8 @@ try {
       beingAccess: async id => structuredClone(f.accesses[id] ??= { enabled: true, revision: 1, being_profile_id: 'fixture-being' }),
       setBeingAccess: async (id, enabled, revision) => {
         const access = f.accesses[id];
+        (f.accessWrites ??= []).push({id, enabled, revision});
+        if (f.holdAccess) await new Promise(resolve => { f.releaseAccess = resolve; });
         if (f.conflictAccess) { f.conflictAccess = false; access.revision++; }
         if (access.revision !== revision) throw new Error('Being 工具授权已变化，请刷新后重试。');
         Object.assign(access, { enabled, revision: revision + 1 });
@@ -152,7 +156,7 @@ try {
       },
       openAuthorization: async url => { if (f.failOpen) throw new Error('无法打开账号授权，请重试。'); f.opened.push(url); },
     };
-    const homeState = () => ({ authenticated: f.authenticated, authenticating: f.authenticating, error: f.loginError });
+    const homeState = () => ({ beingName: '林溪', beingProfileId: 'fixture-being', authenticated: f.authenticated, authenticating: f.authenticating, error: f.loginError });
     f.publishHome = () => f.listeners.forEach(listener => listener(homeState()));
     window.fixtureApp.api.home = { state: async () => homeState(), action: async action => {
       if (action === 'cancel-login') { f.authenticating = false; f.publishHome(); f.releaseLogin(homeState()); return homeState(); }
@@ -190,11 +194,36 @@ try {
   assert.equal(await settings.getByRole('button', {name: /暂停工具|恢复工具/}).count(), 0);
   await settings.locator('.connector-skills-section').waitFor();
   assert.equal(await settings.locator('.connector-skill-row').count(), 2);
+  await settings.getByRole('heading', { name: '应用权限', exact: true }).waitFor();
+  assert.equal(await button('刷新应用权限').count(), 1);
+  const accountSwitch = settings.getByRole('switch', { name: /允许 林溪 使用此应用/ });
+  await accountSwitch.waitFor();
+  assert(await accountSwitch.isChecked());
+  await page.evaluate(() => { connectorFixture.holdAccess = true; });
+  await accountSwitch.focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => !!connectorFixture.releaseAccess);
+  assert(await accountSwitch.isChecked(), 'No optimistic permission changes');
+  assert(await accountSwitch.isDisabled());
+  await page.evaluate(() => { connectorFixture.holdAccess = false; connectorFixture.releaseAccess(); });
+  await settings.getByText(/使用已暂停/).waitFor();
+  assert(await button('baiye0 已连接').isVisible());
+  assert.equal(await page.evaluate(() => connectorFixture.lifecycleCalls.length), 0);
+  await accountSwitch.click();
+  await settings.getByText(/仅可使用已启用/).waitFor();
+  assert.equal(await page.evaluate(() => connectorFixture.toolUpdates?.length ?? 0), 0);
   const toolsToggle = settings.locator('.connector-tools-toggle');
   assert.equal(await toolsToggle.getAttribute('aria-expanded'), 'false');
   await settings.screenshot({path: 'output/playwright/connectors-grok-collapsed.png'});
   await toolsToggle.click();
-  await settings.getByRole('switch', { name: 'read_repo', exact: true }).uncheck();
+  const operations = settings.locator('summary').filter({ hasText: '已启用的操作' });
+  await operations.click();
+  assert.equal(await button('停用create_issue').count(), 0);
+  await button('停用read_repo').click();
+  await button('停用read_repo').waitFor({state:'hidden'});
+  assert(!await settings.getByRole('switch', { name: 'read_repo', exact: true }).isChecked());
+  assert.equal(await page.evaluate(() => connectorFixture.updatedTool.being_profile_id), 'fixture-being');
+  await operations.click();
   await page.waitForFunction(() => connectorFixture.updatedTool?.export === 'read_repo');
   const writeTool = settings.getByRole('switch', { name: 'create_issue', exact: true });
   await writeTool.click();
@@ -224,8 +253,18 @@ try {
   assert(await settings.isVisible(), 'Escape from search closes just the pending prompt');
   await writeTool.click();
   await confirmation.waitFor();
-  await button('刷新工具').click();
+  await button('刷新应用权限').click();
   await confirmation.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => connectorFixture.toolUpdates.map(tool => tool.export)), ['read_repo']);
+  await writeTool.click();
+  await confirmation.waitFor();
+  const beforeRevoke = await page.evaluate(() => {
+    const f = connectorFixture;
+    f.accesses[f.updatedTool.id].revision += 2;
+    return f.toolCalls.length;
+  });
+  await confirmWrite.click();
+  await page.waitForFunction(before => connectorFixture.toolCalls.length >= before + 2, beforeRevoke);
   assert.deepEqual(await page.evaluate(() => connectorFixture.toolUpdates.map(tool => tool.export)), ['read_repo']);
   await writeTool.click();
   await confirmation.waitFor();
@@ -239,11 +278,11 @@ try {
   assert.equal(await page.evaluate(() => connectorFixture.updatedTool.confirm_write), true);
   assert.deepEqual(await page.evaluate(() => connectorFixture.toolUpdates.map(tool => tool.export)), ['read_repo', 'create_issue']);
   await page.evaluate(() => { connectorFixture.failTools = true; });
-  await button('刷新工具').click();
+  await button('刷新应用权限').click();
   await settings.getByRole('alert').filter({ hasText: '工具加载失败' }).waitFor();
   assert(await button('添加其他账户').isEnabled());
   await page.evaluate(() => { connectorFixture.failTools = false; });
-  await button('刷新工具').click();
+  await button('刷新应用权限').click();
   await back();
   await page.evaluate(() => { connectorFixture.holdDetail = 'Slow'; });
   await card('Slow').click();
@@ -297,6 +336,18 @@ try {
   await page.waitForFunction(() => connectorFixture.toolCalls.at(-1) !== 'github-account-install');
   await button('baiye0 已连接').click();
   await page.waitForFunction(() => connectorFixture.toolCalls.at(-1) === 'github-account-install');
+  await accountSwitch.click();
+  await settings.getByText(/使用已暂停/).waitFor();
+  await button('Second account 已连接').click();
+  await settings.getByText(/仅可使用已启用/).waitFor();
+  assert(await accountSwitch.isChecked(), 'The second account remains independent');
+  await button('baiye0 已连接').click();
+  await settings.getByText(/使用已暂停/).waitFor();
+  assert(!await accountSwitch.isChecked());
+  await operations.click();
+  await accountSwitch.scrollIntoViewIfNeeded();
+  await mkdir('test-results', { recursive: true });
+  await settings.screenshot({ path: 'test-results/cloud-account-access.png' });
   await remove('移除 Second account');
   await button('Second account 已连接').waitFor({ state: 'hidden' });
   assert(await button('baiye0 已连接').isVisible(), 'Single-account removal leaves the other account');
@@ -316,11 +367,14 @@ try {
   await page.evaluate(() => { connectorFixture.accesses['github-account-install'].enabled = false; });
   await refresh();
   await button('已启用 2/3 个').waitFor();
-  await button('连接账号').waitFor();
+  await settings.getByText(/使用已暂停/).waitFor();
+  assert.equal(await button('连接账号').count(), 0);
   await page.evaluate(() => { connectorFixture.conflictAccess = true; });
-  await button('连接账号').click();
+  await accountSwitch.click();
   await settings.getByRole('alert').filter({ hasText: 'Being 工具授权已变化' }).waitFor();
-  await button('连接账号').click();
+  assert(!await accountSwitch.isChecked());
+  await accountSwitch.click();
+  await settings.getByText(/仅可使用已启用/).waitFor();
   await button('已启用 2/3 个').waitFor();
   assert.equal(await page.evaluate(() => connectorFixture.previews.length), previewCount, 'Restoring a previous disabled connection does not restart account authorization');
   // Partial failure reconciles completed removals; retries use the same uncertain request.
@@ -509,8 +563,76 @@ try {
   await settings.locator('.connector-tools-section').scrollIntoViewIfNeeded();
   await settings.screenshot({ path: 'output/playwright/connectors-auth-review-narrow.png' });
   assert(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await settings.getByRole('tab', {name: '权限', exact: true}).click();
+  await button('应用 · 云端').click();
+  await card('GitHub').waitFor();
+  assert.equal(await settings.locator('.settings-page-title').innerText(), '应用 · 云端');
+  await button('返回本机权限').click();
+  await button('应用 · 云端').waitFor();
+  await page.evaluate(() => {
+    const f = connectorFixture;
+    f.channelRelease = crypto.randomUUID();
+    f.kits.push({release_id: f.channelRelease, kit_id: 'channel', name: 'Channel', version: '2', runtimes:['cloud'], availability:'listed'});
+    const account = f.addAccount(f.channelRelease, crypto.randomUUID(), 'Inbox');
+    f.channelWrites = [];
+    window.fixtureApp.api.home.connectorResources = {
+      context: async () => ({session: 1, endpoint: location.origin, account:'fixture'}),
+      access: async () => 'fixture',
+    };
+    const original = window.fetch;
+    window.fetch = async (url, init) => {
+      if (String(url) !== 'beings://desktop/v1/me/connector-connections/' + account.id + '/auto-channel') return original(url, init);
+      if (init.method === 'PUT') f.channelWrites.push(JSON.parse(init.body));
+      const enabled = f.channelWrites.at(-1)?.enabled ?? false;
+      return Response.json({enabled, state: enabled ? 'running' : 'stopped', binding_id: f.channelWrites.length ? account.id : null});
+    };
+  });
+  await button('应用 · 云端').click();
+  await card('Channel').click();
+  await button('开启自动收发').waitFor();
+  await accountSwitch.click();
+  await settings.getByText(/使用已暂停/).waitFor();
+  await button('开启自动收发').waitFor();
+  assert(await button('开启自动收发').isDisabled());
+  await accountSwitch.click();
+  await settings.getByText(/仅可使用已启用/).waitFor();
+  assert.deepEqual(await page.evaluate(() => connectorFixture.channelWrites), []);
+  await button('开启自动收发').click();
+  await button('停止自动收发').waitFor();
+  await accountSwitch.click();
+  await settings.getByText(/使用已暂停/).waitFor();
+  await button('停止自动收发').click();
+  await button('开启自动收发').waitFor();
+  assert.deepEqual(await page.evaluate(() => connectorFixture.channelWrites.map(item => item.enabled)), [true, false]);
+  await operations.click();
+  await page.setViewportSize({width: 400, height: 940});
+  await settings.locator('.connector-detail-heading').evaluate(node => node.scrollIntoView({block: 'start'}));
+  assert(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await settings.screenshot({path:'test-results/cloud-account-narrow.png'});
+  const writesBefore = await page.evaluate(() => connectorFixture.accessWrites.length);
+  await page.evaluate(() => {
+    const f = connectorFixture;
+    const [account] = f.accounts[f.channelRelease];
+    f.accounts[f.channelRelease].push({...account, id: crypto.randomUUID(), display_name:'Other inbox'});
+  });
+  await accountSwitch.click();
+  await settings.getByRole('alert').filter({hasText:/设置|授权|变化|状态/}).waitFor();
+  assert.equal(await page.evaluate(() => connectorFixture.accessWrites.length), writesBefore);
+  await refresh();
+  await settings.getByText(/账号和安装项无法一一对应/).waitFor();
+  assert.equal(await accountSwitch.count(), 0);
+  await page.evaluate(() => {
+    const f = connectorFixture;
+    f.accounts[f.channelRelease].pop();
+    const [account] = f.accounts[f.channelRelease];
+    f.accesses[account.installation_ids[0]].being_profile_id = 'other-profile';
+  });
+  await refresh();
+  await settings.locator('.connector-tools-section [role="alert"]').waitFor();
+  assert.equal(await accountSwitch.count(), 0);
+  assert.equal(await operations.count(), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS: Home login cancellation, OAuth cancellation/retry, valid-account adoption, multiple auth methods, collapsed enabled-tool count and account reconnection, revision recovery, external revocation, current-account lifecycle, identity consolidation, scoped removal, partial failures, independent polling and navigation.');
+  console.log('PASS: independent Being switches, paused preferences, shared and stale bindings, explicit automatic replies, cloud navigation, Home login cancellation, OAuth cancellation/retry, valid-account adoption, multiple auth methods, collapsed enabled-tool count and account reconnection, revision recovery, external revocation, current-account lifecycle, identity consolidation, scoped removal, partial failures, independent polling and navigation.');
 } catch (error) {
   if (page) {
     console.error(await page.evaluate(() => ({ text: document.querySelector('#client-settings-dialog')?.innerText, previews: connectorFixture.previews, removed: connectorFixture.removed, calls: connectorFixture.lifecycleCalls })));

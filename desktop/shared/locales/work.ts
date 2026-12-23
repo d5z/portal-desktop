@@ -1,6 +1,11 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  retryRisk: {
+    en: 'The previous run may already have made changes. Check the original task and its results first. Retrying may repeat those changes.',
+    zh: '上次运行可能已经产生更改。请先核对原任务和成果，重试可能重复执行。',
+  },
+  retryThisRun: { en: 'Retry this run', zh: '重试这次运行' },
   dependencyTitle: { en: '“{title}”', zh: '「{title}」' },
   backlog: { en: 'Backlog', zh: '待规划' },
   toDo: { en: 'To do', zh: '待办' },

@@ -1,3 +1,4 @@
+import { usableAccount } from '../models/catalog';
 import { t } from '../../locales/home';
 import {
   connectorToolScope,
@@ -252,12 +253,18 @@ async function resolveChatConnectorAction(
     get<HomeConnectorTool[]>(root + '/connector-tools'),
   ]);
   if (
+    !current() ||
+    installation.id !== action.installation_id ||
+    !beingAccess.being_profile_id ||
+    (app.homeState?.beingProfileId &&
+      beingAccess.being_profile_id !== app.homeState.beingProfileId) ||
     installation.status !== 'ready' ||
     installation.desired_state !== 'enabled' ||
-    !beingAccess.enabled
+    !Number.isSafeInteger(beingAccess.revision) ||
+    beingAccess.enabled !== true
   )
     return staleCard();
-  const authorized = tools.filter((item) => item.account_authorized);
+  const authorized = tools.filter((item) => item.account_authorized === true);
   let tool: HomeConnectorTool | undefined;
   if (action.kind === 'connector_tool_enablement_ref') {
     const matches = await Promise.all(
@@ -292,15 +299,24 @@ async function resolveChatConnectorAction(
       tool = matches[0];
   } else {
     if (beingAccess.being_profile_id !== action.being_profile_id) return staleCard();
-    tool = authorized.find(
+    const matches = authorized.filter(
       (item) =>
         item.component_id === action.component_id &&
         item.connection_id === action.connection_id &&
         item.export === action.export &&
         item.contract_digest === action.contract_digest,
     );
+    if (matches.length === 1) tool = matches[0];
   }
-  if (!tool) return staleCard();
+  if (
+    !tool ||
+    typeof tool.read_only !== 'boolean' ||
+    typeof tool.enabled !== 'boolean' ||
+    typeof tool.available !== 'boolean' ||
+    !Number.isSafeInteger(tool.revision) ||
+    !tool.contract_digest
+  )
+    return staleCard();
   const releaseId = encodeURIComponent(installation.root_release_id);
   const [connector, listing] = await Promise.all([
     get<HomeConnectorDetail>('kit-releases/' + releaseId + '/connector'),
@@ -315,10 +331,12 @@ async function resolveChatConnectorAction(
     (entry) => entry.releaseId === installation.root_release_id,
   );
   const iconURL = catalogEntry?.iconURL ?? (icon ? resolveHomeResource(icon).href : undefined);
-  const account = connector.accounts.find((item) => item.id === tool.connection_id);
+  const accounts = connector.accounts.filter((item) => item.id === tool.connection_id);
+  const account = accounts[0];
   if (
-    !account?.usable ||
-    account.grant_revoked ||
+    !current() ||
+    accounts.length !== 1 ||
+    !usableAccount(account, installation) ||
     !account.installation_ids.includes(action.installation_id)
   )
     return staleCard();
@@ -338,6 +356,7 @@ async function resolveChatConnectorAction(
       request_id: lookup.request_id,
       installation_id: lookup.installation_id,
       expires_at: lookup.expires_at,
+      accessRevision: beingAccess.revision,
       being_profile_id: beingAccess.being_profile_id,
       component_id: tool.component_id,
       connection_id: tool.connection_id,
@@ -353,6 +372,7 @@ async function resolveChatConnectorAction(
         confirmedBinding.connection_id !== binding.connection_id ||
         confirmedBinding.export !== binding.export ||
         confirmedBinding.contract_digest !== binding.contract_digest ||
+        confirmedBinding.accessRevision !== binding.accessRevision ||
         confirmedBinding.expected_revision !== binding.expected_revision ||
         confirmedBinding.expires_at !== binding.expires_at)
     )
@@ -367,6 +387,7 @@ async function resolveChatConnectorAction(
     installation_id: action.installation_id,
     request_id: action.request_id,
     expires_at: action.expires_at,
+    accessRevision: beingAccess.revision,
     being_profile_id: beingAccess.being_profile_id,
     component_id: tool.component_id,
     connection_id: tool.connection_id,
@@ -381,7 +402,7 @@ async function resolveChatConnectorAction(
     appName: appInfo?.name || connector.name,
     appDescription: appInfo?.description?.trim() || catalogEntry?.description,
     iconURL,
-    accountName: account.display_name || undefined,
+    accountName: account.display_name || account.id,
     writes: !tool.read_only,
     toolBinding,
   };
@@ -401,6 +422,7 @@ export async function enableChatConnectorBatch(
   const rejected = { rejected: true } as const;
   const home = await chatConnectorHome(app, current);
   if (!home) return rejected;
+  if (!items.length) return rejected;
   const scope = connectorToolScope(items[0].binding);
   const snapshots = new Map<string, Promise<unknown>>();
   const readHome = {
@@ -408,14 +430,14 @@ export async function enableChatConnectorBatch(
     get<T>(path: string) {
       const cached = snapshots.get(path);
       if (cached) return cached as Promise<T>;
-      const request = home.get<T>(path);
+      const request = home.resources.request<T>(home.context, '/v1/me/' + path);
       snapshots.set(path, request);
       return request;
     },
   };
   const verified = await Promise.all(
-    items.map(async ({ action, binding }) => {
-      if (connectorToolScope(binding) !== scope || Date.parse(binding.expires_at) <= Date.now())
+    items.map(async ({ action, binding, writes }) => {
+      if (connectorToolScope(binding) !== scope || !(Date.parse(binding.expires_at) > Date.now()))
         return;
       if (action.kind === 'dev_feishu_tool_lookup') {
         const { account, session, endpoint } = home.context;
@@ -426,12 +448,14 @@ export async function enableChatConnectorBatch(
       const next = card?.toolBinding;
       if (
         card?.status !== 'available' ||
+        card.writes !== writes ||
         !next ||
         connectorToolScope(next) !== scope ||
         next.request_id !== binding.request_id ||
         next.component_id !== binding.component_id ||
         next.export !== binding.export ||
         next.contract_digest !== binding.contract_digest ||
+        next.accessRevision !== binding.accessRevision ||
         next.expected_revision !== binding.expected_revision ||
         next.expires_at !== binding.expires_at
       )
@@ -445,7 +469,7 @@ export async function enableChatConnectorBatch(
         expected_revision: next.expected_revision,
         being_profile_id: next.being_profile_id,
         enabled: true as const,
-        confirm_write: !!card.writes,
+        confirm_write: writes,
       };
     }),
   );
@@ -459,6 +483,7 @@ export async function enableChatConnectorBatch(
   const uniqueTools = new Map(
     tools.map((tool) => [JSON.stringify([tool.component_id, tool.export]), tool]),
   );
+  if (uniqueTools.size !== tools.length) return rejected;
   const input: HomeConnectorEnableAll = { tools: [...uniqueTools.values()] };
   const path =
     '/v1/me/kit-installations/' + items[0].binding.installation_id + '/connector-tools/enable-all';
@@ -468,15 +493,26 @@ export async function enableChatConnectorBatch(
     'POST',
     input,
   );
+  if (!current() || !Array.isArray(updated)) return rejected;
   const statuses = tools.map((tool) => {
-    const result = updated.find(
+    const matches = updated.filter(
       (item) =>
         item.connection_id === tool.connection_id &&
         item.component_id === tool.component_id &&
         item.export === tool.export,
     );
-    return result?.enabled
-      ? result.available
+    const result = matches[0];
+    if (
+      matches.length !== 1 ||
+      result.contract_digest !== tool.contract_digest ||
+      result.read_only !== !tool.confirm_write ||
+      result.account_authorized !== true ||
+      !Number.isSafeInteger(result.revision) ||
+      result.revision < tool.expected_revision
+    )
+      return;
+    return result.enabled === true
+      ? result.available === true
         ? ('ready' as const)
         : ('unavailable' as const)
       : undefined;

@@ -356,23 +356,28 @@ describe("scene history refresh", () => {
       const sending = runtime.send("保留正文");
       await vi.advanceTimersByTimeAsync(0);
       expect(requests).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(requests).toHaveLength(2);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(requests).toHaveLength(3);
-      await vi.advanceTimersByTimeAsync(4000);
-      expect(requests).toHaveLength(4);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(requests).toHaveLength(1);
       await sending;
       const failure = state.items.find((item): item is Extract<ChatItem, { kind: "message" }> =>
         item.kind === "message" && item.retryLabel === "重试");
       expect(failure?.retry).toBeTypeOf("function");
       online = true;
+      await failure!.retry!();
+      expect(failure!.text).toContain("重复");
+      expect(requests).toHaveLength(1);
       const retrying = failure!.retry!();
       await vi.advanceTimersByTimeAsync(20);
       await retrying;
       const expected = "【新消息来自 scene「桌面·测试机 · ID: desktop-test」】\n\n保留正文";
-      expect(requests).toEqual([expected, expected, expected, expected, expected]);
-      expect(state.items.filter(item => item.kind === "message" && item.role === "user" && item.text === "保留正文")).toHaveLength(1);
+      expect(requests).toEqual([expected, expected]);
+      // ChatFlow excludes queue entries. The retry receipt cannot resolve the first attempt.
+      const copies = state.items.filter((item): item is Extract<ChatItem, { kind: "message" }> =>
+        item.kind === "message" && item.role === "user" && item.text === "保留正文");
+      expect(copies.filter(item => !item.queued)).toHaveLength(1);
+      expect(copies.filter(item => item.queued)).toMatchObject([
+        { sceneId: current.sceneId, queuePhase: "sending", cancelQueued: expect.any(Function) },
+      ]);
       expect(state.items.some(item => item.kind === "message" && item.role === "user" && item.text === expected)).toBe(false);
     } finally { runtime.dispose(); }
   });

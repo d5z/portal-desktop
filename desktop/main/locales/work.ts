@@ -49,6 +49,7 @@ export const messages = {
     en: 'goalId, add (true to link / false to unlink)',
     zh: 'goalId, add (true 关联 / false 解除)',
   },
+  deleteSource: { en: 'Requested from conversation {id}', zh: '来自对话 {id}' },
   deleteTask: { en: 'Delete task', zh: '删除任务' },
   answerFields: {
     en: 'id (question ID in input), action: answer, defer or reopen, answer (required for action: answer)',
@@ -199,8 +200,8 @@ export const messages = {
     zh: '传 dependsOn 保存全部同项目前置任务 ID，[] 清空。需自动启动时同时传 wakeup:{kind:"dependencies",executor,instruction}，传 wakeup:null 关闭自动启动。执行器复核后留给人验收时，handoff 传 executor、instruction 和 requireHumanAcceptance:true。',
   },
   deleteTaskHelp: {
-    en: 'Delete the specified task according to the current client permissions.',
-    zh: '删除指定任务，按当前客户端权限处理。',
+    en: 'Delete the specified task after reviewing the affected records and confirming in the client.',
+    zh: '在客户端核对影响清单并逐次确认后，删除指定任务。',
   },
   runHelp: {
     en: 'Check available executors, dispatch or continue work, and read run logs.',
@@ -239,9 +240,13 @@ export const messages = {
     en: 'Start a standalone session. Omit workdir for the default workspace or supply an authorized absolute path. Use run.start for an existing task.',
     zh: '直接开一个独立执行会话。省略 workdir 使用默认工作空间，传 workdir 可使用已授权的绝对路径。已有任务时用 run.start。',
   },
+  waitingForLocalApproval: {
+    en: 'Paused for approval. Open the task and review the pending request above the message box. Do not relaunch the task.',
+    zh: '任务已暂停，正在等待授权。请打开任务，在输入框上方处理授权。无需重新派发。',
+  },
   runStatusHelp: {
-    en: 'Check whether the task is starting, started, failed, or unconfirmed. Use run.list for history.',
-    zh: '核对同一任务的启动回执，区分启动中、已启动、失败和未确认。执行历史用 run.list。',
+    en: 'Check launch receipt and execution_status. A started task may be paused for approval. Use run.list for history.',
+    zh: '核对启动回执和当前执行状态 execution_status。已启动的任务可能正在等待授权。执行历史用 run.list。',
   },
   runListHelp: {
     en: 'Page through runs and results for this task, including executor, status, failure reason, and delivery version.',
@@ -388,8 +393,8 @@ export const messages = {
     zh: '通过 portal_exec 调用 heart-portal work --help 或 @work cli --help。命令组和具体动作都支持 --help。',
   },
   directoryHelp: {
-    en: 'add-project {"name":"…","goal_id":"…","directory":"<absolute path>","create_directory":true}. Omit create_directory for an existing folder. A new folder needs an existing parent. “Always allow” registers it directly. “Ask every time” requests confirmation.',
-    zh: 'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。「始终允许」直接登记指定目录，「每次询问」先确认目录。',
+    en: 'add-project {"name":"…","goal_id":"…","directory":"<absolute path>","create_directory":true}. Omit create_directory for an existing folder. A new folder needs an existing parent. Confirm the directory before registration.',
+    zh: 'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。登记前需确认目录。',
   },
   attachHelp: {
     en: 'attach-directory {"project_id":"…","directory":"<absolute path>","create_directory":true}. Link or create a folder for a project without one. The same permissions apply.',
@@ -495,6 +500,12 @@ export const messages = {
     zh: '创建并登记事项项目目录',
   },
   registerProjectDirectory: { en: 'Register a Work project folder', zh: '登记事项项目目录' },
+  projectReviewName: { en: 'Project  {name}', zh: '项目　{name}' },
+  projectReviewGoal: { en: 'Link to goal  {id}', zh: '关联目标　{id}' },
+  projectDirectoryChanged: {
+    en: 'The folder changed. Check it before registering again.',
+    zh: '目录已变化，请重新核对后再登记。',
+  },
   invalidProjectFolder: { en: 'Invalid project folder.', zh: '项目目录无效。' },
   projectMissing: {
     en: 'The project does not exist or belongs to another Being.',
@@ -539,8 +550,8 @@ export const messages = {
     zh: '工作目录不存在，请恢复原目录后重试。',
   },
   workingFolderPermissions: {
-    en: 'Check that you can read and write to the working folder.',
-    zh: '工作目录无法读写，请检查目录权限。',
+    en: 'Check your access to the working folder.',
+    zh: '无法访问工作目录，请检查目录权限。',
   },
   workdirAccessFailed: {
     en: 'Could not access the working folder: {message}',
@@ -1017,6 +1028,10 @@ export const messages = {
     en: 'Provide a valid blocking question ID.',
     zh: '请提交有效的阻塞问题 ID。',
   },
+  taskMoveChanged: {
+    en: 'Check the current run and choose the new folder again.',
+    zh: '请核对当前执行状态，重新选择新目录。',
+  },
   originalWorkdirRequired: {
     en: 'Follow-ups and retries use the original working folder.',
     zh: '续聊和重试沿用原工作目录。',
@@ -1298,6 +1313,10 @@ export const messages = {
     zh: '[查看事项任务](beings://work/{id})\n执行结束（{status}）：{value}',
   },
   couldNotSendReviewRequest: { en: 'Could not send review request', zh: '审核请求发送失败' },
+  receiptUnconfirmed: {
+    en: 'The notification may have been accepted. Check the original conversation and the result in Work. It will not be resent automatically.',
+    zh: '通知可能已受理，请核对原对话和 Work 中的任务结果。不会自动重发。',
+  },
   receiptDeliveryFailed: {
     en: 'Receipt delivery failed (HTTP {status})',
     zh: '回执送达失败（HTTP {status}）',

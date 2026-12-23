@@ -48,7 +48,11 @@ export const messages = {
   defaultOption: { en: ' (project default)', zh: '（项目默认）' },
   startNow: { en: 'Start now', zh: '直接启动执行' },
   editExecutionPlan: { en: 'Edit execution plan', zh: '编辑执行计划' },
-  receiptDelivered: { en: 'Delivered', zh: '已送达' },
+  receiptDelivered: { en: 'Accepted by service', zh: '服务已受理' },
+  receiptUnconfirmed: {
+    en: 'Notification unconfirmed. Check the original conversation and task result. No automatic resend.',
+    zh: '通知待核实，请查看原对话和任务结果。不会自动重发。',
+  },
   newTask: { en: 'New task', zh: '新建任务' },
   title: { en: 'Title', zh: '标题' },
   taskTitle: { en: 'Task title', zh: '任务标题' },
@@ -113,14 +117,6 @@ export const messages = {
   inProgress: { en: 'In progress', zh: '进行中' },
   attentionFilter: { en: 'Needs attention', zh: '需关注' },
   overview: { en: 'Overview', zh: '概览' },
-  retainFiles: {
-    en: 'Run sessions, delivery history, and local files will be kept.',
-    zh: '执行会话、交付记录和本地文件会保留。',
-  },
-  deleteTaskDetails: {
-    en: 'The task will be removed from the project and task list. Related run sessions, receipts, and files will be kept.',
-    zh: '任务将从项目和任务列表移除。关联的执行会话、回执和文件会保留。',
-  },
   removeImportedTaskDetails: {
     en: 'The task will be removed from Work on this device. The original session and files will be kept. You can add it back from Import / Sync.',
     zh: '任务将从本客户端的事项中移除。原始会话和文件会保留，可以通过「导入 / 同步」重新添加。',
@@ -287,13 +283,8 @@ export const messages = {
   deleteObject: { en: 'Delete {label}?', zh: '删除{label}？' },
   deleteDescription: {
     en: 'You’re about to delete “{title}”. {value}{detail}',
-    zh: '删除「{title}」后，{value}{detail}',
+    zh: '即将删除「{title}」。{value}{detail}',
   },
-  subtasksWillMoveUpOneLevel: {
-    en: 'Subtasks will move up one level.',
-    zh: '子任务将移到上一级。',
-  },
-  confirmDelete: { en: 'Confirm delete', zh: '确认删除' },
 
   // Goals and progress
   topLevelTaskProgress: { en: 'Top-level task progress', zh: '一级任务完成进度' },
@@ -678,7 +669,10 @@ export const messages = {
   taskPreview: { en: 'Task preview', zh: '任务预览' },
   openFullTask: { en: 'Open full task', zh: '打开完整任务' },
   closeTaskPreview: { en: 'Close task preview', zh: '关闭任务预览' },
-  sentToBeingForVerification: { en: 'Sent to Being for verification', zh: '交付已送给 Being 核验' },
+  sentToBeingForVerification: {
+    en: 'Verification request accepted by service',
+    zh: '服务已受理核验请求',
+  },
   verificationRequestFailed: {
     en: 'Could not deliver verification request',
     zh: '核验请求送达失败',
@@ -1239,6 +1233,20 @@ export const messages = {
   waitingForStopConfirmation: { en: 'Waiting for stop confirmation', zh: '等待停止回执' },
   checkAgain: { en: 'Check again', zh: '重新核对' },
   sessionDetails: { en: 'Session details', zh: '会话信息' },
+  pauseForMove: { en: 'Pause to change folder', zh: '暂停并更改目录' },
+  pauseForMoveHint: {
+    en: 'Stop this run and invalidate pending approvals before choosing a new folder. The task and its files will stay in place.',
+    zh: '先停止本轮执行并作废待处理的授权，再选择新目录。任务和原文件会保留。',
+  },
+  moveChoose: { en: 'Choose a new folder', zh: '选择新目录' },
+  movePaused: { en: 'Paused for folder change', zh: '已暂停，等待更改目录' },
+  moveInstructions: { en: 'Remaining steps', zh: '剩余步骤' },
+  moveImpact: {
+    en: 'Only the instructions below will go to the new session. No files or chat history will be copied. New relative outputs go to the new folder. Previous deliveries, permissions and the default folder stay unchanged.',
+    zh: '新会话只带入下方说明，不复制文件和聊天记录。按相对路径保存的新成果将写入新目录。历史交付、原目录权限和默认目录不变。',
+  },
+  moveContinue: { en: 'Continue in new folder', zh: '在新目录继续' },
+  moveTarget: { en: 'New folder', zh: '新目录' },
   workingFolder: { en: 'Working folder', zh: '工作目录' },
   runHistoryList: { en: 'Run history', zh: '运行历史' },
   turnStatus: { en: 'Turn {turn} · {status}', zh: '第 {turn} 轮 · {status}' },
@@ -1267,7 +1275,16 @@ export const messages = {
   addAttachment: { en: 'Add attachment', zh: '添加附件' },
   withdrawQueuedRun: { en: 'Withdraw queued run', zh: '撤回排队的运行' },
   stopThisRun: { en: 'Stop this run', zh: '停止本轮运行' },
-  retryThisRun: { en: 'Retry this run', zh: '重试这次运行' },
+  draftStorageError: {
+    en: 'Cannot access local drafts. Nothing sent. Reopen Work and try again.',
+    zh: '无法读写本机草稿，未提交。请重新打开事项后再试。',
+  },
+  checkDraft: {
+    en: 'Submission unconfirmed. Check run history and results. Nothing will be resent automatically.',
+    zh: '提交待核实，请查看运行记录和成果。不会自动重发。',
+  },
+  restoreDraft: { en: 'Restore draft', zh: '恢复草稿' },
+  dismissDraft: { en: 'Remove local draft only', zh: '仅移除此本机草稿' },
   sendingLabel: { en: 'Sending', zh: '正在发送' },
   addInstructions: { en: 'Add instructions', zh: '追加指令' },
   send: { en: 'Send', zh: '发送' },
@@ -1324,6 +1341,10 @@ export const messages = {
   copySignInCommand: { en: 'Copy sign-in command', zh: '复制登录命令' },
   configureSubagentModel: { en: 'Configure Subagent model', zh: '配置 Subagent 模型' },
   configureLocalConnection: { en: 'Configure local connection', zh: '配置本机连接' },
+  executorPermissionScope: {
+    en: 'Local permissions still apply during execution.',
+    zh: '执行时仍受本机权限限制。',
+  },
   allowExecution: { en: 'Allow execution', zh: '允许执行' },
   disabledExecutionHint: {
     en: 'You can still view run history in Work and stop running tasks when execution is off.',

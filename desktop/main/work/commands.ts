@@ -1,7 +1,13 @@
 import { localized } from '../../shared/i18n';
+import { AgentError } from '../agent-bridge/protocol';
 import { t } from '../locales/work';
+import { t as workText } from '../../shared/locales/work';
 import { workSessionId } from '../../shared/work/location';
-import { workSceneInstructions } from './prompts';
+import {
+  workFallbackInstructions,
+  workPlanningInstructions,
+  workSceneInstructions,
+} from './prompts';
 
 // Being and the renderer share resource handlers. Only these named operations are callable.
 type WorkCommand = {
@@ -266,6 +272,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   retry: {
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/retry',
+    confirm: workText('retryThisRun'),
     args: 'modelSelection? (internal, null resets to default)',
   },
   cancel: { method: 'POST', path: '/api/subagent/tasks/:task_id/cancel' },
@@ -450,6 +457,221 @@ const workCliGroups = localized(
     >,
 );
 
+export function workCommandPayload(raw: string) {
+  const json = raw.trim();
+  const value = JSON.parse(json.startsWith("'") && json.endsWith("'") ? json.slice(1, -1) : json);
+  const payload = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+    throw new AgentError(t('commandJsonRequired'), 400);
+  return payload;
+}
+
+// All Work entry points share the same operation and typed argument identity.
+export function canonicalWorkCommand(raw: string) {
+  if (/^work_[0-9a-f-]{36}$/.test(raw)) return 'read-item ' + JSON.stringify({ item_id: raw });
+  if (/^goal_[0-9a-f-]{36}$/.test(raw)) return 'goal ' + raw;
+  const at = raw.indexOf(' ');
+  const name = at < 0 ? raw : raw.slice(0, at);
+  const args = at < 0 ? '' : raw.slice(at + 1).trim();
+  if (!args) return name;
+  if (
+    !Object.hasOwn(workCommands(), name) &&
+    ![
+      'add-project',
+      'attach-directory',
+      'models',
+      'context',
+      'share',
+      'delivery-file',
+      'reveal-file',
+      'open-codex',
+      'start-with-files',
+      'send-with-files',
+      'steer-with-files',
+    ].includes(name)
+  )
+    return name + ' ' + args;
+  const input = workCommandPayload(args);
+  if (!Object.keys(input).length && Object.hasOwn(workCommands(), name)) return name;
+  return (
+    name +
+    ' ' +
+    JSON.stringify(input, (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((k) => [k, value[k]]),
+          )
+        : value,
+    )
+  );
+}
+
+export function workOperation(command: string) {
+  const at = command.indexOf(' ');
+  const name = at < 0 ? command : command.slice(0, at);
+  const args = at < 0 ? '' : command.slice(at + 1);
+  const spec = Object.hasOwn(workCommands(), name) ? workCommands()[name] : undefined;
+  let operation = name;
+  for (const [group, { actions }] of Object.entries(workCliGroups())) {
+    for (const [action, [syntax]] of Object.entries(actions)) {
+      if (syntax.split(' ')[0] === name) operation = group + '.' + action;
+    }
+  }
+  const project = projectDirectoryRequest(command);
+  if (project) return { kind: 'directory' as const, project };
+  // Only records owned by the current Being. Executor logs, files, imports
+  // and other host resources are not Work metadata, even for GET operations.
+  const metadata =
+    (spec?.method === 'GET' &&
+      (spec.view === 'summary' ||
+        [
+          'attention',
+          'progress',
+          'items',
+          'item',
+          'blockers',
+          'result-page',
+          'read-delivery',
+        ].includes(name))) ||
+    ['goals', 'goal', 'projects', 'project', 'status', 'results', 'result'].includes(name);
+  const input =
+    args && (spec || name === 'models' || name === 'context') ? workCommandPayload(args) : {};
+  // The resource comes from the registered route, not arbitrary input fields.
+  const field = spec?.path.match(/:(\w+)/)?.[1];
+  const resource = !metadata && field ? { field, id: input[field] } : undefined;
+  if (spec?.confirm) return { kind: 'impact' as const, resource };
+  const required =
+    name === 'create-goal' || name === 'create' ? 'title' : name === 'start' ? 'brief' : undefined;
+  if (required && (typeof input[required] !== 'string' || !input[required].trim()))
+    throw new AgentError(t('requiredCommandKey', { key: required }), 400);
+  const internal =
+    metadata ||
+    (name === 'agents' && !args) ||
+    (name === 'models' && input.executor === 'internal') ||
+    name === 'create' ||
+    (name === 'start' &&
+      (!input.executor || input.executor === 'internal') &&
+      input.attachments === undefined &&
+      input.file_receipts === undefined);
+  // Only named Work queries can be saved. Snapshots and recovery probes
+  // remain bound to the active submission.
+  const query =
+    spec?.method === 'GET' ||
+    ['goals', 'goal', 'projects', 'project', 'agents', 'models'].includes(name);
+  const transient = [
+    'context',
+    'status',
+    'result',
+    'results',
+    'sessions',
+    'recent-artifacts',
+    'share',
+    'delivery-file',
+  ].includes(name);
+  if (!query && !transient) {
+    const organize = [
+      'create-goal',
+      'update-goal',
+      'rename-project',
+      'link-project',
+      'create',
+      'update',
+      'note',
+      'link-goal',
+      'order',
+      'move',
+      'add-project',
+    ].includes(name);
+    const run = ['run', 'run-parallel', 'resume-run-group'].includes(name);
+    return {
+      kind: 'action' as const,
+      resource,
+      internal,
+      operation,
+      args,
+      access: organize ? ('organize' as const) : run ? ('dispatch' as const) : ('exact' as const),
+      named: operation !== name,
+    };
+  }
+  let target = args;
+  if (args && (spec || name === 'context')) {
+    for (const field of ['cursor', 'wait_ms'])
+      if (spec?.query?.includes(field)) delete input[field];
+    if (name === 'context') delete input.offset;
+    target = Object.keys(input).length ? JSON.stringify(input) : '';
+  }
+  return {
+    kind: 'read' as const,
+    internal,
+    metadata,
+    resource,
+    snapshot: name === 'context' ? input.snapshot : undefined,
+    operation,
+    args: target,
+    access: 'read' as const,
+    named: name !== operation || !!spec,
+  };
+}
+
+// Only these commands have a mandatory, concrete folder review in Work.
+export function projectDirectoryRequest(command: string) {
+  const match = /^(add-project|attach-directory) ([\s\S]+)$/.exec(command);
+  if (!match) return;
+  const input = workCommandPayload(match[2]);
+  if (typeof input.directory === 'string' && input.directory)
+    return { attach: match[1] === 'attach-directory', input };
+}
+
+export function workOperationDescription(operation: string): string | undefined {
+  const parts = operation.split('.');
+  const groups = workCliGroups();
+  if (parts.length !== 2 || !Object.hasOwn(groups, parts[0])) return;
+  const actions: Record<string, WorkAction> = groups[parts[0] as keyof typeof groups].actions;
+  if (Object.hasOwn(actions, parts[1])) return actions[parts[1]][1];
+}
+
+export function workDocumentation(id: string): string | undefined {
+  if (id === 'plan') return workPlanningInstructions;
+  if (id === 'help' || id === '--help')
+    return JSON.stringify({
+      syntax: t('workContextHelp'),
+      scene: workSceneInstructions,
+      fallback: workFallbackInstructions,
+      example: t('workRunExample'),
+      cli: t('cliHelp'),
+      commands: workCommands(),
+      context: [
+        'plan',
+        'progress',
+        'goals',
+        'goal <goal_id>',
+        'projects',
+        'project <project_id>',
+        'agents',
+        t('directoryHelp'),
+        t('attachHelp'),
+        '<work_id> (task summary)',
+        'status <work_id> (dispatch receipt)',
+        'result <result_id>',
+        'results [work_id …]',
+        'context {snapshot,offset} (legacy)',
+        'models {executor}',
+        'share {item_id} (status draft; send via Town only when requested)',
+        'start-with-files {project_id?,executor?,modelSelection?,message?}; user selects attachments in the client',
+        'send-with-files {task_id,message?,modelSelection?}',
+        'steer-with-files {task_id,message?}',
+        'sessions',
+        'recent-artifacts',
+        'contacts',
+        'open-codex {task_id}',
+        'delivery-file {item_id,resultId,source} (preview link)',
+        'reveal-file {item_id,resultId,source}',
+      ],
+    });
+}
+
 /** Normalize one Portal CLI invocation before approval and dispatch. */
 export function workCliCommand(
   input: string,
@@ -475,11 +697,14 @@ export function workCliCommand(
         next: tool ? { operation: '<group>' } : 'heart-portal work <group> --help',
       }),
     };
-  const [, group = '', action = '', argument = ''] =
+  const [, group = '', requested = '', argument = ''] =
     /^([a-z]+)(?:\s+([a-z]+(?:-[a-z]+)*|--help))?(?:\s+([\s\S]*))?$/.exec(args) || [];
   if (!Object.hasOwn(workCliGroups(), group)) throw new Error(t('unknownCommandGroup', { usage }));
   const { description, actions }: { description: string; actions: Record<string, WorkAction> } =
     workCliGroups()[group as keyof ReturnType<typeof workCliGroups>];
+  // Only documentation accepts the alternative verb. Never turn an unknown write into a command.
+  const action =
+    group === 'project' && requested === 'create' && argument === '--help' ? 'add' : requested;
   const groupHelp = (!action || action === '--help') && !argument;
   if (!groupHelp && !Object.hasOwn(actions, action))
     throw new Error(tool ? t('unknownToolOperation', { group }) : t('unknownOperation', { group }));

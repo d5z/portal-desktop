@@ -1,3 +1,7 @@
+import { deliveryScope } from '../portal/service-record';
+import { deviceMessageHeader } from '../../shared/devices';
+import { permissionPlanHeader } from '../../shared/security';
+import { deliveryScopeHeader } from '../../shared/chat/history';
 import { t } from '../locales/chat';
 import { llmMethods, llmPaths } from '../../shared/llm';
 import { randomUUID } from 'node:crypto';
@@ -57,7 +61,23 @@ export function upstreamRequest(request: Request, connection: Connection) {
   return { url: url.href, headers };
 }
 
+interface ChatSubmission {
+  id: string;
+  close(): void;
+  ticket?: string;
+  bindSplit?(ref: string): void;
+}
+
 export class ChatProxy {
+  readonly submissions = new Map<string, { connection: Connection; scene: string }>();
+  onSubmission?: (
+    connection: Connection,
+    scene: string,
+    message: string,
+    signal: AbortSignal,
+    continuation?: string,
+    deviceMessageId?: string,
+  ) => Promise<ChatSubmission | undefined>;
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   onAttachmentUploaded?: (
     token: string,
@@ -68,7 +88,7 @@ export class ChatProxy {
   private requests = new Set<AbortController>();
   private chatSends = new Set<AbortController>();
   private lastWorkSource?: {
-    endpoint: string;
+    scope: string;
     reference: string;
     source: { sceneId: string; seq: number };
   };
@@ -81,6 +101,7 @@ export class ChatProxy {
     private scene?: ChatScene | (() => ChatScene | undefined),
     private resolveScene?: (id: string) => ChatScene | undefined,
     private notifyScenePortal = false,
+    private sendChat: typeof fetch = fetchUpstream,
   ) {}
   get sending() {
     return this.chatSends.size > 0;
@@ -97,9 +118,10 @@ export class ChatProxy {
     const connection = this.getConnection();
     if (connection?.endpoint !== endpoint || !/^(?:[0-9a-f]{24}|[0-9a-f-]{36})$/.test(reference))
       return;
+    const scope = deliveryScope(connection);
     const cached = this.lastWorkSource;
     if (
-      cached?.endpoint === endpoint &&
+      cached?.scope === scope &&
       cached.reference === reference &&
       cached.source.sceneId === sceneId
     )
@@ -130,9 +152,10 @@ export class ChatProxy {
             .slice(1)
             .some((context) => context.includes(marker)),
       );
-      if (matches?.length === 1) {
+      const active = this.getConnection();
+      if (matches?.length === 1 && active && deliveryScope(active) === scope) {
         const source = { sceneId, seq: matches[0].seq };
-        if (reference.length === 36) this.lastWorkSource = { endpoint, reference, source };
+        if (reference.length === 36) this.lastWorkSource = { scope, reference, source };
         return source;
       }
     } catch {
@@ -144,7 +167,11 @@ export class ChatProxy {
     let scene = typeof this.scene === 'function' ? this.scene() : this.scene;
     if (!connection) return Response.json({ error: t('connectToABeingFirst') }, { status: 401 });
     const expectedEndpoint = request.headers.get('X-Portal-Being-Endpoint');
-    if (expectedEndpoint && expectedEndpoint !== connection.endpoint)
+    const expectedScope = request.headers.get(deliveryScopeHeader);
+    if (
+      (expectedEndpoint && expectedEndpoint !== connection.endpoint) ||
+      (expectedScope !== null && expectedScope !== deliveryScope(connection))
+    )
       return Response.json({ error: t('conversationConnectionChanged') }, { status: 409 });
     const local = new URL(request.url);
     if (
@@ -329,7 +356,10 @@ export class ChatProxy {
     const abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     if (request.signal.aborted) abort();
+    let submission: ChatSubmission | undefined;
     const cleanup = () => {
+      submission?.close();
+      submission = undefined;
       this.requests.delete(controller);
       this.chatSends.delete(controller);
       request.signal.removeEventListener('abort', abort);
@@ -392,6 +422,25 @@ export class ChatProxy {
           cleanup();
           return Response.json({ error: t('invalidChatRequest') }, { status: 400 });
         }
+        // Only the host creates a submission. Neither caller headers nor JSON
+        // fields are used to associate a later Relay request with this send.
+        if (
+          scene &&
+          typeof message.message === 'string' &&
+          message.message.trim() &&
+          this.onSubmission
+        ) {
+          submission = await this.onSubmission(
+            connection,
+            scene.scene_id,
+            message.message,
+            controller.signal,
+            request.headers.get(permissionPlanHeader) ?? undefined,
+            request.headers.get(deviceMessageHeader) ?? undefined,
+          );
+          if (submission) upstream.headers.set('X-Portal-Submission', submission.id);
+          controller.signal.throwIfAborted();
+        }
         // The main process owns send identity, regardless of the visible history
         // scope or any scene fields supplied by the renderer, splices or retries.
         // The short Portal cue is opt-in for desktop sends, and is generated
@@ -401,7 +450,15 @@ export class ChatProxy {
           if (splits.length) {
             const refs = [];
             for (const split of splits) {
+              controller.signal.throwIfAborted();
+              const current = this.getConnection();
+              if (!current || deliveryScope(current) !== deliveryScope(connection)) {
+                clearTimeout(timeout);
+                cleanup();
+                return new Response(null, { status: 409 });
+              }
               const ref = await this.onWorkSplit(connection.endpoint, scene.scene_id, split);
+              submission?.bindSplit?.(ref);
               refs.push(`${split.title} → ${ref}`);
             }
             // i18n-ignore: Instructions attached to a confirmed Work plan before dispatch.
@@ -457,7 +514,8 @@ export class ChatProxy {
         body = JSON.stringify({ ...message, ...scene });
         upstream.headers.set('content-type', 'application/json');
       }
-      const response = await this.fetchUpstream(upstream.url, {
+      const send = isChatSend ? this.sendChat : this.fetchUpstream;
+      const response = await send(upstream.url, {
         method: request.method,
         headers: upstream.headers,
         redirect: 'error',
@@ -475,6 +533,7 @@ export class ChatProxy {
         'Cache-Control': 'no-store',
         'Content-Type': response.headers.get('content-type') || 'application/json',
       });
+      if (response.ok && submission?.ticket) headers.set(permissionPlanHeader, submission.ticket);
       if (!response.body || response.status === 204 || response.status === 304) {
         cleanup();
         return new Response(null, { status: response.status, headers });

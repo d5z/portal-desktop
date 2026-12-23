@@ -20,7 +20,8 @@ import { resultPage } from './results';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
 
-export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
+export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<WorkSnapshot> {
+  const { connectionRevision, approvalRevision } = ctx.current();
   const snapshot = await ctx.host.readTasks();
   const [selection, data] = await Promise.all([
     ctx.imports.read(snapshot.endpoint),
@@ -42,7 +43,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     [];
   const aliases = codexProjectAliases(imported);
   const selectedProjects = new Set(
-    await ctx.imports.reconcileProjects(snapshot.endpoint, selection, aliases),
+    readOnly
+      ? selection.projectIds.map((id) => aliases.get(id) || id)
+      : await ctx.imports.reconcileProjects(snapshot.endpoint, selection, aliases),
   );
   const projectIds = new Set(selectedProjects);
   const tasks =
@@ -148,7 +151,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     data.projectNames &&
     [...itemAliases].some(([from, to]) => data.projectNames?.[from] && !data.projectNames[to]);
   const savedData =
-    renamedAliases || data.items.some((item) => itemAliases.has(item.projectId))
+    !readOnly && (renamedAliases || data.items.some((item) => itemAliases.has(item.projectId)))
       ? await ctx.items.update(snapshot.endpoint, (state) => {
           for (const item of state.items) {
             const id = itemAliases.get(item.projectId);
@@ -263,8 +266,11 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       }
     }
   }
+  if (ctx.current().endpoint !== snapshot.endpoint) throw new Error(t('connectionChanged'));
   return {
     ...snapshot,
+    connectionRevision,
+    approvalRevision,
     items,
     splits: workSplitViews(
       data.splits?.filter((row) => row.targetIds.length),

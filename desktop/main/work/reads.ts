@@ -78,6 +78,12 @@ export function workReadLog(steps: SubagentStep[]) {
   });
 }
 
+// The renderer keeps a suspended task in the queue for scheduling purposes.
+// A caller checking progress needs to know that this queue cannot advance by itself.
+export function workRunState(task?: SceneTask) {
+  return task?.waitingApproval ? 'waiting_approval' : task?.status;
+}
+
 export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, blocker?: WorkBlocker) {
   const execution = item.executions?.at(-1);
   const runId = item.activeRun?.taskId || item.runIds.at(-1) || execution?.taskId;
@@ -88,8 +94,8 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
   const latestStatus = queued
     ? 'queued'
     : active
-      ? session?.status || 'submitted'
-      : recorded?.status || session?.status || (runId ? 'unknown' : 'not_started');
+      ? workRunState(session) || 'submitted'
+      : recorded?.status || workRunState(session) || (runId ? 'unknown' : 'not_started');
   const accepted = workAcceptedDelivery(item);
   const delivery = accepted ?? workLatestDelivery(item);
   const collecting = latestStatus === 'done' && !recorded && !!session;
@@ -100,25 +106,27 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
   const attention =
     closed || queued
       ? null
-      : question
-        ? {
-            kind: 'answer_question' as const,
-            id: question.id,
-            reason: workReadExcerpt(question.prompt, 200),
-          }
-        : blocker || item.stage === 'blocked'
+      : latestStatus === 'waiting_approval'
+        ? { kind: 'review_permission' as const, id: runId, reason: t('waitingForLocalApproval') }
+        : question
           ? {
-              kind: 'inspect_blocker' as const,
-              id: blocker?.id,
-              reason: workReadExcerpt(blocker?.reason || session?.error, 200),
+              kind: 'answer_question' as const,
+              id: question.id,
+              reason: workReadExcerpt(question.prompt, 200),
             }
-          : workReviewing(item)
-            ? null
-            : item.stage === 'review' && delivery
-              ? { kind: 'review_delivery' as const, id: delivery.resultId }
-              : pendingDelivery
-                ? { kind: 'check_delivery' as const, id: runId }
-                : null;
+          : blocker || item.stage === 'blocked'
+            ? {
+                kind: 'inspect_blocker' as const,
+                id: blocker?.id,
+                reason: workReadExcerpt(blocker?.reason || session?.error, 200),
+              }
+            : workReviewing(item)
+              ? null
+              : item.stage === 'review' && delivery
+                ? { kind: 'review_delivery' as const, id: delivery.resultId }
+                : pendingDelivery
+                  ? { kind: 'check_delivery' as const, id: runId }
+                  : null;
   return {
     id: item.id,
     title: workReadExcerpt(item.title, 120),

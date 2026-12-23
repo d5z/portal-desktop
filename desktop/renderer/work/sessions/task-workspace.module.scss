@@ -1,0 +1,29 @@
+.move {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 10px;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-body);
+  white-space: normal;
+
+  textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-block-start: 4px;
+    padding: 8px;
+    border: 1px solid var(--work-divider);
+    border-radius: var(--work-control-radius);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}

@@ -52,7 +52,7 @@ async function main() {
       child.once('error', reject);
       child.once('exit', () => reject(new Error('Packaged plugin host exited before ready')));
     });
-    child.send({ entries: [], services: {} });
+    child.send({ entries: [], services: {}, locale: require('./i18n.cjs').localeRuntime.hostState() });
     const message = await ready;
     assert(message.port > 0);
     assert.deepEqual(message.state.plugins, []);

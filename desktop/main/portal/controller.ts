@@ -214,7 +214,7 @@ export async function createPortalController(options: {
             ...store.settings,
             portalConfigPath: configPath,
           },
-          false,
+          'sync-failed',
         );
         await store.save({ ...store.settings, portalConfigPath: configPath });
         errorLog.report('subagent-model-sync', error);
@@ -315,6 +315,7 @@ export async function createPortalController(options: {
       // takeover are still reversible. SettingsStore commits the connection
       // file only after this transaction reaches a successful start.
       await store.save(input, false);
+      const { allowExec } = store.settings;
       errorLog.info(
         'portal-settings',
         JSON.stringify({
@@ -384,7 +385,7 @@ export async function createPortalController(options: {
         // explicitly saved in this operation must take precedence over that file.
         store.settings = {
           ...store.settings,
-          allowExec: input.allowExec,
+          allowExec,
           kitsEnabled: input.kitsEnabled,
         };
         // The settings transaction owns the TOML. Keep the old job stopped

@@ -26,9 +26,25 @@ export function createApplicationTray(showWindow: () => void) {
   return tray;
 }
 
-export function updateTrayMenu(tray: Tray, showWindow: () => void) {
+export function updateTrayMenu(
+  tray: Tray,
+  showWindow: () => void,
+  control?: { target: string; pause(): void; stop(): void },
+) {
+  tray.setToolTip(control ? t('controllingWindow', { target: control.target }) : CLIENT_NAME);
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...(control
+        ? [
+            {
+              label: t('controllingWindow', { target: control.target.replaceAll('&', '&&') }),
+              enabled: false,
+            },
+            { label: t('pauseControl'), click: control.pause },
+            { label: t('stopControl'), click: control.stop },
+            { type: 'separator' as const },
+          ]
+        : []),
       { label: t('showMainWindow'), click: showWindow },
       { type: 'separator' },
       { label: t('quitApp'), click: () => app.quit() },

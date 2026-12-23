@@ -2,7 +2,6 @@ import { t } from '../locales/app';
 import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { registerConfirmationIpc } from './confirmation';
-import { chatCacheScope } from '../../shared/chat/history';
 import { parseConnection } from '../chat/connection';
 import { HomeClient } from '../home/client';
 import type { HomeChat } from '../home/chat';
@@ -12,7 +11,6 @@ import {
   requestFloatingComposer,
   showComposerChat,
 } from './floating-composer';
-import { permissionMode } from '../../shared/security';
 import { WorkNetwork } from '../work/network';
 import { subagentModelGroups } from '../work/model-selection';
 import { AgentBridge } from '../agent-bridge/registry';
@@ -22,9 +20,22 @@ import { GeminiAdapter } from '../agent-bridge/gemini';
 import { workAgentInstallers } from '../agent-bridge/install';
 import { app, dialog, net, protocol, shell } from 'electron';
 import path from 'node:path';
+import { currentWorkEndpoint } from '../work/runtime';
+import { deliveryScope, permissionSubject } from '../portal/service-record';
+import { writeCommandSwitch } from '../portal/runner';
 import { openAsBlob } from 'node:fs';
 import type { PluginEventTopic } from '../../../plugins/sdk';
+import { ClientContextReader } from '../chat/client-context';
 import { createDesktopChat } from '../chat/desktop';
+import { t as portalText } from '../locales/portal';
+import { registerDeviceDrafts } from '../portal/device-draft';
+import { CLIENT_NAME } from './branding';
+import { windowAccess } from '../portal/window-access';
+import { selectedAccess } from '../portal/selected-access';
+import { pickContactEmail, pickPhoto } from '../portal/contact-picker';
+import { calendarAccess } from '../portal/calendar-access';
+import { registerRecording } from '../portal/recording';
+import { deviceActions } from '../portal/device-action';
 import { createDesktopCommands } from '../chat/desktop-commands';
 import { AttachmentDownloads } from '../chat/downloads';
 import { registerChatIpc } from '../chat/ipc';
@@ -43,7 +54,9 @@ import { resolvePluginModel } from '../plugins/dsh/being-model';
 import { BackgroundPortal } from '../portal/background';
 import { fileDiagnostics } from '../platform/file-operations';
 import { createPortalController } from '../portal/controller';
+import { registerPermissionIpc } from '../portal/permissions';
 import { registerPortalIpc } from '../portal/ipc';
+import { readSubagentExecutionEnabled } from '../subagent/setup';
 import { SubagentModelNetwork } from '../subagent/network';
 import { PortalSupervisor } from '../portal/supervisor';
 import { TownCredentials } from '../town/credentials';
@@ -252,7 +265,11 @@ export function createDesktopApplication(options: DesktopOptions) {
     );
     const town = new TownClient(
       () => (store.connectionAllowed ? townCredentials.token : ''),
-      net.fetch.bind(net) as typeof fetch,
+      // Authenticated Town posts must not be retried by Electron on a lost response.
+      (url, init) =>
+        init?.method === 'POST' && new Headers(init.headers).has('Authorization')
+          ? fetch(url, init)
+          : net.fetch(url as string, init),
       TOWN_ORIGIN,
       () => townLive.state.beingId || '',
       reportTownRequest,
@@ -288,7 +305,20 @@ export function createDesktopApplication(options: DesktopOptions) {
       portal.state = { phase: 'error', message: startupNotice, logs: [] };
     }
     if (!background.state.supported) store.settings.backgroundEnabled = false;
-    const chat = await createDesktopChat({ directory, store, portal, background, errorLog });
+    const clientContext = new ClientContextReader(shellURL(), (endpoint) => {
+      const connection = store.connection;
+      if (!connection || connection.endpoint !== endpoint)
+        throw new Error(portalText('permissionsChanged'));
+      return deliveryScope(connection);
+    });
+    const chat = await createDesktopChat({
+      directory,
+      store,
+      portal,
+      background,
+      errorLog,
+      clientContext,
+    });
     proxy = chat.proxy;
     const chatSessions = chat.sessions;
     const assets = options.assets;
@@ -357,17 +387,10 @@ export function createDesktopApplication(options: DesktopOptions) {
         return net.fetch(request, { bypassCustomProtocolHandlers: true });
       });
     }
+    const portalRuntime = () => currentWorkEndpoint(directory, store, portal, background);
     const workNetwork = new WorkNetwork(
       shellURL,
-      () => {
-        const endpoint = store.connection?.endpoint || '';
-        const state = portal.state;
-        return {
-          directory: state.runtimePath || directory,
-          endpoint,
-          pid: state.beingEndpoint === endpoint ? state.pid : undefined,
-        };
-      },
+      portalRuntime,
       (url, init) => net.fetch(url as string, init),
       path.join(directory, 'work-projects'),
     );
@@ -411,7 +434,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       .loadSettings()
       .catch((error) => errorLog.report('work-agent-connections', error));
     for (const adapter of adapters) {
-      adapter.permissionMode = () => permissionMode(store.settings.permissionMode);
       adapter.allowExec = () => store.settings.allowExec;
       adapter.executionEnabled = () => agentBridge.executionEnabled(adapter.id);
     }
@@ -441,14 +463,38 @@ export function createDesktopApplication(options: DesktopOptions) {
       installOfficialPlugin: (id) => exclusive(() => desktopPlugins.installOfficialPlugin(id)),
       homeChat: () => homeChat,
     });
+    let recording: ReturnType<typeof registerRecording> | undefined;
     configureLocalSession(
       shellURL,
       () => notifications.state.supported && notifications.state.preferences.enabled,
+      (contents, types) => recording?.allow(contents, types) ?? false,
     );
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () =>
       JSON.stringify({ scope: '', tools: [] });
+    let deviceAction: ReturnType<typeof deviceActions> | undefined;
     const commands = await createDesktopCommands({
-      chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
+      deviceAction: (request, signal) => {
+        if (!deviceAction) throw new Error(portalText('deviceDenied'));
+        return deviceAction(request, signal);
+      },
+      activeSubmission: (id, scene, manual) => {
+        const active = proxy.submissions.get(id);
+        if (!active || active.scene !== scene || active.connection !== store.connection) return;
+        if (
+          manual &&
+          Array.from(proxy.submissions.values()).some(
+            (other) =>
+              other !== active && other.scene === scene && other.connection === active.connection,
+          )
+        )
+          return;
+        return active;
+      },
+      reviewWork: workNetwork.reviewWork.bind(workNetwork),
+      sandboxActive: workNetwork.sandboxActive.bind(workNetwork),
+      taskSandbox: workNetwork.taskSandbox.bind(workNetwork),
+      projectSandbox: workNetwork.projectSandbox.bind(workNetwork),
+      clientContext,
       workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
       homeWeb: (args, signal) => homeWeb(args, signal),
       directory,
@@ -458,7 +504,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       exclusive,
       closePluginSessions,
       errorLog,
-      shellURL,
       window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
@@ -488,15 +533,14 @@ export function createDesktopApplication(options: DesktopOptions) {
         ),
       );
     };
-    workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
-    workNetwork.confirmCommand = (title, detail, signal, livePermissionMode) => {
+    workNetwork.confirmCommand = (title, detail, signal, deleteCount) => {
       if (!lifecycle.window) showWindow();
       return commands.confirmOperation({
         title,
         message: t('allowBeingToPerformThisTask'),
+        removal: deleteCount === undefined ? undefined : { kind: 'work', count: deleteCount },
         detail,
         signal,
-        livePermissionMode,
       });
     };
     workNetwork.chooseProject = async () => {
@@ -509,7 +553,10 @@ export function createDesktopApplication(options: DesktopOptions) {
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();
-    for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmOperation;
+    for (const adapter of approvalAdapters) {
+      adapter.approvalSignal = (signal) => agentBridge.approvalSignal(adapter.id, signal);
+      adapter.confirmApproval = commands.confirmOperation;
+    }
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
       directory,
@@ -537,6 +584,14 @@ export function createDesktopApplication(options: DesktopOptions) {
       recoveryBlocked: () => portalController.recoveryBlocked,
       errorLog,
     });
+    handle('beings:native-device-step', (id, step) => {
+      const task = approvalDialogs.native(id);
+      if (!task) throw new Error(portalText('deviceDenied'));
+      return task.step(step, (accepted) => {
+        if (approvalDialogs.native(id) === task) approvalDialogs.answer(id, accepted);
+      });
+    });
+    recording = registerRecording(handle, approvalDialogs, () => lifecycle.window);
     registerConfirmationIpc(handle, () => lifecycle.window);
     handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
       workNetwork.prepareSessionDirectory(endpoint, sceneId, executor),
@@ -613,7 +668,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       localFiles,
       attachmentDownloads,
       approvalDialogs,
-      errorLog,
       window: () => lifecycle.window,
       browser: () => lifecycle.browser,
     });
@@ -654,10 +708,145 @@ export function createDesktopApplication(options: DesktopOptions) {
       () => portalController.notice,
       () => closePluginSessions(),
     );
-    registerPortalIpc({
+    const calendar = process.platform === 'darwin' ? calendarAccess('calendar') : undefined;
+    const reminders = process.platform === 'darwin' ? calendarAccess('reminders') : undefined;
+    const mail = process.platform === 'darwin' ? selectedAccess('mail') : undefined;
+    const notes = process.platform === 'darwin' ? selectedAccess('notes') : undefined;
+    const devicePermissions = registerPermissionIpc(
+      handle,
+      exclusive,
+      store,
+      portalRuntime,
+      proxy,
+      {
+        currentScene: () => chat.currentScene()?.scene_id,
+        deviceNotice: (notice) =>
+          sendDesktopEvent(lifecycle.window?.webContents, 'beings:device-notice', notice),
+        activeApproval: () => approvalDialogs.modeApproval(),
+        accessChanged: (approval) => {
+          approvalDialogs.modeChanged(approval);
+          if (store.connection)
+            sendDesktopEvent(
+              lifecycle.window?.webContents,
+              'beings:chat-sessions-changed',
+              store.connection.endpoint,
+              false,
+            );
+          sendDesktopEvent(lifecycle.window?.webContents, 'beings:access-mode-changed');
+          sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-blockers-changed');
+        },
+        workGrants: () => workNetwork.workGrants(),
+        invalidateDirectory: (entry) => workNetwork.invalidateDirectory(entry),
+        revokeWorkGrant: (id) => workNetwork.revokeWorkGrant(id),
+        projectGrants: () => workNetwork.projectGrants(),
+        revokeProjectGrant: (id) => workNetwork.revokeProjectGrant(id),
+        endDeviceAction: recording.cancel,
+        mailStatus: mail ? () => mail.access(false) : undefined,
+        notesStatus: notes ? () => notes.access(false) : undefined,
+        calendarStatus: calendar ? () => calendar.access(false) : undefined,
+        remindersStatus: reminders ? () => reminders.access(false) : undefined,
+        pick: async (kind) => {
+          const result = await dialog.showOpenDialog(lifecycle.window!, {
+            properties: [kind === 'file' ? 'openFile' : 'openDirectory'],
+          });
+          return result.canceled ? undefined : result.filePaths[0];
+        },
+      },
+    );
+    workNetwork.takeTaskWorkspace = devicePermissions.takeTaskWorkspace;
+    deviceAction = deviceActions({
+      ...devicePermissions,
+      appName: CLIENT_NAME,
+      windows:
+        process.platform === 'win32'
+          ? windowAccess(
+              () => lifecycle.window,
+              () => lifecycle.tray,
+              showWindow,
+              (entry) => errorLog.info('approval', JSON.stringify(entry)),
+            )
+          : undefined,
+      calendar,
+      reminders,
+      mail,
+      notes,
+      pickPhoto:
+        process.platform === 'darwin' ? (signal) => pickPhoto(lifecycle.window, signal) : undefined,
+      contactEmail:
+        process.platform === 'darwin'
+          ? (signal) => pickContactEmail(lifecycle.window, signal)
+          : undefined,
+      draft: registerDeviceDrafts(handle, () => lifecycle.window),
+      async pick(title, extensions) {
+        const owner = lifecycle.window;
+        if (!owner || owner.isDestroyed()) return;
+        const result = await dialog.showOpenDialog(owner, {
+          title,
+          buttonLabel: portalText('devicePick'),
+          properties: ['openFile'],
+          filters: [{ name: title, extensions }],
+        });
+        if (!result.canceled && result.filePaths.length === 1) return result.filePaths[0];
+      },
+      confirm: commands.confirmOperation,
+    });
+    workNetwork.internalExecutionEnabled = () =>
+      readSubagentExecutionEnabled(directory, store.settings);
+    workNetwork.setInternalExecution = registerPortalIpc({
       handle,
       exclusive,
       controller: portalController,
+      prepareWorkspace: devicePermissions.prepareWorkspace,
+      async setCommands(enabled) {
+        const { pid, directory: runtime } = portalRuntime();
+        const { connection, settings } = store;
+        if (!connection) return false;
+        if (!enabled && store.commandSavePending) {
+          await store.saveCommandStop(connection);
+          return true;
+        }
+        if (!pid) return false;
+        const service = settings.backgroundEnabled ? background.installedService : null;
+        if (settings.backgroundEnabled) {
+          // Older runners have fixed arguments and must be replaced by takeover.
+          if (!service?.liveCommands) return false;
+          if (
+            service.root !== runtime ||
+            path.dirname(service.root) !== background.runtimeDirectory ||
+            service.environment?.HEART_PORTAL_PERMISSION_SUBJECT !==
+              permissionSubject(connection) ||
+            background.state.pid !== pid
+          )
+            throw new Error(portalText('permissionsChanged'));
+        } else if (!portal.managing) return false;
+        if (!enabled) {
+          try {
+            if (service) await writeCommandSwitch(service.root, false);
+            await devicePermissions.setCommands(false);
+          } catch (error) {
+            if (service) await background.disable();
+            throw error;
+          }
+          if (!service && !portal.setCommandPreference(pid, false))
+            throw new Error(portalText('permissionsChanged'));
+          await store.saveCommandStop(connection);
+          return true;
+        }
+        await store.save({ ...settings, allowExec: true }, true, connection);
+        try {
+          if (portalRuntime().pid !== pid) throw new Error(portalText('permissionsChanged'));
+          await devicePermissions.setCommands(true);
+          if (service) await writeCommandSwitch(service.root, true);
+          else if (!portal.setCommandPreference(pid, true))
+            throw new Error(portalText('permissionsChanged'));
+        } catch (error) {
+          if (service) await background.disable();
+          else await portal.stop();
+          await store.save(settings, true, connection);
+          throw error;
+        }
+        return true;
+      },
       snapshot,
       network: subagentNetwork,
       afterProfileChange: async () => {
@@ -733,11 +922,13 @@ export function createDesktopApplication(options: DesktopOptions) {
         dshPlugins?.updateLocale(language);
         desktopHome.refreshAppearance();
         installApplicationMenu(showWindow, showUpdates);
-        if (lifecycle.tray) updateTrayMenu(lifecycle.tray, showWindow);
+        if (lifecycle.tray && !approvalDialogs.current()?.native)
+          updateTrayMenu(lifecycle.tray, showWindow);
       },
     );
     app.once('will-quit', stopLocale);
     cancelTownPairing = registerTownIpc({
+      confirm: commands.confirmOperation,
       handle,
       exclusive,
       town,

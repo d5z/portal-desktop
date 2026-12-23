@@ -5,12 +5,14 @@ import type { WorkItem } from '../../../shared/work/domain';
 import { workStatus, workTurnRequest } from '../../../shared/work/view';
 import type { AppModel } from '../../app/models/app';
 import { t } from '../../locales/work';
+import { useConfirmation } from '../../shared/components/confirmation-dialog';
 import { IconButton } from '../../shared/components/icon-button';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import StatusMark from '../../shared/components/react-bits/status-mark/StatusMark';
 import { RichComposer, type ComposerHandle } from '../../shared/components/rich-composer';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
+import { t as workText } from '../../../shared/locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import {
   dispatchShortcuts,
@@ -26,7 +28,9 @@ import styles from '../work.module.scss';
 import { WorkAttachmentTile } from './attachment';
 import { WorkExecutorMark } from './executor-mark';
 import { WorkModelPicker } from './model-picker';
+import { TaskWorkspace } from './task-workspace';
 import { WorkTurn } from './turn';
+import { TaskFileReview } from '../../shared/components/task-file-review';
 
 const historyPageSize = 20;
 
@@ -43,7 +47,7 @@ export function WorkConversation({
   confirmStop,
   renderMenu,
 }: {
-  app: Pick<AppModel, 'work' | 'api' | 'toastError' | 'openSubagentSettings'>;
+  app: Pick<AppModel, 'work' | 'api' | 'snapshot' | 'toastError' | 'openSubagentSettings'>;
   endpoint: string;
   sceneId: string;
   composerRef: RefObject<ComposerHandle | null>;
@@ -55,6 +59,7 @@ export function WorkConversation({
   confirmStop: (target: SessionRunTarget) => void;
   renderMenu: (refresh: () => void) => ReactNode;
 }) {
+  const { confirm, dialog } = useConfirmation();
   const work = app.work;
   const selected = work.selected;
   const selectedItem = work.item;
@@ -175,7 +180,11 @@ export function WorkConversation({
     selectedItem?.stage === 'in_progress' &&
     latest &&
     !isActiveTaskStatus(latest.status);
+  const pending = work.runs.pending;
+  const unconfirmed = work.runs.unconfirmed;
   const canSubmit =
+    !pending?.loading &&
+    !pending?.unavailable &&
     !work.sending &&
     !archiving &&
     !missingReworkFeedback &&
@@ -186,13 +195,22 @@ export function WorkConversation({
     (work.creating ? !!sceneId : !syncing && latest?.status !== 'queued');
   return (
     <div className={styles.sessionChat} data-composing={work.creating || undefined}>
+      {dialog}
       {selected && !work.creating && (
         <div className={styles.sessionToolbar}>
           <div className={styles.sessionIdentity}>
             {latest && (
               <span className={styles.sessionState} role="status" aria-label={t('actualRunStatus')}>
                 <WorkExecutorMark executor={latest.executor || 'internal'} showName />
-                <span>{syncing ? t('statusUnconfirmed') : workStatus[latest.status]}</span>
+                <span>
+                  {latest.canMoveWorkspace && latest.status === 'interrupted' && !syncing
+                    ? t('movePaused')
+                    : syncing
+                      ? t('statusUnconfirmed')
+                      : latest.waitingApproval
+                        ? commonText('waitingForPermission')
+                        : workStatus[latest.status]}
+                </span>
               </span>
             )}
             {!conversationItem && <small>{t('standaloneSession')}</small>}
@@ -229,6 +247,19 @@ export function WorkConversation({
                         </>
                       )}
                     </dl>
+                    {latest.canMoveWorkspace &&
+                      app.api.selectTaskWorkspace &&
+                      !conversationItem?.workspace &&
+                      conversationItem?.stage !== 'done' &&
+                      conversationItem?.stage !== 'cancelled' && (
+                        <TaskWorkspace
+                          key={latest.id}
+                          task={latest}
+                          work={work}
+                          pick={app.api.selectTaskWorkspace}
+                          disabled={!!archiving || syncing || !work.ready}
+                        />
+                      )}
                     {conversation.length > 0 && (
                       <ol aria-label={t('runHistoryList')}>
                         {conversation.map(({ task }, index) => (
@@ -309,6 +340,9 @@ export function WorkConversation({
                 <WorkTurn
                   key={task.id}
                   task={task}
+                  dockedReview={
+                    !!latest?.waitingApproval && latest.id === task.id && !work.creating
+                  }
                   steps={steps}
                   request={workTurnRequest(input, conversationItem, firstRunId, work.goals)}
                   detail={!work.detailLoading}
@@ -381,7 +415,9 @@ export function WorkConversation({
             {!work.creating && latest && (
               <span className={styles.sessionState} role="status" aria-label={t('runStatus')}>
                 <WorkRunStatusIcon status={latest.status} />
-                {workStatus[latest.status]}
+                {latest.waitingApproval
+                  ? commonText('waitingForPermission')
+                  : workStatus[latest.status]}
               </span>
             )}
             {work.creating && (
@@ -395,6 +431,9 @@ export function WorkConversation({
               </IconButton>
             )}
           </div>
+          {!work.creating && latest?.waitingApproval && (
+            <TaskFileReview key={latest.id} task={latest} placement="composer" />
+          )}
           <form
             className={styles.composer}
             onPasteCapture={(event) => {
@@ -411,16 +450,84 @@ export function WorkConversation({
               event.preventDefault();
               addAttachments(event.dataTransfer.files);
             }}
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              if (canSubmit)
-                void (
-                  work.creating
-                    ? work.createTask(sceneId, app.api.prepareWorkSessionDirectory)
-                    : work.send(false, sceneId)
-                ).catch(app.toastError);
+              if (!canSubmit) return;
+              if (unconfirmed.length) {
+                const revision = work.snapshot?.connectionRevision;
+                const target = work.runs.attachmentKey;
+                const taskId = work.creating ? undefined : latest?.id;
+                const directory = currentProject?.directory;
+                const executor = work.currentExecutor;
+                if (
+                  !(await confirm({
+                    title: workText('retryThisRun'),
+                    message: workText('retryRisk'),
+                    detail: [
+                      currentProject?.name,
+                      executor,
+                      taskId,
+                      directory,
+                      sceneId,
+                      draft,
+                      ...draftAttachments.map((file) => file.name),
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                    buttons: [commonText('cancel'), t('send')],
+                  }))
+                )
+                  return;
+                if (
+                  work.runs.pending !== pending ||
+                  revision !== work.snapshot?.connectionRevision ||
+                  work.viewKey !== viewKey ||
+                  work.currentExecutor !== executor ||
+                  work.runs.attachmentKey !== target ||
+                  (work.creating ? undefined : work.selected?.tasks.at(-1)?.id) !== taskId ||
+                  (work.creating && work.draftProject?.directory !== directory) ||
+                  (app.snapshot?.chatScene?.scene_id || '') !== sceneId ||
+                  (work.creating ? work.newDraft : work.drafts[target] || '') !== draft ||
+                  work.runs.draftAttachments.length !== draftAttachments.length ||
+                  draftAttachments.some((file, i) => file !== work.runs.draftAttachments[i])
+                )
+                  return;
+              }
+              void (
+                work.creating
+                  ? work.createTask(sceneId, app.api.prepareWorkSessionDirectory)
+                  : work.send(false, sceneId)
+              ).catch(app.toastError);
             }}
           >
+            {pending?.unavailable && <p role="alert">{t('draftStorageError')}</p>}
+            {pending &&
+              !work.sending &&
+              unconfirmed.map((row) => (
+                <details key={row.id}>
+                  <summary>{t('checkDraft')}</summary>
+                  <p>
+                    {row.destination} {row.sceneId}
+                  </p>
+                  <textarea readOnly aria-label={t('checkDraft')} value={row.text} />
+                  <p>{row.files.map((file) => file.name).join(' · ')}</p>
+                  <button
+                    type="button"
+                    disabled={
+                      !!draft || !!draftAttachments.length || row.target !== work.runs.attachmentKey
+                    }
+                    onClick={() => work.runs.restoreDraft(row.id)}
+                  >
+                    {t('restoreDraft')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void pending.dismiss(row.id).catch(app.toastError)}
+                  >
+                    {t('dismissDraft')}
+                  </button>
+                </details>
+              ))}
             {draftAttachments.length > 0 && (
               <div
                 className={styles.draftAttachments}
@@ -569,14 +676,40 @@ export function WorkConversation({
                 )}
                 {latest &&
                   !isActiveTaskStatus(latest.status) &&
+                  !latest.canMoveWorkspace &&
                   latest.status !== 'done' &&
                   latest.status !== 'unknown' && (
                     <button
                       type="button"
                       disabled={work.sending || !work.ready || archiving}
-                      onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}
+                      onClick={async () => {
+                        const endpoint = work.endpoint;
+                        const status = latest.status;
+                        const revision = work.snapshot?.connectionRevision;
+                        if (
+                          !(await confirm({
+                            title: workText('retryThisRun'),
+                            message: workText('retryRisk'),
+                            detail: selectedItem?.title || latest.brief,
+                            buttons: [commonText('cancel'), workText('retryThisRun')],
+                          }))
+                        )
+                          return;
+                        const current = work.selected?.tasks.at(-1);
+                        if (
+                          work.endpoint !== endpoint ||
+                          work.snapshot?.connectionRevision !== revision ||
+                          work.runs.pending !== pending ||
+                          work.viewKey !== viewKey ||
+                          !work.ready ||
+                          current?.id !== latest.id ||
+                          current.status !== status
+                        )
+                          return;
+                        await work.retry(current, sceneId).catch(app.toastError);
+                      }}
                     >
-                      {t('retryThisRun')}
+                      {workText('retryThisRun')}
                     </button>
                   )}
                 {(!latest ||

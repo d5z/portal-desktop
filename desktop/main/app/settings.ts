@@ -1,5 +1,12 @@
 import { t } from '../locales/app';
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { permissionSubject } from '../portal/service-record';
+import {
+  dedicatedWorkspace,
+  savedConnection,
+  stagedConnection,
+  settleWorkspace,
+} from './workspace';
+import { readFile, stat } from 'node:fs/promises';
 import {
   renameFile as rename,
   removeFile as rm,
@@ -7,19 +14,20 @@ import {
 } from '../platform/file-operations';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { parse } from 'smol-toml';
 import { homeConnection, parseConnection, type Connection } from '../chat/connection';
 import { portalConfig } from '../portal/config';
 import { privateSubagent } from '../subagent/config';
 import type { Settings, SaveSettings } from '../../shared/types';
-import { permissionMode } from '../../shared/security';
 
 export interface SecretStorage {
   isEncryptionAvailable(): boolean;
   encryptString(value: string): Buffer;
   decryptString(value: Buffer): string;
 }
+const defaultAllowExec = true;
+
 interface Stored {
   version: 1;
   settings: Omit<Settings, 'hasToken'>;
@@ -44,8 +52,42 @@ async function readHomeConfig(file: string, endpoint: string) {
 }
 
 export class SettingsStore {
+  private workspaceChange?: { id: string; subject: string; path: string; previous: Settings };
+  stageWorkspace(path: string) {
+    if (!this.connection || this.workspaceChange) throw new Error(t('invalidSettings'));
+    const id = randomUUID();
+    this.workspaceChange = {
+      id,
+      subject: permissionSubject(this.connection),
+      path,
+      previous: this.settings,
+    };
+    return id;
+  }
+  async finishWorkspace(acknowledged: boolean) {
+    const committed = await settleWorkspace(this.directory, acknowledged);
+    this.workspaceChange = undefined;
+    return committed;
+  }
   private storedConnection: Connection | null = null;
-  connectionAllowed = true;
+  // Invalidate reviewed business actions without changing the connection or
+  // interrupting unrelated conversations and drafts.
+  approvalRevision = randomUUID();
+  switchingAccess = false;
+
+  get removalRevision() {
+    return JSON.stringify([this.connectionRevision, this.approvalRevision, this.switchingAccess]);
+  }
+
+  connectionRevision = randomUUID();
+  private allowed = true;
+  get connectionAllowed() {
+    return this.allowed;
+  }
+  set connectionAllowed(value: boolean) {
+    if (this.allowed !== value) this.connectionRevision = randomUUID();
+    this.allowed = value;
+  }
   directLoom = false;
   get savedConnection() {
     return this.storedConnection;
@@ -54,12 +96,31 @@ export class SettingsStore {
     return this.connectionAllowed ? this.storedConnection : null;
   }
   set connection(value: Connection | null) {
+    if (value !== this.storedConnection) this.connectionRevision = randomUUID();
     this.storedConnection = value;
   }
+  private pendingCommandStop?: Connection;
+  get commandSavePending() {
+    return !!this.connection && this.pendingCommandStop === this.connection;
+  }
+
+  // Both runners have already stopped accepting commands. A settings write
+  // failure must not publish the old enabled preference or restart commands.
+  async saveCommandStop(connection: Connection) {
+    if (this.connection !== connection) throw new Error(t('invalidSettings'));
+    this.settings = { ...this.settings, allowExec: false };
+    this.pendingCommandStop = connection;
+    try {
+      await this.save(this.settings, true, connection);
+    } catch (error) {
+      console.error('[permissions] command stop could not be saved', error);
+    }
+  }
+
   get snapshotSettings(): Settings {
     const connection = this.connection;
     return {
-      ...this.settings,
+      ...(this.workspaceChange?.previous ?? this.settings),
       endpoint: connection?.endpoint ?? '',
       being: connection?.being ?? '',
       hasToken: !!connection,
@@ -76,7 +137,7 @@ export class SettingsStore {
       endpoint: '',
       being: '',
       hasToken: false,
-      workspace: path.join(os.homedir(), 'portal-desktop Workspace'),
+      workspace: '',
       portalBinary: binary,
       portalName: `portal-desktop-${os
         .hostname()
@@ -84,9 +145,8 @@ export class SettingsStore {
         .slice(0, 50)}`,
       autoStart: false,
       backgroundEnabled: true,
-      allowExec: true,
+      allowExec: defaultAllowExec,
       kitsEnabled: true,
-      permissionMode: 'supervised',
     };
   }
   private isHomeConfig(file: string) {
@@ -113,9 +173,10 @@ export class SettingsStore {
     return config;
   }
   async load() {
+    await settleWorkspace(this.directory);
     let raw: string;
     try {
-      raw = await readFile(path.join(this.directory, 'connection.json'), 'utf8');
+      raw = await readFile(path.join(this.directory, savedConnection), 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw error;
@@ -137,7 +198,8 @@ export class SettingsStore {
       being: connection.being,
       hasToken: true,
     };
-    settings.permissionMode = permissionMode(saved.settings.permissionMode);
+    // Discard the legacy global grant even when loading a signed profile.
+    Reflect.deleteProperty(settings, 'permissionMode');
     // A path persisted by an older client is only a hint. If it was removed or
     // is no longer valid TOML, fall back to the configuration generated from
     // the current client settings instead of failing Portal startup.
@@ -167,7 +229,25 @@ export class SettingsStore {
         ? previous
         : undefined;
   }
+  // connection.json owns the active choice. Archive it before replacing that
+  // binding so a later login can restore it without retaining any credentials.
+  private commandFile(connection: Connection) {
+    return path.join(this.directory, `commands-${permissionSubject(connection)}.json`);
+  }
+  private async commandChoice(connection: Connection, fallback: boolean) {
+    const raw = await readFile(this.commandFile(connection), 'utf8').catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      },
+    );
+    if (raw === undefined) return fallback;
+    const enabled: unknown = JSON.parse(raw);
+    if (typeof enabled !== 'boolean') throw new Error(t('invalidToggleSetting'));
+    return enabled;
+  }
   async forgetConnection() {
+    const previous = this.savedConnection;
+    const { allowExec } = this.settings;
     this.connection = null;
     this.previousPortalBinary = undefined;
     this.directLoom = false;
@@ -176,9 +256,16 @@ export class SettingsStore {
       endpoint: '',
       being: '',
       hasToken: false,
+      workspace: '',
+      allowExec: defaultAllowExec,
       portalConfigPath: undefined,
     };
-    await rm(path.join(this.directory, 'connection.json'), { force: true });
+    try {
+      if (previous)
+        await writeFileAtomically(this.commandFile(previous), JSON.stringify(allowExec));
+    } finally {
+      await rm(path.join(this.directory, savedConnection), { force: true });
+    }
   }
   async reusePortalConfig(candidates: string[]) {
     if (this.settings.portalConfigPath) return;
@@ -216,7 +303,14 @@ export class SettingsStore {
         ...(typeof workspace === 'string' && workspace
           ? { workspace: path.resolve(path.dirname(file), expand(workspace)) }
           : {}),
-        ...(typeof tools?.exec === 'boolean' ? { allowExec: tools.exec } : {}),
+        allowExec: connection
+          ? await this.commandChoice(
+              connection,
+              typeof tools?.exec === 'boolean' ? tools.exec : defaultAllowExec,
+            )
+          : this.savedConnection || typeof tools?.exec !== 'boolean'
+            ? this.settings.allowExec
+            : tools.exec,
         ...(typeof config.kits_enabled === 'boolean' ? { kitsEnabled: config.kits_enabled } : {}),
         ...(connection
           ? { endpoint: connection.endpoint, being: connection.being, hasToken: true }
@@ -228,11 +322,15 @@ export class SettingsStore {
   }
   async save(input: SaveSettings, persist = true, candidate?: Connection) {
     if (!input || typeof input !== 'object') throw new Error(t('invalidSettings'));
-    const mode = permissionMode(input.permissionMode ?? this.settings.permissionMode);
     const connection = candidate ?? this.resolveConnection(input);
     if (!this.storage.isEncryptionAvailable())
       throw new Error(t('theSystemKeychainIsUnavailableEnable'));
-    if (typeof input.workspace !== 'string' || !path.isAbsolute(input.workspace))
+    const previous = this.savedConnection;
+    const newSubject = previous && permissionSubject(previous) !== permissionSubject(connection);
+    const initial =
+      (!this.settings.workspace && input.workspace === '' && !this.settings.portalConfigPath) ||
+      (newSubject && input.workspace === this.settings.workspace && !input.workspaceSelection);
+    if (!initial && (typeof input.workspace !== 'string' || !path.isAbsolute(input.workspace)))
       throw new Error(t('absolutePathRequired'));
     if (typeof input.portalName !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(input.portalName))
       throw new Error(t('use180LettersDigitsHyphens'));
@@ -254,18 +352,37 @@ export class SettingsStore {
         input.portalEnvironmentPath.includes('\0'))
     )
       throw new Error(t('invalidPortalPath'));
-    await mkdir(input.workspace, { recursive: true });
-    if (!(await stat(input.workspace)).isDirectory()) throw new Error(t('directoryRequired'));
+    let workspace = input.workspace;
+    const roots = path.join(this.directory, 'workspaces');
+    if (initial || workspace.startsWith(roots + path.sep)) {
+      const root = await dedicatedWorkspace(
+        this.directory,
+        permissionSubject(connection),
+        this.storage,
+        Boolean(initial),
+      );
+      if (!initial && workspace !== root && !workspace.startsWith(root + path.sep))
+        throw new Error(t('workspaceChanged'));
+      if (initial) workspace = root;
+    }
+    if (!(await stat(workspace)).isDirectory()) throw new Error(t('directoryRequired'));
+    if (newSubject)
+      await writeFileAtomically(
+        this.commandFile(previous),
+        JSON.stringify(this.settings.allowExec),
+      );
     const next: Settings = {
       endpoint: connection.endpoint,
       being: connection.being,
       hasToken: true,
-      permissionMode: mode,
-      workspace: input.workspace,
+      workspace,
       portalBinary: this.binary,
       portalName: input.portalName,
       autoStart: input.autoStart,
-      allowExec: input.allowExec,
+      allowExec:
+        previous && !newSubject
+          ? input.allowExec
+          : await this.commandChoice(connection, newSubject ? defaultAllowExec : input.allowExec),
       kitsEnabled: input.kitsEnabled,
       backgroundEnabled: input.backgroundEnabled ?? this.settings.backgroundEnabled,
       portalConfigPath: input.portalConfigPath || undefined,
@@ -293,30 +410,25 @@ export class SettingsStore {
         ),
       )
       .toString('base64');
-    if (persist) {
-      await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      const temporary = path.join(this.directory, 'connection.json.tmp');
-      const fullAccessProof =
-        mode === 'full-access'
-          ? createHmac('sha256', connection.token || connection.relaySecret)
-              .update('portal-desktop/full-access/' + connection.endpoint)
-              .digest('base64')
-          : undefined;
-      await writeFile(
-        temporary,
+    const change = this.workspaceChange;
+    if (change && change.path === workspace && change.subject !== permissionSubject(connection))
+      throw new Error(t('invalidSettings'));
+    if (persist || change) {
+      const staged = change && change.path === workspace;
+      await writeFileAtomically(
+        path.join(this.directory, staged ? stagedConnection : savedConnection),
         JSON.stringify({
           version: 1,
           settings: publicSettings,
           pendingKitBinary: this.previousPortalBinary,
           credential,
-          fullAccessProof,
+          ...(staged ? { workspaceChange: { subject: change.subject, id: change.id } } : {}),
         }),
-        { mode: 0o600 },
       );
-      await rename(temporary, path.join(this.directory, 'connection.json'));
     }
     this.connection = connection;
     this.settings = next;
+    if (persist) this.pendingCommandStop = undefined;
   }
   resolveConnection(input: Pick<SaveSettings, 'connectionLink'>): Connection {
     if (!this.connectionAllowed) throw new Error(t('signInToTheHomeAccount'));

@@ -1,4 +1,5 @@
 import { runGroupHint } from '../prompts';
+import { internalLaunches } from '../permissions';
 import { t } from '../../locales/work';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -104,6 +105,7 @@ export async function runGroupRequest(
               undefined,
               {
                 requestId: group.launchId,
+                internalOnly: internalLaunches.get(request),
                 executor: run.executor,
                 fallbackExecutor: run.fallbackExecutor,
                 instruction: run.instruction,

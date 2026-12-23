@@ -1,10 +1,10 @@
+import { deliveryScopeHeader } from '../../../shared/chat/history';
 import { isActiveStream } from './recovery';
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import { attachmentTimeline } from '../attachments/services/timeline';
 import {
-  AttachmentMessages,
   attachmentMessageReader,
   releaseAttachmentMessageReader,
   messageReferences,
@@ -14,6 +14,7 @@ import type { SceneSession } from './types';
 import {
   inCurrentScene,
   messageScene,
+  sameDeliveryScene,
   withSceneTransition,
   type HistoryScope,
 } from '../models/scenes';
@@ -79,7 +80,7 @@ export function createSceneRuntime(
       // Short autonomous breaths may finish between polls; their history still
       // needs to appear without a focus change or manual refresh.
       await owner.runtime.reconcileHistory({ preserve: true });
-      for (const session of sessions.values()) session.runtime.settleHistoryReply();
+      for (const session of sessions.values()) session.runtime.settleReply();
       publish();
     } catch {
       /* A failed observation must not clear valid work. Retry below. */
@@ -91,6 +92,7 @@ export function createSceneRuntime(
   const pageLocation = typeof location === 'undefined' ? { search: '', origin: '' } : location;
   const params = state.params ?? new URLSearchParams(pageLocation.search);
   const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
+  const delivery = params.get('delivery_scope');
   const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
   const attachmentLifetime = new AbortController();
   const desktopAttachments = state.desktop && !params.has('home_session');
@@ -100,6 +102,7 @@ export function createSceneRuntime(
     return (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
       headers.set('X-Portal-Being-Endpoint', attachmentEndpoint);
+      if (delivery) headers.set(deliveryScopeHeader, delivery);
       if (sceneId) headers.set('X-Portal-Scene-Id', sceneId);
       return globalThis.fetch('beings://chat' + path, {
         ...init,
@@ -168,6 +171,7 @@ export function createSceneRuntime(
           (item) =>
             item.kind === 'message' &&
             item.role === 'user' &&
+            sameDeliveryScene(item, messageScene(view)) &&
             (item.attachmentViews?.some((v) => v.message_id === view.message_id) ||
               attachmentIds(item).includes(view.message_id)),
         );
@@ -205,31 +209,12 @@ export function createSceneRuntime(
         ).catch(() => null);
         if (!views || references.get(item) !== ids) continue;
         if (disposed) return;
-        if (item.historySeq)
-          for (let index = 0; index < views.length; index++) {
-            const view = views[index];
-            if (
-              view.channel !== 'portal' ||
-              view.delivery_status === 'accepted' ||
-              view.delivery_status === 'cancelled' ||
-              item.sceneId !== view.scene_id ||
-              !sessions.has(view.scene_id)
-            )
-              continue;
-            try {
-              views[index] = await new AttachmentMessages(attachmentRequest(view.scene_id)).update(
-                view.message_id,
-                { delivery_status: 'accepted' },
-              );
-              messageViews.cache.set(view.message_id, views[index]);
-            } catch {
-              /* History is retained even if the status update is unavailable. */
-            }
-          }
         item.attachmentViews = views;
         item.attachmentEndpoint = attachmentEndpoint;
         if (views[0]?.channel !== 'portal') item.label = views[0].channel;
-        if (!item.sceneId && views[0]) {
+        // Attachment metadata describes the uploaded file, not the destination
+        // of a history row referencing it. Keep missing history identity missing.
+        if (!item.historySeq && !item.sceneId && views[0]) {
           item.sceneId = views[0].scene_id;
           item.sceneLabel = views[0].scene_label;
         }
@@ -240,6 +225,8 @@ export function createSceneRuntime(
               other.kind !== 'message' ||
               other.historySeq ||
               other.queued ||
+              !!other.attachmentUploads ||
+              !sameDeliveryScene(other, item) ||
               !other.attachmentViews?.some((v) => ids.includes(v.message_id)),
           );
         }
@@ -261,7 +248,7 @@ export function createSceneRuntime(
 
   const outbox = createSceneOutbox(state, {
     sessions,
-    cacheScope,
+    cacheScope: delivery || cacheScope,
     requestActive,
     publish,
     onUserTextChanged,
@@ -444,6 +431,11 @@ export function createSceneRuntime(
             .map((s) => s.runtime.recoverConnection(details)),
         );
       },
+      activeSbsStream: () => {
+        for (const { runtime } of sessions.values()) {
+          if (runtime.activeAutonomousOrigin()) return runtime.currentStreamId();
+        }
+      },
       historyOwner: () => (owner && owner !== session ? owner.runtime : null),
       liveReplyIds() {
         const replies = new Set<string>();
@@ -464,7 +456,7 @@ export function createSceneRuntime(
       onStopMarker(marker) {
         for (const target of sessions.values()) target.runtime.acceptStopMarker(marker);
       },
-      routeEvent(type, data, settled, source, proactive = false) {
+      routeEvent(type, data, settled, source, proactive = false, autonomousOrigin) {
         if (!Object.hasOwn(data, 'scene_id')) return false;
         const scene = messageScene(data);
         if (
@@ -476,7 +468,7 @@ export function createSceneRuntime(
           return false;
         const target = sessionFor(scene);
         routed.add(target);
-        target.runtime.acceptSceneEvent(type, data, settled, source, proactive);
+        target.runtime.acceptSceneEvent(type, data, settled, source, proactive, autonomousOrigin);
         return true;
       },
       finishRoutes() {
@@ -508,6 +500,10 @@ export function createSceneRuntime(
     return session;
   }
   owner = selected = sessionFor(state.currentScene);
+  async function refreshSceneHistory() {
+    await owner.runtime.refreshHistory();
+    if (!disposed) for (const session of sessions.values()) session.runtime.settleReply();
+  }
   let selection = Promise.resolve();
   return {
     updateSceneTasks(tasks, subagentReady = state.subagentReady) {
@@ -563,6 +559,21 @@ export function createSceneRuntime(
       const next = sessionFor(scene);
       if (next !== selected) state.resetScroll++;
       selected = next;
+      // All-history keeps messages from removed scenes, but their retry actions expire.
+      if (state.host?.actions.hasScene) {
+        for (const item of state.items) {
+          if (
+            item.kind === 'message' &&
+            item.notice === 'network' &&
+            item.retry &&
+            item.sceneId &&
+            !state.host.actions.hasScene(item.sceneId)
+          ) {
+            item.retry = undefined;
+            item.text = t('retrySceneRemoved');
+          }
+        }
+      }
       selected.local.currentScene = { ...scene };
       state.historyScope = scope;
       publish();
@@ -572,7 +583,7 @@ export function createSceneRuntime(
           if (disposed) return;
           if (scope === 'current') await owner.runtime.restoreSceneHistory(scene);
           if (disposed) return;
-          await owner.runtime.refreshHistory();
+          await refreshSceneHistory();
         })
         .finally(() => {
           if (loading) {
@@ -598,9 +609,7 @@ export function createSceneRuntime(
       state.historyRefreshing = true;
       state.changed();
       try {
-        await owner.runtime.refreshHistory();
-        if (!disposed)
-          for (const session of sessions.values()) session.runtime.settleHistoryReply();
+        await refreshSceneHistory();
       } finally {
         historyRefreshes--;
         if (!disposed) {

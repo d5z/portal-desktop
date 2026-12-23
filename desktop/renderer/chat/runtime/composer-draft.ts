@@ -37,6 +37,7 @@ export function createComposerDraft(
   lifetime.addEventListener('abort', releasePreviews, { once: true });
 
   function handleFiles(fileList: Iterable<File>) {
+    const before = pendingFiles.length;
     for (const file of fileList) {
       if (pendingFiles.length >= 100) {
         addMessage('system', t('upTo100AttachmentsPerMessage'));
@@ -135,6 +136,8 @@ export function createComposerDraft(
         fail();
       }
     }
+    // The selected scene publishes its pending list in a later microtask.
+    return pendingFiles.length - before;
   }
   async function prepareSend(filesOverride?: Attachment[] | null, snapshot?: SendSnapshot | null) {
     if (Array.isArray(filesOverride)) return true;

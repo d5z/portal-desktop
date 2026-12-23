@@ -9,7 +9,7 @@ import type {
   SubagentConfig,
   SubagentProfileChange,
 } from '../../shared/subagent/tasks';
-import { portalConfig, taskRuntimeHint } from '../portal/config';
+import { legacyTaskRuntimeHints, portalConfig, taskRuntimeHint } from '../portal/config';
 import type { Connection } from '../chat/connection';
 import { probeSubagentModel } from './probe';
 import { runSubagentInstaller } from './installer';
@@ -60,6 +60,13 @@ export async function canUpdateProfileLive(settings: Settings, profile: Subagent
 }
 
 /** Read only the public fields; never return a stored key to a renderer. */
+// A failed automatic sync makes the model unavailable without changing
+// the user's execution preference.
+export async function readSubagentExecutionEnabled(directory: string, settings: Settings) {
+  const config = await readStoredSubagent(defaultConfigPath(directory, settings));
+  return config.enabled !== false || config.desktop_retry_sync === true;
+}
+
 export async function readSubagentConfig(
   directory: string,
   settings: Settings,
@@ -146,12 +153,12 @@ async function writeSubagentPreferences(
     throw new Error(t('configReadFailed'));
   }
   const previous = privateSubagent(document);
-  const explicitlyDisabled =
-    connection?.homeAccountId && previous.enabled === false && !previous.desktop_retry_sync;
+  const explicitlyDisabled = previous.enabled === false && !previous.desktop_retry_sync;
   if (sync === 'startup' && explicitlyDisabled) return { configPath: config, changed: false };
   const needsRuntimeHint =
     (connection?.homeAccountId || config === path.join(directory, 'desktop-portal.toml')) &&
-    !('append_system_prompt' in previous);
+    (!('append_system_prompt' in previous) ||
+      legacyTaskRuntimeHints.some((hint) => previous.append_system_prompt === hint));
   const { profiles, defaultId } = activateProfiles(
     document,
     previous,
@@ -324,11 +331,12 @@ export async function setupSubagent(
       await writeFile(config, portalConfig(settings), { mode: 0o600, flag: 'wx' });
     }
   }
+  const previous = await readStoredSubagent(config);
   await runSubagentInstaller(config, settings, input);
   await setSubagentEnabled(
     directory,
     { ...settings, portalConfigPath: config },
-    input.enabled !== false,
+    input.enabled ?? previous?.enabled ?? true,
   );
   return config;
 }
@@ -353,6 +361,7 @@ export async function setSubagentEnabled(
   document.subagent = {
     ...previous,
     enabled: enabled === true,
+    ...(enabled === false && { desktop_disabled_at: Date.now() }),
     ...(enabled === 'sync-failed' && { desktop_retry_sync: true }),
   };
   await writeFileAtomically(config, stringify(document));

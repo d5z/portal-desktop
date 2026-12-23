@@ -157,9 +157,17 @@ export const messages = {
     zh: '已恢复上次可用配置',
   },
   settingsUpdated: { en: 'Settings updated', zh: '设置已更新' },
+  removedSceneUnknown: {
+    en: 'Removed conversation {source}. Delivery is unconfirmed. Check All conversations before sending again. This message will not be resent automatically.',
+    zh: '原对话已移除（{source}）。送达未确认，请在全部对话的历史记录中核对。不会自动重发。',
+  },
+  removedSceneDraft: {
+    en: 'Removed conversation {source}. This draft is kept locally and will not be sent automatically.',
+    zh: '原对话已移除（{source}）。草稿仅保存在本机，不会自动发送。',
+  },
   checkHistoryBeforeRemoval: {
-    en: 'Delivery unconfirmed. Check history before removing this queued message.',
-    zh: '发送状态待确认，请核对历史后移除待发记录',
+    en: 'Delivery unconfirmed. Check conversation history before removing this local record. Sending again may duplicate the task.',
+    zh: '结果待核实，请先在原对话核对历史。仅移除本机记录不会撤回消息，再次发送可能重复执行。',
   },
   unableToSaveEditsTryAgain: { en: 'Unable to save edits. Try again.', zh: '无法保存编辑，请重试' },
   canceledLocallyServerSyncPending: {
@@ -185,8 +193,8 @@ export const messages = {
     zh: '附件消息未被接受，请重试或取消',
   },
   deliveryUnconfirmed: {
-    en: 'Delivery unconfirmed. Check history. This message won’t be resent automatically.',
-    zh: '发送结果待确认，请核对历史；不会自动重发',
+    en: 'Delivery unconfirmed. Check the original conversation’s history. This message won’t be resent automatically.',
+    zh: '发送结果待确认，请在原对话核对历史。不会自动重发。',
   },
   attachmentProcessingFailed: { en: 'Attachment processing failed.', zh: '附件处理失败' },
   retryAttachmentProcessing: { en: 'Retry attachment processing', zh: '重试附件处理' },
@@ -242,9 +250,22 @@ export const messages = {
     zh: '· 放下手头的事，转向你 · {value} ·',
   },
   connectingRetrying: { en: 'Connecting. Retrying…', zh: '连接中，正在重试...' },
+  draftNotSent: {
+    en: 'Could not save your draft. Nothing was sent. Copy the message to try again.',
+    zh: '草稿保存失败，未发送。可复制原消息后重试。',
+  },
+  duplicateSendRisk: {
+    en: 'This message may already be in the conversation. Sending it again can repeat the task. Check the original conversation before confirming.',
+    zh: '原消息可能已被接收，再次发送可能重复执行任务。请先在原对话核实，再确认是否重发。',
+  },
+  confirmResend: { en: 'Confirm resend', zh: '确认重发' },
   connectionFailed: {
     en: '⚠ Connection failed. Check your network and try again.',
     zh: '⚠ 网络连接失败，请检查网络后重试',
+  },
+  retrySceneRemoved: {
+    en: 'The original conversation was removed. No retry was sent. Check the original message and its effects before sending again.',
+    zh: '原对话已移除，未重发。请先核对原消息和实际结果，避免重复操作。',
   },
   retryInOriginalConversation: {
     en: 'Return to the original conversation to retry.',

@@ -1,7 +1,12 @@
 import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
-import { workCliCommand, workCommands } from '../work/commands';
-import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
+import {
+  canonicalWorkCommand,
+  workCliCommand,
+  workCommands,
+  workDocumentation,
+} from '../work/commands';
+import { MAX_CLIENT_RESPONSE_LENGTH, TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, writeFile, rm } from 'node:fs/promises';
@@ -25,11 +30,26 @@ export class ClientCommandServer {
     private file: string,
     private currentEndpoint: () => string | undefined,
     private execute: (request: ClientCommandRequest, signal: AbortSignal) => Promise<string>,
+    private log?: (entry: object) => void,
   ) {}
 
   async start() {
     const server = createServer(async (request, response) => {
+      const started = Date.now();
+      let verb: string | undefined;
+      let stage = 'authenticate';
+      let code: string | number | undefined;
       const reply = (status: number, value: object) => {
+        if ('error' in value || response.destroyed)
+          this.log?.({
+            event: 'client-command-failed',
+            verb,
+            stage,
+            code,
+            status,
+            disconnected: response.destroyed,
+            elapsedMs: Date.now() - started,
+          });
         if (!response.destroyed) {
           response.writeHead(status, {
             'content-type': 'application/json',
@@ -51,6 +71,7 @@ export class ClientCommandServer {
         return;
       }
       try {
+        stage = 'parse';
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of request) {
@@ -69,9 +90,16 @@ export class ClientCommandServer {
           !/^[a-z][a-z0-9_-]{0,63}$/.test(data.verb) ||
           typeof data.args !== 'string' ||
           data.args.length >
-            (['work', 'home-web'].includes(data.verb)
+            (['work', 'work-inspect', 'work-review', 'home-web'].includes(data.verb)
               ? 32000
-              : ['plugins', 'security-approve'].includes(data.verb)
+              : [
+                    'plugins',
+                    'security-approve',
+                    'sandbox-review',
+                    'sandbox-access',
+                    'sandbox-project',
+                    'device-action',
+                  ].includes(data.verb)
                 ? 16000
                 : 1024) ||
           (data.sceneId != null && (typeof data.sceneId !== 'string' || data.sceneId.length > 256))
@@ -79,25 +107,46 @@ export class ClientCommandServer {
           reply(400, { error: 'Invalid client command' });
           return;
         }
+        verb = data.verb;
+        stage = 'validate';
         const endpoint = this.currentEndpoint();
         if (!endpoint || data.endpoint !== endpoint) {
           reply(409, { error: 'Being connection changed' });
           return;
         }
-        const parseCli = cliCapabilities.get(data.verb);
+        // Inspection only classifies a request for the appropriate review.
+        // It never enters the command executor, including for unknown inputs.
+        const inspect = data.verb === 'work-inspect';
+        const parseCli = cliCapabilities.get(inspect ? 'work' : data.verb);
         const tool = data.args.startsWith('tool ');
         if (parseCli && (tool || data.args === 'cli' || data.args.startsWith('cli '))) {
-          const invocation = parseCli(data.args.slice(tool ? 5 : 4), tool);
+          const input = data.args.slice(tool ? 5 : 4);
+          const invocation = parseCli(input, tool);
           if ('help' in invocation) {
-            reply(200, { text: invocation.help });
+            reply(200, {
+              text: inspect ? JSON.stringify({ help: invocation.help }) : invocation.help,
+            });
             return;
           }
           data.args = invocation.command;
+        }
+        if (inspect) {
+          const help = workDocumentation(data.args);
+          reply(200, {
+            text: JSON.stringify(
+              help === undefined ? { command: canonicalWorkCommand(data.args) } : { help },
+            ),
+          });
+          return;
         }
         let timer: ReturnType<typeof setTimeout> | undefined;
         const workCommand = data.verb === 'work' ? data.args.trimStart().split(/\s+/, 1)[0] : '';
         const waitsForUser =
           data.verb === 'security-approve' ||
+          data.verb === 'work-review' ||
+          data.verb === 'sandbox-review' ||
+          data.verb === 'device-action' ||
+          (data.verb === 'scene' && /^cli\s+scene\s+delete(?:\s|$)/.test(data.args.trim())) ||
           [
             'add-project',
             'attach-directory',
@@ -116,21 +165,24 @@ export class ClientCommandServer {
         const abort = () => controller.abort();
         response.once('close', abort);
         try {
+          stage = 'execute';
           const text = await Promise.race([
             this.execute(data, controller.signal),
             // Return the dialog's expiry before the upstream 120s tool deadline.
             new Promise<never>((_, reject) => {
               timer = setTimeout(() => {
+                stage = 'timeout';
                 controller.abort();
                 reject(new Error(waitsForUser ? t('dialogTimeout') : 'Client command timed out'));
               }, timeout);
             }),
           ]);
+          stage = 'reply';
           if (this.currentEndpoint() !== endpoint) {
             reply(409, { error: 'Being connection changed' });
             return;
           }
-          if (typeof text !== 'string' || text.length > 256_000)
+          if (typeof text !== 'string' || text.length > MAX_CLIENT_RESPONSE_LENGTH)
             throw new Error('Client response too large');
           reply(200, { text });
         } finally {
@@ -140,6 +192,15 @@ export class ClientCommandServer {
           response.off('close', abort);
         }
       } catch (error) {
+        if (error && typeof error === 'object') {
+          if ('status' in error && typeof error.status === 'number') code = error.status;
+          if (
+            'code' in error &&
+            typeof error.code === 'string' &&
+            /^[A-Z_0-9]{1,40}$/.test(error.code)
+          )
+            code = error.code;
+        }
         reply(200, { error: error instanceof Error ? error.message : 'Client command failed' });
       }
     });

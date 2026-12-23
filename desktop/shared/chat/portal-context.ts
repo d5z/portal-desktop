@@ -21,6 +21,10 @@ const label = (text: string) =>
     .trim()
     .slice(0, 128);
 
+export function stripSceneHeaders(text: string): string {
+  return stripScenePortalNotice(text).replace(transitionPattern, '');
+}
+
 export function stripScenePortalNotice(text: string): string {
   return text.replace(noticePattern, '');
 }
@@ -36,5 +40,5 @@ export function withScenePortalNotice(text: string, scene: ChatScene): string {
       ? '可用 portal_status 查看执行权限和任务环境。允许执行时，portal_exec 优先使用项目环境，其次是内置 python3、node 和 pnpm。处理表格、文档或图片可先用内置 pandas、openpyxl、docx、pptx、pypdf 和 PIL，无需安装。'
       : '';
   const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}；${discovery}${runtime}】`;
-  return `${notice}\n\n${stripScenePortalNotice(text).replace(transitionPattern, '')}`;
+  return `${notice}\n\n${stripSceneHeaders(text)}`;
 }

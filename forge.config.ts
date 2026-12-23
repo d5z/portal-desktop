@@ -16,6 +16,8 @@ import pkg from './package.json';
 import electronChecksums from 'electron/checksums.json';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
+const macContact = path.resolve('resources/macos-contact.node');
+const macCalendar = path.resolve('resources/macos-calendar.node');
 const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
 const extraResource = [
   binary,
@@ -29,8 +31,8 @@ const extraResource = [
   path.resolve('resources/node-bin'),
   ...bundledPluginDirectories(path.resolve('plugins')).values(),
 ];
-if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
-if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
+if (process.platform === 'darwin') extraResource.push(macFloatingWindow, macCalendar, macContact);
+if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper), path.resolve('resources', windowsInstaller.desktopHelper));
 const rendererName = 'main_window';
 const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
 const macIdentity = macLocalTest ? '-' : signing.identity;
@@ -48,7 +50,29 @@ const macSignOptions: OsxSignOptions & { continueOnError: false } = {
   ignore: ignoreMacSigningFile,
   // Ad-hoc builds have no Team ID, so hardened library validation cannot match
   // Electron's framework to the app. This applies only to local/CI test builds.
-  optionsForFile: () => macIdentity === '-' ? { timestamp: 'none', hardenedRuntime: false } : {},
+  optionsForFile: (file) => {
+    const options = macIdentity === '-' ? { timestamp: 'none', hardenedRuntime: false } : {};
+    // Match osx-sign's outer bundle boundary. Child helpers keep their own profiles.
+    if (!file.endsWith('.app') || file.includes('.app/')) return options;
+    const defaults = require.resolve('@electron/osx-sign/entitlements/default.darwin.plist', {
+      paths: [path.dirname(require.resolve('@electron/packager'))],
+    });
+    const profile = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', defaults], { encoding: 'utf8' }));
+    if (Object.values(profile).some(value => value !== true)) throw new Error('Expected boolean Electron entitlements');
+    profile['com.apple.security.personal-information.calendars'] = true;
+    profile['com.apple.security.automation.apple-events'] = true;
+    return { ...options, entitlements: Object.keys(profile) };
+  },
+};
+const macUsage = {
+  NSAppleEventsUsageDescription: 'Review the selected message or note before adding its plain text to a local draft. No attachments, changes or sending.',
+  NSRemindersUsageDescription: 'Choose one list and date to add incomplete reminder titles and due times to a local draft.',
+  NSRemindersFullAccessUsageDescription: 'Choose one list and date to add incomplete reminder titles and due times to a local draft. No reminders will be changed.',
+  NSContactsUsageDescription: 'Choose one email address to add to a local draft.',
+  NSCalendarsUsageDescription: 'Choose a calendar and a day to add event titles and times to a local chat draft.',
+  NSCalendarsFullAccessUsageDescription: 'Choose a calendar and a day to add event titles and times to a local chat draft. No events will be changed.',
+  NSMicrophoneUsageDescription: 'Record audio only when you start a recording for a chat draft.',
+  NSCameraUsageDescription: 'Record silent video only when you start a recording for a chat draft.',
 };
 const config: ForgeConfig = {
   outDir: process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out',
@@ -64,6 +88,7 @@ const config: ForgeConfig = {
     protocols: [{ name: 'Being App', schemes: ['being-app'] }],
     ...(process.platform === 'darwin' ? {
       osxSign: macSignOptions,
+      extendInfo: macUsage,
       // Match Heart Portal: Developer ID + hardened runtime + timestamp;
       // notarization is deliberately deferred, with no automatic submission.
     } : {}),
@@ -74,9 +99,15 @@ const config: ForgeConfig = {
     generateAssets: async () => {
       if (process.platform !== 'darwin') return;
       const nodeHeaders = path.resolve(path.dirname(realpathSync(process.execPath)), '../include/node');
-      execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
-        '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit',
-        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-floating-window.m', '-o', macFloatingWindow,
+      for (const [source, framework, output] of [
+        ['desktop/main/app/macos-floating-window.m', 'AppKit', macFloatingWindow],
+        ['desktop/main/portal/macos-contact.m', 'ContactsUI', macContact],
+        ['desktop/main/portal/macos-calendar.m', 'EventKit', macCalendar],
+      ]) execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
+        '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'Foundation', '-framework', framework,
+        ...(output === macContact ? ['-framework', 'Contacts', '-framework', 'AppKit', '-framework', 'PhotosUI', '-framework', 'UniformTypeIdentifiers', '-framework', 'ImageIO', '-framework', 'CoreGraphics'] : []),
+        ...(output === macCalendar ? ['desktop/main/portal/macos-selection.m', '-framework', 'AppKit', '-framework', 'ScriptingBridge', '-framework', 'CoreServices'] : []),
+        '-bundle', '-undefined', 'dynamic_lookup', source, '-o', output,
       ], { stdio: 'inherit' });
     },
     preStart: async () => {
@@ -118,7 +149,7 @@ const config: ForgeConfig = {
     new MakerZIP({}, ['darwin', 'linux', 'win32']),
     new MakerDMG({ title: pkg.productName, icon: path.resolve('resources/branding/app.icns'), format: 'ULFO' }, ['darwin']),
   ],
-  plugins: [developmentElectron(pkg.productName, windowsInstaller.executableName, signing.clientIdentifier), new VitePlugin({
+  plugins: [developmentElectron(pkg.productName, windowsInstaller.executableName, signing.clientIdentifier, macUsage), new VitePlugin({
     build: [
       { entry: 'desktop/main/main.ts', config: 'vite.main.config.ts', target: 'main' },
       { entry: 'desktop/preload/preload.ts', config: 'vite.preload.config.ts', target: 'preload' },

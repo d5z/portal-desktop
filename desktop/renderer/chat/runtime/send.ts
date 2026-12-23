@@ -1,3 +1,6 @@
+import { deviceMessageHeader } from '../../../shared/devices';
+import { permissionPlanHeader } from '../../../shared/security';
+import type { PendingReply } from './stream-turn';
 import type { StreamContext, StreamOptions } from './types';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
@@ -15,6 +18,9 @@ type StreamSendOptions = ChatSendOptions & {
   requestMessage?: string;
   queuedMessage?: Message;
   isManualRetry?: boolean;
+  beforePost?: () => Promise<void>;
+  received?: (status: number) => void;
+  unconfirmed?: () => void;
   attachmentDelivery?(status: 'sending' | 'accepted' | 'failed' | 'unknown'): Promise<void>;
 };
 
@@ -22,7 +28,11 @@ export function createMessageSender(
   { state, turn, lifetime, transport, changed }: StreamContext,
   options: Pick<
     StreamOptions,
-    'prepareMessage' | 'prepareRequestMessage' | 'finishRoutes' | 'onWorkUncertain'
+    | 'prepareMessage'
+    | 'prepareRequestMessage'
+    | 'finishRoutes'
+    | 'onWorkUncertain'
+    | 'activeSbsStream'
   >,
   {
     activity,
@@ -51,6 +61,8 @@ export function createMessageSender(
   },
 ) {
   const { apiUrl, fetch, homeChat, browserScenePayload, sendRequest } = transport;
+  const deviceNoticeHeaders = (message?: Message | null): Record<string, string> =>
+    state.desktop && !homeChat && message ? { [deviceMessageHeader]: message.id } : {};
   const {
     removeMessage,
     addMessage,
@@ -97,18 +109,43 @@ export function createMessageSender(
     files: Attachment[],
     requestMessage: string,
     target?: Message | null,
+    delivery?: StreamSendOptions,
   ) {
     const scene = { ...state.activeScene };
-    const message = addMessageNotice(t('connectionFailed'), target, scene);
+    const message = addMessageNotice(
+      state.desktop ? t('deliveryUnconfirmed') : t('connectionFailed'),
+      target,
+      scene,
+    );
+    const revision = transport.revision;
+    let warned = false;
     if (!message) return;
     message.retry = () => {
-      if (state.currentScene.sceneId !== scene.sceneId) {
+      if (scene.sceneId && state.host?.actions.hasScene?.(scene.sceneId) === false) {
+        message.retry = undefined;
+        message.text = t('retrySceneRemoved');
+        changed();
+        return;
+      }
+      if (revision !== transport.revision || state.currentScene.sceneId !== scene.sceneId) {
         message.text = t('retryInOriginalConversation');
         changed();
         return;
       }
+      if (state.desktop && !warned) {
+        warned = true;
+        message.text = t('duplicateSendRisk');
+        message.retryLabel = t('confirmResend');
+        changed();
+        return;
+      }
+      if (!message.retry || lifetime.aborted || turn.streaming || turn.pendingReply) return;
+      message.retry = undefined;
       removeMessage(message);
       return send(text, files, {
+        beforePost: delivery?.beforePost,
+        received: delivery?.received,
+        unconfirmed: delivery?.unconfirmed,
         isManualRetry: true,
         requestMessage,
         queuedMessage: target ?? undefined,
@@ -129,6 +166,7 @@ export function createMessageSender(
       removeMessage(message);
       if (revision === transport.revision) await retryTimedOutReply();
     };
+    return message;
     changed();
   }
 
@@ -141,12 +179,36 @@ export function createMessageSender(
     publishStreamState();
   }
 
+  async function checkpoint(write: () => Promise<void>, message?: Message | null) {
+    const revision = transport.revision;
+    const scene = state.currentScene.sceneId;
+    try {
+      await write();
+    } catch {
+      if (!lifetime.aborted) addMessageNotice(t('draftNotSent'), message);
+      return false;
+    }
+    return (
+      !lifetime.aborted && revision === transport.revision && scene === state.currentScene.sceneId
+    );
+  }
+
+  function received(response: Response, options: StreamSendOptions) {
+    // A successful stream header alone does not prove the conversation contains this turn.
+    if (!response.ok || response.status === 202) options.received?.(response.status);
+    if (response.status >= 500 || response.status === 408) options.unconfirmed?.();
+    options.onAdmission?.(response.ok);
+    if (response.status === 202) return 'accepted';
+    if (response.ok) return 'streaming';
+    return response.status >= 500 || response.status === 408 ? 'unknown' : 'failed';
+  }
+
   async function spliceSend(text: string, files: Attachment[], sendOptions: StreamSendOptions) {
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
     let spliceMsg = (text || '').trim();
     if (!spliceMsg && !files.length) return;
-    turn.timedOutReply = null;
+    turn.releasedReply = null;
     spliceMsg = options.prepareMessage?.(spliceMsg || `[${files.length} file(s)]`) ?? spliceMsg;
     const requestMessage = composer.requestText(
       (sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`,
@@ -160,12 +222,28 @@ export function createMessageSender(
     noteLocalEcho('user', requestMessage, state.currentScene, localMessage, [spliceMsg]);
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
       clearComposer();
+    const segment: PendingReply = {
+      baseline: replyBaseline,
+      submittedAt,
+      requestMessageId: localMessage?.id,
+      phase: 'processing',
+      diagnostics: {},
+      interrupted: true,
+    };
+    let reserved = false;
     let res;
     try {
+      if (sendOptions.beforePost && !(await checkpoint(sendOptions.beforePost, localMessage)))
+        return;
+      if (lifetime.aborted) return;
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
+      if (state.desktop) {
+        wait.reserveFollowUp(segment);
+        reserved = true;
+      }
       res = await fetch(apiUrl('/api/chat/stream'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...deviceNoticeHeaders(localMessage) },
         body: JSON.stringify({
           message: requestMessage,
           session_id: turn.sessionId,
@@ -181,38 +259,37 @@ export function createMessageSender(
         }),
       });
     } catch (e) {
+      if (reserved) wait.discardFollowUp(segment, false);
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
+      sendOptions.unconfirmed?.();
       console.warn('splice send failed:', e);
       if (!sendOptions.attachmentDelivery)
         addMessageNotice(t('deliveryUnconfirmedCheckHistory'), localMessage);
       return;
     }
-    sendOptions.onAdmission?.(res.ok);
-    if (sendOptions.attachmentDelivery)
-      await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
-      );
+    const outcome = received(res, sendOptions);
+    if (sendOptions.attachmentDelivery && outcome !== 'streaming')
+      await sendOptions.attachmentDelivery(outcome);
+    if (reserved && res.status !== 202 && (!res.ok || !res.body || turn.pendingReply !== segment))
+      wait.discardFollowUp(segment, outcome === 'failed');
     if (res.status === 202 || (res.ok && res.body)) {
-      // A reply can finish while its transport remains open. Accepted follow-ups
-      // need their own visible wait, without inheriting the completed tool log.
-      if (turn.run?.end) clearActivityLog();
-      turn.settled = false;
-      turn.pendingReply = {
-        baseline: replyBaseline,
-        submittedAt,
-        requestMessageId: localMessage?.id,
-        phase: res.status === 202 ? 'queued' : 'processing',
-        diagnostics: { httpStatus: res.status },
-        interrupted: true,
-      };
-      if (localMessage) anchorRunToMessage(localMessage);
+      segment.diagnostics.httpStatus = res.status;
+      if (res.status === 202 && !segment.diagnostics.lastEvent && !segment.diagnostics.boundary)
+        segment.phase = 'queued';
+      // An early handoff (or even its final reply) already owns its run.
+      if (!reserved || res.status !== 202) {
+        if (turn.run?.end) clearActivityLog();
+        turn.settled = false;
+        turn.pendingReply = segment;
+        if (localMessage) anchorRunToMessage(localMessage);
+      }
     }
     if (res.status === 202) {
       // Heart accepted this input for splice/yield. The Being decides whether
       // to resume, switch scene or delegate; 202 is not task completion.
       res.body?.cancel().catch(() => {});
       publishStreamState();
-      startCatchUpWatcher();
+      wait.acceptFollowUp(segment);
       return;
     }
     if (res.ok && res.body) {
@@ -226,19 +303,19 @@ export function createMessageSender(
       showThinkingIndicator();
       turn.streaming = true;
       publishStreamState();
-      await driveChatStream(
-        res,
-        spliceMsg,
-        files,
-        requestMessage,
-        !!sendOptions.attachmentDelivery,
-        localMessage,
-      );
+      await driveChatStream(res, spliceMsg, files, requestMessage, sendOptions, localMessage);
       return;
     }
     res.body?.cancel().catch(() => {});
+    if (outcome === 'streaming') {
+      sendOptions.unconfirmed?.();
+      await sendOptions.attachmentDelivery?.('unknown');
+    }
     if (!sendOptions.attachmentDelivery)
-      addMessageNotice(t('serviceUnavailableWarning'), localMessage);
+      addMessageNotice(
+        outcome === 'failed' ? t('serviceUnavailableWarning') : t('deliveryUnconfirmed'),
+        localMessage,
+      );
   }
 
   async function send(
@@ -298,15 +375,17 @@ export function createMessageSender(
             sendOptions,
             sendingScene.sceneId,
           );
+    const interruptedStreamId = options.activeSbsStream();
     turn.context = sceneTransitionNotice(requestMessage);
     // Retire the previous writer before the POST. A history reset during
     // admission must not treat its final bubble as part of the new reply.
     transcript.resetReply();
     turn.streamId = turn.lastStreamId = null;
+    turn.delivery = undefined;
     turn.lastServerError = undefined;
     turn.settled = false;
     resetLiveProgress();
-    turn.timedOutReply = null;
+    turn.releasedReply = null;
     turn.autonomous = false;
     turn.autonomousOrigin = undefined;
     turn.proactiveReplay = false;
@@ -321,6 +400,7 @@ export function createMessageSender(
       submittedAt,
       requestMessageId: localMessage?.id,
       phase: 'processing',
+      directReply: sendOptions.received || sendOptions.attachmentDelivery ? null : undefined,
       diagnostics: {},
     };
     if (!isManualRetry) {
@@ -377,26 +457,44 @@ export function createMessageSender(
       finalizeSendCleanup();
     };
     try {
+      if (sendOptions.beforePost && !(await checkpoint(sendOptions.beforePost, localMessage))) {
+        if (!lifetime.aborted && turn.reader === sendController) {
+          turn.pendingReply = null;
+          removeThinkingIndicator();
+          hideActivity();
+          setStatus('error');
+          finalizeSendCleanup();
+        }
+        return;
+      }
+      if (lifetime.aborted) return;
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
       res = await sendRequest(
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            ...deviceNoticeHeaders(localMessage),
             ...(state.desktop && sendingScene.sceneId
-              ? { 'X-Portal-Scene-Id': sendingScene.sceneId }
+              ? {
+                  'X-Portal-Scene-Id': sendingScene.sceneId,
+                  ...(sendOptions.permissionPlan
+                    ? { [permissionPlanHeader]: sendOptions.permissionPlan }
+                    : {}),
+                }
               : {}),
           },
           body: JSON.stringify(body),
           signal: sendController.signal,
         },
-        !sendOptions.attachmentDelivery && !homeChat && !workRequest,
+        !state.desktop && !sendOptions.attachmentDelivery && !homeChat && !workRequest,
         () => {
           removeThinkingIndicator();
           showFetchRetryStatus(localMessage);
         },
       );
     } catch (e) {
+      if (!lifetime.aborted) sendOptions.unconfirmed?.();
       if (workRequest && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted)
         return reconcileWork();
       if (homeChat && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted) {
@@ -412,30 +510,33 @@ export function createMessageSender(
         turn.pendingReply = null;
         removeThinkingIndicator();
         hideActivity();
-      } else handleStreamError(e, msg, filesToSend, requestMessage, localMessage);
+      } else handleStreamError(e, msg, filesToSend, requestMessage, localMessage, sendOptions);
       finalizeSendCleanup();
       return;
     }
 
-    sendOptions.onAdmission?.(res.ok);
-    if (sendOptions.attachmentDelivery)
-      await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed',
-      );
+    const outcome = received(res, sendOptions);
+    if (sendOptions.attachmentDelivery && outcome !== 'streaming')
+      await sendOptions.attachmentDelivery(outcome);
     clearFetchRetryStatus();
-    if (workRequest && res.status >= 500) {
+    if (workRequest && outcome === 'unknown') {
       await res.text().catch(() => '');
       return reconcileWork();
     }
     setStatus('thinking');
 
     if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
+      if (res.status === 204) {
+        sendOptions.unconfirmed?.();
+        addMessageNotice(t('deliveryUnconfirmed'), localMessage);
+      }
       // Accepted is not completed: release the POST reader, retain this scene's run.
       res.body?.cancel().catch(() => {});
       turn.pendingReply = {
         baseline: replyBaseline,
         submittedAt,
         requestMessageId: localMessage?.id,
+        interruptedStreamId,
         phase: res.status === 202 ? 'queued' : 'reply',
         diagnostics: { httpStatus: res.status },
       };
@@ -446,6 +547,17 @@ export function createMessageSender(
       return;
     }
 
+    if (state.desktop && !homeChat && !sendOptions.attachmentDelivery && outcome === 'unknown') {
+      res.body?.cancel().catch(() => {});
+      turn.pendingReply = null;
+      stopCatchUpWatcher();
+      removeThinkingIndicator();
+      hideActivity();
+      addNetworkFailureMessage(msg, filesToSend, requestMessage, localMessage, sendOptions);
+      setStatus('error');
+      finalizeSendCleanup();
+      return;
+    }
     if (!res.ok) {
       turn.pendingReply = null;
       stopCatchUpWatcher();
@@ -459,46 +571,100 @@ export function createMessageSender(
       return;
     }
 
-    if (turn.pendingReply) turn.pendingReply.diagnostics.httpStatus = res.status;
-    await driveChatStream(
-      res,
-      msg,
-      filesToSend,
-      requestMessage,
-      !!sendOptions.attachmentDelivery,
-      localMessage,
-    );
+    if (turn.pendingReply) {
+      turn.pendingReply.diagnostics.httpStatus = res.status;
+      if (state.desktop && !homeChat)
+        turn.pendingReply.permissionPlan = res.headers.get(permissionPlanHeader) ?? undefined;
+    }
+    await driveChatStream(res, msg, filesToSend, requestMessage, sendOptions, localMessage);
   }
 
   async function driveChatStream(
     res: Response,
     msg: string,
     filesToSend: Attachment[],
-    requestMessage = msg,
-    attachmentAccepted = false,
+    requestMessage: string,
+    { attachmentDelivery, received: receipt, unconfirmed }: StreamSendOptions,
     requestBubble?: Message | null,
   ) {
     let handedOff = false;
+    let confirmed = false;
+    let notice: Message | null = null;
+    let timeoutNotice: Message | undefined;
+    function confirm() {
+      if (confirmed || lifetime.aborted) return;
+      confirmed = true;
+      if (turn.delivery?.confirm === confirm) turn.delivery = undefined;
+      receipt?.(res.status);
+      if (notice) removeMessage(notice);
+      if (timeoutNotice) removeMessage(timeoutNotice);
+    }
+    if ((receipt || attachmentDelivery) && turn.pendingReply) {
+      turn.pendingReply.directReply = null;
+      turn.delivery = { reply: turn.pendingReply, attachment: !!attachmentDelivery, confirm };
+    }
+    function offerReview() {
+      if (confirmed || lifetime.aborted || attachmentDelivery || notice) return;
+      unconfirmed?.();
+      notice = addMessageNotice(t('deliveryUnconfirmed'), requestBubble);
+    }
+    function markUnconfirmed() {
+      if (wait.settleReply()) return;
+      wait.releaseReply();
+      removeThinkingIndicator();
+      hideActivity();
+      finalizePartialBubble();
+      offerReview();
+    }
     try {
       const result = await consumeChatStream(res);
+      if (
+        result === 'server_error' &&
+        !attachmentDelivery &&
+        turn.delivery?.confirm === confirm &&
+        !turn.delivery.yielded
+      )
+        confirm();
       if (result === 'done' && turn.pendingReply) {
-        // Reasoning/tool events are not a final reply. Every unresolved EOF
-        // needs a bounded wait, retaining any newer splice request's baseline.
-        removeThinkingIndicator();
-        settleReplyBoundary('sse-eof');
+        if (
+          state.desktop &&
+          !confirmed &&
+          (turn.pendingReply.directReply?.replyStreamConflict ||
+            (!turn.pendingReply.diagnostics.lastEvent && !turn.pendingReply.diagnostics.boundary))
+        ) {
+          // EOF with no reply evidence is not an acknowledgement.
+          markUnconfirmed();
+        } else {
+          // Reasoning/tool events are not a final reply. Every unresolved EOF
+          // needs a bounded wait, retaining any newer splice request's baseline.
+          removeThinkingIndicator();
+          settleReplyBoundary('sse-eof');
+        }
       }
       handedOff = result === 'handed_off';
     } catch (e) {
-      if (attachmentAccepted) {
-        finalizePartialBubble();
+      if (state.desktop && e instanceof TypeError && !turn.recoveryId) {
+        markUnconfirmed();
+      } else if (attachmentDelivery && !confirmed) {
+        markUnconfirmed();
         addMessageNotice(t('replyInterruptedRefreshHistoryToSee'), currentReplyBubble());
-      } else handleStreamError(e, msg, filesToSend, requestMessage, requestBubble);
+      } else timeoutNotice = handleStreamError(e, msg, filesToSend, requestMessage, requestBubble);
     } finally {
+      // Progress may arrive without a stream ID. A pending history check or a
+      // cancelled local wait must not hide an unresolved durable send.
+      if (state.desktop && (unconfirmed || turn.recoveryId)) offerReview();
+      if (
+        turn.delivery?.confirm === confirm &&
+        (!turn.delivery.reply.streamId || attachmentDelivery)
+      )
+        turn.delivery = undefined;
       if (!handedOff) {
         options.finishRoutes?.();
         finalizeSendCleanup();
       }
     }
+    // Keep the original bytes on an unconfirmed EOF or a lost connection.
+    await attachmentDelivery?.(confirmed ? 'accepted' : 'unknown');
   }
 
   function handleStreamError(
@@ -507,17 +673,27 @@ export function createMessageSender(
     filesToSend: Attachment[],
     requestMessage = msg,
     requestBubble?: Message | null,
+    delivery?: StreamSendOptions,
   ) {
-    turn.pendingReply = null;
+    // Keep this submission's baseline while its stream is being recovered.
+    const timedOut = e instanceof Error && e.name === 'TimeoutError';
+    if (!timedOut && !(e instanceof TypeError && turn.delivery?.reply.streamId && turn.recoveryId))
+      turn.pendingReply = null;
     stopCatchUpWatcher();
     clearFetchRetryStatus();
     removeThinkingIndicator();
-    if (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError')) {
+    if (timedOut) {
       finalizePartialBubble();
-      if (e.name === 'TimeoutError') {
-        addTimeoutRetryMessage();
-        setStatus('error');
-      } else if (turn.stopped) {
+      turn.streaming = false;
+      if (wait.settleReply()) return;
+      wait.timeoutReply();
+      setStatus('error');
+      hideActivity();
+      return addTimeoutRetryMessage();
+    }
+    if (e instanceof Error && e.name === 'AbortError') {
+      finalizePartialBubble();
+      if (turn.stopped) {
         // Advance the history cursor without duplicating the interrupted reply.
         noteStreamEcho();
         void syncHistoryCursor();
@@ -528,10 +704,11 @@ export function createMessageSender(
       const sid = turn.recoveryId;
       if (sid) {
         finalizePartialBubble();
+        wait.settleReply();
         queueDisconnectRecovery(sid, turn.seq);
         hideActivity();
       } else {
-        addNetworkFailureMessage(msg, filesToSend, requestMessage, requestBubble);
+        addNetworkFailureMessage(msg, filesToSend, requestMessage, requestBubble, delivery);
         setStatus('error');
         hideActivity();
       }

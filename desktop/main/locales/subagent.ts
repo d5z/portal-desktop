@@ -49,7 +49,10 @@ export const messages = {
     en: 'Allow Codex to apply these file changes?',
     zh: '允许 Codex 应用这次文件修改？',
   },
-  codexAction: { en: 'Allow Codex to perform this action?', zh: '允许 Codex 执行这次操作？' },
+  codexAction: {
+    en: 'Codex requires your approval for this command.',
+    zh: 'Codex 要求你本人确认这条命令。',
+  },
   installCodex: {
     en: 'Install Codex CLI or the Codex app.',
     zh: '请安装 Codex CLI 或 Codex 客户端。',
@@ -132,9 +135,9 @@ export const messages = {
     en: 'Command execution is disabled in the client.',
     zh: '客户端已关闭命令执行。',
   },
-  fullAccessRequired: {
-    en: 'Run {name} in Full Access mode.',
-    zh: '请在「完整访问」模式下运行 {name}。',
+  scopedExecutionUnavailable: {
+    en: '{name} cannot enforce local permissions for each operation. Use the built-in subagent to run tasks.',
+    zh: '{name} 尚不能逐项核对本机权限，请使用内置 Subagent 执行任务。',
   },
   catalogUnavailable: {
     en: 'Install {name} to read the model catalog.',
@@ -200,8 +203,8 @@ export const messages = {
     zh: '{name} 安装包校验失败。',
   },
   approvalNotice: {
-    en: 'Ask Every Time is on. This executor cannot request approval for individual tools here. You can sync and view sessions. Use the built-in subagent to run tasks.',
-    zh: '当前为「每次询问」。此执行器尚不支持客户端逐条工具审批，可同步和查看会话；执行任务请使用内置 Subagent。',
+    en: 'This executor cannot request approval for individual tools here. You can sync and view sessions. Use the built-in subagent to run tasks.',
+    zh: '此执行器尚不支持客户端逐条工具审批，可同步和查看会话。执行任务请使用内置 Subagent。',
   },
   executionNotice: {
     en: 'Command execution is disabled. External executors can only sync and display sessions.',
@@ -355,6 +358,7 @@ export const messages = {
     en: 'Subagent setup failed. Check your connection and model settings, or clear the checkbox to connect first.',
     zh: 'subagent 安装或配置失败。请检查网络和模型配置；可取消勾选后先连接 Being。',
   },
+  pausedForMove: { en: 'Paused to change the working folder.', zh: '已暂停，等待更改工作目录。' },
   interrupted: {
     en: 'Run interrupted. Check the run history and saved files before trying again.',
     zh: '执行已中断，请先查看执行记录和已写入的文件，确认进度后再重试。',

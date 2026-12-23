@@ -77,16 +77,18 @@ try {
       let activeEndpoint = ${JSON.stringify(endpoint)};
       const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:${JSON.stringify(directory)},endpoint:activeEndpoint}));
       work.readTasks = async () => ({endpoint:activeEndpoint,tasks:[],subagentReady:false});
-      work.permissionMode = () => 'supervised';
+      work.sceneIds = () => ['scene-b'];
       const approvals = new ApprovalDialogs(() => {});
-      work.confirmCommand = (title, detail, signal, livePermissionMode) =>
-        approvals.request({ title, detail, signal, livePermissionMode, message: '允许 Being 执行此事项操作？' });
-      const sessions = new ChatSessions(${JSON.stringify(directory)}, {scene_id:'desktop-main',scene_meta:{client:'test',scene_label:'主对话'}});
+      work.confirmCommand = (title, detail, signal, count) =>
+        approvals.request({ title, detail, signal, removal:count===undefined?undefined:{kind:'work',count}, message: '允许 Being 执行此事项操作？' });
+      const sessions = new ChatSessions(${JSON.stringify(directory)}, {scene_id:'desktop-main',scene_meta:{client:'test',scene_label:'主对话'}}, (endpoint,id) => reader.hasSceneSends(endpoint,id), endpoint=>endpoint);
       await sessions.load();
       const sceneChanges = [];
-      const sceneCommand = createSceneCommand(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change));
+      const sceneCommand = createSceneCommand(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change), () => accountId || activeEndpoint, input => approvals.request(input));
       const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => activeEndpoint, (request, signal) =>
-        request.verb === 'work' ? work.context(request.args, signal, request.sceneId)
+        // Stub the outer tool gate only. Deletion still requires a distinct desktop decision.
+        request.verb === 'security-approve' ? Promise.resolve('allow-once')
+          : request.verb === 'work' ? work.context(request.args, signal, request.sceneId)
           : request.verb === 'scene' ? sceneCommand(request, signal)
           : reader.execute({...request, scenes: [{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]}));
       await server.start();
@@ -175,11 +177,37 @@ try {
   assert.match(serviceHelp.services.subagent, /fresh local session without the parent conversation/);
   assert.match(serviceHelp.services.subagent, /task permissions.*app authorizations.*never pass credentials/);
   assert.match(serviceHelp.services.work, /portal_work/);
+  assert.match(serviceHelp.services.files, /remove the file manually/);
   const published = (await relayRequest('tools/list', {})).result.tools;
+  assert.match(serviceHelp.services.sending, /sender, recipients, full message or attachments.*original app/);
+  assert(!published.some(row => row.name === 'portal_mail_send'));
+  for (const [tool, args] of [['portal_mail_send', {}], ['portal_desktop_action', {action:'send'}]]) {
+    const denied = await rpc(tool, args, 'desktop-main');
+    assert.ok(denied.error || denied.result?.isError);
+  }
+  const original = path.join(directory, 'keep-me.txt');
+  await writeFile(original, 'unchanged');
+  assert(!published.some(row => row.name === 'portal_file_delete'));
+  const unsupported = await rpc('portal_file_delete', {path:original}, 'desktop-main');
+  assert.ok(unsupported.error || unsupported.result?.isError);
+  assert.equal(await readFile(original,'utf8'),'unchanged');
   assert.deepEqual(serviceHelp.built_in_tools.sort(), published.map(tool => tool.name).sort());
   assert.match(published.find(tool => tool.name === 'portal_client').description, /\/help/);
   assert.doesNotMatch(JSON.stringify(serviceHelp), /跨场景 Electron 历史|client-context-fixture/);
   assert.deepEqual(await application.evaluate(() => globalThis.fixture.sceneChanges), []);
+  const approval = async (title, allow, scope, beforeAnswer, count) => {
+    let pending;
+    for (let i = 0; i < 40 && !pending; i++) {
+      pending = await application.evaluate(() => globalThis.fixture.approvals.current());
+      if (!pending) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(pending?.title, title);
+    assert.match(pending.detail, scope);
+    assert.deepEqual(pending.removal,count===undefined?{kind:'scene'}:{kind:'work',count});
+    assert(!pending.remember && !pending.items);
+    await beforeAnswer?.(pending);
+    await application.evaluate((_electron, { id, allow }) => globalThis.fixture.approvals.answer(id, allow), { id: pending.id, allow });
+  };
   const sceneCall = (operation, args = {}, source = 'desktop-main') => rpc('portal_client', {capability:'scene',operation:'scene.'+operation,...args},source);
   assert.deepEqual(resultValue(await sceneCall('list')).scenes, [{scene_id:'desktop-main',name:'主对话',is_main:true}]);
   assert.deepEqual(resultValue(await sceneCall('update.help')).actions, [{operation:'scene.update',fields:['scene_id','name'],description:'修改已有对话名称，保留对话 ID 和历史。'}]);
@@ -212,9 +240,55 @@ try {
   const opened = resultValue(await sceneCall('create',{input:{name:'创建后打开',activate:true}}));
   assert.equal(opened.selected,true);
   assert.equal(await activeScene(),opened.scene_id);
-  assert.deepEqual(resultValue(await sceneCall('delete',{id:opened.scene_id})),{scene_id:opened.scene_id,deleted:true});
+  const declined = sceneCall('delete',{id:opened.scene_id});
+  await approval('移除 1 个对话？', false, /创建后打开[\s\S]*返回主对话/);
+  assert.deepEqual(resultValue(await declined),{cancelled:true});
+  assert.equal(await activeScene(),opened.scene_id);
+  const stale = sceneCall('delete',{id:opened.scene_id});
+  await approval('移除 1 个对话？', true, /创建后打开/, async () => {
+    await application.evaluate(() => globalThis.fixture.switchAccount('other'));
+  });
+  const rejected = await stale;
+  assert.ok(rejected.error || rejected.result?.isError);
+  await application.evaluate(() => globalThis.fixture.switchAccount(undefined));
+  assert.equal(await activeScene(),opened.scene_id);
+  const setPending=async queued=>{
+    const host=application.windows().find(win=>win.url().endsWith('/client-context-host.html'));
+    assert(host);
+    await host.evaluate(async ({endpoint,id,queued})=>{
+      const db=await new Promise((resolve,reject)=>{
+        const request=indexedDB.open('portal-scene-outbox');
+        request.onsuccess=()=>resolve(request.result);
+        request.onerror=()=>reject(request.error);
+      });
+      const tx=db.transaction('sends','readwrite');
+      const store=tx.objectStore('sends');
+      if(queued)store.put({id,endpoint,scene:{sceneId:id},text:'待核实',phase:'sending',files:[]});
+      else store.delete(id);
+      await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
+      db.close();
+    },{endpoint,id:opened.scene_id,queued});
+  };
+  const changedQueue=sceneCall('delete',{id:opened.scene_id});
+  await approval('移除 1 个对话？',true,/创建后打开/,()=>setPending(true));
+  const late=await changedQueue;
+  assert.ok(late.error||late.result?.isError);
+  const beforeApproval=await sceneCall('delete',{id:opened.scene_id});
+  assert.ok(beforeApproval.error||beforeApproval.result?.isError);
+  assert.equal(await activeScene(),opened.scene_id);
+  assert(!await application.evaluate(()=>globalThis.fixture.approvals.current()));
+  await setPending(false);
+  console.log('PASS Being removal refused for both existing and newly pending records');
+  const removeOpened = sceneCall('delete',{id:opened.scene_id});
+  await approval('移除 1 个对话？', true, new RegExp(opened.scene_id), async () => {
+    // Exceed both legacy transport deadlines while the desktop decision is pending.
+    if (process.argv.includes('--slow-review')) await new Promise(resolve => setTimeout(resolve, 11000));
+  });
+  assert.deepEqual(resultValue(await removeOpened),{scene_id:opened.scene_id,deleted:true});
   assert.equal(await activeScene(),'desktop-main');
-  assert.deepEqual(resultValue(await sceneCall('delete',{id:sceneId})),{scene_id:sceneId,deleted:true});
+  const removeOther = rpc('portal_exec', {command:'heart-portal scene scene delete ' + sceneId}, 'desktop-main');
+  await approval('移除 1 个对话？', true, /交付讨论/);
+  assert.deepEqual(resultValue(await removeOther),{scene_id:sceneId,deleted:true});
   assert.equal(resultValue(await sceneCall('list')).scenes.length,1);
   assert.deepEqual(await application.evaluate(() => globalThis.fixture.sceneChanges),[
     [endpoint,false,false],[endpoint,false,false],[endpoint,true,true],[endpoint,true,true],
@@ -283,16 +357,6 @@ try {
   const goalDetail = async id => resultValue(await rpc('portal_work', { operation: 'goal.get', id }, 'scene-b'));
   const projectDetail = async id => resultValue(await rpc('portal_work', { operation: 'project.get', id }, 'scene-b'));
   const taskDetail = async id => resultValue(await rpc('portal_work', { operation: 'task.get', id }, 'scene-b'));
-  const approval = async (title, allow, scope) => {
-    let pending;
-    for (let i = 0; i < 40 && !pending; i++) {
-      pending = await application.evaluate(() => globalThis.fixture.approvals.current());
-      if (!pending) await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    assert.equal(pending?.title, title);
-    assert.match(pending.detail, scope);
-    await application.evaluate((_electron, { id, allow }) => globalThis.fixture.approvals.answer(id, allow), { id: pending.id, allow });
-  };
   const manual = await application.evaluate(async (_electron, endpoint) => {
     const response = await globalThis.fixture.work.handle(new Request('beings://desktop/api/work/goals', {
       method: 'POST', headers: { 'X-Being-Endpoint': endpoint }, body: JSON.stringify({ title: '人创建的目标', outcome: '保留原始描述' }),
@@ -355,16 +419,16 @@ try {
 
   await failed('goal.delete', { goal_id: manual.id, deleteProjects: 'true' }, /布尔/);
   const cancelledDelete = operation('goal.delete', { goal_id: manual.id });
-  await approval('删除目标', false, /保留/);
+  await approval('删除目标', false, /保留/, undefined, 1);
   assert.deepEqual(await cancelledDelete, { cancelled: true });
   assert.equal((await goalDetail(manual.id)).id, manual.id);
   const removeGoal = operation('goal.delete', { goal_id: manual.id });
-  await approval('删除目标', true, /保留/);
+  await approval('删除目标', true, /保留/, undefined, 1);
   assert.deepEqual(await removeGoal, { id: manual.id });
   assert.equal((await projectDetail(project.id)).project.goalId, undefined);
   assert.deepEqual((await taskDetail(parent.id)).goal_ids, []);
   const removeProject = operation('project.delete', { project_id: project.id });
-  await approval('删除项目', true, /保留/);
+  await approval('删除项目', true, /保留/, undefined, 1);
   assert.deepEqual(await removeProject, { id: project.id });
   assert.equal((await taskDetail(child.id)).project_id, '');
   assert.equal((await taskDetail(child.id)).parent_id, parent.id);
@@ -373,7 +437,7 @@ try {
   const { project: disposable } = await operation('project.add', { name: '测试级联项目', goal_id: beingGoal.id });
   const disposableTask = await operation('task.create', { title: '测试级联任务', projectId: disposable.id });
   const cascade = operation('goal.delete', { goal_id: beingGoal.id, deleteProjects: true });
-  await approval('删除目标', true, /同时删除/);
+  await approval('删除目标', true, /同时删除/, undefined, 3);
   assert.deepEqual(await cascade, { id: beingGoal.id });
   await failed('task.get', { item_id: disposableTask.id }, /不存在/);
   assert.equal((await taskDetail(child.id)).id, child.id);
@@ -381,11 +445,11 @@ try {
   const { project: cascadeProject } = await operation('project.add', { name: '只级联项目的任务' });
   const cascadeTask = await operation('task.create', { title: '另一个级联任务', projectId: cascadeProject.id });
   const removeBoth = operation('project.delete', { project_id: cascadeProject.id, deleteTasks: true });
-  await approval('删除项目', true, /同时删除/);
+  await approval('删除项目', true, /同时删除/, undefined, 2);
   assert.deepEqual(await removeBoth, { id: cascadeProject.id });
   await failed('task.get', { item_id: cascadeTask.id }, /不存在/);
   const removeParent = operation('task.delete', { item_id: parent.id });
-  await approval('删除任务', true, /work_/);
+  await approval('删除任务', true, /work_/, undefined, 1);
   assert.deepEqual(await removeParent, { id: parent.id });
   assert.equal((await taskDetail(child.id)).parent_id, undefined);
   await application.evaluate(() => globalThis.fixture.switchBeing('another-being'));
@@ -395,6 +459,7 @@ try {
   assert.equal((await taskDetail(child.id)).id, child.id);
 
   await application.evaluate(async () => { globalThis.fixture.reader.close(); await globalThis.fixture.server.close(); });
+  if (process.argv.includes('--slow-review')) console.log('PASS: confirmed after 11s, denied stale account, preserved file with unavailable delete tool');
   console.log('PASS: Rust MCP relay, Desktop authentication, scene CRUD, Work CRUD, confirmation and Being isolation.');
 } finally {
   if (portal && portal.exitCode === null) {

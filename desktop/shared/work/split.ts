@@ -51,6 +51,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
     runId?: string;
     taskId?: string;
     status?: SceneTask['status'];
+    waitingApproval?: boolean;
     relatedIds?: string[];
     reviewer?: string;
     reviewing: boolean;

@@ -19,6 +19,9 @@ output
 resources/runtime-bundle.json
 resources/.portal-ready.json
 resources/macos-floating-window.node
+resources/macos-calendar.node
+resources/macos-contact.node
 resources/windows-file-ops.exe
+resources/windows-desktop.exe
 
 resources/portal-runtime/

@@ -1,7 +1,12 @@
 import { t } from '../locales/chat';
 import { randomUUID } from 'node:crypto';
-import type { ApprovalPrompt } from './tool-approval';
-import { TOOL_APPROVAL_TIMEOUT_MS, type ToolApprovalView } from '../../shared/security';
+import type { ApprovalPrompt, ApprovalResult } from './tool-approval';
+import {
+  approvalControls,
+  OPERATION_LABEL_LIMIT,
+  TOOL_APPROVAL_TIMEOUT_MS,
+  type ToolApprovalView,
+} from '../../shared/security';
 
 type Cancellation = 'quit' | 'settings-change';
 type Settlement = Cancellation | 'renderer' | 'window-close' | 'timeout' | 'aborted';
@@ -11,66 +16,204 @@ const approvalIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{
 export class ApprovalDialogs {
   private pending?: {
     view: ToolApprovalView;
-    finish: (source: Settlement, result: boolean | Error) => void;
+    confirmOnFullAccess?: boolean;
+    media?: ApprovalPrompt['media'];
+    native?: ApprovalPrompt['native'];
+    finish: (source: Settlement, result: ApprovalResult | Error) => void;
   };
   constructor(
     private publish: (request: ToolApprovalView | null) => void,
     private log?: (entry: object) => void,
   ) {}
-  current() {
-    return this.pending?.view ?? null;
+  private active() {
+    // On wake the IPC reply can arrive before the overdue timer runs.
+    if (this.pending && Date.now() >= this.pending.view.expiresAt)
+      this.pending.finish('timeout', new Error(t('approvalTimeout')));
+    return this.pending;
   }
-  request(input: ApprovalPrompt): Promise<boolean> {
-    if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
-    if (this.pending) return Promise.reject(new Error(t('resolveThePendingApprovalBeforeTrying')));
+  native(id: string) {
+    const active = this.active();
+    if (active && active.view.id === id) return active.native;
+  }
+  media(id: string) {
+    const active = this.active();
+    if (active && active.view.id === id) return active.media;
+  }
+  current() {
+    return this.active()?.view ?? null;
+  }
+  request(input: ApprovalPrompt): Promise<ApprovalResult> {
+    if (input.signal.aborted || this.active()) {
+      const aborted = input.signal.aborted;
+      this.log?.({
+        ...input.diagnostics,
+        event: 'request-failed',
+        cause: aborted ? 'aborted' : 'busy',
+      });
+      return Promise.reject(
+        new Error(t(aborted ? 'approvalCancelled' : 'resolveThePendingApprovalBeforeTrying')),
+      );
+    }
     return new Promise((resolve, reject) => {
       const startedAt = Date.now();
       const view: ToolApprovalView = {
         id: randomUUID(),
+        media: input.media?.view,
+        native: input.native?.view,
         title: input.title,
         message: input.message,
         detail: input.detail,
         scope: input.scope,
-        livePermissionMode: input.livePermissionMode,
+        operationLabel: input.operationLabel,
+        removal: input.removal,
+        resumable: input.resumable,
+        remember: input.remember,
+        workGrant: input.workGrant,
+        items: input.items,
+        localTool: input.localTool,
         focusDialog: input.focusDialog,
         expiresAt: startedAt + TOOL_APPROVAL_TIMEOUT_MS,
       };
       const abort = () => finish('aborted', new Error(t('approvalCancelled')));
-      const finish = (source: Settlement, result: boolean | Error) => {
-        if (this.pending?.view.id !== view.id) return;
+      const finish = (source: Settlement, result: ApprovalResult | Error) => {
+        if (this.pending?.finish !== finish) return;
+        const id = this.pending.view.id;
         clearTimeout(timer);
         input.signal.removeEventListener('abort', abort);
         this.pending = undefined;
+        input.native?.stop();
         const outcome =
-          typeof result === 'boolean'
-            ? result
-              ? 'allowed'
-              : 'denied'
-            : 'unavailable_or_cancelled';
+          result instanceof Error
+            ? 'unavailable_or_cancelled'
+            : typeof result === 'object' && 'choices' in result
+              ? 'batch'
+              : result
+                ? 'allowed'
+                : 'denied';
         this.log?.({
           event: 'settled',
-          id: view.id,
+          id,
           source,
           outcome,
           elapsedMs: Date.now() - startedAt,
         });
-        if (typeof result === 'boolean') resolve(result);
-        else reject(result);
+        if (result instanceof Error) reject(result);
+        else resolve(result);
         this.publish(null);
       };
       const timer = setTimeout(
         () => finish('timeout', new Error(t('approvalTimeout'))),
         TOOL_APPROVAL_TIMEOUT_MS,
       );
-      this.pending = { view, finish };
+      this.pending = {
+        view,
+        confirmOnFullAccess: input.confirmOnFullAccess,
+        finish,
+        media: input.media,
+        native: input.native,
+      };
       input.signal.addEventListener('abort', abort, { once: true });
-      this.log?.({ event: 'requested', id: view.id, expiresAt: view.expiresAt });
+      this.log?.({
+        event: 'requested',
+        id: view.id,
+        expiresAt: view.expiresAt,
+        scope: view.scope,
+        grant: view.workGrant,
+        ...approvalControls(view),
+        count: view.items?.length ?? 1,
+        resumable: !!view.resumable,
+        ...input.diagnostics,
+      });
       this.publish(view);
     });
   }
   answer(id: unknown, allowed: unknown) {
-    const pending = this.pending;
+    const pending = this.active();
     const approvalId = typeof id === 'string' && approvalIdPattern.test(id) ? id : undefined;
+    if (
+      approvalId &&
+      pending?.view.id === approvalId &&
+      pending.view.resumable &&
+      allowed === 'defer'
+    ) {
+      pending.finish('renderer', new Error(t('approvalInterrupted')));
+      return;
+    }
+    if (approvalId && pending?.view.id === approvalId && pending.view.items) {
+      const { items, confirming, selections } = pending.view;
+      const expired = () => new Error(t('approvalExpiredOrNoLongerExists'));
+      if (confirming && selections) {
+        if (allowed === 'always') {
+          pending.finish('renderer', selections);
+          return;
+        }
+        if (allowed !== 'back') throw expired();
+        this.transition(pending, false);
+        return;
+      }
+      if (
+        !allowed ||
+        typeof allowed !== 'object' ||
+        !('choices' in allowed) ||
+        !Array.isArray(allowed.choices) ||
+        allowed.choices.length !== items.length ||
+        !('individual' in allowed) ||
+        typeof allowed.individual !== 'boolean'
+      )
+        throw expired();
+      const replies = allowed.choices;
+      const { canSave } = approvalControls(pending.view);
+      const choices = items.map(({ id, remember }, index) => {
+        const entry = replies[index];
+        if (
+          !entry ||
+          entry.id !== id ||
+          !['once', 'always', 'deny'].includes(entry.choice) ||
+          (entry.choice === 'always' && !(allowed.individual ? remember : canSave)) ||
+          (!allowed.individual && entry.choice !== replies[0].choice)
+        )
+          throw expired();
+        return { id, choice: entry.choice };
+      });
+      const draft = { individual: allowed.individual, choices };
+      if (!choices.some((entry) => entry.choice === 'always')) {
+        pending.finish('renderer', draft);
+        return;
+      }
+      pending.view = { ...pending.view, selections: draft };
+      this.transition(pending, true);
+      return;
+    }
+    if (approvalId && pending?.view.id === approvalId && approvalControls(pending.view).canSave) {
+      const confirming = !!pending.view.confirming;
+      if ((!confirming && allowed === 'review-always') || (confirming && allowed === 'back')) {
+        // A stale click from the first screen cannot confirm the next one.
+        this.transition(pending, !confirming);
+        return;
+      }
+      if (
+        confirming &&
+        pending.view.scope === 'operation' &&
+        pending.view.operationLabel &&
+        allowed &&
+        typeof allowed === 'object' &&
+        'always' in allowed &&
+        typeof allowed.always === 'string'
+      ) {
+        const label = allowed.always.trim();
+        if (!label || label.length > OPERATION_LABEL_LIMIT || /\p{Cc}/u.test(label))
+          throw new Error(t('invalidToolApprovalRequest'));
+        pending.finish('renderer', { always: label });
+        return;
+      }
+      if (confirming && allowed === 'always') {
+        pending.finish('renderer', 'always');
+        return;
+      }
+      if (confirming) throw new Error(t('approvalExpiredOrNoLongerExists'));
+    }
+    if (pending?.native && allowed === true && !pending.native.outcome)
+      throw new Error(t('approvalExpiredOrNoLongerExists'));
     if (!approvalId || typeof allowed !== 'boolean' || pending?.view.id !== approvalId) {
       const reason = approvalId && typeof allowed === 'boolean' ? 'stale-id' : 'invalid-input';
       this.log?.({ event: 'answer-rejected', id: approvalId, pendingId: pending?.view.id, reason });
@@ -79,8 +222,29 @@ export class ApprovalDialogs {
     this.log?.({ event: 'answer-received', id: approvalId, allowed });
     pending.finish('renderer', allowed);
   }
+  private transition(pending: { view: ToolApprovalView }, confirming: boolean) {
+    const previousId = pending.view.id;
+    pending.view = { ...pending.view, id: randomUUID(), confirming };
+    this.log?.({ event: 'transition', previousId, id: pending.view.id, confirming });
+    this.publish(pending.view);
+  }
+  modeApproval() {
+    const view = this.current();
+    return view && approvalControls(view).accessMode ? view.id : undefined;
+  }
+  modeChanged(approval?: string) {
+    const pending = this.active();
+    if (!pending?.confirmOnFullAccess) return;
+    // Only a risk confirmation from this card answers its task question.
+    if (approval === pending.view.id) pending.finish('renderer', true);
+    else pending.finish('settings-change', new Error(t('approvalCancelled')));
+  }
   denyForWindowClose() {
-    this.pending?.finish('window-close', false);
+    const pending = this.active();
+    pending?.finish(
+      'window-close',
+      pending.view.resumable ? new Error(t('approvalInterrupted')) : false,
+    );
   }
   cancel(source: Cancellation) {
     this.pending?.finish(source, new Error(t('approvalInterrupted')));

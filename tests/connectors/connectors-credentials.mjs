@@ -28,6 +28,7 @@ try {
     f.rows = [['list_messages', true, true], ['send_mail', false, false]].map(([name, read_only, enabled]) => ({ component_id: 'mail', connection_id: 'qq-account', export: name, action: name, description: read_only ? '读取邮件列表' : '发送邮件', read_only, enabled, available: enabled, account_authorized: true, revision: 0, contract_digest: 'mail-contract' }));
     const connectors = {
       catalog: async () => ({ enabled: true, items: [{ ...kit, installation_ids: f.installed.map(item => item.id) }], next_after: null }),
+      installation: async id => structuredClone(f.installed.find(item => item.id === id)),
       installations: async () => {
         if (f.holdInstallations) await new Promise(resolve => { f.releaseInstallations = resolve; });
         return { items: structuredClone(f.installed), next_after: null };
@@ -64,7 +65,14 @@ try {
       },
       state: async () => ({ id: 'background-intent', release_id: 'qq-mail', connection_id: 'qq-account', installation_id: 'mail-install', status: f.pendingReady ? 'ready' : 'preparing' }),
     };
-    window.fixtureApp.api.home = { state: async () => ({ authenticated: true }), bounds: async () => {}, subscribe: () => () => {}, connectors };
+    window.fixtureApp.api.home = {
+      state: async () => ({ authenticated: true, beingName: 'My Being' }),
+      bounds: async () => {}, subscribe: () => () => {}, connectors,
+      connectorResources: {
+        context: async () => ({session: 1, endpoint: location.origin, account:'fixture'}),
+        access: async () => 'fixture',
+      },
+    };
     window.fixtureApp.openClientSettings();
   });
   const settings = page.locator('#client-settings-dialog');
@@ -99,6 +107,11 @@ try {
   await card().click();
   await settings.locator('.connector-tools-toggle[aria-expanded=false]').click();
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).waitFor();
+  await settings.getByRole('switch', { name: /允许 Being 使用此应用/ }).waitFor();
+  assert.equal(await settings.getByText(/允许 My Being/).count(), 0);
+  assert.equal(await settings.getByRole('switch', { name: /使用此应用/ }).count(), 1);
+  assert(await settings.getByRole('button', { name: '全部开启', exact: true }).isEnabled());
+  await settings.screenshot({ path: 'test-results/cloud-app-permission.png', animations: 'disabled' });
   assert.equal(await settings.locator('.connector-preview').count(), 0, 'A stale preauthorization snapshot must not bring back the empty credential form');
   assert.equal(await page.evaluate(() => mailFixture.previews), 1, 'Opening an already authorized account must not create another authorization intent');
   assert.equal(await page.evaluate(() => mailFixture.details), detailsBeforeHover + 1, 'Opening reads current authorization state once');
@@ -124,10 +137,11 @@ try {
   await settings.getByRole('switch', { name: 'send_mail', exact: true }).waitFor();
   assert(await settings.getByRole('switch', { name: 'send_mail', exact: true }).isChecked(), 'Tool changes persist after reopening');
   assert(!await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked());
-  // A successful save must not cache a different tool's uncommitted optimistic value.
+  // The current choice remains visible until Home confirms each individual update.
   await page.evaluate(() => { mailFixture.holdUpdate = true; });
-  await settings.getByRole('switch', { name: 'list_messages', exact: true }).check();
+  await settings.getByRole('switch', { name: 'list_messages', exact: true }).click();
   await page.waitForFunction(() => mailFixture.releaseUpdate);
+  assert.equal(await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked(), false);
   await page.evaluate(() => { mailFixture.holdUpdate = false; mailFixture.rows[0].revision++; });
   await settings.getByRole('switch', { name: 'send_mail', exact: true }).uncheck();
   await settings.locator('input[aria-label="send_mail"]:not(:disabled)').waitFor();
@@ -142,11 +156,12 @@ try {
   await settings.getByRole('button', { name: '确认开启', exact: true }).click();
   await page.waitForFunction(() => mailFixture.rows[1].enabled);
   // An external tool change must recover the latest revision before a retry.
-  await page.evaluate(() => mailFixture.rows[0].revision++);
+  const writesBeforeChange = await page.evaluate(() => { mailFixture.rows[0].revision++; return mailFixture.updates.length; });
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).click();
-  await settings.getByRole('alert').filter({ hasText: '工具设置已变化' }).waitFor();
+  await settings.getByRole('alert').filter({ hasText: '工具状态已变化' }).waitFor();
+  assert.equal(await page.evaluate(() => mailFixture.updates.length), writesBeforeChange);
   const revisionReads = await page.evaluate(() => mailFixture.toolReads);
-  await settings.getByRole('button', { name: '刷新工具', exact: true }).click();
+  await settings.getByRole('button', { name: '刷新应用权限', exact: true }).click();
   await page.waitForFunction(reads => mailFixture.toolReads > reads, revisionReads);
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).check();
   await page.waitForFunction(() => mailFixture.rows[0].enabled);
@@ -158,32 +173,36 @@ try {
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
   await card().click();
   await settings.locator('.connector-tools-toggle[aria-expanded=false]').click();
-  await settings.getByRole('switch', { name: 'list_messages', exact: true }).uncheck();
+  await settings.getByRole('switch', { name: 'list_messages', exact: true }).click();
   await page.waitForFunction(() => mailFixture.releaseUpdate);
+  assert.equal(await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked(), true);
   const reads = await page.evaluate(() => mailFixture.toolReads);
-  await settings.getByRole('button', { name: '刷新工具', exact: true }).click();
+  await settings.getByRole('button', { name: '刷新应用权限', exact: true }).click();
   await page.waitForFunction(reads => mailFixture.toolReads > reads, reads);
   await page.evaluate(() => { mailFixture.holdUpdate = false; mailFixture.releaseUpdate(); });
   await settings.locator('input[aria-label="list_messages"]:not(:disabled)').waitFor();
   await page.waitForFunction(() => mailFixture.rows[0].enabled === false);
   assert(!await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked(), 'Refresh during a save preserves the saved tool state and releases busy state');
   // Also keep the saved value when an older refresh returns after the save.
-  await page.evaluate(() => { mailFixture.holdUpdate = true; mailFixture.holdTools = true; mailFixture.releaseUpdate = undefined; });
-  await settings.getByRole('switch', { name: 'list_messages', exact: true }).check();
+  await page.evaluate(() => { mailFixture.holdUpdate = true; mailFixture.releaseUpdate = undefined; });
+  await settings.getByRole('switch', { name: 'list_messages', exact: true }).click();
   await page.waitForFunction(() => mailFixture.releaseUpdate);
-  await settings.getByRole('button', { name: '刷新工具', exact: true }).click();
+  assert(!await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked());
+  await page.evaluate(() => { mailFixture.holdTools = true; });
+  await settings.getByRole('button', { name: '刷新应用权限', exact: true }).click();
   await page.waitForFunction(() => mailFixture.releaseTools);
   await page.evaluate(() => { mailFixture.holdUpdate = false; mailFixture.releaseUpdate(); });
   await settings.locator('input[aria-label="list_messages"]:not(:disabled)').waitFor();
   await page.evaluate(() => mailFixture.releaseTools());
   assert(await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked(), 'An older refresh cannot overwrite a completed save');
-  assert(await settings.getByRole('button', { name: '刷新工具', exact: true }).isEnabled(), 'Superseded requests release the loading state');
+  assert(await settings.getByRole('button', { name: '刷新应用权限', exact: true }).isEnabled(), 'Superseded requests release the loading state');
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).uncheck();
   await settings.locator('input[aria-label="list_messages"]:not(:disabled)').waitFor();
   // Saving one account must not put its tools into another selected account.
   await page.evaluate(() => { mailFixture.holdUpdate = true; mailFixture.releaseUpdate = undefined; });
-  await settings.getByRole('switch', { name: 'list_messages', exact: true }).check();
+  await settings.getByRole('switch', { name: 'list_messages', exact: true }).click();
   await page.waitForFunction(() => mailFixture.releaseUpdate);
+  assert(!await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked());
   await settings.getByRole('button', { name: 'old@qq.com 待启用', exact: true }).click();
   await page.evaluate(() => { mailFixture.holdUpdate = false; mailFixture.releaseUpdate(); });
   await page.waitForFunction(() => mailFixture.rows[0].enabled);

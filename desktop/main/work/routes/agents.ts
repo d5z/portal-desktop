@@ -19,23 +19,40 @@ export async function agentRequest(
   const [, id, action] = agent;
   if (!id && request.method === 'GET') {
     ctx.host.bridge?.invalidate();
-    const [snapshot, external] = await Promise.all([
+    const [snapshot, external, configured] = await Promise.all([
       ctx.host.readTasks(),
       ctx.host.bridge?.connections(),
+      ctx.host.internalExecutionEnabled?.(),
     ]);
-    const ready = !!snapshot.subagentReady;
+    const enabled = configured ?? snapshot.subagentEnabled ?? true;
+    const ready = enabled && !!snapshot.subagentReady;
     const internal: WorkAgentConnection = {
       id: 'internal',
       name: t('builtInSubagent'),
+      enabled,
       available: ready,
       canExecute: ready,
       ...(ctx.host.subagentModels && { capabilities: { models: true } }),
-      ...(ready ? {} : { diagnostic: 'unavailable', message: t('checkSubagent') }),
+      ...(ready || !enabled ? {} : { diagnostic: 'unavailable', message: t('checkSubagent') }),
     };
     return Response.json([internal, ...(external || [])], { headers });
   }
   if (id === 'internal' && action === 'models' && request.method === 'GET')
     return Response.json(await subagentModels(ctx, runtime.endpoint), { headers });
+  if (id && !action && request.method === 'PATCH') {
+    const body = await request.json().catch(() => null);
+    if (typeof body?.enabled !== 'boolean')
+      throw new AgentError(t('executionPermissionRequired'), 400);
+    if (id === 'internal') {
+      if (!ctx.host.setInternalExecution) throw new AgentError(t('connectionNotReady'), 503);
+      await ctx.host.setInternalExecution(runtime.endpoint, body.enabled);
+    } else {
+      if (!ctx.host.bridge) throw new AgentError(t('connectionNotReady'), 503);
+      await ctx.host.bridge.setExecutionEnabled(id, body.enabled);
+    }
+    ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json({ id, enabled: body.enabled }, { headers });
+  }
   if (!ctx.host.bridge) throw new AgentError(t('connectionNotReady'), 503);
   if (action === 'models' && request.method === 'GET') {
     const adapter = ctx.host.bridge.adapter(id);
@@ -51,14 +68,6 @@ export async function agentRequest(
     await ctx.host.bridge.connect(id);
     ctx.host.onChanged?.(runtime.endpoint);
     return Response.json({ restartRequired: true }, { headers });
-  }
-  if (id && !action && request.method === 'PATCH') {
-    const body = await request.json().catch(() => null);
-    if (typeof body?.enabled !== 'boolean')
-      throw new AgentError(t('executionPermissionRequired'), 400);
-    const saved = await ctx.host.bridge.setExecutionEnabled(id, body.enabled);
-    ctx.host.onChanged?.(runtime.endpoint);
-    return Response.json(saved, { headers });
   }
   return new Response(null, { status: 405, headers });
 }

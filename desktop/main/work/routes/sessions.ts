@@ -1,3 +1,4 @@
+import { internalLaunches } from '../permissions';
 import { t } from '../../locales/work';
 import { rootTaskId } from '../queries/tasks';
 import { pluginWorkHistory, pluginWorkSession } from '../plugin-views';
@@ -134,7 +135,15 @@ export async function subagentRequest(
       throw new AgentError(t('invalidExecutor'), 400);
     const error = sessionPromptError('start', Buffer.byteLength(input.brief), input.file_receipts);
     if (error) throw new AgentError(error, 400);
-    return startSession(ctx, runtime, input, request.signal, headers);
+    const submissionId = internalLaunches.get(request)?.submissionId;
+    return startSession(
+      ctx,
+      runtime,
+      input,
+      request.signal,
+      headers,
+      submissionId ? { submissionId } : undefined,
+    );
   }
   if (!id && request.method === 'GET' && request.headers.get('Cache-Control') === 'no-cache')
     ctx.host.bridge?.invalidate();
@@ -149,6 +158,15 @@ export async function subagentRequest(
   if (id && !task) return Response.json({ error: t('taskNotFound') }, { status: 404, headers });
   if (request.method !== 'POST' || !task || !action)
     return new Response(null, { status: 405, headers });
+  if (action === 'pause') {
+    if (
+      task.executor ||
+      !task.canMoveWorkspace ||
+      !(task.status === 'running' || task.waitingApproval)
+    )
+      throw new AgentError(t('taskMoveChanged'), 409);
+    return portalRequest(ctx, runtime, url.pathname, {}, request.signal, headers);
+  }
   if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
     throw new AgentError(t('waitForRunStatus'), 409);
   const input = task.executor && action === 'cancel' ? {} : await request.json();
@@ -161,6 +179,22 @@ export async function subagentRequest(
     const error = sessionPromptError(action, Buffer.byteLength(input.message), input.file_receipts);
     if (error) throw new AgentError(error, 400);
   }
+  // Only the desktop picker can supply the local engine's directory binding.
+  if (Object.hasOwn(input ?? {}, 'relocation')) throw new AgentError(t('invalidWorkdir'), 400);
+  const move = input?.workspaceChoice;
+  if (
+    move !== undefined &&
+    (action !== 'messages' ||
+      task.executor ||
+      !task.canMoveWorkspace ||
+      task.status !== 'interrupted' ||
+      typeof move !== 'string' ||
+      typeof input.message !== 'string' ||
+      !input.message.trim() ||
+      Object.keys(input).some((key) => key !== 'workspaceChoice' && key !== 'message') ||
+      tasks.some((row) => row.parentTaskId === task.id))
+  )
+    throw new AgentError(t('taskMoveChanged'), 409);
   let questionId: string | undefined;
   if (action === 'messages' || action === 'retry') {
     if (input?.question_id !== undefined) {
@@ -174,9 +208,9 @@ export async function subagentRequest(
     }
     if (['workdir', 'directory', 'cwd'].some((key) => Object.hasOwn(input ?? {}, key)))
       throw new AgentError(t('originalWorkdirRequired'), 400);
-    if (task.workdir && ctx.projects.isManagedDirectory(task.workdir))
+    if (move === undefined && task.workdir && ctx.projects.isManagedDirectory(task.workdir))
       await executionDirectory(ctx, runtime.endpoint, task.workdir, snapshot?.projects);
-    else if (task.workdir) await resolveExecutionDirectory(task.workdir);
+    else if (move === undefined && task.workdir) await resolveExecutionDirectory(task.workdir);
   }
   if (action === 'retry') {
     const last = task.executor
@@ -253,6 +287,14 @@ export async function subagentRequest(
           : continuationVersions(owner, goal, request);
       if (action === 'messages' && typeof input.message === 'string')
         input.message = followUpMessage(input.message, answers);
+      if (move !== undefined) {
+        if (owner && (owner.stage === 'done' || owner.stage === 'cancelled' || owner.workspace))
+          throw new AgentError(t('taskMoveChanged'), 409);
+        const relocation = ctx.host.takeTaskWorkspace?.(task.id, move);
+        if (!relocation) throw new AgentError(t('taskMoveChanged'), 409);
+        delete input.workspaceChoice;
+        input.relocation = relocation;
+      }
       const response = await portalRequest(
         ctx,
         runtime,

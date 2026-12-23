@@ -1,3 +1,5 @@
+import { DevicePermissionNotice } from '../../shared/components/device-permission-notice';
+import { TaskFileReview } from '../../shared/components/task-file-review';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -22,6 +24,7 @@ export const WorkTurn = memo(
     task,
     steps,
     request,
+    dockedReview,
     detail,
     endpoint,
     onPlace,
@@ -29,6 +32,7 @@ export const WorkTurn = memo(
     task: SceneTask;
     steps: SubagentStep[];
     request?: string;
+    dockedReview: boolean;
     detail: boolean;
     endpoint: string;
     onPlace: (target: PlaceTarget) => void;
@@ -85,6 +89,7 @@ export const WorkTurn = memo(
         {text && (
           <ChatMessageMarkdown sent content={text} className={styles.bubble} onPlace={onPlace} />
         )}
+        {!codex && <DevicePermissionNotice kind="task" id={task.id} scene={task.sceneId} />}
       </div>
     );
     const isProgressText = (step: SubagentStep, index: number) =>
@@ -114,19 +119,20 @@ export const WorkTurn = memo(
       if (task.status === 'running' && !outcome) pendingTool = entry;
       return entry;
     });
-    const status: Run['status'] = statusUnknown
-      ? 'waiting'
-      : pendingTool
-        ? 'working'
-        : task.status === 'running'
-          ? 'thinking'
-          : task.status === 'queued'
-            ? 'queued'
-            : task.status === 'done'
-              ? 'done'
-              : task.status === 'cancelled' || task.status === 'interrupted'
-                ? 'stopped'
-                : 'error';
+    const status: Run['status'] =
+      statusUnknown || task.waitingApproval
+        ? 'waiting'
+        : pendingTool
+          ? 'working'
+          : task.status === 'running'
+            ? 'thinking'
+            : task.status === 'queued'
+              ? 'queued'
+              : task.status === 'done'
+                ? 'done'
+                : task.status === 'cancelled' || task.status === 'interrupted'
+                  ? 'stopped'
+                  : 'error';
     const activity = (
       entries: ActivityEntry[],
       key: string | number,
@@ -144,13 +150,15 @@ export const WorkTurn = memo(
             settledBlock || (!active && !statusUnknown)
               ? task.endedAt || steps.at(-1)?.at || task.createdAt
               : undefined,
-          label: pendingTool
-            ? t('runningValue', {
-                value: pendingTool.arg || pendingTool.name || commonText('tool'),
-              })
-            : task.status === 'running'
-              ? t('thinking')
-              : workStatus[task.status],
+          label: task.waitingApproval
+            ? commonText('waitingForPermission')
+            : pendingTool
+              ? t('runningValue', {
+                  value: pendingTool.arg || pendingTool.name || commonText('tool'),
+                })
+              : task.status === 'running'
+                ? t('thinking')
+                : workStatus[task.status],
           hint: '',
           arg: '',
           waitingForReply: !settledBlock && statusUnknown,
@@ -233,6 +241,7 @@ export const WorkTurn = memo(
     }
     const notice = (
       <>
+        <TaskFileReview key={task.id} task={task} placement={dockedReview ? 'history' : 'inline'} />
         {task.error && (
           <p className={styles.error} role="alert">
             {task.error}
@@ -278,6 +287,7 @@ export const WorkTurn = memo(
   (previous, next) =>
     previous.steps === next.steps &&
     previous.request === next.request &&
+    previous.dockedReview === next.dockedReview &&
     previous.detail === next.detail &&
     previous.endpoint === next.endpoint &&
     previous.onPlace === next.onPlace &&

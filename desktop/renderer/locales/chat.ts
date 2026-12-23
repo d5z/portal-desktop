@@ -161,6 +161,8 @@ export const messages = {
   steer: { en: 'Steer', zh: '引导' },
   editMessage: { en: 'Edit message', zh: '编辑消息' },
   editMessageLabel: { en: 'Edit message: {label}', zh: '编辑消息：{label}' },
+  removeLocalRecord: { en: 'Remove local record only', zh: '仅移除本机记录' },
+  removedConversation: { en: 'Conversation removed', zh: '原对话已移除' },
   removeQueuedEntry: { en: 'Remove queued entry', zh: '移除待发记录' },
   cancelQueuedMessage: { en: 'Cancel queued message', zh: '取消排队' },
   sendOptions: { en: 'Send options', zh: '发送选项' },
@@ -226,8 +228,8 @@ export const messages = {
   },
   toolsEnabled: { en: 'Tools enabled.', zh: '工具已开启。' },
   toolsEnabledButCurrentlyUnavailable: {
-    en: 'Tools enabled but currently unavailable.',
-    zh: '工具已开启，当前暂不可调用。',
+    en: 'Tools enabled but unavailable. Check the original account in Apps or provide the information in chat.',
+    zh: '工具已开启，暂不可用。请在「应用」中检查原账号，或在对话中提供所需资料。',
   },
   reauthorizationExpired: {
     en: 'The reauthorization request expired. Request it again in chat.',
@@ -242,9 +244,13 @@ export const messages = {
     zh: '当前工具或账号状态与开启请求不匹配，请在对话中重新发起。',
   },
   activationDeferred: { en: 'Activation deferred.', zh: '已暂缓开启。' },
+  cloudToolScope: {
+    en: 'These cloud tools stay enabled for this Being until disabled. Access to specific data and actions still needs permission.',
+    zh: '这些云端工具会持续为当前 Being 开启，直到停用。访问具体资料或执行操作仍需相应授权。',
+  },
   activationUnconfirmed: {
-    en: 'Activation unconfirmed. Refresh permissions.',
-    zh: '本组未确认开启，请刷新权限状态。',
+    en: 'Activation unconfirmed. Check this account in Apps. No automatic retry. You can supply the information in chat to continue.',
+    zh: '开启结果待核对，不会自动重试。请在「应用」中核对原账号，也可在对话中提供所需资料继续。',
   },
   mixedAccounts: {
     en: 'These tools belong to different installations or accounts. Request activation for each account separately.',

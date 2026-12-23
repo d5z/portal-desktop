@@ -1,3 +1,4 @@
+import { PendingRuns } from './pending-runs';
 import { t } from '../../locales/work';
 import type { DesktopAPI } from '../../../shared/types';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
@@ -19,7 +20,12 @@ export class SessionRuns {
   pendingTask?: SceneTask;
   private stopTarget?: SessionRunTarget;
   private submission?: symbol;
-  configure() {
+  pending?: PendingRuns;
+  configure(scope?: string) {
+    this.pending =
+      scope && typeof indexedDB !== 'undefined'
+        ? new PendingRuns(scope, () => this.work.changed())
+        : undefined;
     this.submission = undefined;
     this.work.sending = false;
     this.stopTarget = undefined;
@@ -67,10 +73,26 @@ export class SessionRuns {
     }
     if (tasks.some((task) => task.id === this.pendingTask?.id)) this.pendingTask = undefined;
   }
-  private get attachmentKey() {
+  get attachmentKey() {
     return this.work.creating
       ? `new:${this.work.newProjectId}:${this.work.executor}`
       : this.work.selected?.id || '';
+  }
+  get unconfirmed() {
+    const key = this.attachmentKey;
+    return (
+      this.pending?.rows.filter(
+        (row) => row.target === key || (this.work.creating && row.creating),
+      ) || []
+    );
+  }
+  restoreDraft(id: string) {
+    const row = this.unconfirmed.find((entry) => entry.id === id);
+    if (!row || this.work.sending || row.target !== this.attachmentKey) return;
+    if (this.work.creating) this.work.newDraft = row.text;
+    else this.work.drafts[row.target] = row.text;
+    this.attachmentDrafts[row.target] = [...row.files];
+    this.work.changed();
   }
   get draftAttachments(): readonly File[] {
     return this.attachmentDrafts[this.attachmentKey] || [];
@@ -116,6 +138,7 @@ export class SessionRuns {
     if (files.length && !this.work.attachmentMode) throw new Error(t('attachmentsUnavailable'));
     const executor = this.work.executor;
     const endpoint = this.work.endpoint;
+    const revision = this.work.snapshot?.connectionRevision;
     const stillCreating = () =>
       this.work.creating &&
       this.work.draftProject?.id === project?.id &&
@@ -126,13 +149,37 @@ export class SessionRuns {
         project?.directory || (await prepareDirectory?.(endpoint, sceneId, executor));
       if (submission !== this.submission) return;
       if (directory === undefined) throw new Error(t('defaultFolderFailed'));
-      const receipt = await workSessionTransport(executor, endpoint, sceneId).start(
-        directory,
-        message,
-        model ?? undefined,
-        files,
-        !project?.directory,
-      );
+      const start = () =>
+        workSessionTransport(executor, endpoint, sceneId).start(
+          directory,
+          message,
+          model ?? undefined,
+          files,
+          !project?.directory,
+        );
+      const receipt = this.pending
+        ? await this.pending.submit(
+            {
+              executor,
+              target: attachmentKey,
+              creating: true,
+              text: draft,
+              files,
+              sceneId,
+              destination: [executor, directory].filter(Boolean).join(' · '),
+            },
+            () =>
+              submission === this.submission &&
+              stillCreating() &&
+              this.work.snapshot?.connectionRevision === revision &&
+              this.work.draftProject?.directory === project?.directory &&
+              this.work.newDraft === draft &&
+              this.work.newModel === model &&
+              this.draftAttachments.length === files.length &&
+              files.every((file, index) => this.draftAttachments[index] === file),
+            start,
+          )
+        : await start();
       if (submission !== this.submission) return;
       if (executor !== 'internal')
         this.pendingTask = {
@@ -230,6 +277,7 @@ export class SessionRuns {
     const selected = this.work.selected;
     if (!selected || this.work.sending) return;
     const task = selected.tasks.at(-1)!;
+    const revision = this.work.snapshot?.connectionRevision;
     const submittedDraft = this.work.drafts[selected.id] || '';
     const draft = submittedDraft.trim();
     const files = this.draftAttachments;
@@ -252,17 +300,41 @@ export class SessionRuns {
     const endpoint = this.work.endpoint;
     const submission = this.beginSubmission();
     try {
-      await workSessionTransport(
-        task.executor || 'internal',
-        endpoint,
-        task.sceneId || sceneId,
-      ).send(task, draft, {
-        action: cancel ? 'cancel' : steering ? 'steer' : 'messages',
-        modelSelection: this.modelDrafts.get(selected.id),
-        files,
-        planVersion: version,
-        turnId: turnId ?? this.work.conversation.at(-1)?.task.id.split(':')[1],
-      });
+      const submit = () =>
+        workSessionTransport(task.executor || 'internal', endpoint, task.sceneId || sceneId).send(
+          task,
+          draft,
+          {
+            action: cancel ? 'cancel' : steering ? 'steer' : 'messages',
+            modelSelection: this.modelDrafts.get(selected.id),
+            files,
+            planVersion: version,
+            turnId: turnId ?? this.work.conversation.at(-1)?.task.id.split(':')[1],
+          },
+        );
+      if (this.pending && !cancel)
+        await this.pending.submit(
+          {
+            executor: task.executor || 'internal',
+            target: selected.id,
+            creating: false,
+            text: submittedDraft,
+            files,
+            sceneId: task.sceneId || sceneId,
+            destination: [task.executor || 'internal', task.id, task.workdir]
+              .filter(Boolean)
+              .join(' · '),
+          },
+          () =>
+            submission === this.submission &&
+            this.work.snapshot?.connectionRevision === revision &&
+            this.work.selected?.tasks.at(-1)?.id === task.id &&
+            this.draftAttachments.length === files.length &&
+            files.every((file, index) => this.draftAttachments[index] === file) &&
+            (this.work.drafts[selected.id] || '') === submittedDraft,
+          submit,
+        );
+      else await submit();
       if (submission !== this.submission) return;
       if (!cancel && !steering) this.modelDrafts.delete(selected.id);
       if (!cancel && this.work.drafts[selected.id] === submittedDraft) {
@@ -297,6 +369,42 @@ export class SessionRuns {
               }
             : undefined,
       };
+      throw error;
+    } finally {
+      this.finishSubmission(submission);
+    }
+  };
+  readonly moveWorkspace = async (task: SceneTask, choice?: { key: string; message: string }) => {
+    const work = this.work;
+    if (
+      work.sending ||
+      work.syncError ||
+      work.selected?.tasks.at(-1)?.id !== task.id ||
+      !task.canMoveWorkspace ||
+      !!choice !== (task.status === 'interrupted')
+    )
+      throw new Error(t('runStatusChanged'));
+    const submission = this.beginSubmission();
+    try {
+      if (!choice) this.stopTarget = this.sessionRunTarget;
+      const item = work.item;
+      const planVersion =
+        item && choice
+          ? workPlanVersionToken(
+              item.planHistory?.at(-1)?.version || 1,
+              work.goalForProject(item.projectId),
+            )
+          : undefined;
+      await work.request(
+        '/' + task.id + (choice ? '/messages' : '/pause'),
+        choice ? { workspaceChoice: choice.key, message: choice.message } : {},
+        'tasks',
+        task.sceneId,
+        { planVersion },
+      );
+      if (this.submission === submission) await work.refresh({ changed: true });
+    } catch (error) {
+      if (this.submission === submission) this.stopTarget = undefined;
       throw error;
     } finally {
       this.finishSubmission(submission);

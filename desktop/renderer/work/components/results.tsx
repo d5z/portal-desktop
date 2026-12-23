@@ -810,7 +810,7 @@ export function WorkResultsPanel({
                           sent: t('receiptDelivered'),
                           failed: t('sendFailed'),
                           suppressed: t('notSent'),
-                          unconfirmed: t('unconfirmed'),
+                          unconfirmed: t('receiptUnconfirmed'),
                           retrying: t('awaitingRetry'),
                           waiting_review: t('waitingForReview'),
                         }[selected.result.portalCallback]

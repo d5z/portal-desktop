@@ -1,3 +1,4 @@
+import { directScopePrefix } from '../../../shared/chat/history';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
 import { messageScene } from '../models/scenes';
@@ -13,6 +14,7 @@ export interface HistoryMessage {
   at?: string;
   from?: string;
   type?: string;
+  stream_id?: string;
   scene_id?: string;
   scene_label?: string;
   connectorRecords?: ChatConnectorRecord[];
@@ -30,6 +32,8 @@ export function mergeHistoryRow(
     role: incoming.role,
     content: incoming.content.trim() ? incoming.content : previous?.content || incoming.content,
   };
+  if (typeof incoming.stream_id === 'string' && incoming.stream_id)
+    row.stream_id = incoming.stream_id;
   const proactive = incoming.proactive ?? previous?.proactive;
   if (typeof proactive === 'boolean') row.proactive = proactive;
   for (const key of ['at', 'from', 'type', 'scene_id', 'scene_label'] as const) {
@@ -74,7 +78,10 @@ export function normalizeHistoryRows(
 }
 
 export function historyCacheDatabaseName(endpoint: string) {
-  if (/^(?:home|loom):[^:]+:[^:]+$/.test(endpoint))
+  if (
+    /^(?:home|loom):[^:]+:[^:]+$/.test(endpoint) ||
+    (endpoint.startsWith(directScopePrefix) && endpoint.length > directScopePrefix.length)
+  )
     return `loom-history-${encodeURIComponent(endpoint)}`;
   try {
     const url = new URL(endpoint);

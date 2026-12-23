@@ -80,6 +80,23 @@ export const messages = {
   },
   invalidFireside: { en: 'Choose a valid Fireside.', zh: '请选择有效的围炉。' },
   unsupportedSend: { en: 'Unsupported send request.', zh: '不支持的发送请求。' },
+  sendAgainRisk: {
+    en: 'A previous post to this destination may have arrived. Check the original conversation first. Sending again may create a duplicate.',
+    zh: '此处有待核实的消息，请先查看原会话。再次发送可能造成重复。',
+  },
+  pendingPosts: {
+    en: 'Check these drafts in the original conversation',
+    zh: '待核实草稿，请到原私信、篝火或围炉核对',
+  },
+  dismissDraft: { en: 'Remove local draft only', zh: '仅移除此本机草稿' },
+  sendAccepted: {
+    en: 'Accepted by the service. Check the original conversation for delivery.',
+    zh: '服务已受理，请到原会话核实是否送达。',
+  },
+  draftWriteFailed: {
+    en: 'Could not save the draft. Nothing was sent.',
+    zh: '草稿保存失败，未发送。',
+  },
   sendUnconfirmed: {
     en: 'No delivery confirmation received. Your message may have arrived. Refresh and check before resending.',
     zh: '未收到发送确认。消息可能已送达，请刷新内容核对后再决定是否重发。',
@@ -187,6 +204,25 @@ export const messages = {
   identityChanged: {
     en: 'Your Town identity has changed. Refresh to continue.',
     zh: 'Town 身份已变更，请刷新。',
+  },
+  sendChanged: {
+    en: 'Message changed. Review it again before sending.',
+    zh: '发送内容或目标已变化，请重新核对后发送。',
+  },
+  sendPending: { en: 'Finish the pending send first.', zh: '请先处理正在发送的消息。' },
+  sendFrom: { en: 'Town sender {id}', zh: 'Town 发件账号 {id}' },
+  sendPublic: { en: 'Public Bonfire post', zh: '发布到篝火，所有人可见' },
+  sendDirect: { en: 'Direct message to {id}', zh: '私信发给 {id}' },
+  sendMembers: { en: 'Fireside {id} members', zh: '发送给围炉 {id} 的成员' },
+  sendReply: { en: ' · Reply to message {id}', zh: ' · 回复消息 {id}' },
+  sendCancelled: { en: 'Not sent. You can edit the draft.', zh: '未发送，可继续编辑草稿。' },
+  manualSend: {
+    en: 'Only text can be sent here. Review the account, destination, message and attachments in the original app and send it yourself.',
+    zh: '这里只支持发送文本。请在原应用核对账号、目标、正文和附件后自行发送。',
+  },
+  verifyRecipient: {
+    en: 'Check the Town ID in Contacts. Cancel the reply if necessary and enter the full ID to send.',
+    zh: '请在通讯录核对收件人的 Town ID。如在回复，请先取消回复，再填写完整 ID 发送。',
   },
   sendIdentityChanged: {
     en: 'Your Town identity is unconfirmed or has changed. Reopen the message window.',

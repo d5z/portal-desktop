@@ -1,6 +1,5 @@
 import { t } from '../locales/subagent';
 import type { ApprovalPrompt } from '../chat/tool-approval';
-import type { PermissionMode } from '../../shared/security';
 import {
   externalApprovalNotice,
   externalExecNotice,
@@ -10,6 +9,7 @@ import { readFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import WebSocket from 'ws';
 import type { SceneTask, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkModelSelection } from '../../shared/work/domain';
@@ -152,7 +152,8 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
 export class DeepSeekAdapter implements AgentAdapter {
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
-  permissionMode: () => PermissionMode = () => 'supervised';
+  supportsScopedExecution = () => false;
+  approvalSignal = (signal: AbortSignal) => signal;
   confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
   readonly id = 'deepseek';
   readonly name = 'DeepSeek Harness';
@@ -164,7 +165,7 @@ export class DeepSeekAdapter implements AgentAdapter {
   private approvalsReady?: Promise<void>;
   private summaries = new Map<string, { revision: number; status: SceneTask['status'] }>();
   private starting = new Set<string>();
-  private workSessions = new Map<string, Set<string>>();
+  private workSessions = new Map<string, { requests: Set<string>; answered: Set<string> }>();
   private prepared = new Set<string>();
   constructor(readonly home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')) {}
   async status() {
@@ -176,7 +177,7 @@ export class DeepSeekAdapter implements AgentAdapter {
       id: this.id,
       name: this.name,
       available,
-      canExecute: this.allowExec() && this.permissionMode() === 'full-access',
+      canExecute: this.allowExec() && this.supportsScopedExecution(),
       capabilities: {
         attachments: 'file' as const,
         models: true,
@@ -187,7 +188,7 @@ export class DeepSeekAdapter implements AgentAdapter {
       message: available
         ? !this.allowExec()
           ? externalExecNotice()
-          : this.permissionMode() === 'full-access'
+          : this.supportsScopedExecution()
             ? undefined
             : externalApprovalNotice()
         : t('restartDeepSeek'),
@@ -236,9 +237,17 @@ export class DeepSeekAdapter implements AgentAdapter {
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const url = new URL(request.url);
     if (url.pathname === deepseekUploadPath) {
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       const auth = await this.connection();
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       const upload: RequestInit & { duplex: 'half' } = {
         method: 'POST',
         body: request.body,
@@ -277,7 +286,11 @@ export class DeepSeekAdapter implements AgentAdapter {
     if (Object.keys(value).some((key) => !keys[method].includes(key)))
       throw new AgentError(t('invalidDeepSeekFields'), 400);
     if (!readOnly && method !== 'session/cancel')
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
     if (
       command &&
       (typeof value.agentId !== 'string' ||
@@ -297,7 +310,11 @@ export class DeepSeekAdapter implements AgentAdapter {
     const submit = async () => {
       const auth = await this.connection();
       if (!readOnly && method !== 'session/cancel')
-        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+        requireExternalExecution(
+          this.supportsScopedExecution(),
+          this.allowExec(),
+          this.executionEnabled(),
+        );
       if (method === 'session/prompt' && !this.prepared.delete(value.sessionId))
         throw new AgentError(t('syncPermissions'), 409);
       const send = async () => {
@@ -323,7 +340,7 @@ export class DeepSeekAdapter implements AgentAdapter {
           }
         }
         if (method === 'session/prompt')
-          this.workSessions.get(value.sessionId)?.delete(value.requestId);
+          this.workSessions.get(value.sessionId)?.requests.delete(value.requestId);
         return { response };
       };
       return method === 'session/prompt'
@@ -336,7 +353,13 @@ export class DeepSeekAdapter implements AgentAdapter {
   }
 
   async call<T>(method: string, request?: object): Promise<T> {
-    const auth = await this.connection();
+    return this.sendRpc<T>(await this.connection(), method, request);
+  }
+  private async sendRpc<T>(
+    auth: NonNullable<DeepSeekAdapter['auth']>,
+    method: string,
+    request?: object,
+  ): Promise<T> {
     const response = await fetch(`${auth.origin}/api/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: auth.cookie },
@@ -427,14 +450,18 @@ export class DeepSeekAdapter implements AgentAdapter {
   private async followApprovals() {
     await this.followWorkspaces();
     const socket = this.socket!;
+    const auth = this.auth!;
     return (this.approvalsReady ??= new Promise<void>((resolve, reject) => {
-      const pending = new Map<string, AbortController>();
+      const pending = new Map<
+        string,
+        { controller: AbortController; frame: unknown; sessionId: string }
+      >();
       let clientId: string | undefined;
       const stop = () => {
         clearTimeout(timer);
         socket.off('message', receive);
         socket.off('close', stop);
-        for (const request of pending.values()) request.abort();
+        for (const request of pending.values()) request.controller.abort();
         if (this.socket === socket) this.approvalsReady = undefined;
         reject(new AgentError(t('deepSeekApprovalUnavailable'), 503));
       };
@@ -453,32 +480,49 @@ export class DeepSeekAdapter implements AgentAdapter {
           clearTimeout(timer);
           resolve();
         }
-        if (frame.type === 'cancel') pending.get(frame.eventId)?.abort();
+        if (frame.type === 'cancel') pending.get(frame.eventId)?.controller.abort();
         if (
           frame.type === 'emit' &&
           frame.event === 'api-session/status' &&
           frame.args[1] === false
-        )
+        ) {
           this.workSessions.delete(frame.args[0]);
+          for (const request of pending.values())
+            if (request.sessionId === frame.args[0]) request.controller.abort();
+        }
         if (frame.type === 'waterfall' && clientId) {
+          const session =
+            frame.event === 'approval/request' ? this.workSessions.get(frame.agentId) : undefined;
+          if (session?.answered.has(frame.eventId)) return;
+          const previous = pending.get(frame.eventId);
+          if (previous) {
+            if (previous.controller.signal.aborted || isDeepStrictEqual(previous.frame, frame))
+              return;
+            previous.controller.abort();
+          }
           const controller = new AbortController();
-          pending.set(frame.eventId, controller);
-          const handled =
-            frame.event === 'approval/request' && this.workSessions.has(frame.agentId);
-          const outcome = handled
-            ? this.answerApproval(frame.agentId, frame.request, controller.signal)
-            : Promise.resolve({ kind: 'next' });
+          pending.set(frame.eventId, { controller, frame, sessionId: frame.agentId });
+          const outcome = previous
+            ? Promise.resolve({ kind: 'result', value: 'rejected' })
+            : session
+              ? this.answerApproval(frame.agentId, frame.request, controller.signal)
+              : Promise.resolve({ kind: 'next' });
           void outcome
             .then((value) => {
-              if (!controller.signal.aborted && this.socket === socket)
-                return this.call('$events/result', {
-                  clientId,
-                  eventId: frame.eventId,
-                  outcome: value,
-                });
+              session?.answered.add(frame.eventId);
+              if (controller.signal.aborted || this.socket !== socket || this.auth !== auth) return;
+              // A response belongs to the host that issued this event. Do not rediscover another host.
+              return this.sendRpc(auth, '$events/result', {
+                clientId,
+                eventId: frame.eventId,
+                outcome: value,
+              });
             })
             .catch(() => socket.close())
-            .finally(() => pending.delete(frame.eventId));
+            .finally(() => {
+              if (pending.get(frame.eventId)?.controller !== controller) return;
+              pending.delete(frame.eventId);
+            });
         }
       };
       socket.on('message', receive);
@@ -497,38 +541,49 @@ export class DeepSeekAdapter implements AgentAdapter {
   private async answerApproval(
     sessionId: string,
     request: { toolName: string; callId?: string; reason?: string },
-    signal: AbortSignal,
+    withdrawal: AbortSignal,
   ) {
-    let allowed = false;
     try {
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
+      const signal = this.approvalSignal(withdrawal);
       // The remote event identifies the tool call; its arguments live in the session journal.
       const turn = (await this.read(sessionId)).turns?.at(-1);
+      signal.throwIfAborted();
       if (
         !turn?.steps.some(
           (step) =>
             step.kind === 'started' &&
             step.requestId &&
-            this.workSessions.get(sessionId)?.has(step.requestId),
+            this.workSessions.get(sessionId)?.requests.has(step.requestId),
         )
       )
         return { kind: 'next' };
       const call =
         request.callId &&
         turn?.steps.find((step) => step.kind === 'tool' && step.callId === request.callId);
-      if (this.confirmApproval && request.toolName) {
-        allowed = await this.confirmApproval({
-          title: this.name,
-          message: t('deepSeekTool', { toolName: request.toolName }),
-          detail: JSON.stringify(
-            { sessionId, ...request, arguments: call ? call.input : undefined },
-            null,
-            2,
-          ),
-          signal,
-        });
-      }
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      if (
+        !this.confirmApproval ||
+        !call ||
+        !request.toolName ||
+        call.name !== request.toolName ||
+        !call.input
+      )
+        return { kind: 'result', value: 'rejected' };
+      const allowed = await this.confirmApproval({
+        title: this.name,
+        message: t('deepSeekTool', { toolName: call.name }),
+        detail: JSON.stringify({ ...request, sessionId, arguments: call.input }, null, 2),
+        signal,
+      });
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       return { kind: 'result', value: allowed && !signal.aborted ? 'allowed-once' : 'rejected' };
     } catch {
       return { kind: 'result', value: 'rejected' };
@@ -537,14 +592,21 @@ export class DeepSeekAdapter implements AgentAdapter {
 
   private async withWorkSession<T>(id: string, requestId: string, submit: () => Promise<T>) {
     await this.followApprovals();
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    const requests = this.workSessions.get(id) ?? new Set<string>();
-    this.workSessions.set(id, requests);
-    requests.add(requestId);
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
+    const session = this.workSessions.get(id) ?? {
+      requests: new Set<string>(),
+      answered: new Set<string>(),
+    };
+    this.workSessions.set(id, session);
+    session.requests.add(requestId);
     try {
       return await submit();
     } catch (error) {
-      requests.delete(requestId);
+      session.requests.delete(requestId);
       throw error;
     }
   }
@@ -646,7 +708,11 @@ export class DeepSeekAdapter implements AgentAdapter {
     modelSelection?: WorkModelSelection,
     onCreated?: (nativeId: string) => Promise<void>,
   ) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     const { workspace } = await this.call<{ workspace: Workspace }>('workspace/create', {
       path: directory,
     });
@@ -667,7 +733,11 @@ export class DeepSeekAdapter implements AgentAdapter {
     replayTurnId?: string,
     mode: 'queue' | 'steer' = 'queue',
   ) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     if (this.starting.has(id)) throw new AgentError(t('submitting'), 409);
     this.starting.add(id);
     try {
@@ -688,7 +758,11 @@ export class DeepSeekAdapter implements AgentAdapter {
       );
       if (permission?.result.kind !== 'success')
         throw new AgentError(permission?.result.text || t('deepSeekSyncFailed'), 409);
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       const requestId = randomUUID();
       await this.withWorkSession(id, requestId, () =>
         this.call('session/prompt', { sessionId: id, requestId, mode, content }),

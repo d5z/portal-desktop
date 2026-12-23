@@ -12,6 +12,30 @@ import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
 import type { WorkModelSelection } from '../../desktop/shared/work/domain';
 
+it.each([
+  ['retry', { task_id: 'sub_original' }],
+  ['resolve-blocker', { id: 'blocked', action: 'retry' }],
+] as const)('confirms duplicate risk and rechecks the connection before %s', async (verb, body) => {
+  const runtime = { directory: os.tmpdir(), endpoint: 'being', connectionRevision: 'first' };
+  const network = new WorkNetwork(() => 'beings://desktop/', () => runtime);
+  const handle = vi.spyOn(network, 'handle').mockImplementation(async () => Response.json({ ok: true }));
+  const confirm = network.confirmCommand = vi.fn()
+    .mockResolvedValueOnce(false)
+    .mockImplementationOnce(async () => { runtime.connectionRevision = 'second'; return true; })
+    .mockResolvedValueOnce(true);
+  const run = () => network.context(verb + ' ' + JSON.stringify(body), undefined, 'scene');
+  expect(JSON.parse(await run())).toEqual({ cancelled: true });
+  await expect(run()).rejects.toThrow();
+  expect(handle).not.toHaveBeenCalled();
+  await run();
+  expect(handle).toHaveBeenCalledTimes(1);
+  expect(confirm).toHaveBeenCalledTimes(3);
+  for (const [, detail] of confirm.mock.calls) {
+    expect(detail).toContain('可能重复执行');
+    expect(detail).toContain('task_id' in body ? body.task_id : body.id);
+  }
+});
+
 it('keeps Being authorship when a Work command has no scene metadata', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-being-source-'));
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'being' }));
@@ -114,7 +138,6 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.bridge = new AgentBridge(adapters);
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['calling-scene'];
-  network.permissionMode = () => 'full-access';
   network.confirmCommand = async () => true;
   network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');
@@ -374,7 +397,9 @@ it('protects standalone project execution and retains history and files after an
       data.items.find(item => item.id === retained.id)!.runIds = [task.id];
     });
     network = open();
+    const approval = vi.spyOn(network, 'confirmCommand');
     expect(JSON.parse(await network.context(command))).toEqual({ id: project.id });
+    expect(approval).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(project.id), expect.any(AbortSignal), 1);
     expect(await (await request('/api/work/items/' + retained.id)).json()).toMatchObject({ id: retained.id, projectId: '', runIds: [task.id] });
     expect(await (await request('/api/subagent/tasks/' + task.id)).json()).toEqual(details);
     expect(await readFile(artifact, 'utf8')).toBe('Existing file');

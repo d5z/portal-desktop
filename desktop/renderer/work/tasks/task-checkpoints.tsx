@@ -119,11 +119,13 @@ export function WorkTaskCheckpoints({
           <span>
             {workflow.callback?.delivered
               ? t('receiptDelivered')
-              : workflow.callback?.retryAt
-                ? t('retrying')
-                : workflow.callback?.error
-                  ? t('deliveryFailed')
-                  : t('waitingToSend')}
+              : workflow.callback?.unconfirmed
+                ? t('receiptUnconfirmed')
+                : workflow.callback?.retryAt
+                  ? t('retrying')
+                  : workflow.callback?.error
+                    ? t('deliveryFailed')
+                    : t('waitingToSend')}
           </span>
         </li>
         {pendingReview || workAcceptedDelivery(item) ? (

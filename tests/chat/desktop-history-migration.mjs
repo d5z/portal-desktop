@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
+import { createServer } from 'node:http';
 import path from 'node:path';
-import { desktopExecutable } from '../support/desktop.mjs';
+import { desktopExecutable, waitForChatReady } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
-// Seed the old cross-origin partition, then exercise the real packaged shell offline.
+// Import unowned records explicitly, then verify isolated offline restarts.
 const profile = await mkdtemp(path.join(os.tmpdir(), 'desktop-chat-upgrade-'));
 const options = {
   executablePath: await desktopExecutable(),
@@ -15,7 +16,15 @@ const options = {
     PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1',
   },
 };
-const endpoint = 'http://127.0.0.1:1/archive';
+const server = createServer((req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  // Only the history service is available. Never launch an engine for this profile.
+  if (req.url.includes('/api/status')) return res.writeHead(503).end();
+  if (req.url.includes('/api/stream/active')) return res.writeHead(204).end();
+  res.end(JSON.stringify({ being_name: 'archive', messages: [], scenes: [] }));
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const endpoint = 'http://127.0.0.1:' + server.address().port + '/archive';
 let app, page;
 try {
   app = await launchDesktop(options);
@@ -97,32 +106,55 @@ try {
   };
   await legacy.evaluate(seedHistory, { endpoint, scene_id, partial: false });
   await page.evaluate(seedHistory, { endpoint, scene_id, partial: true });
-  const credential = await app.evaluate(
+  const credentials = await app.evaluate(
     ({ safeStorage }, endpoint) =>
-      safeStorage
-        .encryptString(
-          JSON.stringify({ link: endpoint + '/?token=offline-fixture', directLoom: true }),
-        )
-        .toString('base64'),
+      ['owner', 'other'].map((token) =>
+        safeStorage
+          .encryptString(JSON.stringify({ link: endpoint + '/?token=' + token, directLoom: true }))
+          .toString('base64'),
+      ),
     endpoint,
   );
   await app.close();
   app = undefined;
-  await writeFile(
-    path.join(profile, 'connection.json'),
-    JSON.stringify({
-      version: 1,
-      settings: { backgroundEnabled: false, autoStart: false, workspace: profile },
-      credential,
-    }),
-  );
-  for (const first of [true, false]) {
+  for (const [index, credential] of [credentials[0], credentials[1], credentials[0]].entries()) {
+    const first = index === 0;
+    await writeFile(
+      path.join(profile, 'connection.json'),
+      JSON.stringify({
+        version: 1,
+        settings: { backgroundEnabled: false, autoStart: false, workspace: profile },
+        credential,
+      }),
+    );
     app = await launchDesktop(options);
     page = await app.firstWindow();
     page.setDefaultTimeout(12000);
     page.on('pageerror', (e) => console.error(e.message));
     const panel = page.locator('#chat-frame');
-    await panel.getByText('升级前最后一条消息', { exact: true }).first().waitFor();
+    const old = panel.getByText('升级前最后一条消息', { exact: true });
+    const offer = panel.getByRole('button', { name: '导入旧聊天记录', exact: true });
+    const dialog = panel.getByRole('dialog', { name: '导入旧聊天记录' });
+    if (first) {
+      await offer.waitFor();
+      assert.equal(await old.count(), 0);
+      await offer.click();
+      await dialog.getByRole('button', { name: '取消', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await old.count(), 0);
+      await offer.click();
+      await dialog.getByRole('button', { name: '确认归属并导入', exact: true }).click();
+    }
+    if (index === 1) {
+      await waitForChatReady(page);
+      assert.equal(await old.count(), 0);
+      assert.equal(await offer.count(), 0);
+      await app.close();
+      app = undefined;
+      await new Promise((resolve) => server.close(resolve));
+      continue;
+    }
+    await old.first().waitFor();
     assert.equal(await page.locator('iframe#chat-frame,iframe[src*="legacy-storage"]').count(), 0);
     const result = await page.evaluate(
       async ({ endpoint, first }) => {
@@ -163,7 +195,7 @@ try {
       first ? 'preserved' : null,
       'true',
     ]);
-    if (first) {
+    {
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f');
       await page.locator('#chat-search-input').fill('最早的离线记录');
       await page
@@ -176,7 +208,7 @@ try {
     app = undefined;
   }
   console.log(
-    'PASS: legacy offline history, cursor, search, queued Blob and restart without replay.',
+    'PASS: explicit legacy import, account separation, offline restoration, cursor, search and queued Blob without replay.',
   );
 } catch (error) {
   if (page && !page.isClosed())
@@ -190,5 +222,6 @@ try {
   throw error;
 } finally {
   await app?.close();
+  if (server.listening) await new Promise((resolve) => server.close(resolve));
   await rm(profile, { recursive: true, force: true });
 }

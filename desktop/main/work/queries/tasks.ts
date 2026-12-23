@@ -142,7 +142,13 @@ export async function taskReadPage(
       blockers.get(item.id)?.sceneId === scene ||
       item.runIds.some((run) => tasks.get(run)?.sceneId === scene),
   );
-  const rank = { answer_question: 0, inspect_blocker: 1, check_delivery: 2, review_delivery: 3 };
+  const rank = {
+    review_permission: 0,
+    answer_question: 0,
+    inspect_blocker: 1,
+    check_delivery: 2,
+    review_delivery: 3,
+  };
   const rows = items
     .map((item) => workReadTask(item, tasks, blockers.get(item.id)))
     .filter((row) => (!attentionOnly && scope === 'all') || row.attention)
@@ -231,6 +237,8 @@ export async function sceneProgress(
             branch: row.workspace?.branch,
             runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
             taskId: row.activeRun?.taskId || row.runIds.at(-1),
+            waitingApproval:
+              row.activeRun && runStatuses.get(row.activeRun.taskId)?.waitingApproval,
             status: row.activeRun
               ? runStatuses.get(row.activeRun.taskId)?.status || ('unknown' as const)
               : undefined,

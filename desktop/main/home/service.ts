@@ -348,6 +348,7 @@ export class HomeService {
     return this.update({
       username: me.username || undefined,
       beingName: me.being?.display_name,
+      beingProfileId: me.being?.id,
       needsInitialization: !me.being,
       binding: !connection
         ? 'no-connection'

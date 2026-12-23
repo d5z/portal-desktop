@@ -1,15 +1,28 @@
-import type { ChatItem } from '../models/chat';
+import type { ChatItem, Message } from '../models/chat';
 import type { Run, ReplyWaitDiagnostics } from '../../shared/models/chat-activity';
 import type { ReplayCursor, STALL_MS } from './recovery';
 
-type PendingReply = {
+export type PendingReply = {
   baseline: Set<ChatItem>;
   submittedAt: number;
+  /** First stream of this submission, retained through timeout and replay. */
+  streamId?: string;
+  /** A tracked desktop POST without a stream ID can only use its own response. */
+  directReply?: Message | null;
+  permissionPlan?: string;
   requestMessageId?: string;
   phase: 'queued' | 'processing' | 'reply';
   diagnostics: ReplyWaitDiagnostics;
   waitDeadline?: number;
   interrupted?: boolean;
+  // A routed callback may only take over a request sent into that active stream.
+  interruptedStreamId?: string;
+  // An accepted interrupt shares the reader but cannot consume the preceding answer.
+  followUp?: PendingReply;
+  // A subsequent continuation can arrive before the admission for this segment.
+  provisional?: { answer: Message; run: Run };
+  // A 202 changes the admission state, not the owner of the shared reader.
+  previous?: { streamId?: string; answer?: Message; continued: boolean };
   idleSince?: number;
   idleObservedAt?: number;
   terminalObservedAt?: number;
@@ -20,8 +33,8 @@ type PendingReply = {
 export class StreamTurn {
   run: Run | null = null;
   pendingReply: PendingReply | null = null;
-  // A local timeout releases the queue without discarding a possible late answer.
-  timedOutReply: { reply: PendingReply; run: Run } | null = null;
+  // A timeout or disconnected reader releases the queue, not the identity of the last wait.
+  releasedReply: { reply: PendingReply; run: Run } | null = null;
   settled = false;
   stopped = false;
   context = '';
@@ -30,6 +43,14 @@ export class StreamTurn {
   lastProgressAt = Date.now();
 
   sessionId: string | null = null;
+  // Only this POST or evidence tied to its own stream can acknowledge the send.
+  delivery?: {
+    reply: PendingReply;
+    attachment: boolean;
+    confirm(): void;
+    // The reader can yield before history catches up with the original POST.
+    yielded?: { run: Run; next: PendingReply };
+  };
   streamId: string | null = null;
   lastStreamId: string | null = null;
   reader: AbortController | null = null;

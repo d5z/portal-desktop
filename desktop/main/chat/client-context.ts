@@ -11,8 +11,7 @@ export class ClientContextReader {
     private cacheScope: (endpoint: string) => string,
   ) {}
 
-  async execute(request: ClientCommandRequest): Promise<string> {
-    const scope = this.cacheScope(request.endpoint);
+  private async frame() {
     if (!this.window || this.window.isDestroyed()) {
       const window = new BrowserWindow({
         show: false,
@@ -37,7 +36,20 @@ export class ClientContextReader {
     }
     const window = this.window;
     await this.ready;
-    const frame = window.webContents.mainFrame;
+    return window.webContents.mainFrame;
+  }
+
+  async hasSceneSends(scope: string, id: string): Promise<boolean> {
+    const frame = await this.frame();
+    const pending = await frame.executeJavaScript(
+      `window.hasSceneSends(${JSON.stringify(scope)},${JSON.stringify(id)})`,
+    );
+    return pending !== false;
+  }
+
+  async execute(request: ClientCommandRequest): Promise<string> {
+    const scope = this.cacheScope(request.endpoint);
+    const frame = await this.frame();
     const result = await frame.executeJavaScript(
       `window.clientCommand(${[scope, request.verb, request.args, request.sceneId, request.scenes]
         .map((value) => JSON.stringify(value ?? null))

@@ -38,7 +38,7 @@ export function createTrustedHandler(options: {
         options.recoveryBlocked() &&
         [
           'beings:save',
-          'beings:tool-approval-mode',
+          'beings:change-access-mode',
           'beings:portal-stop',
           'beings:portal-force-start',
         ].includes(channel)

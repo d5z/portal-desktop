@@ -166,14 +166,56 @@ export const messages = {
     en: 'This Kit already has files on this device. See Local only for details.',
     zh: '本机已有此 Kit 的文件，请在“仅本机存在”筛选中查看异常详情。',
   },
-  kitsAreDisabledInPortal: {
-    en: 'Kits are disabled in Portal.',
-    zh: '当前 Portal 尚未启用 Kits。',
-  },
   versionVersionIsInstalledSeeLocal: {
-    en: 'Version {version} is installed. See Local only for tools and settings. {value}',
-    zh: '本机已安装 v{version}，可在“仅本机存在”筛选中查看工具与配置。{value}',
+    en: 'Version {version} is installed. See Local only for tools and settings.',
+    zh: '本机已安装 v{version}，可在“仅本机存在”筛选中查看工具与配置。',
   },
+  installedToolsHeading: { en: 'Installed Kits', zh: '已安装的 Kit' },
+  configuredToolsHeading: { en: 'Custom tools', zh: '自定义工具' },
+  toolInventoryError: {
+    en: 'Could not read the list. Check the local Portal and its configuration, then refresh.',
+    zh: '无法读取清单。请检查本机 Portal 和配置后刷新。',
+  },
+  toolSaveError: {
+    en: 'Could not save. Refresh to check the installation and try again.',
+    zh: '保存失败，请刷新核对当前安装项后重试。',
+  },
+  kitUnavailable: {
+    en: 'This installation could not be verified. Refresh the local list.',
+    zh: '无法核对该安装项，请刷新本机清单。',
+  },
+  enableKitTools: { en: 'Enable local tools', zh: '开启本地工具' },
+  enableKitTool: { en: 'Enable “{name}” in {app}?', zh: '允许使用「{app}」的「{name}」工具吗？' },
+  enableKitBatch: {
+    en: 'Enable all {count} remaining tools in {app}?',
+    zh: '开启「{app}」中剩余的 {count} 个工具吗？',
+  },
+  kitToolImpact: {
+    en: 'Local tools may change data or use the network. Your computer’s permission settings still apply.',
+    zh: '本地工具可能修改数据或联网。调用时仍受本机权限设置约束。',
+  },
+  localToolScope: {
+    en: 'Only enabled tools can be used on this computer. Turning this off keeps your tool settings.',
+    zh: '仅可在本机使用已启用的工具。关闭后保留工具设置。',
+  },
+  toolReady: {
+    en: 'Available. Calls outside approved scopes require approval.',
+    zh: '可用。超出授权范围时需确认。',
+  },
+  toolPaused: {
+    en: 'Disabled. No new calls or automatic retries. If a call was in progress, check its destination. Changes may already have taken effect.',
+    zh: '已关闭。阻止后续调用，重新开启不会恢复原任务。若调用已发出，请核对目标，操作可能已生效。',
+  },
+  toolNeedsSetup: {
+    en: 'Unavailable. Check runtime and configuration.',
+    zh: '暂不可用，请检查运行环境和配置。',
+  },
+  toolNotLoaded: {
+    en: 'Configured. Approve a tool reload in a task to register its tools.',
+    zh: '已配置。任务中确认重新加载后，才能注册工具。',
+  },
+  toolOperations: { en: 'Tool list ({count})', zh: '工具列表（{count}）' },
+  noInstalledTools: { en: 'No Kits installed', zh: '暂无已安装的 Kit' },
   appsDontIncludeKitPackagesSee: {
     en: "Apps don't include Kit packages. See the publisher's GitHub repository for installation instructions.",
     zh: 'App 不提供 Kit 安装包，请查看发布者的 GitHub 仓库获取安装方式。',
@@ -349,6 +391,20 @@ export const messages = {
   writeAMessageOrDescribeWhat: {
     en: 'Write a message or describe what you want Being to write…',
     zh: '直接写下要发送的内容，或描述希望 Being 写什么…',
+  },
+  fullTownId: { en: 'Full Town ID (t_…)', zh: '完整 Town ID（t_…）' },
+  prepareRequest: { en: 'Draft in chat', zh: '去对话起草' },
+  draftHelp: {
+    en: 'Add the context and instructions to your chat draft. Review the request there. Paste the final text back here to send.',
+    zh: '将上下文和要求放入对话草稿，由你决定是否提交给 Being。拿到正文后，粘贴回这里核对发送。',
+  },
+  requestDraftOnly: {
+    en: 'Draft a message for me to review. Return only the text. Do not post or send it.',
+    zh: '请根据以下材料拟写一段消息供我核对，只返回正文，不要发布或发送。',
+  },
+  shortenRequest: {
+    en: 'The context and instructions are too long for a chat draft. Copy the relevant text into chat yourself.',
+    zh: '上下文和要求超出对话草稿长度，请自行复制需要的内容到对话。',
   },
   replyHelp: {
     en: '“Ask Being to reply” sends a reply based on the original message, earlier replies, and your instructions.',
@@ -618,11 +674,9 @@ export const messages = {
   pairBeing: { en: 'Pair Being', zh: '配对 Being' },
   linkFromChat: { en: 'Link from chat', zh: '来自对话中的内容链接' },
   firesideId: { en: 'Fireside #{id}', zh: '围炉 #{id}' },
-  portalKitsEnabled: { en: 'Portal Kits enabled', zh: 'Portal 已启用 Kits' },
-  portalKitsDisabled: { en: 'Portal Kits disabled', zh: 'Portal 尚未启用 Kits' },
   localKitManifest: {
-    en: 'Local Kits: {length} · {value} · List from disk. See Portal logs for loading status',
-    zh: '{length} 个本机 Kit · {value} · 清单来自磁盘，加载情况请查看 Portal 日志',
+    en: '{length} local Kits · See each Kit for permissions',
+    zh: '{length} 个本机 Kit · 可在各项详情中设置权限',
   },
   last100Messages: { en: ' · Last 100 messages', zh: ' · 最近 100 封' },
   townRefreshScope: {

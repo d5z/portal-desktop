@@ -302,10 +302,22 @@
   border-radius: var(--radius-lg);
 }
 
-#client-settings-dialog .client-settings-content > .dialog-heading #close-client-settings {
+#client-settings-dialog .settings-busy {
+  flex: none;
+  margin: 0 24px 12px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
+#client-settings-dialog .client-settings-content > #close-client-settings {
   right: 22px;
   top: 22px;
+  z-index: 3;
   border-radius: var(--radius-lg);
+  &[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.55;
+  }
 }
 
 @media (max-width: 720px) {
@@ -388,7 +400,7 @@
 
 #client-settings-dialog
   :is(.settings-inline-form, .model-settings-content)
-  :is(input:not([type='checkbox'], [type='range']), select) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='range']), select) {
   min-height: 40px;
   padding: 9px 12px;
   font-size: var(--font-sm);
@@ -398,7 +410,7 @@
 
 #client-settings-dialog
   :is(.settings-inline-form, .model-settings-content)
-  :is(input:not([type='checkbox'], [type='range']), select):hover:not(:disabled) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='range']), select):hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--text) 24%, var(--line));
 }
 

@@ -1,7 +1,6 @@
 import { t } from '../locales/subagent';
 import { codexWorkSandbox, isUnsupportedCodexMethod } from '../../shared/work/executor';
 import type { ApprovalPrompt } from '../chat/tool-approval';
-import type { PermissionMode } from '../../shared/security';
 import {
   externalApprovalNotice,
   externalExecNotice,
@@ -10,6 +9,7 @@ import {
 import { access, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
@@ -199,7 +199,8 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
 export class CodexAdapter implements AgentAdapter {
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
-  permissionMode: () => PermissionMode = () => 'supervised';
+  supportsScopedExecution = () => false;
+  approvalSignal = (signal: AbortSignal) => signal;
   confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
   readonly id = 'codex';
   readonly name = 'Codex';
@@ -246,9 +247,21 @@ export class CodexAdapter implements AgentAdapter {
       PATH: workCLIPath(nodeDirectory).join(path.delimiter),
     });
     const fileChanges = new Map<string, unknown>();
-    const pending = new Map<string | number, { turn: string; controller: AbortController }>();
+    const answered = new Map<string, Set<string | number>>();
+    const pending = new Map<
+      string | number,
+      {
+        turn: string;
+        controller: AbortController;
+        method: string;
+        params: unknown;
+        changes: unknown;
+      }
+    >();
     this.rpc.closed = () => {
       for (const request of pending.values()) request.controller.abort();
+      pending.clear();
+      answered.clear();
       fileChanges.clear();
       this.connecting = undefined;
       this.projectAPI = undefined;
@@ -265,6 +278,7 @@ export class CodexAdapter implements AgentAdapter {
       if (method === 'item/completed') fileChanges.delete(params.item.id);
       if (method === 'serverRequest/resolved') pending.get(params.requestId)?.controller.abort();
       if (method === 'turn/completed') {
+        answered.delete(params.turn.id);
         for (const request of pending.values())
           if (request.turn === params.turn.id) request.controller.abort();
       }
@@ -280,7 +294,6 @@ export class CodexAdapter implements AgentAdapter {
       const fileChange = method === 'item/fileChange/requestApproval';
       if (!permissions && !fileChange && method !== 'item/commandExecution/requestApproval')
         throw new AgentError(t('respondInCodex', { method }), 409);
-      const denied = permissions ? { permissions: {}, scope: 'turn' } : { decision: 'decline' };
       // Other clients can own a turn on the shared socket. Leave their decisions to them.
       if (
         !params?.turnId ||
@@ -291,13 +304,40 @@ export class CodexAdapter implements AgentAdapter {
         )
       )
         return;
+      if (answered.get(params.turnId)?.has(id)) return;
+      const choices = params.availableDecisions;
+      const offered = (choice: string) =>
+        choices == null || (Array.isArray(choices) && choices.includes(choice));
+      const denied = permissions
+        ? { permissions: {}, scope: 'turn' }
+        : { decision: offered('decline') ? 'decline' : 'cancel' };
+      const changes = fileChange ? fileChanges.get(params.itemId) : undefined;
+      const current = pending.get(id);
+      if (current) {
+        // Only the first handler replies. Never reuse a decision for different effects.
+        if (
+          current.method === method &&
+          isDeepStrictEqual(current.params, params) &&
+          isDeepStrictEqual(current.changes, changes)
+        )
+          return;
+        if (current.controller.signal.aborted) return;
+        current.controller.abort();
+        return denied;
+      }
       if (!this.confirmApproval) return denied;
-      if (params.availableDecisions && !params.availableDecisions.includes('accept'))
-        return { decision: 'cancel' };
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      if (!permissions && !offered('accept')) return { decision: 'cancel' };
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       const controller = new AbortController();
-      pending.set(id, { turn: params.turnId, controller });
+      const decisions = answered.get(params.turnId) ?? new Set<string | number>();
+      answered.set(params.turnId, decisions);
+      pending.set(id, { turn: params.turnId, controller, method, params, changes });
       try {
+        const signal = this.approvalSignal(controller.signal);
         const allowed = await this.confirmApproval({
           title: t('codexExecutor'),
           message: permissions
@@ -305,17 +345,17 @@ export class CodexAdapter implements AgentAdapter {
             : fileChange
               ? t('codexFileChange')
               : t('codexAction'),
-          detail: JSON.stringify(
-            { ...params, changes: fileChange ? fileChanges.get(params.itemId) : undefined },
-            null,
-            2,
-          ),
+          detail: JSON.stringify({ ...params, changes }, null, 2),
           scope: permissions ? 'turn' : undefined,
-          signal: controller.signal,
+          signal,
         });
         if (controller.signal.aborted) return;
-        if (!allowed) return denied;
-        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+        if (signal.aborted || !allowed) return denied;
+        requireExternalExecution(
+          this.supportsScopedExecution(),
+          this.allowExec(),
+          this.executionEnabled(),
+        );
         return permissions
           ? {
               permissions: Object.fromEntries(
@@ -327,7 +367,8 @@ export class CodexAdapter implements AgentAdapter {
       } catch {
         return controller.signal.aborted ? undefined : denied;
       } finally {
-        pending.delete(id);
+        decisions.add(id);
+        if (pending.get(id)?.controller === controller) pending.delete(id);
       }
     };
   }
@@ -378,7 +419,7 @@ export class CodexAdapter implements AgentAdapter {
       id: this.id,
       name: this.name,
       available: !!this.binary,
-      canExecute: this.allowExec() && this.permissionMode() === 'full-access',
+      canExecute: this.allowExec() && this.supportsScopedExecution(),
       capabilities: {
         attachments: 'image' as const,
         models: true,
@@ -388,7 +429,7 @@ export class CodexAdapter implements AgentAdapter {
       message: this.binary
         ? !this.allowExec()
           ? externalExecNotice()
-          : this.permissionMode() === 'full-access'
+          : this.supportsScopedExecution()
             ? undefined
             : externalApprovalNotice()
         : t('installCodex'),
@@ -482,7 +523,11 @@ export class CodexAdapter implements AgentAdapter {
       'turn/steer',
     ].includes(method);
     if (executes)
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
     if (
       method === 'turn/start' &&
       (typeof params.threadId !== 'string' ||
@@ -499,7 +544,11 @@ export class CodexAdapter implements AgentAdapter {
         throw new AgentError(t('sessionBusy'), 409);
     }
     if (executes)
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
     if (
       method === 'turn/steer' &&
       (!params.expectedTurnId || this.active.get(params.threadId)?.id !== params.expectedTurnId)
@@ -512,7 +561,11 @@ export class CodexAdapter implements AgentAdapter {
     }
     if (method === 'turn/start') {
       const submit = async () => {
-        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+        requireExternalExecution(
+          this.supportsScopedExecution(),
+          this.allowExec(),
+          this.executionEnabled(),
+        );
         const id = params.threadId;
         if (this.active.has(id) || this.starting.has(id))
           throw new AgentError(t('waitForSession'), 409);
@@ -735,14 +788,22 @@ export class CodexAdapter implements AgentAdapter {
     onCreated?: (nativeId: string) => Promise<void>,
     managedWorkspace = false,
   ) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     await this.connectRPC();
     const projects = managedWorkspace ? [] : await this.listProjects();
     const key = workDirectoryKey(directory);
     let projectId = projects.find((project) =>
       project.roots.some((root) => workDirectoryKey(root.path) === key),
     )?.id;
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     if (!managedWorkspace && !projectId && this.projectAPI !== false) {
       try {
         const { project } = await this.rpc.request<{ project: Project }>('project/create', {
@@ -756,7 +817,11 @@ export class CodexAdapter implements AgentAdapter {
           throw error;
       }
     }
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     const { thread } = await this.rpc.request<{ thread: Thread }>('thread/start', {
       cwd: directory,
       ...(projectId && { projectId }),
@@ -774,7 +839,11 @@ export class CodexAdapter implements AgentAdapter {
     return this.turn(id, message, true, replayTurnId);
   }
   async steer(id: string, message: string) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     const turn = this.active.get(id)?.id;
     if (!turn) throw new AgentError(t('turnElsewhere'), 409);
     await this.rpc.request('turn/steer', {
@@ -784,7 +853,11 @@ export class CodexAdapter implements AgentAdapter {
     });
   }
   private async turn(id: string, message: string, resume: boolean, replayTurnId?: string) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    requireExternalExecution(
+      this.supportsScopedExecution(),
+      this.allowExec(),
+      this.executionEnabled(),
+    );
     if (this.active.has(id) || this.starting.has(id))
       throw new AgentError(t('waitForSession'), 409);
     this.starting.add(id);
@@ -811,7 +884,11 @@ export class CodexAdapter implements AgentAdapter {
           sandbox: 'workspace-write',
         });
       }
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      requireExternalExecution(
+        this.supportsScopedExecution(),
+        this.allowExec(),
+        this.executionEnabled(),
+      );
       const { turn } = await this.rpc.request<{ turn: Turn }>('turn/start', {
         threadId: id,
         input,

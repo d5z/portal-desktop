@@ -15,6 +15,7 @@ export class AgentBridge {
   private refreshedAt = 0;
   private selectionKey = '';
   private disabled = new Set<string>();
+  private approvalScopes = new Map<string, AbortController>();
   private installing = new Map<string, Promise<void>>();
   private saving: Promise<unknown> = Promise.resolve();
   constructor(
@@ -55,6 +56,16 @@ export class AgentBridge {
   executionEnabled(id: string) {
     return !this.disabled.has(id);
   }
+  approvalSignal(id: string, signal: AbortSignal) {
+    this.adapter(id);
+    if (!this.executionEnabled(id)) throw new AgentError(workExecutionDisabled(), 403);
+    let scope = this.approvalScopes.get(id);
+    if (!scope) {
+      scope = new AbortController();
+      this.approvalScopes.set(id, scope);
+    }
+    return AbortSignal.any([signal, scope.signal]);
+  }
   setExecutionEnabled(id: string, enabled: boolean) {
     this.adapter(id);
     const save = this.saving.then(async () => {
@@ -66,6 +77,10 @@ export class AgentBridge {
         await rename(this.settingsFile + '.tmp', this.settingsFile);
       }
       this.disabled = disabled;
+      if (!enabled) {
+        this.approvalScopes.get(id)?.abort();
+        this.approvalScopes.delete(id);
+      }
       this.invalidate();
       return { id, enabled };
     });

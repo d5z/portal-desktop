@@ -1,9 +1,11 @@
+import { AppPermissionHeader } from '../../shared/components/app-permission';
+import { AccountAccess } from './account-access';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
-import { EmptyResults } from '../../shared/components/empty-results';
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppTools, AppToolRow } from '../../shared/components/app-tools';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import type {
   HomeConnectorAccount,
   HomeConnectorBeingAccess,
@@ -20,6 +22,7 @@ import { Icon } from '../../shared/icons/icon';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
 import {
   accountInstallation,
+  usableAccount,
   isLocalKit,
   isWeixinPreview,
   localSourceId,
@@ -70,87 +73,162 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
   useLocale();
 
   return (
-    <label className="connector-tool">
-      <span>
-        <strong>{tool.action || tool.export.replaceAll('_', ' ')}</strong>
-        <small>
-          {tool.read_only ? t('readOnly') : t('canModifyThirdPartyData')} · {tool.description}
-        </small>
-        {!tool.account_authorized && <small>{t('reauthorizeRequired')}</small>}
-        {tool.enabled && tool.account_authorized && !tool.available && (
-          <small>{t('enabledButCurrentlyUnavailable')}</small>
-        )}
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={tool.export}
-        checked={tool.enabled}
-        disabled={disabled}
-        onChange={(event) => onToggle(installationId, tool, event.target.checked)}
-      />
-    </label>
+    <AppToolRow
+      name={tool.export}
+      title={tool.action || tool.export.replaceAll('_', ' ')}
+      checked={tool.enabled}
+      disabled={disabled}
+      onChange={(enabled) => onToggle(installationId, tool, enabled)}
+    >
+      <small>
+        {tool.read_only ? t('readOnly') : t('canModifyThirdPartyData')} · {tool.description}
+      </small>
+      {!tool.account_authorized && <small>{t('reauthorizeRequired')}</small>}
+      {tool.enabled && tool.account_authorized && !tool.available && (
+        <small>{t('enabledButCurrentlyUnavailable')}</small>
+      )}
+    </AppToolRow>
   );
 });
 
-function ConnectorToolList<T>({
-  tools,
-  searchText,
-  renderTool,
-  declared,
+export function LocalKitView({
+  kit,
+  localKit,
+  localDetail,
+  localKitsReady,
+  localKitsError,
+  localInstallAvailable,
+  localPreparing,
+  onInstallLocal,
+  onDeleteLocal,
+  busy,
+  access,
 }: {
-  tools: readonly T[];
-  searchText: (tool: T) => string;
-  renderTool: (tool: T) => ReactNode;
-  declared?: boolean;
+  kit: Pick<HomeConnectorCatalogItem, 'name' | 'version' | 'description' | 'icon_url'> &
+    Partial<Pick<HomeConnectorCatalogItem, 'release_id' | 'category' | 'unavailable_reason'>>;
+  localKit?: LocalKit;
+  localDetail?: HomeLocalKitDetail;
+  localKitsReady: boolean;
+  localKitsError?: string;
+  localInstallAvailable?: boolean;
+  localPreparing?: boolean;
+  onInstallLocal?: () => void;
+  onDeleteLocal: (kit: LocalKit) => void;
+  busy: boolean;
+  access?: ReactNode;
 }) {
-  const [query, setQuery] = useState('');
-  const list = useRef<HTMLDivElement>(null);
-  const keywords = query
-    .toLowerCase()
-    .split(/[\s._-]+/)
-    .filter(Boolean);
-  const visibleTools = keywords.length
-    ? tools.filter((tool) => {
-        const text = searchText(tool).toLowerCase();
-        return keywords.every((keyword) => text.includes(keyword));
-      })
-    : tools;
-
+  const [toolsExpanded, setToolsExpanded] = useState(false);
+  const localTools = localKit?.tools ?? localDetail?.tools ?? [];
   return (
-    <>
-      <label className="connector-search connector-tool-search">
-        <Icon className="connector-line-icon" name="search-20" aria-hidden="true" />
-        <input
-          type="search"
-          aria-label={t('searchTools')}
-          placeholder={t('searchByToolNameOrDescription')}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            if (list.current) list.current.scrollTop = 0;
-          }}
-        />
-      </label>
-      {visibleTools.length > 0 ? (
-        <div className="connector-tool-list" ref={list} role={declared ? 'list' : undefined}>
-          {visibleTools.map(renderTool)}
+    <div className="connector-detail connector-local-detail">
+      <div className="connector-detail-heading">
+        <ConnectorIcon name={kit.name} iconURL={kit.icon_url} />
+        <div className="connector-detail-name">
+          <h3>{kit.name}</h3>
+          <div className="connector-runtime-tabs" aria-label={t('runtime')}>
+            <span className="connector-runtime-tab">{t('local')}</span>
+          </div>
         </div>
-      ) : (
-        <EmptyResults
-          compact
-          title={keywords.length ? t('noMatchingTools') : t('noTools')}
-          description={
-            keywords.length ? t('tryOtherWordsFromTheTool') : t('availableToolsAppearHere')
-          }
-          action={
-            keywords.length
-              ? { label: commonText('clearSearch'), onClick: () => setQuery('') }
-              : undefined
-          }
-        />
+        <div className="connector-detail-actions">
+          {localKit ? (
+            <button
+              className="danger"
+              type="button"
+              onClick={() => onDeleteLocal(localKit)}
+              disabled={busy}
+            >
+              {t('uninstallLocalKit')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onInstallLocal}
+              disabled={busy || localPreparing || !localKitsReady || !localInstallAvailable}
+            >
+              {localPreparing ? t('preparing') : commonText('install')}
+            </button>
+          )}
+        </div>
+      </div>
+      {kit.description && <p className="connector-detail-description">{kit.description}</p>}
+      {access}
+      {localKit?.problem && (
+        <p className="form-error" role="alert">
+          {localKit.problem}
+        </p>
       )}
-    </>
+      {!localKit && !localInstallAvailable && (
+        <p className="field-help" role="status">
+          {kit.unavailable_reason ||
+            (localDetail?.bundle
+              ? t('thisAppCantBeInstalledRight')
+              : t('noInstallerAvailableForThisKit'))}
+        </p>
+      )}
+      {!access && (
+        <AppTools<Pick<KitTool, 'name' | 'description'>>
+          expanded={toolsExpanded}
+          onToggle={() => setToolsExpanded((value) => !value)}
+          listId={localKit?.directory ?? kit.release_id}
+          tools={localTools}
+          searchText={(tool) => `${tool.name} ${tool.description ?? ''}`}
+          renderTool={(tool) => (
+            <div className="connector-tool" role="listitem" key={tool.name}>
+              <span>
+                <strong>{tool.name}</strong>
+                {tool.description && <small>{tool.description}</small>}
+              </span>
+            </div>
+          )}
+          empty={
+            <p className="field-help">
+              {!localKitsReady
+                ? localKitsError
+                  ? t('localToolsUnavailable')
+                  : t('checkingLocalStatus')
+                : localKit
+                  ? t('thisKitDeclaresNoTools')
+                  : t('installThisKitToViewIts')}
+            </p>
+          }
+        >
+          {!localKit && Boolean(localDetail?.tools.length) && (
+            <p className="field-help">{t('thesePublishedToolsAreAvailableAfter')}</p>
+          )}
+        </AppTools>
+      )}
+      <section className="connector-info-section">
+        <h4>{t('info')}</h4>
+        <dl className="connector-info">
+          <div>
+            <dt>{t('installationStatus')}</dt>
+            <dd>
+              {!localKitsReady
+                ? localKitsError
+                  ? t('localStatusUnavailable')
+                  : commonText('loading')
+                : localKit
+                  ? localKit.problem
+                    ? t('localFileError')
+                    : t('installedLocally')
+                  : t('notInstalled')}
+            </dd>
+          </div>
+          {(localKit?.version || kit.version) && (
+            <div>
+              <dt>{t('version')}</dt>
+              <dd>{localKit?.version || kit.version}</dd>
+            </div>
+          )}
+          {kit.category && (
+            <div>
+              <dt>{t('category')}</dt>
+              <dd>{kit.category === 'other' ? t('other') : kit.category}</dd>
+            </div>
+          )}
+        </dl>
+      </section>
+    </div>
   );
 }
 
@@ -158,6 +236,7 @@ export function ConnectorDetailView({
   kit,
   detail,
   autoChannel,
+  access,
   localKit,
   localDetail,
   localKitsReady,
@@ -185,6 +264,9 @@ export function ConnectorDetailView({
   onCancel,
   onOpenAuthorization,
   beingAccess,
+  beingName,
+  independent,
+  onToggleAccess,
   onRestoreConnection,
   tools,
   toolsLoading,
@@ -199,6 +281,7 @@ export function ConnectorDetailView({
   kit: HomeConnectorCatalogItem;
   detail: HomeConnectorDetail;
   autoChannel?: ReactNode;
+  access?: ReactNode;
   localKit?: LocalKit;
   localDetail?: HomeLocalKitDetail;
   localKitsReady: boolean;
@@ -226,6 +309,9 @@ export function ConnectorDetailView({
   onCancel: () => void;
   onOpenAuthorization: () => void;
   beingAccess?: HomeConnectorBeingAccess;
+  beingName: string;
+  independent: boolean;
+  onToggleAccess: () => void;
   onRestoreConnection: (id: string) => void;
   tools?: HomeConnectorTool[];
   toolsLoading: boolean;
@@ -256,138 +342,24 @@ export function ConnectorDetailView({
   const flowError = flow && ['failed', 'needs_auth', 'expired'].includes(flow.status);
   const skills = detail.skills || [];
   const visibleSkills = skillsExpanded ? skills : skills.slice(0, 5);
-  const localTools = localKit?.tools ?? localDetail?.tools ?? [];
   useEffect(() => {
     setSkillsExpanded(false);
   }, [kit.release_id, accountId, installationId]);
   if (isLocalKit(kit))
     return (
-      <div className="connector-detail connector-local-detail">
-        <div className="connector-detail-heading">
-          <ConnectorIcon name={kit.name} iconURL={kit.icon_url} />
-          <div className="connector-detail-name">
-            <h3>{kit.name}</h3>
-            <div className="connector-runtime-tabs" aria-label={t('runtime')}>
-              <span className="connector-runtime-tab">{t('local')}</span>
-            </div>
-          </div>
-          <div className="connector-detail-actions">
-            {localKit ? (
-              <button
-                className="danger"
-                type="button"
-                onClick={() => onDeleteLocal(localKit)}
-                disabled={busy}
-              >
-                {t('uninstallLocalKit')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onInstallLocal}
-                disabled={busy || localPreparing || !localKitsReady || !localInstallAvailable}
-              >
-                {localPreparing ? t('preparing') : commonText('install')}
-              </button>
-            )}
-          </div>
-        </div>
-        {kit.description && <p className="connector-detail-description">{kit.description}</p>}
-        {localKit?.problem && (
-          <p className="form-error" role="alert">
-            {localKit.problem}
-          </p>
-        )}
-        {!localKit && !localInstallAvailable && (
-          <p className="field-help" role="status">
-            {kit.unavailable_reason ||
-              (localDetail?.bundle
-                ? t('thisAppCantBeInstalledRight')
-                : t('noInstallerAvailableForThisKit'))}
-          </p>
-        )}
-        <section className="connector-tools-section" aria-label={commonText('tools')}>
-          <h4>{commonText('tools')}</h4>
-          {!localKit && Boolean(localDetail?.tools.length) && (
-            <p className="field-help">{t('thesePublishedToolsAreAvailableAfter')}</p>
-          )}
-          {localTools.length ? (
-            <div className="connector-tools">
-              <button
-                className="connector-tools-toggle"
-                type="button"
-                aria-expanded={toolsExpanded}
-                onClick={() => setToolsExpanded((value) => !value)}
-              >
-                <span>{t('toolCount', { count: localTools.length })}</span>
-                <Icon
-                  className="connector-line-icon"
-                  name="chevron-down"
-                  aria-hidden="true"
-                  style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }}
-                />
-              </button>
-              {toolsExpanded && (
-                <ConnectorToolList<Pick<KitTool, 'name' | 'description'>>
-                  key={kit.release_id}
-                  tools={localTools}
-                  declared
-                  searchText={(tool) => `${tool.name} ${tool.description ?? ''}`}
-                  renderTool={(tool) => (
-                    <div className="connector-tool" role="listitem" key={tool.name}>
-                      <span>
-                        <strong>{tool.name}</strong>
-                        {tool.description && <small>{tool.description}</small>}
-                      </span>
-                    </div>
-                  )}
-                />
-              )}
-            </div>
-          ) : (
-            <p className="field-help">
-              {!localKitsReady
-                ? localKitsError
-                  ? t('localToolsUnavailable')
-                  : t('checkingLocalStatus')
-                : localKit
-                  ? t('thisKitDeclaresNoTools')
-                  : t('installThisKitToViewIts')}
-            </p>
-          )}
-        </section>
-        <section className="connector-info-section">
-          <h4>{t('info')}</h4>
-          <dl className="connector-info">
-            <div>
-              <dt>{t('installationStatus')}</dt>
-              <dd>
-                {!localKitsReady
-                  ? localKitsError
-                    ? t('localStatusUnavailable')
-                    : commonText('loading')
-                  : localKit
-                    ? localKit.problem
-                      ? t('localFileError')
-                      : t('installedLocally')
-                    : t('notInstalled')}
-              </dd>
-            </div>
-            {(localKit?.version || kit.version) && (
-              <div>
-                <dt>{t('version')}</dt>
-                <dd>{localKit?.version || kit.version}</dd>
-              </div>
-            )}
-            {kit.category && (
-              <div>
-                <dt>{t('category')}</dt>
-                <dd>{kit.category === 'other' ? t('other') : kit.category}</dd>
-              </div>
-            )}
-          </dl>
-        </section>
-      </div>
+      <LocalKitView
+        kit={kit}
+        localKit={localKit}
+        localDetail={localDetail}
+        localKitsReady={localKitsReady}
+        localKitsError={localKitsError}
+        localInstallAvailable={localInstallAvailable}
+        localPreparing={localPreparing}
+        onInstallLocal={onInstallLocal}
+        onDeleteLocal={onDeleteLocal}
+        busy={busy}
+        access={access}
+      />
     );
   return (
     <div className="connector-detail">
@@ -471,13 +443,11 @@ export function ConnectorDetailView({
           <div className="connector-accounts">
             {detail.accounts.map((item) => {
               const installed = accountInstallation(item, installations);
-              const accessDisabled = item.id === accountId && beingAccess?.enabled === false;
               const active =
                 item.status !== 'reauth_required' &&
                 item.usable &&
                 installed?.desired_state === 'enabled' &&
-                ['ready', 'degraded'].includes(installed.status) &&
-                !accessDisabled;
+                ['ready', 'degraded'].includes(installed.status);
               const label = active
                 ? commonText('connected')
                 : item.status === 'reauth_required'
@@ -486,7 +456,7 @@ export function ConnectorDetailView({
                     ? commonText('disconnected')
                     : !installed
                       ? t('awaitingActivation')
-                      : installed.desired_state === 'disabled' || accessDisabled
+                      : installed.desired_state === 'disabled'
                         ? t('awaitingConnection')
                         : statusLabel(installed.status);
               return (
@@ -518,23 +488,20 @@ export function ConnectorDetailView({
                         : t('reconnect')}
                     </button>
                   )}
-                  {item.usable &&
-                    installed &&
-                    (installed.desired_state === 'disabled' || accessDisabled) && (
-                      <button
-                        type="button"
-                        className="connector-account-connect"
-                        onClick={() => onRestoreConnection(installed.id)}
-                        disabled={busy || toolsLoading}
-                      >
-                        {t('connectAccount')}
-                      </button>
-                    )}
+                  {item.usable && installed && installed.desired_state === 'disabled' && (
+                    <button
+                      type="button"
+                      className="connector-account-connect"
+                      onClick={() => onRestoreConnection(installed.id)}
+                      disabled={busy || toolsLoading}
+                    >
+                      {t('connectAccount')}
+                    </button>
+                  )}
                   {detail.pairing === 'weixin_qr' &&
                     item.usable &&
                     item.status !== 'reauth_required' &&
-                    installed?.desired_state === 'enabled' &&
-                    !accessDisabled && (
+                    installed?.desired_state === 'enabled' && (
                       <button
                         type="button"
                         className="connector-account-connect"
@@ -568,6 +535,28 @@ export function ConnectorDetailView({
               </button>
             )}
           </div>
+        </section>
+      )}
+      {account && installation && (
+        <section>
+          <AppPermissionHeader
+            disabled={busy || toolsLoading || enablingAll}
+            onRefresh={() => onLoadTools(installation.id, true)}
+          />
+          {beingAccess && (
+            <AccountAccess
+              key={JSON.stringify([installation.id, account.id, beingAccess.being_profile_id])}
+              account={account}
+              installation={installation}
+              access={beingAccess}
+              being={beingName}
+              independent={independent}
+              busy={busy || toolsLoading || enablingAll || toolBusy.size > 0}
+              tools={tools}
+              onChange={onToggleAccess}
+              onToggle={onToggleTool}
+            />
+          )}
         </section>
       )}
       {autoChannel}
@@ -688,91 +677,52 @@ export function ConnectorDetailView({
           </div>
         )}
       {connected && installationId && (
-        <section className="connector-tools-section" aria-label={commonText('tools')}>
-          <div className="connector-section-heading">
-            <h4>{commonText('tools')}</h4>
-            <div className="connector-action-row">
-              {(onEnableAll || enablingAll) && (
-                <button
-                  type="button"
-                  disabled={busy || toolsLoading || enablingAll || toolBusy.size > 0}
-                  onClick={onEnableAll}
-                >
-                  {enablingAll ? t('enabling') : t('enableAll')}
-                </button>
-              )}
-              <button
-                type="button"
-                className="connector-refresh"
-                aria-label={t('refreshTools')}
-                onClick={() => onLoadTools(installationId, true)}
-                disabled={busy || toolsLoading || enablingAll}
-              >
-                <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+        <AppTools
+          expanded={toolsExpanded}
+          onToggle={() => setToolsExpanded((value) => !value)}
+          listId={installationId}
+          tools={tools}
+          enabledCount={tools?.filter((tool) => tool.enabled).length}
+          busy={busy || toolBusy.size > 0}
+          loading={toolsLoading}
+          error={toolsError}
+          onEnableAll={onEnableAll}
+          enablingAll={enablingAll}
+          warning={
+            tools?.some((tool) => tool.enabled && !tool.available) && (
+              <p className="field-help">{t('someEnabledToolsAreUnavailableCheck')}</p>
+            )
+          }
+          searchText={(tool) => `${tool.action} ${tool.export} ${tool.description}`}
+          renderTool={(tool) => (
+            <ConnectorToolRow
+              key={toolKey(tool)}
+              installationId={installationId}
+              tool={tool}
+              disabled={
+                busy ||
+                enablingAll ||
+                toolBusy.has(toolKey(tool)) ||
+                toolsLoading ||
+                !beingAccess ||
+                (!tool.enabled &&
+                  (!tool.account_authorized ||
+                    !beingAccess.enabled ||
+                    !account ||
+                    !installation ||
+                    !usableAccount(account, installation)))
+              }
+              onToggle={onToggleTool}
+            />
+          )}
+        >
           {!account?.usable && <p className="field-help">{t('accountExpired')}</p>}
           {installation && installation.desired_state !== 'enabled' && (
             <p className="field-help" role="status">
               {t('reconnectDisabledAccount')}
             </p>
           )}
-          <div className="connector-tools">
-            <button
-              className="connector-tools-toggle"
-              type="button"
-              aria-expanded={toolsExpanded}
-              onClick={() => setToolsExpanded((value) => !value)}
-            >
-              <span className={!tools && !toolsLoading ? 'form-error' : undefined}>
-                {tools
-                  ? t('enabledCount', {
-                      length: tools.filter((tool) => tool.enabled).length,
-                      length2: tools.length,
-                    })
-                  : toolsLoading
-                    ? t('loadingTools')
-                    : t('loadFailed')}
-              </span>
-              <Icon
-                className="connector-line-icon"
-                name="chevron-down"
-                aria-hidden="true"
-                style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }}
-              />
-            </button>
-            {toolsError && (
-              <p className="form-error" role="alert">
-                {toolsError}
-              </p>
-            )}
-            {toolsExpanded && tools?.some((tool) => tool.enabled && !tool.available) && (
-              <p className="field-help">{t('someEnabledToolsAreUnavailableCheck')}</p>
-            )}
-            {toolsExpanded && tools && tools.length > 0 && (
-              <ConnectorToolList
-                key={installationId}
-                tools={tools}
-                searchText={(tool) => `${tool.action} ${tool.export} ${tool.description}`}
-                renderTool={(tool) => (
-                  <ConnectorToolRow
-                    key={toolKey(tool)}
-                    installationId={installationId}
-                    tool={tool}
-                    disabled={
-                      busy ||
-                      enablingAll ||
-                      toolBusy.has(toolKey(tool)) ||
-                      (!tool.enabled && !tool.account_authorized)
-                    }
-                    onToggle={onToggleTool}
-                  />
-                )}
-              />
-            )}
-          </div>
-        </section>
+        </AppTools>
       )}
       <section className="connector-info-section">
         <h4 className="connector-apps-heading">

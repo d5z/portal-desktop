@@ -69,7 +69,7 @@ it('diagnoses local connections independently and persists read-only execution p
   const deepseek = adapter('deepseek');
   const probe = vi.fn(async () => { throw new Error('private transport details'); });
   codex.probe = async () => ({ name: 'Codex App Server', version: '1.2.3', loginCommand: "'/fixture/codex' 'login'" });
-  codex.permissionMode = () => 'full-access';
+  codex.supportsScopedExecution = () => true;
   deepseek.probe = probe;
   const bridge = new AgentBridge([codex, deepseek], file);
   codex.executionEnabled = () => bridge.executionEnabled('codex');
@@ -88,9 +88,30 @@ it('diagnoses local connections independently and persists read-only execution p
       { id: 'deepseek', diagnostic: 'error' },
     ]);
     expect(probe).toHaveBeenCalledTimes(1);
+    let internal = true;
+    network.internalExecutionEnabled = async () => internal;
+    network.setInternalExecution = async (_endpoint, allowed) => {
+      internal = allowed;
+    };
+    expect((await request('/internal', 'PATCH', { enabled: 'true' })).status).toBe(400);
+    expect((await request('/internal', 'PATCH', { enabled: false })).status).toBe(200);
+    expect((await (await request()).json())[0]).toMatchObject({
+      id: 'internal',
+      enabled: false,
+      canExecute: false,
+    });
+    expect(bridge.executionEnabled('codex')).toBe(true);
+    expect((await request('/internal', 'PATCH', { enabled: true })).status).toBe(200);
+    expect((await (await request()).json())[0]).toMatchObject({ enabled: true, canExecute: false });
     expect((await request('/codex', 'PATCH', { enabled: false }, 'https://foreign.test')).status).toBe(403);
     expect((await request('/codex', 'PATCH', { enabled: 'false' })).status).toBe(400);
+    const old = bridge.approvalSignal('codex', new AbortController().signal);
+    const other = bridge.approvalSignal('deepseek', new AbortController().signal);
     const saved = await request('/codex', 'PATCH', { enabled: false });
+    expect(old.aborted).toBe(true);
+    expect(other.aborted).toBe(false);
+    expect(() => bridge.approvalSignal('codex', new AbortController().signal)).toThrow();
+
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual({ id: 'codex', enabled: false });
     await expect(bridge.start('codex', '/project', 'task')).rejects.toMatchObject({ status: 403 });
@@ -99,9 +120,54 @@ it('diagnoses local connections independently and persists read-only execution p
     await reopened.loadSettings();
     expect(reopened.executionEnabled('codex')).toBe(false);
     expect(reopened.executionEnabled('deepseek')).toBe(true);
+    await bridge.setExecutionEnabled('codex', true);
+    expect(old.aborted).toBe(true);
+    expect(bridge.approvalSignal('codex', new AbortController().signal).aborted).toBe(false);
     expect((await request()).headers.get('Content-Type')).toMatch(/^application\/json/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+it('leaves the persisted choice and pending permission unchanged when the executor switch fails to save', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'executor-save-'));
+  const current = adapter('another-adapter');
+  const file = path.join(root, 'choices.json');
+  try {
+    const bridge = new AgentBridge([current], file);
+    const live = bridge.approvalSignal(current.id, new AbortController().signal);
+    await mkdir(file + '.tmp');
+    await expect(bridge.setExecutionEnabled(current.id, false)).rejects.toThrow();
+    expect(live.aborted).toBe(false);
+    expect(bridge.executionEnabled(current.id)).toBe(true);
+    await rm(file + '.tmp', { recursive: true });
+    await bridge.setExecutionEnabled(current.id, false);
+    expect(live.aborted).toBe(true);
+    await mkdir(file + '.tmp');
+    await expect(bridge.setExecutionEnabled(current.id, true)).rejects.toThrow();
+    const reopened = new AgentBridge([current], file);
+    await reopened.loadSettings();
+    for (const executor of [bridge, reopened]) {
+      expect(executor.executionEnabled(current.id)).toBe(false);
+      await expect(executor.start(current.id, root, 'blocked')).rejects.toThrow();
+      await expect(
+        executor.send(
+          {
+            id: 'original',
+            sceneId: '',
+            status: 'done',
+            createdAt: 1,
+            executor: current.id,
+            nativeId: 'run',
+          },
+          'blocked',
+        ),
+      ).rejects.toThrow();
+    }
+    expect(current.start).not.toHaveBeenCalled();
+    expect(current.send).not.toHaveBeenCalled();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('uses registered model catalogs for Being, task edits and session starts', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-models-')));
   const endpoint = 'fixture';
@@ -224,7 +290,7 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
     }
   });
   const codex = new CodexAdapter([process.execPath]);
-  codex.permissionMode = () => 'full-access';
+  codex.supportsScopedExecution = () => true;
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
   network.bridge = new AgentBridge([codex]);
   network.readTasks = async () => ({ endpoint: 'being', tasks: [] });
@@ -342,7 +408,7 @@ it('confirms a detached Codex turn only after acquiring its thread, without star
 
 it('keeps an acknowledged Codex turn running while native history catches up', async () => {
   const adapter = new CodexAdapter([process.execPath]);
-  adapter.permissionMode = () => 'full-access';
+  adapter.supportsScopedExecution = () => true;
   const thread = { id: 'owned', cwd: '/fixture', turns: [], createdAt: 1, updatedAt: 1, status: { type: 'idle' } };
   const turn = { id: 'new', status: 'inProgress', startedAt: 1, completedAt: null, items: [] };
   let history: 'unavailable' | 'live' | 'interrupted' | 'failed' = 'unavailable';
@@ -497,7 +563,7 @@ it('interrupts only the selected renderer turn and preserves the existing adapte
     method === 'turn/start' ? { turn: { id: 'turn', status: 'inProgress' } } as never : {} as never);
   const notify = vi.spyOn(JsonRpcProcess.prototype, 'notify').mockImplementation(() => {});
   const adapter = new CodexAdapter([process.execPath]);
-  adapter.permissionMode = () => 'full-access';
+  adapter.supportsScopedExecution = () => true;
   try {
     await workExecutors('being').codex.cancel('native', 'turn');
     expect(calls).toEqual([
@@ -517,6 +583,61 @@ it('interrupts only the selected renderer turn and preserves the existing adapte
     await expect(adapter.native(new Request('beings://codex/turn/interrupt', { method: 'POST', body: JSON.stringify({ threadId: 'native', turnId: 'previous-turn' }) }))).rejects.toMatchObject({ status: 409 });
     await expect(adapter.native(new Request('beings://codex/thread/backgroundTerminals/clean', { method: 'POST', body: JSON.stringify({ threadId: 'other' }) }))).rejects.toMatchObject({ status: 409 });
   } finally { adapter.close(); start.mockRestore(); request.mockRestore(); notify.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('only prompts once for a pending Codex delivery and never grants a conflicting or withdrawn request', async () => {
+  let rpc!: JsonRpcProcess;
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) { rpc = this; });
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async method =>
+    method === 'turn/start' ? { turn: { id: 'turn', status: 'inProgress' } } as never : {} as never);
+  const notify = vi.spyOn(JsonRpcProcess.prototype, 'notify').mockImplementation(() => {});
+  const socket = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('isolated'));
+  const adapter = new CodexAdapter([process.execPath]);
+  adapter.supportsScopedExecution = () => true;
+  const dialogs = new ApprovalDialogs(() => {});
+  const prompt = vi.fn((input: Parameters<typeof dialogs.request>[0]) => dialogs.request(input).then(answer => answer === true));
+  const bridge = new AgentBridge([adapter]);
+  adapter.approvalSignal = signal => bridge.approvalSignal(adapter.id, signal);
+  adapter.confirmApproval = prompt;
+  try {
+    await adapter.native(new Request('beings://codex/turn/start', { method: 'POST', body: JSON.stringify({
+      threadId: 'native', input: [{ type: 'text', text: 'work' }], approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox,
+    }) }));
+    const ask = (id: number, command = 'read') => rpc.serverRequest('item/commandExecution/requestApproval', {
+      threadId: 'native', turnId: 'turn', itemId: 'item', command, availableDecisions: ['accept', 'cancel'],
+    }, id);
+    const first = ask(1);
+    const approval = dialogs.current()!;
+    expect(approval).not.toHaveProperty('livePermissionMode');
+    expect(await ask(1)).toBeUndefined();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    dialogs.answer(approval.id, true);
+    expect(await first).toEqual({ decision: 'accept' });
+    expect(await ask(1)).toBeUndefined();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    const next = ask(2);
+    expect(dialogs.current()?.id).not.toBe(approval.id);
+    dialogs.answer(dialogs.current()!.id, false);
+    expect(await next).toEqual({ decision: 'cancel' });
+    const conflict = ask(3);
+    expect(await ask(3, 'changed')).toEqual({ decision: 'cancel' });
+    expect(await conflict).toBeUndefined();
+    expect(dialogs.current()).toBeNull();
+    const withdrawn = ask(4);
+    rpc.notification('serverRequest/resolved', { requestId: 4 });
+    expect(await withdrawn).toBeUndefined();
+    const revoked = ask(5);
+    const stale = dialogs.current()!.id;
+    await bridge.setExecutionEnabled(adapter.id, false);
+    await bridge.setExecutionEnabled(adapter.id, true);
+    expect(() => dialogs.answer(stale, true)).toThrow();
+    expect(await revoked).toEqual({ decision: 'cancel' });
+    expect(await ask(5)).toBeUndefined();
+    expect(dialogs.current()).toBeNull();
+  } finally {
+    adapter.close();
+    start.mockRestore(); request.mockRestore(); notify.mockRestore(); socket.mockRestore();
+  }
 });
 
 it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the project on the shared control socket', async () => {
@@ -551,7 +672,7 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
   await symlink(target, socket);
   vi.stubEnv('CODEX_HOME', home);
   const adapter = new CodexAdapter([process.execPath]);
-  adapter.permissionMode = () => 'full-access';
+  adapter.supportsScopedExecution = () => true;
   try {
     await expect(adapter.start('/work', 'Run this')).resolves.toBe('native-thread');
     expect(calls.find(call => call.method === 'thread/start')?.params).toMatchObject({ cwd: '/work', projectId: 'native-project', ephemeral: false });
@@ -561,7 +682,7 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
     await adapter.send('image-thread', '', 'agent_codex_image-thread:original');
     expect(calls.filter(call => call.method === 'turn/start').at(-1)?.params.input).toEqual([{type:'image',url:'data:image/png;base64,aGVsbG8='}]);
     const dialogs = new ApprovalDialogs(() => {});
-    adapter.confirmApproval = input => dialogs.request(input);
+    adapter.confirmApproval = input => dialogs.request(input).then(answer => answer === true);
     const peer = [...wss.clients][0];
     const ask = (id: string, action: string, extra = {}) => peer.send(JSON.stringify({ id, method: 'item/' + action + '/requestApproval',
       params: { threadId: 'native-thread', turnId: 'turn', itemId: 'operation', ...extra } }));
@@ -621,11 +742,11 @@ it('rejects external execution under per-tool approval while leaving history rea
 it('stops a DeepSeek turn if permission sync fails or Town permission changes', async () => {
   const { DeepSeekAdapter } = await import('../../desktop/main/agent-bridge/deepseek');
   const external = new DeepSeekAdapter('/missing');
-  external.permissionMode = () => 'full-access';
+  external.supportsScopedExecution = () => true;
   const call = vi.spyOn(external, 'call').mockResolvedValue({ result: { kind: 'error', text: 'cannot set permission' } });
   await expect(external.send('native', 'hello')).rejects.toThrow('cannot set permission');
   expect(call).toHaveBeenCalledTimes(1);
-  call.mockImplementation(async () => { external.permissionMode = () => 'supervised'; return { result: { kind: 'success' } } as never; });
+  call.mockImplementation(async () => { external.supportsScopedExecution = () => false; return { result: { kind: 'success' } } as never; });
   await expect(external.send('native', 'hello')).rejects.toMatchObject({ status: 409 });
   expect(call).toHaveBeenCalledTimes(2);
 });
@@ -659,7 +780,7 @@ it('honors the client command-execution switch even with full access', async () 
   const { CodexAdapter } = await import('../../desktop/main/agent-bridge/codex');
   const { DeepSeekAdapter } = await import('../../desktop/main/agent-bridge/deepseek');
   for (const external of [new CodexAdapter([]), new DeepSeekAdapter('/missing')]) {
-    external.permissionMode = () => 'full-access';
+    external.supportsScopedExecution = () => true;
     external.allowExec = () => false;
     await expect(external.start('/a', 'write')).rejects.toThrow('关闭命令执行');
     await expect(external.send('native', 'write')).rejects.toThrow('关闭命令执行');
@@ -672,8 +793,11 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   const home = await mkdtemp(path.join(os.tmpdir(), 'town-harness-'));
   const dialogs = new ApprovalDialogs(() => {});
   const adapter = new DeepSeekAdapter(home);
-  adapter.permissionMode = () => 'full-access';
-  adapter.confirmApproval = input => dialogs.request(input);
+  adapter.supportsScopedExecution = () => true;
+  const bridge = new AgentBridge([adapter]);
+  adapter.approvalSignal = signal => bridge.approvalSignal(adapter.id, signal);
+  const promptUser = vi.fn((input: Parameters<typeof dialogs.request>[0]) => dialogs.request(input).then(answer => answer === true));
+  adapter.confirmApproval = promptUser;
   let requestId = '';
   let prompt: unknown;
   const decisions = new Map<string, unknown>();
@@ -722,6 +846,32 @@ it('answers the original DeepSeek approval on its authenticated event stream and
       dialogs.answer(dialogs.current()!.id, allow);
       await vi.waitFor(() => expect(decisions.get(id)).toEqual({ kind: 'result', value: allow ? 'allowed-once' : 'rejected' }));
     }
+    ask('allow');
+    ask('duplicate');
+    await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('index.html'));
+    ask('duplicate');
+    ask('barrier', 'foreign');
+    await vi.waitFor(() => expect(decisions.get('barrier')).toEqual({ kind: 'next' }));
+    expect(promptUser).toHaveBeenCalledTimes(3);
+    expect(decisions.has('duplicate')).toBe(false);
+    frame({ type: 'waterfall', event: 'approval/request', eventId: 'duplicate', agentId: 'website', request: { toolName: 'write', callId: 'other' } });
+    await vi.waitFor(() => expect(decisions.get('duplicate')).toEqual({ kind: 'result', value: 'rejected' }));
+    expect(dialogs.current()).toBeNull();
+    frame({ type: 'waterfall', event: 'approval/request', eventId: 'mismatch', agentId: 'website', request: { toolName: 'read', callId: 'tool-1' } });
+    await vi.waitFor(() => expect(decisions.get('mismatch')).toEqual({ kind: 'result', value: 'rejected' }));
+
+    const journal = await adapter.read('website');
+    let resume!: () => void;
+    const lookup = vi.spyOn(adapter, 'read').mockImplementationOnce(() =>
+      new Promise(resolve => { resume = () => resolve(journal); }));
+    ask('revoked');
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    await bridge.setExecutionEnabled(adapter.id, false);
+    await bridge.setExecutionEnabled(adapter.id, true);
+    resume();
+    await vi.waitFor(() => expect(decisions.get('revoked')).toEqual({ kind: 'result', value: 'rejected' }));
+    expect(promptUser).toHaveBeenCalledTimes(3);
+    lookup.mockRestore();
     ask('withdraw');
     await vi.waitFor(() => expect(dialogs.current()?.title).toBe('DeepSeek Harness'));
     frame({ type: 'cancel', eventId: 'withdraw' });

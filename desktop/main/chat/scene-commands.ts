@@ -3,6 +3,7 @@ import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
 import type { Exclusive } from '../app/mutations';
 import type { ClientCommandRequest } from './client-server';
+import type { ApprovalPrompt } from './tool-approval';
 import type { ChatSessions } from './scene';
 
 const actions = localized(
@@ -29,12 +30,15 @@ export function createSceneCommand(
   exclusive: Exclusive,
   currentEndpoint: () => string | undefined,
   changed: (endpoint: string, open: boolean, activeChanged: boolean) => void,
+  revision: () => string,
+  confirm: (input: ApprovalPrompt) => Promise<boolean>,
 ) {
-  return (request: ClientCommandRequest, signal: AbortSignal) =>
-    exclusive(async () => {
+  return async (request: ClientCommandRequest, signal: AbortSignal) => {
+    const subject = revision();
+    const result = await exclusive(async () => {
       signal.throwIfAborted();
       const { endpoint, sceneId, args } = request;
-      if (!sessions || endpoint !== currentEndpoint())
+      if (!sessions || endpoint !== currentEndpoint() || subject !== revision())
         throw new Error(t('connectToThisClientsBeingFirst'));
       const scenes = sessions.list(endpoint);
       const main = scenes[0].scene_id;
@@ -102,6 +106,43 @@ export function createSceneCommand(
         if (!scene) throw new Error(t('conversationNotFoundOnThisDevice'));
         return JSON.stringify(describe(scene));
       }
+      if (operation === 'delete') {
+        if (targetId === main) throw new Error(t('cannotDeleteTheMainConversation'));
+        const scene = scenes.find((row) => row.scene_id === targetId);
+        const version = sessions.removalVersion(endpoint, targetId, subject);
+        if (!scene || !version) throw new Error(t('conversationNotFoundOnThisDevice'));
+        await sessions.checkPending(endpoint, targetId);
+        const active = sessions.current(endpoint).scene_id === targetId;
+        // Wait for the decision outside the mutation queue.
+        return async () => {
+          signal.throwIfAborted();
+          const allowed = await confirm({
+            title: t('removeConversationTitle'),
+            removal: { kind: 'scene' },
+            message: t('removeConversationImpact'),
+            detail: [
+              t('conversationSource', { id: JSON.stringify(main) }),
+              JSON.stringify(scene.scene_meta.scene_label),
+              JSON.stringify(targetId),
+              ...(active ? [t('returnToMain')] : []),
+            ].join('\n'),
+            signal,
+          });
+          if (!allowed) return JSON.stringify({ cancelled: true });
+          return exclusive(async () => {
+            signal.throwIfAborted();
+            if (
+              endpoint !== currentEndpoint() ||
+              sessions.list(endpoint)[0].scene_id !== main ||
+              sessions.removalVersion(endpoint, targetId, revision()) !== version
+            )
+              throw new Error(t('conversationChanged'));
+            await sessions.remove(endpoint, targetId, signal);
+            changed(endpoint, false, active);
+            return JSON.stringify({ scene_id: targetId, deleted: true });
+          });
+        };
+      }
       const previous = sessions.current(endpoint);
       const open = operation === 'select' || (operation === 'create' && input.activate === true);
       let result;
@@ -109,10 +150,7 @@ export function createSceneCommand(
       else if (operation === 'select') result = describe(sessions.select(endpoint, targetId));
       else if (operation === 'update')
         result = describe(await sessions.rename(endpoint, targetId, name));
-      else {
-        await sessions.remove(endpoint, targetId);
-        result = { scene_id: targetId, deleted: true };
-      }
+      else throw new Error(t('unknownSceneAction'));
       const current = sessions.current(endpoint);
       changed(
         endpoint,
@@ -122,4 +160,6 @@ export function createSceneCommand(
       );
       return JSON.stringify(open ? { ...result, selected: true } : result);
     });
+    return typeof result === 'function' ? result() : result;
+  };
 }

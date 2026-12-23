@@ -13,7 +13,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions,
   return createCoordinator(state, options, (local, hooks) => {
     const stream: Partial<StreamRuntime> = {
       isBusy: () => false, replyCompletedAt: () => 0, isSceneStreaming: () => false,
-      activeAutonomousOrigin: () => undefined, restoreSceneHistory: async () => {}, settleHistoryReply() {},
+      activeAutonomousOrigin: () => undefined, restoreSceneHistory: async () => {}, settleReply: () => undefined,
       captureSendSnapshot: () => ({ draft: local.draft, files: local.files || [] }),
       prepareSend: async () => true,
       ...makeStream(local, hooks),

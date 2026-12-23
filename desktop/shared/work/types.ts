@@ -21,6 +21,8 @@ export interface WorkImportCatalog extends WorkImportSelection {
   agents: NonNullable<WorkSnapshot['agents']>;
 }
 export interface WorkSnapshot extends SceneTaskSnapshot {
+  connectionRevision?: string;
+  approvalRevision?: string;
   splits?: import('./split').WorkSplitView[];
   projects: WorkProject[];
   goals?: import('./domain').WorkGoal[];

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdtemp, mkdir, readFile, realpath, writeFile, rm, symlink, stat } from 'node:fs/promises';
@@ -12,7 +13,6 @@ import { publicSceneTasks } from '../../desktop/main/subagent/tasks';
 import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { workTaskList, workThreads } from '../../desktop/shared/work/view';
-import type { PermissionMode } from '../../desktop/shared/security';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import { workCompletion, type WorkStage } from '../../desktop/shared/work/domain';
 
@@ -90,6 +90,37 @@ it('runs independent tasks in separate persistent directories and starts standal
     expect((await restarted.snapshot()).tasks).toEqual([]);
     expect(posts).toHaveLength(3);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('uses the host default for new internal tasks without registering a project',async()=>{
+  const directory=await realpath(await mkdtemp(path.join(os.tmpdir(),'default-task-')));
+  const endpoint='fixture';
+  const scene='current';
+  const posts:string[]=[];
+  let workspace=path.join(directory,'first');
+  const runtime=()=>({directory,endpoint,workspace,pid:7});
+  const work=new WorkNetwork(()=>'beings://desktop/',runtime,async(_url,init)=>{
+    posts.push(JSON.parse(String(init?.body)).workdir);
+    return Response.json({task_id:'sub_'+posts.length},{status:201});
+  });
+  work.sceneIds=()=>[scene];
+  work.readTasks=async()=>({endpoint,tasks:[],subagentReady:true});
+  const start=(extra:object={})=>work.handle(new Request('beings://desktop/api/subagent/tasks',{
+    method:'POST',headers:{'Content-Type':'application/json','X-Being-Endpoint':endpoint},body:JSON.stringify({brief:'Read',scene_id:scene,...extra}),
+  }));
+  try{
+    await Promise.all(['.portal-ready.json','.portal-work.json'].map(file=>writeFile(path.join(directory,file),JSON.stringify({pid:7,nonce:'fixture',port:9000,token:'fixture'}))));
+    await mkdir(workspace);
+    const first=workspace;
+    expect((await start()).status).toBe(201);
+    workspace=path.join(directory,'second');
+    expect((await start()).status).toBe(404);
+    await mkdir(workspace);
+    expect((await start()).status).toBe(201);
+    expect((await start({workdir:first})).status).toBe(403);
+    expect(posts).toEqual([first,workspace]);
+    expect((await work.snapshot()).projects).toEqual([]);
+  }finally{await rm(directory,{recursive:true,force:true})}
 });
 
 it('reports directory failures before dispatch and safely retries the same request', async () => {
@@ -409,6 +440,7 @@ it.each([false, true])('groups a synced Git worktree under its registered root u
   const unrelated = path.join(root, 'other', 'Town-Client');
   const connect = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+    network.confirmCommand = async () => true;
     network.readTasks = async () => ({ endpoint, tasks: [] });
     network.bridge = new AgentBridge([{ id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
       list: async () => ({ projects, tasks }), start: vi.fn(), read: vi.fn(), send: vi.fn(), cancel: vi.fn(), close() {} }]);
@@ -491,6 +523,7 @@ it('keeps a task while its native session is running outside Work', async () => 
   const endpoint = 'fixture';
   const task: SceneTask = { ...rootTask, id: 'agent_codex_native', nativeId: 'native', executor: 'codex', status: 'running' };
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
+  network.confirmCommand = async () => true;
   network.readTasks = async () => ({ endpoint, tasks: [] });
   const bridge = new AgentBridge([{ id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
     list: async () => ({ projects: [], tasks: [{ ...task }] }), start: vi.fn(), read: vi.fn(), send: vi.fn(), cancel: vi.fn(), close() {} }]);
@@ -524,6 +557,7 @@ it('renames projects by ID without changing directories, relationships, or rules
   const session = { ...rootTask, workdir: directory };
   const connect = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+    network.confirmCommand = async () => true;
     network.readTasks = async () => ({ endpoint, tasks: [session], subagentReady: true });
     network.readDetails = async () => [{ taskId: session.id, steps: [{ kind: 'message', at: 1, output: 'Original result' }] }];
     network.sceneIds = () => [scene];
@@ -536,7 +570,8 @@ it('renames projects by ID without changing directories, relationships, or rules
   try {
     await mkdir(directory);
     const artifact = path.join(directory, 'result.txt');
-    await writeFile(artifact, 'Result bytes');
+    const content = Buffer.from('Result bytes');
+    await writeFile(artifact, content);
     const createGoal = await api('work/goals', 'POST', { title: 'Goal', outcome: '', acceptanceCriteria: [], status: 'active' });
     expect(createGoal.status, await createGoal.clone().text()).toBe(201);
     const goal = await createGoal.json();
@@ -547,7 +582,7 @@ it('renames projects by ID without changing directories, relationships, or rules
     await ledger.update(endpoint, data => {
       data.items.find(row => row.id === item.id)!.runIds.push(session.id);
       data.results.push({ id: session.id, taskId: session.id, workItemId: item.id, status: 'done', at: 1, executor: 'internal',
-        sceneId: scene, title: 'Result', summary: 'Original result', files: [{ path: artifact, source: artifact, name: 'result.txt', sha256: 'fixture', bytes: 12 }] });
+        sceneId: scene, title: 'Result', summary: 'Original result', files: [{ path: artifact, source: artifact, name: 'result.txt', sha256: createHash('sha256').update(content).digest('hex'), bytes: content.length }] });
     });
     work = connect();
     const resource = 'subagent/projects/' + project.id;
@@ -675,13 +710,12 @@ it('creates independent named projects without granting directory access', async
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('applies live computer permissions to new Being deletions while preserving pending consent', async () => {
+it('requires a separate decision for each Being deletion, including non-cascading deletes', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-delete-consent-'));
   const endpoint = 'fixture';
-  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
+  let activeEndpoint = endpoint;
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint: activeEndpoint, directory }));
   network.readTasks = async () => ({ endpoint, tasks: [] });
-  let mode: PermissionMode = 'supervised';
-  network.permissionMode = () => mode;
   let answer!: (allowed: boolean) => void;
   const confirm = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
   network.confirmCommand = confirm;
@@ -694,36 +728,45 @@ it('applies live computer permissions to new Being deletions while preserving pe
     const first = await create('等待审批');
     const second = await create('下一笔操作');
     const pending = remove(first);
-    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), 1));
 
-    mode = 'full-access';
+    confirm.mockResolvedValueOnce(true);
     expect(JSON.parse(await remove(second))).toEqual({ id: second });
     expect((await read(second)).status).toBe(404);
     expect((await read(first)).status).toBe(200);
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledTimes(2);
     answer(false);
     expect(JSON.parse(await pending)).toEqual({ cancelled: true });
     expect((await read(first)).status).toBe(200);
 
     confirm.mockResolvedValueOnce(false);
     expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
-    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false);
+    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal));
     const goal = JSON.parse(await network.context('create-goal {"title":"网站发布"}'));
     const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ name: '产品官网', goal_id: goal.id })));
     confirm.mockResolvedValue(false);
     for (const command of [
       'delete-goal ' + JSON.stringify({ goal_id: goal.id, deleteProjects: true }),
       'delete-project ' + JSON.stringify({ project_id: project.id, deleteTasks: true }),
+      'delete-goal ' + JSON.stringify({ goal_id: goal.id }),
+      'delete-project ' + JSON.stringify({ project_id: project.id }),
       'set-agent {"agent_id":"codex","enabled":true}',
     ]) expect(JSON.parse(await network.context(command))).toEqual({ cancelled: true });
+    confirm.mockResolvedValue(true);
     expect(JSON.parse(await network.context('delete-goal ' + JSON.stringify({ goal_id: goal.id })))).toEqual({ id: goal.id });
     expect(JSON.parse(await network.context('delete-project ' + JSON.stringify({ project_id: project.id })))).toEqual({ id: project.id });
-    expect(confirm).toHaveBeenCalledTimes(5);
+    expect(confirm).toHaveBeenCalledTimes(10);
 
-    mode = 'supervised';
-    confirm.mockResolvedValueOnce(true);
+    confirm.mockImplementationOnce(async () => { activeEndpoint = 'another-being'; return true; });
+    await expect(remove(first)).rejects.toThrow();
+    activeEndpoint = endpoint;
+    expect((await read(first)).status).toBe(200);
+    const cancel = new AbortController();
+    confirm.mockImplementationOnce(async () => { cancel.abort(); return true; });
+    await expect(network.context('delete ' + JSON.stringify({ item_id: first }), cancel.signal)).rejects.toThrow();
+    expect((await read(first)).status).toBe(200);
     expect(JSON.parse(await remove(first))).toEqual({ id: first });
-    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true);
+    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), 1);
     expect((await read(first)).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -744,6 +787,7 @@ it('shares hierarchy-aware progress across Goal, Project, subtask and scene read
   const endpoint = 'fixture';
   const makeNetwork = () => {
     const work = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+    work.confirmCommand = async () => true;
     work.readTasks = async () => ({ endpoint, tasks: runs });
     work.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [] }));
     return work;
@@ -829,6 +873,7 @@ it('links existing tasks directly to multiple goals without changing task or pro
   let endpoint = 'one';
   const network = () => {
     const work = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+    work.confirmCommand = async () => true;
     work.readTasks = async () => ({ endpoint, tasks: [] });
     return work;
   };
@@ -905,6 +950,7 @@ it('creates an independent goal from a title and preserves the existing goal lif
   const endpoint = 'fixture';
   const connect = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+    network.confirmCommand = async () => true;
     network.readTasks = async () => ({ endpoint, tasks: [] });
     network.sceneIds = () => ['main'];
     return network;
@@ -962,6 +1008,7 @@ it('removes goals without deleting projects and lets project deletion keep or re
   const endpoint = 'fixture';
   const connect = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+    network.confirmCommand = async () => true;
     network.readTasks = async () => ({ endpoint, tasks: [] });
     return network;
   };
@@ -1005,6 +1052,7 @@ it('deletes a goal and its projects in one commit after their active tasks finis
   const run: SceneTask = { ...rootTask, status: 'running' };
   const connect = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+    network.confirmCommand = async () => true;
     network.readTasks = async () => ({ endpoint, tasks: [run] });
     return network;
   };
@@ -1534,7 +1582,7 @@ it('exposes project creation and context through real resources and authorizes o
     expect(snapshot.projects).toEqual([project]);
     network.confirmCommand = vi.fn().mockResolvedValue(false);
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`))).toEqual({ cancelled: true });
-    network.permissionMode = () => 'full-access';
+    vi.mocked(network.confirmCommand).mockResolvedValue(true);
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`)).project).toEqual(project);
     network.chooseProject = vi.fn().mockResolvedValue(null);
     const aborted = new AbortController(); aborted.abort();
@@ -1555,7 +1603,7 @@ it('exposes project creation and context through real resources and authorizes o
     }
     const external = JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`));
     expect(external.project.directory).toBe(externalDirectory);
-    expect(network.confirmCommand).toHaveBeenCalledOnce();
+    expect(network.confirmCommand).toHaveBeenCalledTimes(3);
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: true });
     const invalid = await network.handle(new Request('beings://desktop/api/subagent/projects', { method: 'POST', headers: { 'X-Being-Endpoint': 'one', 'Content-Type': 'application/json' }, body: '{"directory":"relative"}' }));
     expect(invalid.status).toBe(400);
@@ -1728,6 +1776,161 @@ it.each([409, 503])('allows a manual stop retry after HTTP %i without reporting 
     .toEqual(Array(2).fill('beings://desktop/api/subagent/tasks/sub_root/cancel'));
 });
 
+it('keeps Work callbacks and unowned files separate across subjects sharing an address', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-owner-'));
+  const endpoint = 'one',
+    ledgerPath = path.join(directory, 'work-projects', 'items');
+  const launch = { pid: 3, nonce: 'local' };
+  let subject = 'new';
+  const sent: string[] = [];
+  const network = new WorkNetwork(
+    () => 'beings://desktop/',
+    () => ({ directory, endpoint, pid: 3, subject }),
+    async (_, init) => {
+      sent.push(subject + ':' + JSON.parse(String(init?.body)).event_id);
+      return Response.json({ delivered: true });
+    },
+  );
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify(launch));
+    await writeFile(
+      path.join(directory, '.portal-work.json'),
+      JSON.stringify({ ...launch, port: 39001, token: 'fixture' }),
+    );
+    for (const owner of ['old', undefined]) {
+      const id = owner ?? 'unowned';
+      await new WorkItems(ledgerPath, undefined, owner).update(endpoint, (data) => {
+        data.results.push({
+          id,
+          taskId: 'agent_codex_' + id,
+          sceneId: 'room',
+          executor: 'codex',
+          status: 'done',
+          title: id,
+          summary: id,
+          at: 1,
+        });
+      });
+    }
+    await network.collectResults();
+    expect(sent).toEqual([]);
+    expect((await network.snapshot()).results?.entries).toEqual([]);
+    subject = 'old';
+    await network.collectResults();
+    await network.collectResults();
+    expect(sent).toEqual(['old:old']);
+    expect((await new WorkItems(ledgerPath).read(endpoint)).results[0].delivered).toBeUndefined();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('quarantines legacy retry dates and preserves unknown Work receipts after reload', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-old-retry-'));
+  const endpoint = 'shared';
+  const launch = { pid: 7, nonce: 'local' };
+  const sent: string[] = [];
+  const ledgerPath = path.join(directory, 'work-projects', 'items');
+  const desktop = () => {
+    const network = new WorkNetwork(
+      () => 'beings://desktop/',
+      () => ({ directory, endpoint, pid: launch.pid }),
+      async (_, init) => {
+        sent.push(JSON.parse(String(init?.body)).event_id);
+        return Response.json({ delivered: true });
+      },
+    );
+    network.readTasks = async () => ({ endpoint, tasks: [] });
+    return network;
+  };
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify(launch));
+    await writeFile(
+      path.join(directory, '.portal-work.json'),
+      JSON.stringify({ ...launch, port: 39001, token: 'fixture' }),
+    );
+    for (const title of ['workflow', 'handoff', 'question']) {
+      const created = await desktop().handle(
+        new Request('beings://desktop/api/work/items', {
+          method: 'POST',
+          headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title }),
+        }),
+      );
+      expect(created.ok).toBe(true);
+    }
+    await new WorkItems(ledgerPath).update(endpoint, (data) => {
+      const callback = { delivered: false, error: 'lost response', retryAt: Date.now() - 1 };
+      const sceneId = 'room',
+        taskId = 'agent_codex_unknown';
+      const [workflow, handoff, question] = data.items;
+      workflow.workflow = {
+        sceneId,
+        workerTaskId: taskId,
+        reviewError: 'review unavailable',
+        callback,
+      };
+      handoff.handoff = {
+        id: 'review',
+        sceneId,
+        executor: 'being',
+        instruction: 'check',
+        kind: 'review',
+        status: 'armed',
+        callback: { ...callback, resultId: 'unknown' },
+      };
+      question.questions = [
+        {
+          id: 'answer',
+          prompt: 'ready?',
+          options: [],
+          status: 'answered',
+          answer: 'yes',
+          resume: { sceneId, taskId, callback },
+        },
+      ];
+      for (const id of ['unknown', 'fresh', 'preflight'])
+        data.results.push({
+          id,
+          taskId: 'agent_codex_' + id,
+          sceneId: 'room',
+          executor: 'codex',
+          status: 'done',
+          title: id,
+          summary: id,
+          at: 1,
+          ...(id !== 'fresh'
+            ? {
+                delivery: {
+                  error: 'unavailable',
+                  retryAt: Date.now() - 1,
+                  retryBeforeSend: id === 'preflight' || undefined,
+                },
+              }
+            : {}),
+        });
+    });
+    await desktop().collectResults();
+    await desktop().collectResults();
+    // Independent callbacks read capabilities concurrently. Require exact counts in either order.
+    expect.soft([...sent].sort()).toEqual(['fresh', 'preflight']);
+    const saved = await new WorkItems(ledgerPath).read(endpoint);
+    const [workflow, handoff, question] = saved.items;
+    for (const receipt of [
+      saved.results[0].delivery,
+      workflow.workflow?.callback,
+      handoff.handoff?.callback,
+      question.questions?.[0].resume?.callback,
+    ]) {
+      expect(receipt).toMatchObject({ unconfirmed: true });
+      expect(receipt?.retryAt).toBeUndefined();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('publishes the new Being’s callback while the previous Being’s delivery is pending', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-switch-callback-'));
   const ledgerPath = path.join(directory, 'work-projects', 'items');
@@ -1787,4 +1990,79 @@ it('recovers the final reply after the task list completes but the detail reques
   expect(work.error).toBe('');
   await work.refresh();
   expect(reads).toHaveBeenCalledTimes(3);
+});
+
+it('rejects stale Work approvals at commit and deletes exactly the last reviewed set', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-review-'));
+  const endpoint = 'stable';
+  let connectionRevision = 'first';
+  let approvalRevision = 'initial';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({endpoint,directory,connectionRevision,approvalRevision}));
+  network.readTasks = async () => ({endpoint,tasks:[]});
+  const call = async (command:string, input:object) => JSON.parse(await network.context(command+' '+JSON.stringify(input)));
+  const approve = vi.fn(async (_title:string, _detail:string) => true);
+  network.confirmCommand = approve;
+  try {
+    const goal = await call('create-goal',{title:'审核范围'});
+    const addProject = (name:string) => call('add-project',{name,goal_id:goal.id});
+    const {project} = await addProject('资料');
+    const addTask = (title:string) => call('create',{title,projectId:project.id});
+    const original = await addTask('原任务');
+    const direct = await call('create',{title:'单独关联',goalIds:[goal.id]});
+    const cascade = () => call('delete-goal',{goal_id:goal.id,deleteProjects:true});
+    const remove = () => call('delete-project',{project_id:project.id,deleteTasks:true});
+    approve.mockImplementationOnce(async (_,detail) => {
+      expect(detail).toContain('删除 3 条');
+      for (const row of [goal,project,original,direct]) expect(detail).toContain(row.id);
+      expect(detail).toContain('保留并解除目标关联');
+      await addProject('后来加入');
+      return true;
+    });
+    await expect(cascade()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => { await addTask('后来加入'); return true; });
+    await expect(remove()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => {
+      await call('rename-project',{project_id:project.id,name:'改名'});
+      return true;
+    });
+    await expect(remove()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => {
+      await call('update-goal',{goal_id:goal.id,outcome:'新版本'});
+      return true;
+    });
+    await expect(cascade()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => { connectionRevision='second'; return true; });
+    await expect(remove()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => { approvalRevision = 'changed'; return true; });
+    await expect(remove()).rejects.toThrow('重新核对');
+    const itemDelete = () => call('delete',{item_id:original.id});
+    approve.mockImplementationOnce(async () => {
+      await call('create',{title:'新子任务',parentId:original.id,projectId:project.id});
+      return true;
+    });
+    await expect(itemDelete()).rejects.toThrow('重新核对');
+    approve.mockResolvedValueOnce(false);
+    expect(await itemDelete()).toEqual({cancelled:true});
+    expect(approve.mock.calls.at(-1)?.[1]).toContain('新子任务');
+    approve.mockImplementationOnce(async () => {
+      await call('update',{item_id:original.id,description:'只改内容'});
+      return true;
+    });
+    await expect(itemDelete()).rejects.toThrow('重新核对');
+    const ephemeral = await addTask('单独删除');
+    approve.mockImplementationOnce(async () => {
+      expect(await call('delete',{item_id:ephemeral.id})).toEqual({id:ephemeral.id});
+      return true;
+    });
+    await expect(remove()).rejects.toThrow('重新核对');
+    const before = await network.snapshot();
+    expect(before.items).toHaveLength(4);
+    expect(before.projects).toHaveLength(2);
+    expect(await cascade()).toEqual({id:goal.id});
+    expect(approve.mock.calls.at(-1)?.[1]).toContain('删除 6 条');
+    const after = await network.snapshot();
+    expect(after.items).toMatchObject([{id:direct.id,goalIds:[]}]);
+    expect(after.projects).toHaveLength(0);
+    expect(after.goals).toHaveLength(0);
+  } finally { await rm(directory,{recursive:true,force:true}); }
 });

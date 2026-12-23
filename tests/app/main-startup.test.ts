@@ -15,7 +15,7 @@ vi.mock('electron', async () => {
     whenReady: () => ({ then: (ready: () => Promise<void>) => (fixture.startup = Promise.resolve().then(ready)) }),
   });
   Object.defineProperty(app, 'isPackaged', { get: () => fixture.packaged });
-  return { app, BrowserWindow: { getAllWindows: () => fixture.windows }, clipboard: {}, Notification: { isSupported: () => true }, ipcMain: { handle: vi.fn() }, net: { fetch: vi.fn() },
+  return { app, powerMonitor: new EventEmitter(), BrowserWindow: { getAllWindows: () => fixture.windows }, clipboard: {}, Notification: { isSupported: () => true }, ipcMain: { handle: vi.fn() }, net: { fetch: vi.fn() },
     dialog: { showErrorBox: vi.fn(), showMessageBox: vi.fn() }, nativeTheme: new EventEmitter(), nativeImage: {}, shell: { showItemInFolder: vi.fn() },
     safeStorage: { isEncryptionAvailable: () => true },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },

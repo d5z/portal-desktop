@@ -21,6 +21,26 @@ export class SceneQueueStore {
   private database?: Promise<IDBDatabase>;
   private memory = new Map<string, SavedSceneSend>();
   constructor(readonly endpoint: string) {}
+  static async hasPending(scope: string, sceneId: string) {
+    if (!globalThis.indexedDB) throw new Error('IndexedDB unavailable');
+    const store = new SceneQueueStore(scope);
+    const db = await store.open();
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const request = db.transaction('sends').objectStore('sends').openCursor();
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return resolve(false);
+          const row: SavedSceneSend = cursor.value;
+          if (row.endpoint === scope && row.scene.sceneId === sceneId) return resolve(true);
+          cursor.continue();
+        };
+      });
+    } finally {
+      db.close();
+    }
+  }
   private open() {
     return (this.database ||= new Promise<IDBDatabase>((resolve, reject) => {
       const indexed = (globalThis as typeof globalThis & { indexedDB?: IDBFactory }).indexedDB;

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
-import { desktopExecutable } from '../support/desktop.mjs';
+import { desktopExecutable, linkTestRuntime } from '../support/desktop.mjs';
+import {managedChat} from '../support/managed-chat.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'work-reads-'));
@@ -13,9 +16,11 @@ const profile = path.join(directory, 'profile');
 const workspace = path.join(directory, 'workspace');
 const stateDirectory = path.join(directory, 'state');
 const config = path.join(directory, 'portal.toml');
-const scene = 'fixture-scene';
+const scene = 'desktop-'+crypto.randomUUID();
+const chat=managedChat();
 const output = 'test-results/work/work-disclosure-network.json';
 const server = createServer((request, response) => {
+  if(chat.accepts(request))return chat.receive(request,response);
   if (request.url.includes('/api/stream/active')) { response.writeHead(204).end(); return; }
   response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ being_name: 'Work disclosure fixture', messages: [] }));
 });
@@ -37,12 +42,12 @@ sockets.on('connection', socket => {
   });
 });
 
-function call(name, args, sceneId = scene) {
+function invoke(name, args, meta) {
   const requestId = ++nextId;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { pending.delete(requestId); reject(new Error(`Portal tool timed out: ${name}`)); }, 12000);
     pending.set(requestId, message => { clearTimeout(timer); pending.delete(requestId); resolve(message); });
-    relay.send(JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/call', params: { name, arguments: args, ...(sceneId && { _meta: { scene_id: sceneId } }) } }));
+    relay.send(JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/call', params: { name, arguments: args, ...(meta && { _meta:meta }) } }));
   });
 }
 
@@ -74,38 +79,57 @@ const items = [target, { ...base(1), stage: 'in_progress', runIds: [pendingDeliv
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const endpoint = `http://127.0.0.1:${server.address().port}/fixture`;
+  const modulePath=path.join(directory,'scope.cjs');
+  await build({stdin:{contents:`export {permissionSubject} from './desktop/main/portal/service-record';
+    export {parseConnection} from './desktop/main/chat/connection';
+    export {workStorageKey} from './desktop/main/work/persist';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:modulePath});
+  const {permissionSubject,parseConnection,workStorageKey}=createRequire(import.meta.url)(modulePath);
+  const link=endpoint+'/?token=local-work-reads-fixture';
+  const subject=permissionSubject(parseConnection(link));
   const workDirectory = path.join(profile, 'work-projects', 'items');
   await Promise.all([mkdir(workspace), mkdir(stateDirectory), mkdir(workDirectory, { recursive: true })]);
+  await writeFile(path.join(profile,'chat-scene.json'),JSON.stringify({scene_id:scene}));
   const fixtureFile = path.join(workspace, 'evidence.txt');
   await writeFile(config, `name = "work-reads-fixture"\nworkspace = ${JSON.stringify(workspace)}\nkits_enabled = false\n[subagent]\nstate_dir = ${JSON.stringify(stateDirectory)}\n`);
   await writeFile(fixtureFile, 'proof');
-  await writeFile(path.join(workDirectory, createHash('sha256').update(endpoint).digest('hex') + '.json'), JSON.stringify({ items, since: now + 1000, pending: [], results: [
+  await writeFile(path.join(workDirectory, workStorageKey(endpoint,subject) + '.json'), JSON.stringify({ items, since: now + 1000, pending: [], results: [
     { id: failed, taskId: failed, workItemId: target.id, sceneId: scene, executor: 'internal', status: 'failed', title, summary: oldLog, at: now - 200 },
     { id: successful, taskId: successful, workItemId: target.id, sceneId: scene, executor: 'internal', status: 'done', title,
       summary: deliveryText, at: now - 100, deliveryVersion: 1, planVersion: 1,
       files: [{ name: 'evidence.txt', path: fixtureFile, source: fixtureFile, bytes: 5, sha256: createHash('sha256').update('proof').digest('hex') }] },
   ] }));
-  const task = (id, status) => ({ task_id: id, status, scene_id: null, session: id, brief_head: title, workdir: workspace,
+  const task = (id, status) => ({ permission_subject:subject,task_id: id, status, scene_id: null, session: id, brief_head: title, workdir: workspace,
     created_ms: now - 500, ended_ms: now - 100, error: status === 'failed' ? oldLog : undefined });
   await writeFile(path.join(stateDirectory, 'ledger.json'), JSON.stringify({ tasks: [task(failed, 'failed'), task(successful, 'done'), task(pendingDelivery, 'done')] }));
   await writeFile(path.join(stateDirectory, `task-${successful}.jsonl`), JSON.stringify({ kind: 'message', at: now - 110, output: longLog }) + '\n');
   await writeFile(path.join(stateDirectory, `task-${failed}.jsonl`), JSON.stringify({ kind: 'message', at: now - 210, output: oldLog }) + '\n');
 
+  await linkTestRuntime(profile);
   app = await launchDesktop({ executablePath: await desktopExecutable(), env: {
     ...process.env, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1',
   } });
   assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
   const page = await app.firstWindow();
   await page.waitForFunction(() => !!window.beings);
-  await page.evaluate(async ({ endpoint, workspace, config }) => {
+  await page.evaluate(async ({ link, workspace, config }) => {
     const { settings } = await window.beings.snapshot();
-    await window.beings.save({ ...settings, connectionLink: endpoint + '/?token=local-work-reads-fixture', workspace, portalConfigPath: config,
+    await window.beings.save({ ...settings, connectionLink: link, workspace, portalConfigPath: config,
       allowExec: true, kitsEnabled: false, permissionMode: 'full-access', autoStart: false, backgroundEnabled: false });
-  }, { endpoint, workspace, config });
+  }, { link, workspace, config });
   const deadline = Date.now() + 15000;
   while (!relay && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
   assert.ok(relay, 'Packaged Portal did not connect');
 
+  const call=(name,args)=>chat.step(page,args.operation||args.command,async meta=>{
+    const result=invoke(name,args,meta);
+    const approval=page.locator('#tool-approval-dialog[open]');
+    const prompt=await Promise.race([approval.waitFor().then(()=>true),result.then(()=>false)]);
+    if(prompt){
+      await approval.locator('[data-approval-action=allow]').click();
+      await approval.waitFor({state:'hidden'});
+    }
+    return result;
+  });
   async function read(resource, query, operation, args, status = 200) {
     const url = `beings://desktop${resource}${query ? '?' + new URLSearchParams(query) : ''}`;
     const responseEvent = page.waitForResponse(response => response.url() === url && response.request().method() === 'GET');
@@ -202,12 +226,15 @@ try {
   const help = await call('portal_work', { operation: 'task.create.help' });
   const example = JSON.parse(help.result.content[0].text).actions[0].toolExample.input;
   delete example.projectId;
-  const created = await call('portal_work', { operation: 'task.create', input: example }, null);
+  const input={ operation: 'task.create', input: example };
+  const unscoped=await invoke('portal_work',input);
+  assert.equal(unscoped.result?.isError,true);
+  const created = await call('portal_work',input);
   assert.equal(!!created.result?.isError, false, JSON.stringify(created));
   const createdItem = JSON.parse(created.result.content[0].text);
   assert.deepEqual(createdItem.acceptanceCriteria, example.acceptanceCriteria);
   assert.equal(createdItem.planHistory[0].source, 'being');
-  assert.equal(createdItem.sourceSceneId, undefined);
+  assert.equal(createdItem.sourceSceneId, scene);
   console.log(`PASS: packaged Portal tool and renderer Network agree on ${captures.length} responses, including scoped task summaries, UTF-8 pages, delivery and logs.`);
 } finally {
   await app?.close();

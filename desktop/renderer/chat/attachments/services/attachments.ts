@@ -14,6 +14,7 @@ import {
 } from './messages';
 export interface AttachmentTransfer {
   messageId?: string;
+  submittedText?: string;
   delivery?: 'pending' | 'sending' | 'accepted' | 'unknown' | 'failed' | 'cancelled';
 }
 export async function readParsed(
@@ -128,8 +129,8 @@ export async function prepareAttachments(input: {
       file.attachmentId = attachment.attachment_id;
       file.uploadProgress = { phase: 'complete', loaded: file.size, total: file.size };
       input.progress?.(file, file.uploadProgress);
-      file.base64 = '';
-      delete file.blob;
+      // Uploading a part is not a receipt for the message. The outbox owns
+      // the original bytes until delivery is confirmed or the user removes it.
       delete file.previewUrl;
       await save();
     }

@@ -92,6 +92,7 @@ export interface DesktopRequests {
   'beings:town': Desktop['town'];
   'beings:town-live': Desktop['townLive'];
   'beings:town-reconnect': Desktop['reconnectTown'];
+  'beings:town-pending': NonNullable<Desktop['pendingTownPosts']>;
   'beings:town-send': Desktop['sendTown'];
   'beings:town-auth': Desktop['townAuth'];
   'beings:town-pair': Desktop['pairTown'];
@@ -100,6 +101,8 @@ export interface DesktopRequests {
   'beings:town-token': Desktop['saveTownToken'];
   'beings:town-open': Desktop['openTownLink'];
 
+  'beings:local-tools': Desktop['localToolPermissions'];
+  'beings:set-local-tool': Desktop['setLocalToolEnabled'];
   'beings:kits': Desktop['localKits'];
   'beings:kit-delete': Desktop['deleteKit'];
   'beings:kit-import': Desktop['importKit'];
@@ -120,10 +123,34 @@ export interface DesktopRequests {
 
   'beings:confirmation-pending': Desktop['confirmationPending'];
   'beings:confirmation-answer': Desktop['answerConfirmation'];
+  'beings:answer-device-draft': Desktop['answerDeviceDraft'];
+  'beings:native-device-step': Desktop['nativeDeviceStep'];
+  'beings:request-recording': Desktop['requestRecording'];
+  'beings:finish-recording': Desktop['finishRecording'];
+  'beings:access-mode': Desktop['accessMode'];
+  'beings:change-access-mode': Desktop['changeAccessMode'];
+  'beings:device-permissions': Desktop['devicePermissions'];
+  'beings:change-device-permission': Desktop['changeDevicePermission'];
+  'beings:select-task-workspace': Desktop['selectTaskWorkspace'];
+  'beings:select-workspace': Desktop['selectWorkspace'];
+  'beings:workspace-permission': Desktop['workspacePermission'];
+  'beings:local-file-permissions': Desktop['localFilePermissions'];
+  'beings:import-workspace-file': (
+    id: string,
+    revision: number,
+    source: { path: string; size: number; modified: number },
+  ) => Promise<import('../security').WorkspaceCopyResult>;
+  'beings:save-file-rule': Desktop['saveFileRule'];
+  'beings:set-grant-blocked': Desktop['setGrantBlocked'];
+  'beings:saved-file-grants': Desktop['savedFileGrants'];
+  'beings:revoke-work-grant': Desktop['revokeWorkGrant'];
+  'beings:revoke-project-grant': Desktop['revokeProjectGrant'];
+  'beings:revoke-file-grant': Desktop['revokeFileGrant'];
+  'beings:waiting-permissions': Desktop['waitingPermissions'];
+  'beings:review-permission': Desktop['reviewPermission'];
   'beings:tool-approval-pending': Desktop['toolApprovalPending'];
   'beings:tool-approval-answer': Desktop['answerToolApproval'];
   'beings:work-session-directory': Desktop['prepareWorkSessionDirectory'];
-  'beings:tool-approval-mode': Desktop['setToolApprovalMode'];
   'beings:scene-tasks': Desktop['sceneTasks'];
   'beings:subagent-task-details': Desktop['subagentTaskDetails'];
   'beings:recent-chat-history': Desktop['recentChatHistory'];
@@ -151,6 +178,8 @@ export type DesktopResult<K extends keyof DesktopRequests> = Awaited<
 
 /** Main-to-preload notifications. Each tuple contains only the public payload. */
 export interface DesktopEvents {
+  'beings:device-notice': [notice: import('../devices').DeviceNotice];
+  'beings:device-draft': [draft: import('../devices').DeviceDraft];
   'beings:locale-changed': [state: import('../i18n').HostLocale];
   'beings:browser-state': [state: BrowserState];
   'beings:confirmation-changed': [];
@@ -169,6 +198,7 @@ export interface DesktopEvents {
   'beings:tool-approval': [approval: ToolApprovalView | null];
   'beings:town-live': [state: TownLiveState];
   'beings:update-state': [state: UpdateState];
+  'beings:access-mode-changed': [];
   'beings:work-blockers-changed': [];
   'beings:work-changed': [endpoint: string];
   'home-viewer:event': [event: ViewerEvent];

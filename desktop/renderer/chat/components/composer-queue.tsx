@@ -285,7 +285,13 @@ function QueueRow({
         : t('parsing');
     }
   }
-  const text = originalMessageText(item).trim();
+  const removed = item.queuePhase === 'removed';
+  const removeLabel = removed
+    ? t('removeLocalRecord')
+    : item.queuePhase === 'sending'
+      ? t('removeQueuedEntry')
+      : t('cancelQueuedMessage');
+  const text = removed ? item.text : originalMessageText(item).trim();
   const label =
     text.replace(/\s+/g, ' ') ||
     (imageCount ? t('imageCount', { imageCount }) : fileNames.join(listSeparator));
@@ -323,6 +329,7 @@ function QueueRow({
       <ComposerQueueContent
         text={text}
         summary={label}
+        notice={removed ? status : undefined}
         names={fileNames}
         position={index + 1}
         dragging={isDragging}
@@ -332,14 +339,14 @@ function QueueRow({
           (failed ? (
             <ErrorIndicator description={status} />
           ) : (
-            unconfirmed && (
+            (unconfirmed || removed) && (
               <span
                 className="composer-queue-status"
                 role="status"
                 title={status}
                 aria-label={status}
               >
-                {t('deliveryUnconfirmed')}
+                {removed ? t('removedConversation') : t('deliveryUnconfirmed')}
               </span>
             )
           ))
@@ -358,7 +365,7 @@ function QueueRow({
               : undefined
         }
       />
-      {status && !failed && !unconfirmed && (
+      {status && !failed && !unconfirmed && !removed && (
         <span className="composer-queue-announcement" role="status">
           {attachmentProgress || status}
         </span>
@@ -417,12 +424,9 @@ function QueueRow({
         {item.cancelQueued && (item.queuePhase !== 'sending' || !item.queueBusy) && (
           <button
             type="button"
-            data-warm-tooltip={
-              item.queuePhase === 'sending' ? t('removeQueuedEntry') : t('cancelQueuedMessage')
-            }
+            data-warm-tooltip={removeLabel}
             aria-label={t('queueAction', {
-              action:
-                item.queuePhase === 'sending' ? t('removeQueuedEntry') : t('cancelQueuedMessage'),
+              action: removeLabel,
               label,
             })}
             disabled={item.queueBusy && item.queuePhase !== 'preparing'}

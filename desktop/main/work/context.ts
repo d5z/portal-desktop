@@ -1,4 +1,5 @@
 import { t } from '../locales/work';
+import { t as workText } from '../../shared/locales/work';
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,15 +13,8 @@ import {
   workStatusSummary,
   workSubtaskProgress,
 } from '../../shared/work/domain';
-import {
-  workFallbackInstructions,
-  workPlanningInstructions,
-  workSceneInstructions,
-  workUsage as usage,
-  workCreationHint,
-  projectHints,
-} from './prompts';
-import { prepareWorkProjectDirectory } from './projects';
+import { workUsage as usage, workCreationHint, projectHints } from './prompts';
+import { prepareWorkProjectDirectory, workProjectName } from './projects';
 import { directoryProject } from '../agent-bridge/project-identity';
 import {
   workExecutors,
@@ -28,26 +22,18 @@ import {
   WorkSessionStartError,
 } from '../../shared/work/transport';
 import { briefBytes, checkWorkFiles, followUpBytes } from '../../shared/work/attachments';
-import { workCommands } from './commands';
+import { workCommandPayload, workCommands, workDocumentation } from './commands';
 import { subagentModels, workModelSelection } from './model-selection';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
 import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
 import { resultPage } from './queries/results';
-import { launchStatus, recoverLaunch } from './runs/dispatch';
+import { launchStatus, readLaunch } from './runs/dispatch';
 import { runResultPhase } from './runs/collection';
 import { projectRuleFields, projectGoal } from './routes/projects';
 import { launchNativeSession } from './runs/sessions';
 import type { WorkState } from './runtime';
-
-function workCommandPayload(raw: string) {
-  const json = raw.trim();
-  const value = JSON.parse(json.startsWith("'") && json.endsWith("'") ? json.slice(1, -1) : json);
-  const payload = typeof value === 'string' ? JSON.parse(value) : value;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload))
-    throw new AgentError(t('commandJsonRequired'), 400);
-  return payload;
-}
+import { internalLaunches, workDeletions, type WorkReview } from './permissions';
 
 function contextPage(ctx: WorkState, snapshot: string, offset: number, endpoint: string) {
   const saved = ctx.contexts.get(snapshot);
@@ -77,15 +63,17 @@ export async function workContext(
   id: string,
   signal?: AbortSignal,
   sceneId?: string,
+  review?: WorkReview,
 ) {
-  const endpoint = ctx.current().endpoint;
+  const { endpoint, connectionRevision } = ctx.current();
   if (!endpoint) throw new Error(t('connectABeingFirst'));
   if (/^work_[0-9a-f-]{36}$/.test(id)) id = 'read-item ' + JSON.stringify({ item_id: id });
   if (id.startsWith('context ')) {
     const page = workCommandPayload(id.slice('context '.length));
     return contextPage(ctx, page.snapshot, page.offset, endpoint);
   }
-  if (id === 'plan') return workPlanningInstructions;
+  const help = workDocumentation(id);
+  if (help !== undefined) return help;
   const separator = id.indexOf(' ');
   const command = separator < 0 ? id : id.slice(0, separator);
   if (
@@ -99,7 +87,7 @@ export async function workContext(
       (row) => row.id === id.slice('status '.length),
     );
     if (!item) throw new Error(t('taskMissing'));
-    return JSON.stringify(await recoverLaunch(ctx, endpoint, item));
+    return JSON.stringify(await readLaunch(ctx, endpoint, item));
   }
   if (id === 'goals' || id.startsWith('goal ') || /^goal_[0-9a-f-]{36}$/.test(id)) {
     const goalId = command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id;
@@ -115,42 +103,7 @@ export async function workContext(
     if (!response.ok) throw new Error(await response.text());
     return response.text();
   }
-  if (id === 'help' || id === '--help')
-    return JSON.stringify({
-      syntax: t('workContextHelp'),
-      scene: workSceneInstructions,
-      fallback: workFallbackInstructions,
-      example: t('workRunExample'),
-      cli: t('cliHelp'),
-      commands: workCommands(),
-      context: [
-        'plan',
-        'progress',
-        'goals',
-        'goal <goal_id>',
-        'projects',
-        'project <project_id>',
-        'agents',
-        t('directoryHelp'),
-        t('attachHelp'),
-        '<work_id> (task summary)',
-        'status <work_id> (dispatch receipt)',
-        'result <result_id>',
-        'results [work_id …]',
-        'context {snapshot,offset} (legacy)',
-        'models {executor}',
-        'share {item_id} (status draft; send via Town only when requested)',
-        'start-with-files {project_id?,executor?,modelSelection?,message?}; user selects attachments in the client',
-        'send-with-files {task_id,message?,modelSelection?}',
-        'steer-with-files {task_id,message?}',
-        'sessions',
-        'recent-artifacts',
-        'contacts',
-        'open-codex {task_id}',
-        'delivery-file {item_id,resultId,source} (preview link)',
-        'reveal-file {item_id,resultId,source}',
-      ],
-    });
+
   if (id === 'contacts') {
     const response = await ctx.host.contactDirectory(signal ?? new AbortController().signal);
     if (!response.ok) throw new Error(await response.text());
@@ -181,6 +134,7 @@ export async function workContext(
     const dataURL = async (file: File) =>
       `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString('base64')}`;
     const transport: typeof fetch = (url, init) => {
+      if (ctx.current().endpoint !== endpoint) throw new AgentError(t('connectionChanged'), 409);
       const request = new Request(url, { ...init, signal });
       return new URL(request.url).hostname === 'desktop'
         ? ctx.host.handle(request)
@@ -336,7 +290,6 @@ export async function workContext(
       return encodeURIComponent(value);
     });
     const url = new URL(pathname, 'beings://desktop');
-    let deletionScope = '';
     if (spec.method === 'DELETE') {
       for (const [key, value] of Object.entries(body)) {
         if (!spec.query?.includes(key))
@@ -344,29 +297,31 @@ export async function workContext(
         if (typeof value !== 'boolean') throw new AgentError(t('invalidCascadeOption'), 400);
         url.searchParams.set(key, String(value));
       }
-      if (command === 'delete-goal')
-        deletionScope =
-          (input.deleteProjects === true ? t('deleteGoalProjects') : t('keepGoalProjects')) + '\n';
-      if (command === 'delete-project')
-        deletionScope =
-          input.deleteTasks === true ? t('alsoDeleteTasksInThisProject') : t('moveToUnassigned');
-    }
-    if (spec.confirm) {
-      const livePermissionMode =
-        command === 'delete' ||
-        command === 'resolve-blocker' ||
-        (command === 'delete-goal' && !input.deleteProjects) ||
-        (command === 'delete-project' && !input.deleteTasks);
-      if (!livePermissionMode || ctx.host.permissionMode() !== 'full-access') {
-        const allowed = await ctx.host.confirmCommand(
-          spec.confirm,
-          deletionScope + JSON.stringify(input, null, 2),
-          signal ?? new AbortController().signal,
-          livePermissionMode,
-        );
-        if (!allowed) return JSON.stringify({ cancelled: true });
-      }
-      if (signal?.aborted || ctx.current().endpoint !== endpoint)
+    } else if (spec.confirm) {
+      const retry =
+        command === 'retry' || (command === 'resolve-blocker' && input.action === 'retry');
+      const detail = (retry ? workText('retryRisk') + '\n' : '') + JSON.stringify(input, null, 2);
+      const allowed = review
+        ? await review.confirm(
+            spec.confirm,
+            detail,
+            undefined,
+            undefined,
+            retry ? 'retry' : 'impact',
+          )
+        : await ctx.host.confirmCommand(
+            spec.confirm,
+            detail,
+            signal ?? new AbortController().signal,
+          );
+      if (!allowed) return JSON.stringify({ cancelled: true });
+      if (review && !review.current()) throw new Error(t('cancelledOrChanged'));
+      const current = ctx.current();
+      if (
+        signal?.aborted ||
+        current.endpoint !== endpoint ||
+        current.connectionRevision !== connectionRevision
+      )
         throw new Error(t('cancelledOrChanged'));
     }
     if (spec.requiresScene) body.scene_id = commandScene;
@@ -393,19 +348,24 @@ export async function workContext(
       }
     }
     const hasBody = spec.method === 'PATCH' || spec.method === 'POST';
-    const operation = ctx.host.handle(
-      new Request(url, {
-        method: spec.method,
-        headers: {
-          'X-Being-Endpoint': endpoint,
-          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-          // Presence identifies a Being command even when its transport omits the scene.
-          'X-Work-Scene': commandScene || '',
-        },
-        body: hasBody ? JSON.stringify(body) : undefined,
-        signal,
-      }),
-    );
+    if (ctx.current().endpoint !== endpoint) throw new AgentError(t('connectionChanged'), 409);
+    const request = new Request(url, {
+      method: spec.method,
+      headers: {
+        'X-Being-Endpoint': endpoint,
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        // Presence identifies a Being command even when its transport omits the scene.
+        'X-Work-Scene': commandScene || '',
+      },
+      body: hasBody ? JSON.stringify(body) : undefined,
+      signal,
+    });
+    if (review && spec.method === 'DELETE') workDeletions.set(request, review);
+    if (review && (review.internalOnly || command === 'start')) {
+      const { submission, submissionId } = review;
+      internalLaunches.set(request, { submission, submissionId });
+    }
+    const operation = ctx.host.handle(request);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const response =
       command === 'run'
@@ -511,55 +471,8 @@ export async function workContext(
     return `[\n${entries.map((entry) => JSON.stringify(entry)).join(',\n')}\n]`;
   }
   if (command === 'add-project' || command === 'attach-directory') {
-    if (signal?.aborted) throw new Error(t('projectCreationCancelled'));
     const input = separator < 0 ? {} : workCommandPayload(id.slice(separator + 1));
-    const attach = command === 'attach-directory';
-    if (
-      attach &&
-      (typeof input.project_id !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(input.project_id))
-    )
-      throw new AgentError(t('projectIdRequired'), 400);
-    if (
-      input.create_directory !== undefined &&
-      (typeof input.create_directory !== 'boolean' || input.directory === undefined)
-    )
-      throw new AgentError(t('createDirectoryPath'), 400);
-    const goalId = attach ? undefined : await projectGoal(ctx, endpoint, input.goal_id);
-    const prepared =
-      input.directory !== undefined || attach
-        ? await prepareWorkProjectDirectory(input.directory, input.create_directory === true)
-        : undefined;
-    let directory = prepared?.directory;
-    if (prepared) {
-      if (
-        ctx.host.permissionMode() !== 'full-access' &&
-        !(await ctx.host.confirmCommand(
-          prepared.create ? t('createProjectDirectory') : t('registerProjectDirectory'),
-          prepared.directory,
-          signal ?? new AbortController().signal,
-          true,
-        ))
-      )
-        return JSON.stringify({ cancelled: true });
-    } else if (input.name === undefined) {
-      directory = (await ctx.host.chooseProject()) || undefined;
-      if (!directory && !signal?.aborted) return JSON.stringify({ cancelled: true });
-    }
-    if (signal?.aborted || ctx.current().endpoint !== endpoint)
-      throw new Error(t('projectCreationCancelled'));
-    const project = attach
-      ? await ctx.projects.attachDirectory(endpoint, input.project_id, directory, prepared)
-      : await ctx.projects.add(
-          endpoint,
-          { directory, name: input.name },
-          goalId,
-          undefined,
-          prepared,
-        );
-    return JSON.stringify({
-      project,
-      usage: project.directory ? projectHints.linked : projectHints.standalone,
-    });
+    return registerWorkProject(ctx, command === 'attach-directory', input, signal, review);
   }
   if (id.startsWith('directory ')) {
     const directory: unknown = JSON.parse(id.slice('directory '.length));
@@ -694,4 +607,99 @@ function pagedContext(ctx: WorkState, endpoint: string, id: string, text: string
   const token = randomUUID();
   ctx.contexts.set(token, { endpoint, taskId: id, text, expires: Date.now() + 600000 });
   return contextPage(ctx, token, 0, endpoint);
+}
+
+async function registerWorkProject(
+  ctx: WorkState,
+  attach: boolean,
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+  review?: WorkReview,
+) {
+  const runtime = ctx.current();
+  const { endpoint } = runtime;
+  const check = () => {
+    if (
+      !endpoint ||
+      signal?.aborted ||
+      !ctx.host.isCurrentRuntime(runtime) ||
+      (review && !review.current())
+    )
+      throw new Error(t('projectCreationCancelled'));
+  };
+  check();
+  const projectId = typeof input.project_id === 'string' ? input.project_id : '';
+  if (attach && !/^[A-Za-z0-9_-]{1,160}$/.test(projectId))
+    throw new AgentError(t('projectIdRequired'), 400);
+  if (review && !input.directory) throw new AgentError(t('absoluteProjectPath'), 400);
+  if (
+    input.create_directory !== undefined &&
+    (typeof input.create_directory !== 'boolean' || input.directory === undefined)
+  )
+    throw new AgentError(t('createDirectoryPath'), 400);
+  const goalId = attach ? undefined : await projectGoal(ctx, endpoint, input.goal_id);
+  const prepared =
+    input.directory !== undefined || attach
+      ? await prepareWorkProjectDirectory(input.directory, input.create_directory === true, check)
+      : undefined;
+  let directory = prepared?.directory;
+  if (prepared) {
+    const name = attach
+      ? projectId
+      : input.name === undefined
+        ? path.basename(prepared.directory) || prepared.directory
+        : workProjectName(input.name);
+    const registration =
+      review &&
+      (await ctx.projects.registration(
+        endpoint,
+        prepared,
+        review.submission,
+        attach ? projectId : '',
+        name,
+        goalId,
+        runtime.workspace,
+      ));
+    check();
+    const existing = registration?.project;
+    if (registration?.reused && existing) {
+      const { id, name, directory, goalId, createdAt } = existing;
+      return JSON.stringify({
+        project: { id, name, directory, goalId, createdAt },
+        usage: projectHints.linked,
+      });
+    }
+    const targetGoal = goalId || existing?.goalId;
+    const detail = [
+      t('projectReviewName', { name: JSON.stringify(existing?.name ?? name) }),
+      existing?.id,
+      targetGoal && t('projectReviewGoal', { id: JSON.stringify(targetGoal) }),
+      prepared.directory,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const message = prepared.create ? t('createProjectDirectory') : t('registerProjectDirectory');
+    const allowed = review
+      ? await review.confirm(message, detail, 'directory')
+      : await ctx.host.confirmCommand(message, detail, signal ?? new AbortController().signal);
+    if (!allowed) return JSON.stringify({ cancelled: true });
+    if (prepared.review) prepared.review.remember = allowed === 'always';
+  } else if (input.name === undefined) {
+    directory = (await ctx.host.chooseProject()) || undefined;
+    if (!directory && !signal?.aborted) return JSON.stringify({ cancelled: true });
+  }
+  check();
+  const project = attach
+    ? await ctx.projects.attachDirectory(endpoint, projectId, directory, prepared)
+    : await ctx.projects.add(
+        endpoint,
+        { directory, name: input.name },
+        goalId,
+        undefined,
+        prepared,
+      );
+  return JSON.stringify({
+    project,
+    usage: project.directory ? projectHints.linked : projectHints.standalone,
+  });
 }

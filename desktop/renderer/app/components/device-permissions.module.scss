@@ -1,0 +1,63 @@
+.group,
+.group fieldset,
+.editor {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.group {
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  h3:not(:first-child) {
+    margin-top: 16px;
+  }
+  .actions h3,
+  h4 {
+    margin: 0 auto 0 0;
+  }
+  button,
+  select {
+    min-height: 32px;
+    font-size: var(--font-xs);
+  }
+  select,
+  input[type='url'] {
+    min-width: 0;
+    max-width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    padding: 6px 8px;
+  }
+}
+.sites {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.actions,
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.actions select {
+  margin-right: auto;
+}
+.row,
+.editor {
+  margin-top: 10px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.row > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

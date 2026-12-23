@@ -2,7 +2,7 @@ import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { writeWorkJson } from './persist';
+import { workStorageKey, writeWorkJson } from './persist';
 import {
   newWorkGoalFields,
   workPrerequisites,
@@ -10,6 +10,7 @@ import {
   workRunQuestions,
   workStages,
   type WorkBlocker,
+  type WorkCallbackReceipt,
   type WorkGoal,
   type WorkGoalFields,
   type WorkGoalRevision,
@@ -267,15 +268,26 @@ export function workPlanVersion(
   };
 }
 
+// Earlier clients also scheduled retries after losing a response. A date alone
+// cannot prove the callback never left the client.
+function restoreReceipt(receipt?: Partial<WorkCallbackReceipt>) {
+  if (!receipt || receipt.delivered || receipt.retryAt === undefined || receipt.retryBeforeSend)
+    return;
+  delete receipt.retryAt;
+  receipt.unconfirmed = true;
+  receipt.error = t('receiptUnconfirmed');
+}
+
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
   private writing: Promise<unknown> = Promise.resolve();
   constructor(
     private directory: string,
     private onSaved?: (endpoint: string, previous: WorkData, current: WorkData) => void,
+    private readonly subject?: string,
   ) {}
   private file(endpoint: string) {
-    return path.join(this.directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
+    return path.join(this.directory, workStorageKey(endpoint, this.subject) + '.json');
   }
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
@@ -283,7 +295,12 @@ export class WorkItems {
       data = readFile(this.file(endpoint), 'utf8').then(
         (text) => {
           const saved = JSON.parse(text) as WorkData;
+          for (const result of saved.results)
+            if (!result.delivered) restoreReceipt(result.delivery);
           for (const item of saved.items) {
+            restoreReceipt(item.workflow?.callback);
+            restoreReceipt(item.handoff?.callback);
+            for (const question of item.questions ?? []) restoreReceipt(question.resume?.callback);
             // Earlier clients kept an accepted task closed when its requirements changed.
             const plan = item.planHistory?.at(-1);
             if (
@@ -324,12 +341,12 @@ export class WorkItems {
     }
     return data;
   }
-  update<T>(endpoint: string, change: (data: WorkData) => T) {
+  update<T>(endpoint: string, change: (data: WorkData) => T, beforeCommit?: () => void) {
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
       const value = await change(data);
-      await writeWorkJson(this.file(endpoint), data);
+      await writeWorkJson(this.file(endpoint), data, beforeCommit);
       this.loads.set(endpoint, Promise.resolve(data));
       this.onSaved?.(endpoint, previous, data);
       return value;

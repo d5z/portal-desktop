@@ -100,7 +100,9 @@ export interface WorkChatSource {
 }
 
 export interface WorkCallbackReceipt {
+  retryBeforeSend?: boolean;
   delivered: boolean;
+  unconfirmed?: boolean;
   error?: string;
   retryAt?: number;
 }
@@ -738,7 +740,7 @@ export interface WorkResult {
   delivered?: boolean;
   deferCallback?: boolean;
   executorFailure?: true;
-  delivery?: { error: string; retryAt?: number };
+  delivery?: Omit<WorkCallbackReceipt, 'delivered'> & { error: string };
   /** Direct callback state reported by the built-in Subagent ledger. */
   internalCallback?: import('../subagent/tasks').TaskCallbackState;
   /** Callback status shown with the work result, independent of review and read state. */

@@ -258,6 +258,7 @@ export function completeToolActivity(
         ? metadata.isError
         : entry.exitCode !== undefined && entry.exitCode !== 0;
   entry.resultDetail = bounded(detail);
+  if (typeof metadata.failure_code === 'string') entry.failureCode = metadata.failure_code;
   entry.nextAction = entry.error
     ? typeof metadata.next_action === 'string'
       ? bounded(metadata.next_action)

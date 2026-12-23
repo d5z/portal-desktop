@@ -33,6 +33,7 @@ import { AppearanceSettings } from './appearance-settings';
 import { GeneralSettings } from './general-settings';
 import { NotificationSettings } from './notification-settings';
 import { PortalSettings } from './portal-settings';
+import { LocalPermissions } from './local-permissions';
 import { ShortcutSettings } from './shortcut-settings';
 
 const baseSettingsTabs = localized(() => [
@@ -45,6 +46,12 @@ const baseSettingsTabs = localized(() => [
     icon: 'lucide-sliders-horizontal' as const,
   },
   { id: 'models', label: t('models'), group: 'workspace', icon: 'settings-models' as const },
+  {
+    id: 'permissions',
+    label: t('localPermissions'),
+    group: 'workspace',
+    icon: 'permission-shield' as const,
+  },
   {
     id: 'appearance',
     label: t('appearanceReading'),
@@ -109,6 +116,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const [connectorDetail, setConnectorDetail] = useState<SettingsDetail | null>(null);
   const [modelDetail, setModelDetail] = useState<SettingsDetail | null>(null);
   const [generalDetail, setGeneralDetail] = useState<'notifications' | null>(null);
+  const [executor, setExecutor] = useState('internal');
   const [modelBusy, setModelBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -126,6 +134,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     async (close = false, discard = false) => {
       if (busy) return false;
       if (close && app.hasConnectionDraft && !discard) {
+        console.info('[settings-close] unsaved');
         setConfirmClose(true);
         return false;
       }
@@ -139,8 +148,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         }
         if (app.town.pairing.open) return false;
       }
-      if (close) app.closeClientSettings();
-      else app.returnToClientSettings();
+      if (close) {
+        app.closeClientSettings();
+        console.info('[settings-close] closed');
+      } else app.returnToClientSettings();
       return true;
     },
     [app, busy, route],
@@ -165,21 +176,27 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   }, []);
   const pageScroll = useRef(new Map<string, number>());
 
+  const runtime = route === 'local-apps' ? 'local' : route === 'cloud-apps' ? 'cloud' : undefined;
   const routeTab =
-    route === 'connection'
-      ? app.connectionSettingsSection === 'subagent'
-        ? 'models'
-        : app.connectionSettingsSection
-      : route === 'diagnostics'
-        ? 'general'
-        : route === 'model'
+    route === 'local-apps' || route === 'cloud-apps'
+      ? 'apps'
+      : route === 'connection'
+        ? app.connectionSettingsSection === 'subagent'
           ? 'models'
-          : route;
+          : app.connectionSettingsSection
+        : route === 'diagnostics'
+          ? 'general'
+          : route === 'model'
+            ? 'models'
+            : route;
   useLayoutEffect(() => {
     if (routeTab) setTab(routeTab);
     if (routeTab === 'plugins') setPluginKind('dsh');
   }, [routeTab]);
   const activeTab = routeTab || tab;
+  useEffect(() => {
+    setExecutor('internal');
+  }, [app.snapshot?.settings.endpoint]);
   const portalConfigOpen =
     route === 'portal' && app.settingsOpen && app.connectionSettingsSection === 'portal';
   useEffect(() => {
@@ -203,7 +220,14 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
       : undefined;
   const detail: SettingsDetail | null =
     activeTab === 'apps'
-      ? connectorDetail
+      ? (connectorDetail ??
+        (runtime
+          ? {
+              id: runtime + '-apps',
+              title: runtime === 'local' ? t('localApps') : t('cloudApps'),
+              back: () => app.openLocalPermissions(),
+            }
+          : null))
       : activeTab === 'models'
         ? modelDetail
         : route === 'diagnostics'
@@ -270,7 +294,8 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     setGeneralDetail(null);
     setModelDetail(null);
     setTab(next);
-    if (next === 'portal') app.openPortalSettings();
+    if (next === 'permissions') app.openLocalPermissions();
+    else if (next === 'portal') app.openPortalSettings();
     else if (next === 'town') app.openTownSettings();
     else if (next === 'models') {
       app.subagentFromConnection = false;
@@ -285,6 +310,18 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     next?.();
   };
   const requestClose = (next?: () => void) => {
+    console.info(
+      '[settings-close] request',
+      JSON.stringify({
+        route: route || tab,
+        saving: app.saving,
+        pluginBusy,
+        modelBusy,
+        leaving,
+        busy,
+        draft: app.hasConnectionDraft,
+      }),
+    );
     if (busy) {
       if (next) app.toast(t('settingsAreBusyTryTheShortcut'));
       return;
@@ -341,15 +378,15 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               onChange={(event) => setTabQuery(event.target.value)}
             />
           </label>
-          <button
-            type="button"
-            id="close-client-settings"
-            className="close"
-            aria-label={t('closeSettings')}
-            disabled={busy}
-            onClick={close}
-          ></button>
         </div>
+        <button
+          type="button"
+          id="close-client-settings"
+          className="close"
+          aria-label={t('closeSettings')}
+          aria-disabled={busy || undefined}
+          onClick={close}
+        ></button>
         <div
           className="settings-tabs"
           role={visibleSettingsTabs.length ? 'tablist' : undefined}
@@ -382,7 +419,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                 }}
               >
                 <Icon name={item.icon} />
-                {item.label}
+                {item.id === 'permissions' ? t('permissions') : item.label}
               </button>
             </div>
           ))}
@@ -400,11 +437,15 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               <button
                 className="settings-page-back"
                 aria-label={
-                  detailId
-                    ? t('backToPlugins')
-                    : t('backToLabel', {
-                        label: settingsTabs.find((item) => item.id === activeTab)?.label,
+                  runtime && !connectorDetail
+                    ? t('backToLabel', {
+                        label: settingsTabs.find((item) => item.id === 'permissions')?.label,
                       })
+                    : detailId
+                      ? t('backToPlugins')
+                      : t('backToLabel', {
+                          label: settingsTabs.find((item) => item.id === activeTab)?.label,
+                        })
                 }
                 disabled={busy}
                 onClick={detailId ? backToPlugins : detail?.back}
@@ -416,6 +457,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {title}
             </h2>
           </div>
+          {busy && (
+            <p className="settings-busy" role="status">
+              {t('settingsInProgress')}
+            </p>
+          )}
           {confirmClose && (
             <div className="settings-unsaved" role="alert">
               <span>{t('closingWillDiscardYourUnsavedChanges')}</span>
@@ -530,6 +576,8 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {open && activeTab === 'work-agents' && (
                 <WorkAgentSettings
                   app={app}
+                  selected={executor}
+                  onSelect={setExecutor}
                   endpoint={app.snapshot?.settings.hasToken ? app.snapshot.settings.endpoint : ''}
                 />
               )}
@@ -554,6 +602,25 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   embedded
                   onBusyChange={setModelBusy}
                   onDetailChange={setModelDetail}
+                />
+              )}
+            </div>
+            <div
+              id="settings-panel-permissions"
+              role="tabpanel"
+              aria-labelledby="settings-tab-permissions"
+              hidden={activeTab !== 'permissions'}
+            >
+              {open && activeTab === 'permissions' && (
+                <LocalPermissions
+                  app={app}
+                  key={JSON.stringify([
+                    app.snapshot?.settings.endpoint,
+                    app.snapshot?.settings.being,
+                    app.snapshot?.settings.workspace,
+                    app.snapshot?.portal.pid,
+                    app.homeState?.contextVersion,
+                  ])}
                 />
               )}
             </div>
@@ -621,7 +688,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               hidden={activeTab !== 'apps'}
             >
               {open && activeTab === 'apps' && (
-                <ConnectorSettings model={app} onDetailChange={setConnectorDetail} />
+                <ConnectorSettings
+                  model={app}
+                  onDetailChange={setConnectorDetail}
+                  initialRuntime={runtime}
+                />
               )}
             </div>
           </div>

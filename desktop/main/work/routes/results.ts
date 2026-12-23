@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { verifiedDelivery } from '../deliveries';
 import { pluginWorkResult } from '../plugin-views';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { PluginWorkResultPage } from '../../../../plugins/sdk';
@@ -35,6 +36,7 @@ export async function resultRequest(
     if (resultPath[2] !== undefined) {
       const file = result.files?.[Number(resultPath[2])];
       if (!file) throw new AgentError(t('archivedFileNotFound'), 404);
+      await verifiedDelivery(file);
       return Response.json({ path: file.path }, { headers });
     }
     if (view === 'source') {

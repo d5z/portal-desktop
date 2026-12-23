@@ -26,6 +26,7 @@ export interface StreamOptions extends RuntimeOptions, HistoryOptions {
     options?: { queuedMessage?: Message },
   ): string;
   recoverScenes(details: { restarted: boolean }): Promise<void>;
+  activeSbsStream(): string | undefined;
   historyOwner(): StreamRuntime | null;
   completedReplyCursors: Map<string, number>;
   routeEvent(
@@ -34,6 +35,7 @@ export interface StreamOptions extends RuntimeOptions, HistoryOptions {
     settled: boolean,
     source: 'sse' | 'replay',
     proactive?: boolean,
+    autonomousOrigin?: string,
   ): boolean;
   finishRoutes(): void;
   routeReplay(data: ActiveStream): boolean;

@@ -15,12 +15,62 @@ const history: ClientHistory = {
   scenes: async () => [{ sceneId: 'a', messageCount: 2 }, { sceneId: 'b', label: '讨论', messageCount: 3, lastActive: '2026-09-21T00:00:00Z' }],
 };
 describe('client commands', () => {
+  it('only returns metadata when inspecting Work requests and never dispatches a command', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'work-inspection-'));
+    const file = path.join(directory, 'client.json');
+    const execute = vi.fn(async () => 'unexpected business invocation');
+    const log = vi.fn();
+    const server = new ClientCommandServer(file, () => 'fixture', execute, log);
+    try {
+      await server.start();
+      const { port, token } = JSON.parse(await readFile(file, 'utf8'));
+      const inspect = async (args: string, endpoint = 'fixture') => {
+        const response = await fetch(`http://127.0.0.1:${port}/command`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ endpoint, verb: 'work-inspect', args }),
+        });
+        const body = await response.json();
+        return body.error ? { error: body.error } : JSON.parse(body.text);
+      };
+      for (const query of ['help', '--help', 'cli', 'tool --help', 'cli goal', 'tool goal --help',
+        'tool project add --help', 'cli task delete --help', 'tool goal plan', 'plan']) {
+        expect(await inspect(query)).toEqual({ help: expect.any(String) });
+      }
+      for (const mode of ['tool', 'cli']) {
+        expect(await inspect(mode + ' project create --help')).toEqual(await inspect(mode + ' project add --help'));
+      }
+      const input = { directory, name: 'New project' };
+      expect(await inspect('tool project add --input ' + JSON.stringify(input))).toEqual({
+        command:'add-project '+JSON.stringify(input),
+      });
+      for (const query of ['tool project create --input {}', 'cli task delete --help extra', 'tool goal plan --input {}']) {
+        expect(await inspect(query)).toEqual({ error: expect.any(String) });
+      }
+      for (const [query, command] of [
+        ['tool project add --input {"name":"--help"}', 'add-project {"name":"--help"}'],
+        ['tool goal list', 'goals'],
+        ['cli task delete --input {"item_id":"row"}', 'delete {"item_id":"row"}'],
+        ['tool run start --input {}', 'run'],
+        ['tool goal get goal_1', 'goal goal_1'],
+        ['delete-goal {"goal_id":"row"}', 'delete-goal {"goal_id":"row"}'],
+      ]) expect(await inspect(query)).toEqual({ command });
+      expect(await inspect('private-argument', 'other')).toHaveProperty('error');
+      expect(log).toHaveBeenLastCalledWith(expect.objectContaining({
+        event:'client-command-failed',verb:'work-inspect',stage:'validate',status:409,
+      }));
+      const logged = JSON.stringify(log.mock.calls);
+      expect(logged).not.toContain(token);
+      expect(logged).not.toContain('private-argument');
+      expect(execute).not.toHaveBeenCalled();
+    } finally { await server.close(); await rm(directory, { recursive: true, force: true }); }
+  });
   it('returns allow-once through the actual HTTP approval channel without cancelling consent', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'client-approval-'));
     let shown!: () => void;
     const ready = new Promise<void>(resolve => { shown = resolve; });
     const dialogs = new ApprovalDialogs(view => { if (view) shown(); });
-    const approval = new ToolApproval(() => 'supervised', input => dialogs.request(input));
+    const approval = new ToolApproval(input => dialogs.request(input));
     const server = new ClientCommandServer(path.join(directory, 'client.json'), () => 'fixture', (request, signal) => approval.request(request, signal));
     try {
       await server.start();

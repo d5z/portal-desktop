@@ -1,6 +1,17 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  removeConversationTitle: { en: 'Remove one conversation?', zh: '移除 1 个对话？' },
+  removeConversationImpact: {
+    en: 'Remove this entry from the local list. This cannot be undone. Messages remain in the history for all conversations.',
+    zh: '仅从本机列表移除，无法撤销。消息仍可在全部对话的历史记录中查看。',
+  },
+  conversationSource: { en: 'Requested from the main conversation {id}', zh: '来自主对话 {id}' },
+  returnToMain: { en: 'The main conversation will open.', zh: '移除后将返回主对话。' },
+  conversationChanged: {
+    en: 'The conversation or connection changed. Check the list and confirm again.',
+    zh: '对话或连接已变化，请重新核对列表后再确认。',
+  },
   approvalCancelled: {
     en: 'Approval was canceled. The operation did not run.',
     zh: '审批调用已取消，操作未执行',
@@ -278,8 +289,8 @@ export const messages = {
     zh: '修改已有对话名称，保留对话 ID 和历史。',
   },
   removeAConversationFromThisDevices: {
-    en: 'Remove a conversation from this device’s list and keep its messages.',
-    zh: '从本机对话列表移除对话，保留历史消息。',
+    en: 'Remove one conversation from this device’s list after confirmation. Keep its messages.',
+    zh: '经本人逐次确认，从本机对话列表移除一个对话，保留历史消息。',
   },
   connectToThisClientsBeingFirst: {
     en: 'Connect to this client’s Being first.',
@@ -327,15 +338,145 @@ export const messages = {
   cannotRenameTheMainConversation: { en: 'Cannot rename the main chat.', zh: '主对话不能改名。' },
   cannotDeleteTheMainConversation: { en: 'Cannot delete the main chat.', zh: '主对话不能删除。' },
   invalidToolApprovalRequest: { en: 'Invalid tool approval request.', zh: '无效的工具审批请求' },
-  permissionsChanged: {
-    en: 'Permission mode changed. Check computer access permissions and retry.',
-    zh: '权限模式已更改，请检查电脑操作权限后重新发起操作',
-  },
   operationTooLong: {
     en: 'This operation is too long to display in full. Split it into smaller requests.',
     zh: '操作过长，无法完整展示审批内容，请拆分操作',
   },
+  batchFileAccess: {
+    en: 'Choose access for these file operations. Independent steps can continue if you decline an item.',
+    zh: '请选择本次任务需要的文件权限。拒绝某项后，其他独立获准的操作仍可继续。',
+  },
   toolApproval: { en: 'Tool approval', zh: '工具操作审批' },
+  readWorkAccess: { en: 'View Work records', zh: '查看事项' },
+  organizeWorkAccess: { en: 'Organize goals, projects and tasks', zh: '整理目标、项目和任务' },
+  dispatchWorkAccess: { en: 'Run project tasks', zh: '运行项目任务' },
+  exactWorkAccess: { en: 'Perform this Work action', zh: '处理这项工作' },
+  shellWorkAccess: { en: 'Work offline in this directory', zh: '在此目录离线工作' },
+  upgradeFolderRule: {
+    en: 'Always allow changes this folder from read-only to read and write in Local permissions for this Being.',
+    zh: '选择「始终允许」会将当前 Being 在「本机权限」中对此目录的设置从只读改为可读写。',
+  },
+  sandboxDirectories: {
+    en: 'Workspace  {root}\nWorking directory  {directory}',
+    zh: '工作区　{root}\n工作目录　{directory}',
+  },
+  workGrantTarget: { en: 'Scope  {target}', zh: '范围　{target}' },
+  allowWorkOperation: {
+    en: 'Allow Work to perform {operation} once?',
+    zh: '允许 Work 执行这一次「{operation}」操作吗？',
+  },
+  useSavedDirectory: {
+    en: 'Allow this task to use the approved directory?',
+    zh: '允许此任务使用已授权的目录吗？',
+  },
+  verifyChatMessage: {
+    en: 'Continue this task with the current permissions?',
+    zh: '允许此任务按现有权限继续吗？',
+  },
+  verifyFull: {
+    en: 'Full access is on. Programs can access other files and the network.',
+    zh: '完全访问已开启，程序可以访问其他文件和网络。',
+  },
+  verifyRead: { en: 'Read or search local files', zh: '读取或搜索本机文件' },
+  verifyWrite: { en: 'Create or modify local files', zh: '创建或修改本机文件' },
+  verifyCommand: { en: 'Run a program or send input to it', zh: '运行程序或向程序发送输入' },
+  verifyDispatch: { en: 'Start or continue a task on this computer', zh: '在本机启动或继续任务' },
+  verifyWork: { en: 'View or update work items', zh: '查看或处理事项' },
+  verifyDevice: { en: 'Access a device or local content', zh: '访问设备或本机内容' },
+  verifyExternal: {
+    en: 'Use a local tool or contact an external service',
+    zh: '使用本机工具或访问外部服务',
+  },
+  selectChatSource: {
+    en: 'Current conversation · “{summary}”',
+    zh: '当前对话「{summary}」',
+  },
+  offlinePlan: {
+    en: 'Allow this task to read and write files and run offline programs and scripts here, including after you confirm the plan. The command switch still applies.',
+    zh: '此任务可在该目录读写文件、离线运行程序和脚本。确认编排后继续有效，其他任务不会继承。关闭命令执行后不能运行命令。',
+  },
+  offlineSubmission: {
+    en: 'While processing this message, allow reading and writing workspace files and running offline programs and scripts from this directory. The command switch still applies.',
+    zh: '选择「此任务内允许」后，处理这条消息期间可在该目录读写文件、离线运行程序和脚本。关闭命令执行后不能运行命令。',
+  },
+  offlineTask: {
+    en: 'Allow this task to work offline in the directory below? It can read and write files and run programs and scripts there until this run ends. The command switch still applies.',
+    zh: '允许这次任务在下方目录离线工作吗？本次执行结束前，可在该目录读写文件、运行程序和脚本。关闭命令执行后不能运行命令。',
+  },
+  submittedChatSource: { en: 'From your message “{summary}”', zh: '来自你的消息「{summary}」' },
+  confirmReplacement: {
+    en: 'This will overwrite the existing content in “{target}”. Cancel to keep the file unchanged. Changes require a new review.',
+    zh: '将覆盖「{target}」中的已有内容。取消将保留原文件。文件或请求发生变化后须重新核对。',
+  },
+  replacementContent: { en: 'New content\n{content}', zh: '新内容\n{content}' },
+  replacementEdit: {
+    en: 'Original text\n{before}\n\nReplacement text\n{after}',
+    zh: '原文\n{before}\n\n替换为\n{after}',
+  },
+  replacementParameters: { en: 'Overwrite parameters\n{args}', zh: '覆盖参数\n{args}' },
+  allowNewFileOnly: {
+    en: 'Create “{target}”? An existing file will be kept unchanged.',
+    zh: '允许新建「{target}」吗？如已有同名文件，将停止交付并保留原件。',
+  },
+  reviewFileRead: { en: 'Allow reading this file?', zh: '允许读取这个文件吗？' },
+  reviewFileEdit: {
+    en: 'Allow reading and writing this file, including replacing its contents?',
+    zh: '允许读写这个文件并覆盖已有内容吗？',
+  },
+  allowReading: { en: 'Read “{target}” once?', zh: '允许本次读取「{target}」吗？' },
+  allowListing: {
+    en: 'List the contents of “{target}” once?',
+    zh: '允许本次查看「{target}」的目录内容吗？',
+  },
+  allowSearching: { en: 'Search “{target}” once?', zh: '允许本次搜索「{target}」吗？' },
+  allowAppending: { en: 'Append to “{target}” once?', zh: '允许本次向「{target}」追加内容吗？' },
+  allowCopying: {
+    en: 'Copy “{source}” to “{target}”? Existing files will be kept.',
+    zh: '允许将「{source}」复制到「{target}」吗？如已有同名文件，将保留原件。',
+  },
+  taskOperation: { en: 'Task {id}', zh: '任务 {id}' },
+  readPublicSite: {
+    en: 'Allow Being to read public pages on this website through Portal on this computer?',
+    zh: '允许 Being 通过本机 Portal 读取这个网站的公开网页吗？',
+  },
+  readPublicPage: {
+    en: 'Allow this task to read and recheck the same public page?',
+    zh: '允许本次任务读取和复查同一公开网页吗？',
+  },
+  taskPageRange: {
+    en: '{url}\nUp to {bytes} bytes per read. No local sign-in. Only same-origin redirects. Changing the URL or raising the limit requires approval.',
+    zh: '{url}\n每次最多读取 {bytes} 字节。不使用本机登录信息，仅允许同源跳转。更换网址或提高上限需重新确认。',
+  },
+  readWorkTask: {
+    en: 'Allow this task to read and recheck this Work task?',
+    zh: '允许本次任务读取和复查这项 Work 任务吗？',
+  },
+  readWorkGoal: {
+    en: 'Allow this task to read and recheck this Work goal?',
+    zh: '允许本次任务读取和复查这个 Work 目标吗？',
+  },
+  taskWorkRange: {
+    en: 'Task ID  {id}\nRead the latest task summary and progress only. Does not allow edits.',
+    zh: '任务标识　{id}\n仅可读取这项任务的最新摘要和进度，不能修改。',
+  },
+  taskGoalRange: {
+    en: 'Goal ID  {id}\nRead the latest goal details, linked projects, task summaries and progress. Does not allow edits.',
+    zh: '目标标识　{id}\n可读取该目标的最新详情、关联项目、任务摘要和进度，不能修改。',
+  },
+  operationTool: { en: 'Tool  {tool}', zh: '工具　{tool}' },
+  operationDescription: { en: 'Description  {description}', zh: '说明　{description}' },
+  operationWorkspace: { en: 'Workspace  {path}', zh: '工作目录　{path}' },
+  operationTarget: { en: 'Target  {target}', zh: '操作对象　{target}' },
+  operationDestination: { en: 'Destination  {path}', zh: '目标位置　{path}' },
+  operationArguments: { en: 'Arguments\n{args}', zh: '输入参数\n{args}' },
+  allowKitAction: {
+    en: 'Allow “{app}” to start if needed and run “{operation}” with these inputs?',
+    zh: '允许按需启动「{app}」并按所示参数执行「{operation}」吗？',
+  },
+  allowCustomAction: {
+    en: 'Allow “{app}” to run “{operation}” with these inputs?',
+    zh: '允许「{app}」按所示参数执行「{operation}」吗？',
+  },
   allowToolToRunThisOperation: {
     en: 'Allow {tool} to run this operation once?',
     zh: '允许 {tool} 执行这一次操作？',
@@ -359,10 +500,6 @@ export const messages = {
   localTool: {
     en: 'Local tool · May access the network or data outside the workspace\n\n',
     zh: '本机工具 · 可能访问网络或工作区外数据\n\n',
-  },
-  approvalExpired: {
-    en: 'Permission mode changed. Approval expired. Retry the operation.',
-    zh: '权限模式已更改，本次审批失效，请重新发起操作',
   },
 } as const;
 

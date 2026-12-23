@@ -3,6 +3,7 @@ import type { StreamContext } from './types';
 import { t as commonText } from '../../shared/locales/common';
 import { RunActivity } from '../models/run-activity';
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/chat/activity';
+import type { Run } from '../../shared/models/chat-activity';
 import type { Message } from '../models/chat';
 import { STALL_MS } from './recovery';
 
@@ -20,12 +21,12 @@ export function createStreamActivity(
     listen,
     visibilityState,
   } = scheduler;
-  function anchorRunToMessage(message: Message) {
-    if (!turn.run || turn.run.end || turn.run.sceneId !== message.sceneId) return;
-    const { progressMessageId } = turn.run;
-    const previous = state.items.find((item) => item.id === progressMessageId);
+  function anchorRunToMessage(message: Message, confirmedRun?: Run) {
+    const run = confirmedRun ?? turn.run;
+    if (!run || (!confirmedRun && run.end) || run.sceneId !== message.sceneId) return;
+    const previous = state.items.find((item) => item.id === run.progressMessageId);
     if (message.role === 'user' || previous?.kind !== 'message' || previous.role !== 'being')
-      turn.run.progressMessageId = message.id;
+      run.progressMessageId = message.id;
   }
   // Read-only projection shared by the transcript and scene list. Transport,
   // history and queue ownership remain with their existing event handlers.

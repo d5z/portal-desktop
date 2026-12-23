@@ -119,6 +119,18 @@ export function sceneItems(
     : items;
 }
 
+// A shared history view can display other scenes. A receipt needs the same
+// destination or a previously known alias, never one inferred from the content.
+export function sameDeliveryScene(a: MessageScene, b: MessageScene): boolean {
+  return (
+    a.sceneId === b.sceneId ||
+    (!!a.sceneId &&
+      !!b.sceneId &&
+      ((!a.strict && a.legacySceneId === b.sceneId) ||
+        (!b.strict && b.legacySceneId === a.sceneId)))
+  );
+}
+
 // Legacy Loom keeps shared history; managed sessions use strict scene boundaries.
 export function inCurrentScene(scene: MessageScene, current: MessageScene): boolean {
   return (

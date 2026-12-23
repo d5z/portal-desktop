@@ -78,34 +78,10 @@
 }
 
 .copy small {
+  overflow-wrap: anywhere;
   font-size: var(--font-caption);
   color: var(--secondary);
   line-height: var(--lh-heading);
-}
-
-.menu > button[data-mode='full-access'],
-.menu > button[data-mode='full-access'] > svg {
-  color: #b65122;
-}
-
-:root[data-theme='dark'] .menu > button[data-mode='full-access'],
-:root[data-theme='dark'] .menu > button[data-mode='full-access'] > svg {
-  color: #ef9a65;
-}
-
-.menuNote {
-  padding: 8px 9px 3px;
-  margin-top: 5px;
-  border-top: 1px solid var(--line);
-  font-size: var(--font-2xs);
-  color: var(--muted);
-}
-
-.menuError {
-  margin: 5px 9px;
-  color: #c44;
-  font-size: var(--font-caption);
-  overflow-wrap: anywhere;
 }
 
 .dialog {
@@ -161,6 +137,7 @@
 }
 
 .header p {
+  overflow-wrap: anywhere;
   margin: 5px 0 0;
   font-size: var(--font-xs);
   color: var(--secondary);
@@ -180,6 +157,23 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.operationLabel {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: var(--font-xs);
+
+  input {
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
 }
 
 .note {
@@ -215,11 +209,64 @@
   border-color: transparent;
 }
 
+.allowSplit {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.allowSplit > button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.allowSplit > button:global(.primary):nth-child(2) {
+  anchor-name: --approval-options;
+  display: grid;
+  place-items: center;
+  padding-inline: 8px;
+  border-inline-start-color: color-mix(in srgb, currentcolor 35%, transparent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.allowSplit > button:hover {
+  filter: brightness(0.92);
+}
+
+.allowMenu {
+  width: max-content;
+  min-width: 140px;
+  inset: auto;
+  position-anchor: --approval-options;
+  position-area: block-start span-inline-start;
+  justify-self: end;
+  margin-block: 6px;
+  position-try-fallbacks: flip-block;
+}
+
+.allowMenu > button {
+  border: 0;
+}
+
+.dialog .allowMenu > button:focus {
+  outline: none;
+  background: var(--hover);
+}
+
+.dialog .allowMenu > button:focus-visible {
+  outline: 1px solid var(--secondary);
+  outline-offset: -1px;
+}
+
 .footer button.manage {
   margin-right: auto;
   border: 0;
   color: var(--secondary);
   padding-left: 0;
+}
+
+.footer > select + button.manage {
+  margin-inline-end: 0;
 }
 
 .dialog button[aria-disabled='true'] {
@@ -233,6 +280,7 @@
 
 .action {
   display: block;
+  overflow-wrap: anywhere;
   font-size: var(--font-sm);
   margin-bottom: 12px;
   font-weight: 500;
@@ -253,6 +301,45 @@
     Consolas,
     monospace;
   unicode-bidi: plaintext;
+}
+
+.batchItem {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+
+  strong {
+    font-weight: 550;
+  }
+  p {
+    margin: 0;
+  }
+  select {
+    justify-self: start;
+    max-width: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--secondary);
+  }
+}
+.toggleBatch {
+  padding: 6px 0;
+  border: 0;
+  color: var(--accent);
+  background: transparent;
+  font-size: var(--font-xs);
+  cursor: pointer;
 }
 
 .blockReason {

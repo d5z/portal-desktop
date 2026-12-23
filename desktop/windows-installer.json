@@ -4,5 +4,6 @@
   "guid": "6c60f1a1-e159-5c1d-b957-49045ea94314",
   "executableName": "portal-desktop",
   "portalExecutable": "heart-portal.exe",
+  "desktopHelper": "windows-desktop.exe",
   "fileOperationsHelper": "windows-file-ops.exe"
 }
