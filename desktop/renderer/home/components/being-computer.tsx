@@ -144,7 +144,7 @@ export function BeingComputer({
         error: error instanceof PrivacyError ? error.message : privacy('unknown'),
       });
     } finally {
-      await api.refresh().catch(() => {});
+      await api.refreshComputer().catch(() => {});
       setResetting(false);
     }
   };
@@ -217,11 +217,11 @@ export function BeingComputer({
     let failures = 0;
     const poll = async () => {
       try {
-        const next = await api.refresh();
+        const next = await api.refreshComputer();
         if (!cancelled) {
           setState(next);
           setLoaded(true);
-          failures = next.error ? failures + 1 : 0;
+          failures = next.error || next.accessError ? failures + 1 : 0;
         }
       } catch {
         failures++;
@@ -466,7 +466,7 @@ export function BeingComputer({
     setResetNote(undefined);
     setRefreshing(true);
     try {
-      setState(await api.refresh());
+      setState(await api.refreshComputer());
     } catch {
       setState((previous) => ({ ...previous, error: t('couldntRefreshTryAgainLater') }));
     } finally {

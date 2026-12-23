@@ -5,7 +5,6 @@ export const messages = {
   signOut: { en: 'Sign out', zh: '退出登录' },
   backToChat: { en: 'Back to chat', zh: '返回对话' },
   confirmFailed: { en: 'Unable to confirm. Please retry.', zh: '暂时无法确认，请重试。' },
-  accessUnavailable: { en: 'Unable to confirm access', zh: '暂时无法确认' },
   accessPaused: { en: 'Access paused', zh: '资格已暂停' },
   invitationRequired: { en: 'Invitation required', zh: '需要邀请资格' },
   checkProfile: {

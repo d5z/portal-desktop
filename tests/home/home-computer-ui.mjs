@@ -12,7 +12,7 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', 
   const listeners = new Set(); window.actions = []; window.layouts = [];
   window.setHome = patch => { state = {...state,...patch}; listeners.forEach(fn=>fn(state)); };
   const api = {
-    state:async()=>state,refresh:async()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
+    state:async()=>state,refreshComputer:async()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
     bounds:async value=>{window.layouts.push(value);},
     preview:async()=> 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#f6f6f4"/><text x="50" y="80" font-size="24">Cloud browser fixture</text></svg>'),
     action:async action=>{

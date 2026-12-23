@@ -12,6 +12,43 @@ import { useLocale } from '../hooks/use-locale';
 import { StartupScreen } from './startup-screen';
 import styles from './home-access.module.scss';
 
+export function useHomeRefresh({
+  enabled,
+  waiting,
+  retry,
+  refresh,
+}: {
+  enabled: boolean;
+  waiting: boolean;
+  retry: boolean;
+  refresh: () => Promise<void> | void;
+}) {
+  const recheck = useEffectEvent(refresh);
+  useEffect(() => {
+    if (!enabled) return;
+    const update = () => {
+      if (document.hasFocus() && navigator.onLine) return recheck();
+    };
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = 5000;
+    const poll = async () => {
+      await update();
+      if (retry) delay = Math.min(delay * 2, 60_000);
+      if (!stopped) timer = setTimeout(poll, delay);
+    };
+    if (retry || waiting) timer = setTimeout(poll, delay);
+    window.addEventListener('focus', update);
+    window.addEventListener('online', update);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener('focus', update);
+      window.removeEventListener('online', update);
+    };
+  }, [enabled, retry, waiting]);
+}
+
 // The local history record stores only placement. Home remains authoritative for read status.
 function storedLetterTime(key: string) {
   try {
@@ -222,7 +259,6 @@ export function HomeAccess({
   }
 
   const title = {
-    error: t('accessUnavailable'),
     restricted:
       access.stage === 'restricted' && access.paused ? t('accessPaused') : t('invitationRequired'),
     account: t('checkProfile'),

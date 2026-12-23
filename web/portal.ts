@@ -155,7 +155,11 @@ export async function login(portal: Portal, signal: AbortSignal) {
   signal.throwIfAborted();
   location.assign(url.href);
 }
-export async function inspectPortal(portal: Portal, signal: AbortSignal) {
+export async function inspectPortal(
+  portal: Portal,
+  signal: AbortSignal,
+  previous?: { user: string; access: Access } | null,
+) {
   const session = await portalRequest(portal, '/auth/session', signal);
   if (session === null) return null;
   const user = session.user_id;
@@ -166,11 +170,14 @@ export async function inspectPortal(portal: Portal, signal: AbortSignal) {
     !(Date.parse(session.expires_at) > Date.now())
   )
     throw Error('Invalid session');
+  if (previous && previous.user !== user) throw new PortalError(409, 'session_user_changed');
   const request = (path: string, body?: object) => {
     if (accountMethods[path] !== (body ? 'POST' : 'GET')) throw Error('Unsupported Home route');
     return portalRequest(portal, path, signal, user, body);
   };
   const me = await request('/v1/me');
+  if (previous?.access.stage === 'ready' && me?.being?.being_id !== previous.access.being)
+    throw new PortalError(409, 'home_session_changed');
   const access = await accountAccess(user, me, request);
   return { user, access, request };
 }

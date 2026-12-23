@@ -28,8 +28,7 @@ export type Access =
       name: string;
       version: string;
       readAt: number | null;
-    }
-  | { stage: 'error' };
+    };
 export type AccountRequest = (path: string, body?: object) => Promise<unknown>;
 function record(data: unknown): Record<string, unknown> {
   if (!data || typeof data !== 'object') throw Error('Invalid Home response');

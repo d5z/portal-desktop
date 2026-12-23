@@ -157,7 +157,7 @@ describe('Home privacy', () => {
     async (status) => {
       const { home, client, viewer, computer } = fixture();
       computer.browser_reset_state = status;
-      expect((await home.refresh()).browserReady).toBe(false);
+      expect((await home.refreshComputer()).browserReady).toBe(false);
       await home.action('open');
       expect(viewer.close).toHaveBeenCalled();
       expect(viewer.open).not.toHaveBeenCalled();
@@ -168,9 +168,9 @@ describe('Home privacy', () => {
       ).toBe(true);
       computer.browser_reset_state = 'idle';
       computer.browser_reset_pending = true;
-      expect((await home.refresh()).browserReady).toBe(false);
+      expect((await home.refreshComputer()).browserReady).toBe(false);
       computer.browser_reset_pending = false;
-      expect((await home.refresh()).browserReady).toBe(true);
+      expect((await home.refreshComputer()).browserReady).toBe(true);
     },
   );
   it('restores a saved computer operation independently of the filesystem task and keeps file access', async () => {
@@ -193,7 +193,7 @@ describe('Home privacy', () => {
         error_code: null,
       },
     };
-    const state = await home.refresh();
+    const state = await home.refreshComputer();
     expect(state.enabled).toBe(false);
     expect(state.resourceProgress).toMatchObject({ id, status: 'succeeded' });
     expect(client.saveResource).toHaveBeenCalledWith(undefined);
@@ -226,12 +226,12 @@ it('preserves Home acceptance when local persistence of the receipt fails', asyn
     revision,
     current_password: 'fixture',
   });
-  await home.refresh();
+  await home.refreshComputer();
   expect(home.state).toMatchObject({ resourceProgress: progress, resourceUnsaved: true });
   client.saveResource.mockImplementation(async (resource) => {
     client.resource = resource;
   });
-  await home.refresh();
+  await home.refreshComputer();
   expect(home.state.resourceUnsaved).toBe(false);
   expect(client.resource).toEqual({ profile: 'profile', progress });
   expect(client.request.mock.calls.filter(([url]) => url.endsWith('/close'))).toHaveLength(1);
@@ -249,7 +249,7 @@ it('does not report a local write failure for an operation discovered through Ho
     phase: 'drain',
     error_code: null,
   };
-  expect(await home.refresh()).toMatchObject({
+  expect(await home.refreshComputer()).toMatchObject({
     resourceProgress: lifecycle.operation,
     resourceUnsaved: false,
   });
@@ -284,7 +284,7 @@ it('does not retry an older receipt over a newer one being written', async () =>
     return resource === latest ? writing : Promise.resolve();
   });
   const accepted = home.saveReceipt(latest);
-  const state = await home.refresh();
+  const state = await home.refreshComputer();
   finish();
   await accepted;
   expect(client.resource).toBe(latest);

@@ -83,6 +83,8 @@ export type HomeBeingConnectionState =
   'checking' | 'ready' | 'not_bound' | 'unavailable' | 'legacy';
 export interface HomeState {
   access?: import('./onboarding').Access;
+  accessError?: string;
+  retryAccess?: boolean;
   beingConnection?: HomeBeingConnectionState;
   localPortalUnavailable?: boolean;
   homeBound?: boolean;
@@ -127,6 +129,7 @@ export interface HomeAPI {
   connectors?: HomeConnectorAPI;
   state(): Promise<HomeState>;
   refresh(): Promise<HomeState>;
+  refreshComputer(): Promise<HomeState>;
   action(action: HomeAction): Promise<HomeState>;
   preview(): Promise<string | null>;
   bounds(bounds: HomeBounds): Promise<void>;

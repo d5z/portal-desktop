@@ -174,6 +174,7 @@ const api: DesktopAPI = {
     },
     state: () => invoke('beings:home-state'),
     refresh: () => invoke('beings:home-refresh'),
+    refreshComputer: () => invoke('beings:home-refresh-computer'),
     action: (action) => invoke('beings:home-action', action),
     bounds: (bounds) => invoke('beings:home-bounds', bounds),
     preview: () => invoke('beings:home-preview'),

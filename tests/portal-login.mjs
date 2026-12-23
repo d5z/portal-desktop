@@ -130,7 +130,10 @@ data['/v1/me/eligibility'].state = 'paused';
 assert.equal((await home.refresh()).desktopAccess, 'locked');
 data['/v1/me/eligibility'].state = 'active';
 data['/v1/me/onboarding'].being_id = 'wrong';
-assert.equal((await home.refresh()).access.stage, 'error');
+const invalid = await home.refresh();
+assert.equal(invalid.desktopAccess, 'locked');
+assert.equal(invalid.access, undefined);
+assert.ok(invalid.accessError);
 data['/v1/me/onboarding'].being_id = 'being';
 data['/v1/me/first-use'] = { ...first, requires_read: false };
 const upstream = createServer(async (req, res) => {
@@ -238,6 +241,13 @@ try {
       assert(assigned.startsWith(accountBase + 'oidc/'));
       const session = await inspectPortal(portal, signal);
       assert.equal(session.access.stage, 'ready');
+      await assert.rejects(inspectPortal(portal, signal, { ...session, user: 'old' }), {
+        status: 409, code: 'session_user_changed',
+      });
+      await assert.rejects(
+        inspectPortal(portal, signal, { ...session, access: { ...session.access, being: 'old' } }),
+        { status: 409, code: 'home_session_changed' },
+      );
       let changed = false;
       const c = portalConnection(portal, session.user, session.access, () => (changed = true));
       const res = await c.portalFetch(c.api + '/api/chat/stream', {
