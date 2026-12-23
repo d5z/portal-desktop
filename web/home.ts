@@ -34,6 +34,7 @@ export type HomeIdentity = {
   user: { id: string };
   being: { id: string; display_name: string } | null;
   computer_enabled: boolean;
+  storage?: { status: string } | null;
   lifecycle?: ResourceLifecycle | null;
 };
 
@@ -115,6 +116,7 @@ export async function appIdentity(connection: WebConnection, signal: AbortSignal
   return {
     user: { id: account.user },
     lifecycle: me.lifecycle as HomeIdentity['lifecycle'],
+    storage: me.storage as HomeIdentity['storage'],
     being: { id: typeof profile === 'string' ? profile : '', display_name: me.being.display_name },
     computer_enabled:
       typeof me.computer_enabled === 'boolean'
@@ -270,7 +272,21 @@ export async function computerStatus(
   connection: WebConnection,
   profile: string,
   signal: AbortSignal,
+  expectedAccount?: string,
 ) {
+  // Recheck Home before actions and while waiting for the first instance to appear.
+  if (expectedAccount !== undefined) {
+    const me = await computerIdentity(connection, signal);
+    if (me.user.id !== expectedAccount || me.being?.id !== profile || !me.computer_enabled)
+      throw Error(t('homeUnavailable'));
+    if (me.lifecycle?.computer === 'unprovisioned')
+      return {
+        computer: null,
+        ready: false,
+        unprovisioned: true,
+        waitingForStorage: me.storage?.status !== 'ready',
+      };
+  }
   const computer = await computerRequest<HomeComputer>(connection, '/v1/me/computer', signal).catch(
     (error) => {
       if (error.status === 404 && error.code === 'computer_not_initialized') return null;
@@ -283,7 +299,7 @@ export async function computerStatus(
     !browserBlocked(computer) &&
     (await computerRequest<{ ready: boolean }>(connection, '/v1/me/computer/browser', signal))
       .ready;
-  return { computer, ready };
+  return { computer, ready, unprovisioned: false, waitingForStorage: false };
 }
 
 export async function openComputer(

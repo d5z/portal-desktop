@@ -369,9 +369,9 @@ export class HomeService {
       await this.client.saveResource(undefined);
       check();
     }
-    const available = computerAvailable(me.lifecycle);
+    const enabled = me.computer_enabled && computerAvailable(me.lifecycle);
     let computer: HomeComputer | undefined;
-    if (matched && available && me.computer_enabled && me.being) {
+    if (matched && enabled && me.being && me.lifecycle?.computer !== 'unprovisioned') {
       try {
         computer = await this.client.request<HomeComputer>('/v1/me/computer');
       } catch (error) {
@@ -440,7 +440,7 @@ export class HomeService {
       resourceProgress: progress,
       resourceUnsaved: !!progress && !!saved && this.unsavedResource?.receipt === saved,
       canWriteFiles: this.client.scopes?.includes('files:write'),
-      enabled: me.computer_enabled && available,
+      enabled,
       browserReady: browser?.ready === true,
       storageReady:
         me.storage?.status === 'ready' && (!me.lifecycle || me.lifecycle.filesystem === 'enabled'),
@@ -649,7 +649,10 @@ export class HomeService {
     const pending = this.client.pending;
     if (pending && pending.kind !== kind) throw new Error(t('waitForAction'));
     if (pending?.operation) return this.refresh();
+    if (!this.state.computer && kind !== 'ensure') throw new Error(t('notReady'));
     const status = this.state.computer?.status;
+    if (kind === 'ensure' && !pending && (status === 'running' || status === 'starting'))
+      return this.state;
     if (status && !['running', 'stopped', 'error'].includes(status)) throw new Error(t('busy'));
     const intent = pending || { kind, key: randomUUID() };
     await this.client.setPending(intent);

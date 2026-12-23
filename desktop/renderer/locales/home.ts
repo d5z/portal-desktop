@@ -10,6 +10,9 @@ export const messages = {
     zh: '无法读取 Home 状态，请刷新重试。',
   },
   computerAsleep: { en: 'Computer asleep', zh: '电脑正在休眠' },
+  computerNotCreated: { en: 'No cloud computer yet', zh: '云电脑尚未创建' },
+  createAndStart: { en: 'Create and start', zh: '创建并启动' },
+  creatingComputer: { en: 'Creating cloud computer…', zh: '正在创建云电脑…' },
   wake: { en: 'Wake', zh: '唤醒' },
   cloudComputer: { en: 'Cloud computer', zh: '云电脑' },
   desktopLoginRequired: {
@@ -58,8 +61,8 @@ export const messages = {
   },
   preparingCloudStorage: { en: 'Preparing cloud storage', zh: '正在准备云端存储' },
   storagePending: {
-    en: 'Wake the computer when storage is ready.',
-    zh: '准备完成后即可唤醒电脑。',
+    en: 'You can start the computer when storage is ready.',
+    zh: '准备完成后即可启动云电脑。',
   },
   stopping: { en: 'Stopping…', zh: '正在停止…' },
   restoring: { en: 'Restoring…', zh: '正在恢复…' },

@@ -250,8 +250,16 @@ describe('Home viewer capability validation', () => {
     for (const url of ['file:///etc/passwd', 'https://example.com', HOME_ORIGIN + '/', HOME_ORIGIN + '/desktop/two/', HOME_ORIGIN + '/desktop/one/?next=x']) expect(viewerNavigation(url, 'one')).toBe(false);
   });
 });
-function serviceFixture() {
+function serviceFixture(lifecycle?: { computer: string; filesystem: string }) {
   let pending: PendingOperation | undefined;
+  const me = {
+    user: { id: 'user' },
+    username: 'willow-human',
+    being: { id: 'profile', being_id: 'not-heart-id', display_name: 'Willow' },
+    computer_enabled: true,
+    storage: { status: 'ready' },
+    lifecycle,
+  };
   let connection = parseConnection('https://loom.example/willow/?token=fixture');
   let computer: HomeComputer = { id: 'computer', being_profile_id: 'profile', status: 'stopped', desired_state: 'stopped', generation: 1 };
   let heart = { configured: true, origin: 'https://loom.example', heart_being_id: 'willow' };
@@ -259,7 +267,7 @@ function serviceFixture() {
     if (url === '/v1/me/eligibility') return { state: 'active', can_redeem: false };
     if (url === '/v1/me/onboarding') return { status: 'linked', being_id: 'not-heart-id' };
     if (url === '/v1/me/first-use') return { being_id: 'not-heart-id', version: '1', requires_read: false };
-    if (url === '/v1/me') return { user: { id: 'user' }, username: 'willow-human', being: { id: 'profile', being_id: 'not-heart-id', display_name: 'Willow' }, computer_enabled: true, storage: { status: 'ready' } };
+    if (url === '/v1/me') return me;
     if (url === '/v1/me/heart') return heart;
     if (url === '/v1/me/computer') return computer;
     if (url === '/v1/me/computer/browser') return { ready: true };
@@ -273,11 +281,65 @@ function serviceFixture() {
   const viewer = { open: vi.fn(), close: vi.fn() };
   const publish = vi.fn();
   const service = new HomeService(client as unknown as HomeClient, viewer, () => connection, publish);
-  return { service, request, client, viewer, publish, setComputer: (next: Partial<HomeComputer>) => { computer = { ...computer, ...next }; },
+  return { service, request, client, viewer, publish, me, setComputer: (next: Partial<HomeComputer>) => { computer = { ...computer, ...next }; },
     setConnection: () => { connection = parseConnection('https://other.example/other/?token=fixture'); },
     mismatch: () => { heart = { ...heart, heart_being_id: 'other' }; } };
 }
 describe('Home operation and account lifecycle', () => {
+  it('creates an unprovisioned computer only on explicit wake and follows the operation', async () => {
+    const lifecycle = { computer: 'unprovisioned', filesystem: 'enabled' };
+    const f = serviceFixture(lifecycle);
+    const first = await f.service.refresh();
+    expect(first).toMatchObject({ enabled: true, storageReady: true, binding: 'matched' });
+    expect(first.computer).toBeUndefined();
+    await f.service.action('stop');
+    await f.service.action('recreate');
+    expect(f.request.mock.calls.some(([url]) => url.startsWith('/v1/me/computer'))).toBe(false);
+
+    const queued = await f.service.action('wake');
+    expect(queued.pending).toBe('ensure');
+    expect(f.request).toHaveBeenCalledWith(
+      '/v1/me/computer/ensure',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Idempotency-Key': f.client.pending?.key }),
+      }),
+    );
+    lifecycle.computer = 'enabled';
+    f.setComputer({ status: 'running' });
+    const ready = await f.service.refresh();
+    expect(ready.pending).toBeUndefined();
+    expect(ready.browserReady).toBe(true);
+    expect(f.request.mock.calls.filter(([url]) => url.endsWith('/ensure'))).toHaveLength(1);
+  });
+  it('recognizes external creation and rechecks storage and entitlement before ensure', async () => {
+    const lifecycle = { computer: 'unprovisioned', filesystem: 'enabled' };
+    const f = serviceFixture(lifecycle);
+    f.me.storage.status = 'pending';
+    expect((await f.service.action('wake')).storageReady).toBe(false);
+    f.me.storage.status = 'ready';
+    f.me.computer_enabled = false;
+    expect((await f.service.action('wake')).enabled).toBe(false);
+    f.me.computer_enabled = true;
+    expect((await f.service.refresh()).enabled).toBe(true);
+    lifecycle.computer = 'enabled';
+    f.setComputer({ status: 'running' });
+    expect((await f.service.action('wake')).browserReady).toBe(true);
+    expect(f.request.mock.calls.some(([url]) => url.endsWith('/ensure'))).toBe(false);
+  });
+  it.each([
+    ['closed', 'enabled'],
+    ['closing', 'enabled'],
+    ['opening', 'enabled'],
+    ['blocked', 'enabled'],
+    ['unknown', 'enabled'],
+    ['unprovisioned', 'closed'],
+    ['unprovisioned', 'opening'],
+  ])('does not create a computer for lifecycle %s / %s', async (computer, filesystem) => {
+    const f = serviceFixture({ computer, filesystem });
+    expect((await f.service.action('wake')).enabled).toBe(false);
+    expect(f.request.mock.calls.some(([url]) => url.startsWith('/v1/me/computer'))).toBe(false);
+  });
   it('restores a verified desktop link when Home omits a native binding', async () => {
     const f = serviceFixture();
     f.service.setAutomaticConnection(f.client.sessionVersion, 'legacy');

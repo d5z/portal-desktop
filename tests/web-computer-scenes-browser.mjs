@@ -20,7 +20,10 @@ try {
     user: { id: 'user' },
     being: { id: 'profile', being_id: 'chat-id', display_name: 'Demo' },
     computer_enabled: true,
+    lifecycle: { computer: 'unprovisioned', filesystem: 'enabled' },
+    storage: { status: 'ready' },
   };
+  const computerRequests = [];
   const replies = {
     '/auth/session': {
       authenticated: true,
@@ -50,16 +53,23 @@ try {
       homeApi:origin+'/', issuer:origin+'/oidc/',clientId:'web-test'
     }});
     if (path.startsWith('/v1/me/computer')) {
+      computerRequests.push(path);
       assert.equal(request.headers()['x-being-expected-user'], 'user');
       if (path.endsWith('/computer'))
-        return running
+        return me.lifecycle.computer === 'enabled'
           ? route.fulfill({
-              json: { id: 'vm', being_profile_id: 'profile', generation: 1, status: 'running' },
+              json: {
+                id: 'vm',
+                being_profile_id: 'profile',
+                generation: 1,
+                status: running ? 'running' : 'stopped',
+              },
             })
           : route.fulfill({ status: 404, json: { error: 'computer_not_initialized' } });
       if (path.endsWith('/ensure') || path.endsWith('/stop')) {
         assert.ok(request.headers()['idempotency-key']);
         running = path.endsWith('/ensure');
+        if (running) me.lifecycle.computer = 'enabled';
         return route.fulfill({
           json: { operation: { id: 'op1', computer_id: 'vm', status: 'pending' } },
         });
@@ -101,8 +111,11 @@ try {
   await msg('旧记录').waitFor();
   assert.equal(await msg('外部记录').count(), 0);
   await page.locator('#web-tab-computer').click();
-  await button('启动云电脑').click();
+  await page.getByText('云电脑尚未创建', { exact: true }).waitFor();
+  assert.deepEqual(computerRequests, []);
+  await button('创建并启动').click();
   await page.getByRole('region', { name: '电脑实时视口' }).waitFor();
+  assert.equal(computerRequests.filter((path) => path.endsWith('/ensure')).length, 1);
   await button('电脑更多操作').click();
   page.once('dialog', async dialog => {
     assert.equal(dialog.type(), 'confirm');
@@ -110,6 +123,7 @@ try {
     await dialog.accept();
   });
   await button('停止电脑…').click();
+  await page.getByText('电脑正在休眠', { exact: true }).waitFor();
   await button('启动云电脑').waitFor();
   console.log('Portal computer status, ensure, polling and stop passed');
   await picker.click();
