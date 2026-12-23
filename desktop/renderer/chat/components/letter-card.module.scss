@@ -1,154 +1,53 @@
 .card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  max-width: 100%;
-  margin: 16px 0;
-  padding: 14px 18px;
-  color: var(--dialogue-ink);
-  background: var(--dialogue-card);
-  border: 1px solid var(--dialogue-edge);
-  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  gap: 13px;
+  width: min(162px, 100%);
+  margin: 0 auto;
+  padding: 10px 0 5px;
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--dialogue-secondary, var(--chat-secondary));
   font: inherit;
-  text-align: start;
+  font-size: 13px;
+  line-height: 24px;
   cursor: pointer;
-  strong {
-    font-size: 15px;
-    font-weight: 550;
-  }
-  .unread,
-  time {
-    display: block;
-    margin-top: 5px;
-    font-size: 12px;
-    opacity: 0.72;
+  touch-action: manipulation;
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
   }
   @media (hover: hover) {
     &:hover {
-      border-color: var(--dialogue-edge);
-      background: color-mix(in srgb, var(--dialogue-card) 96%, #ed7952);
-      box-shadow: 0 4px 14px rgb(67 31 18 / 7%);
-    }
-  }
-  &:focus-visible {
-    outline: 2px solid var(--dialogue-ink);
-    outline-offset: 3px;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      background-color 160ms,
-      box-shadow 160ms;
-    .envelope {
-      transition: transform 180ms ease-out;
-    }
-    @media (hover: hover) {
-      &:hover .envelope {
-        transform: translateY(-2px) rotate(-1deg);
-      }
+      color: var(--dialogue-ink, var(--chat-ink));
+      background: none;
     }
   }
 }
-.envelope {
-  position: relative;
-  width: clamp(58px, 12vw, 90px);
+.thumb {
+  display: block;
+  width: min(128px, 80%);
   aspect-ratio: 1.59;
-  flex: none;
-  border-radius: 1px;
-  transform: rotate(-3.4deg);
-  background: linear-gradient(108deg, #fff2, #1809001f 48%, #210f0306), #e5dac7;
-  box-shadow:
-    0 1px 1px #3d251c40,
-    0 4px 7px -2px #42241142;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(165deg, #f5eddf, #e5dac7);
-    clip-path: polygon(0 100%, 44% 45%, 56% 45%, 100% 100%);
+  pointer-events: none;
+  > span {
+    display: block;
+    position: relative;
+    transform: rotate(-4deg);
   }
 }
-
-.flap {
+.paper {
   position: absolute;
-  inset: 0;
-  filter: drop-shadow(0 1px 1px #371a0f40);
-
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-  }
-
-  &::before {
-    inset: 0;
-    background: linear-gradient(162deg, #fffaf0, #f7efe1);
-    clip-path: polygon(0 0, 100% 0, 100% 18%, 56% 61%, 53% 63%, 50% 64%, 47% 63%, 44% 61%, 0 18%);
-  }
-
-  &::after {
-    top: 30%;
-    left: 43.5%;
-    width: 13%;
-    aspect-ratio: 36 / 32;
-    background: #943421;
-    mask: url('../../../../resources/branding/tray-black@2x.png') center / contain no-repeat;
-  }
+  inset: -7% 7% 23%;
+  background: linear-gradient(155deg, #fffc, transparent 68%), var(--stock);
+  box-shadow: 0 1px 2px #20202024;
 }
-
-.strip {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 14%;
-  background: repeating-linear-gradient(0deg, #e5dac755 0 0.5px, transparent 0.5px 2px), #fcf6e9;
-  border-bottom: 1px dashed #b8a78f80;
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 8%;
-    right: -6%;
-    width: 15%;
-    height: 100%;
-    border-radius: 1px 4px 4px 1px;
-    background: linear-gradient(90deg, #902815, #c34b31 18%, #ad331e);
-    box-shadow: 0 1px 1px #40130040;
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .thumb {
+    transition: translate 250ms;
   }
-
-  &::after {
-    content: '';
-    position: absolute;
-    top: 27%;
-    right: -1%;
-    width: 7%;
-    height: 64%;
-    background: #fff3df;
-    clip-path: polygon(
-      0 50%,
-      38% 0,
-      50% 12%,
-      28% 42%,
-      100% 42%,
-      100% 58%,
-      28% 58%,
-      50% 88%,
-      38% 100%
-    );
+  .card:hover .thumb {
+    translate: 0 -2px;
   }
-}
-
-.card .unread {
-  opacity: 1;
-  font-weight: 500;
-}
-.card[data-unread] .envelope::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  left: -4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #ed5738;
-  border: 2px solid var(--dialogue-card);
 }

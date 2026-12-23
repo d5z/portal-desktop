@@ -1,11 +1,15 @@
+@use 'envelope-face.module' as face;
+
 :host {
   display: block;
+  overflow: hidden;
   font:
     14px/1.5 system-ui,
     sans-serif;
 
-  --secondary: #625d55;
-  --hover: #4b310811;
+  --secondary: #5c5c5c;
+  --hover: #2020200a;
+  --ground: #f2f2f2;
 }
 * {
   box-sizing: border-box;
@@ -23,8 +27,6 @@ button {
   border: 0;
   padding: 0;
   background: none;
-}
-button {
   cursor: pointer;
   border-radius: 8px;
   touch-action: manipulation;
@@ -42,16 +44,7 @@ button:focus-visible {
 button:not(:disabled):hover {
   background: var(--hover);
 }
-:host {
-  overflow: hidden;
 
-  --ground: #f2efe8;
-  --stock: #e5dac7;
-  --flap: #fcf6e9;
-  --inside: #bcac95;
-  --rip: #b63720;
-  --inked: #943421;
-}
 #sheet,
 #mail {
   touch-action: inherit;
@@ -61,26 +54,20 @@ button:not(:disabled):hover {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  color: #28251f;
+  color: #202020;
   z-index: 8;
 }
 #desk {
   position: fixed;
   inset: 0;
-  background: radial-gradient(ellipse at 36% 28%, #fffc, transparent 76%), var(--ground);
+  background: radial-gradient(ellipse at 44% 27%, #f6f6f6, transparent 90%), var(--ground);
   will-change: opacity;
   pointer-events: none;
 }
 #web[data-mode='reading'] {
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #78756540 transparent;
-}
-#wordmark {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
+  scrollbar-color: #6a6a6a40 transparent;
 }
 #mast {
   position: absolute;
@@ -89,14 +76,14 @@ button:not(:disabled):hover {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  padding: max(env(safe-area-inset-top), 12px) clamp(16px, 3.6vw, 48px) 0;
+  padding: max(env(safe-area-inset-top), clamp(10px, 3vh, 32px)) clamp(16px, 3.6vw, 48px);
   pointer-events: none;
 }
 #mast button {
   height: 44px;
   min-width: 44px;
   pointer-events: auto;
-  color: #625d55;
+  color: #5c5c5c;
   padding-inline: 10px;
   font-size: 13px;
   letter-spacing: 0.04em;
@@ -115,27 +102,24 @@ button:not(:disabled):hover {
   user-select: text;
   -webkit-user-select: text;
 }
+#web[data-mode='reading'] #mail {
+  top: calc(50% + var(--reading-offset));
+}
 #hint {
   position: absolute;
   inset: calc(50% + min(25vw, 20dvh, 172px) + 34px) 0 auto;
   text-align: center;
-  color: #6b635b;
+  color: #6a6a6a;
   font-size: 13px;
   letter-spacing: 0.1em;
   pointer-events: none;
   transition: opacity 0.22s;
 }
-.envelope {
-  aspect-ratio: 1.59;
-  container-type: inline-size;
-  isolation: isolate;
-
-  --laid: repeating-linear-gradient(
-    0deg,
-    #21100203 0 0.08cqw,
-    #ffffff0c 0.15cqw,
-    transparent 0.24cqw 0.55cqw
-  );
+#language {
+  margin-right: auto;
+}
+#web[data-mode='moving'] #hint {
+  opacity: 0;
 }
 #mail {
   position: absolute;
@@ -147,147 +131,13 @@ button:not(:disabled):hover {
 #web[data-mode='reading'] #mail > :is(.lining, .pocket, #curl) {
   display: none;
 }
-#web[data-mode='moving'] #stage.canTurn {
-  cursor: ns-resize;
-}
-.lining,
-.pocket,
-.bottom,
-.flap,
-.lid,
 #pull {
   position: absolute;
   inset: 0;
-}
-.lining,
-.pocket {
-  border-radius: 0.76cqw;
-}
-.lining {
-  background:
-    var(--grain), repeating-linear-gradient(50deg, #fff1 0 0.13cqw, transparent 0.18cqw 0.58cqw),
-    var(--inside);
-  box-shadow:
-    0 0.2cqw 0.25cqw #3d251c44,
-    0 1.1cqw 1.6cqw -0.85cqw #32180947,
-    0 3.5cqw 4.3cqw -2.3cqw #3614112c,
-    0 8.6cqw 11.4cqw -5cqw #42241138;
-}
-.pocket {
-  z-index: 3;
-  background:
-    var(--grain), var(--laid), linear-gradient(108deg, #fff2, #1809001f 48%, #210f0306),
-    var(--stock);
-  box-shadow:
-    inset 0.2cqw 0.2cqw 0.22cqw #fff6,
-    inset -0.2cqw -0.2cqw 0.2cqw #23080530;
-}
-.bottom {
-  filter: drop-shadow(0 -0.14cqw 0.08cqw #fffc) drop-shadow(0 -0.25cqw 0.3cqw #36211345);
-}
-.bottom::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 0 0 0.76cqw 0.76cqw;
-  background:
-    var(--grain), var(--laid), linear-gradient(165deg, #fff3, #ffffff10 66%, #3d150006),
-    var(--stock);
-  clip-path: polygon(0 99.7%, 44% 45%, 56% 45%, 100% 99.7%, 100% 100%, 0 100%);
-}
-.flap {
-  filter: drop-shadow(0 0.2cqw 0.15cqw #371a0f50) drop-shadow(0 1.15cqw 1.1cqw #2c0e0620);
-}
-.lid {
-  background:
-    var(--grain), var(--laid),
-    linear-gradient(162deg, #fff3, transparent 38%, #4114040c 57%, #fff2 65%), var(--flap);
-  clip-path: polygon(
-    0 13.9%,
-    100% 13.9%,
-    100% 18%,
-    56% 60.7%,
-    54% 62.4%,
-    53% 63%,
-    52% 63.43%,
-    51% 63.72%,
-    50% 63.8%,
-    49% 63.72%,
-    48% 63.43%,
-    47% 63%,
-    46% 62.4%,
-    44% 60.7%,
-    0 18%
-  );
-}
-.imprint {
-  position: absolute;
-  top: 31.6%;
-  left: 44.5%;
-  width: 11%;
-  line-height: 0;
-  filter: drop-shadow(0 0.25cqw 0.11cqw #fff9) drop-shadow(0 -0.22cqw 0.12cqw #2b0c053d);
-}
-.imprint svg {
-  width: 100%;
-  fill: color-mix(in srgb, var(--inked) 88%, var(--inside));
-}
-/* A full-width strip of the flap tears off at its single scored edge.
-   The pocket, actual folded sheet and lining are already underneath it. */
-#mail .pocket {
-  clip-path: var(--cut);
-}
-#mail .lid {
-  clip-path: polygon(
-    0 10%,
-    100% 10%,
-    100% 18%,
-    56% 60.7%,
-    54% 62.4%,
-    53% 63%,
-    52% 63.43%,
-    51% 63.72%,
-    50% 63.8%,
-    49% 63.72%,
-    48% 63.43%,
-    47% 63%,
-    46% 62.4%,
-    44% 60.7%,
-    0 18%
-  );
-}
-#mail .lining::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0.28cqw 0.2cqw #fff6,
-    inset 0 2cqw 3cqw -2cqw #34170036;
-}
-.tornEdge {
-  position: absolute;
-  inset: 12.5% 0 auto;
-  height: 3.5%;
-  background: var(--fibres) left top/100% 100% no-repeat;
-}
-#curl {
-  position: absolute;
-  z-index: 4;
-  pointer-events: none;
-  left: -76%;
-  top: -60%;
-  width: 196%;
-  height: 112%;
-}
-#curl {
-  transform-origin: 64.2857% 98.2143%;
-}
-#pull {
   z-index: 6;
   width: 109%;
   height: 100%;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
   outline-offset: 9px;
   -webkit-tap-highlight-color: transparent;
@@ -295,11 +145,11 @@ button:not(:disabled):hover {
 #pull:focus-visible {
   outline: 0;
 }
-#mail:has(#pull:focus-visible)::after {
+#mail:has(#pull:focus-visible):after {
   content: '';
   position: absolute;
   inset: -8px -9% -8px -8px;
-  border-radius: 8px;
+  border-radius: 3cqw;
   outline: 2px solid var(--inked);
   pointer-events: none;
 }
@@ -309,21 +159,20 @@ button:not(:disabled):hover {
 #pull:hover:not(:disabled) {
   background: none;
 }
-#pull::before {
+#pull:before {
   content: '';
   position: absolute;
   inset: -6% 0 auto;
-  height: 26%;
+  height: 28%;
+  cursor: grab;
 }
-#pull.peeled::before {
-  inset: -32% 0 auto;
-  height: 54%;
+#pull:active:before {
+  cursor: grabbing;
 }
 #web[data-mode='sealed'] #stage,
 #web[data-mode='moving'] #stage {
   overflow: clip;
 }
-
 /* The two panels are laid out just once. The cover is the reverse of the lower panel. */
 #sheet {
   position: absolute;
@@ -334,32 +183,39 @@ button:not(:disabled):hover {
   z-index: 1;
   width: min(91vw, 500px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr 1fr;
   outline: none;
-
-  --inset: clamp(27px, 6vw, 52px);
-  --pad: clamp(34px, 5.7vh, 52px);
-  --leaf: color-mix(in srgb, #fcfaf4, var(--flap) 7%);
-  --flat: var(--grain), linear-gradient(135deg, #fff9, transparent 80%), var(--leaf);
+  --inset: clamp(32px, 8.2vw, 50px);
+  --pad: clamp(35px, 6.1dvh, 52px);
+  --leaf: var(--stock);
+  --flat: var(--grain), linear-gradient(115deg, #ffffff73, #fff0 80%), var(--leaf);
 }
 .page {
   position: relative;
   background: var(--flat);
   padding-inline: var(--inset);
   box-shadow:
-    inset 1px 0 0 #fff8,
-    inset -1px 0 0 #38100709;
+    inset 1px 0 #fffa,
+    inset -1px 0 #20202008;
+}
+.upper,
+.lower {
+  background-size:
+    auto,
+    100% 200%,
+    auto;
 }
 .upper {
-  padding-block: var(--pad) 1.26em;
+  padding-block: var(--pad) 0.58em;
   border-radius: 2px 2px 0 0;
 }
 .upper .mark {
   position: absolute;
   right: var(--inset);
-  top: var(--pad);
-  width: 2em;
-  fill: var(--inked);
+  top: calc(var(--pad) + 0.24em);
+  width: 1.73em;
+  background: var(--inked);
 }
 #hinge {
   position: relative;
@@ -367,31 +223,44 @@ button:not(:disabled):hover {
   display: grid;
 }
 .lower {
-  padding-block: 1.24em var(--pad);
+  padding-block: 0.58em var(--pad);
+  background-position: left bottom;
   display: flex;
   flex-direction: column;
   border-radius: 0 0 2px 2px;
   transform-origin: 50% 0;
 }
-.closeLetter {
+.close-letter {
   position: absolute;
-  right: calc(var(--inset) - 10px);
-  bottom: calc(var(--pad) - 4px);
+  top: calc(100% + 13px);
+  left: 50%;
+  translate: -50% 0;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 0 10px;
+  padding: 0 15px;
   height: 44px;
-  color: var(--inked);
+  color: #5c5c5c;
   font:
     13px 'Microsoft YaHei UI',
+    'PingFang SC',
     sans-serif;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
-.closeLetter svg {
+.close-letter:not(:disabled):hover {
+  color: #202020;
+  background: none;
+}
+.close-letter:focus-visible {
+  outline: 2px solid var(--inked);
+}
+.close-letter svg {
+  width: 14px;
   transition: translate 0.22s;
 }
-.closeLetter:hover svg {
+.close-letter:hover svg {
   translate: 0 2px;
 }
 .cover {
@@ -399,30 +268,32 @@ button:not(:disabled):hover {
   inset: 0;
   display: grid;
   place-items: center;
-  background: var(--grain), linear-gradient(155deg, #fffc, transparent 68%, #7e4f1707), var(--leaf);
+  background: var(--grain), linear-gradient(155deg, #fffc, transparent 68%, #20202006), var(--leaf);
 }
 .cover .mark {
   width: clamp(42px, 12vw, 58px);
-  fill: color-mix(in srgb, var(--inside) 22%, var(--leaf));
-  filter: drop-shadow(0 1.45px 0.65px #fff) drop-shadow(0 -1.2px 0.6px #46301652);
+  background: color-mix(in srgb, var(--inside) 22%, var(--leaf));
+  filter: drop-shadow(0 1.45px 0.65px #fff) drop-shadow(0 -1.2px 0.6px #23232342);
 }
-.upper::before,
-.lower::before {
+/* A dry crease is more visible near the edges. The moving leaf supplies
+   its own cast shadow. At rest both halves have the same paper colour. */
+.upper:before,
+.lower:before {
   content: '';
   pointer-events: none;
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  mask-image: linear-gradient(90deg, #000, #0008 16%, #0004 43%, #0005 73%, #000);
 }
-.upper::before {
-  background: linear-gradient(
-    transparent 78%,
-    #6e3d0306 95%,
-    #7a441011 calc(100% - 1px),
-    #62381120
-  );
+.upper:before {
+  bottom: 0;
+  background: linear-gradient(transparent, #20202004 78%, #20202009 calc(100% - 1px), #20202013);
 }
-.lower::before {
-  background: linear-gradient(#fff, rgb(255 255 255 / 38%) 3%, transparent 12%);
+.lower:before {
+  top: 0;
+  background: linear-gradient(#ffffffba, #ffffff55 24%, transparent);
 }
 #hinge {
   perspective: var(--eye, 1500px);
@@ -433,11 +304,11 @@ button:not(:disabled):hover {
   display: grid;
   transform-origin: 50% 0;
 }
-#leaf:not(.faceUp) .lower,
-#leaf.faceUp .cover {
+#leaf:not(.face-up) .lower,
+#leaf.face-up .cover {
   visibility: hidden;
 }
-#leaf .page {
+#web[data-mode='moving'] #leaf .page {
   will-change: transform;
 }
 #leaf .cover {
@@ -445,7 +316,7 @@ button:not(:disabled):hover {
   overflow: hidden;
   box-shadow:
     inset 0 1px #fff9,
-    inset 0 -1px #49220a14;
+    inset 0 -1px #20202012;
 }
 #leaf .lower {
   transform: rotateX(0);
@@ -462,27 +333,27 @@ button:not(:disabled):hover {
   border-radius: 2px;
   transform-origin: 50% 0;
   box-shadow:
-    0 1px 2px #18080023,
-    0 6px 12px -8px #38240835,
-    0 30px 54px -24px #30190a3b;
+    0 1px 1px #20202011,
+    1px 5px 11px -7px #20202021,
+    2px 19px 40px -18px #20202020;
 }
 #sheet #upper-shade {
-  background: linear-gradient(transparent, #3012023d);
+  background: linear-gradient(transparent, #20202031);
   transform-origin: 50% 100%;
 }
 #sheet #cast {
-  background: linear-gradient(#25100435, #3417000d);
+  background: linear-gradient(#2020202e, #2020200b);
   filter: blur(8px);
   transform-origin: 50% 0;
 }
 #sheet #page-shade {
-  background: linear-gradient(#32130533, #53341305);
+  background: linear-gradient(#2020201a, #20202002);
 }
 #sheet #slot-shade {
-  background: linear-gradient(transparent 36%, #34160538 50%, #31140250);
+  background: linear-gradient(transparent 40%, #2020201e 50%, #20202030);
   height: 135%;
 }
-#web:not([data-mode='reading'])
+#web[data-mode='moving']
   :is(
     #mail,
     .lining,
@@ -493,7 +364,8 @@ button:not(:disabled):hover {
     #cast,
     #upper-shade,
     #slot-shade,
-    #page-shade
+    #page-shade,
+    #curl
   ) {
   will-change: transform, opacity;
 }
@@ -514,6 +386,16 @@ button:not(:disabled):hover {
   transform: none;
   will-change: auto;
 }
+.mark {
+  display: block;
+  aspect-ratio: 1818/1591;
+  mask: url('./butterfly.svg') center/contain no-repeat;
+}
+#hinge,
+#leaf,
+.page {
+  min-width: 0;
+}
 #web[data-mode='moving'] #skip {
   opacity: 0.83;
 }
@@ -523,9 +405,8 @@ button:not(:disabled):hover {
   }
   #sheet {
     width: 92vw;
-
-    --inset: 25px;
-    --pad: 30px;
+    --inset: clamp(18px, calc(12vw - 19px), 36px);
+    --pad: clamp(26px, 4.4dvh, 36px);
   }
 }
 @media (max-height: 490px) {
@@ -545,72 +426,92 @@ button:not(:disabled):hover {
   }
 }
 #sheet {
-  --letter-font: 'Garamond', 'LetterSong', 'Songti SC', serif;
+  --letter-font: Garamond, LetterSong, 'Songti SC', serif;
   --title-font: var(--letter-font);
   --signature-font: var(--letter-font);
-
-  font: 500 clamp(16px, 2.06dvh, 18px)/1.87 var(--letter-font);
-  color: #352e25;
-  letter-spacing: 0.019em;
+  font: 500 clamp(16.5px, 2.06dvh, 17px)/1.91 var(--letter-font);
+  color: #2b2b2b;
+  letter-spacing: 0.028em;
   overflow-wrap: anywhere;
 }
 #sheet h1 {
   font: inherit;
   font-family: var(--title-font);
-  font-size: 1.47em;
-  letter-spacing: 0.032em;
+  font-size: 1.48em;
+  letter-spacing: 0.028em;
   line-height: 1.35;
-  margin-bottom: 1.23em;
+  margin-bottom: 1.04em;
   padding-right: 1.75em;
 }
 .page p {
+  line-break: strict;
   text-wrap: pretty;
 }
-.page p span {
-  display: inline-block;
-  max-width: 100%;
-  vertical-align: top;
-  text-wrap: balance;
-}
 .page p + p {
-  margin-top: 0.86em;
+  margin-top: 0.92em;
 }
-
-#first p:last-child {
+.page p span {
+  white-space: nowrap;
+}
+/* Keep the two introductions on the same line where there is room. */
+#first .phrase:first-of-type::before {
+  content: '';
+  display: block;
+}
+#first p:last-child,
+#second p:nth-child(2) {
   text-wrap: balance;
 }
 .page footer {
+  align-self: flex-end;
+  text-align: right;
   margin-top: auto;
-  font-size: 0.96em;
-  line-height: 1.72;
-  padding: 1.4em 6em 0 0;
+  padding-top: 1.65em;
+  font-size: 0.95em;
+  line-height: 1.78;
+  color: #484848;
 }
-#signature > :last-child {
+.page footer > div:first-child {
+  margin-right: -0.58em;
+}
+#signature > div:last-child {
   font-family: var(--signature-font);
+  color: #2b2b2b;
+  margin-top: 0.24em;
+}
+#signature > div:last-child em {
+  font: italic 500 1.34em/1 var(--signature-font);
+  letter-spacing: 0.006em;
 }
 @media (max-width: 540px) {
   #sheet {
     font-size: 16px;
-    line-height: 1.8;
+    line-height: 1.84;
+    letter-spacing: 0.016em;
   }
   #sheet h1 {
     font-size: 22px;
   }
-  .page p {
-    line-break: strict;
+  .page footer {
+    padding-top: 1.4em;
   }
 }
-
-#language {
-  margin-right: auto;
+@media (max-width: 350px) {
+  #first p:nth-of-type(2),
+  #second p:nth-of-type(1) {
+    letter-spacing: 0;
+  }
+  #first p:nth-of-type(2) {
+    word-spacing: -0.08em;
+  }
 }
-#sheet {
-  grid-template-columns: minmax(0, 1fr);
-}
-#hinge,
-#leaf,
-.page {
-  min-width: 0;
+@media (max-width: 316px) {
+  .page p span {
+    white-space: normal;
+  }
+  .page p {
+    text-wrap: pretty;
+  }
 }
 #message:not(:empty) {
   margin-top: 12px;
@@ -618,26 +519,15 @@ button:not(:disabled):hover {
   font:
     14px/1.5 system-ui,
     sans-serif;
-  padding-right: 5rem;
-}
-#sheet .closeLetter {
-  font-family: system-ui, sans-serif;
-}
-#sheet footer:empty {
-  min-height: 44px;
 }
 @media (max-width: 420px) {
-  #mast {
-    padding-inline: 6px;
-  }
+  #mast,
   #mast button {
     padding-inline: 6px;
   }
-  #sheet footer,
-  #message:not(:empty) {
-    padding-right: 0;
-  }
-  #sheet .lower {
-    padding-bottom: calc(var(--pad) + 48px);
+}
+@media (max-width: 740px) {
+  #web[data-mode='reading'] #mast {
+    padding-block: max(4px, env(safe-area-inset-top)) 0;
   }
 }

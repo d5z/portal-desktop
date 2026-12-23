@@ -170,7 +170,7 @@ export function App({ model }: { model: AppModel }) {
       app.changed();
     }
   }, [app, letterReadAt]);
-  const { prompt, dismiss, entry } = useLetterPrompt(
+  const { prompt, dismiss, entry, prepareArchive } = useLetterPrompt(
     access,
     account?.authenticated ? account.accountId : undefined,
     HOME_BASE_URL,
@@ -190,6 +190,8 @@ export function App({ model }: { model: AppModel }) {
           'version' in access && access.version,
         ])}
         access={access}
+        fromArchive={app.rereading}
+        prepareArchive={prepareArchive}
         close={
           access.stage === 'ready'
             ? () => {

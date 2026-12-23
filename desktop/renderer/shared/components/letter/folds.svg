@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 629" preserveAspectRatio="none">
+  <defs>
+    <!-- The side folds and front pocket share one sheet in envelope coordinates. -->
+    <linearGradient id="stockLight" gradientUnits="userSpaceOnUse" x1="445" y1="80" x2="520" y2="629">
+      <stop stop-color="#f9f6ee"/>
+      <stop offset=".55" stop-color="#fdfaf2"/>
+      <stop offset=".9" stop-color="#fcf8ef"/>
+      <stop offset="1" stop-color="#f7f3e9"/>
+    </linearGradient>
+    <!-- Small changes in the angle of the folded paper, without tinting the wings. -->
+    <linearGradient id="turn" gradientUnits="userSpaceOnUse" x1="0" y1="80" x2="22" y2="620">
+      <stop stop-color="#202020" stop-opacity=".025"/>
+      <stop offset=".47" stop-color="#202020" stop-opacity=".019"/>
+      <stop offset="1" stop-color="#202020" stop-opacity=".002"/>
+    </linearGradient>
+    <linearGradient id="edgeLight">
+      <stop stop-color="#fff" stop-opacity=".8"/>
+      <stop offset=".008" stop-color="#fff" stop-opacity=".24"/>
+      <stop offset=".25" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".85" stop-color="#202020" stop-opacity="0"/>
+      <stop offset=".996" stop-color="#202020" stop-opacity=".016"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".4"/>
+    </linearGradient>
+    <linearGradient id="flapLight" x1=".43" y1="0" x2=".55" y2="1">
+      <stop stop-color="#fefbf3"/>
+      <stop offset=".34" stop-color="#fffdf7"/>
+      <stop offset=".84" stop-color="#fdf9f0"/>
+      <stop offset=".974" stop-color="#f9f6ee"/>
+      <stop offset="1" stop-color="#fefbf3"/>
+    </linearGradient>
+    <linearGradient id="contact">
+      <stop stop-color="#202020" stop-opacity=".035"/>
+      <stop offset=".28" stop-color="#202020" stop-opacity=".16"/>
+      <stop offset=".51" stop-color="#202020" stop-opacity=".28"/>
+      <stop offset=".74" stop-color="#202020" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#202020" stop-opacity=".043"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#fff" stop-opacity=".42"/>
+      <stop offset=".28" stop-color="#fff"/>
+      <stop offset=".58" stop-color="#fff" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".54"/>
+    </linearGradient>
+    <path id="bottomFold" d="M-7 634 432 295Q500 246 568 295L1007 634Z"/>
+    <path id="topFold" d="M-4 76H1004V109L553 380C511 405.25 489 405.25 447 380L-4 109Z"/>
+    <filter id="join" x="-8%" y="-15%" width="116%" height="136%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <filter id="lift" x="-12%" y="-16%" width="124%" height="158%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <path d="M0 76H1000V629H0Z" fill="url(#stockLight)"/>
+  <path d="M0 76H1000V629H0Z" fill="url(#turn)"/>
+  <path d="M0 76H1000V629H0Z" fill="url(#edgeLight)"/>
+  <use href="#bottomFold" y="-6" fill="url(#contact)" opacity=".29" filter="url(#lift)"/>
+  <use href="#bottomFold" y="-2.5" fill="url(#contact)" opacity=".78" filter="url(#join)"/>
+  <use href="#bottomFold" fill="url(#stockLight)" stroke="url(#rim)" stroke-width="2.4"/>
+  <use href="#topFold" x="2" y="16" fill="url(#contact)" opacity=".51" filter="url(#lift)"/>
+  <use href="#topFold" x="1" y="5" fill="url(#contact)" opacity=".68" filter="url(#join)"/>
+  <use href="#topFold" y="2.8" fill="#e3dfd5"/>
+  <use href="#topFold" fill="url(#flapLight)" stroke="url(#rim)" stroke-width="2.8"/>
+</svg>
