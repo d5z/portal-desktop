@@ -240,14 +240,18 @@ export async function verifySceneOutbox({page,receivedChat,replies,stops,restart
   await checkRows('clear');
   await reload();
   const original='会话移除前的原消息';
-  replies.push(res=>res.destroy());
+  // The Desktop proxy returns 502 on disconnect. Lose both the initial reply and the automatic retry.
+  replies.push(res=>res.destroy(),res=>res.destroy());
   await send(original);
   await reviewDraft(original);
   await page.getByRole('button',{name:'重试',exact:true}).click();
   const confirm=page.getByRole('button',{name:'确认重发',exact:true});
   await confirm.waitFor();
   await removeDraft(original);
-  assert.equal(receivedChat.length,9);
+  assert.equal(receivedChat.length,10);
+  assert.equal(receivedChat[8].scene_id,target);
+  assert.equal(receivedChat[9].scene_id,target);
+  assert.equal(receivedChat[8].message,receivedChat[9].message);
   const fresh=await review();
   await fresh.getByRole('button',{name:'移除 1 个对话'}).click();
   await fresh.waitFor({state:'hidden'});
@@ -259,7 +263,7 @@ export async function verifySceneOutbox({page,receivedChat,replies,stops,restart
   assert.deepEqual(await checkRows(),[]);
   await reload();
   assert.deepEqual(await checkRows(),[]);
-  assert.equal(receivedChat.length,9);
+  assert.equal(receivedChat.length,10);
   console.log('PASS removal expires a warned retry without a new POST or local attempt');
   console.log('PASS queued text preserved, late entry invalidates removal, fresh decision removes only the clear scene');
 
@@ -269,7 +273,7 @@ export async function verifySceneOutbox({page,receivedChat,replies,stops,restart
   const queue=page.locator('.composer-queue-item');
   await queue.filter({hasText:'旧版待核实稿'}).waitFor();
   assert.equal(await queue.count(),2);
-  assert.equal(receivedChat.length,9);
+  assert.equal(receivedChat.length,10);
   for(const text of ['旧版未发稿','旧版待核实稿']){
     const row=queue.filter({hasText:text});
     await row.locator('.composer-queue-preview-trigger').click();
@@ -282,9 +286,9 @@ export async function verifySceneOutbox({page,receivedChat,replies,stops,restart
   }
   await send('主对话新任务');
   await page.getByText('消息已接收',{exact:true}).first().waitFor();
-  assert.equal(receivedChat.length,10);
-  assert.equal(receivedChat[9].scene_id,main);
-  assert(receivedChat[9].message.includes('主对话新任务'));
+  assert.equal(receivedChat.length,11);
+  assert.equal(receivedChat[10].scene_id,main);
+  assert(receivedChat[10].message.includes('主对话新任务'));
   assert(!JSON.stringify(receivedChat).includes('旧版'));
   await reload();
   await queue.filter({hasText:'旧版未发稿'}).waitFor();
@@ -294,6 +298,6 @@ export async function verifySceneOutbox({page,receivedChat,replies,stops,restart
     await row.waitFor({state:'hidden'});
   }
   assert.deepEqual(await checkRows(),[['另一主体的旧稿','queued']]);
-  assert.equal(receivedChat.length,10);
+  assert.equal(receivedChat.length,11);
   console.log('PASS removed-scene rows survive restart and reload for local review, only new main chat sent, other subject untouched');
 }

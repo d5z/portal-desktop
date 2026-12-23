@@ -6,8 +6,6 @@ export async function verifyWorkReview({ page, chat, call, prompts, workspace, r
   let dialog = page.locator('#tool-approval-dialog[open]');
   const click = (action) => dialog.locator('[data-approval-action=' + action + ']').click();
   const tool = (meta, operation, input) => call('', 'portal_work', { operation, input }, meta);
-  const alias = (meta, operation, input) =>
-    call('', 'portal_client', { capability: 'work', operation, input }, meta);
   const review = async (promise, choice, match) => {
     const count = prompts();
     await Promise.race([dialog.waitFor(), promise.then((r) => assert.fail(JSON.stringify(r)))]);
@@ -61,43 +59,62 @@ export async function verifyWorkReview({ page, chat, call, prompts, workspace, r
     assert(!r.error && !r.result.isError, JSON.stringify(r));
     return JSON.parse(r.result.content[0].text);
   };
+  // An unlinked call must confirm the unique live submission before Work can inspect it.
+  const confirmSource = promise => review(promise, 'allow', /允许此任务按现有权限继续吗/);
+  const deniedTitle = 'Unlinked goal must not be created';
+  await chat.step(page, 'Decline an unlinked Work operation', async (meta) => {
+    const source = { scene_id: meta.scene_id };
+    const create = () => tool(source, 'goal.create', { title: deniedTitle });
+    const denied = await review(create(), 'deny', /允许此任务按现有权限继续吗/);
+    assert(denied.result.isError);
+    assert((await silent(create())).result.isError);
+    assert((await silent(tool(source, 'goal.list'))).result.isError);
+  });
+  await chat.step(page, 'Check the next submission', async (meta) => {
+    const list = read(await confirmSource(tool({scene_id:meta.scene_id}, 'goal.list')));
+    assert(!JSON.stringify(list).includes(deniedTitle));
+    const legacy = await silent(call('', 'portal_client', {capability:'work',operation:'goal.list'}, meta));
+    assert(legacy.result.isError);
+    assert.match(JSON.stringify(legacy), /portal_work/);
+  });
+  console.log('PASS missing submission requires confirmation, denial is scoped, v2 uses portal_work');
   await chat.step(page, 'Invalid Work targets', async (meta) => {
     const retry = { task_id: 'sub_missing' };
     assert((await silent(tool(meta, 'run.retry', retry))).result.isError);
     const missing = 'goal_' + crypto.randomUUID();
     for (const source of [meta, {scene_id:meta.scene_id}]) {
-      const failed = await silent(call('', 'portal_work', {operation:'goal.get',id:missing},source));
+      const failed = await (source === meta ? silent : confirmSource)(call('', 'portal_work', {operation:'goal.get',id:missing},source));
       assert(failed.result.isError);
       assert.doesNotMatch(JSON.stringify(failed), /denied by user/i);
-      assert((await silent(alias(source,'goal.update',{goal_id:missing,title:'missing'}))).result.isError);
+      assert((await silent(tool(source,'goal.update',{goal_id:missing,title:'missing'}))).result.isError);
       read(await silent(tool(source,'goal.list')));
     }
   });
   await chat.step(page, 'Read and create a goal', async (meta) => {
     const manual = { scene_id: meta.scene_id };
+    read(await confirmSource(tool(manual, 'goal.list')));
     read(await silent(tool(manual, 'goal.list')));
-    read(await silent(alias(manual, 'goal.list')));
     const input = { title: 'New goal', status: 'active' };
     const created = read(await review(tool(meta, 'goal.create', input), 'allow', /New goal/));
     assert.deepEqual(
-      read(await silent(alias(meta, 'goal.create', { status: 'active', title: input.title }))),
+      read(await silent(tool(meta, 'goal.create', { status: 'active', title: input.title }))),
       created,
     );
     assert.match(JSON.stringify(read(await silent(tool(manual, 'goal.list')))), /New goal/);
     const deletion = { goal_id: created.id };
     const cancelled = await review(tool(manual, 'goal.delete', deletion), 'deny', /New goal/);
     assert(cancelled.result.isError);
-    assert((await silent(alias(meta, 'goal.delete', deletion))).result.isError);
+    assert((await silent(tool(meta, 'goal.delete', deletion))).result.isError);
     assert.match(JSON.stringify(read(await silent(tool(manual, 'goal.list')))), /New goal/);
   });
   console.log(
-    'PASS invalid targets without prompts and single delete review, fresh scoped reads and a single creation through equivalent commands',
+    'PASS invalid targets do not open an operation prompt, repeated creation returns one receipt and deletion requires review',
   );
   await chat.step(page, 'Coordinate the task in the current conversation', async (meta) => {
     const source = { scene_id: meta.scene_id };
     const input = { title: 'Check local progress' };
-    const item = read(await silent(tool(source, 'task.create', input)));
-    assert.equal(read(await silent(alias(meta, 'task.create', input))).id, item.id);
+    const item = read(await confirmSource(tool(source, 'task.create', input)));
+    assert.equal(read(await silent(tool(meta, 'task.create', input))).id, item.id);
     for (const operation of ['task.list', 'task.attention', 'delivery.list', 'run.executors'])
       read(await silent(tool(source, operation)));
     for (const operation of ['task.get', 'run.status', 'run.list', 'delivery.for-task'])
@@ -109,7 +126,7 @@ export async function verifyWorkReview({ page, chat, call, prompts, workspace, r
     );
   });
   console.log(
-    'PASS scoped task creation, progress and delivery queries without prompts; including all scenes',
+    'PASS one source confirmation for task creation, progress and delivery queries',
   );
   const plan = {};
   const project = path.join(path.dirname(workspace), 'approval plan');
@@ -117,28 +134,29 @@ export async function verifyWorkReview({ page, chat, call, prompts, workspace, r
   await writeFile(path.join(project, 'sample.txt'), 'example');
   await chat.step(page, '/work Build "' + project + '"', async (meta) => {
     read(await silent(tool(meta, 'goal.list')));
-    read(await silent(alias(meta, 'project.list')));
+    read(await silent(tool(meta, 'project.list')));
     read(await silent(tool(meta, 'task.list', { scope: 'all' })));
     await review(call('', 'portal_file_list', { path: project }, meta), 'allow', /approval plan/);
   }, plan);
   assert(plan.ticket);
   const confirmation = '/work 我已确认以下目标方案，请按此创建：Build\n【纳入的任务】\nOne\n【执行方式】\nLocal\n\n[客户端斜杠功能上下文]\nportal_work\n[/客户端斜杠功能上下文]';
-  await chat.step(page, confirmation, async (meta, message) => {
-    read(await silent(tool({ scene_id: meta.scene_id }, 'goal.list')));
+  await chat.step(page, confirmation, async (meta, message, sceneMeta) => {
+    assert.equal(message, confirmation);
+    read(await confirmSource(tool({ scene_id: meta.scene_id }, 'goal.list')));
     const file = await silent(call('', 'portal_file_read', { path: path.join(project, 'sample.txt') }, meta));
     assert(!file.result.isError, JSON.stringify(file));
-    const splitRef = /Build → ([0-9a-f]+)/.exec(message)?.[1];
+    const splitRef = /Build → ([0-9a-f]+)/.exec(sceneMeta.guide)?.[1];
     assert(splitRef);
     const created = read(await silent(tool(meta, 'goal.create', { title: 'Build', splitRef })));
     assert(created.id);
   }, plan);
   assert(!plan.ticket);
-  console.log('PASS silent metadata and one directory review across draft and confirmation');
+  console.log('PASS one directory review across draft and confirmation, separate review for missing source');
   const saved = () =>
     page.evaluate(async () => (await window.beings.localFilePermissions()).workGrants);
   assert.deepEqual(await saved(), []);
   await chat.step(page, 'Check all metadata entry points', async (meta) => {
-    read(await silent(alias(meta, 'goal.list')));
+    read(await silent(tool(meta, 'goal.list')));
     read(await silent(call('', 'portal_exec', { command: 'heart-portal work goal list' }, meta)));
     read(await silent(tool(meta, 'task.list')));
     read(await silent(tool(meta, 'project.list')));
@@ -151,18 +169,19 @@ export async function verifyWorkReview({ page, chat, call, prompts, workspace, r
         )
       ).result.isError,
     );
-    read(await silent(tool({ scene_id: meta.scene_id }, 'goal.list')));
-    read(await silent(alias({ scene_id: meta.scene_id }, 'project.list')));
+    read(await confirmSource(tool({ scene_id: meta.scene_id }, 'goal.list')));
+    read(await silent(tool({ scene_id: meta.scene_id }, 'project.list')));
     assert(
       (await silent(tool({ scene_id: meta.scene_id, portal_step: 'incomplete' }, 'goal.list')))
         .result.isError,
     );
   });
   assert.deepEqual(await saved(), []);
-  console.log('PASS tool and CLI aliases read Work metadata without a grant or source confirmation');
+  console.log('PASS linked Work metadata through tool and CLI, unlinked reads require source confirmation');
 
   await chat.step(page, 'Manage Work records', async (meta) => {
     const source = { scene_id: meta.scene_id };
+    read(await confirmSource(tool(source, 'goal.list')));
     read(
       await review(
         tool(source, 'goal.create', { title: 'A plan', status: 'active' }),
@@ -176,7 +195,7 @@ export async function verifyWorkReview({ page, chat, call, prompts, workspace, r
   const [grant] = await saved();
   assert.equal(grant.operation, 'organize');
   await chat.step(page, 'Use saved access', async (meta) => {
-    read(await silent(alias(meta,'goal.create',{title:'Second plan'})));
+    read(await silent(tool(meta,'goal.create',{title:'Second plan'})));
   });
   await page.evaluate((id) => window.beings.revokeWorkGrant(id), grant.id);
   assert.deepEqual(await saved(), []);

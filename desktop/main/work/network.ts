@@ -250,8 +250,16 @@ export class WorkNetwork {
     return JSON.stringify({ allowed });
   }
 
-  context(id: string, signal?: AbortSignal, sceneId?: string, workInput?: Record<string, unknown>) {
-    return workContext(this.state, id, signal, sceneId, workInput);
+  async context(
+    id: string,
+    signal?: AbortSignal,
+    sceneId?: string,
+    workInput?: Record<string, unknown>,
+  ) {
+    const ctx = this.state;
+    const result = await workContext(ctx, id, signal, sceneId, workInput);
+    if (ctx !== this.state) throw new AgentError(t('connectionChanged'), 409);
+    return result;
   }
 
   async sandboxActive(id: string, scene: string) {
@@ -369,11 +377,8 @@ export class WorkNetwork {
     executor: string,
     projectId?: string,
   ) {
-    if (
-      !endpoint ||
-      endpoint !== this.state.current().endpoint ||
-      !this.sceneIds().includes(sceneId)
-    )
+    const ctx = this.state;
+    if (!endpoint || endpoint !== ctx.current().endpoint || !this.sceneIds().includes(sceneId))
       throw new AgentError(t('sourceChanged'), 409);
     if (this.workspacePaused) throw new AgentError(t('workspaceBusy'), 409);
     this.mutations++;
@@ -385,13 +390,13 @@ export class WorkNetwork {
         )
       )
         throw new AgentError(t('executorUnavailable'), 409);
-      if (endpoint !== this.state.current().endpoint) throw new AgentError(t('beingChanged'), 409);
+      if (endpoint !== ctx.current().endpoint) throw new AgentError(t('beingChanged'), 409);
       if (projectId !== undefined) {
         const project = snapshot.projects.find((row) => row.id === projectId);
         if (!project || project.directory || !/^proj_[0-9a-f-]{36}$/.test(project.id))
           throw new AgentError(t('projectMissing'), 409);
       }
-      return await this.state.projects.allocateExecutionDirectory(endpoint, projectId);
+      return await ctx.projects.allocateExecutionDirectory(endpoint, projectId);
     } finally {
       this.mutations--;
     }
@@ -527,6 +532,11 @@ export class WorkNetwork {
 
   async handle(request: Request): Promise<Response> {
     const ctx = this.state;
+    const response = await this.handleRequest(ctx, request);
+    return this.state === ctx ? response : new Response(null, { status: 409 });
+  }
+
+  private async handleRequest(ctx: WorkState, request: Request): Promise<Response> {
     const headers = this.responseHeaders(request);
     if (!headers) return new Response(null, { status: 403 });
     if (request.method === 'OPTIONS')
@@ -535,7 +545,7 @@ export class WorkNetwork {
         headers: {
           ...headers,
           'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE',
-          'Access-Control-Allow-Headers': `Cache-Control, Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}, ${pluginWorkAccessHeader}`,
+          'Access-Control-Allow-Headers': `Cache-Control, If-Match, Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}, ${pluginWorkAccessHeader}`,
         },
       });
     const url = new URL(request.url);

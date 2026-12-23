@@ -321,7 +321,13 @@ function QueueRow({
   const desktop =
     hasBrowserAttachments() ||
     (typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop');
-  const text = originalMessageText(item).trim();
+  const removed = item.queuePhase === 'removed';
+  const removeLabel = removed
+    ? t('removeLocalRecord')
+    : item.queuePhase === 'sending'
+      ? t('removeQueuedEntry')
+      : t('cancelQueuedMessage');
+  const text = removed ? item.text : originalMessageText(item).trim();
   const label =
     text.replace(/\s+/g, ' ') ||
     (imageCount ? t('imageCount', { imageCount }) : fileNames.join(listSeparator));
@@ -338,7 +344,15 @@ function QueueRow({
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-queue-id={item.id}
       data-delivery={
-        failed ? 'failed' : unconfirmed ? 'unconfirmed' : working ? 'sending' : 'queued'
+        failed
+          ? 'failed'
+          : removed
+            ? 'removed'
+            : unconfirmed
+              ? 'unconfirmed'
+              : working
+                ? 'sending'
+                : 'queued'
       }
       data-queue-dragging={isDragging || undefined}
       data-working={working || undefined}
@@ -361,6 +375,7 @@ function QueueRow({
       )}
       <ComposerQueueContent
         text={text}
+        notice={removed ? status : undefined}
         summary={label}
         names={fileNames}
         position={index + 1}
@@ -371,14 +386,18 @@ function QueueRow({
           (failed ? (
             <ErrorIndicator description={status} />
           ) : (
-            (unconfirmed || paused) && (
+            (unconfirmed || removed || paused) && (
               <span
                 className="composer-queue-status"
                 role="status"
                 title={status}
                 aria-label={status}
               >
-                {paused ? t('resumeQueueEdit') : t('deliveryUnconfirmed')}
+                {paused
+                  ? t('resumeQueueEdit')
+                  : removed
+                    ? t('removedConversation')
+                    : t('deliveryUnconfirmed')}
               </span>
             )
           ))
@@ -397,13 +416,13 @@ function QueueRow({
               : undefined
         }
       />
-      {!desktop && status && !failed && !unconfirmed && !paused && (
+      {!desktop && status && !failed && !unconfirmed && !removed && !paused && (
         <span className="composer-queue-announcement" role="status">
           {attachmentProgress || status}
         </span>
       )}
       <div className="composer-queue-row-actions">
-        {desktop && !unconfirmed && !paused && (
+        {desktop && !unconfirmed && !removed && !paused && (
           <small className="queue-delivery" role="status">
             <Icon
               name={failed ? 'chat-error' : working ? 'chat-busy' : 'chat-clock'}
@@ -466,12 +485,9 @@ function QueueRow({
         {item.cancelQueued && (item.queuePhase !== 'sending' || !item.queueBusy) && (
           <button
             type="button"
-            data-warm-tooltip={
-              item.queuePhase === 'sending' ? t('removeQueuedEntry') : t('cancelQueuedMessage')
-            }
+            data-warm-tooltip={removeLabel}
             aria-label={t('queueAction', {
-              action:
-                item.queuePhase === 'sending' ? t('removeQueuedEntry') : t('cancelQueuedMessage'),
+              action: removeLabel,
               label,
             })}
             disabled={item.queueBusy && item.queuePhase !== 'preparing'}

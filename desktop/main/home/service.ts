@@ -167,6 +167,8 @@ export class HomeService {
       ...this.state,
       desktopAccess,
       revision: ++this.revision,
+      beingProfileId:
+        this.verifiedSession === this.client.sessionVersion ? this.me?.being?.id : undefined,
       beingConnection: automatic?.status,
       localPortalUnavailable: automatic?.localPortalUnavailable,
       homeBound: desktopAccess === 'linked' && !!this.connection()?.homeAccountId,

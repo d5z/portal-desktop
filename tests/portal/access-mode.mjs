@@ -105,6 +105,16 @@ export async function verifyAccessMode({
       assert.match(JSON.stringify(result.result.content),/only-this/);
     });
     console.log('PASS pending approval remains actionable after elevation, next submission uses full access');
+    await chat.step(page, 'List Work goals without a submission ID', async (meta) => {
+      const list = call('', 'portal_work', { operation: 'goal.list' }, { scene_id: meta.scene_id });
+      await Promise.race([card().waitFor(), list.then(r => assert.fail(JSON.stringify(r)))]);
+      const text = await card().innerText();
+      assert.match(text, /允许此任务按现有权限继续吗/);
+      assert.match(text, /完全访问已开启/);
+      await card().locator('[data-approval-action=deny]').click();
+      assert((await list).result.isError);
+    });
+    console.log('PASS missing Work source still prompts before a read under full access');
     return;
   }
   const setRule = async (selected, rule) => {

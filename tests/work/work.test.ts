@@ -1935,3 +1935,293 @@ it('recovers the final reply after the task list completes but the detail reques
   await work.refresh();
   expect(reads).toHaveBeenCalledTimes(3);
 });
+
+it('keeps Work callbacks and unowned files separate across subjects sharing an address', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-owner-'));
+  const endpoint = 'one',
+    ledgerPath = path.join(directory, 'work-projects', 'items');
+  const launch = { pid: 3, nonce: 'local' };
+  let subject = 'new';
+  const sent: string[] = [];
+  const network = new WorkNetwork(
+    () => 'beings://desktop/',
+    () => ({ directory, endpoint, pid: 3, subject }),
+    async (_, init) => {
+      sent.push(subject + ':' + JSON.parse(String(init?.body)).event_id);
+      return Response.json({ delivered: true });
+    },
+  );
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify(launch));
+    await writeFile(
+      path.join(directory, '.portal-work.json'),
+      JSON.stringify({ ...launch, port: 39001, token: 'fixture' }),
+    );
+    for (const owner of ['old', undefined]) {
+      const id = owner ?? 'unowned';
+      await new WorkItems(ledgerPath, undefined, owner).update(endpoint, (data) => {
+        data.results.push({
+          id,
+          taskId: 'agent_codex_' + id,
+          sceneId: 'room',
+          executor: 'codex',
+          status: 'done',
+          title: id,
+          summary: id,
+          at: 1,
+        });
+      });
+    }
+    await network.collectResults();
+    expect(sent).toEqual([]);
+    expect((await network.snapshot()).results?.entries).toEqual([]);
+    subject = 'old';
+    await network.collectResults();
+    await network.collectResults();
+    expect(sent).toEqual(['old:old']);
+    expect((await new WorkItems(ledgerPath).read(endpoint)).results[0].delivered).toBeUndefined();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('quarantines legacy retry dates and preserves unknown Work receipts after reload', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-old-retry-'));
+  const endpoint = 'shared';
+  const launch = { pid: 7, nonce: 'local' };
+  const sent: string[] = [];
+  const ledgerPath = path.join(directory, 'work-projects', 'items');
+  const desktop = () => {
+    const network = new WorkNetwork(
+      () => 'beings://desktop/',
+      () => ({ directory, endpoint, pid: launch.pid }),
+      async (_, init) => {
+        sent.push(JSON.parse(String(init?.body)).event_id);
+        return Response.json({ delivered: true });
+      },
+    );
+    network.readTasks = async () => ({ endpoint, tasks: [] });
+    return network;
+  };
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify(launch));
+    await writeFile(
+      path.join(directory, '.portal-work.json'),
+      JSON.stringify({ ...launch, port: 39001, token: 'fixture' }),
+    );
+    for (const title of ['workflow', 'handoff', 'question']) {
+      const created = await desktop().handle(
+        new Request('beings://desktop/api/work/items', {
+          method: 'POST',
+          headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title }),
+        }),
+      );
+      expect(created.ok).toBe(true);
+    }
+    await new WorkItems(ledgerPath).update(endpoint, (data) => {
+      const callback = { delivered: false, error: 'lost response', retryAt: Date.now() - 1 };
+      const sceneId = 'room',
+        taskId = 'agent_codex_unknown';
+      const [workflow, handoff, question] = data.items;
+      workflow.workflow = {
+        sceneId,
+        workerTaskId: taskId,
+        reviewError: 'review unavailable',
+        callback,
+      };
+      handoff.handoff = {
+        id: 'review',
+        sceneId,
+        executor: 'being',
+        instruction: 'check',
+        kind: 'review',
+        status: 'armed',
+        callback: { ...callback, resultId: 'unknown' },
+      };
+      question.questions = [
+        {
+          id: 'answer',
+          prompt: 'ready?',
+          options: [],
+          status: 'answered',
+          answer: 'yes',
+          resume: { sceneId, taskId, callback },
+        },
+      ];
+      for (const id of ['unknown', 'fresh', 'preflight'])
+        data.results.push({
+          id,
+          taskId: 'agent_codex_' + id,
+          sceneId: 'room',
+          executor: 'codex',
+          status: 'done',
+          title: id,
+          summary: id,
+          at: 1,
+          ...(id !== 'fresh'
+            ? {
+                delivery: {
+                  error: 'unavailable',
+                  retryAt: Date.now() - 1,
+                  retryBeforeSend: id === 'preflight' || undefined,
+                },
+              }
+            : {}),
+        });
+    });
+    await desktop().collectResults();
+    await desktop().collectResults();
+    // Independent callbacks read capabilities concurrently. Require exact counts in either order.
+    expect.soft([...sent].sort()).toEqual(['fresh', 'preflight']);
+    const saved = await new WorkItems(ledgerPath).read(endpoint);
+    const [workflow, handoff, question] = saved.items;
+    for (const receipt of [
+      saved.results[0].delivery,
+      workflow.workflow?.callback,
+      handoff.handoff?.callback,
+      question.questions?.[0].resume?.callback,
+    ]) {
+      expect(receipt).toMatchObject({ unconfirmed: true });
+      expect(receipt?.retryAt).toBeUndefined();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('rejects stale Work approvals at commit and deletes exactly the last reviewed set', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-review-'));
+  const endpoint = 'stable';
+  let connectionRevision = 'first';
+  let approvalRevision = 'initial';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({endpoint,directory,connectionRevision,approvalRevision}));
+  network.readTasks = async () => ({endpoint,tasks:[]});
+  const call = async (command:string, input:object) => JSON.parse(await network.context(command+' '+JSON.stringify(input)));
+  const approve = vi.fn(async (_title:string, _detail:string) => true);
+  network.confirmCommand = approve;
+  try {
+    const goal = await call('create-goal',{title:'审核范围'});
+    const addProject = (name:string) => call('add-project',{name,goal_id:goal.id});
+    const {project} = await addProject('资料');
+    const addTask = (title:string) => call('create',{title,projectId:project.id});
+    const original = await addTask('原任务');
+    const direct = await call('create',{title:'单独关联',goalIds:[goal.id]});
+    const cascade = () => call('delete-goal',{goal_id:goal.id,deleteProjects:true});
+    const remove = () => call('delete-project',{project_id:project.id,deleteTasks:true});
+    approve.mockImplementationOnce(async (_,detail) => {
+      expect(detail).toContain('删除 3 条');
+      for (const row of [goal,project,original,direct]) expect(detail).toContain(row.id);
+      expect(detail).toContain('保留并解除目标关联');
+      await addProject('后来加入');
+      return true;
+    });
+    await expect(cascade()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => { await addTask('后来加入'); return true; });
+    await expect(remove()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => {
+      await call('rename-project',{project_id:project.id,name:'改名'});
+      return true;
+    });
+    await expect(remove()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => {
+      await call('update-goal',{goal_id:goal.id,outcome:'新版本'});
+      return true;
+    });
+    await expect(cascade()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => { connectionRevision='second'; return true; });
+    await expect(remove()).rejects.toThrow('重新核对');
+    approve.mockImplementationOnce(async () => { approvalRevision = 'changed'; return true; });
+    await expect(remove()).rejects.toThrow('重新核对');
+    const itemDelete = () => call('delete',{item_id:original.id});
+    approve.mockImplementationOnce(async () => {
+      await call('create',{title:'新子任务',parentId:original.id,projectId:project.id});
+      return true;
+    });
+    await expect(itemDelete()).rejects.toThrow('重新核对');
+    approve.mockResolvedValueOnce(false);
+    expect(await itemDelete()).toEqual({cancelled:true});
+    expect(approve.mock.calls.at(-1)?.[1]).toContain('新子任务');
+    approve.mockImplementationOnce(async () => {
+      await call('update',{item_id:original.id,description:'只改内容'});
+      return true;
+    });
+    await expect(itemDelete()).rejects.toThrow('重新核对');
+    const ephemeral = await addTask('单独删除');
+    approve.mockImplementationOnce(async () => {
+      expect(await call('delete',{item_id:ephemeral.id})).toEqual({id:ephemeral.id});
+      return true;
+    });
+    await expect(remove()).rejects.toThrow('重新核对');
+    const before = await network.snapshot();
+    expect(before.items).toHaveLength(4);
+    expect(before.projects).toHaveLength(2);
+    expect(await cascade()).toEqual({id:goal.id});
+    expect(approve.mock.calls.at(-1)?.[1]).toContain('删除 6 条');
+    const after = await network.snapshot();
+    expect(after.items).toMatchObject([{id:direct.id,goalIds:[]}]);
+    expect(after.projects).toHaveLength(0);
+    expect(after.goals).toHaveLength(0);
+  } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+it('discards Work responses if a different subject takes over the same address', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-subject-'));
+  const endpoint = 'shared';
+  let subject = 'first';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory, subject }));
+  try {
+    network.readTasks = async () => {
+      subject = 'second';
+      return { endpoint, tasks: [] };
+    };
+    const reply = await network.handle(new Request('beings://desktop/api/work/agents', {
+      headers: {'X-Being-Endpoint': endpoint},
+    }));
+    expect(reply.status).toBe(409);
+    network.contactDirectory = async () => {
+      subject = 'third';
+      return Response.json({ contacts: [] });
+    };
+    await expect(network.context('contacts')).rejects.toMatchObject({status:409});
+  } finally {
+    await rm(directory, { recursive:true, force:true });
+  }
+});
+
+it.each(['sceneId','taskId'] as const)('ignores the previous question receipt after %s changes', async field => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-question-'));
+  const endpoint = 'shared';
+  const launch = { pid: 7, nonce: 'local' };
+  const runtime = { endpoint, directory, pid:launch.pid };
+  const sceneId = 'room', taskId = 'agent_codex_question';
+  const send = vi.fn(async () => {
+    await items.update(endpoint, data => {
+      const question = data.items[0].questions![0];
+      question.resume = {...question.resume!, [field]:'changed'};
+    });
+    return Response.json({delivered:true});
+  });
+  const network = new WorkNetwork(()=>'beings://desktop/', () => runtime, send);
+  const items = network['state'].items;
+  network.sceneIds = () => [sceneId];
+  network.readTasks = async () => ({endpoint,tasks:[]});
+  try {
+    await writeFile(path.join(directory,'.portal-ready.json'),JSON.stringify(launch));
+    await writeFile(path.join(directory,'.portal-work.json'),JSON.stringify({...launch,port:39001,token:'fixture'}));
+    await network.context('create '+JSON.stringify({title:'Question'}));
+    await items.update(endpoint, data => {
+      const item = data.items[0];
+      item.runIds.push(taskId);
+      item.questions = [{id:'answer',prompt:'ready?',options:[],status:'answered',answer:'yes',resume:{sceneId,taskId}}];
+    });
+    await network.collectResults();
+    expect(send).toHaveBeenCalledTimes(1);
+    const resume = (await items.read(endpoint)).items[0].questions![0].resume!;
+    expect(resume[field]).toBe('changed');
+    expect(resume.callback).toBeUndefined();
+  } finally {
+    await rm(directory, {recursive:true,force:true});
+  }
+});

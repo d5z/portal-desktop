@@ -137,7 +137,8 @@ export function ConnectorCatalog({
     } else if (isLocalKit(kit) && localKitFor(kit, actions.localKits)) {
       // A name or another release can match an installed Kit without owning its switch.
       continue;
-    } else if (kit.installation_ids.some((id) => installed.has(id))) installedKits.push(kit);
+    } else if (kit.installation_ids.some((id) => !installationsAvailable || installed.has(id)))
+      installedKits.push(kit);
     else if (!catalogEnabled || kit.availability !== 'listed') unavailableKits.push(kit);
     else if (isLocalKit(kit) && kit.local_install?.used_before) usedKits.push(kit);
     else availableKits.push(kit);
@@ -223,17 +224,22 @@ function ConnectorGroup({
           const standalone = 'directory' in kit;
           const isConnecting = !standalone && pendingConnection === kit.release_id;
           const local = standalone ? kit : localKitFor(kit, localKits);
-          const localOnly = standalone || isLocalKit(kit);
+          const localOnly =
+            standalone || (isLocalKit(kit) && !(localUnavailable && hasRemoteRuntime(kit)));
           const preparing =
             !standalone &&
             preparingSourceId !== undefined &&
             preparingSourceId === localSourceId(kit);
-          const blocked = !!localUnavailable && !standalone && localOnly && !local;
+          const blocked = localOnly && !local && !onInstallLocal;
           const open =
             disabled || blocked ? undefined : () => (standalone ? onOpenLocal?.(kit) : onOpen(kit));
           const action =
             !standalone && localOnly && !local
-              ? { label: commonText('install'), onClick: () => onInstallLocal?.(kit), icon: false }
+              ? {
+                  label: localUnavailable || commonText('install'),
+                  onClick: () => onInstallLocal?.(kit),
+                  icon: false,
+                }
               : standalone || connected || local
                 ? { label: t('manageApps'), onClick: open, icon: true }
                 : { label: t('connect'), onClick: () => onConnect(kit), icon: false };
@@ -241,7 +247,7 @@ function ConnectorGroup({
             ? t('connectingApp')
             : preparing
               ? t('preparing')
-              : disabled || blocked
+              : disabled
                 ? t('unavailable')
                 : action.label;
 
@@ -279,7 +285,7 @@ function ConnectorGroup({
                     {local.problem ? t('localFileError') : t('installedLocally')}
                   </small>
                 )}
-                {!standalone && !local && kit.local_install?.used_before && (
+                {!localUnavailable && !standalone && !local && kit.local_install?.used_before && (
                   <small className="connector-local-status">
                     {t('previouslyUsedNotInstalledHere')}
                   </small>

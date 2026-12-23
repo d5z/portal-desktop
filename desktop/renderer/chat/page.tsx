@@ -124,6 +124,26 @@ export function ChatView({
   const homeChat = state.desktop
     ? state.params.has('home_session')
     : state.params.has('portal_session');
+  useEffect(() => {
+    if (!state.host || homeChat) return;
+    const answer = window.beings?.answerDeviceDraft;
+    if (!answer) return;
+    return window.beings.onDeviceDraft?.(({ id, endpoint, scene, content }) => {
+      let added = false;
+      if (endpoint === state.params.get('history_scope') && state.currentScene.sceneId === scene) {
+        if ('text' in content) {
+          // Keep selected text literal, including any leading Work command.
+          state.draft = state.draft ? state.draft + '\n\n' + content.text : content.text;
+          state.changed();
+          added = true;
+        } else {
+          const file = new File([content.bytes], content.name, { type: content.mime });
+          added = runtime.handleFiles([file]) === 1;
+        }
+      }
+      void answer(id, added);
+    });
+  }, [homeChat, runtime, state]);
   const toastHosted = state.toastHosted || (state.embedded && state.desktop);
   const [connectionNotice, setConnectionNotice] = useState('');
   useEffect(() => {
@@ -248,6 +268,25 @@ export function ChatView({
     peek && peek.sceneId === state.currentScene.sceneId
       ? progress?.targets.find((row) => row.id === peek.id)
       : undefined;
+  const previewRun = peekTask?.execution?.runId
+    ? state.sceneTasks.find(
+        (run) =>
+          run.id === peekTask.execution?.taskId && run.sceneId === state.currentScene.sceneId,
+      )
+    : undefined;
+  // A file request can park an already dispatched run without changing
+  // the Work item. Refresh the original item on open and on run transitions.
+  useEffect(() => {
+    if (peekTask?.id && peek?.sceneId)
+      bridge.send({ type: 'beings:work-progress-refresh', sceneId: peek.sceneId });
+  }, [
+    bridge,
+    peekTask?.id,
+    peek?.sceneId,
+    previewRun?.id,
+    previewRun?.status,
+    previewRun?.waitingApproval,
+  ]);
   const openFromFlow = useMemoizedFn((target: PlaceTarget) => {
     if (
       !state.workPluginActive &&

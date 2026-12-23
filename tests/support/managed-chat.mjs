@@ -11,11 +11,11 @@ export function managedChat() {
       let body = '';
       for await (const chunk of request) body += chunk;
       assert.equal(request.headers['x-portal-permission-plan'], undefined);
-      const { scene_id, message } = JSON.parse(body);
+      const { scene_id, message, scene_meta } = JSON.parse(body);
       const submission = request.headers['x-portal-submission'];
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       response.write(': active\n\n');
-      pending({ scene_id, submission, response, message });
+      pending({ scene_id, submission, response, message, scene_meta });
       // The response belongs to step() now. A second task may start while it is open.
       pending = undefined;
     },
@@ -35,7 +35,7 @@ export function managedChat() {
       try {
         stream = await Promise.race([incoming, send]);
         assert(stream?.scene_id && stream.submission, 'Expected a registered Desktop submission');
-        return await run({ scene_id: stream.scene_id, portal_submission: stream.submission, portal_step: 'tool' }, stream.message);
+        return await run({ scene_id: stream.scene_id, portal_submission: stream.submission, portal_step: 'tool' }, stream.message, stream.scene_meta);
       } finally {
         pending = undefined;
         stream?.response.end('event: message_stop\ndata: {}\n\n');

@@ -167,6 +167,8 @@ export const messages = {
   editMessage: { en: 'Edit message', zh: '编辑消息' },
   resumeQueueEdit: { en: 'Paused · Resume editing', zh: '已暂停，继续编辑' },
   editMessageLabel: { en: 'Edit message: {label}', zh: '编辑消息：{label}' },
+  removeLocalRecord: { en: 'Remove local record only', zh: '仅移除本机记录' },
+  removedConversation: { en: 'Conversation removed', zh: '原对话已移除' },
   removeQueuedEntry: { en: 'Remove queued entry', zh: '移除待发记录' },
   cancelQueuedMessage: { en: 'Cancel queued message', zh: '取消排队' },
   sendOptions: { en: 'Send options', zh: '发送选项' },

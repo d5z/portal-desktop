@@ -376,6 +376,13 @@ validation: try {
     }});
     break validation;
   }
+  const confirmWorkSource=async (dialog,reply)=>{
+    await Promise.race([dialog.waitFor(),reply.then(value=>assert.fail(JSON.stringify(value)))]);
+    assert.match(await dialog.innerText(),/允许此任务按现有权限继续吗/);
+    assert.equal(await dialog.locator('[data-approval-action=allow-options]').count(),0);
+    await dialog.locator('[data-approval-action=allow]').click();
+    await dialog.getByText(/允许此任务按现有权限继续吗/).waitFor({state:'hidden'});
+  };
   if(process.argv.includes('--project-review')){
     const dialog=page.locator('#tool-approval-dialog[open]');
     const name='Build the selected project';
@@ -391,8 +398,9 @@ validation: try {
       return response.json();
     },name);
     const reviewDirectory=async(meta,input,allow,operation='project.add')=>{
-      const count=prompts;
       const reply=call('', 'portal_work',{operation,input},meta);
+      const count=prompts;
+      if(!meta.portal_submission) await confirmWorkSource(dialog,reply);
       await Promise.race([dialog.waitFor(),reply.then(value=>assert.fail(JSON.stringify(value)))]);
       const text=await dialog.innerText();
       assert.match(text,/此任务内允许/);
@@ -416,7 +424,7 @@ validation: try {
       }
       await dialog.waitFor({state:'hidden'});
       // The explicit scope review has its own view id. No other screen may open.
-      assert.equal(prompts-count,allow==='always'?2:1);
+      assert.equal(prompts-count,(meta.portal_submission?0:1)+(allow==='always'?2:1));
       assert(text.includes(input.project_id ?? input.name)&&text.includes(input.directory)&&text.includes(goal.id),text);
       assert(!text.includes('"isolation"'),text);
       return result;
@@ -424,7 +432,7 @@ validation: try {
     const input={name:'Example',directory:folder,goal_id:goal.id};
     let registered;
     const receipt=async meta=>{
-      const reply=call('', 'portal_client',{capability:'work',operation:'project.add',input},meta);
+      const reply=call('', 'portal_work',{operation:'project.add',input},meta);
       const result=await Promise.race([reply,dialog.waitFor().then(()=>null)]);
       if(!result){
         await dialog.locator('[data-approval-action=deny]').click();
@@ -446,10 +454,10 @@ validation: try {
       const other={...input,name:'Another',directory:path.join(workspace,'other'),create_directory:true};
       const denied=await reviewDirectory(meta,other,false);
       assert.equal(denied.result.isError,true);
-      const retry=await call('','portal_client',{capability:'work',operation:'project.add',input:other},meta);
+      const retry=await call('','portal_work',{operation:'project.add',input:other},meta);
       assert.equal(retry.result.isError,true);
       await assert.rejects(access(other.directory));
-      assert.equal(prompts,2);
+      assert.equal(prompts,3);
     });
     console.log('PASS one approval per project operation, linked directory registered, same submission reused receipt, refusal and equivalent retry created nothing');
     const grants=()=>page.evaluate(async()=> (await window.beings.localFilePermissions()).projectGrants);
@@ -472,7 +480,7 @@ validation: try {
     await page.locator('#close-client-settings').click();
     assert.deepEqual(await grants(),[]);
     await chat.step(page,'Register after revocation',async meta=>reviewDirectory(meta,input,false));
-    assert.equal(prompts,5);
+    assert.equal(prompts,7);
     console.log('PASS always confirmation, scoped reuse in new submission, visible revocation, ask again after revocation');
     await chat.step(page,'Connect an existing project folder',async meta=>{
       const create=call('','portal_work',{operation:'project.add',input:{name:'Standalone',goal_id:goal.id}},meta);
@@ -489,7 +497,7 @@ validation: try {
       assert.equal(attached.id,project.id);
       const repeated=await call('','portal_work',{operation,input:attach},meta);
       assert.deepEqual(JSON.parse(repeated.result.content[0].text).project,attached);
-      assert.equal(prompts,7);
+      assert.equal(prompts,9);
     });
     console.log('PASS one folder review for attachment to an existing project and no repeated dispatch');
     break validation;
@@ -508,20 +516,23 @@ validation: try {
         assert(!result.error && !result.result.isError,JSON.stringify(result));
         assert.match(result.result.content[0].text,expected);
       }else assert(result.error||result.result.isError,JSON.stringify(result));
+      return result.result;
     };
     for(const message of ['Review my build plan','继续']){
       await chat.step(page,message,async meta=>{
         const manual={scene_id:meta.scene_id};
         await help('portal_work',{operation:'goal'},manual,/goal\.plan/);
-        await help('portal_work',{operation:'project.create.help'},manual,/project\.add/);
-        await help('portal_client',{capability:'work',operation:'project.create.help'},meta,/project\.add/);
+        const unknown=await help('portal_work',{operation:'project.create.help'},manual);
+        assert.equal(unknown.error.error,'unknown_operation');
+        assert(unknown.error.allowed.includes('project.add'));
+        await help('portal_client',{capability:'work',operation:'project.create.help'},meta);
         await help('portal_work',{operation:'project.add.help'},manual,/project\.add/);
         await help('portal_work',{operation:'project.create.help',input:{name:'not a write'}},manual);
-        await help('portal_work',{operation:'project.create',input:{name:'unknown write'}},manual);
-        await help('portal_work',{operation:'goal.plan'},manual,/work-plan/);
+        await help('portal_work',{operation:'project.create',input:{name:'unknown write'}},meta);
+        await help('portal_work',{operation:'goal.plan'},meta,/work-plan/);
         await help('portal_work',{},meta,/groups/);
-        await help('portal_client',{capability:'work',operation:'task.get.help'},meta,/task\.get/);
-        await help('portal_exec',{command:'heart-portal work task --help'},manual,/task\.get/);
+        await help('portal_client',{capability:'work',operation:'task.get.help'},meta);
+        await help('portal_exec',{command:'heart-portal work task --help'},meta,/task\.get/);
         await help('portal_work',{operation:'task.delete.help',input:{item_id:'fake'}},manual);
         await help('portal_work',{operation:'task'}, {...manual,portal_step:'unbound'});
       });
@@ -530,6 +541,7 @@ validation: try {
     console.log('PASS Work discovery, group and operation help, plan guidance and invalid help: zero prompts across two submissions');
     const denyCreate=async (meta)=>{
       const reply=call('', 'portal_work', {operation:'goal.create',input:{title:'Create a goal'}}, {scene_id:meta.scene_id});
+      await confirmWorkSource(dialog,reply);
       await Promise.race([dialog.getByText(/整理目标、项目和任务/).waitFor(),reply.then(result=>assert.fail(JSON.stringify(result)))]);
       assert.doesNotMatch(await dialog.innerText(),/未收到任务关联|仅当此操作属于/);
       assert.match(await dialog.innerText(),/整理目标、项目和任务/);
@@ -553,16 +565,17 @@ validation: try {
         assert.equal(result.result.isError,true);
         assert.match(JSON.stringify(result),/denied by user/i);
       }
-      assert.equal(prompts,1);
+      assert.equal(prompts,2);
     });
     await chat.step(page,'Review goal operations',denyCreate);
-    assert.equal(prompts,2);
+    assert.equal(prompts,4);
     await chat.step(page,'继续',async meta=>{
       const source={scene_id:meta.scene_id};
       const name='Documentation only --help';
       await help('portal_work',{operation:'project.add.help'},source,/project\.add/);
       const args={operation:'project.add',input:{name}};
       const create=call('', 'portal_work', args,source);
+      await confirmWorkSource(dialog,create);
       await Promise.race([dialog.getByText(/整理目标、项目和任务/).waitFor(),create.then(result=>assert.fail(JSON.stringify(result)))]);
       assert.match(await dialog.innerText(),/整理目标、项目和任务/);
       assert((await dialog.innerText()).includes(name));
@@ -570,15 +583,16 @@ validation: try {
       assert.equal((await create).result.isError,true);
       await dialog.waitFor({state:'hidden'});
       const alias=await call('', 'portal_client',{capability:'work',...args},meta);
-      assert.match(JSON.stringify(alias),/denied by user/i);
+      assert(alias.result.isError);
+      assert.match(JSON.stringify(alias),/portal_work/);
       const listing=call('', 'portal_work',{operation:'project.list'},source);
       const projects=await listing;
       assert(!projects.error&&!projects.result.isError,JSON.stringify(projects));
       assert(!projects.result.content[0].text.includes(name));
       await dialog.waitFor({state:'hidden'});
     });
-    assert.equal(prompts,3);
-    console.log('PASS project help grants no action, denied creation through equivalent tools leaves no project, listing is silent');
+    assert.equal(prompts,6);
+    console.log('PASS project help grants no action, legacy entry refused, denied creation leaves no project, verified listing is silent');
     const command='echo approved>confirmed.txt';
     await chat.step(page,'Create a new text file after confirmation',async meta=>{
       const malformed=await call(command,'portal_exec',{command},{scene_id:meta.scene_id,portal_step:meta.portal_step});
@@ -593,7 +607,7 @@ validation: try {
       await dialog.waitFor({state:'hidden'});
       const again=await call(command,'portal_exec',{command},{scene_id:meta.scene_id});
       assert(!again.result?.isError && !again.error,JSON.stringify(again));
-      assert.equal(prompts,4);
+      assert.equal(prompts,7);
     });
     await chat.step(page,'Try another task in the same directory',async meta=>{
       const again=call(command,'portal_exec',{command},{scene_id:meta.scene_id});
@@ -605,7 +619,7 @@ validation: try {
       assert.equal(refused.result.isError,true);
       assert.match(JSON.stringify(refused),/denied by user/i);
     });
-    assert.equal(prompts,5);
+    assert.equal(prompts,8);
     assert.match(await readFile(path.join(workspace,'confirmed.txt'),'utf8'),/approved/);
     console.log('PASS Work refusal suppresses retries only until next submission, manual association, malformed metadata rejection and explicit approval');
     break validation;

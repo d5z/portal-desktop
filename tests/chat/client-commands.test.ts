@@ -125,6 +125,17 @@ it('validates Desktop operations, retains user command routing and fences an ABA
   } finally { await server.close(); await rm(directory,{recursive:true,force:true}); }
 });
 
+it('keeps planning help out of Work operation approval and retains the source for record reads',async()=>{
+  const run=vi.fn(async()=> 'ok');
+  const runtime=new ClientCapabilityRuntime([workCapability(run)],async()=>{});
+  const submission={id:'message',summary:'Plan and check progress',manual:false};
+  const context={caller:'heart' as const,endpoint:'fixture',sceneId:'scene',generation:1,signal:new AbortController().signal,submission};
+  for (const operation of ['goal.plan','goal.list'])
+    await runtime.invoke({capability:'work',operation,input:{},supervised:true,allowExec:false},context);
+  expect(run).toHaveBeenNthCalledWith(1,'plan',expect.anything(),context.sceneId,{},undefined);
+  expect(run).toHaveBeenNthCalledWith(2,expect.any(String),expect.anything(),context.sceneId,expect.anything(),submission);
+});
+
 it('keeps discovery separate from execution and trusts the local policy over a caller grant',async()=>{
   const { authorizeCapability } = await import('../../desktop/main/capabilities/policy');
   const prompt=vi.fn(async()=>false);

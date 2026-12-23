@@ -91,7 +91,13 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
                 scene_id: resume.sceneId,
                 task_id: resume.taskId,
               });
-      return { itemId: item.id, questionId: question.id, receipt };
+      return {
+        itemId: item.id,
+        questionId: question.id,
+        taskId: resume.taskId,
+        sceneId: resume.sceneId,
+        receipt,
+      };
     }),
   );
   const scheduled = results
@@ -271,11 +277,15 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
   const answers = await answerDeliveries;
   if (deliveries.length || answers.length)
     await ctx.items.update(endpoint, (current) => {
-      for (const { itemId, questionId, receipt } of answers) {
+      for (const { itemId, questionId, taskId, sceneId, receipt } of answers) {
         const question = current.items
           .find((item) => item.id === itemId)
           ?.questions?.find((row) => row.id === questionId);
-        if (question?.resume && !question.resume.callback?.delivered)
+        if (
+          question?.resume?.taskId === taskId &&
+          question.resume.sceneId === sceneId &&
+          !question.resume.callback?.delivered
+        )
           question.resume.callback = receipt;
       }
       for (const {

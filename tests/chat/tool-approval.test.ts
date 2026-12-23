@@ -268,3 +268,123 @@ it('isolates accounts and direct credentials while allowing Home credential rota
   expect(permissionSubject(home)).not.toBe(permissionSubject(direct));
   expect(permissionSubject(direct)).not.toBe(permissionSubject({...direct,token:'rotated'}));
 });
+
+it('combines local tool use and the reviewed operation without granting persistent access', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const approval = new ToolApproval(prompt);
+  const signal = new AbortController().signal;
+  for (const kind of ['kit', 'custom']) {
+    const args = JSON.stringify({
+      tool: 'reports_list', workspace: '/project', isolation: 'host-tool',
+      arguments: { count: 4, localOperation: { app: 'spoof' } },
+      localOperation: { kind, app: 'Reports', operation: 'list', description: 'List project files' },
+    });
+    expect(await approval.request({ ...request, args }, signal)).toBe(kind === 'kit' ? 'deny' : 'allow-once');
+    expect(prompt.mock.lastCall?.[0]).toMatchObject({
+      message: expect.stringMatching(/Reports.*list/),
+      detail: expect.stringMatching(/List project files[\s\S]*"count": 4/),
+      focusDialog: true, remember: undefined,
+    });
+  }
+  expect(prompt).toHaveBeenCalledTimes(2);
+});
+
+it('rejects mislabelled local operations and embedded file grants before display', async () => {
+  const prompt = vi.fn(async () => true);
+  const approval = new ToolApproval(prompt);
+  const localOperation = { kind: 'custom', app: 'Charts', operation: 'plot', description: '' };
+  for (const patch of [
+    { tool: 'portal-exec' }, { isolation: 'file-scope' }, { rememberPath: '/project' },
+    { localOperation: { ...localOperation, app: '' } }, { localOperation: { ...localOperation, kind: 'cloud' } },
+  ]) {
+    const args = JSON.stringify({ tool: 'plot', workspace: '/project', isolation: 'host-tool',
+      arguments: {}, localOperation, ...patch });
+    await expect(approval.request({ ...request, args }, new AbortController().signal)).rejects.toThrow();
+  }
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it('distinguishes an exclusive file delivery and shows the source and resolved destination', async () => {
+  const prompt = vi.fn(async () => true);
+  const approval = new ToolApproval(prompt);
+  const input = { ...request, args: JSON.stringify({
+    tool: 'portal_file_copy', workspace: '/work', isolation: 'file-scope', arguments: { path: 'file' },
+    target: '/source/file', destination: '/work/inputs/file',
+  }) };
+  expect(await approval.request(input, new AbortController().signal)).toBe('allow-once');
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({
+    message: expect.stringContaining('保留原件'),
+    detail: expect.stringMatching(/\/source\/file[\s\S]*\/work\/inputs\/file/),
+  }));
+});
+
+it('requires a fresh replacement decision on each invocation', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const approval = new ToolApproval(prompt);
+  const input = { ...request, args: JSON.stringify({
+    tool: 'portal_file_write', workspace: '/work', isolation: 'file-scope', arguments: { content: 'new' },
+    target: '/work/report.txt', confirmReplacement: true,
+  }) };
+  expect(await approval.request(input, new AbortController().signal)).toBe('deny');
+  expect(await approval.request(input, new AbortController().signal)).toBe('allow-once');
+  expect(prompt).toHaveBeenCalledTimes(2);
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({
+    message: expect.stringContaining('/work/report.txt'),
+    scope: 'replacement', focusDialog: true, remember: undefined,
+    detail: expect.stringContaining('\n"new"'),
+  }));
+});
+
+it('keeps resumed edits bound to the reviewed target and rejects a durable decision', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce('always').mockResolvedValueOnce(true);
+  const approval = new ToolApproval(prompt);
+  const target = path.resolve('draft.md');
+  const operation = {
+    requestId: 'edit', taskId: 'task', revision: 1, tool: 'portal_file_edit',
+    workspace: path.dirname(target), isolation: 'file-scope', target, confirmReplacement: true,
+    arguments: { path: target, old_text: 'old', new_text: 'revised' },
+  };
+  const ask = (change = {}) => approval.request(
+    { ...request, args: JSON.stringify({ ...operation, ...change }) }, new AbortController().signal,
+  );
+  await expect(ask({ target: path.resolve('other.md') })).rejects.toThrow();
+  await expect(ask({ rememberPath: target })).rejects.toThrow();
+  await expect(ask()).rejects.toThrow();
+  expect(await ask()).toBe('allow-once');
+  expect(prompt).toHaveBeenCalledTimes(2);
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({
+    resumable: true, scope: 'replacement', detail: expect.stringMatching(/"old"[\s\S]*"revised"/),
+  }));
+});
+
+it('shows the full transformation when the requested content is encoded', async () => {
+  const prompt = vi.fn().mockResolvedValue(false);
+  const args = { path: 'report', content: 'YQ==', encoding: 'base64' };
+  const approval = new ToolApproval(prompt);
+  await approval.request({ ...request, args: JSON.stringify({
+    tool: 'portal_file_write', workspace: '/work', isolation: 'file-scope', arguments: args,
+    target: '/work/report', confirmReplacement: true,
+  }) }, new AbortController().signal);
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({
+    detail: expect.stringContaining(JSON.stringify(args, null, 2)),
+  }));
+});
+
+it('never downgrades inconsistent replacement requests to live-mode access', async () => {
+  const prompt = vi.fn(async () => true);
+  const approval = new ToolApproval(prompt);
+  const operation = {
+    tool: 'portal_file_write', workspace: '/project', isolation: 'file-scope',
+    target: '/project/draft', confirmReplacement: true, arguments: {},
+  };
+  for (const change of [
+    { target: '' }, { isolation: 'host-tool' }, { tool: 'portal_file_read' },
+    { arguments: { create_only: true } }, { arguments: { append: true } },
+    { confirmReplacement: 'true' }, { destination: '/another' },
+    { arguments: { create_only: 'true' } }, { arguments: { append: 'true' } },
+  ]) {
+    const args = JSON.stringify({ ...operation, ...change });
+    await expect(approval.request({ ...request, args }, new AbortController().signal)).rejects.toThrow();
+  }
+  expect(prompt).not.toHaveBeenCalled();
+});

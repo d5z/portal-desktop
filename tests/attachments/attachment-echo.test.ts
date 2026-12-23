@@ -705,8 +705,17 @@ describe('desktop attachment queue and echo',()=>{
     },
   );
 
-  it('never acknowledges a pending parse from a same-room reference before any POST', async () => {
-    jobState = 'running';
+  it.each(['parsing', 'serialization failure'])('does not acknowledge a same-room reference before any POST during %s', async (phase) => {
+    // Parse failure now sends a local-only reference. Fail serialization to exercise
+    // the unsent state after an attachment has already acquired a message ID.
+    if (phase === 'parsing') jobState = 'running';
+    else {
+      const stringify = JSON.stringify;
+      vi.spyOn(JSON, 'stringify').mockImplementation((body, ...args:any[]) => {
+        if (body?.scene_meta?.client_ref === id) throw new RangeError('Invalid string length');
+        return stringify(body, ...args);
+      });
+    }
     const { runtime, state } = await start();
     try {
       await runtime.send('原始问题', [file()]);
@@ -725,7 +734,7 @@ describe('desktop attachment queue and echo',()=>{
       await vi.advanceTimersByTimeAsync(100);
       expect.soft(delivery).toBe('pending');
       expect.soft(rows.size).toBe(1);
-      expect(state.items.some((i) => i.kind === 'message' && i.queued)).toBe(true);
+      expect(state.items.some((i) => i.kind === 'message' && i.queued && (phase === 'parsing' || i.retry))).toBe(true);
     } finally {
       runtime.dispose();
     }

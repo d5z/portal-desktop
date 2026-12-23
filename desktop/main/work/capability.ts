@@ -84,7 +84,7 @@ export function workCapability(run: WorkHandler): Capability {
         timeout: method?.confirm || action?.interactive ? 'interactive' : undefined,
         timeoutMessage: key === 'create' ? t('createTaskTimeout') : undefined,
         execute: ({ signal, sceneId, submission }) =>
-          run(command, signal, sceneId, workInput, submission),
+          run(command, signal, sceneId, workInput, effect === 'discover' ? undefined : submission),
       };
     },
   };
