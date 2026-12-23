@@ -339,22 +339,6 @@ export const messages = {
     en: 'Search messages between you and your Being.',
     zh: '输入关键词，查找你与 Being 的消息。',
   },
-  verificationFailed: {
-    en: 'Connection verification failed (HTTP {status}). Check the Loom link.',
-    zh: '连接验证失败（HTTP {status}），请检查 Loom 链接。',
-  },
-  beingReturnedAnInvalidResponse: {
-    en: 'Being returned an invalid response.',
-    zh: 'Being 返回的数据格式不正确。',
-  },
-  connectionTroubleshooting: {
-    en: "Couldn't connect to Being. Check the network, allow this site's origin in the server's CORS settings, or configure Loom forwarding for this deployment.",
-    zh: '无法连接 Being。请检查网络，并确认服务允许此网页来源（CORS），或配置部署包的 Loom 转发地址。',
-  },
-  connectionFailedTryAgain: { en: 'Connection failed. Try again.', zh: '连接失败，请重试。' },
-  connectBeing: { en: 'Connect Being', zh: '连接 Being' },
-  closeSettings: { en: 'Close settings', zh: '关闭设置' },
-  connectYourBeing: { en: 'Connect your Being', zh: '连接你的 Being' },
   couldntLoadChatsForThisBeing: {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
     zh: '无法读取此 Being 的对话目录，请检查浏览器存储后重试。',
