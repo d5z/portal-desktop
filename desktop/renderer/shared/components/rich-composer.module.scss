@@ -164,17 +164,6 @@
   padding: 6px 4px 8px;
   font-size: var(--font-md);
   line-height: var(--lh-reading);
-  scrollbar-width: thin;
-}
-
-/* stylelint-enable selector-class-pattern */
-
-/* stylelint-disable selector-class-pattern -- Public editor and generated-content classes. */
-
-:global(#input-area) .root :global(#input):global(.markdown-input)::-webkit-scrollbar {
-  display: block;
-  width: 5px;
-  height: 5px;
 }
 
 /* stylelint-enable selector-class-pattern */
