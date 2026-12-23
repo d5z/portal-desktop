@@ -23,6 +23,8 @@
 
 ## 验证与交付
 
+Git 提交标题和正文统一使用英文。
+
 代码改动先跑 `pnpm run check` 和 `pnpm test`，按[检查清单](CONTRIBUTING.md#checks)补测。优先用真实客户端核对可见行为和持久化结果。
 
 - 模型转接跑 `pnpm run build:chat` 和 `node tests/app/being-model-network-electron.mjs`，核对 Network 路径、请求体、状态码、原始响应和失败回滚。
