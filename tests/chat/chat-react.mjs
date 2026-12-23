@@ -708,17 +708,26 @@ try {
   await page.keyboard.press('Enter');
   await frame.locator('#input:focus').waitFor();
   assert.equal(await frame.locator('#pending-files .pending-file').count(), 0);
-  await child().evaluate(() => {
+  // Hold the read until after the click so Playwright cannot simply wait for an enabled button.
+  const resumeImageRead = await child().evaluateHandle(() => {
     const readAsDataURL = FileReader.prototype.readAsDataURL;
+    let resume;
     FileReader.prototype.readAsDataURL = function (file) {
-      setTimeout(() => readAsDataURL.call(this, file), 500);
+      FileReader.prototype.readAsDataURL = readAsDataURL;
+      resume = () => readAsDataURL.call(this, file);
     };
+    return () => resume();
   });
   const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   await frame.locator('#file-input').setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: image });
   await frame.locator('#pending-files.active').waitFor();
   await frame.getByText(/pixel\.png.*正在读取/).waitFor();
-  await pasteDraft('send-test'); await frame.locator('#send-btn').click();
+  await pasteDraft('send-test');
+  assert.ok(await frame.locator('#send-btn').isEnabled(), 'Send accepts a draft while reading the image');
+  await frame.locator('#send-btn').click();
+  assert.equal(requests.length, 0, 'Sending waits for the image bytes');
+  await resumeImageRead.evaluate(resume => resume());
+  await resumeImageRead.dispose();
   await frame.getByText('React 回复完成', { exact: true }).waitFor().catch(async error => {
     console.error('Attachment send state', JSON.stringify({ requests: requests.length, errors,
       draft: await frame.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()),

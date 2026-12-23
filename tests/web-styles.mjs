@@ -111,6 +111,12 @@ try {
   await frame.locator('#send-btn').click();
   assert.equal((await legacySend).postDataJSON().scene_id,'web-old');
   await scene('web-old').getByText('思考中', { exact: true }).waitFor({state:'attached'});
+  const thinking = page.locator('.web-chat-identity').getByText('思考中', { exact: true });
+  await thinking.waitFor();
+  if (await home.getAttribute('aria-expanded') !== 'true') await home.click();
+  await page.locator('.web-home-docked').waitFor();
+  assert.ok(await thinking.isVisible(), 'Opening Home keeps the active conversation status visible');
+  await home.click();
   reply.resolve();
   await frame.locator('.message.being').getByText('收到续聊',{exact:true}).waitFor();
   await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'对话',exact:true}).click();
@@ -190,6 +196,9 @@ try {
       assert.equal(await frame.locator('#input-area').evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
       const composer = await frame.locator('#input-area').evaluate(el => el.getBoundingClientRect().toJSON());
       const chatHeight = await frame.locator('html').evaluate(el => el.clientHeight);
+      const maxHeight = await draft.evaluate(el => parseFloat(getComputedStyle(el).maxHeight));
+      assert.ok(Math.abs(maxHeight - Math.min(240, chatHeight * 0.32)) < 1,
+        `${preset} at ${width}px keeps the shared composer height limit`);
       assert.ok(composer.width > 200 && composer.bottom < chatHeight, 'The composer fits inside the chat frame');
       const lastMessage = await frame.locator('#messages').evaluate(el => {
         el.scrollTop = el.scrollHeight;

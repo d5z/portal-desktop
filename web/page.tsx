@@ -864,7 +864,6 @@ function Workspace({
               <SbsControl
                 key={JSON.stringify([connection.endpoint, sceneGroup?.active])}
                 conversation={beingStatus}
-                detailsOpen={panelOpen}
                 name={beingName}
                 known={wake !== undefined && !wakeDisabled}
                 enabled={wake === true}

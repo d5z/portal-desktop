@@ -139,7 +139,7 @@ export function ComposerDock({
     });
   }
   function sendDraft(mode?: 'interrupt', inPopup = false) {
-    if (state.stopping || readingFiles) return;
+    if (state.stopping) return;
     const draft = feedback && feedbackCommandDraft(state.draft);
     if (draft !== undefined) return requestFeedback(draft, inPopup);
     const { commands, rest } = parseComposerCommands(state.draft);
@@ -398,10 +398,7 @@ export function ComposerDock({
                   action={inPopup && action === 'stop' ? 'send' : action}
                   mobileWeb={mobileWeb}
                   arrowIcon
-                  disabled={
-                    state.stopping ||
-                    ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))
-                  }
+                  disabled={state.stopping || ((inPopup || action !== 'stop') && !hasDraft)}
                   reading={readingFiles}
                   stopping={!inPopup && state.stopping}
                   keys={sendKeys}

@@ -139,7 +139,6 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
           <SbsControl
             key={JSON.stringify([app.snapshot?.settings.endpoint, scene?.scene_id])}
             conversation={beingStatus}
-            detailsOpen={app.beingInfoOpen}
             name={beingName}
             known={hasToken && app.sbsKnown && !app.chatLoading}
             enabled={app.sbsEnabled}
