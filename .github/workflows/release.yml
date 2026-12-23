@@ -8,6 +8,10 @@ on:
         description: 'Retry a tag build using its original, preflight-verified push run ID'
         required: true
         type: string
+      use_macos_26:
+        description: 'Use macos-26 for Apple Silicon when macos-15 runners are unavailable'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -95,7 +99,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.use_macos_26 && matrix.target == 'macos-arm64' && 'macos-26' || matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}
