@@ -132,6 +132,14 @@ Web 在 720px 及以下使用单行分类栏，先收紧按钮间距，文字仍
 
 ## 静态发布
 
-保留 `deploy:web:dev` 和 `deploy:web:prod` 手动入口，分别使用受保护的 `web-dev-*` 和 `web-prod-*` 标签。为每个环境分别提供上述五项 Portal 变量和 `WEB_DEPLOY_TARGET`，按需指定 `WEB_TOWN_ORIGIN`。GitLab 的 SSH 文件变量为 `WEB_SSH_PRIVATE_KEY` 和 `WEB_SSH_KNOWN_HOSTS`。站点和主机必须配套，目标主机使用独立的 `/srv/being-web/current`。站点路径为 `/being-web/`，静态路由见 [Caddy 模板](../deploy/being-web.caddy)。
+发布命令读取对应的 `deploy/web-<环境>.env`，按环境设置 Home、用户中心、OIDC issuer 和 Town。旧的 prod 命令和标签已停用。每台机器单独配置 `/srv/being-web/current` 和 [Caddy 静态路由](../deploy/being-web.caddy)，证书由 Caddy 管理。
 
-脚本先检查匿名会话、预检和授权地址，然后构建并发布静态文件。发布后复核页面和配置，失败时切回上一个目录。发版前确认 Home 已登记站点和客户端，OAuth 已登记 API 的会话回调。不要把没有登记的来源作为发布目标。
+| 命令 | GitLab 受保护标签 | 站点与客户端 | SSH 目标变量 |
+|---|---|---|---|
+| `pnpm run deploy:web:dev` | `web-dev-*` | `WEB_DEV_PUBLIC_URL`、`WEB_DEV_CLIENT_ID` | `WEB_DEV_DEPLOY_TARGET` |
+| `pnpm run deploy:web:pre` | `web-pre-*` | `WEB_PRE_PUBLIC_URL`、`WEB_PRE_CLIENT_ID` | `WEB_PRE_DEPLOY_TARGET` |
+| `pnpm run deploy:web:cn` | `web-cn-*` | `https://www.meetbeing.com/being-web/`、`being-web-cn` | `WEB_CN_DEPLOY_TARGET` |
+
+站点必须是 Home 已登记的同站 HTTPS 地址，路径为 `/being-web/`。为每个环境设置独立的 SSH 目标（`user@host`）。GitLab 按 `being-web-dev`、`being-web-pre`、`being-web-cn` 分别配置受保护的变量和文件变量 `WEB_SSH_PRIVATE_KEY`、`WEB_SSH_KNOWN_HOSTS`。不要将机器凭据提交到仓库。CN 的 Portal 配置显式留空 `WEB_TOWN_ORIGIN`，关闭 Town 连接，避免访问 PRE。
+
+本地核对主机、站点和 API 后输入 DEV、PRE 或 CN 确认。GitLab 只允许手动发布对应环境的受保护标签。脚本检查匿名会话、跨域预检和授权地址，再构建静态文件。远端切换前校验站点 TLS，切换后核对页面和配置，失败时回滚。

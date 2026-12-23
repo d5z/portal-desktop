@@ -40,7 +40,10 @@ await writeFile(
   JSON.stringify({
     mode: "static",
     apiBase,
-    townOrigin: process.env.WEB_TOWN_ORIGIN || undefined,
+    // Explicitly empty in a Portal profile means no Town for this environment.
+    townOrigin: process.env.PORTAL_WEB_PUBLIC_URL && process.env.WEB_TOWN_ORIGIN === ""
+      ? null
+      : process.env.WEB_TOWN_ORIGIN || undefined,
     homeApi: process.env.WEB_HOME_API_URL,
     issuer: process.env.WEB_OAUTH_ISSUER,
     portalBase: process.env.PORTAL_WEB_PUBLIC_URL,

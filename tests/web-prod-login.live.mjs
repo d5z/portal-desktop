@@ -1,4 +1,4 @@
-// Manual PROD check. Starts at most one anonymous login, never follows the
+// Deployment check. Starts at most one anonymous login, never follows the
 // redirect, and does not retain cookies or print authorization parameters.
 import assert from 'node:assert/strict';
 
@@ -9,6 +9,7 @@ const clientId = process.env.PORTAL_WEB_CLIENT_ID;
 assert.ok(clientId);
 const origin = site.origin;
 const checkCors = (response) => {
+  if (origin === home.origin) return;
   assert.equal(response.headers.get('access-control-allow-origin'), origin);
   assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
 };
@@ -22,22 +23,24 @@ for (const [path, method] of [
   const request = (init) =>
     fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(10000) });
   try {
-    const preflight = await request({
-      method: 'OPTIONS',
-      headers: {
-        origin,
-        'access-control-request-method': method,
-        'access-control-request-headers': Object.keys(headers).sort().join(','),
-      },
-    });
-    console.log('OPTIONS', url.pathname, preflight.status);
-    assert.ok(preflight.ok, 'preflight failed');
-    checkCors(preflight);
-    const allowed = preflight.headers
-      .get('access-control-allow-headers')
-      ?.toLowerCase()
-      .split(/\s*,\s*/);
-    for (const key of Object.keys(headers)) assert.ok(allowed?.includes(key), 'missing ' + key);
+    if (origin !== home.origin) {
+      const preflight = await request({
+        method: 'OPTIONS',
+        headers: {
+          origin,
+          'access-control-request-method': method,
+          'access-control-request-headers': Object.keys(headers).sort().join(','),
+        },
+      });
+      console.log('OPTIONS', url.pathname, preflight.status);
+      assert.ok(preflight.ok, 'preflight failed');
+      checkCors(preflight);
+      const allowed = preflight.headers
+        .get('access-control-allow-headers')
+        ?.toLowerCase()
+        .split(/\s*,\s*/);
+      for (const key of Object.keys(headers)) assert.ok(allowed?.includes(key), 'missing ' + key);
+    }
     const response = await request({
       method,
       headers: { origin, ...headers },

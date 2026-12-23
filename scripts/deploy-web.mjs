@@ -1,23 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { rmSync, readdirSync } from 'node:fs';
+import { readFileSync, rmSync, readdirSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
+import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
-const site = process.env.PORTAL_WEB_PUBLIC_URL;
-const home = process.env.WEB_HOME_API_URL;
-const target = process.env.WEB_DEPLOY_TARGET;
-if (
-  !site ||
-  !home ||
-  !target ||
-  !process.env.WEB_OAUTH_ISSUER ||
-  !process.env.PORTAL_WEB_CLIENT_ID ||
-  !process.env.BEING_HOME_BASE_URL
-)
-  throw Error(
-    'Set the Portal site, API, issuer, account URL, Web client ID and SSH target for this environment',
-  );
+const environment = process.argv[2];
+if (!['dev', 'pre', 'cn'].includes(environment))
+  throw Error('Choose deploy:web:dev, deploy:web:pre or deploy:web:cn');
+const expected = environment.toUpperCase();
+const prefix = 'WEB_' + expected + '_';
+const config = parseEnv(readFileSync('deploy/web-' + environment + '.env', 'utf8'));
+const target = process.env[prefix + 'DEPLOY_TARGET'];
+if (environment !== 'cn') {
+  config.PORTAL_WEB_PUBLIC_URL = process.env[prefix + 'PUBLIC_URL'];
+  config.PORTAL_WEB_CLIENT_ID = process.env[prefix + 'CLIENT_ID'];
+}
+const site = config.PORTAL_WEB_PUBLIC_URL;
+const home = config.WEB_HOME_API_URL;
+if (!site || !/^[a-zA-Z0-9_-]+$/.test(config.PORTAL_WEB_CLIENT_ID || '') || !target)
+  throw Error('Missing or invalid site, client ID or SSH target for ' + prefix);
 const url = new URL(site);
 if (
   url.protocol !== 'https:' ||
@@ -26,24 +28,21 @@ if (
 )
   throw Error('Expected an HTTPS Portal site ending in /being-web/');
 if (!/^[a-z_][a-z0-9_-]*@[a-z0-9][a-z0-9.-]*$/i.test(target))
-  throw Error('Invalid WEB_DEPLOY_TARGET');
-const environment = process.argv[2];
-if (!['dev', 'prod'].includes(environment)) throw Error('Choose deploy:web:dev or deploy:web:prod');
-const town = process.env.WEB_TOWN_ORIGIN || '';
+  throw Error('Invalid ' + prefix + 'DEPLOY_TARGET');
+const town = config.WEB_TOWN_ORIGIN || '未配置';
 console.log(`发布到公开站点 ${site}，将替换当前版本。
-接口环境 ${environment.toUpperCase()}，Home ${home}，Town ${town}`);
+目标 ${target}，环境 ${expected}，Home ${home}，Town ${town}`);
 if (process.env.GITLAB_CI === 'true') {
   if (
     process.env.CI_COMMIT_REF_PROTECTED !== 'true' ||
     !process.env.CI_COMMIT_TAG?.startsWith('web-' + environment + '-') ||
-    process.env.CI_ENVIRONMENT_NAME !== 'tokyo-' + environment ||
+    process.env.CI_ENVIRONMENT_NAME !== 'being-web-' + environment ||
     process.env.CI_JOB_MANUAL !== 'true'
   )
     throw Error('Expected a manually confirmed protected tag for this environment');
 } else {
   if (!process.stdin.isTTY) throw Error('Interactive confirmation required');
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  const expected = dev ? 'DEV' : 'PROD';
   try {
     if ((await prompt.question(`输入 ${expected} 确认发布，其他输入取消 > `)) !== expected)
       throw Error('已取消发布');
@@ -53,6 +52,7 @@ if (process.env.GITLAB_CI === 'true') {
 }
 const env = {
   ...process.env,
+  ...config,
   COPYFILE_DISABLE: '1',
 };
 execFileSync(process.execPath, ['tests/web-prod-login.live.mjs'], { env, stdio: 'inherit' });
@@ -82,6 +82,8 @@ cd /srv/being-web
 umask 022
 exec 9>.deploy.lock
 flock -n 9
+# Verify that the selected machine serves this domain before switching releases.
+curl --resolve ${url.hostname}:443:127.0.0.1 --noproxy "*" --max-time 15 -sS -o /dev/null "${site}"
 dest=$(mktemp -d releases/web.XXXXXXXX)
 tar --no-same-owner -xzf - -C "$dest"
 chmod -R a+rX "$dest"
@@ -89,7 +91,7 @@ test -s "$dest/index.html" && test -s "$dest/conversation.html" && test -s "$des
 old=$(readlink current || true)
 switch() { ln -s "$1" "link.$$"; mv -Tf "link.$$" current; }
 switch "$dest"
-check() { curl --resolve ${url.hostname}:443:127.0.0.1 --max-time 15 -fsS "${site}$1" | cmp - "$dest/$2"; }
+check() { curl --resolve ${url.hostname}:443:127.0.0.1 --noproxy "*" --max-time 15 -fsS "${site}$1" | cmp - "$dest/$2"; }
 if ! check '' index.html || ! check web-config.json web-config.json || ! check conversation.html conversation.html; then
   if [ -n "$old" ]; then switch "$old"; else unlink current; fi
   echo 'Static site check failed, reverted' >&2

@@ -38,6 +38,11 @@ function setup() {
   vi.stubGlobal("fetch", fetcher);
   return { local, session, fetcher };
 }
+it("does not fall back to PRE when a Portal deployment explicitly disables Town", () => {
+  expect(() =>
+    defaultTownConnection({ mode: "static", apiBase: "", townOrigin: null }, "https://site.test"),
+  ).toThrow();
+});
 it("actually sends Town requests from the default static package with an empty apiBase", async () => {
   const { fetcher } = setup();
   const town = createTownAPI();

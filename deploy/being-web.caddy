@@ -1,4 +1,4 @@
-# Imported only inside www.meetbeing.com.
+# Import inside the registered Web site on each environment’s own host.
 redir /being-web /being-web/ 308
 handle_path /being-web/* {
     root * /srv/being-web/current

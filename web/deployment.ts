@@ -3,7 +3,7 @@ import { t } from './locales';
 export interface WebDeployment {
   mode: 'server' | 'static';
   apiBase: string;
-  townOrigin?: string;
+  townOrigin?: string | null;
   portal?: {
     base: string;
     home: string;
@@ -31,8 +31,9 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
       throw new Error(t('theSiteApiUrlMustUse'));
     apiBase = url.href.replace(/\/+$/, '');
   }
-  let townOrigin: string | undefined;
-  if (data.townOrigin !== undefined) {
+  let townOrigin: string | null | undefined;
+  if (data.townOrigin === null) townOrigin = null;
+  else if (data.townOrigin !== undefined) {
     if (typeof data.townOrigin !== 'string') throw new Error(t('invalidTownUrl'));
     const url = new URL(data.townOrigin);
     if (
@@ -75,7 +76,7 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
     ...(portal && { portal }),
     mode: data.mode as WebDeployment['mode'],
     apiBase,
-    ...(townOrigin ? { townOrigin } : {}),
+    ...(townOrigin !== undefined ? { townOrigin } : {}),
   };
 }
 let pending: Promise<WebDeployment> | undefined;
