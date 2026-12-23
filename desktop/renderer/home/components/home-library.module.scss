@@ -305,9 +305,11 @@
     @media (hover: hover) {
       &:has(button:enabled:hover) {
         box-shadow: 0 6px 16px rgb(0 0 0 / 10%);
-        @media (prefers-reduced-motion: no-preference) {
-          translate: 0 -2px;
-        }
+      }
+    }
+    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+      &:has(button:enabled:hover) {
+        translate: 0 -2px;
       }
     }
     &:has(> button:enabled:active) {

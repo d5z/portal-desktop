@@ -100,13 +100,10 @@ export function useLetterPrompt(
   const placed = at ?? readAt;
   const prompt = !!key && placed === null;
   const pending = readAt === null && landing?.key === key ? landing : undefined;
-  const entry = useMemo(
-    () => {
-      if (pending) return { at: pending.at, unread: pending.unread };
-      return key && placed !== null ? { at: placed, unread: readAt === null } : null;
-    },
-    [key, placed, readAt, pending],
-  );
+  const entry = useMemo(() => {
+    if (pending) return { at: pending.at, unread: pending.unread };
+    return key && placed !== null ? { at: placed, unread: readAt === null } : null;
+  }, [key, placed, readAt, pending]);
   return {
     prompt,
     entry,

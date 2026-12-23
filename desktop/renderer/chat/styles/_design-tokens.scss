@@ -125,3 +125,20 @@
     }
   }
 }
+
+:root[data-chat-host='desktop'][data-dialogue-theme] {
+  --chat-table-divider-neutral: var(--border-subtle);
+  --chat-table-divider-sent: var(--border-subtle);
+  --chat-prompt-line-height: 22px;
+  --chat-icon-target: 28px;
+
+  @media (pointer: coarse) {
+    --chat-icon-target: 40px;
+  }
+
+  .chat-root[data-chat-layout='bubble'] #app #messages {
+    --chat-turn-gap: 18px;
+    --chat-message-group-gap: 18px;
+    --chat-message-sequence-gap: 18px;
+  }
+}

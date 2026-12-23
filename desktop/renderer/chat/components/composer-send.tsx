@@ -143,9 +143,7 @@ export function ComposerSend({
             else act(onSubmit);
           }}
         >
-          <Icon
-            name={busy ? 'chat-busy' : action === 'stop' ? 'chat-composer-stop' : submitIcon}
-          />
+          <Icon name={busy ? 'chat-busy' : action === 'stop' ? 'chat-composer-stop' : submitIcon} />
         </button>
       </ChatActionTooltip>
       <AnimatePresence>

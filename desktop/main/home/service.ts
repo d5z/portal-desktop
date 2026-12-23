@@ -366,7 +366,9 @@ export class HomeService {
     this.readyChat =
       heart.configured && !heart.conflicted ? { session, beingId: access.being } : undefined;
     const available =
-      matched && me.computer_enabled && computerAvailable(me.lifecycle) &&
+      matched &&
+      me.computer_enabled &&
+      computerAvailable(me.lifecycle) &&
       me.lifecycle?.computer !== 'unprovisioned';
     if (!matched) this.computerFlight = undefined;
     if (!available || this.state.computer?.status !== 'running') this.viewer.close();
@@ -406,7 +408,8 @@ export class HomeService {
       if (!verifyAccess) return this.computerFlight;
       // A background poll cannot authorize a write or the issue of a viewer ticket.
       await this.computerFlight;
-      if (generation !== this.generation || session !== this.client.sessionVersion) return this.state;
+      if (generation !== this.generation || session !== this.client.sessionVersion)
+        return this.state;
     }
     const check = () => {
       this.current(generation);
@@ -434,7 +437,9 @@ export class HomeService {
         message = error.message;
       return this.update({ error: message });
     };
-    const flight: Promise<HomeState> = this.readComputer(verifyAccess, request, check).catch(failed);
+    const flight: Promise<HomeState> = this.readComputer(verifyAccess, request, check).catch(
+      failed,
+    );
     this.computerFlight = flight;
     try {
       return await flight;

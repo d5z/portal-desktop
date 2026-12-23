@@ -4,7 +4,7 @@
   box-shadow: var(--popover-shadow);
 
   @media (prefers-contrast: more), (forced-colors: active) {
-    border-color: currentColor;
+    border-color: currentcolor;
     box-shadow: none;
   }
 }

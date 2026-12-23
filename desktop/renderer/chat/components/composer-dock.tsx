@@ -435,7 +435,8 @@ export function ComposerDock({
                   mobileWeb={mobileWeb}
                   arrowIcon
                   disabled={
-                    state.stopping || ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))
+                    state.stopping ||
+                    ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))
                   }
                   reading={readingFiles}
                   stopping={!inPopup && state.stopping}

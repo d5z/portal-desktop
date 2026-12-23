@@ -1,20 +1,5 @@
 name: Windows Portal recovery
 on:
-  push:
-    # Tag pushes ignore path filters. The release workflow already runs these checks.
-    branches: [main]
-    paths:
-      - '.github/workflows/windows-portal-recovery.yml'
-      - 'desktop/main/portal/windows-orphan.ps1'
-      - 'desktop/main/portal/foreground-record.ts'
-      - 'desktop/main/portal/supervisor.ts'
-      - 'tests/portal/portal-orphan-windows.test.ts'
-      - 'tests/windows/windows-sandbox-cancellation-native.mjs'
-      - 'tests/portal/portal-permissions-native.mjs'
-      - 'scripts/prepare-portal-runtime.mjs'
-      - 'scripts/portal-runtime/pnpm.cmd'
-      - 'scripts/portal-runtime/pnpm-paths.cjs'
-      - 'heart-portal'
   workflow_dispatch:
 permissions:
   contents: read

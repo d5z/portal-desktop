@@ -153,9 +153,14 @@
       --swatch: #9459ff;
     }
     option:is(
-      [value='system'], [value='light'], [value='dark'], [value='mist'],
-      [value='sea'], [value='glow'], [value='gold']
-    )::before {
+        [value='system'],
+        [value='light'],
+        [value='dark'],
+        [value='mist'],
+        [value='sea'],
+        [value='glow'],
+        [value='gold']
+      )::before {
       content: '';
       flex: none;
       width: 10px;

@@ -1,4 +1,213 @@
+@use '../../shared/styles/chat-palette';
 @use '../../shared/styles/file-glyph';
+
+@mixin dialogue-bubbles {
+  --chat-text-bubble-max-width: 86%;
+
+  .message.being .message-bubble-row {
+    flex-direction: column;
+    align-items: flex-start;
+    row-gap: 8px;
+  }
+  .message.being .message-action-space {
+    align-self: flex-start;
+    flex-basis: auto;
+    max-width: 100%;
+    margin: 0;
+  }
+  .message.being .message-bubble-body {
+    max-width: 100%;
+    width: fit-content;
+    &:has(
+      .content :is(table, pre, ul, ol, blockquote, br, [data-slot='file-card']),
+      .content > p + p,
+      .content[data-inline-delivery],
+      .message-push-label
+    ) {
+      width: 100%;
+      .content:not(.message-push-bubble *, .attachment-message) {
+        width: 100%;
+      }
+    }
+    .content:not(.attachment-message, .attachment-deferred, .message-push-bubble *) {
+      padding: 14px 18px 16px;
+      border-radius: 20px;
+      background: var(--surface-bubble-being);
+      box-shadow: var(--reply-shadow);
+    }
+    .content[data-inline-delivery] {
+      gap: 12px;
+      .delivered-copy:not(:empty) {
+        padding: 0;
+        box-shadow: none;
+        background: transparent;
+      }
+      > [data-slot='delivered-files'] {
+        width: 100%;
+      }
+    }
+    .content :is(.code-block, [data-slot='file-card']:not([data-layout='list'])) {
+      background: var(--surface-inset);
+      box-shadow: inset 0 0 0 1px var(--border-subtle);
+      outline: none;
+    }
+  }
+  .message.user .message-bubble-body {
+    max-width: var(--chat-text-bubble-max-width);
+    :is(.content:not(.attachment-message, .attachment-deferred), .attachment-message-copy) {
+      border-radius: 20px;
+      padding: 10px 16px;
+      border: 0;
+    }
+  }
+}
+
+@mixin dialogue-messages {
+  .message-hover-buttons button:not(:disabled, [data-copy-message='copied'], [data-copy-failed]) {
+    color: var(--icon-tertiary);
+    &:is(:hover, :focus-visible, [aria-expanded='true']) {
+      color: var(--icon-primary);
+      background: var(--surface-control);
+    }
+    &:active {
+      background: var(--surface-selected);
+    }
+  }
+  .message-time-divider {
+    color: var(--dialogue-muted);
+    font-size: 11px;
+  }
+  .chat-queue-slot .composer-queue-item {
+    .composer-queue-preview-trigger {
+      max-width: 100%;
+      color: var(--dialogue-secondary);
+      background: transparent;
+      box-shadow: inset 0 0 0 1px var(--dialogue-edge);
+      &:hover {
+        background: var(--dialogue-control);
+      }
+    }
+    &[data-delivery='failed'] .queue-delivery {
+      color: var(--chat-on-error);
+    }
+    .composer-queue-row-actions .composer-queue-steer {
+      border-radius: 8px;
+      border: 1px solid var(--dialogue-edge);
+      &:enabled:hover {
+        background: var(--dialogue-control);
+      }
+      svg {
+        display: block;
+      }
+    }
+  }
+  .message.user {
+    --chat-message-line-height: 1.6;
+    .message-bubble-body:has(.attachment-caption) {
+      width: fit-content;
+      max-width: var(--chat-text-bubble-max-width);
+      .content.attachment-message {
+        width: 100%;
+      }
+      .content.attachment-message > div > :is(.attachment-card-host, .attachment-upload-card) {
+        max-width: min(300px, 100%);
+        margin-inline-start: auto;
+      }
+    }
+    &:is([data-sending], [data-unsent])
+      .message-bubble-body
+      :is(.content:not(.attachment-message), .attachment-message-copy) {
+      background: transparent;
+      color: var(--dialogue-secondary);
+      box-shadow: inset 0 0 0 1px var(--dialogue-edge);
+    }
+  }
+  .message [data-slot='file-card']:not([data-layout='list']) {
+    border-radius: 16px;
+    box-shadow: none;
+    outline-color: var(--dialogue-divider);
+  }
+  .message .attachment-message .attachment-card:has(.attachment-file-row) {
+    box-shadow: var(--reply-shadow);
+    border-radius: 16px;
+    .attachment-file-main {
+      padding: 7px 14px 7px 8px;
+    }
+    .attachment-file-icon {
+      @include file-glyph.paper;
+    }
+    &:is(
+      [data-format='xls'],
+      [data-format='xlsx'],
+      [data-format='csv'],
+      [data-format='tsv'],
+      [data-format='ods']
+    ) {
+      --file-band: var(--file-sheet);
+    }
+    &:is([data-format='doc'], [data-format='docx'], [data-format='rtf'], [data-format='odt']) {
+      --file-band: var(--file-doc);
+    }
+    &[data-format='pdf'] {
+      --file-band: var(--file-pdf);
+    }
+  }
+  .chat-approval-slot:has(#tool-approval-dialog) {
+    box-sizing: border-box;
+    border-radius: 20px;
+    padding: 14px clamp(10px, 3%, 18px) 16px;
+    background: var(--dialogue-card);
+    box-shadow: var(--reply-shadow);
+  }
+}
+
+@mixin dialogue-composer {
+  #app #composer-dock #input-area {
+    --chat-prompt-border-width: 1px;
+
+    animation: none;
+    border-radius: 20px;
+    background: var(--dialogue-card);
+    border-color: var(--dialogue-divider);
+    @media (forced-colors: active), (prefers-contrast: more) {
+      border-color: var(--dialogue-ink);
+      &:focus-within {
+        outline: 2px solid var(--dialogue-focus);
+      }
+    }
+  }
+  #input-area #input-row #send-btn.stop:enabled:active {
+    background: var(--dialogue-pressed);
+  }
+  #input-area #input-row #send-btn svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.8;
+  }
+  #input-area #input-row #send-btn[aria-busy='true'] {
+    color: var(--dialogue-secondary);
+    background: var(--dialogue-control);
+    cursor: progress;
+  }
+  #input-area #input-row #input.markdown-input {
+    max-height: min(88px, 28dvh);
+    caret-color: var(--dialogue-focus);
+  }
+  .composer-add-menu {
+    width: min(240px, 100%);
+    padding: 6px;
+    gap: 2px;
+    border-radius: 16px;
+    background: var(--dialogue-card);
+    button {
+      min-height: 36px;
+      border-radius: 12px;
+      @media (pointer: coarse) {
+        min-height: 44px;
+      }
+    }
+  }
+}
 
 :root[data-chat-host='desktop'] {
   --chat-canvas: var(--dialogue-canvas);
@@ -27,10 +236,9 @@
   --reply-shadow: var(--dialogue-shadow);
 
   &[data-dialogue-theme] {
-    --chat-sent: var(--surface-bubble-user);
+    @include chat-palette.desktop-dialogue;
+
     --chat-being-bubble: var(--surface-bubble-being);
-    --chat-table-divider-neutral: var(--border-subtle);
-    --chat-table-divider-sent: var(--border-subtle);
     --chat-code-surface: var(--surface-inset);
     --green: var(--status-done);
     --yellow: var(--status-waiting);
@@ -42,13 +250,10 @@
     --chat-secondary: var(--dialogue-secondary);
     --chat-edge: var(--dialogue-divider);
     --chat-link: var(--dialogue-accent);
-    --chat-menu-surface: var(--dialogue-card);
     --chat-menu-hover: var(--dialogue-control);
     --chat-menu-pressed: var(--dialogue-selected);
     --chat-subtle-surface: var(--dialogue-inset);
     --chat-placeholder: var(--dialogue-muted);
-    --chat-prompt-line-height: 22px;
-    --chat-icon-target: 28px;
     --send-disabled-opacity: 0.3;
     --chat-text-bubble-max-width: 86%;
     --chat-message-line-height: 1.73;
@@ -70,217 +275,12 @@
       --ui-floating-control-shadow: var(--dialogue-shadow);
     }
     .chat-root[data-chat-layout='bubble'] #app #messages {
-      --chat-text-bubble-max-width: 86%;
-      --chat-turn-gap: 18px;
-      --chat-message-group-gap: 18px;
-      --chat-message-sequence-gap: 18px;
-
-      .message.being {
-        .message-bubble-row {
-          flex-direction: column;
-          align-items: flex-start;
-          row-gap: 8px;
-        }
-        .message-action-space {
-          align-self: flex-start;
-          flex-basis: auto;
-          max-width: 100%;
-          margin: 0;
-        }
-        .message-bubble-body {
-          max-width: 100%;
-          width: fit-content;
-          &:has(
-            .content :is(table, pre, ul, ol, blockquote, br, [data-slot='file-card']),
-            .content > p + p,
-            .content[data-inline-delivery],
-            .message-push-label
-          ) {
-            width: 100%;
-            .content:not(.message-push-bubble *, .attachment-message) {
-              width: 100%;
-            }
-          }
-          .content:not(.attachment-message, .attachment-deferred, .message-push-bubble *) {
-            padding: 14px 18px 16px;
-            border-radius: 20px;
-            background: var(--surface-bubble-being);
-            box-shadow: var(--reply-shadow);
-          }
-          .content[data-inline-delivery] {
-            gap: 12px;
-            .delivered-copy:not(:empty) {
-              padding: 0;
-              box-shadow: none;
-              background: transparent;
-            }
-            > [data-slot='delivered-files'] {
-              width: 100%;
-            }
-          }
-          .content :is(.code-block, [data-slot='file-card']:not([data-layout='list'])) {
-            background: var(--surface-inset);
-            box-shadow: inset 0 0 0 1px var(--border-subtle);
-            outline: none;
-          }
-        }
-      }
-      .message.user .message-bubble-body {
-        max-width: var(--chat-text-bubble-max-width);
-        :is(.content:not(.attachment-message, .attachment-deferred), .attachment-message-copy) {
-          border-radius: 20px;
-          padding: 10px 16px;
-          border: 0;
-        }
-      }
+      @include dialogue-bubbles;
     }
     #messages {
-      .message-hover-buttons
-        button:not(:disabled, [data-copy-message='copied'], [data-copy-failed]) {
-        color: var(--icon-tertiary);
-        &:is(:hover, :focus-visible, [aria-expanded='true']) {
-          color: var(--icon-primary);
-          background: var(--surface-control);
-        }
-        &:active {
-          background: var(--surface-selected);
-        }
-      }
-      .message-time-divider {
-        color: var(--dialogue-muted);
-        font-size: 11px;
-      }
-      .chat-queue-slot .composer-queue-item {
-        .composer-queue-preview-trigger {
-          max-width: 100%;
-          color: var(--dialogue-secondary);
-          background: transparent;
-          box-shadow: inset 0 0 0 1px var(--dialogue-edge);
-          &:hover {
-            background: var(--dialogue-control);
-          }
-        }
-        &[data-delivery='failed'] .queue-delivery {
-          color: var(--chat-on-error);
-        }
-        .composer-queue-row-actions .composer-queue-steer {
-          border-radius: 8px;
-          border: 1px solid var(--dialogue-edge);
-          &:enabled:hover {
-            background: var(--dialogue-control);
-          }
-          svg {
-            display: block;
-          }
-        }
-      }
-      .message.user {
-        --chat-message-line-height: 1.6;
-        .message-bubble-body:has(.attachment-caption) {
-          width: fit-content;
-          max-width: var(--chat-text-bubble-max-width);
-          .content.attachment-message {
-            width: 100%;
-            > div > :is(.attachment-card-host, .attachment-upload-card) {
-              max-width: min(300px, 100%);
-              margin-inline-start: auto;
-            }
-          }
-        }
-        &:is([data-sending], [data-unsent])
-          .message-bubble-body
-          :is(.content:not(.attachment-message), .attachment-message-copy) {
-          background: transparent;
-          color: var(--dialogue-secondary);
-          box-shadow: inset 0 0 0 1px var(--dialogue-edge);
-        }
-      }
-      .message [data-slot='file-card']:not([data-layout='list']) {
-        border-radius: 16px;
-        box-shadow: none;
-        outline-color: var(--dialogue-divider);
-      }
-      .message .attachment-message .attachment-card:has(.attachment-file-row) {
-        box-shadow: var(--reply-shadow);
-        border-radius: 16px;
-        .attachment-file-main {
-          padding: 7px 14px 7px 8px;
-        }
-        .attachment-file-icon {
-          @include file-glyph.paper;
-        }
-        &:is(
-          [data-format='xls'],
-          [data-format='xlsx'],
-          [data-format='csv'],
-          [data-format='tsv'],
-          [data-format='ods']
-        ) {
-          --file-band: var(--file-sheet);
-        }
-        &:is([data-format='doc'], [data-format='docx'], [data-format='rtf'], [data-format='odt']) {
-          --file-band: var(--file-doc);
-        }
-        &[data-format='pdf'] {
-          --file-band: var(--file-pdf);
-        }
-      }
-      .chat-approval-slot:has(#tool-approval-dialog) {
-        box-sizing: border-box;
-        border-radius: 20px;
-        padding: 14px clamp(10px, 3%, 18px) 16px;
-        background: var(--dialogue-card);
-        box-shadow: var(--reply-shadow);
-      }
+      @include dialogue-messages;
     }
-    #app #composer-dock #input-area {
-      --chat-prompt-border-width: 1px;
-
-      animation: none;
-      border-radius: 20px;
-      background: var(--dialogue-card);
-      border-color: var(--dialogue-divider);
-      @media (forced-colors: active), (prefers-contrast: more) {
-        border-color: var(--dialogue-ink);
-        &:focus-within {
-          outline: 2px solid var(--dialogue-focus);
-        }
-      }
-    }
-    #input-area #input-row #send-btn.stop:enabled:active {
-      background: var(--dialogue-pressed);
-    }
-    #input-area #input-row #send-btn svg {
-      width: 16px;
-      height: 16px;
-      stroke-width: 1.8;
-    }
-    #input-area #input-row #send-btn[aria-busy='true'] {
-      color: var(--dialogue-secondary);
-      background: var(--dialogue-control);
-      cursor: progress;
-    }
-    #input-area #input-row #input.markdown-input {
-      max-height: min(88px, 28dvh);
-      caret-color: var(--dialogue-focus);
-    }
-    @media (pointer: coarse) {
-      --chat-icon-target: 40px;
-    }
-    .composer-add-menu {
-      width: min(240px, 100%);
-      padding: 6px;
-      gap: 2px;
-      border-radius: 16px;
-      background: var(--dialogue-card);
-      button {
-        min-height: 36px;
-        border-radius: 12px;
-        @media (pointer: coarse) {
-          min-height: 44px;
-        }
-      }
-    }
+    @include dialogue-composer;
   }
 
   #messages

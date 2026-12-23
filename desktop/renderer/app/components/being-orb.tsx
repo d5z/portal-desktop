@@ -112,7 +112,12 @@ export function BeingOrb({
         )}
       </div>
       <h2>{name}</h2>
-      <p className="being-status" data-phase={phase} data-online={phase !== 'offline'} role="status">
+      <p
+        className="being-status"
+        data-phase={phase}
+        data-online={phase !== 'offline'}
+        role="status"
+      >
         <span aria-hidden="true" />
         {label ?? connection}
       </p>

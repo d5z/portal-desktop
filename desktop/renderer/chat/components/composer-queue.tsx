@@ -306,7 +306,9 @@ function QueueRow({
       }
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-queue-id={item.id}
-      data-delivery={failed ? 'failed' : unconfirmed ? 'unconfirmed' : working ? 'sending' : 'queued'}
+      data-delivery={
+        failed ? 'failed' : unconfirmed ? 'unconfirmed' : working ? 'sending' : 'queued'
+      }
       data-queue-dragging={isDragging || undefined}
       data-working={working || undefined}
     >
