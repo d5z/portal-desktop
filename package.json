@@ -16,6 +16,7 @@
   "main": ".vite/build/main.js",
   "scripts": {
     "start": "node scripts/prepare-desktop.mjs --development && node scripts/start-desktop.mjs",
+    "build:icons": "node scripts/build-brand-icons.mjs",
     "build:portal": "node scripts/build-portal.mjs",
     "build:chat": "node scripts/build-chat.mjs",
     "package": "pnpm run build:portal && node scripts/prepare-desktop.mjs && electron-forge package",
@@ -50,6 +51,7 @@
     "@electron-forge/shared-types": "^7.11.2",
     "@electron/asar": "3.4.1",
     "@electron/packager": "18.4.4",
+    "@napi-rs/canvas": "1.0.11",
     "@types/js-yaml": "4.0.9",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",

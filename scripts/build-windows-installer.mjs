@@ -21,7 +21,7 @@ export async function buildWindowsInstaller(prepackaged, output, version = pkg.v
       artifactName: `${pkg.productName}-${version}-windows-x64.\${ext}`,
       win: { executableName: identity.executableName, icon: 'resources/branding/app.ico' },
       nsis: {
-        installerIcon: 'resources/branding/logo-black.ico',
+        installerIcon: 'resources/branding/app.ico',
         guid: identity.guid, oneClick: true, perMachine: false,
         allowElevation: false, allowToChangeInstallationDirectory: false,
         runAfterFinish: true, deleteAppDataOnUninstall: false,
