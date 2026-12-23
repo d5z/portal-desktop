@@ -55,12 +55,11 @@ export function SbsControl({
           : t('sbsOff');
   // The disclosure always reports autonomous wake. Its trigger reflects the current conversation.
   const activity = conversation?.phase;
-  const caption =
-    activity && activity !== 'idle'
-      ? conversation?.label
-      : !idle
-        ? status.replace(/^SBS /, '')
-        : undefined;
+  const current = activity && activity !== 'idle' ? activity : undefined;
+  const displayPhase = current ?? (origin ? phase : undefined);
+  const indicatorOnly =
+    displayPhase === 'thinking' || displayPhase === 'working' || displayPhase === 'done';
+  const caption = current ? conversation?.label : !idle ? status.replace(/^SBS /, '') : undefined;
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -129,7 +128,7 @@ export function SbsControl({
         aria-controls={open ? id : undefined}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={caption || status}
+        title={indicatorOnly ? undefined : caption || status}
         onClick={() => setOpen((value) => !value)}
       >
         {name ? (
@@ -148,7 +147,11 @@ export function SbsControl({
               </span>
             </span>
             {caption && (
-              <span className={styles.inlineStatus} role="status" aria-live="polite">
+              <span
+                className={indicatorOnly ? styles.screenReaderStatus : styles.inlineStatus}
+                role="status"
+                aria-live="polite"
+              >
                 <span>{caption}</span>
               </span>
             )}
