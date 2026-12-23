@@ -145,7 +145,7 @@ button:not(:disabled):hover {
 #pull:focus-visible {
   outline: 0;
 }
-#mail:has(#pull:focus-visible):after {
+#mail:has(#pull:focus-visible)::after {
   content: '';
   position: absolute;
   inset: -8px -9% -8px -8px;
@@ -159,14 +159,14 @@ button:not(:disabled):hover {
 #pull:hover:not(:disabled) {
   background: none;
 }
-#pull:before {
+#pull::before {
   content: '';
   position: absolute;
   inset: -6% 0 auto;
   height: 28%;
   cursor: grab;
 }
-#pull:active:before {
+#pull:active::before {
   cursor: grabbing;
 }
 #web[data-mode='sealed'] #stage,
@@ -186,6 +186,7 @@ button:not(:disabled):hover {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr 1fr;
   outline: none;
+
   --inset: clamp(32px, 8.2vw, 50px);
   --pad: clamp(35px, 6.1dvh, 52px);
   --leaf: var(--stock);
@@ -277,8 +278,8 @@ button:not(:disabled):hover {
 }
 /* A dry crease is more visible near the edges. The moving leaf supplies
    its own cast shadow. At rest both halves have the same paper colour. */
-.upper:before,
-.lower:before {
+.upper::before,
+.lower::before {
   content: '';
   pointer-events: none;
   position: absolute;
@@ -287,13 +288,13 @@ button:not(:disabled):hover {
   height: 18px;
   mask-image: linear-gradient(90deg, #000, #0008 16%, #0004 43%, #0005 73%, #000);
 }
-.upper:before {
+.upper::before {
   bottom: 0;
   background: linear-gradient(transparent, #20202004 78%, #20202009 calc(100% - 1px), #20202013);
 }
-.lower:before {
+.lower::before {
   top: 0;
-  background: linear-gradient(#ffffffba, #ffffff55 24%, transparent);
+  background: linear-gradient(#ffffffba, #fff5 24%, transparent);
 }
 #hinge {
   perspective: var(--eye, 1500px);
@@ -405,6 +406,7 @@ button:not(:disabled):hover {
   }
   #sheet {
     width: 92vw;
+
     --inset: clamp(18px, calc(12vw - 19px), 36px);
     --pad: clamp(26px, 4.4dvh, 36px);
   }
@@ -426,9 +428,10 @@ button:not(:disabled):hover {
   }
 }
 #sheet {
-  --letter-font: Garamond, LetterSong, 'Songti SC', serif;
+  --letter-font: garamond, lettersong, 'Songti SC', serif;
   --title-font: var(--letter-font);
   --signature-font: var(--letter-font);
+
   font: 500 clamp(16.5px, 2.06dvh, 17px)/1.91 var(--letter-font);
   color: #2b2b2b;
   letter-spacing: 0.028em;

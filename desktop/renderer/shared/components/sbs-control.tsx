@@ -155,7 +155,9 @@ export function SbsControl({
               <span
                 className={styles.dot}
                 data-enabled={known && enabled}
-                data-active={activity ? activity === 'thinking' || activity === 'working' : !!origin}
+                data-active={
+                  activity ? activity === 'thinking' || activity === 'working' : !!origin
+                }
                 aria-hidden="true"
               />
               <span id="conversation-name" className={styles.name}>

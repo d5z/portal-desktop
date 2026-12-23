@@ -43,7 +43,10 @@
     background: var(--dialogue-selected);
   }
   @media (prefers-reduced-motion: no-preference) {
-    transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease,
+      transform 150ms ease;
     &:enabled:active {
       transform: scale(0.97);
     }

@@ -177,19 +177,19 @@ body[data-dialogue-theme] {
       color: var(--dialogue-ink);
       outline-color: var(--dialogue-panel-edge);
     }
-    .rail-navigation {
-      --rail-icon-gap: 4px;
+  }
+  .workspace-rail .rail-navigation {
+    --rail-icon-gap: 4px;
 
-      border-radius: 16px;
-      .rail-button {
-        border-radius: 12px;
-        &:not([aria-current='page'], [aria-expanded='true']) {
-          color: var(--icon-tertiary);
-          &:enabled:hover {
-            color: var(--icon-secondary);
-            background: var(--surface-control);
-          }
-        }
+    border-radius: 16px;
+    .rail-button {
+      border-radius: 12px;
+    }
+    .rail-button:not([aria-current='page'], [aria-expanded='true']) {
+      color: var(--icon-tertiary);
+      &:enabled:hover {
+        color: var(--icon-secondary);
+        background: var(--surface-control);
       }
     }
   }
@@ -210,6 +210,7 @@ body[data-dialogue-theme] {
     }
     :is(.being-details, .being-config-actions) {
       --hover: var(--surface-control);
+
       border-color: var(--dialogue-divider);
     }
   }
