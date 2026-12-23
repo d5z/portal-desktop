@@ -40,7 +40,8 @@ const folderRules=process.argv.includes('--folder-rules');
 const taskOnce=folderRules||process.argv.includes('--task-once');
 const sharedSandbox=taskOnce || process.argv.includes('--shared-sandbox');
 const accessModeOnly=process.argv.includes('--access-mode');
-const permissionRecovery=deviceToolsOnly || accessModeOnly || sharedSandbox || moveWorkspaceOnly || process.argv.includes('--permission-recovery');
+const fileRefusalOnly=process.argv.includes('--file-refusal');
+const permissionRecovery=fileRefusalOnly || deviceToolsOnly || accessModeOnly || sharedSandbox || moveWorkspaceOnly || process.argv.includes('--permission-recovery');
 const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
 let workNetwork, openWorkNetwork, taskReview;
 const dialogs=[];
@@ -173,6 +174,10 @@ const steps={
  approvalPeer:[['portal_file_read',{path:'edit.txt'}]],
  switchApproval:[['portal_file_write',{path:'lookup/disabled.txt',append:true,content:'late'}]],
  recoveryDenied:[['portal_file_write',{path:'lookup/denied.txt',append:true,content:'denied change'}]],
+ resumedRefusal:[
+  ['portal_file_write',{path:'lookup/denied.txt',content:'denied change'}],
+  ['portal_file_edit',{path:'lookup/denied.txt',old_text:'original',new_text:'denied retry'}],
+ ],
  recoveryList:[['portal_file_list',{path:'lookup'}]],
  otherGrantAccount:[['portal_file_list',{path:'lookup'}]],
  recoverySearch:[['portal_search',{path:'lookup',pattern:'query'}]],
@@ -412,7 +417,7 @@ const server=createServer(async(req,res)=>{
    held.push(res);return;
   }
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
-  if(name==='recoveryDenied' && index)assert.match(JSON.stringify(results[0].content),/denied this operation/i);
+  if((name==='recoveryDenied'||name==='resumedRefusal') && index)assert.match(JSON.stringify(results[0].content),/denied this operation/i);
   let batch;
   if(name==='modeMount'){
    if(!index)batch=[['portal_exec',script('echo unexpected > moved/late.txt')]];
@@ -1189,7 +1194,7 @@ try{
  const skill=path.join(workspace,'.agents/skills/fixture-skill');
  await mkdir(skill,{recursive:true});
  await writeFile(path.join(skill,'SKILL.md'),'---\nname: fixture-skill\ndescription: A fixture skill.\n---\nFixture instructions');
- await start(taskOnce||deviceToolsOnly?'supervised':undefined);
+ await start(taskOnce||deviceToolsOnly||fileRefusalOnly?'supervised':undefined);
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
@@ -1211,7 +1216,37 @@ try{
     pick:async kind=>kind==='folder'?taskFolder:undefined,
    });
  }
- if(deviceToolsOnly){
+ if(fileRefusalOnly){
+  const target=path.join(workspace,'lookup','denied.txt');
+  await mkdir(path.dirname(target));
+  await writeFile(target,'original');
+  const task=await spawnCase('resumedRefusal');
+  assert.equal((await finish(task)).status,'waiting_approval');
+  const waiting=handlers['beings:waiting-permissions'];
+  const review=handlers['beings:review-permission'];
+  const [pending]=await waiting();
+  assert.equal(pending.task,task.task_id);
+  await start('supervised','SIGKILL');
+  taskFolder=path.join(workspace,'other');
+  await mkdir(taskFolder);
+  const local=await handlers['beings:local-file-permissions']('folder');
+  const folder=local.resources.find(item=>item.kind==='directory');
+  await handlers['beings:save-file-rule'](folder.id,local.revision,'read');
+  const [current]=await waiting();
+  assert.equal(current.id,pending.id);
+  assert.notEqual(current.revision,pending.revision);
+  await assert.rejects(review(pending.id,pending.revision));
+  await review(current.id,current.revision);
+  await until(async()=>{
+   const state=await call('portal_subagent_status',{task_id:task.task_id});
+   assert.equal(approvals.length,2,'only the interrupted request and its explicit review may prompt');
+   return state.status==='done';
+  });
+  assert.equal(requests.filter(entry=>entry.case==='resumedRefusal').length,3);
+  assert.deepEqual(await waiting(),[]);
+  assert.equal(await readFile(target,'utf8'),'original');
+  console.log('PASS resumed refusal blocks a second editor after an unrelated folder rule change');
+ } else if(deviceToolsOnly){
   const {verifyDeviceTools}=await import('./device-tools.mjs');
   await verifyDeviceTools({webRequests,dialogs,enableWeb:()=>{webToolsAvailable=true;},handlers,desktopPermissions,deviceActions,notices:deviceNotices,setScene:scene=>{activeDeviceScene=scene;},submitted,steps,
     network:openWorkNetwork(workspace),finish,root,requests,rpc,setHandler:fn=>{handleDevice=fn;}});
@@ -2363,7 +2398,7 @@ try{
   await runCompactionCases({workspace,root,spawnCase,finish,call,until,callbacks,report,setModel:fn=>{compactionModel=fn;}});
   compactionModel=undefined;
  }
- if(!deviceToolsOnly && !accessModeOnly && !taskOnce){
+ if(!fileRefusalOnly && !deviceToolsOnly && !accessModeOnly && !taskOnce){
  const idle=await call('portal_subagent_spawn',{brief:'CASE:modelIdle'});
  assert.equal(idle.budget.timeout_secs,0);
  const idleResult=await finish(idle,10000);
