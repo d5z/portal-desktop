@@ -26,7 +26,13 @@ try {
     const bundled = await readFile(path.join(resources, 'HEART-PORTAL-' + file));
     assert.deepEqual(bundled, await readFile(path.join(portalSource, file)), 'Heart Portal ' + file);
     if (file === 'LICENSE') assert.deepEqual(bundled, await readFile('LICENSE'));
-    else assert.ok(bundled.includes(await readFile('desktop/main/portal/mac-launch.LICENSE')));
+    else {
+      // Heart Portal shares the original MIT terms across both attributions.
+      const license = await readFile('desktop/main/portal/mac-launch.LICENSE', 'utf8');
+      const notice = license.replace('Copyright (c) 2026 D5 Render\n',
+        '$&Copyright (c) 2026 Lovecast Inc.\n');
+      assert.ok(bundled.includes(notice), 'Heart Portal must retain the D5 Render and Lovecast MIT notice');
+    }
   }
   // Follow each document's actual links through the packaged protocol, including
   // Vite's hashed bundle names and the chat origin's resource allowlist.
