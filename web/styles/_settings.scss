@@ -107,6 +107,32 @@
   }
 }
 
+@mixin compact-theme-toolbar {
+  @container preferences (max-width: 310px) {
+    gap: 0;
+    padding-inline: 6px;
+    .desktop-theme-toolbar {
+      gap: 0;
+    }
+    #theme-toggle {
+      gap: 4px;
+      padding-inline: 6px;
+    }
+  }
+  @container preferences (max-width: 275px) {
+    // The select retains its accessible label when "Follow system" needs the space.
+    &:lang(en) {
+      grid-template-columns: minmax(0, 1fr);
+      .settings-item-copy {
+        display: none;
+      }
+      #theme-toggle {
+        flex: 1;
+      }
+    }
+  }
+}
+
 @media #{viewport.$phone} {
   dialog#client-settings-dialog[open] {
     margin: 0;
@@ -227,29 +253,7 @@
         .desktop-theme-toolbar {
           gap: 2px;
         }
-        @container preferences (max-width: 310px) {
-          gap: 0;
-          padding-inline: 6px;
-          .desktop-theme-toolbar {
-            gap: 0;
-          }
-          #theme-toggle {
-            gap: 4px;
-            padding-inline: 6px;
-          }
-        }
-        @container preferences (max-width: 275px) {
-          // The select retains its accessible label when "Follow system" needs the space.
-          &:lang(en) {
-            grid-template-columns: minmax(0, 1fr);
-            .settings-item-copy {
-              display: none;
-            }
-            #theme-toggle {
-              flex: 1;
-            }
-          }
-        }
+        @include compact-theme-toolbar;
       }
       .settings-item:has(.desktop-theme-color) {
         grid-template-columns: minmax(0, 1fr) auto;

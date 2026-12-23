@@ -394,13 +394,7 @@ function RetainedBeingTab({ active, children }: { active: boolean; children: Rea
   return active || visited ? children : null;
 }
 
-export function BeingInfo({
-  app,
-  beingStatus,
-}: {
-  app: AppModel;
-  beingStatus: BeingStatus;
-}) {
+export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: BeingStatus }) {
   const currentScene = app.snapshot?.chatScene?.scene_id;
   useModel(app.town);
   const panel = useRef<HTMLElement>(null);

@@ -36,7 +36,6 @@
   );
   --dialogue-disabled: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 14%);
   --dialogue-disabled-ink: var(--neutral-tertiary);
-
   --dialogue-done: var(--status-done);
   --dialogue-wait: var(--status-waiting);
   --dialogue-secondary: var(--neutral-secondary);
@@ -47,7 +46,6 @@
   --dialogue-panel-edge: var(--dialogue-edge);
   --dialogue-backdrop: none;
   --dialogue-focus: var(--dialogue-primary);
-
   --dialogue-selected: var(--neutral-inset);
   --dialogue-accent: var(--dialogue-primary);
   --status-done: #2b9a66;
@@ -87,7 +85,6 @@
     --border-panel: light-dark(white, var(--border-subtle));
     --action-primary: light-dark(black, white);
     --accent-default: var(--theme-accent);
-
     --dialogue-frame: var(--surface-window);
     --dialogue-canvas: var(--theme-surface);
     --dialogue-panel: var(--surface-panel);

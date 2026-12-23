@@ -33,3 +33,7 @@ Windows 任务栏可能保留原快捷方式的副本。安装版启动和系统
 分别从这两个目录原地升级，检查已登录状态下的凭据、主对话 ID 和自建会话，再退出登录并重启，核对目录未变。还要验证升级前已经退出登录的情况。用同一账号重新登录后检查原会话和历史。若两个目录都已有数据，保留原件，手动恢复前分别备份并核对账号、Being、环境和历史版本。启动过程不自动合并两份数据。
 
 运行 `pnpm test tests/app/client-profile.test.ts tests/app/main-startup.test.ts tests/updates` 检查目录选择、存储身份和更新流程。用 `node tests/updates/update-recovery-electron.mjs --windowed-en` 检查旧版安装记录的恢复。
+
+## 从 main 重打 RC 测试包
+
+手动运行[发布工作流](../.github/workflows/release.yml)时，`source_run` 填写原标签推送且预检通过的运行编号。默认重建标签指向的提交。要测试最新改动，选择 `main` 并勾选 `build_main_rc`。工作流核对原 RC 标签后，用触发时的 `main` 提交检查、打包和验证，产物名带有 `-main-<提交 SHA>`。此操作不移动标签，不发布 GitHub Release，也不更新线上服务。

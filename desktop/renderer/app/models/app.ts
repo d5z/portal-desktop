@@ -150,8 +150,7 @@ export class AppModel extends Store {
     const previousNotice = previous?.accessError || previous?.error;
     if (notice && (notice !== previousNotice || state.contextVersion !== previous?.contextVersion))
       this.toastError(notice);
-    else if (!notice && previousNotice && this.toastMessage === previousNotice)
-      this.toast('');
+    else if (!notice && previousNotice && this.toastMessage === previousNotice) this.toast('');
     if (identityChanged) {
       this.rereading = false;
       this.town.pairing.dispose();

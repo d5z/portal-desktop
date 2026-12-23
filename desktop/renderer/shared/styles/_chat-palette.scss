@@ -116,3 +116,8 @@
   --chat-menu-pressed: var(--surface-selected);
   --chat-menu-border: 1px solid var(--border-subtle);
 }
+
+@mixin desktop-dialogue {
+  --chat-sent: var(--surface-bubble-user);
+  --chat-menu-surface: var(--dialogue-card);
+}

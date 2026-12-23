@@ -17,7 +17,8 @@ import { WarmTooltipAnchors } from './warm-tooltip-anchors';
 import styles from './chat-action-tooltip.module.scss';
 
 // Tooltips render in the owning document's body, outside the desktop #chat-frame scope.
-const surfaceColor = 'var(--dialogue-card, var(--chat-menu-surface, var(--neutral-raised, Canvas)))';
+const surfaceColor =
+  'var(--dialogue-card, var(--chat-menu-surface, var(--neutral-raised, Canvas)))';
 const inkColor = 'var(--dialogue-ink, var(--chat-ink, var(--neutral-text, CanvasText)))';
 
 const anchorAppearance = {

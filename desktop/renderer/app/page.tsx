@@ -77,7 +77,9 @@ export function App({ model }: { model: AppModel }) {
   const pending = approval?.conversation;
   const beingStatus = useBeingStatus(
     app.beingConnected && app.connection === 'online',
-    !!pending && pending.endpoint === app.snapshot?.settings.endpoint && pending.sceneId === sceneId,
+    !!pending &&
+      pending.endpoint === app.snapshot?.settings.endpoint &&
+      pending.sceneId === sceneId,
     sceneId ? app.chatSceneStatuses.live[sceneId] : undefined,
     sceneId ? app.chatSceneStatuses.liveSince.get(sceneId) : undefined,
   );
@@ -150,7 +152,8 @@ export function App({ model }: { model: AppModel }) {
   });
   const account = app.homeState;
   const access = account?.access;
-  const needsRecheck = account?.authenticated && !access && !!(account.accessError || account.error);
+  const needsRecheck =
+    account?.authenticated && !access && !!(account.accessError || account.error);
   const connectionState = needsRecheck ? 'unavailable' : account?.beingConnection;
   useHomeRefresh({
     enabled: !!account?.authenticated,
@@ -321,12 +324,8 @@ export function App({ model }: { model: AppModel }) {
                             {connectionState === 'checking' && (
                               <p>{t('connectingToYourLinkedBeing')}</p>
                             )}
-                            {connectionState === 'not_bound' && (
-                              <p>{t('setUpOrLinkYourBeing')}</p>
-                            )}
-                            {connectionState === 'unavailable' && (
-                              <p>{t('signedInOffline')}</p>
-                            )}
+                            {connectionState === 'not_bound' && <p>{t('setUpOrLinkYourBeing')}</p>}
+                            {connectionState === 'unavailable' && <p>{t('signedInOffline')}</p>}
                             {connectionState === 'legacy' && (
                               <p>{t('noConnectionDetailsForYourBeing')}</p>
                             )}
@@ -386,7 +385,9 @@ export function App({ model }: { model: AppModel }) {
                               type="button"
                               disabled={!!app.homeBusy}
                               onClick={
-                                needsRecheck ? app.refreshHome : () => void app.homeAction('retry-being')
+                                needsRecheck
+                                  ? app.refreshHome
+                                  : () => void app.homeAction('retry-being')
                               }
                             >
                               {t('checkConnectionAgain')}
