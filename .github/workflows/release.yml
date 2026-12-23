@@ -5,9 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       source_run:
-        description: 'Retry a tag build using its original, preflight-verified push run ID'
+        description: 'Original, preflight-verified tag push run ID'
         required: true
         type: string
+      build_main_rc:
+        description: 'Build test packages from main at this RC version, without moving the tag or publishing'
+        type: boolean
+        default: false
       use_macos_26:
         description: 'Use macos-26 for Apple Silicon when macos-15 runners are unavailable'
         type: boolean
@@ -22,7 +26,7 @@ jobs:
       actions: read
     outputs:
       tag: ${{ steps.source.outputs.tag }}
-      commit: ${{ steps.source.outputs.commit }}
+      commit: ${{ steps.validate.outputs.build_commit }}
       publish: ${{ steps.validate.outputs.publish }}
       targets: ${{ steps.validate.outputs.targets }}
     steps:
@@ -65,6 +69,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION_TAG: ${{ steps.source.outputs.tag }}
           EXPECTED_COMMIT: ${{ steps.source.outputs.commit }}
+          BUILD_MAIN_RC: ${{ inputs.build_main_rc }}
           TAG_CREATED: ${{ github.event.created }}
           TAG_FORCED: ${{ github.event.forced }}
         run: |
@@ -77,7 +82,16 @@ jobs:
             echo "::error title=Reused version tag::$VERSION_TAG must be a newly created tag; use a new tag instead of moving an existing tag"
             exit 1
           fi
-          publish=$(node scripts/release-tag.mjs "$VERSION_TAG" | jq -r '.tag == "v0.1.22"')
+          release=$(node scripts/release-tag.mjs "$VERSION_TAG")
+          publish=$(jq -r '.tag == "v0.1.22"' <<< "$release")
+          build_commit=$EXPECTED_COMMIT
+          if [[ "$BUILD_MAIN_RC" == true ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+            jq -e '.channel == "rc"' <<< "$release" >/dev/null
+            build_commit=$GITHUB_SHA
+            echo "Test packages for $VERSION_TAG built from main at $build_commit. Original tag commit: $EXPECTED_COMMIT." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "build_commit=$build_commit" >> "$GITHUB_OUTPUT"
           if [[ "$publish" == true ]] && gh release view "$VERSION_TAG" >/dev/null 2>&1; then
             echo "::error title=Duplicate release::$VERSION_TAG already has a GitHub Release; publish a new version instead"
             exit 1
@@ -199,7 +213,7 @@ jobs:
           PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: '1'
         run: pnpm exec vitest run tests/updates/runtime-update-native.test.ts
       - name: Use the dual-attribution resource test for an RC 5 retry
-        if: github.event_name == 'workflow_dispatch' && needs.preflight.outputs.tag == 'v0.1.22-rc.5'
+        if: github.event_name == 'workflow_dispatch' && !inputs.build_main_rc && needs.preflight.outputs.tag == 'v0.1.22-rc.5'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -259,7 +273,7 @@ jobs:
       - name: Upload desktop packages and runtime manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Being-${{ matrix.target }}
+          name: Being-${{ matrix.target }}${{ inputs.build_main_rc && format('-main-{0}', github.sha) || '' }}
           path: |
             client/out/make/
             client/resources/runtime-bundle.json
@@ -281,6 +295,13 @@ jobs:
         with:
           path: artifacts
           pattern: Being-*
+      - name: Match main test packages to their platform directories
+        if: inputs.build_main_rc
+        run: |
+          suffix="-main-$GITHUB_SHA"
+          for dir in artifacts/Being-*"$suffix"; do
+            mv "$dir" "${dir%"$suffix"}"
+          done
       - name: Verify all three packages against the full release tag
         env:
           VERSION_TAG: ${{ needs.preflight.outputs.tag }}
