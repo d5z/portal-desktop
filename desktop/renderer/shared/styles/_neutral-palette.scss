@@ -1,3 +1,5 @@
+@use './dialogue-palette';
+
 :root {
   --neutral-0: #fff;
   --neutral-25: #fcfcfc;
@@ -81,5 +83,48 @@
 
   :where(pre, code, kbd, samp) {
     font-family: var(--theme-font-code);
+  }
+}
+
+:root {
+  @include dialogue-palette.colors;
+}
+
+// Existing controls, including those rendered in portals, consume these aliases.
+:root[data-dialogue-theme] {
+  --neutral-workspace: var(--surface-window);
+  --neutral-main: var(--dialogue-canvas);
+  --neutral-card: var(--surface-card);
+  --neutral-raised: var(--surface-card);
+  --neutral-inset: var(--surface-control);
+  --neutral-text: var(--text-primary);
+  --neutral-secondary: var(--text-secondary);
+  --neutral-tertiary: var(--text-tertiary);
+  --neutral-disabled: var(--text-tertiary);
+  --neutral-border: var(--border-subtle);
+  --theme-card: var(--surface-card);
+  --theme-hover-overlay: var(--surface-control);
+  --theme-pressed-overlay: var(--surface-selected);
+  --workspace-panel: var(--dialogue-canvas);
+  --workspace-panel-border: var(--border-panel);
+  --field-edge: var(--border-subtle);
+  --field-surface: var(--surface-card);
+  --field-highlight: var(--surface-control);
+  --switch-track-off: var(--surface-track-off);
+  --switch-track-on: var(--accent-default);
+  --switch-thumb: var(--control-knob);
+  --switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+  --focus-ring: var(--border-focus);
+  --overlay-hover-strength: 6%;
+  --hover-overlay: var(--surface-control);
+  --pressed-overlay: var(--surface-selected);
+
+  :is(pre, code) mark {
+    background: var(--highlight-code);
+    color: inherit;
+  }
+  ::selection {
+    background-color: var(--highlight-selection);
+    color: inherit;
   }
 }

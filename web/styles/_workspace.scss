@@ -34,7 +34,7 @@
 }
 @media (hover: hover) {
   .web-home-trigger:hover {
-    background: var(--surface);
+    background: var(--hover);
   }
 }
 :root[data-dialogue-theme] .web-app {
@@ -52,7 +52,15 @@
   .web-rail-links button {
     border-radius: 12px;
     &:not([aria-current='page'], [aria-expanded='true'], [data-current], :hover, :focus-visible) {
-      color: var(--dialogue-muted);
+      color: var(--icon-tertiary);
+    }
+    &:enabled:hover:not([aria-current='page'], [aria-expanded='true'], [data-current]) {
+      background: var(--surface-control);
+      color: var(--icon-secondary);
+    }
+    &:is([aria-current='page'], [aria-expanded='true'], [data-current]) {
+      color: var(--icon-primary);
+      background: var(--surface-card);
     }
   }
 }
@@ -199,7 +207,7 @@
     display: flex;
     gap: 6px;
     align-items: center;
-    background: var(--surface);
+    background: var(--hover);
     padding: 5px 10px;
     border-radius: 20px;
     margin: 0;
@@ -220,7 +228,7 @@
       background: var(--dialogue-wait);
     }
     &[data-phase='error'] span {
-      background: #dd6256;
+      background: var(--error);
     }
   }
   .being-tabs {
@@ -302,10 +310,10 @@
       outline-offset: -3px;
     }
     button:enabled:hover {
-      background: var(--surface);
+      background: var(--hover);
     }
     i {
-      background: var(--muted);
+      background: var(--switch-track-off);
       padding: 2px;
       width: 30px;
       border-radius: 12px;
@@ -316,19 +324,19 @@
       width: 13px;
       height: 13px;
       border-radius: 50%;
-      background: white;
+      background: var(--switch-thumb);
       box-shadow: 0 1px 3px #0004;
       transition: transform 0.18s;
     }
     [aria-checked='true'] i {
-      background: var(--accent);
+      background: var(--switch-track-on);
       &::after {
         transform: translateX(13px);
       }
     }
   }
-  .home-refresh:hover {
-    background: var(--surface);
+  .home-refresh:enabled:hover {
+    background: var(--hover);
   }
   @media (prefers-reduced-motion: no-preference) {
     .web-home-content {
@@ -367,7 +375,7 @@
     stroke-linejoin: round;
   }
   &:enabled:hover {
-    background: var(--surface);
+    background: var(--hover);
     color: var(--text);
   }
 }

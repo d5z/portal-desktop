@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { DesktopTheme } from '../../../shared/theme';
+import { dialogueThemeKey, type DesktopTheme } from '../../../shared/theme';
 
 type Rgb = readonly number[];
 const black = [0, 0, 0];
@@ -25,6 +25,7 @@ function contrast(ink: Rgb, surface: Rgb) {
 }
 
 export function readableWorkTheme(theme: DesktopTheme): CSSProperties {
+  if (dialogueThemeKey(theme)) return {};
   const surface = rgb(theme.surface);
   const foreground = rgb(theme.foreground ?? theme.ink);
   const accent = rgb(theme.accent);

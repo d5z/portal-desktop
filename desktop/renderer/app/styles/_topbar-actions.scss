@@ -10,10 +10,14 @@
 .topbar-icon-button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-circle);
-  color: var(--secondary);
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--icon-secondary, var(--secondary));
+
+  &:enabled:is(:hover, :focus-visible) {
+    color: var(--icon-primary, var(--text));
+  }
 }
 
 .topbar-icon-button svg {
@@ -21,7 +25,7 @@
   height: 17px;
   fill: none;
   stroke: currentcolor;
-  stroke-width: 1.7;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -35,7 +39,7 @@
 }
 
 .topbar-icon-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -61,15 +65,15 @@
 }
 
 .client-update:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent), var(--text) 10%);
+  background: var(--dialogue-hover);
 }
 
 .client-update:active:not(:disabled) {
-  background: color-mix(in srgb, var(--accent), var(--text) 18%);
+  background: var(--dialogue-pressed);
 }
 
 .client-update:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
@@ -117,8 +121,12 @@
   background: var(--accent);
 }
 
-.client-update:hover .client-update-progress::before {
-  background: color-mix(in srgb, var(--accent), var(--text) 10%);
+.client-update:enabled:hover .client-update-progress::before {
+  background: var(--dialogue-hover);
+}
+
+.client-update:enabled:active .client-update-progress::before {
+  background: var(--dialogue-pressed);
 }
 
 .client-update-progress span {

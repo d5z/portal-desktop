@@ -65,8 +65,11 @@ dialog.web-file-dialog {
       min-width: 36px;
       color: inherit;
       border-radius: 10px;
-      &:hover {
-        background: var(--dialogue-inset);
+      &:enabled:hover {
+        background: var(--dialogue-control);
+      }
+      &:enabled:active {
+        background: var(--dialogue-selected);
       }
       &:last-child {
         font-size: 22px;
@@ -118,7 +121,7 @@ dialog.web-file-dialog {
   }
 }
 
-// Keep the action trigger beside the bubble. The compact menu owns copy and time.
+// The compact menu owns copy and time. Being's actions stay below the reply.
 @media (max-width: 760px) {
   .chat-root[data-chat-layout='bubble'] #app #messages .message-bubble-row {
     flex-wrap: nowrap;

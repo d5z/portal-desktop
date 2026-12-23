@@ -398,7 +398,7 @@
   color: var(--secondary);
 
   &[data-work-priority='urgent']:not([data-muted]) {
-    color: #f2994a;
+    color: var(--dialogue-wait);
   }
 
   &:is([data-work-priority='none'], [data-muted]) {

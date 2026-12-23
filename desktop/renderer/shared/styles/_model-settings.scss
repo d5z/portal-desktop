@@ -422,8 +422,14 @@
   width: 100%;
   margin: 4px 0 0;
   min-height: 44px;
-  color: var(--bg);
-  background: var(--accent);
+  color: var(--dialogue-on-primary);
+  background: var(--dialogue-primary);
+  &:enabled:hover {
+    background: var(--dialogue-hover);
+  }
+  &:enabled:active {
+    background: var(--dialogue-pressed);
+  }
   font-size: var(--font-sm);
 }
 

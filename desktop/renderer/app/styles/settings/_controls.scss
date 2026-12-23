@@ -2,10 +2,10 @@
 #client-settings-dialog {
   --settings-page: var(--dialogue-canvas);
   --settings-gutter: clamp(20px, 3vw, 36px);
-  --utility-divider: var(--dialogue-edge);
+  --utility-divider: var(--dialogue-divider);
   --settings-sidebar: var(--theme-settings-sidebar, var(--dialogue-frame));
   --settings-card: var(--dialogue-card);
-  --settings-hover: color-mix(in srgb, var(--dialogue-ink) 6%, transparent);
+  --settings-hover: var(--dialogue-control);
   --settings-active: var(--dialogue-card);
 
   width: min(1120px, calc(100vw - 48px));
@@ -510,14 +510,14 @@
   #settings-panel .llm-current,
   .settings-item-list > .settings-item,
   .town-connection-state {
-    border: 1px solid var(--dialogue-edge);
+    border: 1px solid var(--dialogue-divider);
     border-radius: 16px;
     background: var(--settings-card);
     box-shadow: none;
   }
   .settings-inline-body .settings-plugin-link:hover:not(:disabled),
   .shortcut-settings-row:focus-within {
-    background: var(--dialogue-paper);
+    background: var(--settings-hover);
   }
   .settings-inline-body button:is(.primary, .secondary, .btn-apply, .download-setting-change) {
     border-radius: var(--radius-pill);

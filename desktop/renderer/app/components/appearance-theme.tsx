@@ -83,6 +83,9 @@ export type ThemeControls = Pick<
   chatLoading?: boolean;
   setTheme?: AppModel['setTheme'];
 };
+// Keep imported themes and drafts intact while the manual controls are hidden.
+const showManualThemeControls = false;
+
 export function AppearanceTheme({
   app,
   onDefineTheme,
@@ -285,72 +288,75 @@ export function AppearanceTheme({
               </div>
             </div>
           )}
-          {colors().map(([key, label, description]) => {
-            const value = draft[key] ?? draft.ink;
-            const edit = (event: FormEvent<HTMLInputElement>) => {
-              const color = event.currentTarget.value.toUpperCase();
-              const current = app.desktopPalette;
-              if (color !== (current[key] ?? current.ink)) editTheme({ ...current, [key]: color });
-            };
-            return (
-              <SettingsItem
-                key={key}
-                label={label}
-                description={description}
-                htmlFor={`desktop-theme-${key}`}
-              >
-                <span className="desktop-theme-color">
-                  <input
-                    type="color"
-                    id={`desktop-theme-${key}`}
-                    value={value.toLowerCase()}
-                    disabled={app.themeSaving}
-                    onInput={edit}
-                    onChange={edit}
-                  />
-                  <output>{value}</output>
-                </span>
-              </SettingsItem>
-            );
-          })}
-          {fontFields().map(([key, label]) => {
-            const suggested =
-              key === 'code'
-                ? windows
-                  ? windowsCodeFonts
-                  : macCodeFonts
-                : windows
-                  ? windowsFonts
-                  : macFonts;
-            const selected = draft.fonts[key] ?? '';
-            return (
-              <SettingsItem key={key} label={label} htmlFor={`desktop-theme-font-${key}`}>
-                <select
-                  className="desktop-theme-select"
-                  id={`desktop-theme-font-${key}`}
-                  value={selected}
-                  disabled={app.themeSaving}
-                  onChange={(event) => {
-                    const fonts = { ...draft.fonts, [key]: event.target.value || null };
-                    delete fonts[`${key}Face`];
-                    editTheme({ ...draft, fonts });
-                  }}
+          {showManualThemeControls &&
+            colors().map(([key, label, description]) => {
+              const value = draft[key] ?? draft.ink;
+              const edit = (event: FormEvent<HTMLInputElement>) => {
+                const color = event.currentTarget.value.toUpperCase();
+                const current = app.desktopPalette;
+                if (color !== (current[key] ?? current.ink))
+                  editTheme({ ...current, [key]: color });
+              };
+              return (
+                <SettingsItem
+                  key={key}
+                  label={label}
+                  description={description}
+                  htmlFor={`desktop-theme-${key}`}
                 >
-                  <option value="">
-                    {key === 'content' ? t('useInterfaceFont') : t('systemDefault')}
-                  </option>
-                  {selected && !suggested.includes(selected) && (
-                    <option value={selected}>{selected}</option>
-                  )}
-                  {suggested.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
+                  <span className="desktop-theme-color">
+                    <input
+                      type="color"
+                      id={`desktop-theme-${key}`}
+                      value={value.toLowerCase()}
+                      disabled={app.themeSaving}
+                      onInput={edit}
+                      onChange={edit}
+                    />
+                    <output>{value}</output>
+                  </span>
+                </SettingsItem>
+              );
+            })}
+          {showManualThemeControls &&
+            fontFields().map(([key, label]) => {
+              const suggested =
+                key === 'code'
+                  ? windows
+                    ? windowsCodeFonts
+                    : macCodeFonts
+                  : windows
+                    ? windowsFonts
+                    : macFonts;
+              const selected = draft.fonts[key] ?? '';
+              return (
+                <SettingsItem key={key} label={label} htmlFor={`desktop-theme-font-${key}`}>
+                  <select
+                    className="desktop-theme-select"
+                    id={`desktop-theme-font-${key}`}
+                    value={selected}
+                    disabled={app.themeSaving}
+                    onChange={(event) => {
+                      const fonts = { ...draft.fonts, [key]: event.target.value || null };
+                      delete fonts[`${key}Face`];
+                      editTheme({ ...draft, fonts });
+                    }}
+                  >
+                    <option value="">
+                      {key === 'content' ? t('useInterfaceFont') : t('systemDefault')}
                     </option>
-                  ))}
-                </select>
-              </SettingsItem>
-            );
-          })}
+                    {selected && !suggested.includes(selected) && (
+                      <option value={selected}>{selected}</option>
+                    )}
+                    {suggested.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </SettingsItem>
+              );
+            })}
           {error && (
             <p className="form-error desktop-theme-error" role="alert">
               {error}

@@ -408,7 +408,7 @@
     object-fit: contain;
   }
   &[data-executor='internal'] svg {
-    color: light-dark(#007d6d, #53cfb6);
+    color: var(--dialogue-accent);
     scale: 1.12;
   }
   &[data-executor='deepseek'] img {

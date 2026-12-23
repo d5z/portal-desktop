@@ -242,8 +242,8 @@
       height: 42px;
       flex: none;
       border-radius: 50%;
-      background: linear-gradient(135deg, #dfe8ff, #b8f3f5);
-      color: #173243;
+      background: var(--dialogue-selected);
+      color: var(--dialogue-ink);
       font-size: 18px;
       font-weight: 600;
       text-transform: uppercase;

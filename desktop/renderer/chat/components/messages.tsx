@@ -612,6 +612,7 @@ export function ChatMessages({
             }
           }}
           data-sending={state.sendingMessageId === item.id || undefined}
+          data-unsent={(item.role === 'user' && !!item.retry) || undefined}
           data-message-id={item.id}
           data-history-seq={item.historySeq}
           data-reply-id={item.replyId}

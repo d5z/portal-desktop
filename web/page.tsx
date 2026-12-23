@@ -468,17 +468,23 @@ function Workspace({
     if (connection.portalFetch) post({ type: 'beings:letter', entry: letterEntry ?? null });
   };
   useEffect(sendLetter, [connection.portalFetch, letterEntry]);
+  const sendAppearance = () => {
+    post({
+      type: 'beings:appearance',
+      theme,
+      palette,
+      dialoguePreset: dialogueThemeKey(desktopPalette),
+    });
+  };
+  useEffect(sendAppearance, [theme, palette, desktopPalette]);
   const sendPreferences = () => {
     sendLetter();
-    post({ type: 'beings:appearance', theme, palette, dialoguePreset: dialogueThemeKey(palette) });
+    sendAppearance();
     post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
     post({ type: 'beings:history-limit', limit: chatHistoryLimit });
     post({ type: 'beings:reasoning-display', show: showReasoning });
     post({ type: 'beings:shortcut-bindings', bindings });
   };
-  useEffect(() => {
-    post({ type: 'beings:appearance', theme, palette, dialoguePreset: dialogueThemeKey(palette) });
-  }, [theme, palette]);
   useLayoutEffect(() => {
     post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
   }, [readingSize, chatLayout]);

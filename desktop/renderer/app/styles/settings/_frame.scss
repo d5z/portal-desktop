@@ -321,10 +321,10 @@
   z-index: 1001;
   border: 0;
 
-  --muted: var(--secondary);
-  --hover: color-mix(in srgb, var(--text) 5%, transparent);
-  --pressed: color-mix(in srgb, var(--text) 9%, transparent);
-  --selected: color-mix(in srgb, var(--text) 10%, var(--surface));
+  --muted: var(--dialogue-muted);
+  --hover: var(--dialogue-control);
+  --pressed: var(--dialogue-selected);
+  --selected: var(--dialogue-selected);
 }
 
 #client-settings-dialog summary:focus-visible {

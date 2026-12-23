@@ -31,18 +31,18 @@
   text-align: start;
   cursor: pointer;
 
-  &:hover:not(:disabled),
+  &:hover:not(:disabled, [aria-disabled='true']),
   &:focus-visible {
     background: var(--chat-menu-hover, var(--hover-overlay));
   }
-  &:active:not(:disabled) {
+  &:active:not(:disabled, [aria-disabled='true']) {
     background: var(--chat-menu-pressed, var(--pressed-overlay));
   }
   &:focus-visible {
-    outline: 1px solid var(--chat-secondary, currentColor);
+    outline: 1px solid var(--border-focus, var(--chat-secondary, currentColor));
     outline-offset: -2px;
   }
-  &:disabled {
+  &:is(:disabled, [aria-disabled='true']) {
     color: var(--neutral-disabled, var(--text-dim));
     cursor: default;
   }

@@ -1,9 +1,3 @@
-html[data-theme='dark'] .mention-tag,
-html[data-theme='dark'] .mentions-me .social-avatar {
-  color: #edb879;
-  background: #d1902820;
-}
-
 .social-author-id {
   font-size: var(--font-2xs);
   color: var(--muted);
@@ -184,7 +178,7 @@ html[data-theme='dark'] .mentions-me .social-avatar {
 }
 
 .over-limit {
-  color: #b34b47 !important;
+  color: var(--error) !important;
 }
 
 .send-shortcut {

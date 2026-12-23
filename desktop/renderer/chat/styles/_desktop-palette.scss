@@ -423,7 +423,7 @@
     height: 28px;
     border-radius: var(--radius-sm);
     background: var(--chat-audio-play);
-    color: var(--chat-sent-foreground);
+    color: var(--icon-on-primary, var(--chat-sent-foreground));
 
     > svg {
       display: block;
@@ -505,7 +505,7 @@
       height: 32px;
       border-radius: var(--radius-circle);
       background: var(--chat-action);
-      color: var(--chat-sent-foreground);
+      color: var(--icon-on-primary, var(--chat-sent-foreground));
 
       &:hover:not(:disabled) {
         background: var(--chat-action-hover);

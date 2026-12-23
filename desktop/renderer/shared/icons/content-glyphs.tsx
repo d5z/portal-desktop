@@ -55,16 +55,6 @@ export const contentGlyphs = {
     viewBox: '0 0 24 24',
     content: <rect width="12" height="12" x="6" y="6" rx="1.5" fill="currentColor" stroke="none" />,
   },
-  'chat-arrow-up': {
-    viewBox: '0 0 20 20',
-    content: <path d="M10 16.667V3.333m-5.833 5.834L10 3.333l5.833 5.834" strokeWidth="1.33" />,
-  },
-  'chat-composer-stop': {
-    viewBox: '0 0 20 20',
-    content: (
-      <rect width="11" height="11" x="4.5" y="4.5" rx="1.25" fill="currentColor" stroke="none" />
-    ),
-  },
   'chat-queue': {
     viewBox: '0 0 20 20',
     content: (
@@ -148,34 +138,12 @@ export const contentGlyphs = {
       </>
     ),
   },
-  sparkles: {
-    viewBox: '0 0 32 32',
-    content: (
-      <>
-        <path
-          d="M16 5c1.6 7 4 9.4 11 11-7 1.6-9.4 4-11 11C14.4 20 12 17.6 5 16c7-1.6 9.4-4 11-11Z"
-          stroke="currentColor"
-          strokeWidth="1.3"
-          strokeLinejoin="round"
-        />
-        <path d="M26 3v6M23 6h6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-      </>
-    ),
-  },
   'chat-loading': {
     viewBox: '0 0 32 32',
     content: (
       <>
         <path d="M8 8.5h16a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H13l-6 4v-4a3 3 0 0 1-3-3v-10a3 3 0 0 1 3-3Z" />
         <path d="M10 15h12M10 19h7" />
-      </>
-    ),
-  },
-  monitor: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="M4 4h16v12H4zM8 20h8m-4-4v4" />
       </>
     ),
   },
@@ -345,15 +313,6 @@ export const contentGlyphs = {
       </>
     ),
   },
-  'permission-shield': {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z" />
-        <path d="m8.5 12 2.5 2.5 4.5-5" />
-      </>
-    ),
-  },
   'activity-check': { viewBox: '0 0 16 16', content: <path d="m3.5 8 3 3 6-6" /> },
   'activity-think': {
     viewBox: '0 0 16 16',
@@ -380,14 +339,5 @@ export const contentGlyphs = {
     ),
   },
   'activity-chevron': { viewBox: '0 0 16 16', content: <path d="m6 4 4 4-4 4" /> },
-  person: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <circle cx="12" cy="8" r="3.5" />
-        <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
-      </>
-    ),
-  },
   'lucide-zap': { viewBox: '0 0 24 24', content: <path d="m13 2-9 12h7l-1 8 10-12h-7z" /> },
 } as const;

@@ -39,8 +39,8 @@ export type ThemeChange =
   | { variant: ThemeVariant; preset: ThemePreset; activate?: boolean };
 
 export const defaultThemes: Record<ThemeVariant, DesktopTheme> = {
-  light: { ink: '#202020', surface: '#FFFFFF', accent: '#086FD1', fonts: { ui: null, code: null } },
-  dark: { ink: '#F6F6F6', surface: '#141414', accent: '#5CB8FF', fonts: { ui: null, code: null } },
+  light: { ink: '#191919', surface: '#FAFAFA', accent: '#656AD9', fonts: { ui: null, code: null } },
+  dark: { ink: '#E8E8E8', surface: '#1C1C1C', accent: '#8C8FE2', fonts: { ui: null, code: null } },
 };
 
 export const themePresets = localizedLabels({
@@ -70,12 +70,22 @@ export const dialoguePresets = {
 export const isDialoguePreset = (value: unknown): value is keyof typeof dialoguePresets =>
   typeof value === 'string' && Object.hasOwn(dialoguePresets, value);
 
-export function dialogueThemeKey(theme?: DesktopTheme | null) {
+export type DialogueThemeKey = ThemeVariant | keyof typeof dialoguePresets;
+
+export function dialogueThemeKey(theme?: DesktopTheme | null): DialogueThemeKey | undefined {
   if (theme === defaultThemes.light) return 'light';
   if (theme === defaultThemes.dark) return 'dark';
-  return Object.keys(dialoguePresets).find(
-    (key) => isDialoguePreset(key) && dialoguePresets[key].palette === theme,
-  );
+  for (const key of Object.keys(dialoguePresets)) {
+    if (isDialoguePreset(key) && dialoguePresets[key].palette === theme) return key;
+  }
+}
+
+// Structured cloning drops the object identity used to distinguish a preset from a draft.
+export function dialoguePaletteForKey(key: unknown, variant: unknown) {
+  if (key === 'light' || key === 'dark') return key === variant ? defaultThemes[key] : undefined;
+  if (isDialoguePreset(key) && dialoguePresets[key].variant === variant) {
+    return dialoguePresets[key].palette;
+  }
 }
 
 const presetThemes = {

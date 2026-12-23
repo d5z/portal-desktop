@@ -7,7 +7,7 @@
     color-mix(in srgb, var(--neutral-main, #141414), var(--neutral-text, white) 9%)
   );
 
-  @include chat-menu.opaque-surface($surface);
+  @include chat-menu.opaque-surface(var(--surface-card, $surface));
 
   border: 1px solid var(--neutral-border, var(--border));
   border-radius: 12px;

@@ -132,8 +132,8 @@
 .userMessage {
   @include chat-file-card.sent-colors;
 
-  --chat-message-surface: var(--dialogue-primary);
-  --chat-message-foreground: var(--dialogue-on-primary);
+  --chat-message-surface: var(--surface-bubble-user, var(--dialogue-primary));
+  --chat-message-foreground: var(--text-primary, var(--dialogue-on-primary));
   --local-file-link-color: var(--chat-message-foreground);
   --chat-message-inset: color-mix(
     in srgb,
@@ -354,6 +354,29 @@
         height: 100%;
         max-height: none;
       }
+    }
+  }
+}
+
+:global(:root[data-dialogue-theme]) .conversation[data-chat-layout='bubble'] > .document {
+  --chat-text-bubble-radius: 20px;
+  --chat-text-bubble-max-width: 86%;
+
+  .userMessage > .bubble {
+    padding: 10px 16px;
+  }
+  .assistantMessage > .bubble {
+    max-width: 100%;
+    padding: 14px 18px 16px;
+    background: var(--surface-bubble-being);
+    box-shadow: inset 0 0 0 1px var(--border-subtle);
+
+    &:has(table, pre, ul, ol, br, p + p, [data-slot='file-card']) {
+      width: 100%;
+    }
+    [data-slot='file-card'] {
+      background: var(--surface-inset);
+      border-color: var(--border-subtle);
     }
   }
 }
