@@ -45,7 +45,7 @@ async function run(browser) {
           : path.endsWith('/kit-installations/inst')
             ? { id: 'inst', root_release_id: release, desired_state: 'enabled', status: 'ready' }
             : path === '/v1/me'
-              ? { user: { id: 'a' }, being: { id: 'profile' }, computer_enabled: true }
+              ? { user: { id: 'a' }, being: { id: 'profile', display_name: 'Home name' }, computer_enabled: true }
               : path.endsWith('/heart')
                 ? { configured: true, origin, heart_being_id: bad ? 'bad' : 'fixture' }
                 : path.endsWith('/computer')
@@ -105,7 +105,7 @@ async function run(browser) {
                 ],
         },
       });
-    return route.fulfill({ json: { being_name: 'Test', model: 'test', presets: [] } });
+    return route.fulfill({ json: { being_name: 'test name', model: 'test', presets: [] } });
   });
   const kit = {
     name: 'Microsoft Teams',
@@ -143,6 +143,8 @@ async function run(browser) {
     await f.locator('.message.being').first().waitFor();
     await f.locator('.chat-connector-card').first().waitFor();
     await f.getByText('Microsoft Teams', { exact: false }).first().waitFor();
+    await p.locator('#conversation-name').filter({ hasText: 'test name' }).waitFor();
+    assert.equal(await p.locator('.web-monogram').textContent(), 't');
     assert.equal(
       await f.locator('.message.being strong').filter({ hasText: 'Response' }).count(),
       1,
@@ -212,6 +214,8 @@ async function run(browser) {
       );
     }
     await p.locator('.mobile-menu-trigger').click();
+    assert.equal(await p.locator('.drawer-name strong').textContent(), 'test name');
+    assert.equal(await p.locator('.drawer-avatar').textContent(), 't');
     await p.locator('#web-mobile-nav .drawer-account button[aria-label]').first().click();
     const settings = p.locator('#client-settings-dialog[open]');
     const body = settings.locator('.settings-inline-body');
@@ -265,6 +269,13 @@ async function run(browser) {
       .first()
       .waitFor();
     assert.equal(await p.locator('.connector-card').count(), 0);
+    bad = false;
+    await p.route('**/api/status*', (route) => route.fulfill({ json: { being_name: 'Being' } }));
+    await p.reload();
+    await p.locator('#conversation-name').filter({ hasText: /^Being$/ }).waitFor();
+    await p.route('**/api/status*', (route) => route.fulfill({ json: {} }));
+    await p.reload();
+    await p.locator('#conversation-name').filter({ hasText: 'Home name' }).waitFor();
     assert.deepEqual(errors, []);
     console.log('PASS', browser.name());
   } finally {

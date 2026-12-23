@@ -80,6 +80,12 @@ if (!portal && connection && new URL(connection.endpoint).origin === 'https://ec
 }
 
 const revision = new URL(location.href).searchParams.get('revision');
+// Reuse the direct connection's existing Home identity check without another request.
+function reportProfileName(name: string) {
+  if (revision && parent !== window && typeof name === 'string')
+    parent.postMessage({ type: 'beings:home-profile-name', revision, name }, location.origin);
+}
+
 if (connection) {
   // Firefox can focus only the iframe on the first click after a popup closes.
   document.addEventListener(
@@ -147,7 +153,7 @@ function WebChat() {
             }
       }
     >
-      <WebConnectorSession connection={connection}>
+      <WebConnectorSession connection={connection} onProfileName={reportProfileName}>
         <ConnectorCardRenderer.Provider value={connectorRenderer}>
           <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
             <WebFilePreviews connection={connection}>

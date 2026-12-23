@@ -142,17 +142,53 @@
   max-height: 100%;
 }
 
-/* Scroll normally without a persistent scrollbar in the conversation or composer. */
+/* The source textarea must wrap at the same width as its highlight layer. */
 #messages,
-#input {
+textarea#input {
   scrollbar-width: none;
 }
 
 #messages::-webkit-scrollbar,
-#input::-webkit-scrollbar {
+textarea#input::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
+}
+
+@media (any-pointer: fine) and (forced-colors: none) {
+  #input.markdown-input {
+    --composer-scroll-thumb: color-mix(in srgb, var(--chat-ink) 26%, transparent);
+
+    scrollbar-color: var(--composer-scroll-thumb) transparent;
+
+    @supports selector(::-webkit-scrollbar) {
+      /* Non-auto standard properties override the custom thumb in Chromium. */
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+
+      &::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+        background: transparent;
+      }
+      &::-webkit-scrollbar-button {
+        display: none;
+      }
+      &::-webkit-scrollbar-thumb {
+        min-height: 22px;
+        border: 2px solid transparent;
+        border-radius: var(--radius-pill);
+        background: var(--composer-scroll-thumb) padding-box;
+
+        &:hover {
+          background-color: color-mix(in srgb, var(--chat-ink) 42%, transparent);
+        }
+        &:active {
+          background-color: color-mix(in srgb, var(--chat-ink) 56%, transparent);
+        }
+      }
+    }
+  }
 }
 
 /* Rich messages reflow within the pane; no horizontal reading surface. */

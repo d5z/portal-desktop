@@ -471,8 +471,6 @@ body.floating-composer-window {
     line-height: 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--chat-edge) transparent;
 
     &[data-empty='true']::before {
       content: none;

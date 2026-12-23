@@ -293,9 +293,11 @@ function createSession(
 const WebConnectionContext = createContext<WebConnection | null>(null);
 export function WebConnectorSession({
   connection,
+  onProfileName,
   children,
 }: {
   connection: WebConnection;
+  onProfileName?(name: string): void;
   children: ReactNode;
 }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -312,11 +314,13 @@ export function WebConnectorSession({
     }
     void appIdentity(connection, controller.signal)
       .then((me) => {
-        if (!controller.signal.aborted)
-          setSession(createSession(connection, me.user.id, controller.signal, retry));
+        if (controller.signal.aborted) return;
+        onProfileName?.(me.being?.display_name ?? '');
+        setSession(createSession(connection, me.user.id, controller.signal, retry));
       })
       .catch(() => {
         if (controller.signal.aborted) return;
+        onProfileName?.('');
         setSession(null);
         document.addEventListener(
           'visibilitychange',
@@ -327,7 +331,7 @@ export function WebConnectorSession({
         );
       });
     return () => controller.abort();
-  }, [connection, attempt]);
+  }, [connection, attempt, onProfileName]);
   return (
     <WebConnectionContext.Provider value={connection}>
       <SessionContext.Provider value={session}>{children}</SessionContext.Provider>

@@ -1,5 +1,5 @@
 import { HOME_DEV } from '../../../shared/home/api';
-import { resolveBeingName } from '../../shared/lib/being-name';
+import { resolveBeingDisplayName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
 import { PortalActions } from './portal-actions';
@@ -122,15 +122,13 @@ export class AppModel extends Store {
     this.changed();
   }
   get beingDisplayName() {
-    const profile = this.homeState?.beingName;
-    if (this.homeOnly)
-      return resolveBeingName(this.homeState?.chatBeingId, this.homeHeartName, profile);
-    return resolveBeingName(
-      this.snapshot?.settings.being,
-      this.chatBeingName,
-      this.town.displayName,
-      profile,
-    );
+    return resolveBeingDisplayName({
+      homeOnly: this.homeOnly,
+      id: this.homeOnly ? this.homeState?.chatBeingId : this.snapshot?.settings.being,
+      chatName: this.homeOnly ? this.homeHeartName : this.chatBeingName,
+      townName: this.town.displayName,
+      profileName: this.homeState?.beingName,
+    });
   }
   private updateHome(state: HomeState) {
     if (

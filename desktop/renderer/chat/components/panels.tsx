@@ -157,7 +157,7 @@ export function ChatInfoPanels({
         >
           ✕
         </button>
-        <div id="soul-name">{soul.name || state.name}</div>
+        <div id="soul-name">{state.displayName || soul.name || state.name}</div>
         <div id="soul-role">{soul.role || 'BEING'}</div>
         <div id="soul-quote">{soul.quote ? `"${soul.quote}"` : ''}</div>
         <div id="soul-stats" hidden={!stats.length}>

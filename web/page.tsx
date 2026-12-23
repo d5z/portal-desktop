@@ -32,8 +32,8 @@ import { SceneStore } from '../desktop/renderer/shared/models/scene';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
-import { resolveBeingName } from '../desktop/renderer/shared/lib/being-name';
-import { createTownAPI } from './town-api';
+import { beingMonogram, resolveBeingDisplayName } from '../desktop/renderer/shared/lib/being-name';
+import { createTownAPI, savedTownName } from './town-api';
 import {
   CONNECTION_KEY,
   saveConnection,
@@ -106,6 +106,7 @@ export function WebApp({
   reread?: () => void;
 }) {
   useLocale();
+  // PortalEntry keys this component by account and Being. A rename must not reload chat.
   const [connection, setConnection] = useState(() => account ?? readConnection());
   const [login, setLogin] = useState(false);
   const [toast, setToast] = useState('');
@@ -148,6 +149,7 @@ export function WebApp({
     <Workspace
       installation={installation}
       connection={connection}
+      profileName={account?.name}
       logout={logout}
       reread={reread}
       letterEntry={letterEntry}
@@ -173,6 +175,7 @@ function Workspace({
   letterEntry,
   installation,
   connection,
+  profileName,
   setConnection,
   logout,
   reread,
@@ -182,6 +185,7 @@ function Workspace({
 }: {
   installation: InstallController;
   connection: WebConnection;
+  profileName?: string;
   letterEntry?: LetterEntry | null;
   logout?: () => void;
   reread?: () => void;
@@ -221,12 +225,21 @@ function Workspace({
     homeTrigger.current?.focus();
   };
   const [pairPrompt, setPairPrompt] = useState<string>();
+  const [mobileTownName, setMobileTownName] = useState('');
   useEffect(() => {
-    if (phone) return;
+    if (phone && connection.portalFetch) return;
+    let active = true;
     void loadTownConnection()
-      .then((value) => setPairPrompt(pairingPrompt(value)))
+      .then((value) => {
+        if (!active) return;
+        if (phone) setMobileTownName(savedTownName(value, connection.name));
+        else setPairPrompt(pairingPrompt(value));
+      })
       .catch(() => {});
-  }, [phone]);
+    return () => {
+      active = false;
+    };
+  }, [phone, connection]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshId, setRefreshId] = useState('');
   const refreshRef = useRef('');
@@ -234,7 +247,8 @@ function Workspace({
   const [search, setSearch] = useState('');
   const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState('connecting');
-  const [displayName, setDisplayName] = useState('');
+  const [chatName, setChatName] = useState('');
+  const [directProfileName, setDirectProfileName] = useState('');
   const [creatingScene, setCreatingScene] = useState(false);
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
   const [sceneActivity, setSceneActivity] =
@@ -354,7 +368,8 @@ function Workspace({
   };
   useEffect(() => {
     setHomeOpen(undefined);
-    setDisplayName('');
+    setChatName('');
+    setDirectProfileName('');
     setStatus('connecting');
     setChatSource('');
     setRefreshId('');
@@ -428,13 +443,15 @@ function Workspace({
   }, [phone, connection, notify]);
   const town = phone ? undefined : resources?.town;
   useModel(town ?? inactiveTown);
-  const beingName = resolveBeingName(
-    connection.beingId ?? connection.name,
-    displayName,
-    connection.portalAccount ? connection.name : undefined,
-    town?.displayName,
-    connection.name,
-  );
+  const beingId = connection.beingId ?? connection.name;
+  const beingName = resolveBeingDisplayName({
+    homeOnly: !!connection.portalFetch,
+    id: beingId,
+    chatName,
+    townName: phone ? mobileTownName : town?.displayName,
+    profileName: connection.portalFetch ? profileName : directProfileName,
+  });
+  const monogram = beingMonogram(beingName, beingId);
   useEffect(() => {
     const change = () => {
       const page = readRoute();
@@ -481,7 +498,10 @@ function Workspace({
     });
   };
   useEffect(sendAppearance, [theme, palette, desktopPalette]);
+  const sendDisplayName = () => post({ type: 'beings:display-name', name: beingName });
+  useEffect(sendDisplayName, [beingName]);
   const sendPreferences = () => {
+    sendDisplayName();
     sendLetter();
     sendAppearance();
     post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
@@ -595,11 +615,14 @@ function Workspace({
       sendPreferences();
     }
     if (
-      data.type === 'beings:being-name' &&
+      (data.type === 'beings:being-name' ||
+        (!connection.portalFetch && data.type === 'beings:home-profile-name')) &&
       typeof data.name === 'string' &&
       data.name.length <= 128
-    )
-      setDisplayName(data.name.trim());
+    ) {
+      if (data.type === 'beings:being-name') setChatName(data.name.trim());
+      else setDirectProfileName(data.name.trim());
+    }
     if (data.type === 'beings:open-place' && typeof data.view === 'string')
       navigate(data.view, typeof data.id === 'string' ? data.id : undefined);
     if (
@@ -758,6 +781,7 @@ function Workspace({
           signOut={logout ?? signOut}
           about={about}
           name={beingName}
+          initial={monogram.initial}
           navigate={navigateTab}
           searchOpen={searchOpen}
           search={openSearch}
@@ -788,6 +812,7 @@ function Workspace({
               : undefined
           }
           name={beingName}
+          initial={monogram.initial}
           online={status === 'online'}
         />
       )}
@@ -956,6 +981,7 @@ function Workspace({
         <HomePanel
           signOut={logout ?? signOut}
           connection={connection}
+          beingName={beingName}
           overlay={!wide}
           onSectionChange={() => setHomeOpen(true)}
           close={closeHome}
@@ -963,7 +989,8 @@ function Workspace({
             <BeingOrb
               key={sceneGroup?.active}
               name={beingName}
-              palette="default"
+              initial={monogram.initial}
+              palette={monogram.palette}
               connection={connectionLabel}
               status={beingStatus}
               visible
