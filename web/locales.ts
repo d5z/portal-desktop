@@ -52,6 +52,10 @@ export const messages = {
     en: 'Session unavailable. Please retry.',
     zh: '暂时无法确认登录状态，请稍后重试。',
   },
+  sessionRetry: {
+    en: 'Home is temporarily unreachable. Retrying automatically.',
+    zh: '暂时无法连接 Home，稍后将自动重试。',
+  },
   loginDisabled: { en: 'Portal login is not enabled.', zh: '本站登录服务尚未启用。' },
   loginCancelled: { en: 'Login cancelled', zh: '登录已取消' },
   loginIncomplete: { en: 'Login incomplete', zh: '登录未完成' },

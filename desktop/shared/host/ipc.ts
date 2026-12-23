@@ -23,6 +23,7 @@ export interface DesktopRequests {
   'beings:home-files-download': Home['files']['download'];
   'beings:home-state': Home['state'];
   'beings:home-refresh': Home['refresh'];
+  'beings:home-refresh-computer': Home['refreshComputer'];
   'beings:home-action': Home['action'];
   'beings:home-bounds': Home['bounds'];
   'beings:home-preview': Home['preview'];

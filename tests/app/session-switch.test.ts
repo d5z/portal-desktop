@@ -122,6 +122,28 @@ function connectionDraft(overrides: Partial<DesktopAPI>) {
   return app;
 }
 
+it('keeps the active chat and shows one toast per Home outage', async () => {
+  const app = linkedApp({});
+  const account = app.homeState!;
+  const source = app.chatSource;
+  const toast = vi.spyOn(app, 'toastError');
+  const refresh = vi.spyOn(app.api.home!, 'refresh');
+  const offline = { ...account, accessError: 'Home temporarily offline', retryAccess: true };
+  refresh.mockResolvedValue(offline);
+  await app.refreshHome();
+  await app.refreshHome();
+  expect(app.chatSource).toBe(source);
+  expect(toast).toHaveBeenCalledTimes(1);
+  expect(app.toastMessage).toBe(offline.accessError);
+  refresh.mockResolvedValue(account);
+  await app.refreshHome();
+  expect(app.toastMessage).toBe('');
+  refresh.mockResolvedValue(offline);
+  await app.refreshHome();
+  expect(toast).toHaveBeenCalledTimes(2);
+  app.toast('');
+});
+
 it('keeps the live chat and its unsent draft when migrating the same Being’s workspace', async () => {
   const next = snapshot('first');
   next.settings.workspace = '/first-edited';

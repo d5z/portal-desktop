@@ -93,7 +93,7 @@ export class AppModel extends Store {
     this.changed();
   };
   refreshHome = () => {
-    void this.api.home
+    return this.api.home
       ?.refresh()
       .then((state) => this.updateHome(state))
       .catch(this.toastError);
@@ -144,7 +144,15 @@ export class AppModel extends Store {
       state.sessionVersion !== this.homeState?.sessionVersion;
     if (identityChanged || state.contextVersion !== this.homeState?.contextVersion)
       this.feedback = undefined;
+    const previous = this.homeState;
     this.homeState = state;
+    // The same state is delivered by subscription and by the IPC result. Notify once per failure.
+    const notice = state.accessError || state.error;
+    const previousNotice = previous?.accessError || previous?.error;
+    if (notice && (notice !== previousNotice || state.contextVersion !== previous?.contextVersion))
+      this.toastError(notice);
+    else if (!notice && previousNotice && this.toastMessage === previousNotice)
+      this.toast('');
     if (identityChanged) {
       this.rereading = false;
       this.town.pairing.dispose();

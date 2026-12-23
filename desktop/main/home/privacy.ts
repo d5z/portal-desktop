@@ -103,9 +103,9 @@ export class HomePrivacy {
             return reject(400);
         }
         if (!current()) return reject(409, 'home_session_changed');
-        const state = await this.home.refresh();
+        const state = await this.home.refreshComputer(true);
         if (!current()) return reject(409, 'home_session_changed');
-        if (state.error || state.pending) return reject(409, 'operation_in_progress');
+        if (state.accessError || state.error || state.pending) return reject(409, 'operation_in_progress');
         if (action === 'reset_browser') {
           if (!state.enabled || !state.computer || browserBlocked(state.computer))
             return reject(409, 'invalid_transition');

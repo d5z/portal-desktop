@@ -278,6 +278,84 @@ function serviceFixture() {
     mismatch: () => { heart = { ...heart, heart_being_id: 'other' }; } };
 }
 describe('Home operation and account lifecycle', () => {
+  it('does not poll the computer or a pending operation on account refresh', async () => {
+    const f = serviceFixture();
+    await f.service.action('wake');
+    f.setComputer({ status: 'running' });
+    f.request.mockClear();
+    expect((await f.service.refresh()).desktopAccess).toBe('linked');
+    expect(f.request.mock.calls.some(([path]) => path.startsWith('/v1/me/computer'))).toBe(false);
+    expect(f.client.pending?.operation).toBeDefined();
+    f.request.mockClear();
+    expect((await f.service.refreshComputer()).browserReady).toBe(true);
+    expect(f.request).not.toHaveBeenCalledWith('/v1/me/eligibility');
+    expect(f.client.pending).toBeUndefined();
+  });
+  it.each(['/v1/me', '/v1/me/eligibility', '/v1/me/heart'])(
+    'retains only a verified session during a temporary failure of %s and recovers',
+    async (path) => {
+      const f = serviceFixture();
+      const request = f.request.getMockImplementation()!;
+      let offline = true;
+      f.request.mockImplementation(async (url) => {
+        if (offline && url === path) throw new HomeError(0, 'network');
+        return request(url);
+      });
+      expect(await f.service.refresh()).toMatchObject({ desktopAccess: 'locked', retryAccess: true });
+      offline = false;
+      const ready = await f.service.refresh();
+      expect(ready.desktopAccess).toBe('linked');
+      offline = true;
+      f.publish.mockClear();
+      const stale = await f.service.refresh();
+      expect(stale.access).toEqual(ready.access);
+      expect(stale.accessError).toBeTruthy();
+      expect(stale.chatBeingId).toBe(ready.chatBeingId);
+      expect(f.publish.mock.calls.every(([state]) => state.desktopAccess === 'linked')).toBe(true);
+      await f.service.action('wake');
+      expect(f.request.mock.calls.some(([url]) => url.endsWith('/ensure'))).toBe(false);
+      offline = false;
+      expect((await f.service.refresh()).accessError).toBeUndefined();
+    },
+  );
+  it.each(['/v1/me/computer', '/v1/me/computer/browser', '/v1/me/computer/operations/operation'])(
+    'isolates a failed computer poll for %s and clears its error on recovery',
+    async (path) => {
+      const f = serviceFixture();
+      await f.service.action('wake');
+      f.setComputer({ status: 'running' });
+      const request = f.request.getMockImplementation()!;
+      f.request.mockImplementation(async (url) => {
+        if (url === path) throw new HomeError(502, 'network');
+        return request(url);
+      });
+      const state = await f.service.refreshComputer();
+      expect(state).toMatchObject({ desktopAccess: 'linked', access: { stage: 'ready' } });
+      expect(state.error).toBeTruthy();
+      expect(state.accessError).toBeUndefined();
+      expect(f.client.pending?.operation).toBeDefined();
+      f.request.mockImplementation(request);
+      expect((await f.service.refreshComputer()).error).toBeUndefined();
+    },
+  );
+  it('discards a late computer response when Home suspends access', async () => {
+    const f = serviceFixture();
+    await f.service.refresh();
+    const request = f.request.getMockImplementation()!;
+    let finish!: () => void;
+    f.request.mockImplementation(async (url) => {
+      if (url === '/v1/me/computer') await new Promise<void>((resolve) => { finish = resolve; });
+      if (url === '/v1/me/eligibility') return { state: 'paused', can_redeem: false };
+      return request(url);
+    });
+    const poll = f.service.refreshComputer();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    expect((await f.service.refresh()).access?.stage).toBe('restricted');
+    finish();
+    await poll;
+    expect(f.service.state.desktopAccess).toBe('locked');
+    expect(f.service.state.computer).toBeUndefined();
+  });
   it('restores a verified desktop link when Home omits a native binding', async () => {
     const f = serviceFixture();
     f.service.setAutomaticConnection(f.client.sessionVersion, 'legacy');
@@ -321,7 +399,7 @@ describe('Home operation and account lifecycle', () => {
 
     f.setComputer({ status: 'running', being_profile_id: 'other-profile' });
     f.request.mockClear();
-    const state = await f.service.refresh();
+    const state = await f.service.refreshComputer();
     expect(state.error).toBe('云电脑与 Home 账号不匹配，请重新登录。');
     expect(state.desktopAccess).toBe('locked');
     expect(state.chatBeingId).toBeUndefined();
@@ -335,7 +413,7 @@ describe('Home operation and account lifecycle', () => {
     expect(f.service.state.error).toBeTruthy();
     await f.service.action('wake'); expect(f.client.pending!.key).toBe(key);
     expect(f.client.pending?.operation?.id).toBe('operation');
-    f.setComputer({ status: 'running' }); await f.service.refresh(); expect(f.client.pending).toBeUndefined();
+    f.setComputer({ status: 'running' }); await f.service.refreshComputer(); expect(f.client.pending).toBeUndefined();
     await f.service.action('open'); expect(f.viewer.open).toHaveBeenCalledWith(HOME_ORIGIN + '/desktop/connect?ticket=secret', 'computer');
     expect(JSON.stringify(f.service.state)).not.toContain('secret');
   });
@@ -355,8 +433,8 @@ describe('Home operation and account lifecycle', () => {
     expect(f.request.mock.calls.some(([p]) => /stop|revoke/.test(p))).toBe(false);
   });
   it('discards stale account responses and closes the old view on generation changes', async () => {
-    const f = serviceFixture(); f.setComputer({ status: 'running' }); await f.service.refresh();
-    f.viewer.close.mockClear(); f.setComputer({ generation: 2 }); await f.service.refresh(); expect(f.viewer.close).toHaveBeenCalled();
+    const f = serviceFixture(); f.setComputer({ status: 'running' }); await f.service.refreshComputer();
+    f.viewer.close.mockClear(); f.setComputer({ generation: 2 }); await f.service.refreshComputer(); expect(f.viewer.close).toHaveBeenCalled();
     f.setConnection(); f.service.contextChanged(); expect(f.service.state.computer).toBeUndefined();
     await f.service.action('open'); expect(f.viewer.open).not.toHaveBeenCalled();
   });

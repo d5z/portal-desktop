@@ -1,7 +1,7 @@
 import { StartupScreen } from '../shared/components/startup-screen';
 import { HOME_BASE_URL } from '../../shared/home/api';
 import { LetterArchive } from '../chat/components/letter-card';
-import { HomeAccess, useLetterPrompt } from '../shared/components/home-access';
+import { HomeAccess, useHomeRefresh, useLetterPrompt } from '../shared/components/home-access';
 import type { ToolApprovalView } from '../../shared/security';
 import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/app';
@@ -138,20 +138,14 @@ export function App({ model }: { model: AppModel }) {
   });
   const account = app.homeState;
   const access = account?.access;
-  useEffect(() => {
-    if (!account?.authenticated) return;
-    const refresh = () => {
-      if (document.hasFocus() && navigator.onLine) app.refreshHome();
-    };
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', refresh);
-    const timer = access?.stage === 'waiting' ? setInterval(refresh, 5000) : undefined;
-    return () => {
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('online', refresh);
-      clearInterval(timer);
-    };
-  }, [app, account?.authenticated, access?.stage]);
+  const needsRecheck = account?.authenticated && !access && !!(account.accessError || account.error);
+  const connectionState = needsRecheck ? 'unavailable' : account?.beingConnection;
+  useHomeRefresh({
+    enabled: !!account?.authenticated,
+    waiting: access?.stage === 'waiting',
+    retry: !!account?.retryAccess,
+    refresh: app.refreshHome,
+  });
   const letterReadAt = access?.stage === 'ready' ? access.readAt : null;
   useEffect(() => {
     if (letterReadAt !== null && app.rereading) {
@@ -310,16 +304,16 @@ export function App({ model }: { model: AppModel }) {
                             {!app.homeState?.authenticated && (
                               <p>{t('connectYourBeingToContinueChatting')}</p>
                             )}
-                            {app.homeState?.beingConnection === 'checking' && (
+                            {connectionState === 'checking' && (
                               <p>{t('connectingToYourLinkedBeing')}</p>
                             )}
-                            {app.homeState?.beingConnection === 'not_bound' && (
+                            {connectionState === 'not_bound' && (
                               <p>{t('setUpOrLinkYourBeing')}</p>
                             )}
-                            {app.homeState?.beingConnection === 'unavailable' && (
+                            {connectionState === 'unavailable' && (
                               <p>{t('signedInOffline')}</p>
                             )}
-                            {app.homeState?.beingConnection === 'legacy' && (
+                            {connectionState === 'legacy' && (
                               <p>{t('noConnectionDetailsForYourBeing')}</p>
                             )}
                           </div>
@@ -354,7 +348,7 @@ export function App({ model }: { model: AppModel }) {
                               </button>
                             )
                           )}
-                          {app.homeState?.beingConnection === 'not_bound' && (
+                          {connectionState === 'not_bound' && (
                             <button
                               className="welcome-connect"
                               type="button"
@@ -367,25 +361,32 @@ export function App({ model }: { model: AppModel }) {
                                 )
                               }
                             >
-                              {app.homeState.needsInitialization ? t('setUpBeing') : t('linkBeing')}
+                              {account?.needsInitialization ? t('setUpBeing') : t('linkBeing')}
                             </button>
                           )}
-                          {(app.homeState?.beingConnection === 'unavailable' ||
-                            app.homeState?.beingConnection === 'not_bound' ||
-                            app.homeState?.beingConnection === 'legacy') && (
+                          {(connectionState === 'unavailable' ||
+                            connectionState === 'not_bound' ||
+                            connectionState === 'legacy') && (
                             <button
                               className="button"
                               type="button"
                               disabled={!!app.homeBusy}
-                              onClick={() => void app.homeAction('retry-being')}
+                              onClick={
+                                needsRecheck ? app.refreshHome : () => void app.homeAction('retry-being')
+                              }
                             >
                               {t('checkConnectionAgain')}
                             </button>
                           )}
-                          {app.homeState?.error && (
-                            <p className="form-error" role="alert">
-                              {app.homeState.error}
-                            </p>
+                          {needsRecheck && (
+                            <button
+                              className="button"
+                              type="button"
+                              disabled={!!app.homeBusy}
+                              onClick={() => void app.homeAction('logout')}
+                            >
+                              {t('signOut')}
+                            </button>
                           )}
                         </div>
                         <div

@@ -203,6 +203,26 @@ export const messages = {
     zh: '当前 Home 尚未启用工作区文件服务。',
   },
   statusFailed: { en: 'Could not read the cloud computer status.', zh: '无法读取云电脑状态。' },
+  accessCheckFailed: {
+    en: 'Could not verify your Home account. Check the connection and retry.',
+    zh: '无法核对 Home 账号状态，请检查连接后重试。',
+  },
+  accessRetry: {
+    en: 'Home is temporarily unreachable. Retrying automatically.',
+    zh: '暂时无法连接 Home，稍后将自动重试。',
+  },
+  heartRetry: {
+    en: 'Unable to update your Being connection. Retrying automatically.',
+    zh: '暂时无法更新 Being 连接状态，稍后将自动重试。',
+  },
+  browserCheckFailed: {
+    en: 'Could not update the cloud browser status. Try again later.',
+    zh: '云浏览器状态更新失败，请稍后重试。',
+  },
+  operationCheckFailed: {
+    en: 'Could not check the cloud computer operation. Refresh to check its progress.',
+    zh: '暂时无法查询云电脑操作进度，请稍后刷新。',
+  },
   accountChanged: { en: 'The Home account changed.', zh: 'Home 账号已切换。' },
   accountMismatch: {
     en: 'The cloud computer belongs to a different Home account. Sign in again.',

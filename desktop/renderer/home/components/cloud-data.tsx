@@ -62,7 +62,7 @@ export function CloudData({ api }: { api: HomeAPI }) {
         );
     };
     const unsubscribe = api.subscribe(receive);
-    void api.refresh().then(receive, () => {
+    void api.refreshComputer().then(receive, () => {
       if (!disposed) setError(t('unknown'));
     });
     return () => {
@@ -76,7 +76,7 @@ export function CloudData({ api }: { api: HomeAPI }) {
       disposed = false;
     const poll = async () => {
       try {
-        await api.refresh();
+        await api.refreshComputer();
       } catch {
         if (!disposed) setError(t('unknown'));
       }
@@ -93,7 +93,7 @@ export function CloudData({ api }: { api: HomeAPI }) {
     setRefreshing(true);
     setError('');
     try {
-      await api.refresh();
+      await api.refreshComputer();
     } catch {
       setError(t('unknown'));
     } finally {
@@ -197,7 +197,7 @@ function ResourceChoices({
         select(undefined);
       setMessage(error instanceof PrivacyError ? error.message : t('unknown'));
     } finally {
-      await api.refresh().catch(() => setMessage(t('unknown')));
+      await api.refreshComputer().catch(() => setMessage(t('unknown')));
       setBusy(false);
     }
   };

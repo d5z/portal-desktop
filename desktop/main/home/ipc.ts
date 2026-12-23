@@ -25,6 +25,7 @@ export function registerHomeIpc(
     return home.state;
   });
   handle('beings:home-refresh', () => home.refresh());
+  handle('beings:home-refresh-computer', () => home.refreshComputer());
   handle('beings:home-action', (action: HomeAction) => {
     if (
       ![
