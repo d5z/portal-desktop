@@ -24,11 +24,12 @@ it.each([
   [{ being_id: "alice", being_name: "Being" }, "?scene_id=shared-room&scene_label=Shared", "shared-room", "Shared"],
 ] as const)("preserves browser scene identity for ordinary, retry and splice sends: %j", async (status, query, sceneId, label) => {
   vi.stubGlobal("location", new URL("https://fixture.test/chat.html" + query));
+  let renamed = false;
   const sent: Record<string, unknown>[] = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const route = new URL(input).pathname;
-    if (route === "/api/status") return Response.json(status);
+    if (route === "/api/status") return Response.json(renamed ? { ...status, being_name: "Rowan" } : status);
     if (route === "/api/history") return Response.json({ messages: [] });
     if (route === "/api/stream/active") return new Response(null, { status: 204 });
     if (route === "/health") return new Response("OK fixture");
@@ -45,7 +46,7 @@ it.each([
     await runtime.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(state.currentScene.sceneId).toBe(sceneId);
-    if ("name" in status) expect(onBeingName).toHaveBeenCalledWith("Willow");
+    expect(onBeingName).toHaveBeenCalledWith(status.being_name);
     if (!query) {
       expect(inCurrentScene({ sceneId: `loom-${status.being_name}` }, state.currentScene)).toBe(true);
       expect(inCurrentScene({ sceneId: "loom-unrelated" }, state.currentScene)).toBe(false);
@@ -69,6 +70,11 @@ it.each([
     expect(state.items.filter(item => item.kind === "message" && item.role === "being"))
       .toMatchObject([{ sceneId, text: "reply" }]);
     expect(Object.keys(activity.mock.lastCall?.[0] || {})).toEqual([sceneId]);
+    renamed = true;
+    stream!.enqueue(new TextEncoder().encode(`event: message_stop\ndata: ${JSON.stringify({ scene_id: replyScene })}\n\n`));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(onBeingName).toHaveBeenLastCalledWith("Rowan");
+    expect(state.currentScene.sceneId).toBe(sceneId);
   } finally {
     stream?.close();
     await vi.advanceTimersByTimeAsync(0);

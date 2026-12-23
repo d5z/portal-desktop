@@ -66,10 +66,13 @@ it('uses one client for session, API, models and streaming without replaying a s
     vi.fn(),
   );
   const api = settings.homeApi + 'v1/me/heart/chat/api/';
+  await connection.portalFetch!(api + 'status', { method: 'GET' });
+  expect((await connection.portalFetch!(api + 'status', { method: 'POST' })).status).toBe(404);
   await connection.portalFetch!(api + 'chat/stream', { method: 'POST', body: '{}' });
   await connection.portalFetch!(api + 'llm/config', { method: 'PATCH', body: '{}' });
   expect(requests.map((r) => r.url)).toEqual([
     settings.homeApi + 'auth/session',
+    api + 'status',
     api + 'chat/stream',
     settings.homeApi + 'v1/me',
     api + 'llm/config',

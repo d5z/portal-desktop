@@ -2,6 +2,7 @@ import { HOME_DEV } from './api';
 import { feedbackMethod } from './feedback';
 
 export const homeChatMethods: Record<string, string> = {
+  '/api/status': 'GET',
   '/api/history': 'GET',
   '/api/chat/stream': 'POST',
   '/api/stream/active': 'GET',

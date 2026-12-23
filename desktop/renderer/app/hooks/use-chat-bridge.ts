@@ -704,10 +704,9 @@ export function useChatBridge(
       if (
         message.type === 'beings:being-name' &&
         typeof message.name === 'string' &&
-        app.hasToken
+        message.name.length <= 128
       ) {
-        app.chatBeingName = message.name;
-        app.changed();
+        app.setHeartName(message.name.trim());
         return;
       }
       if (message.type === 'beings:sbs-activity') {

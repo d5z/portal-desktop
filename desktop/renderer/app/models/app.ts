@@ -114,9 +114,17 @@ export class AppModel extends Store {
     return this.hasToken || !!this.homeChatScope;
   }
   chatBeingName?: string;
+  private homeHeartName?: string;
+  setHeartName(name: string) {
+    if (this.homeChatScope) this.homeHeartName = name;
+    else if (this.hasToken) this.chatBeingName = name;
+    else return;
+    this.changed();
+  }
   get beingDisplayName() {
     const profile = this.homeState?.beingName;
-    if (this.homeOnly) return resolveBeingName(this.homeState?.chatBeingId, profile);
+    if (this.homeOnly)
+      return resolveBeingName(this.homeState?.chatBeingId, this.homeHeartName, profile);
     return resolveBeingName(
       this.snapshot?.settings.being,
       this.chatBeingName,
@@ -146,6 +154,8 @@ export class AppModel extends Store {
       this.feedback = undefined;
     this.homeState = state;
     if (identityChanged) {
+      this.homeHeartName = undefined;
+      this.chatBeingName = undefined;
       this.rereading = false;
       this.town.pairing.dispose();
       this.chatConnectorTarget = undefined;

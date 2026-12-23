@@ -204,6 +204,8 @@ export function portalConnection(
       const route = url.pathname.slice(new URL(api).pathname.length);
       const method = init.method || 'GET';
       const model = llmMethods[route];
+      // An optional Heart status read may be unavailable on older Home gateways.
+      const checkOnFailure = !model && route !== '/api/status';
       if (
         url.origin + url.pathname !== api + route ||
         (homeChatMethods[route] !== method && !model?.includes(method))
@@ -264,7 +266,7 @@ export function portalConnection(
         cache: 'no-store',
         redirect: 'error',
       }).catch((error) => {
-        if (!model && !init.signal?.aborted) needsCheck = true;
+        if (checkOnFailure && !init.signal?.aborted) needsCheck = true;
         throw error;
       });
       if (
@@ -279,7 +281,7 @@ export function portalConnection(
         verification(portal, user);
         return response;
       }
-      if (!model && response.status >= 500) needsCheck = true;
+      if (checkOnFailure && response.status >= 500) needsCheck = true;
       if (response.status === 401 || (!model && [403, 409].includes(response.status))) {
         needsCheck = true;
         changed();

@@ -422,6 +422,7 @@ function Workspace({
   const beingName = resolveBeingName(
     connection.beingId ?? connection.name,
     displayName,
+    connection.portalAccount ? connection.name : undefined,
     town?.displayName,
     connection.name,
   );
