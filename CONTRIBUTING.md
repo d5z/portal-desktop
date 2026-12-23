@@ -127,9 +127,13 @@ After packaging the desktop client, run `node tests/work/work-plugin-install-ele
 
 [桌面端 CI](.github/workflows/desktop-tests.yml) 验证 PR 合并结果及其记录的 Heart Portal 提交。涉及子模块改动时，先推送子模块提交，再更新客户端引用。复现 PR 构建时，检出相同的合并提交，运行 `git submodule update --init --recursive`。
 
-Pushes to `main` and manual desktop runs use both repositories’ `main` branches. To reproduce this setup in a clean checkout of the client’s `main` branch, run `git submodule update --init --remote -- heart-portal`. The tracked branch is set in [.gitmodules](.gitmodules).
+Automatic tests on pushes to `main` are paused. You can run [Desktop CI](.github/workflows/desktop-tests.yml) and [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) manually from Actions. PR checks and release tag builds remain enabled.
 
-推送到 `main` 或手动运行桌面测试时，CI 使用两个仓库的 `main` 分支。要复现这一配置，在干净的客户端 `main` 分支运行 `git submodule update --init --remote -- heart-portal`。子模块跟踪的分支由 [.gitmodules](.gitmodules) 指定。
+已暂停推送到 `main` 时的自动测试。可在 Actions 中手动运行[桌面测试](.github/workflows/desktop-tests.yml)和 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。PR 检查和版本标签打包保持启用。
+
+Manual runs use both repositories’ `main` branches. To reproduce this setup in a clean checkout of the client’s `main` branch, run `git submodule update --init --remote -- heart-portal`. The tracked branch is set in [.gitmodules](.gitmodules).
+
+手动运行这两项测试时，CI 使用两个仓库的 `main` 分支。要复现这一配置，在干净的客户端 `main` 分支运行 `git submodule update --init --remote -- heart-portal`。子模块跟踪的分支由 [.gitmodules](.gitmodules) 指定。
 
 The desktop suite runs on macOS and Windows. Use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all` on macOS and `pnpm run test:all` on Windows. Hosted macOS runners skip the login service tests. Check `test-results/summary.md` for failures and skipped steps.
 
