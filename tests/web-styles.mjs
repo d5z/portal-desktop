@@ -88,7 +88,12 @@ try {
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
   // The wide preview stays open while the user adds a requirement to the draft.
   const home = page.locator('.web-home-trigger');
-  if (await home.getAttribute('aria-expanded') === 'true') await home.click();
+  const homePanel = page.locator('.web-home-docked');
+  await homePanel.waitFor();
+  assert.equal(await home.count(), 0);
+  await homePanel.getByRole('button', {name:'关闭 Being Home'}).click();
+  assert.equal(await home.getAttribute('aria-label'), '打开右侧栏');
+  assert.equal(await home.locator('svg').getAttribute('viewBox'), '0 0 18 18');
   const draft = frame.getByRole('textbox', { name: '消息输入框' });
   await draft.fill('/ui');
   await frame.getByRole('option', { name: '查看交互示例', exact: true }).click();
@@ -113,10 +118,11 @@ try {
   await scene('web-old').getByText('思考中', { exact: true }).waitFor({state:'attached'});
   const thinking = page.locator('.web-chat-identity').getByText('思考中', { exact: true });
   await thinking.waitFor();
-  if (await home.getAttribute('aria-expanded') !== 'true') await home.click();
-  await page.locator('.web-home-docked').waitFor();
-  assert.ok(await thinking.isVisible(), 'Opening Home keeps the active conversation status visible');
   await home.click();
+  await homePanel.waitFor();
+  assert.equal(await home.count(), 0);
+  assert.ok(await thinking.isVisible(), 'Opening Home keeps the active conversation status visible');
+  await homePanel.getByRole('button', {name:'关闭 Being Home'}).click();
   reply.resolve();
   await frame.locator('.message.being').getByText('收到续聊',{exact:true}).waitFor();
   await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'对话',exact:true}).click();

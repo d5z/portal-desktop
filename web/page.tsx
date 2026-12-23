@@ -7,6 +7,7 @@ import {
   readBeingThemeProposal,
 } from '../desktop/shared/theme';
 import { BeingOrb, useBeingStatus } from '../desktop/renderer/app/components/being-orb';
+import { IconButton } from '../desktop/renderer/shared/components/icon-button';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { SplitChatToggle } from '../desktop/renderer/shared/components/split-chat-toggle';
@@ -206,8 +207,15 @@ function Workspace({
   const phone = size === 'phone';
   // Only an explicitly opened or used panel follows the user into overlay mode.
   const [homeOpen, setHomeOpen] = useState<boolean>();
-  const homeTrigger = useRef<HTMLButtonElement>(null);
+  const homeAction = useRef<HTMLButtonElement>(null);
+  const focusHomeAction = useRef(false);
   const panelOpen = route.view === 'chat' && (wide || !settingsOpen) && (homeOpen ?? wide);
+  // Only move focus on an explicit open or close, never on a breakpoint change.
+  useLayoutEffect(() => {
+    if (!focusHomeAction.current) return;
+    focusHomeAction.current = false;
+    homeAction.current?.focus({ preventScroll: true });
+  }, [panelOpen]);
   useEffect(() => {
     const phoneMedia = matchMedia(phoneQuery);
     const wideMedia = matchMedia(wideQuery);
@@ -220,10 +228,7 @@ function Workspace({
       wideMedia.removeEventListener('change', resize);
     };
   }, []);
-  const closeHome = () => {
-    setHomeOpen(wide ? false : undefined);
-    homeTrigger.current?.focus();
-  };
+  const closeHome = () => setHomeOpen(wide ? false : undefined);
   const [pairPrompt, setPairPrompt] = useState<string>();
   const [mobileTownName, setMobileTownName] = useState('');
   useEffect(() => {
@@ -894,18 +899,19 @@ function Workspace({
                 <Glyph name="refresh" />
               </button>
             )}
-            {route.view === 'chat' && (
-              <button
-                ref={homeTrigger}
-                aria-expanded={panelOpen}
+            {route.view === 'chat' && !panelOpen && (
+              <IconButton
+                ref={homeAction}
                 aria-haspopup={wide ? undefined : 'dialog'}
                 className="web-home-trigger"
-                aria-label="Being Home"
-                title={panelOpen ? appText('closeBeingInfo') : 'Being Home'}
-                onClick={() => (panelOpen ? closeHome() : setHomeOpen(true))}
+                label={wide ? appText('openRightSidebar') : t('openHome')}
+                onClick={() => {
+                  focusHomeAction.current = true;
+                  setHomeOpen(true);
+                }}
               >
-                <Glyph name={panelOpen ? 'panel-right-close' : 'panel-right-open'} />
-              </button>
+                <Glyph name="panel-right-open" />
+              </IconButton>
             )}
             {town && route.view === 'town' && (
               <button
@@ -983,7 +989,11 @@ function Workspace({
           beingName={beingName}
           overlay={!wide}
           onSectionChange={() => setHomeOpen(true)}
-          close={closeHome}
+          closeButtonRef={homeAction}
+          close={() => {
+            focusHomeAction.current = true;
+            closeHome();
+          }}
           profile={
             <BeingOrb
               key={sceneGroup?.active}

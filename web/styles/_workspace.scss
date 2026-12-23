@@ -111,8 +111,7 @@
     align-items: start;
     background: linear-gradient(var(--workspace-panel) 24%, transparent);
 
-    > div:first-child,
-    .ios-header-actions {
+    > div:first-child {
       margin-top: 3px;
     }
   }
@@ -358,7 +357,7 @@
   @include chat-toolbar.action;
 }
 .web-chat-header .ios-header-actions {
-  gap: 6px;
+  gap: 10px;
 }
 @media #{viewport.$phone} {
   .web-chat-header .ios-header-actions {

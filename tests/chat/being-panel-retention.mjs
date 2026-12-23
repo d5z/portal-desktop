@@ -83,13 +83,13 @@ try {
     };
     window.fixtureApp.changed();
   });
-  const toggle=page.getByRole('button',{name:'资料',exact:true});
+  const toggle=page.getByRole('button',{name:'打开右侧栏',exact:true});
   const library=page.getByRole('tab',{name:'资料库',exact:true});
   const details=page.getByRole('tab',{name:'详情',exact:true});
   const files=page.getByRole('list',{name:'工作区文件'});
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),[], 'Closed library does not fetch');
   await toggle.click();
-  assert.equal(await details.getAttribute('aria-selected'),'true', 'Person action opens details by default');
+  assert.equal(await details.getAttribute('aria-selected'),'true', 'Sidebar opens details by default');
   const modelPreview = page.locator('.being-model-entry small');
   await modelPreview.filter({ hasText: /^GLM 5\.3$/ }).waitFor();
   await page.locator('.being-model-entry').click();
@@ -102,7 +102,8 @@ try {
   assert.equal(await modelPreview.getAttribute('title'), 'glm5.3flash');
   await page.evaluate(() => window.resumeModelReads());
   await settings.getByRole('button', { name: '关闭客户端设置' }).click();
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(await details.isVisible());
+  assert.equal(await toggle.count(), 0, 'The opener stays hidden after leaving settings');
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),[], 'Opening details does not load the library');
   await library.click();
   await page.getByRole('tab',{name:'工作区',exact:true}).click();

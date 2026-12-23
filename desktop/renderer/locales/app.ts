@@ -456,7 +456,7 @@ export const messages = {
   noMatchingShortcuts: { en: 'No matching shortcuts', zh: '没有匹配的快捷键' },
   searchByActionOrKey: { en: 'Search by action or key.', zh: '试试按操作名称或键位搜索。' },
   refreshBeingChat: { en: 'Refresh Being chat', zh: '刷新 Being 对话' },
-  profile: { en: 'Profile', zh: '资料' },
+  openRightSidebar: { en: 'Open right sidebar', zh: '打开右侧栏' },
   clientSettings: { en: 'Client settings', zh: '客户端设置' },
   localPortalLabelViewStatus: {
     en: 'Local Portal: {label}. View status',

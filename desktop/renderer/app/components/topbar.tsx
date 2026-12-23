@@ -169,19 +169,20 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
         >
           <Icon name="refresh" />
         </IconButton>
-        {app.beingConnected && app.view === 'chat' && !app.subagentSettingsOpen && (
-          <IconButton
-            id="toggle-being-info"
-            className="topbar-icon-button"
-            label={t('profile')}
-            title={app.beingInfoOpen ? t('closeBeingInfo') : t('profile')}
-            aria-controls="being-info"
-            aria-expanded={app.beingInfoOpen}
-            onClick={app.toggleBeingInfo}
-          >
-            <Icon name={app.beingInfoOpen ? 'panel-right-close' : 'panel-right-open'} />
-          </IconButton>
-        )}
+        {app.beingConnected &&
+          app.view === 'chat' &&
+          !app.subagentSettingsOpen &&
+          !app.beingInfoOpen && (
+            <IconButton
+              id="toggle-being-info"
+              className="topbar-icon-button"
+              label={t('openRightSidebar')}
+              aria-controls="being-info"
+              onClick={app.toggleBeingInfo}
+            >
+              <Icon name="panel-right-open" />
+            </IconButton>
+          )}
         {createPortal(
           <div className="rail-update">
             <UpdateProgress

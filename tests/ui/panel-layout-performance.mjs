@@ -38,7 +38,7 @@ try {
   await page.goto(origin);
 
   await mkdir('output/playwright',{recursive:true});
-  const toggle=page.getByRole('button',{name:'资料',exact:true});
+  const toggle=page.getByRole('button',{name:'打开右侧栏',exact:true});
   await toggle.click();
   await page.waitForFunction(() => document.querySelector('#being-info[data-open="true"]:not([hidden], [data-animating])'));
   // Virtualization can keep fewer than ten long messages mounted at the tail.
