@@ -364,7 +364,7 @@ export function ToolApprovalDialog({
             {t('approvalTask')} · {request.taskTitle || request.taskId || request.sceneId}
           </p>
         )}
-        <strong className={styles.action}>{request?.message}</strong>
+        {!inline && <strong className={styles.action}>{request?.message}</strong>}
         {inline && request?.command ? (
           <div className={styles.command}>
             <div>
@@ -395,7 +395,7 @@ export function ToolApprovalDialog({
         ) : (
           <pre className={styles.request}>{request?.detail}</pre>
         )}
-        <p className={styles.note}>{t('approvalWaitForever')}</p>
+        {!inline && <p className={styles.note}>{t('approvalWaitForever')}</p>}
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -429,6 +429,7 @@ export function ToolApprovalDialog({
           {commonText('deny')}
         </button>
         {!inline && allowButton}
+        {inline && <p className={styles.note}>{t('approvalWaitForever')}</p>}
       </footer>
       {settings && settings.id === id && request && (
         <PermissionSettings
@@ -451,7 +452,8 @@ export function ToolApprovalDialog({
         aria-busy={busy}
         onKeyDownCapture={guardActivation}
       >
-        {card}
+        {request?.message && <p className={styles.approvalIntro}>{request.message}</p>}
+        <div className={styles.approvalCard}>{card}</div>
       </section>,
       inline.node,
     );

@@ -1,6 +1,5 @@
 import { RailIcon } from '../../shared/icons/rail';
-import type { ToolApprovalView } from '../../../shared/security';
-import { BeingOrb } from './being-orb';
+import { BeingOrb, type BeingStatus } from './being-orb';
 import { beingTabs, destinations, showMoreFeatures } from './workspace-options';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
@@ -407,13 +406,12 @@ function RetainedBeingTab({ active, children }: { active: boolean; children: Rea
 
 export function BeingInfo({
   app,
-  approval,
+  beingStatus,
 }: {
   app: AppModel;
-  approval?: ToolApprovalView['conversation'];
+  beingStatus: BeingStatus;
 }) {
   const currentScene = app.snapshot?.chatScene?.scene_id;
-  const activity = currentScene ? app.chatSceneStatuses.live[currentScene] : undefined;
   useModel(app.town);
   const panel = useRef<HTMLElement>(null);
   const [width, setWidth] = usePanelWidth('being', 320);
@@ -545,15 +543,8 @@ export function BeingInfo({
             initial={initial}
             palette={palette}
             connection={status}
-            online={app.beingConnected && app.connection === 'online'}
+            status={beingStatus}
             visible={!hidden && !privacyOpen}
-            activity={hidden || privacyOpen ? undefined : activity}
-            activitySince={
-              currentScene ? app.chatSceneStatuses.liveSince.get(currentScene) : undefined
-            }
-            pending={
-              !!approval && approval.endpoint === endpoint && approval.sceneId === currentScene
-            }
           />
           <SegmentedTabs
             className="being-tabs"

@@ -18,6 +18,8 @@ import {
 } from '../../../shared/host/window';
 import {
   normalizeDesktopTheme,
+  dialoguePresets,
+  isDialoguePreset,
   beingThemeDraftPrompt,
   isBeingThemeDraft,
 } from '../../../shared/theme';
@@ -576,7 +578,13 @@ export function createChatBridge(state: ChatState) {
             state.toastHosted = true;
             state.changed();
           }
-          const palette = normalizeDesktopTheme(data.palette);
+          const preset = isDialoguePreset(data.dialoguePreset)
+            ? dialoguePresets[data.dialoguePreset]
+            : undefined;
+          const palette =
+            preset && preset.variant === data.theme
+              ? preset.palette
+              : normalizeDesktopTheme(data.palette);
           if ('palette' in data) {
             if (!state.host) applyDesktopTheme(palette);
             state.desktopThemeContext =

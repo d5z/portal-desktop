@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { ChatSceneActivity } from '../../../shared/chat/activity';
 import { t } from '../../locales/app';
 import orb from '../assets/being-light.jpg?url&inline';
@@ -47,57 +47,51 @@ const labels = {
   error: 'orbError',
 } as const;
 
+// Only live activity drives the two indicators. History still feeds the scene picker.
+export function useBeingStatus(
+  online: boolean,
+  pending: boolean,
+  activity?: ChatSceneActivity,
+  since?: number,
+) {
+  const status = orbState(online, pending, activity);
+  // Hold one cycle of done.webp. Failures remain in the transcript after the indicator resets.
+  const duration = status === 'error' ? 6000 : status === 'done' ? 5940 : 0;
+  const until = duration && since !== undefined ? since + duration : 0;
+  const [expired, setExpired] = useState(0);
+  useLayoutEffect(() => {
+    if (!until) return;
+    const remaining = until - Date.now();
+    if (remaining <= 0) {
+      setExpired(until);
+      return;
+    }
+    const timer = window.setTimeout(() => setExpired(until), remaining);
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  const phase = duration && (!until || expired === until) ? 'idle' : status;
+  return { phase, label: phase === 'offline' ? undefined : t(labels[phase]) } as const;
+}
+
+export type BeingStatus = ReturnType<typeof useBeingStatus>;
+
 export function BeingOrb({
   name,
   initial,
   palette,
   connection,
-  online,
-  pending,
-  activity,
-  activitySince,
+  status,
   visible,
 }: {
   name: string;
   initial?: string;
   palette: string;
   connection: string;
-  online: boolean;
-  pending: boolean;
-  activity?: ChatSceneActivity;
-  activitySince?: number;
+  status: BeingStatus;
   visible: boolean;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const status = orbState(online, pending, activity);
-  // The transcript and scene picker retain the failure. Only the avatar returns to standby.
-  const errorUntil = status === 'error' && activitySince !== undefined ? activitySince + 6000 : 0;
-  const [expired, setExpired] = useState(0);
-  useLayoutEffect(() => {
-    if (!errorUntil) return;
-    const remaining = errorUntil - Date.now();
-    if (remaining <= 0) {
-      setExpired(errorUntil);
-      return;
-    }
-    const timer = window.setTimeout(() => setExpired(errorUntil), remaining);
-    return () => window.clearTimeout(timer);
-  }, [errorUntil]);
-  const state = errorUntil && expired === errorUntil ? 'idle' : status;
-  // A completed turn from history must not animate when the panel opens.
-  const [completion, setCompletion] = useState<'idle' | 'armed' | 'playing'>('idle');
-  const active = visible && (state === 'thinking' || state === 'working' || state === 'waiting');
-  if (active && completion !== 'armed') setCompletion('armed');
-  else if (state === 'done' && completion === 'armed') setCompletion('playing');
-  else if (!active && state !== 'done' && completion !== 'idle') setCompletion('idle');
-
-  useEffect(() => {
-    if (completion !== 'playing') return;
-    // One cycle of done.webp; do not loop a completed turn.
-    const timer = window.setTimeout(() => setCompletion('idle'), 5940);
-    return () => window.clearTimeout(timer);
-  }, [completion]);
-  const phase = state === 'done' && completion !== 'playing' ? 'idle' : state;
+  const { phase, label } = status;
   return (
     <div className="being-profile">
       <div
@@ -118,9 +112,9 @@ export function BeingOrb({
         )}
       </div>
       <h2>{name}</h2>
-      <p className="being-status" data-phase={phase} data-online={online} role="status">
+      <p className="being-status" data-phase={phase} data-online={phase !== 'offline'} role="status">
         <span aria-hidden="true" />
-        {phase === 'offline' ? connection : t(labels[phase])}
+        {label ?? connection}
       </p>
     </div>
   );

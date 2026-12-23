@@ -17,7 +17,11 @@ import {
   LEGACY_WEB_ATTACHMENT_BYTES,
 } from '../../../shared/files/attachments';
 
-type SendSnapshot = { draft: string; files: Attachment[] };
+type SendSnapshot = {
+  draft: string;
+  files: Attachment[];
+  reference?: ChatState['composer']['reference'];
+};
 
 export function createComposerDraft(
   state: ChatState,
@@ -152,10 +156,12 @@ export function createComposerDraft(
   async function prepareSend(filesOverride?: Attachment[] | null, snapshot?: SendSnapshot | null) {
     if (Array.isArray(filesOverride)) return true;
     const draftBeforeRead = snapshot?.draft ?? state.draft;
+    const reference = snapshot ? snapshot.reference : state.composer.reference;
     const filesBeforeRead = snapshot?.files ?? [...pendingFiles];
     while (pendingFileReads.size) await Promise.allSettled([...pendingFileReads]);
     if (
       state.draft !== draftBeforeRead ||
+      state.composer.reference !== reference ||
       pendingFiles.length !== filesBeforeRead.length ||
       filesBeforeRead.some((file, index) => pendingFiles[index] !== file)
     ) {
@@ -176,6 +182,7 @@ export function createComposerDraft(
 
   function clearComposer() {
     state.draft = '';
+    state.composer.reference = undefined;
     state.composer.intelligentUI = false;
     releasePreviews();
     pendingFiles.length = 0;

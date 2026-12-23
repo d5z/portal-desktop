@@ -32,7 +32,7 @@ function read(key: string) {
 function loadTheme(): ThemePreferences {
   const mode = read('town-web:theme');
   const prefs: ThemePreferences = {
-    mode: isThemeMode(mode) ? mode : 'light',
+    mode: isThemeMode(mode) ? mode : 'system',
     themes: {},
     presets: {},
   };
@@ -43,7 +43,7 @@ function loadTheme(): ThemePreferences {
       const theme = normalizeDesktopTheme(saved?.themes?.[scheme]);
       if (theme) prefs.themes[scheme] = theme;
       const preset = saved?.presets?.[scheme];
-      if (isThemePreset(preset)) prefs.presets![scheme] = preset;
+      if (isThemePreset(preset, scheme)) prefs.presets![scheme] = preset;
     }
   } catch {
     /* Ignore malformed preferences from browser storage. */
@@ -104,9 +104,11 @@ export function useWebAppearance(notify: (text: string) => void) {
         return {
           ...previous,
           mode: change.mode,
-          presets: change.preset
-            ? { ...previous.presets, [variant]: change.preset }
-            : previous.presets,
+          presets: !change.preset
+            ? previous.presets
+            : change.mode === 'system'
+              ? ({ light: 'portal', dark: 'portal' } as const)
+              : { ...previous.presets, [variant]: change.preset },
         };
       }
       const { variant } = change;

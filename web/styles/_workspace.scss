@@ -37,6 +37,25 @@
     background: var(--surface);
   }
 }
+:root[data-dialogue-theme] .web-app {
+  background-color: var(--dialogue-frame);
+  background-image: var(--dialogue-backdrop);
+  .web-main,
+  .web-home-docked {
+    background: var(--dialogue-panel);
+  }
+  .ios-sidebar button.web-monogram {
+    background: var(--dialogue-selected);
+    color: var(--dialogue-ink);
+    outline-color: var(--dialogue-panel-edge);
+  }
+  .web-rail-links button {
+    border-radius: 12px;
+    &:not([aria-current='page'], [aria-expanded='true'], [data-current], :hover, :focus-visible) {
+      color: var(--dialogue-muted);
+    }
+  }
+}
 @media (min-width: 761px) {
   .web-app {
     background: var(--dialogue-frame);
@@ -192,10 +211,13 @@
       background: var(--muted);
     }
     &[data-online='true'] span {
-      background: #32975b;
+      background: var(--dialogue-done);
     }
-    &:is([data-phase='thinking'], [data-phase='working'], [data-phase='waiting']) span {
-      background: var(--accent);
+    &:is([data-phase='thinking'], [data-phase='working']) span {
+      background: var(--dialogue-ink);
+    }
+    &[data-phase='waiting'] span {
+      background: var(--dialogue-wait);
     }
     &[data-phase='error'] span {
       background: #dd6256;

@@ -1,6 +1,7 @@
 import { presentColorScheme } from './color-scheme';
 import {
   defaultThemes,
+  dialogueThemeKey,
   type DesktopTheme,
   type ThemeFonts,
   type ThemeVariant,
@@ -49,6 +50,9 @@ export function applyDesktopTheme(
   root = document.documentElement,
 ) {
   root.toggleAttribute('data-custom-theme', !!theme);
+  const key = dialogueThemeKey(theme);
+  if (key) root.dataset.dialogueTheme = key;
+  else delete root.dataset.dialogueTheme;
   root.toggleAttribute('data-opaque-theme', theme?.opaqueWindows === true);
   const accent = theme ? rgb(theme.accent) : [];
   const contrast = theme?.contrast ?? 50;

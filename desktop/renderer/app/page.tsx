@@ -34,10 +34,11 @@ import type { AppModel } from './models/app';
 import { useModel } from '../shared/hooks/use-model';
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
-import { defaultThemes } from '../../shared/theme';
+import { defaultThemes, dialogueThemeKey } from '../../shared/theme';
 import { applyDesktopTheme } from '../shared/desktop-theme';
 import { createChatHost, useChatBridge } from './hooks/use-chat-bridge';
 import { WorkspaceNavigation, BeingInfo } from './components/workspace-navigation';
+import { useBeingStatus } from './components/being-orb';
 import { PanelResizeHandle, usePanelWidth } from '../shared/components/panel-resize';
 import { UIExamplesPlace } from './components/ui-examples-place';
 import { FeedbackProvider } from './components/feedback-provider';
@@ -71,6 +72,14 @@ export function App({ model }: { model: AppModel }) {
   const source = app.chatSource;
   const [approval, setApproval] = useState<ToolApprovalView | null>(null);
   const [approvalSlot, setApprovalSlot] = useState<ApprovalSlot | null>(null);
+  const sceneId = app.snapshot?.chatScene?.scene_id;
+  const pending = approval?.conversation;
+  const beingStatus = useBeingStatus(
+    app.beingConnected && app.connection === 'online',
+    !!pending && pending.endpoint === app.snapshot?.settings.endpoint && pending.sceneId === sceneId,
+    sceneId ? app.chatSceneStatuses.live[sceneId] : undefined,
+    sceneId ? app.chatSceneStatuses.liveSince.get(sceneId) : undefined,
+  );
   const host = useMemo(() => (source ? createChatHost(app, source) : undefined), [app, source]);
   const providerActive = !!useModel(app.plugins).workProvider;
   const chatPanel = useRef<HTMLElement>(null);
@@ -104,6 +113,9 @@ export function App({ model }: { model: AppModel }) {
     document.body.toggleAttribute('data-portal-light', portalLight);
     document.body.toggleAttribute('data-portal-dark', portalDark);
     applyDesktopTheme(palette);
+    const key = dialogueThemeKey(palette);
+    if (key) document.body.dataset.dialogueTheme = key;
+    else delete document.body.dataset.dialogueTheme;
     if (panel.current) applyDesktopTheme(palette, panel.current);
   }, [app.theme, palette, portalLight, portalDark]);
   useEffect(() => {
@@ -268,7 +280,7 @@ export function App({ model }: { model: AppModel }) {
                           { '--chat-pane-width': `${chatWidth}px` } as import('react').CSSProperties
                         }
                       >
-                        <Topbar model={app} />
+                        <Topbar model={app} beingStatus={beingStatus} />
                         <SceneRibbon model={app.workspace} />
                         <PanelResizeHandle
                           panel={chatPanel}
@@ -394,6 +406,7 @@ export function App({ model }: { model: AppModel }) {
                           aria-label={t('beingChat')}
                           hidden={!host}
                           data-chat-host="desktop"
+                          data-dialogue-theme={dialogueThemeKey(palette)}
                           data-portal-light={portalLight || undefined}
                           data-portal-dark={portalDark || undefined}
                           data-chat-layout={app.chatLayout}
@@ -435,7 +448,7 @@ export function App({ model }: { model: AppModel }) {
                     </div>
                   </div>
                   <SubagentTasks app={app} />
-                  <BeingInfo app={app} approval={approval?.conversation} />
+                  <BeingInfo app={app} beingStatus={beingStatus} />
                   <DrawerPresence open={app.subagentSettingsOpen && !app.settingsRoute}>
                     {app.subagentSettingsOpen && !app.settingsRoute && (
                       <SubagentModelSettings app={app} />

@@ -16,7 +16,8 @@ body[data-view='chat'] {
   --panel-gap: 8px;
   --panel-shadow: 0 2px 12px #0000000d;
   .workspace-body {
-    background: var(--workspace-frame);
+    background-color: var(--workspace-frame);
+    background-image: var(--dialogue-backdrop);
   }
   #being-info {
     --utility-group: var(--dialogue-card);
@@ -24,7 +25,7 @@ body[data-view='chat'] {
     --accent: var(--dialogue-primary);
     --button-text: var(--dialogue-on-primary);
 
-    background: var(--workspace-panel);
+    background: var(--dialogue-panel);
     .being-overview {
       padding: 10px 16px 0;
     }
@@ -63,7 +64,7 @@ body[data-view='chat'] {
     }
   }
 
-  &:not([data-portal-light]) {
+  &:not([data-dialogue-theme], [data-portal-light]) {
     #being-info .being-status:is([data-phase='thinking'], [data-phase='working']) > span {
       background: var(--dialogue-primary);
     }
@@ -79,7 +80,7 @@ body[data-view='chat'] {
 }
 
 body {
-  &:not([data-portal-light]) {
+  &:not([data-dialogue-theme], [data-portal-light]) {
     .workspace-rail .rail-navigation .rail-button[aria-current='page'] {
       color: var(--dialogue-ink);
       background: color-mix(in srgb, var(--dialogue-card), var(--dialogue-primary) 12%);
@@ -152,6 +153,63 @@ body {
         outline: 2px solid var(--focus-ring);
         outline-offset: 2px;
       }
+    }
+  }
+}
+
+body[data-dialogue-theme][data-view='chat'] {
+  --workspace-panel-border: var(--dialogue-panel-edge);
+  --text: var(--dialogue-ink);
+  --secondary: var(--dialogue-secondary);
+  --muted: var(--dialogue-muted);
+  --focus-ring: var(--dialogue-focus);
+  --green: var(--dialogue-done);
+
+  .workspace-content > #chat-view {
+    background: var(--dialogue-panel);
+    > #chat-frame {
+      background: transparent;
+    }
+  }
+  .workspace-rail {
+    .rail-button.rail-being {
+      background: var(--dialogue-selected);
+      color: var(--dialogue-ink);
+      outline-color: var(--dialogue-panel-edge);
+    }
+    .rail-navigation {
+      --rail-icon-gap: 4px;
+
+      border-radius: 16px;
+      .rail-button {
+        border-radius: 12px;
+        &:not([aria-current='page'], [aria-expanded='true']) {
+          color: var(--dialogue-muted);
+          &:enabled:hover {
+            color: var(--dialogue-secondary);
+            background: var(--dialogue-control);
+          }
+        }
+      }
+    }
+  }
+  #being-info {
+    --utility-divider: var(--dialogue-divider);
+
+    .being-status {
+      background: var(--dialogue-control);
+      &:is([data-phase='thinking'], [data-phase='working']) > span {
+        background: var(--dialogue-ink);
+      }
+      &[data-phase='waiting'] > span {
+        background: var(--dialogue-wait);
+      }
+      &[data-phase='error'] > span {
+        background: light-dark(#c74339, #ff9189);
+      }
+    }
+    :is(.being-details, .being-config-actions) {
+      border-color: var(--dialogue-divider);
     }
   }
 }

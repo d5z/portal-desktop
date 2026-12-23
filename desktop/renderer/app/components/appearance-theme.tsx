@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import {
   activeDesktopTheme,
   defaultThemes,
+  dialoguePresets,
+  isDialoguePreset,
   isThemeMode,
   isThemePreset,
   parseCodexTheme,
@@ -23,7 +25,7 @@ const modes = localized(
       ['dark', t('dark')],
     ] as const,
 );
-const presets = ['ocean', 'forest', 'plum'] as const;
+const presets = ['mist', 'sea', 'glow', 'gold', 'ocean', 'forest', 'plum'] as const;
 const colors = localized(
   () =>
     [
@@ -204,7 +206,11 @@ export function AppearanceTheme({
                   activate: true,
                 });
               } else if (isThemePreset(next)) {
-                void app.changeDesktopTheme({ variant, preset: next, activate: true });
+                void app.changeDesktopTheme({
+                  variant: isDialoguePreset(next) ? dialoguePresets[next].variant : variant,
+                  preset: next,
+                  activate: true,
+                });
               }
             }}
           >

@@ -76,6 +76,7 @@ export function ComposerDock({
   );
   const queue = useComposerQueue(state.items, state.currentScene.sceneId);
   const editingQueued = queue.edit;
+  const reference = editingQueued ? undefined : state.composer.reference;
   const snapshot = editingQueued ? undefined : state.intelligentUITargetSnapshot;
   const target = useMemo(() => composerUITarget(snapshot), [snapshot]);
   const targetTitle = target && t('editInterface', { intelligentUITargetTitle: target.title });
@@ -128,6 +129,7 @@ export function ComposerDock({
     const feedbackDraftId = feedback?.(inPopup);
     if (!feedbackDraftId) return;
     state.draft = '';
+    state.composer.reference = undefined;
     state.changed();
     void runtime.send(`/feed ${text || feedbackText('draftRequest')}`, [], {
       feedbackDraftId,
@@ -136,15 +138,20 @@ export function ComposerDock({
     });
   }
   function sendDraft(mode?: 'interrupt', inPopup = false) {
-    if (state.stopping) return;
-    const draft = feedback && feedbackCommandDraft(state.draft);
+    if (state.stopping || readingFiles) return;
+    // Use plain message text so queueing, retries and history retain the same quote.
+    const text =
+      reference?.kind === 'quote'
+        ? state.draft.trimEnd() + '\n\n' + reference.text.trim().replace(/^/gm, '> ')
+        : state.draft;
+    const draft = feedback && feedbackCommandDraft(text);
     if (draft !== undefined) return requestFeedback(draft, inPopup);
     const { commands } = parseComposerCommands(state.draft);
     if (state.desktop && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();
     scrollLock.current = true;
     const floatingInput = inPopup ? popupComposerArea.current : null;
-    void runtime.send(state.draft, null, {
+    void runtime.send(text, null, {
       mode,
       onAdmission: floatingInput
         ? (accepted) => {
@@ -253,6 +260,35 @@ export function ComposerDock({
               messages.current.scrollBy({ top: event.deltaY, behavior: 'auto' });
             }}
           >
+            {reference && (
+              <div className="composer-reference">
+                <Icon
+                  name={reference.kind === 'quote' ? 'chat-reply' : 'chat-edit'}
+                  width="14"
+                  height="14"
+                />
+                <details key={reference.text}>
+                  <summary>
+                    {reference.kind === 'quote' ? t('quoteReply') : t('editAsNew')}
+                    {' · '}
+                    {reference.text.slice(0, 160)}
+                  </summary>
+                  <p>{reference.text}</p>
+                </details>
+                <button
+                  type="button"
+                  aria-label={reference.kind === 'quote' ? t('removeQuote') : t('cancelEditAsNew')}
+                  onClick={() => {
+                    if (reference.kind === 'edit') state.draft = '';
+                    state.composer.reference = undefined;
+                    state.changed();
+                    requestAnimationFrame(() => editor.current?.focus());
+                  }}
+                >
+                  <Icon name="chat-close" width="14" height="14" />
+                </button>
+              </div>
+            )}
             {target && (
               <div className="iui-context-target" role="status">
                 <Icon name="chat-spark" width="16" height="16" />
@@ -386,7 +422,10 @@ export function ComposerDock({
                   action={inPopup && action === 'stop' ? 'send' : action}
                   mobileWeb={mobileWeb}
                   arrowIcon
-                  disabled={state.stopping || ((inPopup || action !== 'stop') && !hasDraft)}
+                  disabled={
+                    state.stopping || ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))
+                  }
+                  reading={readingFiles}
                   stopping={!inPopup && state.stopping}
                   keys={sendKeys}
                   alternate={

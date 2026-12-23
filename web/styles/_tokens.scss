@@ -21,4 +21,13 @@
   --hover: var(--neutral-card);
   --accent: var(--chat-action);
   --button-text: #fff;
+  &[data-dialogue-theme] {
+    --workspace-panel-border: var(--dialogue-panel-edge);
+    --ios-secondary: var(--dialogue-secondary);
+    --secondary: var(--dialogue-secondary);
+    --muted: var(--dialogue-muted);
+    --focus-ring: var(--dialogue-focus);
+    --green: var(--dialogue-done);
+    --chat-link: var(--dialogue-accent);
+  }
 }

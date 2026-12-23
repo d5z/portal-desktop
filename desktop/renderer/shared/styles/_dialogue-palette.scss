@@ -37,48 +37,94 @@
   --dialogue-disabled: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 14%);
   --dialogue-disabled-ink: var(--neutral-tertiary);
 
-  &[data-portal-light] {
-    --dialogue-ink: #111;
-    --dialogue-primary: #111;
-    --dialogue-hover: #333;
-    --dialogue-pressed: #000;
-    --dialogue-on-primary: white;
-    --dialogue-frame: #f1f1f2;
-    --dialogue-canvas: #fafafa;
-    --dialogue-inset: #f1f1f2;
-    --dialogue-edge: #e5e5ea;
-    --dialogue-paper: #f7f7f9;
-    --dialogue-disabled: #e5e5ea;
-    --dialogue-disabled-ink: white;
-    --dialogue-glow: #a599ff;
-    --dialogue-cool: #80dafa;
-    --dialogue-warm: #ffbcb3;
-    --dialogue-rim: linear-gradient(
-      105deg,
-      #ff8ad8,
-      #b39aff 17%,
-      #89baff 34%,
-      #73e6fb 54%,
-      #ffd28c 75%,
-      #ff8ad8
-    );
+  --dialogue-done: #2b9a66;
+  --dialogue-wait: light-dark(#f5a524, #f9cc83);
+  --dialogue-secondary: var(--neutral-secondary);
+  --dialogue-muted: var(--neutral-tertiary);
+  --dialogue-divider: var(--dialogue-edge);
+  --dialogue-control: var(--dialogue-inset);
+  --dialogue-panel: var(--dialogue-canvas);
+  --dialogue-panel-edge: var(--dialogue-edge);
+  --dialogue-backdrop: none;
+  --dialogue-focus: var(--dialogue-primary);
+
+  &[data-dialogue-theme] {
+    --dialogue-ink: light-dark(#000000e6, #ffffffe6);
+    --dialogue-secondary: light-dark(#0009, #fff9);
+    --dialogue-muted: light-dark(#0006, #fff6);
+    --dialogue-inset: light-dark(#00000008, #ffffff08);
+    --dialogue-control: light-dark(#0000000f, #ffffff0f);
+    --dialogue-selected: light-dark(#0000001a, #ffffff1a);
+    --dialogue-divider: var(--dialogue-control);
+    --dialogue-edge: var(--dialogue-selected);
+    --dialogue-panel-edge: light-dark(white, #ffffff0f);
+    --dialogue-bubble: var(--dialogue-control);
+    --dialogue-card: light-dark(white, #232323);
+    --dialogue-frame: light-dark(#f2f2f2, #141414);
+    --dialogue-canvas: light-dark(#fafafa, #1c1c1c);
+    --dialogue-primary: light-dark(black, white);
+    --dialogue-on-primary: light-dark(white, black);
+    --dialogue-hover: color-mix(in srgb, var(--dialogue-primary), var(--dialogue-on-primary) 12%);
+    --dialogue-pressed: color-mix(in srgb, var(--dialogue-primary), var(--dialogue-on-primary) 20%);
+    --dialogue-accent: light-dark(#656ad9, #8c8fe2);
+    --dialogue-paper: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 4%);
+    --dialogue-disabled: var(--dialogue-selected);
+    --dialogue-disabled-ink: var(--dialogue-muted);
+    --dialogue-shadow: 0 1px 2px #0000000a, 0 6px 16px #0000000d;
   }
-  &[data-portal-dark] {
-    --dialogue-primary: #ededf0;
-    --dialogue-hover: #dcdce1;
-    --dialogue-pressed: #c9c9cf;
-    --dialogue-on-primary: #17171a;
-    --dialogue-glow: #9686d4;
-    --dialogue-cool: #62aaca;
-    --dialogue-warm: #c986a6;
-    --dialogue-rim: linear-gradient(
-      105deg,
-      #c178a7,
-      #9281cb 17%,
-      #739ad6 34%,
-      #58b5c3 54%,
-      #c09c64 75%,
-      #c178a7
+
+  &[data-dialogue-theme='mist'] {
+    --dialogue-frame: #f2f1f5;
+    --dialogue-backdrop: linear-gradient(150deg, #f4e8df, #dee6f4);
+    --dialogue-panel: rgb(253 253 254 / 78%);
+    --dialogue-panel-edge: rgb(255 255 255 / 75%);
+    --dialogue-bubble: #e7e3fa;
+  }
+  &[data-dialogue-theme='sea'] {
+    --dialogue-frame: #0a0d10;
+    --dialogue-backdrop: linear-gradient(150deg, #08141c, #0f2c33);
+    --dialogue-panel: rgb(17 23 27 / 86%);
+    --dialogue-panel-edge: #ffffff1a;
+    --dialogue-card: #192126;
+    --dialogue-bubble: #143039;
+    --dialogue-on-primary: #06201d;
+  }
+  &[data-dialogue-theme='glow'] {
+    --dialogue-frame: #e4e8f5;
+    --dialogue-backdrop: linear-gradient(
+      180deg, #a9b9ee, #d3daf5 20%, #f2e1dc 45%, #faf0e3 62%, #dde2f4 85%, #b7c4ef
     );
+    --dialogue-panel: rgb(251 249 244 / 88%);
+    --dialogue-panel-edge: rgb(255 255 255 / 70%);
+    --dialogue-card: #fffefa;
+    --dialogue-bubble: #dde1f8;
+    --dialogue-ink: #3237a6;
+    --dialogue-secondary: #656ad9;
+    --dialogue-muted: #8c8fe2;
+  }
+  &[data-dialogue-theme='gold'] {
+    --dialogue-frame: #0c0b10;
+    --dialogue-backdrop:
+      radial-gradient(60% 40% at 0% 85%, #7a3dff6b, transparent 70%),
+      radial-gradient(40% 26% at 6% 96%, #f2b84b61, transparent 70%),
+      radial-gradient(55% 40% at 100% 12%, #f2b84b4d, transparent 70%),
+      radial-gradient(60% 46% at 96% 26%, #6b2bff5c, transparent 70%);
+    --dialogue-panel: rgb(21 19 26 / 86%);
+    --dialogue-panel-edge: #ffffff1a;
+    --dialogue-card: #1f1c26;
+    --dialogue-bubble: #2c2244;
+    --dialogue-on-primary: white;
+    --dialogue-focus: #af82ff;
+  }
+  &:is([data-dialogue-theme='mist'], [data-dialogue-theme='sea'],
+      [data-dialogue-theme='glow'], [data-dialogue-theme='gold']) {
+    --dialogue-canvas: var(--theme-surface);
+    --dialogue-primary: var(--theme-accent);
+    --dialogue-accent: var(--theme-accent);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    &[data-dialogue-theme] {
+      --dialogue-panel: var(--dialogue-canvas);
+    }
   }
 }
