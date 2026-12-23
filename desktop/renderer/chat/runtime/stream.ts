@@ -971,6 +971,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         type !== 'error'
       ) {
         turn.routed = true;
+        turn.proactiveReplay = proactive;
         turn.streaming = true;
         publishStreamState();
       }

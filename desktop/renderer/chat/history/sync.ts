@@ -207,7 +207,7 @@ export function createHistorySync(
       message.at,
       scene,
     );
-    if (rendered) applyHistoryIdentity(rendered, historyIdentity(message, scene));
+    if (rendered) applyHistoryIdentity(rendered, historyIdentity(message, scene), true);
     return rendered;
   }
 
