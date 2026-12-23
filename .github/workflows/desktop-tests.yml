@@ -87,6 +87,8 @@ jobs:
       - name: Verify the development Electron host for macOS Portal tests
         if: runner.os == 'macOS'
         run: |
+          # Electron downloads its binary on first use. This suite has not run Forge yet.
+          node -e "require('electron')"
           electron=node_modules/electron/dist/Electron.app
           if ! codesign --verify --strict "$electron"; then
             codesign --force --deep --sign - "$electron"
