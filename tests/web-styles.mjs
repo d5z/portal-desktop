@@ -149,6 +149,15 @@ try {
       if (width > 760) await navigation.getByRole('button', { name: '对话', exact: true }).click();
       await frame.locator(`html[data-theme="${theme}"][data-dialogue-theme="${preset}"] [data-chat-layout="${layout}"]`).waitFor();
       assert.equal(await page.locator('html').getAttribute('data-dialogue-theme'), preset);
+      const surface = await page.locator('html').evaluate(el => el.style.getPropertyValue('--theme-surface'));
+      const manifestURL = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
+      assert.equal(new URL(manifestURL).pathname, '/manifest.' + preset + '.webmanifest');
+      const manifest = await (await context.request.get(manifestURL)).json();
+      assert.equal(manifest.background_color, surface);
+      assert.equal(manifest.theme_color, surface);
+      assert.ok(await page.locator('meta[name="theme-color"]').evaluateAll(
+        (tags, color) => tags.length > 0 && tags.every(tag => tag.content === color), surface,
+      ));
       const chatPalette = await frame.locator('html').evaluate(el => {
         const style = getComputedStyle(el);
         return ['--dialogue-bubble', '--dialogue-primary', '--dialogue-card']

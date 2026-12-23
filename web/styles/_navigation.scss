@@ -1,3 +1,4 @@
+@use './viewport';
 @use '../../desktop/renderer/shared/styles/options-icon';
 
 .web-main {
@@ -187,7 +188,7 @@
     color: var(--secondary);
   }
 }
-@media (max-width: 760px) {
+@media #{viewport.$phone} {
   .web-rail-popover {
     display: none;
   }

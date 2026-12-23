@@ -21,7 +21,7 @@ import { t as sharedText } from '../desktop/shared/locales/common';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { installWebViewport } from './viewport';
+import { installWebViewport, phoneQuery } from './viewport';
 import { HomePanel } from './home-panel';
 import { Town } from '../desktop/renderer/town/page';
 import { TownModel } from '../desktop/renderer/town/models/town';
@@ -88,12 +88,9 @@ const readRoute = () => {
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
   };
 };
+const wideQuery = '(min-width: 1024px)';
 const workspaceSize = () =>
-  innerWidth >= 1024
-    ? 'wide'
-    : matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)').matches
-      ? 'phone'
-      : 'tablet';
+  matchMedia(wideQuery).matches ? 'wide' : matchMedia(phoneQuery).matches ? 'phone' : 'tablet';
 
 export function WebApp({
   installation,
@@ -208,10 +205,16 @@ function Workspace({
   const homeTrigger = useRef<HTMLButtonElement>(null);
   const panelOpen = route.view === 'chat' && (wide || !settingsOpen) && (homeOpen ?? wide);
   useEffect(() => {
+    const phoneMedia = matchMedia(phoneQuery);
+    const wideMedia = matchMedia(wideQuery);
     const resize = () => setSize(workspaceSize());
-    window.addEventListener('resize', resize);
+    phoneMedia.addEventListener('change', resize);
+    wideMedia.addEventListener('change', resize);
     resize();
-    return () => window.removeEventListener('resize', resize);
+    return () => {
+      phoneMedia.removeEventListener('change', resize);
+      wideMedia.removeEventListener('change', resize);
+    };
   }, []);
   const closeHome = () => {
     setHomeOpen(wide ? false : undefined);
@@ -1015,6 +1018,7 @@ function Workspace({
       )}
       {settingsOpen && (
         <WebSettings
+          compact={phone}
           close={() => navigate(route.view, route.id)}
           installation={installation}
           connection={connection}

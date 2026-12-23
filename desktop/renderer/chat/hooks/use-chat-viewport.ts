@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import useRafState from 'ahooks/es/useRafState';
 
-const touchQuery = '(max-width: 760px), (hover: none) and (pointer: coarse)';
+// Opening Home can narrow the Web iframe without changing the input device.
+const touchQuery = '(hover: none) and (pointer: coarse)';
 const narrowQuery = '(max-width: 900px)';
 const readViewport = () => ({
   height: window.visualViewport?.height || innerHeight,

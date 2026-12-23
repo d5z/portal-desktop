@@ -186,7 +186,7 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
                 : 'modelUnavailable',
           )}
         >
-          <button type="button" className="button" onClick={() => setAttempt((value) => value + 1)}>
+          <button type="button" className="primary" onClick={() => setAttempt((value) => value + 1)}>
             {t('retry')}
           </button>
         </SettingsItem>

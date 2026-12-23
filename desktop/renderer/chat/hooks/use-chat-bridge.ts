@@ -197,8 +197,7 @@ export function useChatBridge(
     if (mobileWeb) bridge.send({ type: 'beings:chat-panel', panel });
   }, [bridge, mobileWeb, panel]);
   useEffect(() => {
-    if (mobileWeb) applyPortalTheme(theme);
-    else if (!state.host) document.documentElement.dataset.theme = theme;
+    if (!mobileWeb && !state.host) document.documentElement.dataset.theme = theme;
   }, [theme, state, mobileWeb]);
   useEffect(() => {
     if (!state.host) document.title = state.name;

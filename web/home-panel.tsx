@@ -10,6 +10,7 @@ import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-t
 import { t as appText } from '../desktop/renderer/locales/app';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { AppTools } from './app-tools';
+import { phoneQuery } from './viewport';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
@@ -508,12 +509,7 @@ function Computer({
     setNotice('');
     let tab: Window | null = null;
     try {
-      if (
-        kind === 'open' &&
-        (connection.portalAccount ||
-          !window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)')
-            .matches)
-      ) {
+      if (kind === 'open' && (connection.portalAccount || !matchMedia(phoneQuery).matches)) {
         tab = window.open('about:blank', '_blank');
         if (tab) tab.opener = null;
       }

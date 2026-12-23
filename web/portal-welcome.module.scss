@@ -1,3 +1,5 @@
+@use './styles/viewport';
+
 .shell {
   display: flex;
   box-sizing: border-box;
@@ -102,7 +104,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@media #{viewport.$phone} {
   .header button {
     width: 44px;
     height: 44px;

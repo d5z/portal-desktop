@@ -1,3 +1,7 @@
+// Keep the Web shell and its overlays on the same breakpoint as styles/_viewport.scss.
+export const phoneQuery =
+  '(max-width: 760px), (width < 1024px) and (pointer: coarse) and (max-height: 480px)';
+
 /** The shell owns keyboard geometry; embedded chat fills the remaining space. */
 export function installWebViewport(win: Window = window) {
   const root = win.document.documentElement;

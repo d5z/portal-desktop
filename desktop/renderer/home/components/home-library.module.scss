@@ -124,7 +124,8 @@
   > svg {
     position: absolute;
     left: 10px;
-    top: 9px;
+    top: 50%;
+    transform: translateY(-50%);
     width: 16px;
     height: 16px;
     color: var(--muted);
@@ -522,6 +523,56 @@
     border: 1px solid transparent;
     &[aria-selected='true'] {
       border-color: var(--dialogue-divider);
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  .library {
+    .tabs > button,
+    .breadcrumbs button,
+    .iconButton,
+    .searchRow button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .search {
+      height: 44px;
+      font-size: 16px;
+    }
+
+    // The menu and download share the trailing edge of each list row.
+    [data-layout='list'] {
+      .tileAction {
+        right: 0;
+      }
+      .tile:has(.workspaceMenu):not(.folderTile) .workspaceMenu {
+        right: 44px;
+      }
+      .tileButton,
+      .tile:has(.workspaceMenu) .folderName {
+        padding-inline-end: 46px;
+      }
+      .tile:has(.workspaceMenu) .tileButton {
+        padding-inline-end: 90px;
+      }
+    }
+    [data-layout='grid'] {
+      .tileAction {
+        top: 0;
+        right: 0;
+      }
+      .workspaceMenu {
+        left: 0;
+        right: auto;
+      }
+      .removeRecent {
+        padding: 8px;
+        background-clip: content-box;
+      }
+      .tile:has(.tileAction) {
+        padding-top: 36px;
+      }
     }
   }
 }

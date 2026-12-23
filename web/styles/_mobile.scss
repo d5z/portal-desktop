@@ -1,18 +1,6 @@
-@media (min-width: 761px) and (max-width: 1023px) and (pointer: coarse) and (max-height: 480px) {
-  .web-app[data-view='chat'] .ios-header {
-    min-height: 48px;
-    align-items: center;
-    padding: 2px 12px;
-    > div:first-child,
-    .ios-header-actions {
-      margin-top: 0;
-    }
-    .web-chat-refresh {
-      display: none;
-    }
-  }
-}
-@media (max-width: 760px), (max-width: 1023px) and (pointer: coarse) and (max-height: 480px) {
+@use './viewport';
+
+@media #{viewport.$phone} {
   .town-pair-hint {
     display: none;
   }
@@ -47,7 +35,8 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    padding: calc(env(safe-area-inset-top) + 12px) 14px max(10px, env(safe-area-inset-bottom));
+    padding: calc(env(safe-area-inset-top) + 12px) 14px max(10px, env(safe-area-inset-bottom))
+      calc(14px + env(safe-area-inset-left));
     background: var(--ios-card);
     color: var(--text);
     gap: 0;
@@ -70,8 +59,13 @@
       svg {
         flex: none;
       }
-      &:active {
-        background: var(--hover);
+      @media (hover: hover) {
+        &:enabled:hover {
+          background: var(--dialogue-control);
+        }
+      }
+      &:enabled:active {
+        background: var(--dialogue-selected);
       }
     }
     .drawer-top,
@@ -117,7 +111,7 @@
         min-height: 54px;
         font-size: 17px;
         &[aria-current] {
-          background: var(--dialogue-inset);
+          background: var(--dialogue-selected);
           font-weight: 600;
         }
       }
@@ -139,7 +133,7 @@
         color: inherit;
         font-size: 16px;
         &:active {
-          background: var(--hover);
+          background: var(--dialogue-selected);
         }
         span {
           flex: 1;
@@ -293,7 +287,7 @@
     transform: none;
   }
 }
-@media (max-width: 720px) {
+@media #{viewport.$phone} {
   dialog#client-settings-dialog[open] {
     .mobile-settings-title {
       display: flex;
@@ -393,8 +387,6 @@
         button {
           width: 100%;
           min-height: 44px;
-          background: var(--text);
-          color: var(--ios-card);
           border-radius: 13px;
           font-size: 15px;
         }
@@ -504,8 +496,8 @@
         inset: 0 0 auto 64px;
         background: var(--line);
       }
-      .connector-card:active {
-        background: var(--hover);
+      .connector-card:active:not(:disabled, [aria-disabled='true']) {
+        background: var(--dialogue-selected);
       }
       .connector-card-copy {
         min-width: 0;
@@ -561,8 +553,6 @@
           min-height: 44px;
           border-radius: 24px;
           padding: 0 32px;
-          background: var(--text);
-          color: var(--ios-card);
           font-size: 15px;
         }
         a {

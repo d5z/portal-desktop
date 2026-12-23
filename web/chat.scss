@@ -121,10 +121,12 @@ dialog.web-file-dialog {
   }
 }
 
-// The compact menu owns copy and time. Being's actions stay below the reply.
 @media (max-width: 760px) {
-  .chat-root[data-chat-layout='bubble'] #app #messages .message-bubble-row {
-    flex-wrap: nowrap;
+  // Only touch users collapse copy and time into the compact menu.
+  @media (hover: none) and (pointer: coarse) {
+    .chat-root[data-chat-layout='bubble'] #app #messages .message-bubble-row {
+      flex-wrap: nowrap;
+    }
   }
 
   :root[data-chat-host='desktop'] #app #messages {
@@ -138,18 +140,20 @@ dialog.web-file-dialog {
         min-width: 0;
         flex-shrink: 1;
       }
-      .message-action-space {
-        flex: 0 0 44px;
-        margin: 0;
-        align-self: flex-end;
-      }
-      .message-hover-time {
-        display: none;
-      }
-      .message-more {
-        width: 44px;
-        height: 44px;
-        color: var(--chat-secondary);
+      @media (hover: none) and (pointer: coarse) {
+        .message-action-space {
+          flex: 0 0 44px;
+          margin: 0;
+          align-self: flex-end;
+        }
+        .message-hover-time {
+          display: none;
+        }
+        .message-more {
+          width: 44px;
+          height: 44px;
+          color: var(--chat-secondary);
+        }
       }
     }
   }

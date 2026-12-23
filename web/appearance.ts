@@ -1,7 +1,8 @@
 import { t as appText } from '../desktop/renderer/locales/app';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import {
   activeDesktopTheme,
+  dialogueThemeKey,
   exportCodexTheme,
   isThemeMode,
   isThemePreset,
@@ -51,6 +52,25 @@ function loadTheme(): ThemePreferences {
   return prefs;
 }
 
+function applyWebTheme(scheme: ThemeVariant, palette: DesktopTheme) {
+  applyPortalTheme(scheme, palette);
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = palette.surface;
+  }
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  const key = dialogueThemeKey(palette) ?? scheme;
+  const href = `./manifest.${key}.webmanifest`;
+  if (manifest && manifest.getAttribute('href') !== href) manifest.href = href;
+}
+
+// Paint both documents before deployment discovery and the first frame handshake.
+export function applyInitialWebTheme() {
+  const prefs = loadTheme();
+  const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const scheme = prefs.mode === 'system' ? system : prefs.mode;
+  applyWebTheme(scheme, activeDesktopTheme(prefs, scheme));
+}
+
 export function useWebAppearance(notify: (text: string) => void) {
   const [themePreferences, setPreferences] = useState(loadTheme);
   const [systemDark, setSystemDark] = useState(
@@ -80,8 +100,8 @@ export function useWebAppearance(notify: (text: string) => void) {
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
   }, []);
-  useEffect(() => {
-    applyPortalTheme(colorScheme, desktopPalette);
+  useLayoutEffect(() => {
+    applyWebTheme(colorScheme, desktopPalette);
   }, [colorScheme, desktopPalette]);
   useEffect(() => {
     document.documentElement.style.setProperty('--reading-size', readingSize + 'px');
