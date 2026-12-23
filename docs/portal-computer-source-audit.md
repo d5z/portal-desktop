@@ -78,6 +78,8 @@ node --test tests/computer/*.test.mjs
 - macOS 观察及动作默认请求 JPEG，也可选 PNG。通过 MCP 图片块传递，默认单图最多 135,000 字节。指定截图比例或最大边长时上限为 900,000 字节，实时预览预算保持独立。Pi 连续四张模拟图验证了长中文文本与最新高清图共存，超出预算时先淘汰旧图。不会按上游 CLI 写入截图缓存。后台输入依赖系统符号和目标应用响应。不会自动重放结果不明的操作。
 - 设置中的权限卡取代上游的独立授权窗口与安装流程。系统授权由用户决定，不执行上游的系统权限重置。新加的前台观察也受 Portal 执行开关约束。
 
+macOS 上的父进程测试先验证普通 Node 进程无权读取或操作窗口，再用开发版 Electron 启动 Portal。GitHub 托管的桌面测试和候选版构建会检查 `node_modules` 中的 Electron.app，必要时为这份测试宿主做本地签名。测试仍须通过 Portal 的父进程校验。此步骤不改动打包后的 Being.app 或 Portal。
+
 ## Windows 与 Linux 逐项差异
 
 对照 [Windows 上游驱动](https://github.com/stablyai/orca/blob/bbdbc970626080e94e8c5332c028e32d25f36dd1/native/computer-use-windows/runtime.ps1)和[客户端 Windows 驱动](../scripts/portal-computer/windows.ps1)、[Linux 上游驱动](https://github.com/stablyai/orca/blob/bbdbc970626080e94e8c5332c028e32d25f36dd1/native/computer-use-linux/runtime.py)和[客户端 Linux 驱动](../scripts/portal-computer/linux.py)。Windows 的[实机测试](../tests/computer/windows-native.test.mjs)使用独立 WinForms 窗口和本地 Chromium 页面，覆盖遮挡、最小化恢复、富文本输入与焦点变化。Linux 测试使用 AT-SPI、X11 和剪贴板替身，未在 Linux 桌面实机验收。测试使用的 PowerShell 不随包安装。

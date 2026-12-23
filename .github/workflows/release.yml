@@ -169,6 +169,15 @@ jobs:
           node tests/windows/windows-sandbox-cancellation-native.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/portal/portal-permissions-native.mjs
+      - name: Verify the development Electron host for macOS Portal tests
+        if: runner.os == 'macOS' && needs.preflight.outputs.publish == 'false'
+        run: |
+          # The parent check uses the test Electron, not the packaged Being.app.
+          electron=node_modules/electron/dist/Electron.app
+          if ! codesign --verify --strict "$electron"; then
+            codesign --force --deep --sign - "$electron"
+          fi
+          codesign --verify --strict --verbose=2 "$electron"
       - run: pnpm test
       - run: node tests/work/work-electron.mjs --work-fallback
       - run: node tests/work/work-plugin-install-electron.mjs
