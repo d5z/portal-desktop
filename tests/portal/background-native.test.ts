@@ -5,25 +5,15 @@ import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { BackgroundPortal } from '../../desktop/main/portal/background';
-import { command, windowsModulePath, windowsPowerShellScript } from '../../desktop/main/portal/command';
+import { command, ps as quote, windowsPowerShellScript } from '../../desktop/main/portal/command';
 import { parseConnection } from '../../desktop/main/chat/connection';
+
+const ps = (script: string) => command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+  Buffer.from(windowsPowerShellScript(script), 'utf16le').toString('base64')]);
 
 it.skipIf(process.platform !== 'win32').each([false, true])('opens a saved Windows runtime even when its scheduled task no longer exists (PID file: %s)', async hasPidFile => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-missing-task-'));
-  let phase = 'discover';
-  const commands: { phase: string; milliseconds: number; error?: string }[] = [];
-  const background = new BackgroundPortal(root, async (file, args, input) => {
-    const started = Date.now(), operation = phase;
-    console.info(`[missing-task] ${operation}: starting ${path.basename(file)}`);
-    let failure: string | undefined;
-    try { return await command(file, args, input); }
-    catch (error) { failure = String(error); throw error; }
-    finally {
-      const entry = { phase: operation, milliseconds: Date.now() - started, error: failure };
-      commands.push(entry);
-      console.info('[missing-task]', JSON.stringify(entry));
-    }
-  });
+  const background = new BackgroundPortal(root);
   const service = { label: background.label, root: path.join(root, 'runtime'), file: '', existing: false };
   if (hasPidFile) {
     await mkdir(service.root, {recursive:true});
@@ -37,21 +27,15 @@ it.skipIf(process.platform !== 'win32').each([false, true])('opens a saved Windo
       .resolves.toMatchObject({ installed: true, enabled: false, running: false });
     expect(background.installedService).toEqual(service);
     expect(await readFile(path.join(root, 'portal-service.json'), 'utf8')).toBe(metadata);
-    phase = 'disable and refresh';
     await expect(background.disable()).resolves.toMatchObject({ enabled: false, running: false });
     await expect(readFile(path.join(service.root, 'supervisor.pid'))).rejects.toMatchObject({code:'ENOENT'});
-  } catch (error) {
-    await mkdir('test-results', { recursive: true });
-    await writeFile('test-results/background-native-failure.json', JSON.stringify({ phase, commands, state: background.state, error: String(error) }, null, 2));
-    throw error;
   } finally { await rm(root, { recursive: true, force: true }); }
 // Discover, unload and refresh each have a 30s production command deadline.
 // Let those deadlines report the failing operation before Vitest interrupts.
 }, 100_000);
 
 it.skipIf(process.platform !== 'win32')('keeps scheduler permission failures visible as readable UTF-8 instead of CLIXML', async () => {
-  const script = windowsPowerShellScript("function Get-ScheduledTask { throw '计划任务访问被拒绝 fixture' }; Find-PortalTask 'fixture'");
-  const failure = await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')])
+  const failure = await ps("function Get-ScheduledTask { throw '计划任务访问被拒绝 fixture' }; Find-PortalTask 'fixture'")
     .then(() => { throw new Error('Expected scheduler failure'); }, error => error as Error);
   expect(failure.message).toContain('计划任务访问被拒绝 fixture');
   expect(failure.message).not.toContain('CLIXML');
@@ -71,14 +55,11 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
     expect(encrypted.length).toBeGreaterThan(40);
     const saved = background.installedService!;
     // Preserve the current process while updating a prior PowerShell action.
-    const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
-    const ps = (script: string) => command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(windowsPowerShellScript(script), 'utf16le').toString('base64')]);
     await ps(`$a=New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument ${quote('-NoProfile -WindowStyle Hidden -File "' + path.join(saved.root, 'run.ps1') + '"')}; Set-ScheduledTask -TaskName '${background.label}' -Action $a | Out-Null`);
     await background.load(saved);
     expect((await ps(`(Get-ScheduledTask -TaskName '${background.label}').Actions[0].Execute`)).trim()).toBe(path.join(saved.root, 'portal-background-v1.exe'));
     await background.disable();
-    const unregister = windowsPowerShellScript(`Unregister-ScheduledTask -TaskName '${background.label}' -Confirm:$false`);
-    await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(unregister, 'utf16le').toString('base64')]);
+    await ps(`Unregister-ScheduledTask -TaskName '${background.label}' -Confirm:$false`);
     await expect(background.refresh()).resolves.toMatchObject({ enabled: false, running: false });
     // Reopening and explicitly starting must repair only the missing task,
     // preserving the runtime, configuration and DPAPI credential bytes.
@@ -89,13 +70,9 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
     expect((await reopened.refresh()).enabled).toBe(true);
     expect(reopened.installedService).toEqual(saved);
     expect(await readFile(path.join(saved.root, 'connection.dpapi'), 'utf8')).toBe(encrypted);
-  } catch (error) {
-    console.error('Native Windows/macOS operation failed:', error);
-    throw error;
   } finally {
     await background.disable();
-    const script = windowsModulePath + `$task=Get-ScheduledTask | Where-Object TaskName -eq '${background.label}'; if ($task) { $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop }; exit 0`;
-    await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
+    await ps(`$task=Get-ScheduledTask | Where-Object TaskName -eq '${background.label}'; if ($task) { $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop }; exit 0`);
     await rm(root, { recursive: true, force: true });
   }
 }, 120_000);
@@ -167,7 +144,6 @@ it.skipIf(process.platform !== 'win32')('stops the actual runner with a stale PI
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal runner [fixture]-'));
   const background = new BackgroundPortal(root);
   const children: ReturnType<typeof spawn>[] = [];
-  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
   try {
     for (const name of ['run.ps1', 'run.ps1.other.ps1']) {
       const file = path.join(root, name), ready = file + '.ready';
