@@ -240,9 +240,6 @@
       border-radius: 20px;
       background: var(--dialogue-card);
       border-color: var(--dialogue-divider);
-      &:focus-within {
-        border-color: var(--border-focus);
-      }
       @media (forced-colors: active), (prefers-contrast: more) {
         border-color: var(--dialogue-ink);
         &:focus-within {
@@ -323,9 +320,6 @@
     box-shadow:
       0 18px 44px light-dark(#00000017, #0004),
       0 2px 4px #0000000a;
-    &:has(#input:focus-visible) {
-      outline: none;
-    }
     @media (forced-colors: active), (prefers-contrast: more) {
       animation: none;
       border-color: var(--chat-ink);
