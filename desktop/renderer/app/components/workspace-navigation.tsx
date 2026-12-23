@@ -1,4 +1,5 @@
 import { RailIcon } from '../../shared/icons/rail';
+import { beingMonogram } from '../../shared/lib/being-name';
 import { BeingOrb, type BeingStatus } from './being-orb';
 import { beingTabs, destinations, showMoreFeatures } from './workspace-options';
 import { t } from '../../locales/app';
@@ -30,17 +31,6 @@ import { BeingComputer } from '../../home/components/being-computer';
 import { CloudData } from '../../home/components/cloud-data';
 import { t as privacyText } from '../../locales/privacy';
 import { BeingLibrary } from '../../home/components/home-library';
-
-const palettes = ['teal', 'indigo', 'clay', 'blue'] as const;
-const initials = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-
-function beingMonogram(name: string, id: string) {
-  let hash = 2166136261;
-  for (const character of id) hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619);
-  const palette = palettes[(hash >>> 0) % palettes.length];
-  const initial = initials.segment(name)[Symbol.iterator]().next().value?.segment;
-  return { initial, palette };
-}
 
 function RailButton({
   label,

@@ -1,6 +1,7 @@
 import { t } from './locales';
 import { TownClient, TOWN_ORIGIN, townRoute } from '../desktop/shared/town/client';
 import { TownLive } from '../desktop/shared/town/live';
+import { townDisplayName } from '../desktop/shared/town/identity';
 import type { TownServices, TownLiveState } from '../desktop/shared/town/types';
 import { readConnection, deploymentConnection, type WebConnection } from './connection';
 import { WebTownPairing } from './auto-pair';
@@ -10,11 +11,19 @@ import {
   townRequestURL,
   townCredentialKey,
   pairingPrompt,
+  type TownConnection,
 } from './town-connection';
 
 const KEY = 'town-web:town';
 type Credential = { token: string; beingId: string; display: string };
 const empty = (): Credential => ({ token: '', beingId: '', display: '' });
+
+// The phone layout does not start Town. Only use a saved pairing for this Being.
+export function savedTownName(target: TownConnection, beingId: string) {
+  const saved = readCredential(townCredentialKey(target)) as Partial<Credential> | null;
+  return saved?.beingId === beingId && saved.token ? townDisplayName(saved.display, beingId) : '';
+}
+
 export function createTownAPI(account?: WebConnection): { api: TownServices; dispose(): void } {
   const chatConnection = account ? () => account : readConnection;
   let credential = empty();

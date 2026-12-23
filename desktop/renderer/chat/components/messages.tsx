@@ -600,6 +600,11 @@ export function ChatMessages({
       instant && Number.isFinite(instant.getTime()) ? instant.toISOString() : undefined;
     const exactTime = fullMessageTime(info.time, info.fallbackTime);
     const shortTime = exactTime.match(/\d{1,2}:\d{2}/)?.[0];
+    const channel = item.attachmentViews?.[0]?.channel;
+    const sender =
+      item.role === 'being' && (!channel || channel === 'portal')
+        ? state.displayName || item.label
+        : item.label;
     return (
       <Fragment key={item.id}>
         {timeDivider}
@@ -651,7 +656,7 @@ export function ChatMessages({
                         tabIndex: 0,
                         role: 'group',
                         'aria-label': t('messageFrom', {
-                          value: item.role === 'user' ? t('you') : item.label,
+                          value: item.role === 'user' ? t('you') : sender,
                         }),
                         'aria-haspopup': 'menu',
                         'aria-keyshortcuts': shortcutAria(shortcuts().context.keys),

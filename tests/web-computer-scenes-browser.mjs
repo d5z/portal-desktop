@@ -110,8 +110,20 @@ try {
   await msg('主对话内容').waitFor();
   await msg('旧记录').waitFor();
   assert.equal(await msg('外部记录').count(), 0);
+  const chat = page.locator('.web-chat iframe');
+  const source = await chat.getAttribute('src');
+  const header = page.locator('#conversation-name');
+  assert.equal(await header.textContent(), 'Demo');
+  me.being.display_name = 'allen';
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await header.filter({ hasText: 'allen' }).waitFor();
+  assert.equal(await page.locator('.web-monogram').textContent(), 'a');
+  assert.equal(await page.locator('.being-profile h2').textContent(), 'allen');
+  assert.equal(await chat.getAttribute('src'), source);
   await page.locator('#web-tab-computer').click();
   await page.getByText('云电脑尚未创建', { exact: true }).waitFor();
+  await page.getByText('allen 的屏幕', { exact: true }).waitFor();
   assert.deepEqual(computerRequests, []);
   await button('创建并启动').click();
   await page.getByRole('region', { name: '电脑实时视口' }).waitFor();
@@ -144,6 +156,7 @@ try {
   await msg('旧记录').waitFor();
   assert.equal(await msg('新对话内容').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await header.textContent(), 'allen');
   await picker.click();
   await page.locator('[data-scene-id="' + other + '"]').click();
   await msg('新对话内容').waitFor();

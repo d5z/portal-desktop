@@ -47,6 +47,7 @@ export function WebRail({
   active,
   canReturnToMainChat,
   name,
+  initial,
   navigate,
   search,
   searchOpen,
@@ -56,6 +57,7 @@ export function WebRail({
   active: string;
   canReturnToMainChat: boolean;
   name: string;
+  initial: string;
   navigate(view: string): void;
   search(): void;
   searchOpen: boolean;
@@ -83,7 +85,7 @@ export function WebRail({
         title={canReturnToMainChat ? name : undefined}
         onClick={() => navigate('chat')}
       >
-        {Array.from(name.trim())[0]?.toUpperCase() || 'B'}
+        {initial}
       </button>
       <div className="web-rail-links">
         <button
@@ -294,6 +296,7 @@ export function MobileNavigation({
   select,
   create,
   name,
+  initial,
   online,
   busy,
 }: {
@@ -309,6 +312,7 @@ export function MobileNavigation({
   select(id: string): void;
   create?: () => void;
   name: string;
+  initial: string;
   online: boolean;
   busy: boolean;
 }) {
@@ -434,7 +438,7 @@ export function MobileNavigation({
             onClick={() => setMore(!more)}
           >
             <span className="drawer-avatar">
-              {Array.from(name)[0]}
+              {initial}
               <i className={'web-dot' + (online ? ' online' : '')} />
             </span>
             <span className="drawer-name">

@@ -41,6 +41,7 @@ const WebLibrary = lazy(() => import('./library'));
 export function HomePanel({
   signOut,
   connection,
+  beingName = connection.name,
   close,
   profile,
   details,
@@ -61,6 +62,7 @@ export function HomePanel({
   onSectionChange?(): void;
   details?: ReactNode;
   connection: WebConnection;
+  beingName?: string;
   close: () => void;
 }) {
   const [section, setSection] = useState<'profile' | 'library' | 'apps' | 'computer'>(
@@ -170,6 +172,7 @@ export function HomePanel({
           ) : me?.being && me.computer_enabled ? (
             <Computer
               key={connection.endpoint}
+              name={beingName}
               profile={me.being.id}
               account={me.user.id}
               initiallyUnprovisioned={me.lifecycle?.computer === 'unprovisioned'}
@@ -178,7 +181,7 @@ export function HomePanel({
             />
           ) : (
             <ComputerScreen
-              name={connection.name}
+              name={beingName}
               loading={!error && !me}
               status={error || (me ? t('noComputer') : t('connecting'))}
             >
@@ -404,12 +407,14 @@ function ComputerScreen({
 
 function Computer({
   signOut,
+  name,
   profile,
   account,
   initiallyUnprovisioned,
   connection,
 }: {
   signOut?: () => void;
+  name: string;
   profile: string;
   account: string;
   initiallyUnprovisioned: boolean;
@@ -595,7 +600,7 @@ function Computer({
   else if (data.computer) status = homeText('checkingComputerStatus');
   return (
     <ComputerScreen
-      name="Being"
+      name={name}
       running={running}
       loading={busy || !!pending || !!data?.waitingForStorage || (!data && !error)}
       status={status}

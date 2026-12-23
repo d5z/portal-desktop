@@ -569,6 +569,18 @@ export function createChatBridge(state: ChatState) {
           if (data.theme === 'light' || data.theme === 'dark') ui.theme(data.theme);
           return;
         }
+        case 'beings:display-name':
+          if (
+            !state.desktop &&
+            revision &&
+            typeof data.name === 'string' &&
+            data.name.trim() &&
+            data.name !== state.displayName
+          ) {
+            state.displayName = data.name;
+            state.changed();
+          }
+          return;
         case 'beings:shortcut-bindings':
           if (!state.host) receiveShortcutBindings(data.bindings);
           return;

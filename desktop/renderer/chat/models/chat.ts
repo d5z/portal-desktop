@@ -289,6 +289,8 @@ export class ChatState extends ChatEnvironment {
     this.changed();
   }
   name = this.params.get('name') || 'being';
+  // The Web shell can rename the profile without changing legacy scene or storage keys.
+  displayName?: string;
   soul: Soul = {};
   files: PendingAttachment[] = [];
   queued = 0;
