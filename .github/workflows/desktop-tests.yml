@@ -40,7 +40,7 @@ jobs:
       # Fork PRs have no signing key. These packages are test-only and never published.
       PORTAL_DESKTOP_MAC_LOCAL_TEST: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
           path: client
@@ -49,10 +49,10 @@ jobs:
       - name: Follow Heart Portal main from .gitmodules
         if: github.event_name != 'pull_request'
         run: git submodule update --init --remote -- heart-portal
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: client/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: pnpm
@@ -64,7 +64,7 @@ jobs:
       - name: Cache patched Windows Node build
         id: task-node-cache
         if: runner.os == 'Windows'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             client/output/node-*/node.exe
@@ -96,7 +96,7 @@ jobs:
         run: pnpm run test:all
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             client/output/node-*/node.exe
@@ -111,7 +111,7 @@ jobs:
           fi
       - name: Upload logs, JUnit, traces and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.os }}
           path: client/test-results/
@@ -130,17 +130,17 @@ jobs:
       PORTAL_DESKTOP_TEST_BACKGROUND: '1'
       PORTAL_DESKTOP_MAC_LOCAL_TEST: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           path: client
           persist-credentials: false
       - name: Follow Heart Portal main from .gitmodules
         run: git submodule update --init --remote -- heart-portal
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: client/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: pnpm
@@ -148,7 +148,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run package
       - run: node tests/app/electron-smoke.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-results-native-macos
