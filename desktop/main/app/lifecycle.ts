@@ -21,6 +21,7 @@ interface LifecycleOptions {
   resumeAfterFailedShutdown(): Promise<void>;
   cancelPairing(): void;
   closePluginSessions(): void;
+  closeComputerPreview(): void;
   recoverPlugins(): Promise<unknown> | undefined;
   matchesPlugin(pathname: string): boolean;
 }
@@ -201,7 +202,7 @@ export class DesktopLifecycle {
 
   private createWindow() {
     if (!this.windowReady || this.quitting || (this.window && !this.window.isDestroyed())) return;
-    const { shellURL, errorLog, closePluginSessions } = this.options;
+    const { shellURL, errorLog, closePluginSessions, closeComputerPreview } = this.options;
     const created = createMainWindow({
       shellURL,
       recoverPlugins: () => {
@@ -254,10 +255,14 @@ export class DesktopLifecycle {
       errorLog.info(`renderer-${level}`, message),
     );
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
-      if (isMainFrame && !inPlace) closePluginSessions();
+      if (isMainFrame && !inPlace) {
+        closeComputerPreview();
+        closePluginSessions();
+      }
     });
     window.webContents.on('render-process-gone', (_event, details) => {
       errorLog.report('renderer-gone', JSON.stringify(details));
+      closeComputerPreview();
       closePluginSessions();
     });
     window.on('unresponsive', () =>
@@ -267,5 +272,10 @@ export class DesktopLifecycle {
       errorLog.info('window-responsive', t('mainWindowRespondingAgain')),
     );
     window.webContents.on('destroyed', closePluginSessions);
+    window.webContents.on('destroyed', closeComputerPreview);
+    // Closing on macOS can hide the window without a native hide event.
+    window.on('close', closeComputerPreview);
+    window.on('hide', closeComputerPreview);
+    window.on('minimize', closeComputerPreview);
   }
 }

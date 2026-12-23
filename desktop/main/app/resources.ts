@@ -20,3 +20,11 @@ export function bundledPnpmCLI() {
     : path.join(app.getAppPath(), 'node_modules');
   return path.join(root, 'pnpm/bin/pnpm.mjs');
 }
+
+export function macWindowModule(): {
+  layoutWindowButtons(handle: Buffer): void;
+  configureFloatingWindow(handle: Buffer): void;
+  requestScreenCaptureAccess(): void;
+} {
+  return require(nativeResource('macos-window.node'));
+}

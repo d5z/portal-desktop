@@ -175,7 +175,7 @@
 
       &[data-copy-message='copied'] {
         color: var(--green, light-dark(#237a49, #79d69c));
-        background: color-mix(in srgb, currentColor 10%, transparent);
+        background: color-mix(in srgb, currentcolor 10%, transparent);
       }
     }
   }

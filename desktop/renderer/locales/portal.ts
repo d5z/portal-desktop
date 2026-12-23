@@ -1,6 +1,86 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  startingWindowPreview: {
+    en: 'Connecting to the {app} window…',
+    zh: '正在连接 {app} 窗口…',
+  },
+  unavailableWindowPreview: {
+    en: 'Live preview of {app} is unavailable.',
+    zh: '暂时无法实时预览 {app}',
+  },
+  pausedWindowPreview: {
+    en: 'Waiting for the {app} window to resume sharing…',
+    zh: '正在等待 {app} 窗口恢复共享…',
+  },
+  windowPreviewPermission: {
+    en: 'To preview {app}, check Screen Recording permission for Being.',
+    zh: '无法预览 {app}，请检查 Being 的录屏权限',
+  },
+  windowPreviewMissing: {
+    en: 'The selected {app} window is unavailable.',
+    zh: '选中的 {app} 窗口暂不可用',
+  },
+  windowPreviewProtected: {
+    en: 'This {app} window does not allow sharing.',
+    zh: '当前 {app} 窗口不允许共享',
+  },
+  windowPreviewLocked: {
+    en: 'Screen locked. Unable to preview {app}.',
+    zh: '屏幕已锁定，无法预览 {app}',
+  },
+  windowPreviewTimeout: {
+    en: 'Timed out waiting for the {app} window.',
+    zh: '等待 {app} 窗口画面超时',
+  },
+  windowPreviewDisconnected: {
+    en: 'The local preview of {app} disconnected.',
+    zh: '{app} 的本地预览连接已断开',
+  },
+  liveWindowPreview: { en: 'Live preview of {app}', zh: '{app} 的实时预览' },
+  stillWindowPreview: { en: 'Latest screenshot of {app}', zh: '{app} 的最新截图' },
+  windowPreviewStill: { en: 'Snapshot', zh: '截图' },
+  expandWindowPreview: { en: 'Enlarge window preview', zh: '放大窗口预览' },
+  shrinkWindowPreview: { en: 'Shrink window preview', zh: '收起窗口预览' },
+  revealPreviewApp: { en: 'View app', zh: '查看应用' },
+  closeWindowPreview: {
+    en: 'Close the preview and keep the task running',
+    zh: '关闭预览，继续执行任务',
+  },
+  macComputerPermissions: { en: 'Computer Use Permissions', zh: '本机操作授权' },
+  macComputerPermissionStatus: { en: 'macOS permissions for Being', zh: 'Being 的 macOS 权限' },
+  macComputerPermissionsHelp: {
+    en: 'In System Settings → Privacy & Security, enable Being under Accessibility or Screen & System Audio Recording as needed. If Being is missing, click + and add the copy of Being.app you are running. Reopen Being if prompted, then check again.',
+    zh: '在「系统设置 → 隐私与安全性」的「辅助功能」或「屏幕与系统音频录制」中按需启用 Being。若列表里没有 Being，点「+」添加当前运行的 Being.app。如系统要求，请重新打开 Being。完成后回到这里重新检查。',
+  },
+  checkComputerPermissions: { en: 'Check permissions', zh: '检查授权' },
+  checkComputerPermissionsAgain: { en: 'Check again', zh: '重新检查' },
+  macAccessibility: { en: 'Accessibility', zh: '辅助功能' },
+  macAccessibilityHelp: {
+    en: 'Read app controls, click and type.',
+    zh: '读取应用控件、点击和输入。',
+  },
+  macScreenRecording: { en: 'Screen Recording', zh: '屏幕录制' },
+  macScreenRecordingHelp: {
+    en: 'Preview the selected window locally during a task. Being can also share individual screenshots with the model.',
+    zh: '操作期间在本机实时预览目标窗口。Being 也可将单张窗口截图发给模型。',
+  },
+  macPermissionReady: { en: 'Available', zh: '可用' },
+  macPermissionInactive: { en: 'Unavailable', zh: '尚不可用' },
+  macPermissionUnknown: { en: 'Status unknown', zh: '状态未知' },
+  requestMacComputerPermission: { en: 'Request {permission}', zh: '申请{permission}' },
+  macComputerPermissionsUnavailable: {
+    en: 'Computer use is unavailable in this copy of Being.',
+    zh: '当前版本的 Being 无法使用本机操作。',
+  },
+  macComputerPermissionsScreenLocked: {
+    en: 'Unlock your Mac before requesting permissions.',
+    zh: '请先解锁 Mac，再申请权限。',
+  },
+  macComputerPermissionsFailed: {
+    en: 'Could not check or request permissions. Try checking again.',
+    zh: '无法检查或申请授权，请重新检查。',
+  },
   connectThisComputerSoBeingCan: {
     en: 'Connect this computer so Being can use files, commands, and tools.',
     zh: '连接这台电脑，供 Being 使用文件、命令和工具。',

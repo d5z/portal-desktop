@@ -1,10 +1,14 @@
 import { ClientCapabilityRuntime } from '../capabilities/runtime';
+import { PortalComputer } from '../computer/capability';
+import { computerDriver } from '../computer/native';
+import { ComputerPreview } from '../computer/preview';
+import { nativeResource } from './resources';
 import { workCapability } from '../work/capability';
 import { contextCapability } from '../chat/context-capability';
 import { pluginCapability } from '../plugins/capability';
 import { t } from '../locales/chat';
 import { sendDesktopEvent } from './events';
-import { app, shell, type BrowserWindow } from 'electron';
+import { app, powerMonitor, shell, type BrowserWindow } from 'electron';
 import { authorizeCapability } from '../capabilities/policy';
 import { trashFile } from '../chat/file-trash';
 import path from 'node:path';
@@ -23,6 +27,8 @@ import { ToolApproval, type ApprovalPrompt } from '../chat/tool-approval';
 
 export async function createDesktopCommands(options: {
   chatCacheScope(endpoint: string): string;
+  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined;
+  superviseComputerTask(): boolean;
   approvalContext?(
     endpoint: string,
     taskId: string,
@@ -103,12 +109,48 @@ export async function createDesktopCommands(options: {
       return approvalDialogs.request({ ...input, taskTitle, sceneId });
     },
   );
+  const driver = computerDriver(nativeResource());
+  const preview = new ComputerPreview(
+    (frame) => {
+      const window = getWindow();
+      if (!window || window.isDestroyed()) return;
+      const canPublish =
+        !window.webContents.isDestroyed() &&
+        (!frame ||
+          (window.isVisible() &&
+            !window.isMinimized() &&
+            frame.endpoint === store.connection?.endpoint &&
+            frame.sceneId === chatSessions?.current(frame.endpoint).scene_id));
+      if (canPublish) sendDesktopEvent(window.webContents, 'beings:computer-preview', frame);
+    },
+    process.platform === 'darwin' ? driver?.watchWindow.bind(driver) : undefined,
+    (entry) => errorLog.info('computer-preview', JSON.stringify(entry)),
+  );
+  const computer =
+    driver &&
+    chatSessions &&
+    new PortalComputer(
+      driver,
+      toolApproval,
+      ({ endpoint, sceneId }) =>
+        endpoint === store.connection?.endpoint &&
+        chatSessions.current(endpoint).scene_id === sceneId,
+      () => store.settings.allowExec,
+      preview,
+      {
+        turn: options.computerTurn,
+        superviseTask: options.superviseComputerTask,
+      },
+    );
   const scene = createSceneCapability(
     chatSessions,
     exclusive,
     () => store.connection?.endpoint,
     (endpoint, open, activeChanged) => {
-      if (activeChanged) options.closePluginSessions();
+      if (activeChanged) {
+        computer?.close();
+        options.closePluginSessions();
+      }
       const window = getWindow();
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
         sendDesktopEvent(window.webContents, 'beings:chat-sessions-changed', endpoint, open);
@@ -139,9 +181,10 @@ export async function createDesktopCommands(options: {
           clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) }),
         ),
         pluginCapability(plugins),
+        ...(computer ? [computer.capability()] : []),
       ],
       async (context, plan) => {
-        await authorizeCapability(context, plan, toolApproval, {
+        const decision = await authorizeCapability(context, plan, toolApproval, {
           allowExec: store.settings.allowExec,
           permissionMode: permissionMode(store.settings.permissionMode),
         });
@@ -149,6 +192,7 @@ export async function createDesktopCommands(options: {
           throw new Error(t('connectionChanged'));
         if (plan.effect === 'execute' && !store.settings.allowExec)
           throw new Error(t('executionDisabled'));
+        return decision;
       },
     ),
   );
@@ -157,13 +201,30 @@ export async function createDesktopCommands(options: {
   } catch (error) {
     startupNotice = errorLog.report('client-commands', error, t('couldNotStartTheChatHistory'));
   }
+  const releaseComputer = () => computer?.close();
+  if (computer) {
+    powerMonitor.on('lock-screen', releaseComputer);
+    powerMonitor.on('suspend', releaseComputer);
+  }
   app.once('will-quit', () => {
+    if (computer) {
+      powerMonitor.off('lock-screen', releaseComputer);
+      powerMonitor.off('suspend', releaseComputer);
+      releaseComputer();
+    }
     clientContext.close();
     void clientCommands.close().catch((error) => errorLog.report('client-commands-close', error));
   });
   return {
     approvalDialogs,
-    invalidateCalls: () => clientCommands.invalidate(),
+    preview,
+    releaseComputer,
+    endComputerTask: (endpoint: string, taskId: string) => computer?.endTask(endpoint, taskId),
+    revokeComputerApprovals: () => computer?.revokeApprovals(),
+    invalidateCalls: () => {
+      computer?.close();
+      clientCommands.invalidate();
+    },
     confirmOperation: (input: ApprovalPrompt) =>
       toolApproval.confirm({ ...input, focusDialog: true }),
     startupNotice,

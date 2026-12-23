@@ -13,6 +13,8 @@ export async function authorizeCapability(
   if (plan.effect === 'execute' && (!plan.allowExec || !settings.allowExec))
     throw new Error(t('executionDisabled'));
   const supervised = settings.permissionMode === 'supervised';
+  if (plan.businessConfirmation === 'domain')
+    return !supervised && !plan.supervised ? ('full-access' as const) : undefined;
   if (!supervised && !plan.supervised) return;
   if (supervised && plan.businessConfirmation) return;
   const { tool } = plan;

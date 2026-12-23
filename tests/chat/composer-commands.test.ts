@@ -282,19 +282,210 @@ it('includes the document guide only in the request and preserves the visible co
 });
 
 it('resolves cloud computer aliases and adds its guide only to the request', () => {
-  for (const name of ['computer', '云电脑', '电脑', 'cloud']) {
-    expect(parseComposerCommands(`/${name} 生成表格`).commands).toEqual(['computer']);
+  for (const name of ['cloud', 'CLOUD', '云电脑', '电脑']) {
+    expect(parseComposerCommands(`/${name} 生成表格`).commands).toEqual(['cloud']);
   }
-  expect(matchingComposerCommands('云电脑').map(command => command.id)).toEqual(['computer']);
-  const text = insertComposerCommand('生成表格', 'computer');
+  expect(matchingComposerCommands('云电脑').map(command => command.id)).toEqual(['cloud']);
+  expect(insertComposerCommand('/clo', 'cloud')).toBe('/cloud ');
+  const text = insertComposerCommand('生成表格', 'cloud');
+  expect(text).toBe('/cloud 生成表格');
   const request = composerGuide(text, false);
   expect(request).toContain('https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');
   expect(request).not.toContain('Intelligent UI Beta');
   expect(request).not.toContain('[客户端');
-  expect(request).not.toContain('/computer 生成表格');
-  const combined = composerGuide('/doc /computer 生成报告', false);
+  expect(request).not.toContain(text);
+  expect(request).not.toContain('portal_computer');
+  const combined = composerGuide('/doc /cloud 生成报告', false);
   expect(combined).toContain('文档指南');
   expect(combined).toContain('云电脑指南');
+});
+
+it('keeps earlier computer command labels in history only', () => {
+  expect(parseComposerCommands('/doc /computer 生成报告', 'history')).toEqual({
+    prefix: '/doc /computer ', commands: ['doc', 'cloud'], rest: '生成报告',
+  });
+  expect(parseComposerCommands('/电脑操作 查看标题', 'history').commands).toEqual(['computer-use']);
+  expect(parseComposerCommands('/computer use 查看标题', 'history').commands).toEqual(['computer-use']);
+  for (const text of ['/computer', '/computer 生成报告', '/computer u', '/computer use-cases']) {
+    expect(parseComposerCommands(text).commands).toEqual([]);
+    expect(composerGuide(text, false)).toBe('');
+  }
+});
+
+it('completes /computer use on desktop without suggesting the cloud command', () => {
+  const text = '/computer use 在浏览器查看标题';
+  expect(parseComposerCommands(text)).toEqual({
+    commands: ['computer-use'], rest: '在浏览器查看标题', prefix: '/computer use ',
+  });
+  expect(parseComposerCommands('/Computer Use').commands).toEqual(['computer-use']);
+  expect(parseComposerCommands('/本机操作 查看标题').commands).toEqual(['computer-use']);
+  expect(matchingComposerCommands('本机').map(({ id }) => id)).toEqual(['computer-use']);
+  expect(matchingComposerCommands('computer').map(({ id }) => id)).toEqual(['computer-use']);
+  expect(matchingComposerCommands('computer', false)).toEqual([]);
+  expect(parseComposerCommands('解释 /computer use').commands).toEqual([]);
+  expect(composerCommandQuery('/computer us')).toBe('computer us');
+  expect(composerCommandQuery('/computer use')).toBeNull();
+  expect(matchingComposerCommands('computer us').map(({ id }) => id)).toEqual(['computer-use']);
+  expect(matchingComposerCommands('computer us', false)).toEqual([]);
+  expect(availableComposerCommands(true, false, false).map(({ id }) => id)).not.toContain('computer-use');
+  expect(insertComposerCommand('/computer u', 'computer-use')).toBe('/computer use ');
+  expect(insertComposerCommand('在浏览器查看标题', 'computer-use')).toBe(text);
+  expect(composerGuide('/computer use', false)).toBe('');
+  expect(composerGuide(text, false)).toContain('portal_computer operation=computer.batch input_json=');
+  expect(composerGuide(text, false)).toContain('portal_client capability=computer operation=computer.batch');
+  const delegated = '/subagent /computer use 查看当前标签页';
+  expect(parseComposerCommands(delegated).commands).toEqual(['subagent', 'computer-use']);
+  expect(composerGuide(delegated, false)).toContain('内置 Pi 子任务');
+  expect(composerGuide(delegated, false)).not.toContain('portal_client');
+  expect(composerGuide(delegated, false)).toContain('只用 portal_computer');
+  expect(composerGuide(delegated, false)).not.toContain('云电脑指南');
+  expect(composerGuide(text, false)).toContain('snapshot_id');
+  expect(composerGuide(text, false)).not.toContain('云电脑指南');
+});
+
+it.each(['', '/subagent '])('keeps %scomputer batch instructions and a valid example inline', prefix => {
+  const guide = composerGuide(prefix + '/computer use 检查已有草稿', false);
+  const portal = portalGuide({
+    scene_id: 'room',
+    scene_meta: { client: 'desktop', scene_label: 'Room', portal_name: '测'.repeat(128), portal_status: 'running' },
+  });
+  expect(fitsInlineGuide(portal + '\n' + guide)).toBe(true);
+  const example = /operation=computer\.batch input(?:_json)?='?(\{.*?\]\})/.exec(guide);
+  expect(JSON.parse(example![1])).toEqual({steps:[{operation:'observe',input:{app:'<应用>'}}]});
+  const [batch, extra] = guide.split('\n');
+  expect(batch).toContain('每批合并1–8步');
+  expect(guide).not.toContain('portal_computer {}');
+  expect(batch).toContain('snapshot_id/screenshot仅顶层');
+  expect(batch).toContain('无快照只读可换app');
+  expect(batch).toContain('动作需快照或首步observe+app锁窗，续读同批只传query等过滤项');
+  expect(batch).toContain('目标最后查，matches仅取证，动作只用末页snapshot.elements');
+  expect(batch).toContain('已聚焦免focus');
+  expect(batch).toContain('看steps/action，缺证据再查');
+  expect(batch).toContain('勿重跑整批');
+  expect(batch).toContain('Mac后台优先，按需自动切窗');
+  expect(batch).toContain('核对收件人和草稿，已有即停');
+  expect(batch).toContain('勿覆盖、全选、回车或发送');
+  expect(batch).toContain('if_empty:true');
+  expect(batch).toContain('action.draftStatus为verified（全文一致）或preserved（原稿未改）即停');
+  expect(batch).toContain('unconfirmed只读核对，勿重输');
+  expect(extra).toContain('单步snapshot_id加query查、offset翻页或element读子树');
+  expect(extra).toContain('subtreeRoots只读');
+  expect(extra).toContain('失焦或text_mismatch重读');
+  expect(extra).toContain('window_not_found查computer.windows');
+  expect(extra).toContain('仅Mac无可读窗且无指定窗/快照用app+foreground:true重开一次');
+  expect(guide).not.toContain('activate:true');
+});
+
+it.each(['https://fixture.test/chat.html', 'beings://chat/?home_session=fixture'])(
+  'keeps local computer actions out of Web and Home requests (%s)',
+  async locationUrl => {
+    vi.stubGlobal('location', new URL(locationUrl));
+    vi.stubGlobal('parent', {});
+    const fetch = vi.fn(async () => Response.json({}));
+    vi.stubGlobal('fetch', fetch);
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      state.draft = '/computer use 查看浏览器';
+      await runtime.send(state.draft);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(fetch.mock.calls).toEqual([]);
+      expect(state.draft).toBe('/computer use 查看浏览器');
+      expect(state.items.some(item => item.kind === 'message' && item.role === 'system' &&
+        item.text.includes('桌面对话'))).toBe(true);
+    } finally { runtime.dispose(); }
+  },
+);
+
+it.each([
+  ['beings://chat/?scene_id=a', undefined, '/subagent /cloud use /computer as input'],
+  ['https://fixture.test/?scene_id=a', undefined, '/subagent /cloud use /computer as input'],
+  ['beings://chat/?scene_id=a', 2, '/subagent /computer use /computer as input'],
+] as const)('restores the queued computer target on %s (command version %s)', async (url, commandVersion, expected) => {
+  vi.stubGlobal('location', new URL(url));
+  vi.stubGlobal('parent', {});
+  const row = { endpoint: 'fixture', scene: { sceneId: 'a' }, files: [], createdAt: Date.now() };
+  const accepted = '/computer use Chrome to check the title';
+  vi.mocked(SceneQueueStore.prototype.read).mockResolvedValueOnce([
+    { ...row, id: 'uncertain', text: accepted, phase: 'sending' },
+    { ...row, id: 'queued', text: '/subagent /computer use /computer as input', phase: 'queued', commandVersion },
+  ]);
+  const posted: { message: string; scene_meta: { guide: string } }[] = [];
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    switch (new URL(input).pathname) {
+      case '/api/history': return Response.json({ messages: [
+        { seq: 1, role: 'user', scene_id: 'a', content: accepted, at: new Date(row.createdAt).toISOString() },
+      ] });
+      case '/api/stream/active': return new Response(null, { status: 204 });
+      case '/api/chat/stream':
+        posted.push(JSON.parse(String(init?.body)));
+        return new Response('event: message_stop\ndata: {}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+      default: return Response.json({ sbs_enabled: false });
+    }
+  });
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await runtime.start();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(SceneQueueStore.prototype.write).toHaveBeenCalledWith('uncertain');
+    expect(posted.map(item => item.message)).toEqual([expected]);
+    const guide = posted[0].scene_meta.guide;
+    expect(guide.includes('portal_computer')).toBe(commandVersion === 2);
+    expect(guide.includes('云电脑指南')).toBe(commandVersion === undefined);
+  } finally { runtime.dispose(); }
+});
+
+it.each([
+  ['beings://chat/?scene_id=a', '/computer use', '填写应用'],
+  ['beings://chat/?scene_id=a', '/cloud /computer use 查看标题', '只保留一个命令'],
+  ['https://fixture.test/?scene_id=a', '/computer use 查看标题', '桌面对话'],
+  ['beings://chat/?scene_id=a&home_session=fixture', '/computer use 查看标题', '桌面对话'],
+])('preserves the queued message when the edit is invalid on %s (%s)', async (url, edit, reason) => {
+  vi.stubGlobal('location', new URL(url));
+  vi.stubGlobal('parent', {});
+  vi.stubGlobal('fetch', async () => new Response(new ReadableStream()));
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await runtime.send('hold');
+    await runtime.send('original');
+    const item = state.items.find((entry): entry is Message => entry.kind === 'message' && !!entry.queued)!;
+    const write = vi.mocked(SceneQueueStore.prototype.write);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ text: 'original', commandVersion: 2 }));
+    write.mockClear();
+    expect(await item.editQueued!(edit)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(item.text).toBe('original');
+    expect(item.queueNotice).toContain(reason);
+    expect(await item.editQueued!('/cloud 查看标题')).toBe(true);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ text: '/cloud 查看标题' }));
+    expect(item.queueNotice).toBeUndefined();
+  } finally { runtime.dispose(); }
+});
+
+it.each(['network', 'service'])('does not repost an uncertain Computer use turn (%s)', async failure => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=a'));
+  vi.stubGlobal('parent', {});
+  const posted: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    switch (new URL(url).pathname) {
+      case '/api/history': return Response.json({ messages: [] });
+      case '/api/stream/active': return new Response(null, { status: 204 });
+      case '/api/chat/stream':
+        posted.push(JSON.parse(String(init?.body)).message);
+        if (failure === 'network') throw new TypeError('Network disconnected');
+        return new Response('Unavailable', { status: 503 });
+      default: return Response.json({ sbs_enabled: false });
+    }
+  }));
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  const request = '/computer use 查看浏览器';
+  try {
+    await runtime.start();
+    await runtime.send(request);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(posted).toEqual([request]);
+    expect(state.items.some(item => item.kind === 'message' &&
+      item.text.includes('发送结果待确认') && !item.retry)).toBe(true);
+  } finally { runtime.dispose(); }
 });
 
 it('combines guides separately from the original command text', () => {

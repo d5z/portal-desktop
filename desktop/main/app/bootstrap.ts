@@ -91,6 +91,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const { userData, shellURL } = options;
   const connectorNetwork = new ConnectorNetwork(shellURL);
   let closePluginSessions = () => {};
+  let closeComputerPreview = () => {};
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -148,6 +149,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     resumeAfterFailedShutdown,
     cancelPairing: () => cancelTownPairing?.(),
     closePluginSessions: () => closePluginSessions(),
+    closeComputerPreview: () => closeComputerPreview(),
     recoverPlugins: () => dshPlugins?.disableAll(),
     matchesPlugin: (pathname) => Boolean(dshPlugins?.matches(pathname)),
     finishServices: () => {
@@ -464,6 +466,9 @@ export function createDesktopApplication(options: DesktopOptions) {
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () =>
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
+      computerTurn: (endpoint, sceneId) => proxy.computerTurn(endpoint, sceneId),
+      superviseComputerTask: () =>
+        agentBridge.permissionSettings('internal').permission === 'supervised',
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
       chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
       approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
@@ -481,6 +486,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
+    closeComputerPreview = () => commands.preview.close();
     workNetwork.chooseFiles = async (mode, title) => {
       showWindow();
       const images: Record<string, string> = {
@@ -560,6 +566,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       errorLog,
     });
     registerConfirmationIpc(handle, () => lifecycle.window);
+    handle('beings:computer-preview-control', (id, action) => commands.preview.control(id, action));
     handle('beings:work-session-directory', (endpoint, sceneId, executor, projectId) =>
       workNetwork.prepareSessionDirectory(endpoint, sceneId, executor, projectId),
     );
@@ -629,6 +636,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     homeChat = desktopHome.chat;
     homeWeb = (args, signal) => desktopHome.webTools.execute(args, signal);
     registerShellIpc({
+      revokeComputerApprovals: commands.revokeComputerApprovals,
       handle,
       exclusive,
       directory,
@@ -640,7 +648,9 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
       browser: () => lifecycle.browser,
     });
-    desktopNotifications.registerIpc(handle, exclusive);
+    desktopNotifications.registerIpc(handle, exclusive, (endpoint, sceneId) => {
+      proxy.endComputerTurn(endpoint, sceneId);
+    });
     desktopHome.home.collectFeedbackLogs = registerDiagnosticsIpc({
       handle,
       directory,
@@ -679,7 +689,10 @@ export function createDesktopApplication(options: DesktopOptions) {
       handle,
       exclusive,
       () => portalController.notice,
-      () => closePluginSessions(),
+      () => {
+        commands.releaseComputer();
+        closePluginSessions();
+      },
     );
     registerPortalIpc({
       handle,
@@ -800,6 +813,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       proxy,
       chatSessions,
       onSubagentAvailable: collectWork,
+      onSubagentFinished: commands.endComputerTask,
       window: () => lifecycle.window,
       publishPluginEvent: (topic) => publishPluginEvent(topic),
     });

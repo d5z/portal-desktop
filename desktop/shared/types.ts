@@ -64,7 +64,7 @@ export interface DesktopAPI
   home?: import('./home/api').HomeAPI;
   dshPlugins?: import('./plugins/dsh').DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
-  answerToolApproval?(id: string, allowed: boolean): Promise<void>;
+  answerToolApproval?(id: string, allowed: boolean | 'allow-turn'): Promise<void>;
   prepareWorkSessionDirectory?(
     endpoint: string,
     sceneId: string,

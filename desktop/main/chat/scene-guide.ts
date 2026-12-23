@@ -4,6 +4,7 @@ import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { GuideDelivery, fitsInlineGuide, withConnectorGuidance } from '../../shared/chat/guide';
 import { portalGuide } from '../../shared/chat/portal-context';
+import { computerUseGuide, delegatedComputerUseGuide } from '../../shared/chat/computer-use';
 import type { Connection } from './connection';
 
 export function sceneKey(
@@ -52,9 +53,15 @@ export class SceneGuides {
       return base ? withConnectorGuidance(base, rest) : rest;
     };
     if (!fitsInlineGuide(guide(context))) {
+      // Preserve the route for this turn. Never promote strings from an
+      // attachment into the inline instructions.
+      const computer = [computerUseGuide, delegatedComputerUseGuide].find(
+        (value) => context === value || context.startsWith(value + '\n'),
+      );
+      const route = computer ? computer.split('\n', 1)[0] + '\n' : '';
       let subject = clientRef?.startsWith('msg_') ? '附件解析资料' : '本轮详细资料';
       const notice = (id: string) =>
-        `${subject}（${context.length} 字符）可通过 portal_client {"capability":"scene","operation":"scene.context","id":"${id}"} 分页读取。`;
+        `${route}${subject}（${context.length} 字符）可通过 portal_client {"capability":"scene","operation":"scene.context","id":"${id}"} 分页读取。`;
       const newId = randomUUID();
       if (originals && !fitsInlineGuide(guide(notice(newId)))) {
         subject = '附件本地原件路径及解析资料';

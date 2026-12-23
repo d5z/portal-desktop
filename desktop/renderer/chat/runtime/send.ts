@@ -243,6 +243,7 @@ export function createMessageSender(
     guide: string,
     body: string,
     webImageRef?: string,
+    computerRequest = false,
   ) {
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
@@ -348,7 +349,7 @@ export function createMessageSender(
         spliceMsg,
         files,
         guide,
-        !!sendOptions.attachmentDelivery,
+        !!sendOptions.attachmentDelivery || computerRequest,
         localMessage,
       );
       return;
@@ -357,7 +358,11 @@ export function createMessageSender(
     if (!sendOptions.attachmentDelivery && !lifetime.aborted && failure !== 'cancelled') {
       const failureHint = sendFailureHint(failure, res.status);
       addMessageNotice(
-        failureHint ? '⚠ ' + failureHint : t('serviceUnavailableWarning'),
+        computerRequest && res.status >= 500
+          ? t('deliveryUnconfirmedCheckHistory')
+          : failureHint
+            ? '⚠ ' + failureHint
+            : t('serviceUnavailableWarning'),
         localMessage,
       );
     }
@@ -386,6 +391,8 @@ export function createMessageSender(
     if (hint === null) return;
     const guide = [hint, sendOptions.attachmentContext?.guide].filter(Boolean).join('\n');
     const msg = (text || '').trim();
+    const { commands } = parseComposerCommands(msg);
+    const computerRequest = commands.includes('computer-use');
     const filesToSend = filesOverride ?? composer.snapshot();
     if (!msg && !filesToSend.length && !sendOptions.attachmentContext) return;
     const sendingScene = { ...state.currentScene };
@@ -425,7 +432,7 @@ export function createMessageSender(
     }
     // A queued message can be promoted while the previous reply awaits history.
     if (turn.streaming || turn.pendingReply) {
-      await spliceSend(msg, filesToSend, sendOptions, guide, body, webImageRef);
+      await spliceSend(msg, filesToSend, sendOptions, guide, body, webImageRef, computerRequest);
       return;
     }
     // A new turn supersedes the previous terminal activity marker. Keep the
@@ -506,14 +513,15 @@ export function createMessageSender(
     const workRequest =
       !homeChat &&
       !sendOptions.attachmentDelivery &&
-      (sendOptions.workDispatch ||
-        parseComposerCommands(msg).commands.includes('work') ||
-        msg.includes('beings://work/'));
-    const reconcileWork = () => {
+      (sendOptions.workDispatch || commands.includes('work') || msg.includes('beings://work/'));
+    const reconcileUnconfirmed = () => {
       turn.pendingReply = null;
       stopCatchUpWatcher();
-      options.onWorkUncertain?.(sendingScene.sceneId);
-      addMessageNotice(t('submissionUnconfirmed'), localMessage);
+      if (workRequest) options.onWorkUncertain?.(sendingScene.sceneId);
+      addMessageNotice(
+        t(workRequest ? 'submissionUnconfirmed' : 'deliveryUnconfirmedCheckHistory'),
+        localMessage,
+      );
       releasePost();
     };
     try {
@@ -530,7 +538,7 @@ export function createMessageSender(
           body,
           signal: sendController.signal,
         },
-        !sendOptions.attachmentDelivery && !homeChat && !workRequest,
+        !sendOptions.attachmentDelivery && !homeChat && !workRequest && !computerRequest,
         () => {
           removeThinkingIndicator();
           showFetchRetryStatus(localMessage);
@@ -548,8 +556,13 @@ export function createMessageSender(
         clearFetchRetryStatus();
         return releasePost();
       }
-      if (workRequest && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted)
-        return reconcileWork();
+      if (
+        !sendOptions.attachmentDelivery &&
+        (workRequest || computerRequest) &&
+        !(e instanceof Error && e.name === 'AbortError') &&
+        !lifetime.aborted
+      )
+        return reconcileUnconfirmed();
       if (homeChat && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted) {
         if (turn.pendingReply) turn.pendingReply.phase = 'reply';
         releasePost();
@@ -605,7 +618,8 @@ export function createMessageSender(
       turn.pendingReply = null;
       return releasePost();
     }
-    if (workRequest && res.status >= 500) return reconcileWork();
+    if (!sendOptions.attachmentDelivery && (workRequest || computerRequest) && res.status >= 500)
+      return reconcileUnconfirmed();
     setStatus('thinking');
 
     if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
@@ -646,7 +660,7 @@ export function createMessageSender(
       msg,
       filesToSend,
       guide,
-      !!sendOptions.attachmentDelivery,
+      !!sendOptions.attachmentDelivery || computerRequest,
       localMessage,
     );
   }
@@ -656,7 +670,7 @@ export function createMessageSender(
     msg: string,
     filesToSend: Attachment[],
     guide: string,
-    attachmentAccepted = false,
+    recoverFromHistory = false,
     requestBubble?: Message | null,
   ) {
     let handedOff = false;
@@ -669,7 +683,7 @@ export function createMessageSender(
       }
       handedOff = result === 'handed_off';
     } catch (e) {
-      handleStreamError(e, msg, filesToSend, guide, requestBubble, attachmentAccepted);
+      handleStreamError(e, msg, filesToSend, guide, requestBubble, recoverFromHistory);
     } finally {
       if (!handedOff) {
         options.finishRoutes?.();
@@ -684,7 +698,7 @@ export function createMessageSender(
     filesToSend: Attachment[],
     guide: string,
     requestBubble?: Message | null,
-    attachmentAccepted = false,
+    recoverFromHistory = false,
   ) {
     clearFetchRetryStatus();
     removeThinkingIndicator();
@@ -695,7 +709,7 @@ export function createMessageSender(
       hideActivity();
       return;
     }
-    if (attachmentAccepted && !turn.stopped) {
+    if (recoverFromHistory && !turn.stopped) {
       if (transcript.message && transcript.message.persistedFrom !== 'final')
         transcript.message.interim = true;
       finalizePartialBubble();

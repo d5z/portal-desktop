@@ -1,6 +1,59 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  computerControl: { en: 'Use this computer', zh: '本机操作' },
+  computerBatchRead: {
+    en: 'Allow Being to read the listed windows in one batch? Review all steps in the details.',
+    zh: '允许 Being 一次读取以下窗口吗？可在详情中核对每步参数。',
+  },
+  computerBatchActions: {
+    en: 'Allow all listed steps on this window and share the resulting controls with Being? The window may come forward. Review all steps and text in the details.',
+    zh: '允许在同一窗口执行以下全部步骤并将结果发给 Being 吗？必要时会切到前台。请在详情中核对每步操作和输入内容。',
+  },
+  computerBackgroundLaunch: {
+    en: 'Allow Being to start the app in the background? Some apps show their own window on startup.',
+    zh: '允许 Being 在后台启动应用吗？部分应用启动时会自行显示窗口。',
+  },
+  computerOpenWindow: {
+    en: 'Allow Being to read this app in the background and reopen its window only if no window is readable?',
+    zh: '允许 Being 在后台读取应用，并在没有可读窗口时重新打开窗口吗？',
+  },
+  computerAutomaticFocus: {
+    en: 'Allow this action and share the resulting controls with Being? Portal works in the background and automatically switches to the target window when focus is required.',
+    zh: '允许执行这一步并将操作后的控件内容发给 Being 吗？Portal 优先在后台操作，需要焦点时会自动切换到目标窗口。',
+  },
+  computerForeground: {
+    en: 'Allow Being to bring this window forward, perform the action and read back its controls?',
+    zh: '允许 Being 将目标窗口切到前台、执行这一步并读取操作后的控件内容吗？',
+  },
+  computerPermissionRequest: {
+    en: 'Allow Being to request this macOS permission? You decide whether to grant it in System Settings.',
+    zh: '允许 Being 发起这项 macOS 权限请求吗？是否授权由你在系统设置中决定。',
+  },
+  computerShareScreenshot: {
+    en: 'This also shares a screenshot of the target window with Being. Check for private content first.',
+    zh: '这一步还会将目标窗口的截图发给 Being，请先检查窗口中的隐私信息。',
+  },
+  computerLivePreview: {
+    en: 'With Screen Recording access, the selected window appears live at the top right of this chat. The live feed stays on this device.',
+    zh: '已授权屏幕录制时，对话右上角会实时预览目标窗口。实时画面仅在本机显示。',
+  },
+  computerClipboard: {
+    en: 'The text may temporarily replace the clipboard and appear in clipboard history.',
+    zh: '输入内容可能临时写入系统剪贴板并出现在剪贴板历史中。',
+  },
+  computerSystemShortcut: {
+    en: 'This system shortcut may close an app, delete data or end your session. Check the keys first.',
+    zh: '此系统快捷键可能关闭应用、删除数据或结束会话，请核对按键。',
+  },
+  computerShareControls: {
+    en: 'Allow this Being to read the requested apps, window titles or controls on this computer?',
+    zh: '允许当前 Being 读取所请求的本机应用、窗口标题或控件内容吗？',
+  },
+  computerPerformAction: {
+    en: 'Allow this action and share the resulting window controls with this Being? Check the target and any changes.',
+    zh: '允许执行这一步并将操作后的窗口控件内容发给当前 Being 吗？请核对目标和操作影响。',
+  },
   approvalCancelled: {
     en: 'Approval was canceled. The operation did not run.',
     zh: '审批调用已取消，操作未执行',

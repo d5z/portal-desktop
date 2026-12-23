@@ -8,8 +8,14 @@ export function assertPortalPermissionModes(help) {
   }
 }
 
+export function assertDesktopProtocols(protocols) {
+  if (protocols?.capabilityProtocol !== 2 || protocols.computerProtocol !== 1 ||
+      (process.platform === 'darwin' && protocols.nativeComputerProtocol !== 1))
+    throw new Error('Bundled Portal is missing the required desktop computer protocol. Run pnpm run build:portal.');
+}
+
 export function checkPortalCapabilities(binary) {
-  assertPortalPermissionModes(execFileSync(binary, ['--help'], {
-    encoding: 'utf8', timeout: 15000, windowsHide: true,
-  }));
+  const options = { encoding: 'utf8', timeout: 15000, windowsHide: true, stdio: 'pipe' };
+  assertPortalPermissionModes(execFileSync(binary, ['--help'], options));
+  assertDesktopProtocols(JSON.parse(execFileSync(binary, ['--desktop-protocols'], options)));
 }

@@ -14,9 +14,9 @@ export const beingTabs = localized(
     ] as const,
 );
 
-export const destinations = localized(
-  () =>
-    ([
+export const destinations = localized(() =>
+  (
+    [
       ['bonfire', commonText('bonfire'), 'rail-bonfire'],
       ['firesides', commonText('fireside'), 'rail-firesides'],
       ['mail', commonText('directMessages'), 'rail-mail'],
@@ -27,5 +27,6 @@ export const destinations = localized(
       ['announcements', commonText('announcements'), 'rail-announcements'],
       ['contacts', commonText('contacts'), 'rail-contacts'],
       ['town', t('townSquare'), 'rail-town'],
-    ] as const).filter(([view]) => showTownEntry(view)),
+    ] as const
+  ).filter(([view]) => showTownEntry(view)),
 );

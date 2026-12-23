@@ -25,6 +25,7 @@ export function ChatComposer({
   queueEdit,
   loadWorkTitles,
   workReference,
+  computerUse = state.desktop && !state.params.has('home_session'),
   syncDraft = false,
   ...props
 }: Omit<RichComposerProps, 'value' | 'onChange'> & {
@@ -34,6 +35,7 @@ export function ChatComposer({
   queueEdit?: { text: string; onChange: (text: string) => void };
   loadWorkTitles?: (refresh: boolean) => Promise<Record<string, string>>;
   workReference?: WorkReferencePresentation;
+  computerUse?: boolean;
 }) {
   useModel(state);
   const presentWorkReference = useRef(workReference);
@@ -43,8 +45,9 @@ export function ChatComposer({
       composerEditorExtensions(
         (href) => presentWorkReference.current?.(href),
         () => state.canRequestFeedback,
+        computerUse,
       ),
-    [state],
+    [state, computerUse],
   );
   const [, redraw] = useReducer((version: number) => version + 1, 0);
   const id = useId();
@@ -90,6 +93,7 @@ export function ChatComposer({
           query,
           state.desktop,
           state.canRequestFeedback && state.draft.trimStart().lastIndexOf('/') === 0,
+          computerUse,
         );
   const actions = commands.flatMap((command) =>
     command.id === 'ui' && onExamples ? [command.id, 'example' as const] : [command.id],

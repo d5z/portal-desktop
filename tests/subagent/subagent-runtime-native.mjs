@@ -1,6 +1,7 @@
 // Real Portal + pinned Pi + bundled interpreters; deterministic local model service.
 // Never sends fixtures or credentials to a production model.
 import assert from 'node:assert/strict';
+import { computerModelStep, runComputerCases } from './subagent-computer.mjs';
 import {runCompactionCases} from './subagent-compaction.mjs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -25,10 +26,14 @@ const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
  export { ClientCommandServer } from './desktop/main/portal/client-server';
+ export { ClientCapabilityRuntime } from './desktop/main/capabilities/runtime';
+ export { authorizeCapability } from './desktop/main/capabilities/policy';
+ export { ToolApproval } from './desktop/main/chat/tool-approval';
+ export { PortalComputer } from './desktop/main/computer/capability';
  export { HomeWebTools } from './desktop/main/home/web-tools';`,resolveDir:process.cwd()},
  define:{PORTAL_DESKTOP_HOME_DEV:'true'},bundle:true,platform:'node',format:'cjs',outfile:webModule,
 });
-const {HomeClient,HomeWebTools,ClientCommandServer}=createRequire(import.meta.url)(webModule);
+const {HomeClient,HomeWebTools,ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval}=createRequire(import.meta.url)(webModule);
 const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
 let workNetwork, openWorkNetwork;
 if (defaultWorkDirectoryOnly) {
@@ -57,6 +62,7 @@ let workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
 const compactionOnly=process.argv.includes('--compaction-only');
+const computerOnly=process.argv.includes('--computer-only');
 let compactionModel;
 const budgetOnly=process.argv.includes('--budget-only');
 const binary=path.resolve(process.env.PORTAL_SUBAGENT_BINARY|| (windows ? 'resources/heart-portal.exe' : 'resources/heart-portal'));
@@ -304,7 +310,8 @@ const server=createServer(async(req,res)=>{
   }
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
   let batch;
-  let step=steps[name]?.[index];
+  let step=computerModelStep(name,d.tools??[],results,currentMessages)??steps[name]?.[index];
+  if(name==='computerParallelScreenshot'&&!index) batch=[step,['portal_file_list',{}]];
   if(name==='crashForeground'||name==='crashBackground'){
    if(!index)step=['portal_exec',script('node crash-probe.cjs '+name,{background:name==='crashBackground'})];
    else if(name==='crashBackground')step=['portal_process',{action:'poll',session_id:JSON.parse(results[0].content).session_id,timeout_ms:30000}];
@@ -941,11 +948,21 @@ try{
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
+ if (computerOnly || (!defaultWorkDirectoryOnly && !budgetOnly && !compactionOnly)) {
+  await runComputerCases({
+   ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval,
+   registration,endpoint:desktopEndpoint,
+   start,run,spawnCase,finish,waitTasks,call,until,cases:report.cases,
+  });
+  if (!computerOnly) await start();
+ }
+ if (!computerOnly) {
  if (defaultWorkDirectoryOnly) {
  await runDefaultWorkDirectoryCases();
  } else if (budgetOnly) {
  await runBudgetCases();
  } else if (!compactionOnly) {
+ const initialGeneration=generation;
  await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
  await run('fileTools');
  await writeFile(path.join(workspace,'loop.txt'),'draft');
@@ -1016,7 +1033,7 @@ try{
  assert.equal(await readFile(path.join(workspace,'edit.txt'),'utf8'),'after 你好');
  const result=JSON.parse(await readFile(path.join(workspace,'node-result.json'),'utf8'));assert(result.python.includes('portal-runtime'));assert(result.node.includes('portal-runtime'));
  const config=parse(await readFile(configFile,'utf8'));config.subagent.model.model='inherited-two';await writeFile(configFile,stringify(config));
- await run('switched');assert.equal(requests.at(-1).model,'inherited-two');assert.equal(generation,1);
+ await run('switched');assert.equal(requests.at(-1).model,'inherited-two');assert.equal(generation,initialGeneration);
  const desktopSettings={endpoint:'https://fixture.invalid/being',workspace,portalConfigPath:configFile,portalName:'fixture',allowExec:true,kitsEnabled:false};
  await saveSubagentPreferences(root,desktopSettings,{provider:'portal-custom',model:'custom-fixture',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'},{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'});
  assert.equal(await syncSubagentModel(root,desktopSettings,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'}),false);
@@ -1449,6 +1466,7 @@ try{
  assert(requests.every(r=>r.authorized));assert(requests.every(r=>r.model!=='must-be-ignored'));
  assert(requests.every(r=>!r.tools?.includes('bash')),'All tasks must use Portal tools, including full access');
  const ledger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));assert(ledger.tasks.every(t=>t.brief_head.startsWith('CASE:autonomous')?t.scene_id==null:t.scene_id===(/CASE:(historyIsolated|otherScene)/.test(t.brief_head)?'isolated-scene':'subagent-test-scene')));report.ledger=ledger.tasks.map(({task_id,status,scene_id,brief_head,turns})=>({task_id,status,scene_id,brief_head,turns}));
+ }
  report.status='passed';
 } catch(error){report.status='failed';report.error=String(error);report.diagnostics=diagnostics;throw error;}
 finally{

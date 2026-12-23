@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { assertPortalPermissionModes } from '../../scripts/portal-capabilities.mjs';
+import { assertDesktopProtocols, assertPortalPermissionModes } from '../../scripts/portal-capabilities.mjs';
+
+it('requires an engine that can expose computer use alongside the existing desktop bridge', () => {
+  expect(() => assertDesktopProtocols({ capabilityProtocol: 2 })).toThrow('computer protocol');
+  expect(() => assertDesktopProtocols({ capabilityProtocol: 1, computerProtocol: 1 })).toThrow();
+  if (process.platform === 'darwin')
+    expect(() => assertDesktopProtocols({ capabilityProtocol: 2, computerProtocol: 1 })).toThrow('computer protocol');
+  expect(() => assertDesktopProtocols({ capabilityProtocol: 2, computerProtocol: 1, nativeComputerProtocol: 1 })).not.toThrow();
+});
 
 it('requires both permission modes on the actual permission flag', () => {
   expect(() => assertPortalPermissionModes('--permission-mode <PERMISSION_MODE>\nApplication tool authorization [possible values: full-access]'))

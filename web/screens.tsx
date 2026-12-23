@@ -602,18 +602,20 @@ export function TownHome({
         <p>{t('shareWhatsNewAndSeeWhat')}</p>
       </div>
       <div className="ios-group ios-social-list">
-        {social().filter((item) => showTownEntry(item.view)).map((item) => (
-          <button className="ios-list-row" key={item.view} onClick={() => navigate(item.view)}>
-            <span className={`ios-icon-tile ${item.color}`}>
-              <Icon name={item.icon} />
-            </span>
-            <span className="ios-row-copy">
-              <strong>{item.title}</strong>
-              <small>{item.subtitle}</small>
-            </span>
-            <Icon name="chevron" size={17} />
-          </button>
-        ))}
+        {social()
+          .filter((item) => showTownEntry(item.view))
+          .map((item) => (
+            <button className="ios-list-row" key={item.view} onClick={() => navigate(item.view)}>
+              <span className={`ios-icon-tile ${item.color}`}>
+                <Icon name={item.icon} />
+              </span>
+              <span className="ios-row-copy">
+                <strong>{item.title}</strong>
+                <small>{item.subtitle}</small>
+              </span>
+              <Icon name="chevron" size={17} />
+            </button>
+          ))}
       </div>
       {!paired && (
         <button className="ios-pair-card" onClick={pair}>

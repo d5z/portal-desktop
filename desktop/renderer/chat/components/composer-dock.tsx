@@ -31,6 +31,7 @@ import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-
 import { composerUITarget } from '../models/composer-ui-target';
 import { ChatComposer } from './composer';
 import { ComposerAddMenu } from './composer-add-menu';
+import { ComputerUseHelp } from './computer-use-help';
 import { ComposerQueue, QueueEditActions, useComposerQueue } from './composer-queue';
 import { ComposerSend } from './composer-send';
 import {
@@ -67,6 +68,8 @@ export function ComposerDock({
 }) {
   const { scrollLock, releaseAnchor } = reader;
   const [floatingAcceptedSend, setFloatingAcceptedSend] = useState(0);
+  const [computerHelp, setComputerHelp] = useState<'main' | 'floating' | null>(null);
+  const computerUse = state.desktop && !homeChat;
   const floatingDocument = floating.expanded ? floating.popup?.document : undefined;
   const floatingLayout = useCallback(
     (expanded: boolean, height: number) => {
@@ -146,7 +149,11 @@ export function ComposerDock({
         : state.draft;
     const draft = feedback && feedbackCommandDraft(text);
     if (draft !== undefined) return requestFeedback(draft, inPopup);
-    const { commands } = parseComposerCommands(state.draft);
+    const { commands, rest } = parseComposerCommands(state.draft);
+    if (computerUse && commands.includes('computer-use') && !rest.trim()) {
+      setComputerHelp(inPopup ? 'floating' : 'main');
+      return;
+    }
     if (state.desktop && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();
     scrollLock.current = true;
@@ -230,6 +237,9 @@ export function ComposerDock({
           />
         )}
         {outbox && queueSlot ? createPortal(outbox, queueSlot) : outbox}
+        {computerUse && computerHelp === (inPopup ? 'floating' : 'main') && (
+          <ComputerUseHelp onClose={() => setComputerHelp(null)} />
+        )}
         <ChatTooltipGroup anchorRoot={area}>
           <div
             id="input-area"
@@ -325,6 +335,7 @@ export function ComposerDock({
                 <ComposerAddMenu
                   state={state}
                   floating={inPopup}
+                  computerUse={computerUse}
                   onReturnFocus={inPopup ? () => editor.current?.focus() : undefined}
                   onUpload={homeChat ? undefined : () => chooser.current?.click()}
                   uploadUnavailable={homeChat ? t('uploadsUnavailable') : undefined}
@@ -337,6 +348,7 @@ export function ComposerDock({
               )}
               <ChatComposer
                 state={state}
+                computerUse={computerUse}
                 onExamples={() => openExamples(inPopup)}
                 loadWorkTitles={state.desktop ? bridge.loadWorkTitles : undefined}
                 workReference={

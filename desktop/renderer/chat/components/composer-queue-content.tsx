@@ -13,7 +13,8 @@ import {
   useInteractions,
   useRole,
 } from '@floating-ui/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { ChatOverlayRoot } from '../../shared/components/chat-host';
 
 export function ComposerQueueContent({
   text,
@@ -34,6 +35,7 @@ export function ComposerQueueContent({
   progress?: string;
   status: ReactNode;
 }) {
+  const overlayRoot = useContext(ChatOverlayRoot) ?? undefined;
   const [open, setOpen] = useState(false);
   const [objectUrl, setObjectUrl] = useState('');
   const blob = image?.blob;
@@ -54,7 +56,7 @@ export function ComposerQueueContent({
       setOpen(next);
     },
     placement: 'top-start',
-    strategy: 'fixed',
+    strategy: overlayRoot ? 'absolute' : 'fixed',
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(6),
@@ -102,7 +104,7 @@ export function ComposerQueueContent({
         {progress && <span className="composer-queue-status">{progress}</span>}
       </button>
       {open && !dragging && (
-        <FloatingPortal>
+        <FloatingPortal root={overlayRoot}>
           <FloatingFocusManager context={context} modal={false} initialFocus={-1}>
             <div
               ref={refs.setFloating}

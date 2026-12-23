@@ -2,6 +2,7 @@ import { hasBrowserAttachments } from '../../shared/services/attachment-transpor
 import { chatImageMime, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
 import { composerGuide, feedbackGuide } from '../services/composer-command-context';
+import { parseComposerCommands } from '../models/composer-commands';
 import { formatTime } from '../history/reconcile';
 import { t } from '../../locales/chat-runtime';
 import type {
@@ -22,6 +23,14 @@ type SendSnapshot = {
   files: Attachment[];
   reference?: ChatState['composer']['reference'];
 };
+
+export function computerUseError(text: string, state: ChatState) {
+  const { commands, rest } = parseComposerCommands(text);
+  if (!commands.includes('computer-use')) return;
+  if (!state.desktop || state.params.has('home_session')) return t('computerUseUnavailable');
+  if (commands.includes('cloud')) return t('computerUseConflict');
+  if (!rest.trim()) return t('computerUseTaskRequired');
+}
 
 export function createComposerDraft(
   state: ChatState,
@@ -249,6 +258,11 @@ export function createComposerDraft(
   ) {
     try {
       if (sendOptions.feedbackDraftId) return feedbackGuide;
+      const error = computerUseError(text, state);
+      if (error) {
+        addMessage('system', error);
+        return null;
+      }
       const guide = composerGuide(
         text,
         !!sendOptions.uiAction ||

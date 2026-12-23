@@ -19,6 +19,7 @@ import { HomeFileViewer } from '../home/components/home-file-viewer';
 import { IconButton } from '../shared/components/icon-button';
 import { Icon } from '../shared/icons/icon';
 import { DesktopConfirmation } from './components/desktop-confirmation';
+import { ComputerPreview } from './components/computer-preview';
 import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
@@ -432,6 +433,15 @@ export function App({ model }: { model: AppModel }) {
                               </LetterArchive.Provider>
                             )}
                           </ChatApprovalSlot.Provider>
+                          {host && app.chatVisible && app.snapshot?.chatScene && (
+                            <ComputerPreview
+                              key={JSON.stringify([source, app.snapshot.chatScene.scene_id])}
+                              api={app.api}
+                              endpoint={app.snapshot.settings.endpoint}
+                              sceneId={app.snapshot.chatScene.scene_id}
+                              activity={app.chatSceneStatuses.live[app.snapshot.chatScene.scene_id]}
+                            />
+                          )}
                         </div>
                         <Companion model={app.workspace} />
                       </WorkspaceDrawer>

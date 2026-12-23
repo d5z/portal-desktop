@@ -222,6 +222,21 @@
   padding-left: 0;
 }
 
+.turnScope {
+  flex: 0 0 100%;
+  margin: 0 0 4px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
+}
+
+.footer:has(.turnScope) button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .dialog button[aria-disabled='true'] {
   opacity: var(--opacity-disabled);
   cursor: default;
@@ -490,7 +505,8 @@ section.dialog:global(#tool-approval-dialog) {
       border: 0;
       border-radius: 8px;
       color: var(--dialogue-secondary);
-      &.manage {
+      &.manage,
+      &[data-approval-action='allow-turn'] {
         background: var(--dialogue-card);
         border: 1px solid var(--dialogue-edge);
         color: var(--dialogue-ink);

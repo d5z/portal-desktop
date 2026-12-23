@@ -23,6 +23,7 @@ export function registerChatIpc(options: {
   window(): BrowserWindow | null;
   publishPluginEvent(topic: PluginEventTopic): void;
   onSubagentAvailable(): void;
+  onSubagentFinished(endpoint: string, taskId: string): void;
 }) {
   const {
     handle,
@@ -77,10 +78,9 @@ export function registerChatIpc(options: {
       // Portal releases the slot before publishing the terminal ledger record.
       // Tool output and callback updates also notify this watcher, but free no slots.
       const completed = snapshot.tasks.filter((task) => task.endedAt !== undefined);
-      if (
-        snapshot.subagentReady &&
-        (snapshot.endpoint !== readyEndpoint || completed.some((task) => !finished.has(task.id)))
-      )
+      const ended = completed.filter((task) => !finished.has(task.id));
+      for (const task of ended) options.onSubagentFinished(snapshot.endpoint, task.id);
+      if (snapshot.subagentReady && (snapshot.endpoint !== readyEndpoint || ended.length))
         options.onSubagentAvailable();
       readyEndpoint = snapshot.subagentReady ? snapshot.endpoint : undefined;
       finished = new Set(completed.map((task) => task.id));

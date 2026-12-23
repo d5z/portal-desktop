@@ -8,8 +8,10 @@ import { _electron as electron } from 'playwright';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
+import { withComputerFixture } from '../packaging/portal-computer-fixture.mjs';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-client-context-'));
+const testComputer = process.argv.includes('--computer');
 let application, portal;
 const relayServer = createServer(async (request, response) => {
   if (request.url === '/client-context.js') {
@@ -61,6 +63,9 @@ try {
     import {pluginCapability} from './desktop/main/plugins/capability';
     import { authorizeCapability } from './desktop/main/capabilities/policy';
     import { ToolApproval } from './desktop/main/chat/tool-approval';
+    import { PortalComputer } from './desktop/main/computer/capability';
+    import { ComputerPreview } from './desktop/main/computer/preview';
+    import { computerDriver } from './desktop/main/computer/native';
     import { ClientCommandServer } from './desktop/main/portal/client-server';
     import { ChatSessions } from './desktop/main/chat/scene';
     import { ChatProxy } from './desktop/main/chat/proxy';
@@ -103,6 +108,14 @@ try {
         (globalThis.reviewed ??= []).push(value.tool);
         return true;
       });
+      const driver = ${testComputer} && computerDriver(${JSON.stringify(path.resolve('resources'))});
+      const preview = driver && new ComputerPreview(frame => {
+        globalThis.previewFrame = frame;
+        if (frame && !frame.live && process.platform === 'darwin') preview.control(frame.id, 'watch');
+      }, driver.watchWindow.bind(driver));
+      const computer = driver && new PortalComputer(driver, consent,
+        ({endpoint,sceneId}) => endpoint === activeEndpoint && sessions.current(endpoint).scene_id === sceneId, () => true, preview);
+      if (computer) app.once('will-quit', () => computer.close());
       const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => activeEndpoint, {'security-approve':(request, signal) => consent.request(request,signal)},new ClientCapabilityRuntime([
         workCapability((command,signal,sceneId,input)=>work.context(command,signal,sceneId,input)),
         sceneCommand,
@@ -116,9 +129,10 @@ try {
             execute:async(input,context)=>JSON.stringify({title:input.title,source:context.sceneId})
           }
         }}),
+        ...(computer ? [computer.capability()] : []),
       ],async(context,plan)=>{
         (globalThis.plans ??= []).push(plan);
-        await authorizeCapability(context,plan,consent,{allowExec:true,permissionMode:'supervised'});
+        return authorizeCapability(context,plan,consent,{allowExec:true,permissionMode:'supervised'});
       }));
       await server.start();
       globalThis.fixture = { reader, server, sessions, sceneChanges, approvals, work, switchBeing: id => { activeEndpoint = id; }, switchAccount: id => { accountId = id; }, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
@@ -198,7 +212,7 @@ try {
   assert.match(structured.result.content[0].text,/跨场景 Electron 历史/);
   assert.deepEqual(resultValue(await rpc('portal_client',{capability:'plugins',operation:'plugins.available'})),{plugins:[]});
   await application.evaluate(()=>{globalThis.plans=[]});
-  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')).capabilities, ['work','scene','context','plugins','bookmarks']);
+  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')).capabilities, ['work','scene','context','plugins','bookmarks',...(testComputer ? ['computer'] : [])]);
   const serviceHelp = resultValue(await rpc('portal_client', {operation:'/help'}, 'desktop-main'));
   assert.match(serviceHelp.services.scene, /scene.create.help/);
   assert.match(serviceHelp.services.context, /context.read/);
@@ -223,6 +237,145 @@ try {
   assert.deepEqual(await application.evaluate(()=>globalThis.plans.map(p=>[p.operation,p.effect])),[['links.create','write']]);
   await application.evaluate(()=>{globalThis.plans=[]});
   const published = (await relayRequest('tools/list', {})).result.tools;
+  assert.equal(published.some(tool => tool.name === 'portal_computer'), testComputer);
+  if (testComputer) {
+    assert.equal(registration.computerProtocol,1);
+    assert.equal(serviceHelp.tools.computer,'portal_computer');
+    assert.match(serviceHelp.usage, /portal_client.*capability=computer/);
+    const computer = (operation, scene = 'desktop-main') => rpc('portal_computer', {operation}, scene);
+    const operations = resultValue(await computer('computer')).actions;
+    assert.ok(operations.some(action => action.operation === 'computer.observe'));
+    const [observe] = resultValue(await computer('computer.observe.help')).actions;
+    assert.equal(observe.toolExample.operation, 'computer.observe');
+    assert(!Object.hasOwn(observe.toolExample,'capability'));
+    const status = resultValue(await computer('computer.status'));
+    for (const args of [{capability:'computer'}, {operation:'computer'}]) {
+      assert.deepEqual(resultValue(await rpc('portal_client',args,'desktop-main')).actions, operations);
+    }
+    for (const args of [{capability:'computer',operation:'computer.status'}, {operation:'computer.status'}]) {
+      assert.deepEqual(resultValue(await rpc('portal_client',args,'desktop-main')), status);
+    }
+    if (process.platform === 'darwin') assert.equal(status.authorizedHost,true);
+    else assert.equal(status.available,true);
+    for (const rejected of [
+      await computer('computer.status',null),
+      await computer('computer.status','inactive'),
+      await rpc('portal_client',{capability:'computer',operation:'computer.status'},null),
+      await rpc('portal_client',{operation:'computer.status'},'inactive'),
+      await rpc('portal_client',{operation:'computer.status',taskId:'sub_untrusted'},'desktop-main'),
+      await rpc('portal_computer',{operation:'computer.status',taskId:'sub_untrusted'},'desktop-main'),
+    ]) assert.ok(rejected.error || rejected.result?.isError);
+    assert(!await application.evaluate(()=> globalThis.reviewed.includes('portal_computer')));
+    if (process.platform === 'darwin' && status.accessibility) {
+      await withComputerFixture(async target => {
+        const selector = { app: 'pid:' + target.pid, window_id: target.window_id };
+        const call = async (operation, input, mime = 'image/jpeg') => {
+          const viaClient = ['computer.observe', 'computer.click', 'computer.set-value'].includes(operation);
+          const reply = viaClient
+            ? await rpc('portal_client', {
+                ...(operation === 'computer.click' && { capability: 'computer' }),
+                operation, input_json: JSON.stringify(input),
+              }, 'desktop-main')
+            : await rpc('portal_computer', {operation, input}, 'desktop-main');
+          const result = resultValue(reply);
+          assert(!('pointer' in result), 'The local pointer must stay out of the model response');
+          assert(!result.screenshot && !JSON.stringify(result).includes('DO_NOT_EXPOSE_FIXTURE_PASSWORD'));
+          const [text, image] = reply.result.content;
+          assert.equal(text.type, 'text');
+          if (!mime || !status.screenRecording) assert.equal(reply.result.content.length, 1);
+          else {
+            assert.equal(image?.type, 'image');
+            assert.equal(image.mimeType, mime);
+            assert.ok(Buffer.from(image.data, 'base64').length > 100);
+          }
+          return result.snapshot;
+        };
+        // Start with controls alone so a screenshot from a previous step cannot
+        // accidentally satisfy the local stream check.
+        const first = await call('computer.observe', { ...selector, screenshot: false }, null);
+        let previewId;
+        if (status.screenRecording) {
+          for (let i = 0; i < 100 && !await application.evaluate(()=>globalThis.previewFrame?.live); i++)
+            await new Promise(resolve=>setTimeout(resolve,50));
+          assert.equal(await application.evaluate(()=>globalThis.previewFrame?.sceneId), 'desktop-main');
+          assert(await application.evaluate(()=>globalThis.previewFrame?.live &&
+            globalThis.previewFrame.image.startsWith('data:image/jpeg;base64,/9j/')));
+          previewId = await application.evaluate(() => globalThis.previewFrame.id);
+        }
+        const checkLivePreview = async () => {
+          if (status.screenRecording) assert.equal(
+            await application.evaluate(() => globalThis.previewFrame?.live && globalThis.previewFrame.id),
+            previewId, 'The same target should keep its local preview between actions',
+          );
+        };
+        const expand = first.elements.find(element => element.name === 'Show large fixture');
+        assert.ok(expand);
+        const page = await call('computer.click',{snapshot_id:first.id,element:expand.index});
+        assert.ok(page.truncated && page.nextOffset === page.elements.length);
+        const found = await call('computer.wait',{ ...selector,query:'Fixture input',condition:'enabled'},null);
+        await checkLivePreview();
+        assert.ok(found.elements[0].index>200);
+        const after = await call('computer.set-value',{ snapshot_id:found.id,element:found.elements[0].index,value:'测试草稿',screenshot:false },null);
+        assert.equal(after.window.id,target.window_id);
+        await checkLivePreview();
+        if (status.screenRecording) {
+          for (let i = 0; i < 40 && !await application.evaluate(()=>globalThis.previewFrame?.pointer?.kind === 'input'); i++)
+            await new Promise(resolve=>setTimeout(resolve,25));
+          const pointer = await application.evaluate(() => globalThis.previewFrame?.pointer);
+          assert.equal(pointer?.kind, 'input');
+          assert.equal(pointer.seq, 2);
+        }
+        const confirmed = await call(status.screenRecording ? 'computer.screenshot' : 'computer.observe',
+          {...selector,query:'测试草稿',screenshot_format:'png'},'image/png');
+        assert.equal(confirmed.elements[0].value,'测试草稿');
+        assert.equal(await application.evaluate(()=> globalThis.reviewed.filter(tool=>tool==='portal_computer').length),5);
+        const batch = async (steps, snapshot_id) => resultValue(await rpc('portal_computer', {
+          operation:'computer.batch',input:{steps,snapshot_id},
+        },'desktop-main'));
+        const guard = await batch([
+          { operation:'observe',input:{...selector,query:'Fixture input'} },
+          { operation:'focus',input:{match:'Fixture input'} },
+          { operation:'type',input:{text:'测试草稿',if_empty:true} },
+          { operation:'key',input:{key:'Tab'} },
+        ]);
+        assert.equal(guard.completed,false);
+        assert.equal(guard.steps.length,3);
+        assert.equal(guard.action.skipped,'not_empty');
+        assert.equal(guard.action.draftStatus,'preserved');
+        assert.equal(guard.steps[2].draftStatus,'preserved');
+        assert.equal(guard.steps[0].matches[0].value,'测试草稿');
+        const check = await batch([
+          { operation:'observe',input:{...selector,query:'Fixture input'} },
+          { operation:'observe',input:{query:'测试草稿'} },
+        ]);
+        assert.equal(check.completed,true);
+        assert.equal(check.steps[1].reusedSnapshot,true);
+        assert.equal(check.snapshot.elements[0].value,'测试草稿');
+        assert.equal(check.screenshot,undefined);
+        assert.equal(await application.evaluate(()=> globalThis.reviewed.filter(tool=>tool==='portal_computer').length),7);
+        // Only clear the disposable AppKit fixture's field, using the last filtered snapshot.
+        assert.equal(check.snapshot.app.pid,target.pid);
+        assert.equal(check.snapshot.window.id,target.window_id);
+        const field = check.snapshot.elements.find(element => element.name === 'Fixture input');
+        assert.ok(field?.index > 200);
+        await call('computer.set-value',{snapshot_id:check.snapshot.id,element:field.index,value:'',screenshot:false},null);
+        const empty = await call('computer.observe',{...selector,query:'Fixture input',screenshot:false},null);
+        assert.equal(empty.elements[0].value ?? '','');
+        const written = await batch([
+          { operation:'focus',input:{match:'Fixture input'} },
+          { operation:'type',input:{text:'新测试草稿',if_empty:true} },
+        ],empty.id);
+        assert.equal(written.completed,true);
+        assert.equal(written.steps.length,2);
+        assert.equal(written.action.draftStatus,'verified');
+        assert.equal(written.steps[1].draftStatus,'verified');
+        assert.equal(await application.evaluate(()=> globalThis.reviewed.filter(tool=>tool==='portal_computer').length),10);
+        console.log('PASS: native batches reuse read snapshots, preserve drafts, verify fresh input and prompt once per batch.');
+        console.log('PASS: Portal MCP + native single-window draft, one approval per call, image blocks:', status.screenRecording);
+      });
+    }
+    await application.evaluate(()=>{globalThis.plans=[]});
+  }
   assert.deepEqual(serviceHelp.built_in_tools.sort(), published.map(tool => tool.name).sort());
   assert.match(published.find(tool => tool.name === 'portal_client').description, /\/help/);
   assert.doesNotMatch(JSON.stringify(serviceHelp), /跨场景 Electron 历史|client-context-fixture/);
@@ -275,7 +428,7 @@ try {
   ]);
   const savedScenes = JSON.parse(await readFile(path.join(directory, 'chat-sessions.json'),'utf8'));
   assert.deepEqual(savedScenes.groups[endpoint].scenes.map(scene=>scene.scene_id),['desktop-main']);
-  assert.deepEqual(await application.evaluate(() => Object.keys(globalThis.fixture.registration).sort()), ['capabilityProtocol','port', 'token']);
+  assert.deepEqual(await application.evaluate(() => Object.keys(globalThis.fixture.registration).sort()), ['capabilityProtocol',...(testComputer ? ['computerProtocol'] : []),'port', 'token']);
   assert.equal(published.find(tool => tool.name === 'portal_client').inputSchema.properties.input.properties, undefined);
   const catalogTool = published.find(tool => tool.name === 'portal_work');
   assert.match(catalogTool.description, /task\.get/);

@@ -6,7 +6,8 @@ export type ComposerMenuIconKind =
   | 'ui'
   | 'image'
   | 'doc'
-  | 'computer'
+  | 'cloud'
+  | 'computer-use'
   | 'subagent'
   | 'work'
   | 'scene'
@@ -18,7 +19,8 @@ const chatIcons = {
   ui: 'chat-spark',
   image: 'chat-image',
   doc: 'chat-file',
-  computer: 'chat-screen',
+  cloud: 'composer-cloud',
+  'computer-use': 'chat-screen',
   subagent: 'chat-agent',
   work: 'rail-work',
   scene: 'lucide-layers',
@@ -36,7 +38,12 @@ export function ComposerMenuIcon({
     <span className="composer-menu-icon" data-kind={kind} aria-hidden="true">
       <Icon
         name={
-          chat || kind === 'feed' || kind === 'work' || kind === 'scene' || kind === 'connector'
+          chat ||
+          kind === 'feed' ||
+          kind === 'work' ||
+          kind === 'scene' ||
+          kind === 'connector' ||
+          kind === 'computer-use'
             ? chatIcons[kind]
             : `composer-${kind}`
         }

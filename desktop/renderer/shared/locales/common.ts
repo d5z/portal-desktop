@@ -479,13 +479,13 @@ export const messages = {
   work: { en: 'Work', zh: '事项' },
   alwaysAllow: { en: 'Full access', zh: '完全访问' },
   alwaysAllowDetail: {
-    en: 'Being and executors that follow it can run commands, change files and access the network without asking.',
-    zh: 'Being 和跟随它的执行器可直接运行命令、修改文件和访问网络，无需逐次确认。',
+    en: 'Being and executors that follow it can run commands, change files, access the network, read windows, take screenshots and control apps without asking.',
+    zh: 'Being 和跟随它的执行器可直接运行命令、修改文件、访问网络、读取窗口、截图和操作应用，无需逐次确认。',
   },
   askEveryTime: { en: 'Ask every time', zh: '每次询问' },
   askEveryTimeDetail: {
-    en: 'Require approval before Being or a subagent runs a command, modifies a file, or calls an external tool. Executors without per-tool approval can only sync and view sessions.',
-    zh: 'Being 和子代理执行每条命令、修改文件或调用外部工具前，都先征求你的同意。不支持逐条审批的执行器仅可同步和查看会话。',
+    en: 'Ask before each command, file change, external tool call, window read, screenshot or app action. Executors without per-tool approval can only sync and view sessions.',
+    zh: '执行命令、修改文件、调用外部工具、读取窗口、截图或操作应用前，Being 和子代理会逐次询问。不支持逐条审批的执行器仅可同步和查看会话。',
   },
   excerptLimit: {
     en: '\n[First 2,000 characters quoted. See source for full text.]',

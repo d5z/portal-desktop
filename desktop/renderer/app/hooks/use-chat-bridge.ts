@@ -112,6 +112,7 @@ export function useChatBridge(
         top.height && chat.height
           ? Math.max(0, Math.min(128, Math.ceil(top.bottom - chat.top)))
           : 0;
+      panel.style.setProperty('--chat-top-inset', inset + 'px');
       if (inset === app.chatTopInset) return;
       app.chatTopInset = inset;
       app.post({ type: 'beings:chat-top-inset', value: inset });

@@ -85,7 +85,10 @@
 }
 
 :root[data-chat-host='desktop'] {
-  --chat-sent: var(--dialogue-primary);
+  --chat-sent: light-dark(
+    var(--dialogue-primary),
+    color-mix(in srgb, var(--dialogue-canvas), var(--dialogue-ink) 15%)
+  );
   --chat-sent-file-surface: var(--chat-blue-inset);
   --chat-menu-surface: var(--dialogue-card);
   --chat-menu-radius: 18px;

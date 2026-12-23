@@ -1,5 +1,6 @@
 import type { CapabilityCall, ClientCommandRequest } from '../../shared/capabilities/types';
 import type { ClientCapabilityRuntime } from '../capabilities/runtime';
+import { maxComputerResponse } from '../../shared/capabilities/limits';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, writeFile, rm } from 'node:fs/promises';
@@ -120,8 +121,14 @@ export class ClientCommandServer {
             ? (verb as keyof HostCommands)
             : undefined;
         const execute = hostCommand && this.host[hostCommand];
+        const taskId = raw?.taskId;
         if (
           (raw?.sceneId != null && (typeof raw.sceneId !== 'string' || raw.sceneId.length > 256)) ||
+          (taskId != null &&
+            (!rpc ||
+              raw.call?.capability !== 'computer' ||
+              typeof taskId !== 'string' ||
+              !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(taskId))) ||
           (rpc
             ? !this.runtime || !validCall(raw.call)
             : !hostCommand ||
@@ -145,7 +152,8 @@ export class ClientCommandServer {
         try {
           const text = rpc
             ? await this.runtime!.invoke(raw.call, {
-                caller: 'heart',
+                caller: taskId ? 'subagent' : 'heart',
+                taskId: taskId ?? undefined,
                 endpoint,
                 sceneId,
                 generation,
@@ -161,7 +169,8 @@ export class ClientCommandServer {
             reply(409, { error: 'Being connection changed' });
             return;
           }
-          if (typeof text !== 'string' || text.length > 256_000)
+          const limit = rpc && raw.call.capability === 'computer' ? maxComputerResponse : 256_000;
+          if (typeof text !== 'string' || text.length > limit)
             throw new Error('Client response too large');
           reply(200, { text });
         } finally {
@@ -190,6 +199,7 @@ export class ClientCommandServer {
           port: address.port,
           token: this.token,
           capabilityProtocol: this.runtime ? 2 : undefined,
+          computerProtocol: this.runtime?.has('computer') ? 1 : undefined,
         }),
         { mode: 0o600 },
       );
