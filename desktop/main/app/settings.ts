@@ -20,7 +20,6 @@ import {
   verifyWorkspaceTarget,
   readWorkspaceChange,
   setManagedWorkspace,
-  type WorkspaceChange,
 } from '../portal/workspace';
 import { createHash, randomUUID } from 'node:crypto';
 import { parse } from 'smol-toml';
@@ -120,17 +119,26 @@ export class SettingsStore {
   endWorkspaceChange() {
     this.published = undefined;
   }
-  private pendingWorkspace?: WorkspaceChange;
+  private async workspaceChangeFor(connection: Connection) {
+    const change = await readWorkspaceChange(this.directory);
+    const owner = connection.homeAccountId ? homeOwner(connection) : undefined;
+    if (
+      change &&
+      change.owner === owner &&
+      change.profile === createHash('sha256').update(connection.endpoint).digest('hex')
+    )
+      return change;
+  }
   async resumeWorkspaceChange(
     migrate: (endpoint: string, from: string, to: string) => Promise<void>,
   ) {
-    const change = this.pendingWorkspace;
     const connection = this.savedConnection;
-    if (!change || !connection) return;
+    if (!connection) return;
+    const change = await this.workspaceChangeFor(connection);
+    if (!change?.copy || change.workspace !== this.settings.workspace) return;
     await verifyWorkspaceTarget(change, this.settings.workspace);
     await migrate(connection.endpoint, change.from, change.to);
     await clearWorkspaceChange(this.directory);
-    this.pendingWorkspace = undefined;
   }
   directLoom = false;
   get savedConnection() {
@@ -276,24 +284,15 @@ export class SettingsStore {
     };
     delete settings.permissionMode;
     // connection.json is the commit point. A crash can leave the staged TOML ahead of it.
-    this.pendingWorkspace = undefined;
-    const change = await readWorkspaceChange(this.directory);
-    const owner = connection.homeAccountId ? homeOwner(connection) : undefined;
-    if (
-      change &&
-      change.owner === owner &&
-      change.profile === createHash('sha256').update(connection.endpoint).digest('hex')
-    ) {
-      if (change.workspace === settings.workspace && change.copy) this.pendingWorkspace = change;
-      if (change.previous === settings.workspace) {
-        const file = settings.portalConfigPath || path.join(this.directory, 'desktop-portal.toml');
-        if (this.isHomeConfig(file) || file === path.join(this.directory, 'desktop-portal.toml')) {
-          const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== 'ENOENT') throw error;
-          });
-          if (contents)
-            await setManagedWorkspace(file, contents, settings.workspace, change.workspace);
-        }
+    const change = await this.workspaceChangeFor(connection);
+    if (change?.previous === settings.workspace) {
+      const file = settings.portalConfigPath || path.join(this.directory, 'desktop-portal.toml');
+      if (this.isHomeConfig(file) || file === path.join(this.directory, 'desktop-portal.toml')) {
+        const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (contents)
+          await setManagedWorkspace(file, contents, settings.workspace, change.workspace);
       }
     }
     // A path persisted by an older client is only a hint. If it was removed or
@@ -349,7 +348,6 @@ export class SettingsStore {
     const { allowExec } = this.settings;
     this.connection = null;
     this.resolvedWorkspace = undefined;
-    this.pendingWorkspace = undefined;
     this.previousPortalBinary = undefined;
     this.directLoom = false;
     this.settings = {

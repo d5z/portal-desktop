@@ -605,6 +605,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       proxy,
       pauseWork: () => workNetwork.pauseForWorkspaceChange(),
       workspaceChanged: workNetwork.onChanged,
+      checkWorkMigration: workNetwork.checkWorkspaceMigration.bind(workNetwork),
       migrateWork,
       startupNotice,
       window: () => lifecycle.window,

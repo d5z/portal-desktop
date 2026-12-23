@@ -53,6 +53,7 @@ export async function createPortalController(options: {
   proxy: ChatProxy;
   startupNotice?: string;
   pauseWork?(): Promise<() => void>;
+  checkWorkMigration?(endpoint: string, from: string, to: string): Promise<void>;
   migrateWork?(endpoint: string, from: string, to: string): Promise<void>;
   workspaceChanged?(endpoint: string): void;
   window(): BrowserWindow | null;
@@ -402,6 +403,7 @@ export async function createPortalController(options: {
           restartAttempted = true;
           await portal.stop();
           await copyWorkspace(from, to, retry);
+          await options.checkWorkMigration?.(connection.endpoint, from, to);
         }
       }
       if (changesModel || changesWorkspace) {
@@ -490,6 +492,10 @@ export async function createPortalController(options: {
       );
     };
     try {
+      // A previous permission commit may have survived a failed Work write.
+      // Recover it while Work is paused, before replacing its only journal.
+      if (changesWorkspace && previousConnection && options.migrateWork)
+        await store.resumeWorkspaceChange(options.migrateWork);
       if (commitWorkspace) await commitWorkspace(apply);
       else await apply();
       // Keep Work paused and the previous snapshot visible through permission

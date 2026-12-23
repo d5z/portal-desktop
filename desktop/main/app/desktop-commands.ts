@@ -116,26 +116,32 @@ export async function createDesktopCommands(options: {
     () => store.connection?.endpoint ?? '',
   );
   app.once('before-quit', () => approvalDialogs.cancel('quit'));
-  const toolApproval = new ToolApproval(async (input) => {
-    const endpoint = store.connection?.endpoint;
-    const context =
-      endpoint && input.taskId
-        ? await options.approvalContext?.(endpoint, input.taskId).catch(() => undefined)
-        : undefined;
-    const sceneId = input.sceneId || context?.sceneId;
-    const taskTitle =
-      context?.taskTitle ??
-      (endpoint && sceneId && !input.taskId
-        ? chatSessions?.list(endpoint).find((scene) => scene.scene_id === sceneId)?.scene_meta
-            .scene_label
-        : undefined);
-    if (input.signal.aborted || endpoint !== store.connection?.endpoint)
-      throw new Error(t('approvalCancelled'));
-    const window = getWindow();
-    if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
-    windowPresentation(window).show();
-    return approvalDialogs.request({ ...input, taskTitle, sceneId });
-  });
+  const toolApproval = new ToolApproval(
+    async (input) => {
+      const endpoint = store.connection?.endpoint;
+      const context =
+        endpoint && input.taskId
+          ? await options.approvalContext?.(endpoint, input.taskId).catch(() => undefined)
+          : undefined;
+      const sceneId = input.sceneId || context?.sceneId;
+      const taskTitle =
+        context?.taskTitle ??
+        (endpoint && sceneId && !input.taskId
+          ? chatSessions?.list(endpoint).find((scene) => scene.scene_id === sceneId)?.scene_meta
+              .scene_label
+          : undefined);
+      if (input.signal.aborted || endpoint !== store.connection?.endpoint)
+        throw new Error(t('approvalCancelled'));
+      const window = getWindow();
+      if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
+      windowPresentation(window).show();
+      return approvalDialogs.request({ ...input, taskTitle, sceneId });
+    },
+    () => {
+      const current = approvalDialogs.current();
+      if (current) logApproval({ event: 'queued', behindId: current.id });
+    },
+  );
   const driver = computerDriver(nativeResource());
   const preview = new ComputerPreview(
     (frame) => {

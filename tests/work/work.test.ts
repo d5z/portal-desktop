@@ -114,9 +114,12 @@ it('runs independent tasks in separate persistent directories and starts standal
     // A partially restored destination must not commit only the directories that survived.
     const copied = firstRun.workdir!.replace(source, workspace);
     await rename(copied, copied + '-offline');
+    await expect(restarted.checkWorkspaceMigration(endpoint, source, workspace)).rejects.toMatchObject({ status: 409 });
     await expect(restarted.migrateWorkspace(endpoint, source, workspace)).rejects.toMatchObject({ status: 409 });
     expect((await restarted.snapshot()).items?.find(row => row.id === grouped.id)?.executionDirectory?.directory).toBe(lastRun.workdir);
     await rename(copied + '-offline', copied);
+    await restarted.checkWorkspaceMigration(endpoint, source, workspace);
+    expect((await restarted.snapshot()).items?.find(row => row.id === grouped.id)?.executionDirectory?.directory).toBe(lastRun.workdir);
     await restarted.migrateWorkspace(endpoint, source, workspace);
     await restarted.migrateWorkspace(endpoint, source, workspace);
     resume();

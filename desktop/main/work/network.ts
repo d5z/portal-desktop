@@ -23,7 +23,7 @@ import {
 import { subagentUploadPath } from '../../shared/work/attachments';
 import { workRequestIdPattern, workResultPath } from '../../shared/work/location';
 import type { WorkItems } from './items';
-import { migrateWorkDirectories } from './migration';
+import { checkWorkDirectories, migrateWorkDirectories } from './migration';
 import type { AgentBridge } from '../agent-bridge/registry';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import type { AgentSessionLaunch } from '../agent-bridge/types';
@@ -158,6 +158,15 @@ export class WorkNetwork {
       release();
       throw error;
     }
+  }
+
+  async checkWorkspaceMigration(endpoint: string, from: string, to: string) {
+    const { items, projects } = this.state;
+    await checkWorkDirectories(
+      await items.readAfterWrites(endpoint),
+      projects.managedRoot(endpoint, from),
+      projects.managedRoot(endpoint, to),
+    );
   }
 
   async migrateWorkspace(endpoint: string, from: string, to: string) {

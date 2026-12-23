@@ -79,7 +79,11 @@ validation: try {
           if(${loseReceipt}) return new Response(new ReadableStream({
             start(controller){setTimeout(()=>controller.error(new Error('lost before first event')),350);}
           }),{headers:{'Content-Type':'text/event-stream'}});
-          history.push({seq:history.length+1,role:'user',content:b.message,scene_id:'room',at:new Date().toISOString()});
+          history.push({seq:history.length+1,role:'user',content:b.message??b.content.find(part=>part.type==='text')?.text??'',scene_meta:b.scene_meta,scene_id:'room',at:new Date().toISOString()});
+          if(history.at(-1).content==='仅回传图片说明'){
+            delete history.at(-1).scene_meta;
+            history.push({seq:history.length+1,role:'being',content:'已收到图片说明',scene_id:'room',at:new Date().toISOString()});
+          }
           if(b.message!=='监听流式回复')return Response.json({}, {status:202});
           return new Response(new ReadableStream({start(controller){textStream=controller;globalThis.fixture.event('meta',{stream_id:'probe',scene_id:'room'});}}),{headers:{'Content-Type':'text/event-stream'}});
         }
@@ -117,7 +121,8 @@ validation: try {
   await page.getByRole('button',{name:'添加附件和工具'}).click();
   const choosing=page.waitForEvent('filechooser');
   await page.getByRole('menuitem',{name:/上传附件/}).click();
-  await (await choosing).setFiles([imageFile,sampleFile,otherFile]);
+  const selectedFiles=[imageFile,sampleFile,otherFile];
+  await (await choosing).setFiles(selectedFiles);
   await page.locator('#input').fill('请分析附件');await page.locator('#send-btn').click();
   if(loseReceipt){
     await application.evaluate(async()=>{
@@ -159,10 +164,10 @@ validation: try {
       })));
     });
     const {createHash}=await import('node:crypto');
-    const hashes=await Promise.all([sampleFile,imageFile].map(async file=>Array.from(createHash('sha256').update(await readFile(file)).digest())));
+    const hashes=await Promise.all(selectedFiles.map(async file=>Array.from(createHash('sha256').update(await readFile(file)).digest())));
     assert.deepEqual(saved,[{text:'请分析附件',scene:'room',phase:'sending',delivery:'unknown',hashes}]);
     assert.deepEqual(await countRequests(),[0,0]);
-    console.log('PASS lost attachment receipt keeps text, scene and both files byte-for-byte after reload and restart with no replay');
+    console.log('PASS lost attachment receipt keeps text, scene and all selected files byte-for-byte after reload and restart with no replay');
     break validation;
   }
   const pending = page.getByRole('list',{name:/待发送消息/});
@@ -316,7 +321,11 @@ validation: try {
     return {offset:node.getBoundingClientRect().top-scroll.getBoundingClientRect().top,top:scroll.scrollTop};
   });
   const photoBefore=await photo.elementHandle();
-  const readOffset=()=>currentParagraph.evaluate(node=>node.getBoundingClientRect().top-document.querySelector('#messages').getBoundingClientRect().top);
+  const readOffset=()=>currentParagraph.evaluate(async node=>{
+    // Sample after the scroll hook's animation frame, as for the baseline and final layout.
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return node.getBoundingClientRect().top-document.querySelector('#messages').getBoundingClientRect().top;
+  });
   await delta('\n\n流式文本增量。');
   await page.getByText('流式文本增量。',{exact:true}).waitFor();
   assert.ok(Math.abs(await readOffset()-baseline.offset)<2,'streaming text preserves the reading paragraph');

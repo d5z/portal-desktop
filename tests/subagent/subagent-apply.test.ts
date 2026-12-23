@@ -54,13 +54,14 @@ async function fixture(contents?: string, installed = false, run?: Command) {
   vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async (_connection, _intent, start) => { await start(false); return true; });
   const changed = vi.fn();
   const migrateWork = vi.fn(async()=>{});
+  const checkWorkMigration = vi.fn(async()=>{});
   const controller = await createPortalController({
-    directory, binary, store, portal, background, errorLog, migrateWork,
+    directory, binary, store, portal, background, errorLog, migrateWork, checkWorkMigration,
     mutations: new MutationQueue(), proxy: { portalStateChanged: vi.fn() } as unknown as ChatProxy,
     window: () => null, isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: changed,
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
   });
-  return { controller, store, file, start, stop, ready, changed, background, migrateWork };
+  return { controller, store, file, start, stop, ready, changed, background, migrateWork, checkWorkMigration };
 }
 
 const original = '[subagent]\nenabled=true\nmodel_source="custom"\n[subagent.model]\nprovider="openai"\nmodel="old-model"\napi_key="old-key"\n';
@@ -608,6 +609,30 @@ it('stages the permission change before engine startup and migrates only after a
   await switchFolder(true);
   expect(store.snapshotSettings.workspace).toBe(target);
   expect(migrateWork).toHaveBeenCalledOnce();
+  expect(await readdir(root)).not.toContain('workspace-change.json');
+});
+
+it('checks copied tasks before commit and finishes an interrupted ledger before the next move', async()=>{
+  const {controller,store,bind,file,home,checkWorkMigration,migrateWork}=await homeFixture();
+  await bind();
+  const root=path.dirname(file), source=path.join(root,'first'), target=path.join(root,'second');
+  await controller.save({...store.settings,workspace:source});
+  const move=(workspace:string)=>controller.save({...store.settings,workspace,workspaceChange:{from:store.settings.workspace,copy:true}});
+  checkWorkMigration.mockRejectedValueOnce(new Error('missing task'));
+  await expect(move(target)).rejects.toThrow('missing task');
+  expect(store.snapshotSettings.workspace).toBe(source);
+  expect(migrateWork).not.toHaveBeenCalled();
+  migrateWork.mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('still full'));
+  await expect(move(target)).rejects.toThrow('disk full');
+  expect(store.snapshotSettings.workspace).toBe(target);
+  const journal=path.join(root,'workspace-change.json'), pending=await readFile(journal,'utf8');
+  const third=path.join(root,'third');
+  await expect(move(third)).rejects.toThrow('still full');
+  expect(await readFile(journal,'utf8')).toBe(pending);
+  await move(third);
+  expect(migrateWork.mock.calls).toEqual([
+    [home.endpoint,source,target],[home.endpoint,source,target],[home.endpoint,source,target],[home.endpoint,target,third],
+  ]);
   expect(await readdir(root)).not.toContain('workspace-change.json');
 });
 

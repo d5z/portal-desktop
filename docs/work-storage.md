@@ -27,7 +27,7 @@
 | `connection.json` | [SettingsStore](../desktop/main/app/settings.ts) 保存已提交的连接、Portal 路径、默认工作目录和加密凭据 | 保存成功后替换，忘记连接时删除 |
 | `home-portal-<H>.toml`、`desktop-portal.toml` | 前者由 Home 绑定生成，后者用于直接连接。Portal 从中读取工作目录、工具及模型配置 | 已有绑定复用配置。损坏的 Home 配置先保留为带 UUID 的备份。外部导入的 TOML 仍由原文件管理 |
 | `workspace-pending.json` | 选择工作区后，在启动候选引擎前写入待提交的连接和权限事务标识 | 权限提交后才替换 `connection.json`。中断后按 SQLite 的提交记录恢复 |
-| `workspace-change.json` | [Portal 目录模块](../desktop/main/portal/workspace.ts)记录切换前后的路径、Being 摘要、Home 归属和复制选择 | 确认权限提交后才迁移 Work 数据并清理。失败保留供相同目录重试，启动时以已提交的连接为准 |
+| `workspace-change.json` | [Portal 目录模块](../desktop/main/portal/workspace.ts)记录切换前后的路径、Being 摘要、Home 归属和复制选择 | 复制后先核对任务目录，权限提交后才迁移 Work 账本并清理。若账本写入失败，启动或再次切换前会按已提交的连接重试，恢复成功后才可记录下一次切换 |
 | `portal-service.json`、`.portal-*.json` | 后台服务登记、就绪信息、本机调用凭据及运行状态 | 只供当前设备运行使用。不要公开、同步或用作业务备份 |
 | `work-projects/items/<B>.json` | [WorkItems](../desktop/main/work/items.ts) 写入目标、任务、依赖、执行、成果索引、回执和验收 | **事项主账本**。切换默认工作区仍保留 |
 | `work-projects/<B>.json` | [WorkProjects](../desktop/main/work/projects.ts) 登记项目、绑定目录和项目规则 | 结合主账本里的移除标记、显示名称和导入信息生成列表 |

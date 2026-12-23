@@ -612,10 +612,10 @@ validation: try {
         await help('portal_work',{operation:'project.add.help'},manual,/project\.add/);
         await help('portal_work',{operation:'project.create.help',input:{name:'not a write'}},manual);
         await help('portal_work',{operation:'project.create',input:{name:'unknown write'}},meta);
-        await help('portal_work',{operation:'goal.plan'},meta,/work-plan/);
+        await help('portal_work',{operation:'goal.plan'},manual,/work-plan/);
         await help('portal_work',{},meta,/groups/);
         await help('portal_client',{capability:'work',operation:'task.get.help'},meta);
-        await help('portal_exec',{command:'heart-portal work task --help'},meta,/task\.get/);
+        await help('portal_exec',{command:'heart-portal work task --help'},manual,/task\.get/);
         await help('portal_work',{operation:'task.delete.help',input:{item_id:'fake'}},manual);
         await help('portal_work',{operation:'task'}, {...manual,portal_step:'unbound'});
       });

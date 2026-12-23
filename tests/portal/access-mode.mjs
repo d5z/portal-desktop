@@ -86,7 +86,7 @@ export async function verifyAccessMode({
   const nested = path.join(folder, 'child');
   await mkdir(nested);
   if (process.argv.includes('--pending-access')) {
-    await chat.step(page, 'Read the file', async (meta) => {
+    const reviewAfterUpgrade = async (allow) => chat.step(page, 'Read the file', async (meta) => {
       const pending = call('', 'portal_file_read', {path:source}, meta);
       await Promise.race([card().waitFor(),pending.then(r=>assert.fail(JSON.stringify(r)))]);
       const picker = card().getByRole('combobox',{name:'访问模式'});
@@ -95,10 +95,18 @@ export async function verifyAccessMode({
       await risk().waitFor({state:'hidden'});
       await page.waitForFunction(async () => (await window.beings.accessMode()).full);
       assert(await card().isVisible());
-      await card().locator('[data-approval-action=deny]').click();
-      const denied = await pending;
-      assert(denied.error||denied.result?.isError,JSON.stringify(denied));
+      await card().locator(allow ? '[data-approval-action=allow]' : '[data-approval-action=deny]').click();
+      const result = await pending;
+      if (allow) {
+        assert(!result.error && !result.result?.isError, JSON.stringify(result));
+        assert.match(JSON.stringify(result.result.content), /only-this/);
+      } else assert(result.error || result.result?.isError, JSON.stringify(result));
     });
+    await reviewAfterUpgrade(false);
+    await page.locator('[data-access=restore]').click();
+    await page.locator('[data-access=restore]').waitFor({state:'hidden'});
+    assert.equal((await current()).full, false);
+    await reviewAfterUpgrade(true);
     await chat.step(page,'Read the file again',async meta=>{
       const result=await call('', 'portal_file_read', {path:source}, meta);
       assert.equal(result.result?.isError===true,false,JSON.stringify(result));

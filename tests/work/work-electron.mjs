@@ -366,7 +366,8 @@ workTest: try {
     app.whenReady().then(async()=>{
       let workEndpoint = 'fixture-being';
       if (${workPlugin}) globalThis.setFixtureWorkEndpoint = endpoint => { workEndpoint = endpoint; };
-      const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:${JSON.stringify(root)},workspace:${JSON.stringify(workspace)},pid:123,endpoint:workEndpoint}),(url,init)=>net.fetch(String(url),init));
+      const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:${JSON.stringify(root)},workspace:${JSON.stringify(workspace)},pid:123,endpoint:workEndpoint,
+        ...(${waitingReview}?{subject:'owner',workspace:${JSON.stringify(projectDirectory)}}:{})}),(url,init)=>net.fetch(String(url),init));
       if (${workFileLinks || workResults}) globalThis.seedWorkResults = entries => network['state'].items.update(workEndpoint, state => { state.results.push(...entries); });
       globalThis.setPendingReviewReceipt = (id, pending) => network.state.items.update(workEndpoint, state => {
         const item = state.items.find(row => row.id === id);
@@ -602,8 +603,9 @@ workTest: try {
       };
       if (${workCallbackQuestions}) network.onBlockersChanged=()=>window.webContents.send('beings:work-blockers-changed');
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
-      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{allowExec:true,get permissionMode(){return network.permissionMode();}},connection:{endpoint:'fixture-being'}},
+      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{allowExec:true},get currentAccess(){return network.permissionMode();},connection:{endpoint:'fixture-being'}},
         exclusive:operation=>operation(), closePluginSessions:()=>{},
+        taskSandbox:network.taskSandbox.bind(network),
         approvalContext:(endpoint,taskId)=>network.approvalContext(endpoint,taskId),
         checkWorkdir:(endpoint,args)=>network.checkWorkdir(endpoint,args),
         workContext:(args,signal,sceneId,input)=>network.context(args,signal,sceneId,input),
@@ -616,7 +618,8 @@ workTest: try {
       globalThis.beingWorkCommand=async (args, sceneId='scene-main', verb='work')=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{
           method:'POST',headers:{Authorization:'Bearer '+registration.token,'Content-Type':'application/json'},
-          body:JSON.stringify({endpoint:'fixture-being',verb:'capability',call:{capability:'work',command:args,supervised:false,allowExec:true},sceneId:sceneId ?? undefined}),
+          body:JSON.stringify({endpoint:'fixture-being',sceneId:sceneId ?? undefined,
+            ...(verb==='work'?{verb:'capability',call:{capability:'work',command:args,supervised:false,allowExec:true}}:{verb,args})}),
         });
         const result=await response.json();
         if(!response.ok || result.error) throw Error(result.error || String(response.status));
@@ -1296,7 +1299,7 @@ workTest: try {
     const next={...taskSandbox,id:'sub_next'};
     assert.equal(await send({managedTask:next.id,workspace:projectDirectory,taskSandbox:next,
       tool:'portal_exec',arguments:{command:'echo ok'},isolation:process.platform==='win32'?'windows-lpac-offline':'macos-seatbelt-offline'}),grant);
-    assert.equal(await dialog.count(),0);
+    await dialog.waitFor({state:'hidden'});
     console.log('PASS batch approval through desktop bridge and reuse by another task command without prompting');
     assert.deepEqual(errors,[]);
     console.log('PASS suspended task review stays visible with long activity, only the matching request is opened by Enter');
@@ -1315,7 +1318,7 @@ workTest: try {
     await page.getByRole('button',{name:'暂停并更改目录'}).click();
     const pick=page.getByRole('button',{name:'选择新目录'});
     await pick.click();
-    await page.getByText('仅读取',{exact:true}).waitFor();
+    await page.getByText('只读',{exact:true}).waitFor();
     const panel=info.locator('..');
     await panel.getByText(otherProjectDirectory,{exact:true}).waitFor();
     await panel.getByText(projectDirectory,{exact:true}).waitFor();
