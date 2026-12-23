@@ -36,14 +36,14 @@ try {
       expires_at: new Date(Date.now() + 600000).toISOString(),
       user_id: 'user',
     },
-    '/api/v1/me': {
+    '/v1/me': {
       user: { id: 'user' },
       being: { id: 'profile', being_id: 'chat-id', display_name: 'Demo' },
     },
-    '/api/v1/me/eligibility': { state: 'active', can_redeem: false },
-    '/api/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
-    '/api/v1/me/first-use': { being_id: 'chat-id', version: '1', requires_read: false },
-    '/api/v1/me/app-catalog': {
+    '/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
+    '/v1/me/first-use': { being_id: 'chat-id', version: '1', requires_read: false },
+    '/v1/me/app-catalog': {
       enabled: true,
       items: [
         kit,
@@ -57,27 +57,27 @@ try {
         },
       ],
     },
-    '/api/v1/me/kit-installations': {
+    '/v1/me/kit-installations': {
       items: [
         { id: 'installed', root_release_id: 'release', kit_id: 'cloud', desired_state: 'enabled' },
       ],
     },
-    '/api/v1/me/app-catalog/release': {
+    '/v1/me/app-catalog/release': {
       kind: 'cloud_connector',
       app: kit,
       connector: { accounts: [{ id: 'acc', usable: true, installation_ids: ['installed'] }] },
     },
-    '/api/v1/me/kit-installations/installed': {
+    '/v1/me/kit-installations/installed': {
       id: 'installed',
       root_release_id: 'release',
       status: 'ready',
       desired_state: 'enabled',
     },
-    '/api/v1/me/kit-installations/installed/being-access': {
+    '/v1/me/kit-installations/installed/being-access': {
       enabled: true,
       being_profile_id: 'profile',
     },
-    '/api/v1/me/kit-installations/installed/connector-tools': [tool],
+    '/v1/me/kit-installations/installed/connector-tools': [tool],
   };
   await page.route('**/*', (route) => {
     const request = route.request(),
@@ -111,13 +111,14 @@ try {
       });
     }
     if (url.origin !== origin) return route.abort();
-    if (path.startsWith('/api/') || path.startsWith('/auth/')) {
-      if (missing === 'both' && /\/(kit-installations|app-catalog|kit-catalog)$/.test(path))
+    if (path === '/web-config.json') return route.fulfill({json:{
+      mode:'server', apiBase:'', portalBase:origin+'/', accountBase:origin+'/',
+      homeApi:origin+'/', issuer:origin+'/oidc/',clientId:'web-test'
+    }});
+    if (path.startsWith('/v1/') || path.startsWith('/auth/')) {
+      if (missing === 'both' && /\/(kit-installations|app-catalog)$/.test(path))
         return route.fulfill({ status: 404 });
-      if (
-        (missing && path.endsWith(missing)) ||
-        (missing === 'app-catalog' && path.endsWith('/kit-catalog'))
-      )
+      if (missing && path.endsWith(missing))
         return route.fulfill({ status: 404 });
       if (request.method() === 'PUT' && path.endsWith('/connector-tools')) {
         write = request.postDataJSON();

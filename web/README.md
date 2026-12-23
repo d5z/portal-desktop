@@ -2,6 +2,32 @@
 
 网页版支持 Being 对话、附件、历史搜索、模型设置、Town 配对和社区内容。桌面端提供本机 Portal、执行器、托盘和本地工具管理。
 
+## 本地联调 CN
+
+在仓库根目录执行 `pnpm run dev:web:cn`。需要本机 Chrome。命令读取 [CN 公开配置](../deploy/web-cn.env)，把静态页面打包到临时目录。仅本次打开的独立浏览器会从本地加载官网 `/being-web/` 下的文件，地址栏保留登记的 HTTPS 地址。账号、OAuth 和 Home API 连接真实 CN 环境，所有业务操作会实际生效。无需修改 hosts、证书或线上网关。
+
+窗口自动进入登录页。手动登录后检查回跳、会话恢复、账号资料和聊天加载。关闭该窗口结束联调。修改源码后重新运行命令。只检查匿名会话、静态资源与 OAuth 登录入口可运行 `pnpm run dev:web:cn --smoke`，该模式不提交账号凭据。两种模式都不会上传静态文件。
+
+## Home 服务端会话模式
+
+Portal 模式下，静态构建和 Node 站点使用相同的五项公开配置。缺少任何一项均无法启动 Portal。完全不配置时可以独立连接 Loom。
+
+| 构建变量 | web-config.json | 示例 |
+|---|---|---|
+| PORTAL_WEB_PUBLIC_URL | portalBase | https://www.example.test/work/ |
+| WEB_HOME_API_URL | homeApi | https://api.example.test/ |
+| BEING_HOME_BASE_URL | accountBase | https://account.example.test/ |
+| WEB_OAUTH_ISSUER | issuer | https://id.example.test/oidc/ |
+| PORTAL_WEB_CLIENT_ID | clientId | example-web |
+
+站点和 API 使用同站 HTTPS。向 Home 登记完整站点前缀和客户端，向授权服务登记 API 下的 auth/session/callback。检查 issuer 下的 oauth2/auth 和 PKCE。账号链接走 accountBase，业务和会话走 homeApi。apiBase 仍用于 Town。页面启动查询服务端会话，不在浏览器存储 OAuth 令牌。
+
+普通请求、模型与 SSE 均携带 Cookie 和登记客户端。敏感操作触发密码复核，完成后手动重试。云电脑内嵌只读画面需 computer:read，浏览器原生 WS 自动携带观看 Cookie，CSP 需允许 API 的 HTTPS 和 WSS。打开独立窗口还需 computer:connect，使用短效表单和 Home 确认。
+
+本机用 `pnpm exec vitest run tests/web-unified.test.ts` 验证配置、OAuth、模型和流式请求。使用本机 Chrome 运行 `node tests/web-session-browser.mjs` 验证重启、复核与确认表单，运行 `node tests/web-computer-preview.mjs` 验证只读画面和会话撤销。切换时确保 HTML、静态资源和配置来自同一版本，回退时一起恢复。
+
+## 页面布局
+
 Web 按浏览器窗口宽度切换布局，平板分屏也遵循相同规则。
 
 | 可用宽度 | 导航与对话 | Being Home |
@@ -14,15 +40,15 @@ Web 按浏览器窗口宽度切换布局，平板分屏也遵循相同规则。
 
 宽度达到 1024px 时，种子、卷轴、书架和 Grove 市集等页面与对话并排显示。点击标题旁的分栏按钮可收起或展开对话。旋转屏幕或调整窗口时沿用同一个聊天框架。主动打开详情或切换标签后，跨布局保留所选标签。手机设置页可点选分类，也可在内容区左滑进入下一项、右滑返回上一项。分类栏可横向滚动，输入框、滑块和横向滚动内容保留原有手势。
 
-开发环境启用 DEV 后默认使用独立 Portal 登录。配置和回调见 [登录与部署](being-home-login.md)。独立模式通过本站会话检查资格、开通进度与来信，再进入聊天。点击对话中的信封卡片可重读来信。未登录时显示与桌面端一致的欢迎页。点击「连接我的 Being」跳转授权，服务不可用时在页内提示，可用右上角刷新状态。
+Portal 登录、回调和会话恢复见[登录与部署](being-home-login.md)。页面验证资格、开通进度和首次来信后进入聊天。点击信封卡片可以重读来信。
 
 独立 Portal 登录后，在「设置 → Town」点击自动配对，Web 会通过当前会话向 Being 请求配对码，并向 Town 确认。配对凭据按站点、账号和 Being 分开保存，首次切换到此方式需要重新配对。
 
 两种 Web 登录方式共用同一个对话入口和桌面端的消息卡片解析器。新增卡片时，在共享消息流注册渲染逻辑，在 Web 入口提供对应的浏览器能力。应用连接支持市场工具回执、独立安装链接和回复末尾单独一行的 `_connector_action_v1` 连接 JSON（也支持独立段落的 JSON 代码块）。识别后仅在展示层移除协议内容，原始消息保留。Portal 登录时，Web 在场景提示中携带与桌面端一致的 Home 应用工具入口。文本只能推荐当前环境的应用，连接前需要校验目录并由用户点击。重新授权和工具启用仍需工具回执。
 
-Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问时保留刷新，身份匹配后可在 Home 核对应用，不推断连接状态。Home 需允许读取应用详情、连接器详情和授权状态，以及重新授权的预览、确认、推进和批量启用工具。工作区目录使用 `GET portal/api/v1/me/files`，预览与下载使用 `GET portal/api/v1/me/files/content`。静态站点直连 Home，需要两个接口允许站点来源、携带凭证及 `X-Being-Portal`、`X-Being-Expected-User` 请求头的跨域预检。缺少可信图片查询网关时只显示图片生成回执。
+Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问时保留刷新，身份匹配后可在 Home 核对应用，不推断连接状态。Home 需允许读取应用详情、连接器详情和授权状态，以及重新授权的预览、确认、推进和批量启用工具。工作区目录使用 `GET /v1/me/files`，预览与下载使用 `GET /v1/me/files/content`。静态站点直连 Home，需要两个接口允许站点来源、携带凭证及 `X-Being-Web-Client`、`X-Being-Expected-User` 请求头的跨域预检。缺少可信图片查询网关时只显示图片生成回执。
 
-以下 Loom、附件和浏览器 Home 会话说明适用于未启用独立 Portal 的兼容模式。未连接时只展示登录页。使用完整的 Loom 链接连接 Being，在「设置 → Town」中配对 Town。连接信息保存在当前浏览器的本地存储中。「退出登录」清除本站保存的 Being 连接并返回登录页。Town 配对和浏览器的 Home 会话独立管理。使用共享设备时，请在离开前解除配对、退出 Home 并清理站点数据。
+以下 Loom、附件和浏览器 Home 会话说明适用于独立 Loom 连接。未连接时只展示登录页。使用完整的 Loom 链接连接 Being，在「设置 → Town」中配对 Town。连接信息保存在当前浏览器的本地存储中。「退出登录」清除本站保存的 Being 连接并返回登录页。Town 配对和浏览器的 Home 会话独立管理。使用共享设备时，请在离开前解除配对、退出 Home 并清理站点数据。
 
 在「设置 → 外观与阅读」开启「启用对话创建」后，点击对话标题可以新建、切换和移除对话。关闭开关仍可切换已有对话。目录仅保存在当前浏览器，刷新后回到主对话，不跨设备同步。聊天按 `scene_id` 区分，Portal 登录时未标记对话的旧消息归入主对话。移除只影响本地目录，不删除服务端消息。
 
@@ -44,17 +70,15 @@ Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问
 
 窗口宽度达到 1024 像素时，对话页默认显示左侧导航、中间对话和右侧 Being Home。点击对话右上角的人像按钮可以收起或重新打开右栏。较窄的窗口使用弹窗切换应用、资料库和云电脑。「设置 → 应用」仅显示云端应用。右栏「详情」显示当前对话和自主醒来状态，应用设置和模型设置在「配置」下，「资料库」提供最近文件、工作区目录、搜索、预览和下载。连接 Loom 后，应用页可以搜索云端应用、打开 Home 连接入口、查看已安装应用的账号和工具、搜索和切换工具。应用详情按账号展示工具，默认折叠并显示已启用数量。展开后可搜索工具名称和说明，单独切换或启用该账号全部已授权工具。开启写操作工具需要额外确认。有账号时，点击「断开」并确认会断开该应用的全部账号，停止相关工具调用，保留历史记录。其他账号管理仍在 Home 完成。云电脑页支持启动、停止和在新窗口打开桌面。浏览器需要允许此站点打开新窗口。
 
-Web 与官网均通过 Home 的 `POST portal/auth/login` 发起登录，只传 `return_to`。授权范围由 Home 配置，页面校验后原样跳转。DEV 的 Web 客户端为 `being-portal-web-dev`，需要在客户端允许范围和登录授权请求中同时配置对应资源权限。可单独执行 `node tests/web-login-scopes.live.mjs` 比对桌面端和 Portal 的资源权限。该脚本在 DEV 发起一次登录事务，不完成登录，也不验证最终签发的权限。
+Portal 向 Home 的 `POST /auth/session/login` 提交 `return_to`，校验授权地址后跳转。回调由 Home 的 `/auth/session/callback` 处理。
 
-Portal 登录后，云电脑通过同站会话访问 `api/v1/me` 和 `api/v1/me/computer`。Home 需在 `portal/` 下提供 GET 状态、`browser`、`operations/{id}` 和 POST `ensure`、`stop`、`desktop-ticket`。账号响应需提供 `being.id`、`being.being_id` 和 `computer_enabled`。只有状态接口返回 404 且错误码为 `computer_not_initialized` 才显示首次启动入口。
+云电脑使用 `/v1/me/computer` 下的业务接口。预览与控制分离，观看会话不会获得输入权限。
 
 Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器需要登录与当前 Being 匹配的 Home 账号，并允许跨域读取文件。图片、音频、PDF、XLSX、PPTX、文本及代码按需加载，HTML 仅显示无脚本的静态预览。超过 8 MiB 的文件请在 Home 中打开。
 
 聊天帧使用桌面端的消息样式和 Connector 回执解析。需要扫码、API Key、填写额外字段或复用已有账号时，卡片提示前往「设置 → 应用」。首次连接无需额外字段的 OAuth 应用时，点击卡片后由 Home 预览并确认连接，再打开服务商授权页。首次授权和重新授权都会在当前会话中复查状态，返回页面或关闭授权窗口时立即检查，等待回调或准备期间每 3 秒复查，最多 45 次，过期或离开会话即停止。聊天卡片不提供 Home 管理链接，也不会自动接管旧授权。重新授权仅限回执指定的原 OAuth2 账号。涉及接管旧授权的操作请在 Home 处理。图片生成状态查询仅为生产 Echo 连接启用，需浏览器能访问对应的 Being 图片网关。
 
-静态直连模式下，手机在当前页打开云电脑，可用浏览器返回键回到 Being Web。电脑端优先新开标签页，弹窗被拦截时改用当前页。Home 需允许注册站点对 `portal/api/v1/me/computer/desktop-ticket` 的 OPTIONS 预检和带凭据的 POST 请求，仍须校验用户和权限。
-
-使用 Portal 同站代理时，云电脑就绪后自动显示预览，默认仅观看。在放大面板中点击「接管浏览器」，Home 确认控制权后才会发送鼠标和键盘操作。点击「交还 Being」、收起面板或切换到后台时会请求释放控制权。部署时将站点路径下的 `api/v1/me/computer/preview` WebSocket 升级请求转给 Being Web 的 Node 服务，保留 Host、Origin 和 Cookie。服务端换取临时桌面会话，使用 RFB 实时画面，旧版 Home 未提供 live_view 时读取 JPEG 帧。画面准备期间复用同一桌面会话，短暂切换标签页保留连接 15 秒。点击放大后，电脑画面占满现有 Being Home 右栏，对话仍可操作。左上角可以收起或恢复对话，右上角关闭或在电脑栏按 Esc 返回预览。窄屏沿用原有 Being Home 面板。右下角可刷新状态，更多菜单可重连、关闭浏览器预览、清除浏览器数据（需要 Portal 支持 POST `api/v1/me/computer/browser/reset`）、停机和退出登录。预览失败时可重试或单独打开桌面。独立测试 `node tests/web-computer-preview.mjs` 使用 Chrome 和模拟 Home。
+通用 Web 会话模式下，点击云电脑小窗或右上角的放大图标即可在当前页面查看。宽屏支持聊天分屏和最大化，手机横竖屏均使用页内全屏。点关闭图标或按 Esc 收起，布局切换保留聊天草稿和观看连接。画面始终只读，只有点击「人工接管」才会打开独立窗口进行确认。
 
 手动 Loom 模式使用浏览器已有的 Home 会话，不能读取 Electron 的登录凭据。要在页面内访问资料库、应用和云电脑，Home 需要支持浏览器会话访问 `/v1/me` 及其子资源，并允许部署站点的来源、带凭据的请求和所需的预检。跨站 Cookie 策略也可能阻止访问。登录后请刷新面板。无法核验当前 Being 时，页面提示重试，禁止在此直接操作账号和云电脑。Web 服务的 `WEB_ALLOWED_ORIGINS` 只影响自身代理。
 
@@ -66,7 +90,7 @@ Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器�
 
 ## 运行网页版
 
-从源码开发使用 Node.js 22（至少 22.13）或 24 及以上版本。在仓库根目录运行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile` 和 `pnpm run dev:web`，默认打开地址为 `http://127.0.0.1:5174`。也可运行 `pnpm run build:web` 后用 `pnpm run start:web` 联调，两个入口共用 DEV 登录配置。已有桌面开发环境可直接运行第二条命令。
+从源码开发使用 Node.js 22（至少 22.13）或 24 及以上版本。在仓库根目录运行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile` 和 `pnpm run dev:web`，默认打开地址为 `http://127.0.0.1:5174`。也可运行 `pnpm run build:web` 后用 `pnpm run start:web` 联调，两个入口都按显式站点配置启动。已有桌面开发环境可直接运行第二条命令。
 
 | 版本 | 构建命令 | 如何打开 |
 | --- | --- | --- |
@@ -75,7 +99,7 @@ Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器�
 
 ## 部署配置
 
-独立服务默认只监听本机，可在启动时用 `HOST` 和 `PORT` 修改。反向代理需保留站点的 Host 请求头并允许流式响应。静态站点默认直连 Being 与 Town，目标服务需允许站点跨域访问。
+独立服务默认只监听本机，可在启动时用 `HOST` 和 `PORT` 修改。反向代理需保留站点的 Host 请求头并允许流式响应。未配置 Portal 的静态站点默认直连 Being 与 Town，目标服务需允许站点跨域访问。
 
 | 变量 | 生效时间 | 用途 |
 | --- | --- | --- |
@@ -96,9 +120,9 @@ Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器�
 
 ### 应用和插件
 
-独立登录使用同源 Portal 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /portal/api/v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。断开时先 POST `kit-installations/{id}/actions` 提交卸载，回读确认已移除后再 POST `kit-releases/{release_id}/connector-accounts/{connection_id}/remove` 移除账号。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
+独立登录使用 Home Web 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。断开时先 POST `kit-installations/{id}/actions` 提交卸载，回读确认已移除后再 POST `kit-releases/{release_id}/connector-accounts/{connection_id}/remove` 移除账号。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
 
-目录和安装列表分别处理 404，保留另一条接口返回的内容。app-catalog 首页返回 404 或 405 时，沿用 Desktop 的 kit-catalog 旧接口，保留搜索和分页。旧接口也返回 404 时，「全部」下方另列 Grove 公开应用与工具，不推断安装或授权状态。插件页只展示 Grove 公开插件。扫描本机、安装本地应用、导入和运行插件需要桌面客户端。
+目录和安装列表分别处理 404，保留另一条接口返回的内容。搜索和分页统一使用 app-catalog。目录返回 404 时，「全部」下方另列 Grove 公开应用与工具，不推断安装或授权状态。插件页只展示 Grove 公开插件。扫描本机、安装本地应用、导入和运行插件需要桌面客户端。
 
 已有本机 5174 开发服务时，独立执行 `node tests/web-app-settings-browser.mjs` 使用 Chrome 和模拟 Home 响应测试桌面及手机布局、工具授权和部分接口缺失。协议和共享组件测试见 `node --test tests/web-app-settings.mjs`。
 
@@ -106,19 +130,8 @@ Being 返回的 `being.files` 文件卡片使用共享预览组件。浏览器�
 
 Web 在 720px 及以下使用单行分类栏，先收紧按钮间距，文字仍放不下时仅分类栏横向滚动。切换分类、调整窗口或改变字号时保持选中项可见。分类栏将“外观与阅读”和“键盘快捷键”简写为“外观”和“快捷键”，搜索和页面标题保留全称。更宽的窗口沿用侧栏。通用页合并语言和自主唤醒，设备安装完成后快捷访问只展示安装状态。
 
-## 东京 Being Web 静态发布
+## 静态发布
 
-两个环境共用 https://www.meetbeing.com/being-web/ 和同一个发布目录。每次发布都会替换当前公开页面，官网首页保持独立。使用 Node 24 和 pnpm 11.28.5，安装依赖后执行对应命令，并在终端输入表中的确认词。没有默认环境。
+保留 `deploy:web:dev` 和 `deploy:web:prod` 手动入口，分别使用受保护的 `web-dev-*` 和 `web-prod-*` 标签。为每个环境分别提供上述五项 Portal 变量和 `WEB_DEPLOY_TARGET`，按需指定 `WEB_TOWN_ORIGIN`。GitLab 的 SSH 文件变量为 `WEB_SSH_PRIVATE_KEY` 和 `WEB_SSH_KNOWN_HOSTS`。站点和主机必须配套，目标主机使用独立的 `/srv/being-web/current`。站点路径为 `/being-web/`，静态路由见 [Caddy 模板](../deploy/being-web.caddy)。
 
-| 接口环境 | 命令 | 确认词 | GitLab 受保护标签 | Home | Town |
-| --- | --- | --- | --- | --- | --- |
-| 开发 | `pnpm run deploy:web:dev` | DEV | `web-dev-*` | https://dev.beings.town/being-home/ | https://dev.beings.town |
-| 线上 | `pnpm run deploy:web:prod` | PROD | `web-prod-*` | https://home.beings.town/ | https://beings.town |
-
-GitLab 的标签只创建手动发布任务，需要核对环境并确认。两个任务使用同一资源锁。配置受保护的文件变量 WEB_SSH_PRIVATE_KEY 和 WEB_SSH_KNOWN_HOSTS，均指向承载官网的东京主机。默认 SSH 目标为 `xulele@8.216.84.190`，WEB_DEPLOY_TARGET 可指定同机发布账号。核验主机指纹，授权账号写入 /srv/being-web 和 releases 子目录。
-
-将 deploy/being-web.caddy 安装到 /etc/caddy/being-web.caddy，在 www.meetbeing.com 站点内 import，官网原服务使用兜底 handle。校验后平滑重载。Caddy 管理证书，按当前版本的 dev-environment 文件选择授权回调目标。发布会校验回调和静态文件，失败时恢复之前的 current 链接。手工回滚在 /srv/being-web 下按发布记录执行 `ln -s releases/上一个版本 current.rollback && mv -Tf current.rollback current`。
-
-静态 Web 直连所选 Home 的 portal/，不部署 Web 代理。DEV 使用 being-portal-web-dev，正式客户端可用 PORTAL_WEB_CLIENT_ID 指定。Home 需登记站点 https://www.meetbeing.com/being-web/ 和回调 https://www.meetbeing.com/being-web/auth/callback，支持带凭证的跨域预检、跨站 Cookie 以及通过登录事务识别回调站点。浏览器拦截第三方 Cookie 时登录可能受限。依赖代理的内嵌云电脑预览不启用，保留打开桌面入口。
-
-`node tests/web-prod-login.live.mjs` 只检查正式 Home，不跟随页面切换。预检通过后会发起匿名登录请求，不完成授权。静态发布成功不代表登录可用。
+脚本先检查匿名会话、预检和授权地址，然后构建并发布静态文件。发布后复核页面和配置，失败时切回上一个目录。发版前确认 Home 已登记站点和客户端，OAuth 已登记 API 的会话回调。不要把没有登记的来源作为发布目标。

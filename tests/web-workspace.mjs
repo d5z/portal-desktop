@@ -1,5 +1,4 @@
 // Standalone workspace protocol checks. All network responses are in memory.
-import { Writable } from 'node:stream';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
@@ -11,7 +10,6 @@ const { outputFiles } = await build({
     contents: `
       export { appIdentity, listFiles, readFile, fileBlob } from './web/home';
       export { portalConnection } from './web/portal';
-      export { portalServer } from './web/portal-server';
     `,
   },
   platform: 'node',
@@ -29,7 +27,12 @@ const api = mod.exports;
 
 for (const direct of [true, false]) {
   test('Workspace reads via ' + (direct ? 'direct Portal' : 'same-origin Portal'), async (t) => {
-    const portal = { base: 'https://web.example/app/', home: 'https://home.example/dev/', direct };
+    const portal = {
+      base: 'https://web.example/app/',
+      home: 'https://account.example/',
+      api: direct ? 'https://home.example/dev/' : 'https://web.example/app/',
+      clientId: 'web-test',
+    };
     const connection = api.portalConnection(
       portal,
       'user',
@@ -37,15 +40,15 @@ for (const direct of [true, false]) {
       () => {},
     );
     const signal = new AbortController().signal;
-    const base = (direct ? portal.home + 'portal/' : portal.base) + 'api/v1/me';
+    const base = portal.api + 'v1/me';
     const folder = '工作区 + #';
     const path = folder + '/test.txt';
     let profile = 'profile';
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       assert.equal(init.method, 'GET');
       assert.equal(init.headers.get('X-Being-Expected-User'), 'user');
-      assert.equal(init.headers.get('X-Being-Portal'), portal.base);
-      assert.equal(init.credentials, direct ? 'include' : 'same-origin');
+      assert.equal(init.headers.get('X-Being-Web-Client'), portal.clientId);
+      assert.equal(init.credentials, 'include');
       if (url.href === base)
         return Response.json({ user: { id: 'user' }, being: { being_id: 'chat', id: profile } });
       if (url.href === base + '/files')
@@ -73,42 +76,3 @@ for (const direct of [true, false]) {
     await assert.rejects(api.readFile(connection, path, signal, owner));
   });
 }
-
-test('Workspace directory forwarding checks identity and preserves the query', async (t) => {
-  const site = new URL('https://web.example/app/');
-  const handler = api.portalServer({ sites: [site], accountBase: 'https://home.example/dev/' });
-  const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url.href, 'https://home.example/dev/portal/api/v1/me/files?path=a%2Fb');
-    assert.equal(init.headers.get('X-Being-Expected-User'), 'user');
-    return Response.json({ entries: [] });
-  });
-  async function request(user, method) {
-    const res = new Writable({
-      write(chunk, enc, done) {
-        done();
-      },
-    });
-    res.setHeader = () => {};
-    res.writeHead = (status) => {
-      res.statusCode = status;
-    };
-    await handler(
-      {
-        method,
-        url: '/app/api/v1/me/files?path=a%2Fb',
-        headers: {
-          host: site.host,
-          'x-being-portal': site.href,
-          'x-being-expected-user': user,
-        },
-      },
-      res,
-      () => assert.fail(),
-    );
-    return res.statusCode;
-  }
-  assert.equal(await request(undefined, 'GET'), 403);
-  assert.equal(await request('user', 'POST'), 405);
-  assert.equal(await request('user', 'GET'), 200);
-  assert.equal(upstream.mock.callCount(), 1);
-});

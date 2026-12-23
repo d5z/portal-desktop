@@ -28,7 +28,7 @@ const bundle = await build({
       import { createChatTransport } from './desktop/renderer/chat/runtime/transport';
       import { connectorCards } from './desktop/renderer/chat/models/connector-cards';
       import { connectorToolResults, connectorInstallReply } from './desktop/shared/chat/connectors';
-      const connection = portalConnection({base: '${base}', home: '${home}', direct:true}, 'user',
+      const connection = portalConnection({base: '${base}', home: '${home}', api:'${home}',clientId:'web-test'}, 'user',
         {stage:'ready', being:'being', name:'Display Name'}, () => {});
       const payload = { _connector_action_v1: {kind: 'connect', reference: 'being-home-dev/${release}'} };
       const text = ['\x60\x60\x60json', JSON.stringify(payload), '\x60\x60\x60'].join('\\n');
@@ -83,9 +83,9 @@ const bundle = await build({
         !connectorInstallReply(text.replace('"connect"','"reauthorize"')),
         !connectorInstallReply(text.replace('"connect"','"enable_tool"')),
         !connectorInstallReply(text.slice(0,-5)),
-        appMethods('api/v1/me/kit-installations/id/connector-tools/enable-all').join(),
-        appMethods('api/v1/me/kit-connector-enables/id/confirm').join(),
-        appMethods('api/v1/me/kit-connector-enables/id/cancel').length,
+        appMethods('/v1/me/kit-installations/id/connector-tools/enable-all').join(),
+        appMethods('/v1/me/kit-connector-enables/id/confirm').join(),
+        appMethods('/v1/me/kit-connector-enables/id/cancel').length,
       ];
       window.preview = async () => new TextDecoder().decode((await readFile(connection,'example.txt',new AbortController().signal)).bytes);
       createRoot(document.getElementById('root')).render(
@@ -123,10 +123,10 @@ try {
         headers: {
           'Access-Control-Allow-Origin': new URL(base).origin,
           'Access-Control-Allow-Credentials': 'true',
-          'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User, Content-Type',
+          'Access-Control-Allow-Headers': 'X-Being-Web-Client, X-Being-Expected-User, Content-Type',
         },
       });
-    const path = req.url().slice((home + 'portal/api/v1/me').length);
+    const path = req.url().slice((home + 'v1/me').length);
     if (path === '/heart/chat/api/chat/stream') {
       sends.push(req.postDataJSON());
       return route.fulfill({
@@ -141,7 +141,7 @@ try {
       req.method(),
       path,
       req.headers()['x-being-expected-user'],
-      req.headers()['x-being-portal'],
+      req.headers()['x-being-web-client'],
     ]);
     const headers = {
       'Access-Control-Allow-Origin': new URL(base).origin,
@@ -273,7 +273,7 @@ try {
   assert.equal(await page.evaluate(() => window.preview()), 'preview');
   assert.ok(
     requests.every(
-      ([, , user, portal]) => user === 'user' && portal === base,
+      ([, , user, portal]) => user === 'user' && portal === 'web-test',
     ),
   );
   assert.deepEqual(errors, []);

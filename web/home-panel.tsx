@@ -34,7 +34,7 @@ import {
 } from './home';
 import { t } from './locales';
 
-const ComputerPreview = lazy(() => import('./computer-preview'));
+const ReadOnlyPreview = lazy(() => import('./read-only-preview'));
 const WebLibrary = lazy(() => import('./library'));
 
 export function HomePanel({
@@ -501,7 +501,9 @@ function Computer({
     try {
       if (
         kind === 'open' &&
-        !window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)').matches
+        (connection.portalAccount ||
+          !window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)')
+            .matches)
       ) {
         tab = window.open('about:blank', '_blank');
         if (tab) tab.opener = null;
@@ -518,6 +520,12 @@ function Computer({
       if (kind === 'open') {
         if (!latest.ready || !latest.computer) throw Error();
         if (tab?.closed) return;
+        if (connection.portalAccount) {
+          if (!tab) throw Error();
+          const { handoff } = await import('./web-handoff');
+          await handoff(connection.portalAccount, latest.computer, tab, signal);
+          return;
+        }
         const url = await openComputer(connection, latest.computer, signal);
         signal.throwIfAborted();
         if (tab?.closed) return;
@@ -558,13 +566,8 @@ function Computer({
     !data ||
     !!(data.computer && !['running', 'stopped', 'error'].includes(data.computer.status));
   const preview =
-    connection.portalAccount &&
-    !connection.portalAccount.portal.direct &&
-    data?.ready &&
-    data.computer &&
-    !closed &&
-    !pending
-      ? { portal: connection.portalAccount.portal.base, computer: data.computer }
+    connection.portalAccount && data?.ready && data.computer && !closed && !pending
+      ? { portal: connection.portalAccount.portal, computer: data.computer }
       : null;
   return (
     <ComputerScreen
@@ -699,7 +702,7 @@ function Computer({
     >
       {preview && (
         <Suspense fallback={null}>
-          <ComputerPreview
+          <ReadOnlyPreview
             key={JSON.stringify([
               account,
               profile,
@@ -731,12 +734,16 @@ function Computer({
           className="primary being-computer-primary"
           disabled={blocked || (running && !data.ready)}
           onClick={() =>
-            running && connection.portalAccount && !connection.portalAccount.portal.direct
+            running && connection.portalAccount
               ? setClosed(false)
               : void act(running ? 'open' : 'ensure')
           }
         >
-          {running ? homeText('openBrowser') : t('wakeComputer')}
+          {!running
+            ? t('wakeComputer')
+            : connection.portalAccount
+              ? t('showPreview')
+              : homeText('openBrowser')}
         </button>
       )}
     </ComputerScreen>

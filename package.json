@@ -21,6 +21,7 @@
     "package": "pnpm run build:portal && node scripts/prepare-desktop.mjs && electron-forge package",
     "make": "pnpm run build:portal && node scripts/prepare-desktop.mjs && node scripts/make-desktop.mjs",
     "dev:web": "vite --config vite.web.config.mjs",
+    "dev:web:cn": "node scripts/preview-web-cn.mjs --local-preview",
     "build:web": "node scripts/build-web.mjs",
     "start:web": "node scripts/start-web.mjs",
     "package:web": "node scripts/package-web.mjs",
