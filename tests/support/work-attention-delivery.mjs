@@ -386,7 +386,7 @@ export async function runWorkResults({ app, page, root }) {
   console.log('PASS unified results, stable chronology, older-page deduplication, file filters and project scope');
 }
 
-export async function runAttentionDelivery({ app, page, callWork, exchange }) {
+export async function runAttentionDelivery({ app, page, callWork, exchange, tasks, details }) {
   const output = path.resolve('test-results/attention-delivery/after');
   await mkdir(output, { recursive: true });
   const capture = name => page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
@@ -652,4 +652,38 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
   assert.deepEqual(cancelled.executions, handoff.executions);
   assert.match(await readFile(archived.path, 'utf8'), /交接/);
   console.log('PASS 授权拒绝、成果筛选、从真实文件定位 v1/v2、历史只读、取消保留原件');
+
+  const agenda = await callWork('create', {
+    projectId: book.projectId, title: '核对本轮议程', executor: 'internal', stage: 'todo',
+    acceptanceCriteria: ['必须交 agenda.html'],
+  });
+  const { task_id } = await callWork('run', { item_id: agenda.id });
+  const worker = tasks.find(task => task.id === task_id);
+  await writeFile(path.join(worker.workdir, 'attendance.csv'), 'UNRELATED');
+  worker.endedAt = Date.now();
+  details[task_id].steps.push({
+    kind: 'message', at: worker.endedAt,
+    output: '本轮交付：[议程](agenda.html)。其他任务：`attendance.csv`。',
+  });
+  worker.status = 'done';
+  await openPanel('attention');
+  await filters.getByRole('radio', { name: '已阻塞', exact: true }).click();
+  await row(agenda).click();
+  await detail.getByText(/文件不存在.*agenda\.html/).first().waitFor();
+  assert.equal(await detail.getByRole('button', { name: /^验收 v/ }).count(), 0);
+  const blocked = await current(agenda);
+  const receipt = blocked.executions.at(-1);
+  assert.equal(blocked.stage, 'blocked');
+  assert.equal(receipt.files, undefined);
+  const status = await page.evaluate(async ({ id, resultId }) => {
+    const response = await fetch('beings://desktop/api/work/items/' + id + '/acceptance', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': 'fixture-being' },
+      body: JSON.stringify({ resultId, expectedVersion: 1 }),
+    });
+    return response.status;
+  }, { id: agenda.id, resultId: receipt.resultId });
+  assert.equal(status, 409);
+  assert.equal((await current(agenda)).acceptedResultId, undefined);
+  await capture('10-missing-delivery');
+  console.log('PASS 缺失的议程显示阻塞原因，未归档旁件，强制验收返回 409');
 }

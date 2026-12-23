@@ -13,6 +13,7 @@ import {
   workPendingDependency,
   workGoalProgress,
   workReviewExecution,
+  workRunExecution,
   type WorkItem,
   type WorkProjectRules,
   type WorkResult,
@@ -131,11 +132,10 @@ export async function taskReadStatuses(
       ids.add(item.activeRun.taskId);
     }
     if (options.history) {
-      for (const run of item.runIds)
-        if (!item.executions?.some((row) => row.taskId === run)) ids.add(run);
+      for (const run of item.runIds) if (!workRunExecution(item, run)) ids.add(run);
     } else {
       const latest = item.activeRun?.taskId || item.runIds.at(-1);
-      if (latest && item.executions?.at(-1)?.taskId !== latest) ids.add(latest);
+      if (latest && !workRunExecution(item, latest)) ids.add(latest);
     }
   }
   if (!ids.size) return new Map<string, SceneTask>();
@@ -308,9 +308,10 @@ export async function sceneProgress(
   );
   const targets = scoped.map((row) => {
     const result = latest.get(row.id);
-    const last = 'stage' in row && row.stage !== 'in_progress' ? row.executions?.at(-1) : undefined;
     const recorded =
-      last && 'activeRun' in row && row.activeRun?.taskId === last.taskId ? last : undefined;
+      'stage' in row && row.stage !== 'in_progress' && row.activeRun
+        ? workRunExecution(row, row.activeRun.taskId)
+        : undefined;
     const delivery = reviews.get(row.id);
     const currentPlanVersion = 'stage' in row ? (row.planHistory?.at(-1)?.version ?? 1) : undefined;
     const project = 'projectId' in row ? byProject.get(row.projectId) : undefined;

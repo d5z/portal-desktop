@@ -6,6 +6,7 @@ import {
   workRunRoot,
   workRunQuestions,
   type WorkBlocker,
+  type WorkDeliveryFile,
   type WorkExecutionVersion,
   type WorkItem,
   type WorkResult,
@@ -67,18 +68,20 @@ const noFileEdits =
 const asksForDetails =
   /^(?:请(?:先|再|您|你)?(?:补充|提供|明确|说明|告诉我|指出)|(?:please|could you|can you) (?:clarify|specify|provide)\b|(?:具体|需要|要|是|哪|怎么|如何|what|which|where)[^\n。！!]*[?？]$)/i;
 
+export const workReceiptMarker =
+  /(?:^|\n)[ \t]*`?(WORK_NEEDS_INPUT|WORK_DELIVERED|WORK_PROGRESS)`?$/;
+
 function workerReceipt(
   previous: WorkExecutionVersion | undefined,
   result: WorkResult,
   requireReceipt: boolean,
 ) {
   const summary = result.summary.trim();
-  const receipt = /(?:^|\n)[ \t]*`?(WORK_NEEDS_INPUT|WORK_DELIVERED|WORK_PROGRESS)`?$/.exec(
-    summary,
-  );
+  const receipt = workReceiptMarker.exec(summary);
   if (receipt) result.summary = summary.slice(0, receipt.index).trimEnd();
   if (receipt?.[1] === 'WORK_PROGRESS') return 'progress';
   if (receipt?.[1] === 'WORK_NEEDS_INPUT') return 'input';
+  if (result.deliveryError) return 'input';
   if (receipt?.[1] === 'WORK_DELIVERED' && result.summary) return 'delivery';
   // Legacy first turns may deliver plain text. A blocker reply still requires a receipt
   // even if the executor has not delivered the first version yet.
@@ -123,6 +126,7 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, request?
       else if (outcome === 'progress') run.progressOnly = true;
       else run.deliveryVersion = (previous?.deliveryVersion ?? 0) + 1;
     }
+    if (run.deliveryVersion && result.files?.length) run.files = result.files;
     executions.push(run);
   } else {
     run.planVersion ??= result.planVersion;
@@ -133,10 +137,60 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, request?
     else result.progressOnly = true;
     delete result.files;
   } else if (run.deliveryVersion) {
-    if (result.files?.length) run.files = result.files;
+    // A replay cannot replace the file list bound to an existing result ID.
+    result.files = run.files;
     result.deliveryVersion = run.deliveryVersion;
   }
   result.workItemId = item.id;
+}
+
+export function supplementWorkDelivery(
+  data: WorkData,
+  item: WorkItem,
+  delivery: WorkExecutionVersion,
+  result: WorkResult,
+  file: WorkDeliveryFile,
+) {
+  const files = [...(delivery.files ?? result.files ?? [])];
+  const index = files.findIndex((entry) => entry.source === file.source);
+  if (index === -1) files.push(file);
+  else {
+    if (files[index].sha256 === file.sha256) return;
+    files[index] = file;
+  }
+  const id = delivery.taskId + ':supplement:' + randomUUID();
+  const at = Math.max(Date.now(), result.at + 1);
+  const deliveryVersion = delivery.deliveryVersion! + 1;
+  item.executions!.push({
+    ...delivery,
+    resultId: id,
+    supplementOf: result.id,
+    at,
+    files,
+    deliveryVersion,
+    reviews: undefined,
+  });
+  // Preserve the executor's original report. This revision has no new completion callback.
+  data.results.push({
+    id,
+    at,
+    files,
+    deliveryVersion,
+    workItemId: item.id,
+    taskId: delivery.taskId,
+    executor: delivery.executor,
+    status: delivery.status,
+    planVersion: delivery.planVersion,
+    goalRevision: delivery.goalRevision,
+    runPolicy: delivery.runPolicy,
+    sceneId: result.sceneId,
+    summary: result.summary,
+    title: result.title,
+    workdir: result.workdir,
+    archivedWorkdir: result.archivedWorkdir,
+    read: true,
+    deferCallback: true,
+  });
 }
 
 export function queueBlocker(data: WorkData, blocker: Omit<WorkBlocker, 'id'>) {
@@ -218,11 +272,13 @@ export function applyWorkOutcome(
       title: item?.title || result.title,
       executor: retryWorker?.executor || result.executor,
       sceneId: result.sceneId,
-      reason: result.progressOnly
-        ? t('progressOnly', { message: result.summary.trim() }).trim()
-        : result.needsInput
-          ? t('reworkNeedsInput', { message: result.summary.trim() }).trim()
-          : result.summary || fallback[result.status as keyof typeof fallback],
+      reason:
+        result.deliveryError ??
+        (result.progressOnly
+          ? t('progressOnly', { message: result.summary.trim() }).trim()
+          : result.needsInput
+            ? t('reworkNeedsInput', { message: result.summary.trim() }).trim()
+            : result.summary || fallback[result.status as keyof typeof fallback]),
       needsInput: result.needsInput,
     });
   }

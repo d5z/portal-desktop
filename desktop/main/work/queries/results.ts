@@ -1,6 +1,7 @@
 import {
   workAwaitingContinuation,
   workReviewExecution,
+  workReviewing,
   type WorkItem,
   type WorkResult,
   type WorkResultPage,
@@ -41,6 +42,7 @@ export function portalCallbackState(
 ): WorkResult['portalCallback'] {
   const workflow = owner?.workflow;
   const handoff = owner?.handoff;
+  const latest = owner?.executions?.at(-1);
   const combined =
     workflow &&
     (result.taskId === workflow.workerTaskId || result.taskId === workflow.reviewTaskId) &&
@@ -52,7 +54,8 @@ export function portalCallbackState(
     result.status !== 'cancelled' &&
     (handoff.callback?.resultId === result.id ||
       (['review', 'blocked'].includes(owner.stage) &&
-        owner.executions?.at(-1)?.resultId === result.id));
+        latest?.resultId === result.id &&
+        (!latest.supplementOf || workReviewing(owner))));
   const receipt = combined
     ? workflow.callback
     : beingReview && handoff.callback?.resultId === result.id

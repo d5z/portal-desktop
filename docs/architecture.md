@@ -294,6 +294,8 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 [交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待验收页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
 
+[结果收集](../desktop/main/work/runs/collection.ts)先确定本轮声明的文件，再逐件归档。明确声明的文件缺失或无法归档时，保留执行记录并提示补交，暂不生成可验收版本。待验收时补件产生新结果 ID 和版本，旧分项判定留在原版。验收后新增的任务资料不改变已验收清单。自动审核和下游派发均引用对应版本的归档路径，子目录中的资源另标工作目录内的相对路径。
+
 “要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
 
 [执行回执](../desktop/main/work/execution.ts)中的 `done` 表示本轮执行结束。按返工草稿执行时，文件交付要提供本轮新增或内容有变化的文件链接。纯文本或工作区外的成果要附上内容或修改说明，并在末行写 `WORK_DELIVERED`。需要用户补充时末行写 `WORK_NEEDS_INPUT`。客户端也兼容旧回执中明确要求补充信息或声明未修改文件的中英文表述。等待补充的轮次只记执行历史，保留上一版交付和分项结论，暂停复核。用户在阻塞提示中提交答复后继续原会话。
@@ -525,6 +527,8 @@ Being sets the permission ceiling with Ask every time or Full access. The [execu
 [Work session transport](../desktop/shared/work/transport.ts) keeps native Codex, DeepSeek and Pi requests intact. Other CLIs can accept binary uploads through [single-use receipts](../desktop/main/work/agent-uploads.ts) scoped to the Being, conversation and executor. Receipts expire after 15 minutes. Before `start` or `send` returns, the adapter [copies the files](../desktop/main/agent-bridge/attachments.ts) into a per-turn workspace folder for the CLI and subsequent retries. A retry returns 409 if a copy is missing or its size or SHA-256 digest has changed. Antigravity also receives image blocks when its ACP handshake advertises image support.
 
 Executor adapters use turn-level errors from Codex, DeepSeek and legacy Gemini even when a completion flag is present. Pi uses the Portal ledger. [Antigravity ACP](../desktop/main/agent-bridge/antigravity-acp.ts) sometimes sends a standalone access denial warning followed by `end_turn`. The adapter recognizes this terminal diagnostic on completion, when opening older sessions and during native history replay. A discussion of HTTP 403 or a tool error alone does not fail the turn.
+
+[Result collection](../desktop/main/work/runs/collection.ts) selects the declared files before archiving them. Missing or unreadable outputs block review and leave the execution history available for resubmission. Supplementing a pending delivery creates a new result ID and version. Previous decisions remain on the previous version. Adding task materials after acceptance leaves the accepted list intact. Automated review and downstream dispatch use the same archived paths and identify nested assets by their original relative paths.
 
 Request changes opens a [draft](../desktop/renderer/work/models/rework-context.ts) in the worker session that produced the delivery. The user must enter feedback unless the draft already includes failed checks and their evidence. It lists original source paths when available. For unarchived work it looks for local paths in the receipt, then in earlier loaded deliveries from that session. These hints leave the working directory and access permissions unchanged.
 

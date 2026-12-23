@@ -13,6 +13,7 @@ import {
   workNeedsAttention,
   workReviewExecution,
   workPendingDependency,
+  workRunExecution,
   workRunQuestions,
   workStages,
   type WorkItem,
@@ -110,7 +111,7 @@ export function WorkTaskDetail({
         task,
         initial: thread?.tasks[0],
         directory: task?.workdir || thread?.tasks[0]?.workdir,
-        result: item.executions?.findLast((row) => row.taskId === id || row.taskId === task?.id),
+        result: workRunExecution(item, id, task?.id),
       };
     });
   const liveSession = runs.find(
