@@ -44,7 +44,8 @@ function loadTheme(): ThemePreferences {
       const theme = normalizeDesktopTheme(saved?.themes?.[scheme]);
       if (theme) prefs.themes[scheme] = theme;
       const preset = saved?.presets?.[scheme];
-      if (isThemePreset(preset, scheme)) prefs.presets![scheme] = preset;
+      if (preset !== undefined)
+        prefs.presets![scheme] = isThemePreset(preset, scheme) ? preset : 'portal';
     }
   } catch {
     /* Ignore malformed preferences from browser storage. */

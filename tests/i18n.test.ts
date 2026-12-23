@@ -59,7 +59,7 @@ test('mounted views see switched labels and dates together without changing busi
   const time = new Date(2026, 0, 2, 10, 30).getTime();
   const keys = Object.keys(workStages);
   const stop = subscribeLocale(() => {
-    seen.push([themePresets.ocean, definitions().bonfire.title, workStages.todo, messageTimeLabel(time)]);
+    seen.push([themePresets.mist, definitions().bonfire.title, workStages.todo, messageTimeLabel(time)]);
   });
   try {
     initializeLocale('en');
@@ -68,8 +68,8 @@ test('mounted views see switched labels and dates together without changing busi
     stop();
     initializeLocale('en');
     expect(seen).toEqual([
-      ['Ocean', 'Bonfire', 'To do', expect.stringContaining('January')],
-      ['海蓝', '篝火', '待办', expect.stringContaining('1月')],
+      ['Morning Mist', 'Bonfire', 'To do', expect.stringContaining('January')],
+      ['晨雾', '篝火', '待办', expect.stringContaining('1月')],
     ]);
     expect(Object.keys(workStages)).toEqual(keys);
   } finally {

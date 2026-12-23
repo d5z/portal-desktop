@@ -66,13 +66,10 @@ export const messages = {
     zh: '尚未收到回复。打开对话核对执行记录和连接状态，确认后再重试。',
   },
   themePortal: { en: 'Portal default', zh: 'Portal 默认' },
-  themeOcean: { en: 'Ocean', zh: '海蓝' },
   themeMist: { en: 'Morning Mist', zh: '晨雾' },
   themeSea: { en: 'Night Sea', zh: '夜海' },
   themeGlow: { en: 'Afterglow', zh: '霞光' },
   themeGold: { en: 'Gilded', zh: '鎏金' },
-  themeForest: { en: 'Pine forest', zh: '松林' },
-  themePlum: { en: 'Dusk purple', zh: '暮紫' },
   themeCustom: { en: 'Custom', zh: '自定义' },
   selectTheme: {
     en: 'Select a valid Codex theme file or paste the full theme text.',

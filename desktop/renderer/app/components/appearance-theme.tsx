@@ -3,11 +3,9 @@ import { t } from '../../locales/app';
 import { useState, type FormEvent } from 'react';
 import {
   activeDesktopTheme,
-  defaultThemes,
   dialoguePresets,
   isDialoguePreset,
   isThemeMode,
-  isThemePreset,
   parseCodexTheme,
   selectedThemePreset,
   themePresets,
@@ -25,7 +23,7 @@ const modes = localized(
       ['dark', t('dark')],
     ] as const,
 );
-const presets = ['mist', 'sea', 'glow', 'gold', 'ocean', 'forest', 'plum'] as const;
+const presets = ['mist', 'sea', 'glow', 'gold'] as const;
 const colors = localized(
   () =>
     [
@@ -101,7 +99,7 @@ export function AppearanceTheme({
   const custom = preset === 'custom' || draft !== palette;
   const pluginTheme = document.body.hasAttribute('data-town-dsh-theme');
   const selection = custom
-    ? 'custom'
+    ? ''
     : preset === 'portal'
       ? pluginTheme
         ? 'plugin'
@@ -198,19 +196,9 @@ export function AppearanceTheme({
                 if (app.api.desktopTheme)
                   void app.changeDesktopTheme({ mode: next, preset: 'portal' });
                 else if (next !== 'system') void app.setTheme?.(next);
-              } else if (next === 'custom') {
-                const savedVariant =
-                  preferences.customVariant ??
-                  (preferences.themes.dark ? 'dark' : preferences.themes.light ? 'light' : 'dark');
-                const savedTheme = preferences.themes[savedVariant] ?? defaultThemes.dark;
+              } else if (isDialoguePreset(next)) {
                 void app.changeDesktopTheme({
-                  variant: savedVariant,
-                  theme: savedTheme,
-                  activate: true,
-                });
-              } else if (isThemePreset(next)) {
-                void app.changeDesktopTheme({
-                  variant: isDialoguePreset(next) ? dialoguePresets[next].variant : variant,
+                  variant: dialoguePresets[next].variant,
                   preset: next,
                   activate: true,
                 });
@@ -235,7 +223,11 @@ export function AppearanceTheme({
                   {themePresets[value]}
                 </option>
               ))}
-            {app.api.desktopTheme && <option value="custom">{t('custom')}</option>}
+            {custom && (
+              <option value="" disabled hidden>
+                {t('currentPalette')}
+              </option>
+            )}
           </select>
         </div>
       </SettingsItem>

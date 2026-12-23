@@ -49,9 +49,6 @@ export const themePresets = localizedLabels({
   sea: () => t('themeSea'),
   glow: () => t('themeGlow'),
   gold: () => t('themeGold'),
-  ocean: () => t('themeOcean'),
-  forest: () => t('themeForest'),
-  plum: () => t('themePlum'),
   custom: () => t('themeCustom'),
 });
 export type ThemePreset = keyof typeof themePresets;
@@ -88,21 +85,6 @@ export function dialoguePaletteForKey(key: unknown, variant: unknown) {
   }
 }
 
-const presetThemes = {
-  ocean: {
-    light: palette('#24282E', '#F8F9FB', '#38649A'),
-    dark: palette('#ECEEF1', '#1B1D21', '#8AA9D1'),
-  },
-  forest: {
-    light: palette('#272B28', '#F8F9F7', '#436D56'),
-    dark: palette('#ECEFEC', '#1C1E1C', '#91B39D'),
-  },
-  plum: {
-    light: palette('#2B272D', '#FAF8FA', '#775783'),
-    dark: palette('#F0EDF0', '#1F1C20', '#B9A0C3'),
-  },
-};
-
 export const isThemePreset = (value: unknown, variant?: ThemeVariant): value is ThemePreset =>
   typeof value === 'string' &&
   Object.hasOwn(themePresets, value) &&
@@ -121,8 +103,7 @@ export function activeDesktopTheme(
   const preset = selectedThemePreset(preferences, variant);
   if (preset === 'portal') return defaultThemes[variant];
   if (preset === 'custom') return preferences.themes[variant] ?? defaultThemes[variant];
-  if (isDialoguePreset(preset)) return dialoguePresets[preset].palette;
-  return presetThemes[preset][variant];
+  return dialoguePresets[preset].palette;
 }
 
 const codexPrefix = 'codex-theme-v1:';

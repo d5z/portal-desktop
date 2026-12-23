@@ -135,7 +135,7 @@ try {
       await page.locator('#settings-tab-appearance').click();
       const picker = page.locator('#theme-toggle');
       assert.deepEqual(await picker.locator('option:enabled').evaluateAll(options =>
-        options.slice(0, 7).map(option => option.value)
+        options.map(option => option.value)
       ), ['system', 'light', 'dark', 'mist', 'sea', 'glow', 'gold']);
       await picker.selectOption(preset);
       assert.equal(await page.locator('#theme-toggle option:checked').textContent(), label);
