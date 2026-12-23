@@ -1,5 +1,21 @@
-param([switch]$Occluder)
+param([switch]$Occluder, [switch]$Tray)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+if ($Tray) {
+    $hidden = New-Object System.Windows.Forms.Form
+    $hidden.Text = 'Private tray fixture title'
+    $notification = New-Object System.Windows.Forms.Form
+    $notification.FormBorderStyle = 'None'
+    $notification.Size = New-Object System.Drawing.Size 300, 80
+    $hidden.Add_Shown({
+        $hidden.Hide()
+        $notification.Show()
+        [Console]::WriteLine((@{pid=$PID;window_id=$hidden.Handle.ToInt64()} | ConvertTo-Json -Compress))
+    })
+    [System.Windows.Forms.Application]::Run($hidden)
+    $notification.Dispose()
+    $hidden.Dispose()
+    exit
+}
 if ($Occluder) {
     $cover = New-Object System.Windows.Forms.Form
     $cover.Text = 'Isolated approval occluder, never capture'
@@ -7,7 +23,12 @@ if ($Occluder) {
     $cover.Location = New-Object System.Drawing.Point 210, 340
     $cover.Size = New-Object System.Drawing.Size 500, 180
     $cover.BackColor = [System.Drawing.Color]::Magenta
-    $cover.Add_Shown({ [Console]::WriteLine((@{pid=$PID;window_id=$cover.Handle.ToInt64()} | ConvertTo-Json -Compress)) })
+    $cover.Add_Shown({
+        # windowsHide can suppress the first WinForms Show along with the console.
+        $cover.Hide()
+        $cover.Show()
+        [Console]::WriteLine((@{pid=$PID;window_id=$cover.Handle.ToInt64()} | ConvertTo-Json -Compress))
+    })
     [System.Windows.Forms.Application]::Run($cover)
     $cover.Dispose()
     exit
@@ -59,7 +80,12 @@ $secret.UseSystemPasswordChar = $true
 $secret.Location = New-Object System.Drawing.Point 25, 125
 $secret.Width = 400
 $form.Controls.Add($secret)
+# Keep the editor as the background thread's focused control when the
+# occluder activates. The driver must still report background delivery.
+$form.Add_Deactivate({ $null = $form.BeginInvoke([Action]{ $null = $text.Focus() }) })
 $form.Add_Shown({
+    $form.Hide()
+    $form.Show()
     $text.Focus() | Out-Null
     $text.Select($text.TextLength, 0)
     [Console]::WriteLine((@{pid=$PID;window_id=$form.Handle.ToInt64()} | ConvertTo-Json -Compress))

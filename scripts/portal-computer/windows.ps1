@@ -99,7 +99,6 @@ public static class PortalWindow {
         uint pid;
         return GetWindowThreadProcessId(handle,out pid)==0 ? 0 : (int)pid;
     }
-    public static int ForegroundProcess() { return ProcessId(GetForegroundWindow()); }
 
     [StructLayout(LayoutKind.Sequential)] struct StartupInfo {
         public int Size;
@@ -136,12 +135,18 @@ public static class PortalWindow {
     public sealed class WindowInfo {
         public long Id, OwnerId;
         public int Pid, OwnerPid;
-        public bool Minimized, Enabled, Dialog;
+        public bool Minimized, Enabled, Dialog, Hidden;
         public string Title;
         public Rect Frame;
     }
-    public static WindowInfo Describe(IntPtr handle) {
-        if (!IsWindowVisible(handle) || GetAncestor(handle,2)!=handle) return null;
+    public static WindowInfo Describe(IntPtr handle, bool discovery = false) {
+        bool hidden = !IsWindowVisible(handle);
+        if ((hidden && !discovery) || GetAncestor(handle,2)!=handle) return null;
+        // Discovery only: a tray app can retain its main window without a
+        // taskbar entry. Exclude owned popups, tools and untitled helpers.
+        const int mainStyle = 0x00C00000 | 0x00080000 | 0x00020000; // caption, system menu, minimize box
+        if (hidden && ((GetWindowLong(handle,-16) & mainStyle)!=mainStyle ||
+            (GetWindowLong(handle,-20) & 0x80)!=0 || GetWindow(handle,4)!=IntPtr.Zero)) return null;
         string kind=ControlClass(handle);
         if (kind=="tooltips_class32" || kind=="#32768" || kind=="SysShadow") return null;
         int cloaked;
@@ -151,16 +156,19 @@ public static class PortalWindow {
         var title=new StringBuilder(1024);
         GetWindowText(handle,title,title.Capacity);
         IntPtr owner=GetWindow(handle,4); // GW_OWNER
+        // Apply the same notification filter to discovery and observation.
+        if (title.Length==0 && owner==IntPtr.Zero &&
+            (hidden || (GetWindowLong(handle,-16) & mainStyle)!=mainStyle)) return null;
         return new WindowInfo {
             Id=handle.ToInt64(), Pid=ProcessId(handle), Title=title.ToString(), Frame=rect,
             OwnerId=owner.ToInt64(), OwnerPid=ProcessId(owner), Minimized=IsIconic(handle),
-            Enabled=IsWindowEnabled(handle), Dialog=owner!=IntPtr.Zero && kind=="#32770"
+            Enabled=IsWindowEnabled(handle), Dialog=owner!=IntPtr.Zero && kind=="#32770", Hidden=hidden
         };
     }
-    public static WindowInfo[] Windows() {
+    public static WindowInfo[] Windows(bool discovery = false) {
         var result=new List<WindowInfo>();
         EnumWindows((handle,unused) => {
-            var info=Describe(handle);
+            var info=Describe(handle, discovery);
             if (info!=null && info.Pid>0) result.Add(info);
             return true;
         },IntPtr.Zero);
@@ -188,18 +196,18 @@ public static class PortalWindow {
             throw new InvalidOperationException("action_unconfirmed|The target did not acknowledge the window message. Observe before retrying.");
     }
     public static bool IsForeground(IntPtr window) { return GetForegroundWindow() == window; }
-    public static void Foreground(IntPtr window, int pid) {
+    public static bool TryForeground(IntPtr window, int pid, bool restore) {
         var info=Describe(window);
         if (info==null || info.Pid!=pid || !info.Enabled)
             throw new InvalidOperationException("target_changed|Check computer.windows for an enabled window or owned dialog.");
-        if (info.Minimized) {
+        if (restore && info.Minimized) {
             ShowWindowAsync(window,9); // SW_RESTORE, never unmaximize
             for (int i=0; i<20 && IsIconic(window); ++i) System.Threading.Thread.Sleep(25);
         }
         Bounds(window, pid);
         if (!IsForeground(window)) SetForegroundWindow(window);
         for (int i=0; i<10 && !IsForeground(window); ++i) System.Threading.Thread.Sleep(25);
-        if (!IsForeground(window)) throw new InvalidOperationException("focus_changed|The selected window did not receive foreground focus.");
+        return IsForeground(window);
     }
     public static IntPtr FocusedControl(IntPtr root, int pid) {
         Bounds(root, pid);
@@ -520,10 +528,16 @@ function Get-Windows($app) {
         $ids[$processId] = $true
     } else {
         $name = $app.Trim() -replace '\.exe$', ''
-        foreach ($process in [System.Diagnostics.Process]::GetProcessesByName($name)) {
+        $processes = [Diagnostics.Process]::GetProcessesByName($name)
+        $installed = $null
+        if ($processes.Count -eq 0) {
+            $installed = Resolve-ShellApplication $name
+            if ($installed) { $processes = @(Find-LaunchTarget $installed) }
+        }
+        foreach ($process in $processes) {
             if (-not (Is-ProtectedProcess $process.Id)) { $ids[$process.Id] = $true }
         }
-        if ($ids.Count -eq 0) {
+        if ($ids.Count -eq 0 -and -not $installed) {
             foreach ($candidate in $windows) {
                 if ($candidate.Title.IndexOf($app, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
                     $candidate.Title -notmatch $script:protectedApps -and -not (Is-ProtectedProcess $candidate.Pid)) {
@@ -817,9 +831,9 @@ function Observe($app, $windowId, $options, $prior = $null) {
     if ($options.foreground -eq $true) {
         Assert-InputAllowed $state.pid
         [PortalWindow]::CheckResponsive([IntPtr]$state.windowId)
-        [PortalWindow]::Foreground([IntPtr]$state.windowId, [int]$state.pid)
+        Request-Foreground ([IntPtr]$state.windowId) $state.pid
     } elseif ($selected.isMinimized) {
-        Fail 'foreground_required' 'The selected window is minimized. Restoring it requires foreground:true.'
+        Fail 'foreground_required' 'Window is minimized. Use standalone computer.observe with app, window_id and foreground:true when authorized. Do not launch the app again.'
     }
     $window = Assert-Window $state
     $state.bounds = $window.Current.BoundingRectangle
@@ -832,9 +846,16 @@ function Observe($app, $windowId, $options, $prior = $null) {
         Assert-ElementRecord $saved $window $true
         $root = $saved.node
     }
-    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    # Walk from the validated root, pruning password subtrees even when the
+    # password ancestor is absent from Control View. Cache only this read.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $cache = New-Object System.Windows.Automation.CacheRequest
+    $cache.TreeFilter = [System.Windows.Automation.Automation]::RawViewCondition
+    foreach ($property in 'IsPassword','IsControlElement','IsOffscreen','ProcessId','ControlType','Name','AutomationId','IsEnabled','HasKeyboardFocus','NativeWindowHandle','BoundingRectangle') {
+        $cache.Add([System.Windows.Automation.AutomationElement]::("${property}Property"))
+    }
     $pending = New-Object 'System.Collections.Generic.Stack[object]'
-    $pending.Push(@{ node = $root; parent = 0 })
+    $pending.Push(@{ node = $root.GetUpdatedCache($cache); parent = 0 })
     $rows = New-Object 'System.Collections.Generic.List[object]'
     $visited = 0
     $scanTruncated = $false
@@ -844,53 +865,57 @@ function Observe($app, $windowId, $options, $prior = $null) {
         $node = $item.node
         $visited++
         try {
-            $props = $node.Current
-            if ($props.IsPassword -or $props.IsOffscreen -or $props.ProcessId -ne $state.pid) { continue }
-            Assert-SafeElement $node $window
+            $props = $node.Cached
+            if ($props.IsPassword -or $props.ProcessId -ne $state.pid) { continue }
+            $control = $props.IsControlElement -or $visited -eq 1
+            if ($control -and $props.IsOffscreen) { continue }
             $index = $rows.Count + 1
-            $role = $props.ControlType.ProgrammaticName -replace '^ControlType\.', ''
-            $name = [string]$props.Name
-            if (-not $name) { $name = [string]$props.AutomationId }
-            $value = ''
-            $row = [ordered]@{ index = $index; role = $role; name = $name.Substring(0, [Math]::Min(150, $name.Length)); enabled = $props.IsEnabled; actions = @(Get-AvailableActions $node) }
-            if ($item.parent) { $row.parent = $item.parent }
-            $pattern = $null
-            if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
-                $row.selected = $pattern.Current.IsSelected
-            }
-            if ($props.HasKeyboardFocus) { $row.focused = $true }
-            if ($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-                $value = $pattern.Current.Value
-                if ($null -ne $value) { $row.value = if ($value.Length -gt 150) { $value.Substring(0, 150) } else { $value } }
-            } elseif ($node.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) {
-                $value = $pattern.Current.Value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
-                $row.value = $value
-            }
-            if (-not $value -and $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
-                $value = @{ On = 'on'; Off = 'off'; Indeterminate = 'mixed' }[[string]$pattern.Current.ToggleState]
-                $row.value = $value
-            }
-            if (-not $value -and $props.IsEnabled) {
-                $edit = Get-NativeControl $node $state $window 'Edit'
-                if ($edit -ne [IntPtr]::Zero) {
-                    try {
-                        $value = [PortalWindow]::ReadEdit([IntPtr]$state.windowId, [int]$state.pid, $edit)
-                        $row.value = $value.Substring(0, [Math]::Min(150, $value.Length))
-                    } catch { $value = ''; $scanTruncated = $true }
+            $parent = if ($control) { $index } else { $item.parent }
+            if ($control) {
+                $role = $props.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+                $name = [string]$props.Name
+                if (-not $name) { $name = [string]$props.AutomationId }
+                $value = ''
+                $row = [ordered]@{ index = $index; role = $role; name = $name.Substring(0, [Math]::Min(150, $name.Length)); enabled = $props.IsEnabled; actions = @(Get-AvailableActions $node) }
+                if ($item.parent) { $row.parent = $item.parent }
+                $pattern = $null
+                if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+                    $row.selected = $pattern.Current.IsSelected
                 }
+                if ($props.HasKeyboardFocus) { $row.focused = $true }
+                if ($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                    $value = $pattern.Current.Value
+                    if ($null -ne $value) { $row.value = if ($value.Length -gt 150) { $value.Substring(0, 150) } else { $value } }
+                } elseif ($node.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) {
+                    $value = $pattern.Current.Value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+                    $row.value = $value
+                }
+                if (-not $value -and $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                    $value = @{ On = 'on'; Off = 'off'; Indeterminate = 'mixed' }[[string]$pattern.Current.ToggleState]
+                    $row.value = $value
+                }
+                if (-not $value -and $props.IsEnabled -and $props.NativeWindowHandle) {
+                    $edit = Get-NativeControl $node $state $window 'Edit'
+                    if ($edit -ne [IntPtr]::Zero) {
+                        try {
+                            $value = [PortalWindow]::ReadEdit([IntPtr]$state.windowId, [int]$state.pid, $edit)
+                            $row.value = $value.Substring(0, [Math]::Min(150, $value.Length))
+                        } catch { $value = ''; $scanTruncated = $true }
+                    }
+                }
+                $bounds = $props.BoundingRectangle
+                $origin = $state.bounds
+                if (-not $bounds.IsEmpty) { $row.frame = @{ x = $bounds.X - $origin.X; y = $bounds.Y - $origin.Y; width = $bounds.Width; height = $bounds.Height } }
+                $rows.Add(@{ row = [pscustomobject]$row; search = "$role $name $value $($row.actions)"; saved = @{ node = $node; name = $props.Name; role = $props.ControlType.ProgrammaticName; bounds = $bounds }; index = $index })
             }
-            $bounds = $props.BoundingRectangle
-            $origin = $window.Current.BoundingRectangle
-            if (-not $bounds.IsEmpty) { $row.frame = @{ x = $bounds.X - $origin.X; y = $bounds.Y - $origin.Y; width = $bounds.Width; height = $bounds.Height } }
-            $rows.Add(@{ row = [pscustomobject]$row; search = "$role $name $value $($row.actions)"; saved = @{ node = $node; name = $props.Name; role = $props.ControlType.ProgrammaticName; bounds = $bounds }; index = $index })
-            $child = $walker.GetFirstChild($node)
+            $child = $walker.GetFirstChild($node, $cache)
             $children = New-Object 'System.Collections.Generic.List[System.Windows.Automation.AutomationElement]'
-            while ($null -ne $child -and $children.Count + $pending.Count -lt 10000) {
+            while ($null -ne $child -and $children.Count + $pending.Count + $visited -lt 10000) {
                 $children.Add($child)
-                $child = $walker.GetNextSibling($child)
+                $child = $walker.GetNextSibling($child, $cache)
             }
-            if ($null -ne $child) { $scanTruncated = $true; $cutoffParents[$index] = $true }
-            for ($i = $children.Count - 1; $i -ge 0; $i--) { $pending.Push(@{ node = $children[$i]; parent = $index }) }
+            if ($null -ne $child) { $scanTruncated = $true; $cutoffParents[$parent] = $true }
+            for ($i = $children.Count - 1; $i -ge 0; $i--) { $pending.Push(@{ node = $children[$i]; parent = $parent }) }
         } catch {
             # UI Automation providers may remove controls while being traversed.
             $scanTruncated = $true
@@ -990,7 +1015,7 @@ function Get-PointElement($state, $window, $x, $y) {
         -not $element.Current.IsOffscreen -and $element.Current.BoundingRectangle.Contains($point)) {
         return $element
     }
-    Fail 'target_changed' 'Observe this window with a screenshot or include the control on the returned page.'
+    Fail 'target_changed' 'Observe with window_id and screenshot:true. Use that same snapshot_id for window coordinates without another read in between.'
 }
 
 function Get-ScrollPointElement($state, $window, $x, $y) {
@@ -1006,10 +1031,28 @@ function Get-ScrollPointElement($state, $window, $x, $y) {
     return $saved.node
 }
 
+function Request-Foreground([IntPtr]$handle, [int]$processId) {
+    if ([PortalWindow]::TryForeground($handle, $processId, $true)) { return }
+    # Reapplying Normal can resize snapped windows. Only ask a maximized
+    # window's provider to reassert its current state, then retry activation.
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    if ($null -eq $root -or $root.Current.ProcessId -ne $processId -or -not $root.Current.IsEnabled) {
+        Fail 'target_changed' 'The selected window is no longer available.'
+    }
+    $pattern = $null
+    $maximized = [System.Windows.Automation.WindowVisualState]::Maximized
+    if ($root.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$pattern) -and $pattern.Current.WindowVisualState -eq $maximized) {
+        $pattern.SetWindowVisualState($maximized)
+    }
+    if (-not [PortalWindow]::TryForeground($handle, $processId, $false)) {
+        Fail 'focus_changed' 'Windows refused foreground activation. No input was sent to this window.'
+    }
+}
+
 function Assert-Foreground($state, $window, $inputData) {
     if ($inputData.foreground -isnot [bool] -or -not $inputData.foreground) { Fail 'foreground_required' 'This action requires explicit foreground:true permission.' }
     if (-not $script:captureAvailable) { Fail 'unsupported_capability' 'Window-targeted input is unavailable.' }
-    [PortalWindow]::Foreground([IntPtr]$state.windowId, [int]$state.pid)
+    Request-Foreground ([IntPtr]$state.windowId) $state.pid
     $null = Assert-Window $state
     if (-not $window.Current.BoundingRectangle.Equals($state.bounds)) { Fail 'target_changed' 'The window moved while receiving focus.' }
 }
@@ -1024,6 +1067,18 @@ function Get-FocusedElement($state, $window) {
     return $focused
 }
 
+function Test-TextControl($element) {
+    $props = $element.Current
+    if ($props.ControlType -in [System.Windows.Automation.ControlType]::Edit, [System.Windows.Automation.ControlType]::Document) { return $true }
+    # Chromium exposes contenteditable without a textbox role as a Group.
+    # Mixed and unsupported attributes do not establish that it is writable.
+    if ($props.ControlType -ne [System.Windows.Automation.ControlType]::Group -or $props.FrameworkId -ne 'Chrome' -or -not $props.IsKeyboardFocusable) { return $false }
+    $document = $null
+    if (-not $element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$document)) { return $false }
+    $readOnly = $document.DocumentRange.GetAttributeValue([System.Windows.Automation.TextPattern]::IsReadOnlyAttribute)
+    return [object]::Equals($readOnly, $false)
+}
+
 function Replace-SelectedText($element, [string] $text, $state, $window) {
     $handle = Get-NativeControl $element $state $window 'Edit'
     if ($handle -ne [IntPtr]::Zero) {
@@ -1031,7 +1086,8 @@ function Replace-SelectedText($element, [string] $text, $state, $window) {
         $state.valueMatched = [PortalWindow]::WriteEdit([IntPtr]$state.windowId, [int]$state.pid, $handle, $text, $false)
         return $true
     }
-    if ($element.Current.ControlType -notin [System.Windows.Automation.ControlType]::Edit, [System.Windows.Automation.ControlType]::Document) { Fail 'unsupported_capability' 'Text input requires an editable text control.' }
+    if (-not (Test-TextControl $element)) { Fail 'unsupported_capability' 'Text input requires an editable text control.' }
+    if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Group) { return $false }
     $value = $null; $document = $null
     if ($element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$document) -and $document.DocumentRange.GetAttributeValue([System.Windows.Automation.TextPattern]::IsReadOnlyAttribute) -eq $true) { Fail 'unsupported_capability' 'The document is read-only.' }
     if ($element.Current.FrameworkId -eq 'Chrome') { return $false }
@@ -1115,7 +1171,7 @@ function Invoke-Action($operation, $inputData) {
     try {
     switch ($operation) {
         'computer.focus' {
-            if ($props.ControlType -notin [System.Windows.Automation.ControlType]::Edit, [System.Windows.Automation.ControlType]::Document -or -not $props.IsKeyboardFocusable) {
+            if (-not $props.IsKeyboardFocusable -or -not (Test-TextControl $element)) {
                 Fail 'unsupported_capability' 'Select a focusable text field or document.'
             }
             Assert-Foreground $state $window $inputData
@@ -1359,32 +1415,70 @@ function Invoke-TargetedInput($operation, $inputData, $state, $window) {
     return Action-Result $state $inputData
 }
 
-function Find-LaunchTarget([string] $baseName, [string] $path, [DateTime] $started, [bool] $handoff) {
-    $processes = [System.Diagnostics.Process]::GetProcessesByName($baseName)
-    $matches = @($processes | Where-Object {
-        $_.SessionId -eq $script:sessionId -and $_.Id -ne $PID -and
-        (($_.Path -ieq $path -and -not $handoff) -or
-        ($handoff -and $_.MainWindowHandle -ne 0 -and $_.StartTime.ToUniversalTime() -ge $started -and
-         ($_.Path -ieq $path -or ($_.Path -and (Get-AuthenticodeSignature -LiteralPath $_.Path).Status -eq 'Valid'))))
-    } | Sort-Object { $_.MainWindowHandle -eq 0 }, Id)
-    if ($handoff -and $matches.Count -gt 1) { Fail 'app_launch_failed' 'More than one new window process appeared. Check computer.apps before continuing.' }
-    if ($matches.Count) { return $matches[0] }
+# Resolve localized names from Windows itself. Never run a shortcut, its
+# arguments, a shell URI or a model-supplied path.
+function Resolve-ShellApplication([string] $name, $items = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items()) {
+    $paths = @{}
+    foreach ($item in $items) {
+        $path = [string]$item.ExtendedProperty('System.Link.TargetParsingPath')
+        if ($path -notmatch '^[A-Za-z]:\\.+\.exe$') { continue }
+        if ($item.Name -ine $name -and [IO.Path]::GetFileNameWithoutExtension($path) -ine $name) { continue }
+        if ($item.ExtendedProperty('System.Link.Arguments')) { continue }
+        $paths[$path] = $true
+    }
+    if ($paths.Count -gt 1) { Fail 'app_ambiguous' 'Multiple installed applications match. Use the executable name.' }
+    if ($paths.Count) { return @($paths.Keys)[0] }
 }
 
-function Get-LaunchResult($process, [bool] $launched, [bool] $activate) {
+function Find-LaunchTarget([string] $path, [string] $signer, [DateTime] $started = [DateTime]::MinValue) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($path)
+    $directory = [IO.Path]::GetDirectoryName($path).TrimEnd('\') + '\'
+    $candidates = @([Diagnostics.Process]::GetProcessesByName($name) | Where-Object {
+        $_.SessionId -eq $script:sessionId -and $_.Id -ne $PID -and $_.Path -and
+        ($started -eq [DateTime]::MinValue -or ($_.MainWindowHandle -ne 0 -and $_.StartTime.ToUniversalTime() -ge $started))
+    })
+    # A signed launcher can delegate to a same-named binary in its installation
+    # tree. Check each distinct image once, not every helper process.
+    $matching = @(foreach ($image in ($candidates | Group-Object Path)) {
+        if ($image.Name -ine $path) {
+            if (-not $image.Name.StartsWith($directory, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            if (-not $signer) {
+                $launcher = Get-AuthenticodeSignature -LiteralPath $path
+                if ($launcher.Status -ne 'Valid') { Fail 'permission_denied' 'Cannot verify the installed launcher.' }
+                $signer = $launcher.SignerCertificate.Thumbprint
+            }
+            $signature = Get-AuthenticodeSignature -LiteralPath $image.Name
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $signer) {
+                Fail 'permission_denied' 'The launcher and client must have the same valid signature.'
+            }
+        }
+        $image.Group
+    })
+    if (-not $matching.Count) { return }
+    $windows = @([PortalWindow]::Windows($true) | Where-Object { $_.Pid -in $matching.Id -and -not $_.OwnerId })
+    $owners = @($matching | Where-Object { $_.Id -in $windows.Pid })
+    if ($owners.Count -gt 1 -or (-not $owners.Count -and $matching.Count -gt 1)) {
+        Fail 'app_ambiguous' 'Multiple processes match. Check computer.apps and select the intended window.'
+    }
+    if (-not $owners.Count) { return $matching[0] }
+    return $owners[0]
+}
+
+function Get-LaunchResult($process, [bool] $launched, [bool] $activate, [long] $windowId = 0) {
     if (Is-ProtectedProcess $process.Id) { Fail 'app_launch_failed' 'The application exited or is protected. Check computer.apps.' }
-    $windows = @(Get-Windows "pid:$($process.Id)" | Where-Object { $_.pid -eq $process.Id })
-    if ($activate -and $windows.Count -and [PortalWindow]::ForegroundProcess() -ne $process.Id) {
+    $target = { $_.pid -eq $process.Id -and (-not $windowId -or $_.id -eq $windowId) }
+    $windows = @(Get-Windows "pid:$($process.Id)" | Where-Object $target)
+    if ($activate -and $windows.Count) {
         $enabled = @($windows | Where-Object { $_.enabled })
-        if ($enabled.Count -eq 1) {
+        if ($enabled.Count -eq 1 -and -not [PortalWindow]::IsForeground([IntPtr]$enabled[0].id)) {
             $handle = [IntPtr]$enabled[0].id
             Assert-InputAllowed $process.Id
             [PortalWindow]::CheckResponsive($handle)
-            [PortalWindow]::Foreground($handle, $process.Id)
-            $windows = @(Get-Windows "pid:$($process.Id)" | Where-Object { $_.pid -eq $process.Id })
+            Request-Foreground $handle $process.Id
+            $windows = @(Get-Windows "pid:$($process.Id)" | Where-Object $target)
         }
     }
-    $delivery = if ([PortalWindow]::ForegroundProcess() -eq $process.Id) { 'foreground' } else { 'background' }
+    $delivery = if ($windows | Where-Object { [PortalWindow]::IsForeground([IntPtr]$_.id) }) { 'foreground' } else { 'background' }
     return @{
         app = @{ pid = $process.Id; name = $process.ProcessName }; pid = $process.Id
         launched = $launched; delivery = $delivery
@@ -1392,9 +1486,37 @@ function Get-LaunchResult($process, [bool] $launched, [bool] $activate) {
     }
 }
 
+function Open-RunningApp($process, [string] $launcher, [bool] $activate) {
+    $windows = @([PortalWindow]::Windows($true) | Where-Object { $_.Pid -eq $process.Id -and -not $_.OwnerId })
+    $visible = @($windows | Where-Object { -not $_.Hidden })
+    if ($visible.Count -eq 1) { return Get-LaunchResult $process $false $activate $visible[0].Id }
+    if (-not $activate) { return Get-LaunchResult $process $false $false }
+    if (-not $windows.Count) { Fail 'app_launch_failed' 'The app is running without an identifiable main window. Ask the user to open it. Do not launch again.' }
+    if ($windows.Count -gt 1) { Fail 'app_ambiguous' 'Multiple windows match. Check computer.windows and select the intended window.' }
+    $main = $windows[0]
+
+    # Ask the app to reopen once. Never force a hidden helper window to show
+    # or redirect input to a different process started by the launcher.
+    Assert-InputAllowed $process.Id
+    $null = [PortalWindow]::Start($launcher, $true)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($process.HasExited) { Fail 'target_changed' 'The background app exited during activation.' }
+        $current = @([PortalWindow]::Windows($true) | Where-Object {
+            $_.Pid -eq $process.Id -and -not $_.OwnerId -and -not $_.Hidden -and
+            ($_.Id -eq $main.Id -or $_.Title -ceq $main.Title)
+        })
+        if ($current.Count -eq 1) { return Get-LaunchResult $process $false $true $current[0].Id }
+        if ($current.Count -gt 1) { Fail 'app_ambiguous' 'Multiple windows opened. Check computer.windows.' }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.ElapsedMilliseconds -lt 5000)
+    Fail 'app_launch_failed' 'No window was confirmed for the original process. Check computer.windows before continuing. Do not launch again.'
+}
+
 function Launch-App($name, [bool] $activate) {
-    if ($name -isnot [string] -or $name -notmatch '^[\p{L}\p{N} _.-]{1,100}$' -or $name -match '^\.') { Fail 'invalid_input' 'Use an installed application name without paths or arguments.' }
-    $executable = if ($name.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { $name } else { "$name.exe" }
+    if ($name -isnot [string] -or $name -notmatch '^[\p{L}\p{N} _+().-]{1,100}$' -or $name.Trim() -match '^(\.|$)') { Fail 'invalid_input' 'Use an installed application name without paths or arguments.' }
+    $name = $name.Trim() -replace '\.exe$', ''
+    $executable = "$name.exe"
     $candidate = $null
     foreach ($root in @('HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths')) {
         $key = Get-Item -LiteralPath (Join-Path $root $executable) -ErrorAction SilentlyContinue
@@ -1403,17 +1525,20 @@ function Launch-App($name, [bool] $activate) {
             if ($candidate) { break }
         }
     }
-    if (-not $candidate -and $name -match '^(?i:notepad|calc|mspaint|explorer)(\.exe)?$') { $candidate = Join-Path $env:SystemRoot "System32\$executable" }
-    if (-not $candidate -or -not [IO.Path]::IsPathRooted($candidate) -or -not [IO.File]::Exists($candidate) -or [IO.Path]::GetFileName($candidate) -ine $executable) { Fail 'unsupported_capability' 'No trusted installed application matches this name.' }
+    if (-not $candidate -and $name -match '^(?i:notepad|calc|mspaint|explorer)$') { $candidate = Join-Path $env:SystemRoot "System32\$executable" }
+    if ($candidate -and [IO.Path]::GetFileName($candidate) -ine $executable) { Fail 'permission_denied' 'The registered executable name does not match.' }
+    if (-not $candidate) { $candidate = Resolve-ShellApplication $name }
+    if (-not $candidate -or $candidate -notmatch '^[A-Za-z]:\\.+\.exe$' -or -not [IO.File]::Exists($candidate)) { Fail 'unsupported_capability' 'No trusted installed application matches this name.' }
     $signature = Get-AuthenticodeSignature -LiteralPath $candidate
     if ($signature.Status -ne 'Valid') { Fail 'permission_denied' 'The installed application does not have a valid Windows signature.' }
     $baseName = [IO.Path]::GetFileNameWithoutExtension($candidate)
     if ($baseName -match $script:protectedShell -or $baseName -match $script:protectedApps) { Fail 'permission_denied' 'The application is protected.' }
-    $existing = Find-LaunchTarget $baseName $candidate ([DateTime]::MinValue) $false
-    if ($null -ne $existing) { return Get-LaunchResult $existing $false $activate }
-
     # This worker never needs Node compatibility when opening an Electron app.
     Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+    $signer = $signature.SignerCertificate.Thumbprint
+    $existing = Find-LaunchTarget $candidate $signer
+    if ($null -ne $existing) { return Open-RunningApp $existing $candidate $activate }
+
     $started = [DateTime]::UtcNow
     $processId = [PortalWindow]::Start($candidate, $activate)
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -1423,7 +1548,7 @@ function Launch-App($name, [bool] $activate) {
             if ($process.MainWindowHandle -ne 0) { break }
         } else {
             # A signed launcher may exit after transferring its UI to a new process.
-            $process = Find-LaunchTarget $baseName $candidate $started $true
+            $process = Find-LaunchTarget $candidate $signer $started
             if ($null -ne $process) { break }
         }
         Start-Sleep -Milliseconds 100
@@ -1463,14 +1588,21 @@ function Handle($request) {
         'computer.apps' {
             Assert-Available
             $apps = @{}
-            foreach ($window in [PortalWindow]::Windows()) {
+            foreach ($window in [PortalWindow]::Windows($true)) {
                 if ($window.Title -match $script:protectedApps -or (Is-ProtectedProcess $window.Pid)) { continue }
+                if ($window.Hidden -and $apps.ContainsKey([string]$window.Pid)) { continue }
                 try {
                     $process = [System.Diagnostics.Process]::GetProcessById($window.Pid)
-                    $apps[[string]$process.Id] = @{ name = $process.ProcessName; pid = $process.Id }
+                    $entry = @{ name = $process.ProcessName; pid = $process.Id }
+                    if ($window.Hidden) { $entry.hasWindow = $false }
+                    $apps[[string]$process.Id] = $entry
                 } catch { continue }
             }
-            return @{ apps = @($apps.Values) }
+            $result = @{ apps = @($apps.Values) }
+            if ($result.apps.hasWindow -contains $false) {
+                $result.next_action = 'For hasWindow:false, use computer.launch with the app name and activate:true once when authorized, then check computer.windows.'
+            }
+            return $result
         }
         'computer.windows' { return @{ windows = @(Get-Windows $inputData.app) } }
         'computer.observe' {

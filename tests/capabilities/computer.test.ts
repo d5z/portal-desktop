@@ -1410,6 +1410,7 @@ it('binds click and observe to the issued window even if the caller repeats its 
 it('uses the first observation as the window binding before actions', async () => {
   const { invoke, call, computer } = setup();
   const first = { ...app, window_index: 0 };
+  if (process.platform !== 'darwin') call.mockResolvedValueOnce({ windows: [snapshot().window] });
   await invoke('batch', { steps: [
     { operation: 'observe', input: first },
     { operation: 'click', input: { element: 7 } },

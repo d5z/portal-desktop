@@ -91,10 +91,17 @@ const recovery: Record<string, string> = {
   window_not_found:
     process.platform === 'darwin'
       ? 'Check computer.windows and use a matching window_id. If none is readable, use computer.observe with app and foreground:true once to reopen.'
-      : 'Check computer.windows. Use a matching window_id. If no readable window exists, ask the user to open it, then observe again.',
+      : 'Check computer.windows. Use a matching window_id.' +
+        (process.platform === 'win32'
+          ? ' If the app is in the tray with no visible window, use computer.launch with its app name and activate:true once when authorized. Check computer.windows again.'
+          : '') +
+        ' If no readable window exists, ask the user to open it, then observe again.',
   window_stale: 'Check computer.windows and observe the intended window again.',
   window_changed: 'List windows again and check the result before continuing.',
-  focus_changed: inspect,
+  focus_changed:
+    process.platform === 'win32'
+      ? 'If Windows refused activation, stop and ask the user to bring the window forward. Otherwise observe the current focus. Do not relaunch or reuse the old snapshot.'
+      : inspect,
   window_not_focused: inspect,
   snapshot_stale: inspect,
   stale_snapshot: inspect,

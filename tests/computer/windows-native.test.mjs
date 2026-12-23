@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-test('Windows reads, edits and captures only an isolated target behind an isolated occluder', {
-  skip: process.platform !== 'win32', timeout: 45000,
-}, async () => {
-  const shell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-computer-windows-'));
-  const fixture = spawn(shell, ['-NoProfile', '-NonInteractive', '-STA', '-File', path.resolve('tests/computer/windows-fixture.ps1')], { windowsHide: true });
+const shell = process.platform === 'win32' && path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+
+function startDriver(t) {
   const driver = spawn(shell, ['-NoProfile', '-NonInteractive', '-File', path.resolve('scripts/portal-computer/windows.ps1')], { windowsHide: true });
-  let occluder;
   const pending = new Map();
   let sequence = 0;
   const lines = createInterface({ input: driver.stdout });
@@ -25,10 +22,23 @@ test('Windows reads, edits and captures only an isolated target behind an isolat
     pending.delete(response.id);
     response.error ? call.reject(new Error(response.error.code + ': ' + response.error.message)) : call.resolve(response.result);
   });
-  const call = (operation, input = {}) => new Promise((resolve, reject) => {
+  t.after(() => {
+    lines.close();
+    driver.kill();
+  });
+  return (operation, input = {}) => new Promise((resolve, reject) => {
     const id = ++sequence; pending.set(id, { resolve, reject });
     driver.stdin.write(JSON.stringify({ id, operation, input }) + '\n');
   });
+}
+
+test('Windows reads, edits and captures only an isolated target behind an isolated occluder', {
+  skip: process.platform !== 'win32', timeout: 45000,
+}, async (t) => {
+  const call = startDriver(t);
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-computer-windows-'));
+  const fixture = spawn(shell, ['-NoProfile', '-NonInteractive', '-STA', '-File', path.resolve('tests/computer/windows-fixture.ps1')], { windowsHide: true });
+  let occluder;
   try {
     const [ready] = await once(createInterface({ input: fixture.stdout }), 'line');
     const target = JSON.parse(ready);
@@ -117,8 +127,93 @@ try {
 } finally { $image.Dispose() }
 `], { env: { ...process.env, PORTAL_COMPUTER_TEST_IMAGE: file }, timeout: 10000 });
   } finally {
-    lines.close();
-    for (const child of [driver, fixture, occluder]) if (child && child.exitCode === null) { child.kill(); await once(child, 'exit'); }
+    for (const child of [fixture, occluder]) if (child && child.exitCode === null) { child.kill(); await once(child, 'exit'); }
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('Windows discovers a tray app without exposing its hidden window to observation', {
+  skip: process.platform !== 'win32', timeout: 15000,
+}, async (t) => {
+  const call = startDriver(t);
+  const fixture = spawn(shell, ['-NoProfile', '-NonInteractive', '-STA', '-File', path.resolve('tests/computer/windows-fixture.ps1'), '-Tray'], { windowsHide: true });
+  t.after(() => fixture.kill());
+  const [ready] = await once(createInterface({ input: fixture.stdout }), 'line');
+  const target = JSON.parse(ready);
+  const { apps, next_action } = await call('computer.apps');
+  assert.match(next_action, /computer\.launch.*activate:true/);
+  assert.deepEqual(apps.find(app => app.pid === target.pid), { name: 'powershell', pid: target.pid, hasWindow: false });
+  const app = 'pid:' + target.pid;
+  assert.deepEqual((await call('computer.windows', { app })).windows, []);
+  await assert.rejects(call('computer.observe', { app }), /window_not_found/);
+  await assert.rejects(call('computer.observe', {
+    app, window_id: target.window_id, foreground: true, screenshot: true,
+  }), /window_not_found/);
+});
+
+test('Windows focuses and types only into writable Chromium editor groups', {
+  skip: process.platform !== 'win32', timeout: 45000,
+}, async (t) => {
+  const { chromium } = await import('playwright');
+  const executablePath = [
+    chromium.executablePath(),
+    path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+    path.join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
+  ].find(existsSync);
+  if (!executablePath) return t.skip('No local Chromium browser');
+  const browser = await chromium.launch({ executablePath, headless: false, args: ['--force-renderer-accessibility'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const title = 'Portal editor ' + crypto.randomUUID();
+  await page.setContent(`<title>${title}</title>
+    <div contenteditable="true" aria-label="Fixture draft"><p><br></p></div>
+    <div role="group" tabindex="0" aria-label="Fixture group">Static</div>
+    <input readonly aria-label="Fixture readonly">
+    <input type="password" aria-label="Fixture secret" value="hidden-fixture-value">`);
+  const call = startDriver(t);
+  const { windows } = await call('computer.windows', { app: title });
+  const target = windows.find(item => item.title.includes(title));
+  const input = { app: 'pid:' + target.pid, window_id: target.id, query: 'Fixture', foreground: true };
+  await page.bringToFront();
+  const { snapshot } = await call('computer.observe', input);
+  assert.equal(snapshot.window.id, target.id);
+  assert.ok(!JSON.stringify(snapshot).includes('hidden-fixture-value'));
+  assert.ok(!snapshot.elements.some(item => item.name === 'Fixture secret'));
+  const editor = snapshot.elements.find(item => item.name === 'Fixture draft');
+  assert.equal(editor.role, 'Group');
+  const focus = await call('computer.focus', { snapshot_id: snapshot.id, element: editor.index, foreground: true });
+  assert.equal(focus.action.verified, true);
+  const typed = await call('computer.type', { snapshot_id: focus.snapshot.id, foreground: true, text: '草稿' });
+  const pasted = await call('computer.paste', { snapshot_id: typed.snapshot.id, foreground: true, text: ' 🌟' });
+  assert.equal(await page.locator('[contenteditable]').textContent(), '草稿 🌟');
+  await assert.rejects(call('computer.type', { snapshot_id: pasted.snapshot.id, text: 'blocked' }), /foreground_required/);
+  const beforeBlur = await call('computer.observe', input);
+  await page.locator('input[readonly]').focus();
+  await assert.rejects(call('computer.paste', {
+    snapshot_id: beforeBlur.snapshot.id, foreground: true, text: 'blocked',
+  }), /focus_changed/);
+
+  for (const selector of ['[role=group]', 'input[readonly]']) {
+    await page.locator(selector).focus();
+    const observed = await call('computer.observe', input);
+    await assert.rejects(call('computer.type', {
+      snapshot_id: observed.snapshot.id, foreground: true, text: 'blocked',
+    }), /unsupported_capability/);
+  }
+
+  // Restoring a window and granting keyboard focus are separate Windows decisions.
+  const session = await page.context().newCDPSession(page);
+  const { windowId } = await session.send('Browser.getWindowForTarget');
+  await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+  await assert.rejects(call('computer.observe', { ...input, foreground: false }), /foreground_required/);
+  try {
+    const restored = await call('computer.observe', input);
+    assert.equal(restored.snapshot.window.id, target.id);
+  } catch (error) {
+    assert.match(error.message, /^focus_changed:/);
+    t.diagnostic('Windows denied foreground activation after restore.');
+  }
+  const current = await call('computer.windows', { app: input.app });
+  assert.equal(current.windows.find(item => item.id === target.id)?.isMinimized, false);
+  assert.equal(await page.locator('[contenteditable]').textContent(), '草稿 🌟');
 });

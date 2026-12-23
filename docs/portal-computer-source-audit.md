@@ -80,13 +80,15 @@ node --test tests/computer/*.test.mjs
 
 ## Windows 与 Linux 逐项差异
 
-对照 [Windows 上游驱动](https://github.com/stablyai/orca/blob/bbdbc970626080e94e8c5332c028e32d25f36dd1/native/computer-use-windows/runtime.ps1)和[客户端 Windows 驱动](../scripts/portal-computer/windows.ps1)、[Linux 上游驱动](https://github.com/stablyai/orca/blob/bbdbc970626080e94e8c5332c028e32d25f36dd1/native/computer-use-linux/runtime.py)和[客户端 Linux 驱动](../scripts/portal-computer/linux.py)。以下为客户端源码可用范围。Windows 通过 C# 5 编译和 PowerShell 可移植逻辑测试，Linux 测试使用 AT-SPI、X11 和剪贴板替身。两者均未在相应桌面实机验收。测试使用的 PowerShell 不随包安装。
+对照 [Windows 上游驱动](https://github.com/stablyai/orca/blob/bbdbc970626080e94e8c5332c028e32d25f36dd1/native/computer-use-windows/runtime.ps1)和[客户端 Windows 驱动](../scripts/portal-computer/windows.ps1)、[Linux 上游驱动](https://github.com/stablyai/orca/blob/bbdbc970626080e94e8c5332c028e32d25f36dd1/native/computer-use-linux/runtime.py)和[客户端 Linux 驱动](../scripts/portal-computer/linux.py)。Windows 的[实机测试](../tests/computer/windows-native.test.mjs)使用独立 WinForms 窗口和本地 Chromium 页面，覆盖遮挡、最小化恢复、富文本输入与焦点变化。Linux 测试使用 AT-SPI、X11 和剪贴板替身，未在 Linux 桌面实机验收。测试使用的 PowerShell 不随包安装。
+
+窗口恢复另参考 [Orca 的 Windows 激活流程](https://github.com/stablyai/orca/blob/0079f438a7097e0769812c5f1bfb21c8807970e3/native/computer-use-windows/runtime.ps1#L941-L970)。首次激活未成功时，仅对最大化窗口重新应用最大化状态，避免调整贴靠窗口的大小。再次请求前台后仍须核对窗口句柄。只重试激活，不重放输入。每次观察从已核对的根节点遍历 UI Automation 原始树，跳过密码子树，只在本次读取中缓存节点属性。执行动作时重新核对控件归属、状态和焦点。
 
 | 上游 CLI | Windows | Linux |
 | --- | --- | --- |
 | capabilities、permissions | 查询 UI Automation 和窗口捕获能力，无 macOS 授权申请 | 查询 AT-SPI 与 X11 能力，无 macOS 授权申请 |
 | list-apps、list-windows | 检查进程、窗口、所属关系和标准对话框，排除受保护应用 | 通过 AT-SPI 枚举应用和窗口，返回焦点及可见性 |
-| launch-app | 已安装且签名有效的应用，复用实例、跟踪启动移交、回报前后台状态。仅显式激活时恢复已有窗口 | 上游和 Portal 都未提供启动 |
+| launch-app | 已安装且签名有效的应用，复用实例、跟踪启动移交、回报前后台状态。仅显式激活时恢复已有窗口。通过 Windows 应用目录或 App Paths 解析启动入口。启动器与安装目录下的同名客户端需由同一证书签名。唤起后核对原进程与窗口 | 上游和 Portal 都未提供启动 |
 | get-app-state | UI Automation，PrintWindow 单窗口 JPEG/PNG、缩放和边长。可请求恢复最小化窗口 | AT-SPI，X11 的 XComposite 单窗口 JPEG/PNG、缩放和边长。X11 恢复前台需授权 |
 | wait | 主进程按条件轮询，无截图 | 同左 |
 | click、perform-secondary-action | 控件动作与定向点击。检查目标归属、进程完整性和窗口响应 | 优先使用控件动作和选择，指针输入依赖 X11 |

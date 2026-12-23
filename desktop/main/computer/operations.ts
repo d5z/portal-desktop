@@ -132,7 +132,14 @@ export function computerCapability(run: RunComputer) {
     'read',
     'Check native capabilities and system permissions without requesting them.',
   );
-  register('apps', 'read', 'List running applications. Skip this when the app is known.');
+  register(
+    'apps',
+    'read',
+    'List running applications. Skip this when the app is known.' +
+      (windows
+        ? ' For a background app with hasWindow:false, use computer.launch with its name and activate:true once when authorized, then check computer.windows.'
+        : ''),
+  );
   register(
     'windows',
     'read',
@@ -151,7 +158,10 @@ export function computerCapability(run: RunComputer) {
     'Read a window with app and an optional window selector, or reuse a current snapshot_id alone. Add query to filter or offset=snapshot.nextOffset to page. For a subtree use snapshot_id and element. Only snapshot.elements are actionable. subtreeRoots are also valid for reads.' +
       (mac
         ? ' Screenshot included by default. Coordinates are window points, not pixels.'
-        : ' Set screenshot:true with window_id for a supported window capture.'),
+        : ' Set screenshot:true with window_id for a supported window capture.') +
+      (windows
+        ? ' Use foreground:true to restore a minimized window when authorized. Combine query and screenshot in one observation. Only the latest snapshot for this window remains valid.'
+        : ''),
     { ...selector, ...filter, ...target },
     sampleApp,
     [],
@@ -204,7 +214,10 @@ export function computerCapability(run: RunComputer) {
     'Use a control index or window-local point. Check the result before continuing.' +
       (mac
         ? ' A screenshot target need not be on the current page. Divide screenshot pixels by imageSize.pixelsPerPoint.'
-        : ' Pointer input requires foreground:true and the target window.'),
+        : ' Pointer input requires foreground:true and the target window.') +
+      (windows
+        ? ' For coordinates use the snapshot_id that returned the screenshot, without an intervening read. Divide image pixels by imageSize.pixelsPerPoint and round to integers.'
+        : ''),
     {
       ...point,
       mouse_button: { enum: ['left', 'right', 'middle'] },
@@ -269,7 +282,9 @@ export function computerCapability(run: RunComputer) {
     register(
       'launch',
       'execute',
-      'Launch an installed app by name or bundle ID. A running process may have no window. Check computer.windows before choosing a window.',
+      windows
+        ? 'Launch a trusted installed app by executable name or Windows display name. For an app in the tray, activate:true requests a window once. For a visible or minimized window use computer.observe with window_id and foreground:true when authorized. Do not relaunch to recover focus.'
+        : 'Launch an installed app by name or bundle ID. A running process may have no window. Check computer.windows before choosing a window.',
       {
         app,
         activate: {

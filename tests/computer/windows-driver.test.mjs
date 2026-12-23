@@ -107,6 +107,49 @@ Write-Output 'pagination passed'
   assert.match(output, /pagination passed/);
 });
 
+test('Windows resolves unique registered app names without accepting arguments or remote targets', {
+  skip: process.platform !== 'win32',
+}, () => {
+  const code = String.raw`
+$ErrorActionPreference='Stop'
+$tokens=$null; $errors=$null
+$tree=[System.Management.Automation.Language.Parser]::ParseFile($env:PORTAL_COMPUTER_TEST_SCRIPT,[ref]$tokens,[ref]$errors)
+foreach ($function in $tree.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in 'Fail','Resolve-ShellApplication'},$false)) { Invoke-Expression $function.Extent.Text }
+class AppEntry {
+    [string] $Name
+    [string] $Path
+    [string] $Arguments
+    [string] ExtendedProperty([string] $key) {
+        if ($key -eq 'System.Link.TargetParsingPath') { return $this.Path }
+        if ($key -eq 'System.Link.Arguments') { return $this.Arguments }
+        throw 'Unexpected property'
+    }
+}
+$name=[string][char]0x7F16+[char]0x8F91+[char]0x5668
+$editor=[AppEntry]@{Name=$name;Path='D:\Apps\Writer\Writer.exe'}
+$player=[AppEntry]@{Name='Audio Player';Path='C:\Players\Listen.exe'}
+$items=@($editor,$player,$player,
+    [AppEntry]@{Name='Import';Path=$player.Path;Arguments='--import'},
+    [AppEntry]@{Name='Network';Path='\\server\share\Viewer.exe'},
+    [AppEntry]@{Name='Script';Path='C:\Program Files\Utility\Run.cmd'})
+foreach ($query in @($name,'writer')) {
+    if ((Resolve-ShellApplication $query $items) -ne $editor.Path) { throw 'Localized application did not resolve' }
+}
+if ((Resolve-ShellApplication 'Audio Player' $items) -ne $player.Path) { throw 'Display name did not resolve' }
+foreach ($query in 'Import','Network','Script','Audio','Unknown') {
+    if (Resolve-ShellApplication $query $items) { throw 'Unexpected application match' }
+}
+$items += [AppEntry]@{Name='Other';Path='C:\Other\Writer.exe'}
+try { Resolve-ShellApplication 'Writer' $items; throw 'Ambiguous application was accepted' }
+catch { if (-not $_.Exception.Message.StartsWith('app_ambiguous|')) { throw } }
+Write-Output 'lookup passed'
+`;
+  const output = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', code], {
+    env: { ...process.env, PORTAL_COMPUTER_TEST_SCRIPT: script }, encoding: 'utf8', timeout: 15000,
+  });
+  assert.match(output, /lookup passed/);
+});
+
 test('Windows snapshot expiry, process handoff, elevation and modal ownership are enforced before input', {
   skip: !shell,
 }, () => {
@@ -115,7 +158,7 @@ $ErrorActionPreference='Stop'
 $tokens=$null; $errors=$null
 $tree=[System.Management.Automation.Language.Parser]::ParseFile($env:PORTAL_COMPUTER_TEST_SCRIPT,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names=@('Fail','Consume-Observation','Save-Observation','Find-LaunchTarget','Get-LaunchResult','Assert-InputAllowed','Assert-Window','Get-Windows','Assert-Foreground')
+$names=@('Fail','Consume-Observation','Save-Observation','Find-LaunchTarget','Get-LaunchResult','Open-RunningApp','Assert-InputAllowed','Assert-Window','Get-Windows','Assert-Foreground')
 foreach ($function in $tree.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names},$false)) { Invoke-Expression $function.Extent.Text }
 function Expect-Error($code, $run) {
   try { & $run; throw 'The operation unexpectedly succeeded' } catch {
@@ -137,10 +180,30 @@ class PortalWindow {
     static [object[]] $candidates
     static [int] $front
     static [int] $probeCount
+    static [int] $starts
+    static [object] $tray
+    static [object] $replacement
+    static [int] Start([string] $path, [bool] $activate) {
+        if (-not $activate -or $path -ne 'test-launcher') { throw 'Unexpected launch' }
+        [PortalWindow]::starts++
+        if ([PortalWindow]::replacement) {
+            [PortalWindow]::candidates += [PortalWindow]::replacement
+        } else {
+            [PortalWindow]::tray.Hidden = $false
+        }
+        [PortalWindow]::front = [PortalWindow]::tray.Pid
+        return 10001
+    }
     static [int] Integrity([int] $id) { if ($id -eq 70001) { return 12288 }; return 8192 }
-    static [object[]] Windows() { return [PortalWindow]::candidates }
+    static [object[]] Windows() { return [PortalWindow]::Windows($false) }
+    static [object[]] Windows([bool] $discovery) {
+        return @([PortalWindow]::candidates | Where-Object { $_.Title -and ($discovery -or -not $_.Hidden) })
+    }
     static [object] Describe([IntPtr] $handle) { return [PortalWindow]::candidates[0] }
-    static [int] ForegroundProcess() { return [PortalWindow]::front }
+    static [bool] IsForeground([IntPtr] $handle) {
+        return [PortalWindow]::front -ne 0 -and $handle.ToInt64() -eq [PortalWindow]::activeId
+    }
+    static [long] $activeId
     static [void] CheckResponsive([IntPtr] $handle) { [PortalWindow]::probeCount++; throw 'window_not_responding' }
 }
 function Is-ProtectedProcess([int] $processId) { return $processId -eq 70002 }
@@ -158,6 +221,8 @@ $script:sessionId = $self.SessionId
 )
 $windows=@(Get-Windows "pid:$PID")
 if ($windows.Count -ne 2 -or $windows[1].ownerId -ne 1 -or -not $windows[1].dialog) { throw 'Unexpected window ownership' }
+function Resolve-ShellApplication($name) { return [IO.Path]::Combine([IO.Path]::GetTempPath(), 'OtherInstall', $self.ProcessName + '.exe') }
+Expect-Error app_not_found { Get-Windows 'fixture' }
 $state=@{pid=$PID;windowId=1;ownerId=0;ownerPid=0;dialog=$false;title='fixture'}
 Expect-Error target_changed { Assert-Window $state $true }
 [PortalWindow]::candidates[0].Enabled=$true
@@ -174,8 +239,35 @@ if ([PortalWindow]::probeCount -ne 1) { throw 'Expected exactly one hang probe' 
 $launch = Get-LaunchResult $self $false $false
 if ($launch.launched -or $launch.delivery -ne 'background' -or -not $launch.hasOnScreenWindow) { throw 'Reusing an app must report measured delivery' }
 [PortalWindow]::front=$PID
+[PortalWindow]::activeId=1
 if ((Get-LaunchResult $self $true $false).delivery -ne 'foreground') { throw 'Unexpected foreground acquisition was not reported' }
-if ($null -ne (Find-LaunchTarget $self.ProcessName $self.Path ([DateTime]::UtcNow.AddDays(1)) $true)) { throw 'Handoff selected an old process' }
+if ($null -ne (Find-LaunchTarget $self.Path 'signer' ([DateTime]::UtcNow.AddDays(1)))) { throw 'Handoff selected an old process' }
+[PortalWindow]::front=0
+[PortalWindow]::candidates=@(@{Id=2;Pid=$PID;Title='';Enabled=$true;Frame=$frame})
+Expect-Error app_launch_failed { Open-RunningApp $self 'test-launcher' $true }
+$main=@{Id=1;Pid=$PID;Title='Chat';Enabled=$true;Frame=$frame;Hidden=$true}
+[PortalWindow]::tray=$main
+[PortalWindow]::candidates+=$main
+$hidden=Open-RunningApp $self 'test-launcher' $false
+if ($hidden.hasOnScreenWindow -or $hidden.launched -or [PortalWindow]::starts) { throw 'A notification was selected or the tray app was opened without activation' }
+[PortalWindow]::candidates+=@{Id=4;Pid=70001;Title='Elevated';Hidden=$true}
+Expect-Error target_elevated { Open-RunningApp @{Id=70001} 'test-launcher' $true }
+[PortalWindow]::activeId=1
+$restored=Open-RunningApp $self 'test-launcher' $true
+if ($restored.pid -ne $PID -or $restored.launched -or -not $restored.hasOnScreenWindow -or $restored.delivery -ne 'foreground') { throw 'The original window was not restored' }
+$null=Open-RunningApp $self 'test-launcher' $true
+if ([PortalWindow]::starts -ne 1) { throw 'The visible app was relaunched' }
+[PortalWindow]::activeId=2
+if ((Get-LaunchResult $self $false $false 1).delivery -ne 'background') { throw 'A different foreground window in the same process was accepted' }
+$main.Hidden=$true
+[PortalWindow]::front=0
+[PortalWindow]::activeId=3
+[PortalWindow]::replacement=@{Id=3;Pid=$PID;Title='Chat';Enabled=$true;Frame=$frame}
+$reopened=Open-RunningApp $self 'test-launcher' $true
+if (-not $reopened.hasOnScreenWindow -or $reopened.pid -ne $PID -or [PortalWindow]::starts -ne 2) { throw 'Recreated window was not matched to the running app' }
+[PortalWindow]::replacement.Hidden=$true
+Expect-Error app_ambiguous { Open-RunningApp $self 'test-launcher' $true }
+if ([PortalWindow]::starts -ne 2) { throw 'Ambiguous tray windows caused an extra launch' }
 Write-Output 'target validation passed'
 `;
   const output = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', code], {
