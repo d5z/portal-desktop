@@ -215,8 +215,9 @@ export class AppModel extends Store {
     }
   };
 
-  theme: 'light' | 'dark' =
-    globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  theme: 'light' | 'dark' = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
   themePreferences: ThemePreferences = { mode: 'system', themes: {} };
   themeSaving = false;
   private readonly themes = new DesktopThemes(this);

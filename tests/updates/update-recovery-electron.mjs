@@ -113,11 +113,11 @@ try {
     loader: { '.py': 'text', '.ps1': 'text' }, outfile: path.join(root, 'main.cjs') });
 
   // Run recovery with a saved English preference and the existing Chinese
-  // takeover record. The default suite still exercises every native transition.
+  // takeover record. Window state transitions are covered by window-presentation.test.ts.
   const windowedEnglish = process.argv.includes('--windowed-en');
   const nativeFullscreen = process.platform === 'darwin' && !windowedEnglish;
-  const nativeScenarios = nativeFullscreen ? ['fullscreen-close', 'fullscreen-reopen', 'fullscreen-enter-quit', 'fullscreen-leave-quit', 'fullscreen-auxiliary'] : [];
-  const scenarios = ['paused-install', 'offline-rollback', 'retry-rollback', 'download-race', ...nativeScenarios];
+  const scenarios = ['paused-install', 'offline-rollback', 'retry-rollback', 'download-race'];
+  if (nativeFullscreen) scenarios.push('fullscreen-auxiliary');
   const selected = process.argv.slice(2).filter(arg => arg !== '--windowed-en');
   assert(selected.every(scenario => scenarios.includes(scenario)), 'Unknown or unsupported recovery scenario');
   for (const scenario of selected.length ? selected : scenarios) {
@@ -145,35 +145,7 @@ try {
     // snapshot queues behind startup, so all startup decisions are complete.
     const state = await page.evaluate(() => window.beings.snapshot());
     if (windowedEnglish) assert.equal(await page.evaluate(() => window.beings.locale), 'en');
-    if (nativeFullscreen && scenario !== 'fullscreen-enter-quit') await enterFullScreen();
-    if (scenario === 'fullscreen-close' || scenario === 'fullscreen-reopen') {
-      const result = await app.evaluate(async ({ app, BrowserWindow }, reopen) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        const id = window.id;
-        const events = [];
-        window.once('leave-full-screen', () => events.push('left'));
-        // Native hide/show events also describe Space occlusion. Record actual
-        // app visibility calls so animation notifications cannot satisfy the test.
-        const hide = window.hide.bind(window), show = window.show.bind(window);
-        await new Promise((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error('Window visibility did not settle')), 15000);
-          const done = action => { events.push(action); clearTimeout(timer); resolve(); };
-          window.hide = () => { hide(); done('hidden'); };
-          window.show = () => { show(); done('shown'); };
-          window.close();
-          if (reopen) app.emit('second-instance', {}, []);
-          else window.close();
-        });
-        window.hide = hide; window.show = show;
-        return { id, events, fullscreen: window.isFullScreen(), visible: window.isVisible() };
-      }, scenario === 'fullscreen-reopen');
-      assert.deepEqual(result.events, ['left', scenario === 'fullscreen-reopen' ? 'shown' : 'hidden']);
-      assert.equal(result.fullscreen, false);
-      if (scenario === 'fullscreen-close') assert.equal(result.visible, false);
-      await app.evaluate(({ app }) => app.emit('activate'));
-      await enterFullScreen();
-      assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id), result.id);
-    }
+    if (nativeFullscreen && (scenario === 'download-race' || scenario === 'fullscreen-auxiliary')) await enterFullScreen();
     if (scenario === 'fullscreen-auxiliary') {
       await app.evaluate(async ({ app, BrowserWindow }) => {
         const window = new BrowserWindow({ width: 600, height: 400, show: false });
@@ -192,22 +164,6 @@ try {
         window.setFullScreen(true);
         await entered;
       });
-    }
-    if (nativeScenarios.includes(scenario) && scenario !== 'fullscreen-auxiliary') {
-      const closed = app.waitForEvent('close', { timeout: 20000 });
-      await app.evaluate(({ app, BrowserWindow }, scenario) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        if (scenario === 'fullscreen-enter-quit') window.setFullScreen(true);
-        if (scenario === 'fullscreen-leave-quit') window.setFullScreen(false);
-        app.quit();
-      }, scenario);
-      await closed; app = undefined;
-      const events = await json(path.join(profile, 'fullscreen-events.json'));
-      assert(events.includes('left'), JSON.stringify(events));
-      assert.equal(events.filter(event => event === 'entered').length, events.filter(event => event === 'left').length, JSON.stringify(events));
-      assert(events.lastIndexOf('left') < events.lastIndexOf('closed'), JSON.stringify(events));
-      console.log('PASS: native macOS ' + scenario + ' exits without forcing the process');
-      continue;
     }
     if (scenario === 'retry-rollback') {
       assert.equal(state.portal.phase, 'error');
@@ -291,7 +247,7 @@ try {
     app = undefined;
     if (process.platform === 'darwin') {
       const events = await json(path.join(profile, 'fullscreen-events.json'));
-      const count = windowedEnglish ? 0 : scenario === 'fullscreen-auxiliary' ? 2 : 1;
+      const count = scenario === 'fullscreen-auxiliary' ? 2 : 0;
       assert.equal(events.filter(event => event === 'entered').length, count, JSON.stringify(events));
       assert.equal(events.filter(event => event === 'left').length, count, JSON.stringify(events));
     }

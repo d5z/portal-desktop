@@ -131,6 +131,10 @@ Automatic tests on pushes to `main` are paused. You can run [Desktop CI](.github
 
 已暂停推送到 `main` 时的自动测试。可在 Actions 中手动运行[桌面测试](.github/workflows/desktop-tests.yml)和 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。PR 检查和版本标签打包保持启用。
 
+For tag builds, the shared checks job runs TypeScript once before packaging. On Windows, the release workflow sets `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1` for the main Vitest run so task registration, upgrade and rollback tests run once. The NSIS installer test remains separate.
+
+标签打包时，共享检查作业统一运行 TypeScript 检查。Windows 打包后在同一轮 Vitest 中设置 `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1`，一次完成计划任务注册、升级和回滚测试。NSIS 安装程序测试仍单独运行。
+
 Manual runs use both repositories’ `main` branches. To reproduce this setup in a clean checkout of the client’s `main` branch, run `git submodule update --init --remote -- heart-portal`. The tracked branch is set in [.gitmodules](.gitmodules).
 
 手动运行这两项测试时，CI 使用两个仓库的 `main` 分支。要复现这一配置，在干净的客户端 `main` 分支运行 `git submodule update --init --remote -- heart-portal`。子模块跟踪的分支由 [.gitmodules](.gitmodules) 指定。
