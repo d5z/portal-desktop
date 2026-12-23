@@ -165,6 +165,7 @@ export const messages = {
   sendToRunningTask: { en: 'Send to running task', zh: '发给正在运行的任务' },
   steer: { en: 'Steer', zh: '引导' },
   editMessage: { en: 'Edit message', zh: '编辑消息' },
+  resumeQueueEdit: { en: 'Paused · Resume editing', zh: '已暂停，继续编辑' },
   editMessageLabel: { en: 'Edit message: {label}', zh: '编辑消息：{label}' },
   removeQueuedEntry: { en: 'Remove queued entry', zh: '移除待发记录' },
   cancelQueuedMessage: { en: 'Cancel queued message', zh: '取消排队' },

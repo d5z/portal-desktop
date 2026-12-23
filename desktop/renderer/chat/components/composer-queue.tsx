@@ -32,8 +32,7 @@ import { hasAttachmentMessage, isPreviewImage, originalMessageText } from './mes
 type Editor = RefObject<ComposerHandle | null>;
 type Draft = { item: Message; text: string; saving: boolean };
 
-// The main and floating composers share one edit. The scene runtime owns the
-// queued message and pauses automatic sending until the edit is released.
+// The editor can unmount or change rooms without releasing the durable hold.
 export function useComposerQueue(items: readonly ChatItem[], sceneId?: string) {
   const [draft, setDraft] = useState<Draft>();
   const active = useRef<Message | null>(null);
@@ -47,18 +46,26 @@ export function useComposerQueue(items: readonly ChatItem[], sceneId?: string) {
   );
 
   function begin(item: Message, editor: Editor) {
-    if (active.current || item.setQueuedEditing?.(true) === false) return false;
+    if (active.current || !item.editQueued) return false;
     active.current = item;
-    focus.current = editor;
-    setDraft({ item, text: item.text, saving: false });
+    const text = item.queuedDraft ?? item.text;
+    const hold =
+      item.queuedDraft === undefined ? item.editQueued(text, 'draft') : Promise.resolve(true);
+    void hold.then((saved) => {
+      if (active.current !== item) return;
+      if (!saved) {
+        active.current = null;
+        return;
+      }
+      focus.current = editor;
+      setDraft({ item, text, saving: false });
+    });
     return true;
   }
 
   const close = useCallback((item: Message) => {
-    if (active.current !== item) return;
-    active.current = null;
-    item.setQueuedEditing?.(false);
-    setDraft(undefined);
+    if (active.current === item) active.current = null;
+    setDraft((previous) => (previous?.item === item ? undefined : previous));
   }, []);
 
   const current = draft?.item;
@@ -66,36 +73,45 @@ export function useComposerQueue(items: readonly ChatItem[], sceneId?: string) {
   useEffect(() => {
     if (current && removed) close(current);
   }, [current, removed, close]);
-  useEffect(
+  useLayoutEffect(
     () => () => {
-      active.current?.setQueuedEditing?.(false);
+      active.current = null;
+      focus.current = null;
     },
-    [],
+    [sceneId],
   );
   useLayoutEffect(() => {
     if (!draft?.saving) focus.current?.current?.focus();
     if (!current) focus.current = null;
   }, [current, draft?.saving]);
 
-  const edit = draft && {
-    ...draft,
-    onChange(text: string) {
-      setDraft((previous) =>
-        previous?.item === draft.item && !previous.saving ? { ...previous, text } : previous,
-      );
-    },
-    cancel() {
-      if (!draft.saving) close(draft.item);
-    },
-    async save() {
-      const { item, text, saving } = draft;
-      if (saving || !text.trim()) return;
-      if (text === item.text) return close(item);
-      setDraft({ item, text, saving: true });
-      if (await item.editQueued?.(text)) close(item);
-      else if (active.current === item) setDraft({ item, text, saving: false });
-    },
-  };
+  async function finish({ item, saving }: Draft, text: string) {
+    if (saving || !text.trim()) return;
+    setDraft((current) => current && { ...current, saving: true });
+    if (await item.editQueued?.(text)) close(item);
+    else if (active.current === item)
+      setDraft((current) => current && { ...current, saving: false });
+  }
+
+  const edit =
+    draft && !removed
+      ? {
+          ...draft,
+          onChange(text: string) {
+            if (draft.saving) return;
+            void draft.item.editQueued?.(text, 'draft');
+            setDraft((previous) =>
+              previous?.item === draft.item && !previous.saving ? { ...previous, text } : previous,
+            );
+          },
+          cancel() {
+            void finish(draft, draft.item.text);
+          },
+          save() {
+            return finish(draft, draft.text);
+          },
+        }
+      : undefined;
 
   return {
     items: current ? queued.filter((item) => item !== current) : queued,
@@ -187,6 +203,18 @@ export function QueueEditActions({
       {item.queueNoticeTone === 'error' && item.queueNotice && (
         <ErrorIndicator description={item.queueNotice} />
       )}
+      {item.cancelQueued && (
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label={t('cancelQueuedMessage')}
+          data-warm-tooltip={t('cancelQueuedMessage')}
+          disabled={saving || item.queueBusy}
+          onClick={() => item.cancelQueued?.()}
+        >
+          <Icon name="chat-close" width="16" height="16" />
+        </button>
+      )}
       <button
         type="button"
         className="btn-icon"
@@ -234,14 +262,17 @@ function QueueRow({
     transition,
     isDragging,
   } = useSortable({ id: item.id, disabled: { draggable: !reorderable, droppable: !reorderable } });
+  const paused = item.queuedDraft !== undefined;
   const status = item.reorderFailed
     ? t('reorderError')
     : item.queueNotice ||
-      (item.queuePhase === 'preparing'
-        ? t('processingAttachments')
-        : item.queuePhase === 'sending'
-          ? t('sendingMessage')
-          : '');
+      (paused
+        ? t('resumeQueueEdit')
+        : item.queuePhase === 'preparing'
+          ? t('processingAttachments')
+          : item.queuePhase === 'sending'
+            ? t('sendingMessage')
+            : '');
   const failed =
     item.reorderFailed ||
     (item.queueNotice && item.queueNoticeTone === 'error') ||
@@ -340,14 +371,14 @@ function QueueRow({
           (failed ? (
             <ErrorIndicator description={status} />
           ) : (
-            unconfirmed && (
+            (unconfirmed || paused) && (
               <span
                 className="composer-queue-status"
                 role="status"
                 title={status}
                 aria-label={status}
               >
-                {t('deliveryUnconfirmed')}
+                {paused ? t('resumeQueueEdit') : t('deliveryUnconfirmed')}
               </span>
             )
           ))
@@ -366,13 +397,13 @@ function QueueRow({
               : undefined
         }
       />
-      {!desktop && status && !failed && !unconfirmed && (
+      {!desktop && status && !failed && !unconfirmed && !paused && (
         <span className="composer-queue-announcement" role="status">
           {attachmentProgress || status}
         </span>
       )}
       <div className="composer-queue-row-actions">
-        {desktop && !unconfirmed && (
+        {desktop && !unconfirmed && !paused && (
           <small className="queue-delivery" role="status">
             <Icon
               name={failed ? 'chat-error' : working ? 'chat-busy' : 'chat-clock'}

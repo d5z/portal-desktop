@@ -35,7 +35,6 @@ type QueuedSend = {
   persisted: boolean;
   claimed: boolean;
   cancelled: boolean;
-  editing: boolean;
 };
 
 // Only the outgoing Heart request needs Base64.
@@ -86,7 +85,15 @@ export function createSceneOutbox(
     historyCache: ChatRuntime['historySearchCache'];
   },
 ) {
-  const queueStore = new SceneQueueStore(cacheScope);
+  const queueStore = new SceneQueueStore(cacheScope, (id) => {
+    const queued = sendQueue.find((entry) => entry.saved.id === id);
+    if (!queued || disposed) return;
+    queued.cancelled = true;
+    queued.controller.abort();
+    detachQueued(queued);
+    state.items = state.items.filter((item) => item !== queued.entry.message);
+    publish();
+  });
   let disposed = false;
   const sendQueue: QueuedSend[] = [];
   const acceptedPreviews: SavedSceneSend[] = [];
@@ -137,7 +144,6 @@ export function createSceneOutbox(
       persisted,
       claimed: false,
       cancelled: false,
-      editing: false,
       controller: new AbortController(),
     };
     if (!state.desktop && saved.files.some(directImage))
@@ -156,33 +162,32 @@ export function createSceneOutbox(
       }));
     }
     sendQueue.push(queued);
-    entry.message.canInterruptQueued = persisted && saved.phase === 'queued' && !saved.attachment;
+    entry.message.queuedDraft = saved.editText;
     target.local.queued++;
     entry.message.queueNotice =
       saved.phase === 'sending' ? t('checkHistoryBeforeRemoval') : undefined;
-    entry.message.setQueuedEditing = (editing: boolean) => {
-      if (
-        editing &&
-        (queued.claimed ||
-          queued.cancelled ||
-          saved.phase !== 'queued' ||
-          !sendQueue.includes(queued))
-      )
-        return false;
-      queued.editing = editing;
-      if (!editing) scheduleDrain();
-      return true;
-    };
-    entry.message.editQueued = async (text: string) => {
+    entry.message.editQueued = async (text, mode = 'save') => {
       if (
         queued.claimed ||
+        queued.cancelled ||
+        !queued.persisted ||
         saved.phase !== 'queued' ||
         saved.attachment ||
         !sendQueue.includes(queued)
       )
         return false;
-      queued.claimed = true;
+      // Open the editor only after the hold is durable. Subsequent input can
+      // checkpoint while the user types, without making either text sendable.
+      const claim = mode === 'save' || saved.editText === undefined;
+      if (claim) queued.claimed = true;
       try {
+        if (mode === 'draft') {
+          if (claim) await queueStore.write({ ...saved, editText: text });
+          else await queueStore.checkpoint({ ...saved, editText: text });
+          if (disposed || queued.cancelled) return false;
+          entry.message.queuedDraft = saved.editText = text;
+          return true;
+        }
         const error = computerUseError(text, state);
         if (error) {
           entry.message.queueNotice = error;
@@ -194,11 +199,12 @@ export function createSceneOutbox(
           entry.sendOptions?.feedbackDraftId && feedbackCommandDraft(text) === undefined
             ? { ...entry.sendOptions, feedbackDraftId: undefined }
             : entry.sendOptions;
-        await queueStore.write({ ...saved, text, sendOptions });
+        await queueStore.write({ ...saved, text, sendOptions, editText: undefined });
+        if (disposed || queued.cancelled) return false;
+        entry.message.queuedDraft = saved.editText = undefined;
         saved.sendOptions = entry.sendOptions = sendOptions;
         entry.text = entry.message.text = saved.text = text;
         onUserTextChanged(entry.message);
-        queued.persisted = true;
         entry.message.queueNotice = undefined;
         entry.message.retry = undefined;
         return true;
@@ -207,8 +213,8 @@ export function createSceneOutbox(
         entry.message.queueNoticeTone = 'error';
         return false;
       } finally {
-        queued.claimed = false;
-        publish();
+        if (claim) queued.claimed = false;
+        if (claim || entry.message.queueNotice) publish();
       }
     };
     entry.message.moveQueued = async (offset: number) => {
@@ -263,8 +269,11 @@ export function createSceneOutbox(
     };
     entry.message.cancelQueued = async () => {
       if (queued.claimed && (!saved.attachment || saved.phase === 'sending')) return;
-      queued.cancelled = true;
-      queued.controller.abort();
+      // A durable draft already blocks delivery. Keep it editable if deletion fails.
+      if (saved.editText === undefined) {
+        queued.cancelled = true;
+        queued.controller.abort();
+      }
       queued.claimed = true;
       // An uncertain send can only be removed locally; it may already be accepted.
       if (saved.attachment?.messageId && saved.phase !== 'sending') {
@@ -296,7 +305,7 @@ export function createSceneOutbox(
       submission = submission.then(async () => {
         if (
           disposed ||
-          queued.editing ||
+          saved.editText !== undefined ||
           queued.claimed ||
           !sendQueue.includes(queued) ||
           !queued.persisted ||
@@ -351,7 +360,7 @@ export function createSceneOutbox(
     const { message } = queued.entry;
     message.cancelQueued = undefined;
     message.interruptQueued = undefined;
-    message.setQueuedEditing = undefined;
+    message.queuedDraft = undefined;
     message.editQueued = undefined;
     message.moveQueued = undefined;
     message.reorderQueued = undefined;
@@ -492,7 +501,7 @@ export function createSceneOutbox(
       const next = sendQueue.find((next) => next.saved.phase !== 'failed');
       if (
         !next ||
-        next.editing ||
+        next.saved.editText !== undefined ||
         next.claimed ||
         next.cancelled ||
         next.session.local.stopping ||
@@ -848,7 +857,7 @@ export function createSceneOutbox(
           queued.claimed = true;
           publish();
           try {
-            await queueStore.write(saved);
+            await queueStore.create(saved);
             queued.persisted = true;
             entry.message.queueNotice = undefined;
             entry.message.retry = undefined;
@@ -906,7 +915,11 @@ export function createSceneOutbox(
         entry.message.queuePhase = saved.phase;
         entry.message.queueBusy = claimed;
         entry.message.canInterruptQueued =
-          persisted && !claimed && saved.phase === 'queued' && !saved.attachment;
+          persisted &&
+          !claimed &&
+          saved.phase === 'queued' &&
+          saved.editText === undefined &&
+          !saved.attachment;
       }
 
       state.attachmentPending = !!preparingMessage(selected);

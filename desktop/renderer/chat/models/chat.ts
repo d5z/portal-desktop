@@ -93,8 +93,8 @@ export interface Message extends MessageScene {
   cancelQueued?: () => void;
   canInterruptQueued?: boolean;
   interruptQueued?: () => void | Promise<void>;
-  setQueuedEditing?: (editing: boolean) => boolean;
-  editQueued?: (text: string) => boolean | Promise<boolean>;
+  queuedDraft?: string;
+  editQueued?: (text: string, mode?: 'draft' | 'save') => Promise<boolean>;
   moveQueued?: (offset: number) => void | Promise<void>;
   reorderQueued?: (targetId: string) => void | Promise<void>;
 }

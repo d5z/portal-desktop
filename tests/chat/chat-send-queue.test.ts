@@ -3,6 +3,65 @@ import { createSceneRuntime } from '../support/scene-runtime';
 import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
 import { AttachmentMessages } from '../../desktop/renderer/chat/attachments/services/messages';
 
+it.each([
+  ['', 'save', 'final'],
+  ['replacement', 'save', 'final'],
+  ['replacement', 'cancel', 'final'],
+  ['', 'cancel', 'original'],
+])('keeps a restored edit (%j) paused after a failed %s until confirming %s', async (editText, failure, confirmed) => {
+  vi.useFakeTimers();
+  const read = vi.spyOn(SceneQueueStore.prototype, 'read').mockResolvedValue([{
+    id: 'paused', endpoint: 'fixture', scene: {sceneId: 'a'}, text: 'original',
+    editText, files: [], createdAt: 1, phase: 'queued',
+  }]);
+  const write = vi.spyOn(SceneQueueStore.prototype, 'write').mockResolvedValue();
+  const sent = vi.fn(async () => {});
+  const state:any = {items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
+  const runtime = createSceneRuntime(state, {}, (local:any) => ({
+    isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
+    request:async()=>new Response(null,{status:204}),send:sent,
+    stageQueuedSend(text:string,files:any[]=[],sendOptions:any={}) {
+      const message = {kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};
+      local.items.push(message);
+      return {text,files,sendOptions,message};
+    },
+  }));
+  try {
+    await runtime.start();
+    await vi.advanceTimersByTimeAsync(2100);
+    const [item] = state.items;
+    expect(item.queuedDraft).toBe(editText);
+    expect(item.canInterruptQueued).toBe(false);
+    await item.interruptQueued();
+    expect(write).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
+    write.mockRejectedValueOnce(new Error('storage full'));
+    if (failure === 'cancel') {
+      await item.cancelQueued();
+      expect(write).toHaveBeenCalledWith('paused');
+      expect(state.items).toContain(item);
+      expect(item.queueNoticeTone).toBe('error');
+    } else expect(await item.editQueued('final')).toBe(false);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(item.text).toBe('original');
+    expect(item.queuedDraft).toBe(editText);
+    expect(sent).not.toHaveBeenCalled();
+    expect(item.canInterruptQueued).toBe(false);
+    expect(await item.editQueued('updated', 'draft')).toBe(true);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(sent).not.toHaveBeenCalled();
+    // The editor confirms the original text on Escape and the new text on save.
+    expect(await item.editQueued(confirmed)).toBe(true);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(sent).toHaveBeenCalledExactlyOnceWith(confirmed, [], expect.any(Object));
+  } finally {
+    runtime.dispose();
+    read.mockRestore();
+    write.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it.each([false, true])('removes a restored uncertain send locally and resumes the queue (attachment=%s)', async attachment => {
   vi.useFakeTimers();
   const row:any={id:'uncertain',endpoint:'fixture',scene:{sceneId:'a'},text:'上次发送',files:[],createdAt:Date.now(),phase:'sending',
