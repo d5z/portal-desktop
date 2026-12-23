@@ -192,6 +192,10 @@ export const messages = {
     en: 'Use an HTTPS domain for Town.',
     zh: 'Town 地址须为 HTTPS 域名。',
   },
+  missingHomeConfig: {
+    en: 'Home sign-in is not configured for this site. Contact the site administrator.',
+    zh: '此站点尚未配置 Home 云端登录，请联系站点管理员。',
+  },
   deploymentLoadFailed: {
     en: "Couldn't load site connection settings. Refresh to try again.",
     zh: '网站连接配置加载失败，请刷新重试。',
@@ -351,16 +355,6 @@ export const messages = {
   connectBeing: { en: 'Connect Being', zh: '连接 Being' },
   closeSettings: { en: 'Close settings', zh: '关闭设置' },
   connectYourBeing: { en: 'Connect your Being', zh: '连接你的 Being' },
-  pasteTheFullLoomLinkIncluding: {
-    en: 'Paste the full Loom link, including the token. This device remembers it until you disconnect.',
-    zh: '粘贴包含 token 的完整 Loom\n            链接。此设备会记住连接，下次打开可继续对话；断开连接后清除。',
-  },
-  loomLink: { en: 'Loom link', zh: 'Loom 链接' },
-  townUsesASeparateIdentityPair: {
-    en: 'Town uses a separate identity. Pair it in Settings → Town identity.',
-    zh: 'Town 使用独立身份，可在「设置 → Town 身份」中配对。',
-  },
-  verifying: { en: 'Verifying…', zh: '正在验证…' },
   couldntLoadChatsForThisBeing: {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
     zh: '无法读取此 Being 的对话目录，请检查浏览器存储后重试。',

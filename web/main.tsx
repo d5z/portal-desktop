@@ -4,7 +4,7 @@ import { loadDeployment } from './deployment';
 import './language';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { createRoot } from 'react-dom/client';
-import { WebApp } from './page';
+import { t } from './locales';
 import './styles.scss';
 import { InstallController } from './install';
 import { applyInitialWebTheme } from './appearance';
@@ -13,16 +13,15 @@ applyInitialWebTheme();
 const installation = new InstallController(window);
 installation.start();
 const root = createRoot(document.getElementById('root')!);
-try {
-  const { portal } = await loadDeployment();
-  if (portal) enablePortalMode();
+const deployment = await loadDeployment().catch(() => null);
+if (deployment?.portal) {
+  enablePortalMode();
+  root.render(<PortalEntry portal={deployment.portal} installation={installation} />);
+} else {
   root.render(
-    portal ? (
-      <PortalEntry portal={portal} installation={installation} />
-    ) : (
-      <WebApp installation={installation} />
-    ),
+    <main className="web-login web-config-error">
+      <p role="alert">{t(deployment ? 'missingHomeConfig' : 'deploymentLoadFailed')}</p>
+      <button className="primary" onClick={() => location.reload()}>{appText('reload')}</button>
+    </main>,
   );
-} catch {
-  root.render(<button onClick={() => location.reload()}>{appText('reload')}</button>);
 }
