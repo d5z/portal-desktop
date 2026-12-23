@@ -3,6 +3,7 @@ import type { Run } from '../../shared/models/chat-activity';
 import { isFeedbackText } from '../../../shared/chat/feedback';
 import { isImageGenerationText } from '../../../shared/files/generation';
 import { MESSAGE_GROUP_GAP_MS } from './scenes';
+import { streamCompletion } from './being-reply';
 
 /** Older history can carry a scene and timestamp without identifying the sender's trigger. */
 export function inferredPushMessages(items: ChatItem[], sceneId: string): Set<string> {
@@ -124,7 +125,14 @@ export function historyTargetBubble(
 /** Keep durable fragments intact; only combine adjacent speech from one reply. */
 export function replyBubbles(items: ChatItem[]): ChatItem[] {
   const result: ChatItem[] = [];
+  let covered: Set<ChatItem> | undefined;
   for (const item of items) {
+    // Keep the live row until the writer settles. A later tool event may
+    // still turn this fragment into a separate progress message.
+    if (item.kind === 'message' && item.streaming) {
+      const saved = streamCompletion(items, item);
+      if (saved) (covered ??= new Set()).add(saved);
+    }
     const previous = result.at(-1);
     if (
       item.kind === 'message' &&
@@ -159,7 +167,7 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
       result[result.length - 1] = combined;
     } else result.push(item);
   }
-  return result;
+  return covered ? result.filter((item) => !covered.has(item)) : result;
 }
 
 // i18n-data: Detect message tone from the original text regardless of the interface language.

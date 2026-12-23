@@ -14,7 +14,6 @@ import { createChatTransport, createConnectionMonitor } from './transport';
 import { createComposerDraft } from './composer-draft';
 import { createModelSettings } from './model-settings';
 import type { StreamOptions } from './types';
-import { visibleMessageText } from '../history/reconcile';
 import { createHistorySync } from '../history/sync';
 import { inCurrentScene, messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -105,7 +104,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     removeMessage,
     addBreathMarker,
     setMessageStreaming,
-    updateMessage,
     appendStreamText,
     splitStreamProgress,
     noteStreamEcho,
@@ -293,7 +291,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
     turn.reader?.abort();
     const partialMessage = transcript.message;
-    const partialText = transcript.text;
+    // History may have arrived while the reader was still draining. Resolve
+    // only against this question, never a text-only echo from another room.
+    if (partialMessage) {
+      partialMessage.interim = partialMessage.persistedFrom !== 'final';
+      finalizePartialBubble();
+      history.reconciler.reconcileTruncatedReplies([partialMessage]);
+    }
     transcript.resetReply();
     turn.streaming = false;
     turn.routed = false;
@@ -321,16 +325,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
             !previousItems.has(item) &&
             inCurrentScene(item, partialMessage || state.activeScene),
         ));
-    if (recovered) {
-      // The saved reply supersedes the local partial bubble.
-      if (partialMessage !== finalReply) removeMessage(partialMessage);
-    } else if (partialMessage) {
-      partialMessage.interim = partialMessage.persistedFrom !== 'final';
-      setMessageStreaming(partialMessage, false);
-      const visible = visibleMessageText('being', partialText);
-      if (visible) updateMessage(partialMessage, visible);
-      else removeMessage(partialMessage);
-    }
+    if (recovered && partialMessage !== finalReply && !partialMessage?.historySeq)
+      removeMessage(partialMessage);
 
     setStatus('connected');
     finishActivity();

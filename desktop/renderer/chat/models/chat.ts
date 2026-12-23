@@ -39,6 +39,8 @@ export interface Message extends MessageScene {
   feedbackDraftId?: string;
   /** Shared by speech fragments before the same reply boundary. */
   replyId?: string;
+  /** Local question that opened this reply stream. */
+  requestMessageId?: string;
   /** Original message IDs represented by a combined display bubble. */
   sourceMessageIds?: string[];
   subagentReceipts?: import('../../../shared/subagent/tasks').SceneTask[];
