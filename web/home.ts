@@ -103,7 +103,7 @@ export async function identity(connection: WebConnection, signal: AbortSignal) {
 export async function appIdentity(connection: WebConnection, signal: AbortSignal) {
   const account = connection.portalAccount;
   if (!account) return identity(connection, signal);
-  const me = await portalRequest(account.portal, 'api/v1/me', signal, account.user);
+  const me = await portalRequest(account.portal, '/v1/me', signal, account.user);
   if (
     !connection.beingId ||
     me?.user?.id !== account.user ||
@@ -132,39 +132,21 @@ export function appRequest<T>(
 ): Promise<T> {
   const account = connection.portalAccount;
   if (!account) return homeRequest<T>(path, signal, method, body);
-  const route = 'api' + path;
-  if (!appMethods(route.split('?')[0]).some((allowed) => allowed === method))
+  if (!appMethods(path.split('?')[0]).some((allowed) => allowed === method))
     throw Error(t('homeUnavailable'));
-  return portalRequest(account.portal, route, signal, account.user, body, method);
+  return portalRequest(account.portal, path, signal, account.user, body, method);
 }
 
 export async function catalog(connection: WebConnection, signal: AbortSignal, query: string) {
   async function pages<T>(op: 'catalog' | 'installations') {
-    let path = CONNECTOR_NETWORK_ROUTES[op].path.slice('/api'.length);
+    const path = CONNECTOR_NETWORK_ROUTES[op].path.slice('/api'.length);
     const load = async (after?: string) => {
       const params = '?' + connectorListQuery(op, { q: query, after });
-      const request = () =>
-        appRequest<{ items: T[]; next_after: string | null; enabled?: boolean }>(
-          connection,
-          path + params,
-          signal,
-        );
-      try {
-        return await request();
-      } catch (error) {
-        if (
-          op !== 'catalog' ||
-          after ||
-          !(
-            error instanceof Error &&
-            'status' in error &&
-            (error.status === 404 || error.status === 405)
-          )
-        )
-          throw error;
-        path = CONNECTOR_NETWORK_ROUTES['legacy-catalog'].path.slice('/api'.length);
-        return request();
-      }
+      return appRequest<{ items: T[]; next_after: string | null; enabled?: boolean }>(
+        connection,
+        path + params,
+        signal,
+      );
     };
     const first = await load().catch((error) => {
       if (error instanceof PortalError && error.status === 404) return null;
@@ -184,7 +166,7 @@ export async function catalog(connection: WebConnection, signal: AbortSignal, qu
     pages<HomeConnectorInstallationPage['items'][number]>('installations'),
   ]);
   if (kits) {
-    const base = new URL(appHome(connection));
+    const base = new URL(connection.portalAccount?.portal.api ?? appHome(connection));
     kits.items = kits.items.map((item) => ({
       ...item,
       icon_url: homeConnectorIcon(item.icon_url, base),
@@ -200,7 +182,7 @@ export async function listFiles(connection: WebConnection, path: string, signal:
   const route = '/v1/me/files' + (directory ? '?' + new URLSearchParams({ path: directory }) : '');
   const account = connection.portalAccount;
   const data = account
-    ? await portalRequest(account.portal, 'api' + route, signal, account.user)
+    ? await portalRequest(account.portal, route, signal, account.user)
     : await homeRequest<HomeFileList>(route, signal);
   return workspaceListing(data, directory, () => t('homeUnavailable'));
 }
@@ -277,11 +259,10 @@ export function computerRequest<T>(
   body?: unknown,
   key?: string,
 ): Promise<T> {
-  const route = 'api' + path;
-  if (computerMethod(route) !== method) throw Error(t('homeUnavailable'));
+  if (computerMethod(path) !== method) throw Error(t('homeUnavailable'));
   const account = connection.portalAccount;
   return account
-    ? portalRequest(account.portal, route, signal, account.user, body, method, key)
+    ? portalRequest(account.portal, path, signal, account.user, body, method, key)
     : homeRequest<T>(path, signal, method, body, key);
 }
 
@@ -310,8 +291,8 @@ export async function openComputer(
   computer: HomeComputer,
   signal: AbortSignal,
 ) {
-  const ticket = await computerRequest<DesktopTicket>(
-    connection,
+  if (connection.portalAccount) throw Error(t('homeUnavailable'));
+  const ticket = await homeRequest<DesktopTicket>(
     '/v1/me/computer/desktop-ticket',
     signal,
     'POST',
@@ -321,7 +302,7 @@ export async function openComputer(
   signal.throwIfAborted();
   const url = desktopURL(appHome(connection), ticket);
   if (
-    (!connection.portalAccount && !currentConnection(connection)) ||
+    !currentConnection(connection) ||
     latest.status !== 'running' ||
     browserBlocked(latest) ||
     latest.id !== computer.id ||

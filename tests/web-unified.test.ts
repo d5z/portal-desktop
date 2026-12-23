@@ -1,0 +1,105 @@
+import { afterEach, it, expect, vi } from 'vitest';
+import { parseDeployment } from '../web/deployment';
+import { login, portalConnection, portalRequest } from '../web/portal';
+
+const settings = {
+  mode: 'static',
+  apiBase: '',
+  portalBase: 'https://www.example.test/work/',
+  homeApi: 'https://api.example.test/home/',
+  issuer: 'https://identity.example.test/oidc/',
+  clientId: 'web-test',
+  accountBase: 'https://account.example.test/',
+};
+const parse = (data: unknown) => parseDeployment(data, 'https://www.example.test').portal!;
+const portal = parse(settings);
+afterEach(() => vi.unstubAllGlobals());
+it('requires complete configuration and the registered site origin', () => {
+  expect(portal.home).toBe(settings.accountBase);
+  for (const key of ['homeApi', 'issuer', 'clientId', 'accountBase', 'portalBase']) {
+    expect(() => parse({ ...settings, [key]: undefined })).toThrow();
+  }
+  expect(() => parse({ ...settings, portalBase: 'https://other.example.test/' })).toThrow();
+});
+it('pins the issuer, callback and client before navigating', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', { href: settings.portalBase, assign });
+  const url = new URL('oauth2/auth', settings.issuer);
+  url.search = new URLSearchParams({
+    client_id: settings.clientId,
+    redirect_uri: settings.homeApi + 'auth/session/callback',
+    response_type: 'code',
+    code_challenge_method: 'S256',
+    code_challenge: 'challenge',
+    state: 'state',
+  }).toString();
+  const fetch = vi.fn(async () => Response.json({ authorization_url: url.href }));
+  vi.stubGlobal('fetch', fetch);
+  const signal = AbortSignal.timeout(3000);
+  await login(portal, signal);
+  expect(assign).toHaveBeenCalledWith(url.href);
+  for (const key of ['client_id', 'redirect_uri']) {
+    url.searchParams.append(key, 'bad');
+    await expect(login(portal, signal)).rejects.toThrow();
+    url.searchParams.delete(key, 'bad');
+  }
+  url.host = 'other.example.test';
+  await expect(login(portal, signal)).rejects.toThrow();
+  expect(assign).toHaveBeenCalledTimes(1);
+});
+it('uses one client for session, API, models and streaming without replaying a sensitive write', async () => {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const events = vi.fn();
+  vi.stubGlobal('window', { dispatchEvent: events });
+  vi.stubGlobal('fetch', async (input: URL | string, init: RequestInit) => {
+    requests.push({ url: String(input), init });
+    return init.method === 'PATCH'
+      ? Response.json({ error: 'reauthentication_required' }, { status: 403 })
+      : Response.json({ user: { id: 'user' }, being: { being_id: 'b' } });
+  });
+  const signal = AbortSignal.timeout(3000);
+  await portalRequest(portal, '/auth/session', signal);
+  const connection = portalConnection(
+    portal,
+    'user',
+    { stage: 'ready', being: 'b', name: 'name', version: '1', readAt: null },
+    vi.fn(),
+  );
+  const api = settings.homeApi + 'v1/me/heart/chat/api/';
+  await connection.portalFetch!(api + 'chat/stream', { method: 'POST', body: '{}' });
+  await connection.portalFetch!(api + 'llm/config', { method: 'PATCH', body: '{}' });
+  expect(requests.map((r) => r.url)).toEqual([
+    settings.homeApi + 'auth/session',
+    api + 'chat/stream',
+    settings.homeApi + 'v1/me',
+    api + 'llm/config',
+  ]);
+  expect(events).toHaveBeenCalledTimes(1);
+  for (const { url, init } of requests) {
+    const h = new Headers(init.headers);
+    expect(init.credentials).toBe('include');
+    expect(h.get('x-being-web-client')).toBe(settings.clientId);
+    expect(h.has('authorization') || h.has('x-being-portal')).toBe(false);
+    if (!url.endsWith('/session')) expect(h.get('x-being-expected-user')).toBe('user');
+  }
+});
+
+it('binds logout to the active user and keeps native credentials out of Web', async () => {
+  const send = vi.fn(async (_url: URL, _init: RequestInit) => new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', send);
+  const signal = AbortSignal.timeout(3000);
+  await portalRequest(portal, '/auth/session/logout', signal, 'user', {});
+  const [url, init] = send.mock.calls[0];
+  expect(url.href).toBe(settings.homeApi + 'auth/session/logout');
+  expect(init.method).toBe('POST');
+  expect(init.credentials).toBe('include');
+  expect(new Headers(init.headers).get('X-Being-Expected-User')).toBe('user');
+  await expect(
+    portalRequest(portal, '/v1/me/computer/desktop-ticket', signal, 'user', {}),
+  ).rejects.toThrow('Native credential unavailable');
+  await expect(portalRequest(portal, '/v1/me', signal)).rejects.toThrow('Expected user');
+  for (const path of ['/portal/api/v1/me', '/portal/auth/session', '/v1/me/../me']) {
+    await expect(portalRequest(portal, path, signal, 'user')).rejects.toThrow('Invalid Home route');
+  }
+  expect(send).toHaveBeenCalledTimes(1);
+});

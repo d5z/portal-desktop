@@ -1,5 +1,6 @@
 import { TOWN_ORIGIN } from '../desktop/shared/town/client';
 import { townPairPrompt } from '../desktop/shared/town/pair-code';
+import { t } from './locales';
 import { loadDeployment, type WebDeployment } from './deployment';
 
 export interface TownConnection {
@@ -7,6 +8,7 @@ export interface TownConnection {
   apiBase: string;
 }
 export function defaultTownConnection(config: WebDeployment, origin: string): TownConnection {
+  if (config.townOrigin === null) throw Error(t('townConnectionClosed'));
   return {
     townOrigin: config.townOrigin || TOWN_ORIGIN,
     apiBase: config.apiBase || (config.mode === 'server' ? origin : ''),

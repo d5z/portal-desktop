@@ -564,3 +564,16 @@ dialog#web-home-dialog[open] {
     }
   }
 }
+
+// Enlarge the existing read-only canvas. Keep the chat mounted behind the wide view.
+dialog#web-home-dialog[open]:has([data-readonly-preview][data-computer-expanded]) {
+  width: 100%;
+  padding-left: env(safe-area-inset-left);
+  border-radius: 0;
+}
+
+@media (min-width: 1024px) {
+  .web-home-docked:has([data-readonly-preview][data-computer-expanded='split']) {
+    flex-basis: min(58vw, 100% - 400px);
+  }
+}

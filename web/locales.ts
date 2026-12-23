@@ -1,6 +1,19 @@
 import { translator } from '../desktop/shared/i18n';
 
 export const messages = {
+  verifyPassword: { zh: '请重新输入账号密码以确认身份', en: 'Confirm your account password' },
+  verifySubmit: { zh: '确认身份', en: 'Verify' },
+  verifyFailed: { zh: '验证失败，请重试', en: 'Verification failed. Try again.' },
+  verifyDone: {
+    zh: '身份已确认，请重新执行刚才的操作。',
+    en: 'Verified. Please repeat the action.',
+  },
+  takeOverComputer: { zh: '人工接管', en: 'Take control' },
+  controlWindow: { zh: '在独立窗口确认接管', en: 'Confirm control in a separate window' },
+  collapsePreview: { zh: '收起云电脑画面', en: 'Collapse computer view' },
+  showPreview: { zh: '查看画面', en: 'Show preview' },
+  previewStopped: { zh: '只读画面已结束', en: 'Read-only preview ended' },
+
   pluginDesktop: {
     en: 'Browse public plugins here. Use the desktop client to import, install, run or manage plugins.',
     zh: '这里展示公开插件。导入、安装、运行和管理本机插件请使用桌面客户端。',
@@ -95,7 +108,6 @@ export const messages = {
     zh: '当前 Being 尚未开启云电脑。',
   },
   computerOff: { en: 'Not initialized', zh: '尚未初始化' },
-  previewFailed: { en: 'Preview unavailable', zh: '预览连接失败' },
   computerFailed: {
     en: 'Cloud computer operation failed. Refresh its status and try again.',
     zh: '云电脑操作失败，请刷新状态后重试。',
@@ -104,7 +116,6 @@ export const messages = {
     en: 'Could not open the cloud desktop. Try again or use the desktop client.',
     zh: '暂时无法打开云电脑，请重试或使用桌面客户端。',
   },
-  openComputer: { en: 'Open desktop', zh: '打开桌面' },
   wakeComputer: { en: 'Start computer', zh: '启动云电脑' },
   welcomeTitle: { en: 'Start with an idea', zh: '从一个想法开始' },
   welcomeHint: {

@@ -15,22 +15,33 @@
 
 deploy-being-web-dev:
   extends: .being-web
-  manual_confirmation: "确认用 DEV 接口替换 www.meetbeing.com/being-web/ 当前版本？"
+  manual_confirmation: "确认发布到 DEV 登记的 Portal Web 站点？"
   environment:
-    name: tokyo-dev
-    url: https://www.meetbeing.com/being-web/
+    name: being-web-dev
+    url: $WEB_DEV_PUBLIC_URL
   rules:
     - if: '$CI_COMMIT_TAG =~ /^web-dev-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
   script:
     - pnpm run deploy:web:dev
 
-deploy-being-web-prod:
+deploy-being-web-pre:
   extends: .being-web
-  manual_confirmation: "确认用 PROD 接口替换 www.meetbeing.com/being-web/ 当前版本？"
+  manual_confirmation: "确认发布到 PRE 登记的 Portal Web 站点？"
   environment:
-    name: tokyo-prod
+    name: being-web-pre
+    url: $WEB_PRE_PUBLIC_URL
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^web-pre-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - pnpm run deploy:web:pre
+
+deploy-being-web-cn:
+  extends: .being-web
+  manual_confirmation: "确认发布到 CN 登记的 Portal Web 站点？"
+  environment:
+    name: being-web-cn
     url: https://www.meetbeing.com/being-web/
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^web-prod-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_COMMIT_TAG =~ /^web-cn-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
   script:
-    - pnpm run deploy:web:prod
+    - pnpm run deploy:web:cn

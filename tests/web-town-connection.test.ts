@@ -38,6 +38,11 @@ function setup() {
   vi.stubGlobal("fetch", fetcher);
   return { local, session, fetcher };
 }
+it("does not fall back to PRE when a Portal deployment explicitly disables Town", () => {
+  expect(() =>
+    defaultTownConnection({ mode: "static", apiBase: "", townOrigin: null }, "https://site.test"),
+  ).toThrow();
+});
 it("actually sends Town requests from the default static package with an empty apiBase", async () => {
   const { fetcher } = setup();
   const town = createTownAPI();
@@ -128,7 +133,7 @@ it("pairs through the active Portal session using the Being ID and isolates acco
     }),
   );
   const account = {
-    api: "https://site.test/api/v1/me/heart/chat",
+    api: "https://site.test/v1/me/heart/chat",
     endpoint: "https://site.test/account/first/willow",
     name: "柳树",
     beingId: "willow",

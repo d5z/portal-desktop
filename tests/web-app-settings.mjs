@@ -4,7 +4,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { Readable, Writable } from 'node:stream';
 import { test } from 'node:test';
 const { outputFiles } = await build({
   stdin: {
@@ -13,7 +12,6 @@ const { outputFiles } = await build({
     export * from './web/home';
     export {ConnectorCatalog} from './desktop/renderer/connectors/components/connector-catalog';
     export * from './web/portal';
-    export * from './web/portal-server';
     export * from './web/app-routes';
   `,
   },
@@ -31,7 +29,12 @@ new Function('module', 'exports', 'require', outputFiles[0].text)(
   createRequire(import.meta.url),
 );
 const api = mod.exports;
-const portal = { base: 'https://web.example/app/', home: 'https://home.example/dev/' };
+const portal = {
+  base: 'https://web.example/app/',
+  home: 'https://home.example/dev/',
+  api: 'https://api.example/dev/',
+  clientId: 'web-test',
+};
 const connection = api.portalConnection(
   portal,
   'user',
@@ -43,13 +46,13 @@ test('Portal app identity, pagination, search, installation and account isolatio
   let being_id = 'b';
   const routes = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url.origin, 'https://web.example');
+    assert.equal(url.origin, 'https://api.example');
     assert.equal(init.headers.get('X-Being-Expected-User'), 'user');
-    assert.equal(init.headers.get('X-Being-Portal'), portal.base);
-    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.headers.get('X-Being-Web-Client'), portal.clientId);
+    assert.equal(init.credentials, 'include');
     assert.equal(init.redirect, 'error');
     routes.push(url.pathname);
-    if (url.pathname === '/app/api/v1/me')
+    if (url.pathname === '/dev/v1/me')
       return Response.json({ user: { id: 'user' }, being: { being_id, id: 'profile' } });
     if (url.pathname.endsWith('/kit-installations'))
       return Response.json({ items: [{ id: 'installed' }] });
@@ -65,7 +68,7 @@ test('Portal app identity, pagination, search, installation and account isolatio
   const page = await api.catalog(connection, signal, '应用');
   assert.deepEqual(
     page.kits.items.map((item) => item.icon_url),
-    ['https://home.example/dev/a', 'https://home.example/dev/b'],
+    ['https://api.example/dev/a', 'https://api.example/dev/b'],
   );
   assert.deepEqual(
     page.kits.items.map((item) => item.name),
@@ -80,58 +83,18 @@ test('Portal app identity, pagination, search, installation and account isolatio
   await assert.rejects(api.appIdentity(connection, signal));
   assert.ok(!routes.some((route) => route.endsWith('/heart')));
 });
-test('proxy only permits named resources, checks write origin and preserves PUT body', async (t) => {
-  const handler = api.portalServer({ sites: [new URL(portal.base)], accountBase: portal.home });
-  const path = 'api/v1/me/kit-installations/id-1/connector-tools';
-  const body = '{"enabled":false}';
-  const request = async (route, method, origin) => {
-    const req = Readable.from([Buffer.from(body)]);
-    Object.assign(req, {
-      method,
-      url: '/app/' + route,
-      headers: {
-        host: 'web.example',
-        origin,
-        'x-being-portal': portal.base,
-        'x-being-expected-user': 'user',
-        'content-type': 'application/json',
-        'idempotency-key': 'operation-1',
-      },
-    });
-    const res = new Writable({
-      write(chunk, encoding, done) {
-        done();
-      },
-    });
-    res.setHeader = () => {};
-    res.writeHead = (status) => {
-      res.statusCode = status;
-    };
-    await handler(req, res, () => assert.fail());
-    return res.statusCode;
-  };
-  const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
-    if (init.method === 'POST') {
-      assert.equal(url.href, portal.home + 'portal/api/v1/me/computer/ensure');
-      assert.equal(init.headers.get('Idempotency-Key'), 'operation-1');
-      return new Response(null, { status: 204 });
-    }
-    assert.equal(url.href, portal.home + 'portal/' + path);
-    assert.equal(init.method, 'PUT');
-    assert.equal(await new Response(init.body).text(), body);
+test('Web routes preserve allowed methods and reject unregistered computer actions', async (t) => {
+  const send = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.href, portal.api + 'v1/me/computer/ensure');
+    assert.equal(init.headers.get('Idempotency-Key'), 'stable');
+    assert.equal(init.method, 'POST');
     return new Response(null, { status: 204 });
   });
-  assert.equal(await request(path, 'POST'), 405);
-  assert.equal(await request(path, 'PUT'), 403);
-  assert.equal(await request(path, 'PUT', 'https://unrelated.example'), 403);
-  assert.equal(await request(path.replace('id-1', 'a%2Fb'), 'GET'), 404);
-  assert.equal(await request('api/v1/me/files', 'PUT'), 405);
-  assert.equal(await request('api/v1/me/files/other', 'GET'), 404);
-  assert.equal(await request(path, 'PUT', 'https://web.example'), 204);
-  assert.equal(await request('api/v1/me/computer/ensure', 'POST', 'https://web.example'), 204);
-  assert.equal(await request('api/v1/me/computer/stop', 'GET'), 405);
-  assert.equal(await request('api/v1/me/computer/remove', 'POST', 'https://web.example'), 404);
-  assert.equal(upstream.mock.callCount(), 2);
+  await api.computerRequest(connection, '/v1/me/computer/ensure', signal, 'POST', {}, 'stable');
+  assert.throws(() => api.computerRequest(connection, '/v1/me/computer/remove', signal, 'POST'));
+  assert.throws(() => api.computerRequest(connection, '/v1/me/computer/stop', signal, 'GET'));
+  assert.throws(() => api.appRequest(connection, '/v1/me/files', signal, 'PUT'));
+  assert.equal(send.mock.callCount(), 1);
 });
 test('shared app cards respect host capabilities and runtime filters', () => {
   const kit = (name, runtimes) => ({
@@ -171,13 +134,13 @@ test('shared app cards respect host capabilities and runtime filters', () => {
   assert.doesNotMatch(render('all', true), /desktop-required|disabled/);
 });
 
-for (const status of [404, 405, 401, 403]) {
-  test('catalog fallback with HTTP ' + status, async (t) => {
+for (const status of [200, 404, 405, 401, 403]) {
+  test('unified catalog without fallback with HTTP ' + status, async (t) => {
     const cursors = [];
     t.mock.method(globalThis, 'fetch', async (url) => {
       if (url.pathname.endsWith('/kit-installations')) return new Response(null, { status: 404 });
-      if (url.pathname.endsWith('/app-catalog')) return new Response(null, { status });
-      assert.equal(url.pathname, '/app/api/v1/me/kit-catalog');
+      assert.equal(url.pathname, '/dev/v1/me/app-catalog');
+      if (status !== 200) return new Response(null, { status });
       assert.equal(url.searchParams.get('q'), '云端');
       cursors.push(url.searchParams.get('after'));
       return Response.json({
@@ -186,7 +149,10 @@ for (const status of [404, 405, 401, 403]) {
       });
     });
     const pending = api.catalog(connection, signal, '云端');
-    if (status === 401 || status === 403) {
+    if (status === 404) {
+      assert.equal((await pending).kits, null);
+      assert.deepEqual(cursors, []);
+    } else if (status !== 200) {
       await assert.rejects(pending, { status });
       assert.deepEqual(cursors, []);
     } else {
@@ -201,17 +167,8 @@ test('Portal computer initialization, ownership and desktop ticket validation', 
   const vm = { id: 'vm', being_profile_id: 'profile', status: 'running', generation: 1 };
   let status = 404,
     data = {};
-  const ticket = {
-    ticket: 'test',
-    connect_url: '/dev/desktop/connect?ticket=test',
-    expires_at: new Date(Date.now() + 60000).toISOString(),
-  };
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(init.headers.get('X-Being-Expected-User'), 'user');
-    if (url.pathname.endsWith('/desktop-ticket')) {
-      assert.equal(init.method, 'POST');
-      return Response.json(ticket);
-    }
     return Response.json(data, { status });
   });
   const read = () => api.computerStatus(connection, 'profile', signal);
@@ -222,14 +179,5 @@ test('Portal computer initialization, ownership and desktop ticket validation', 
   data = { ...vm, being_profile_id: 'another' };
   await assert.rejects(read);
   data = vm;
-  const open = () => api.openComputer(connection, vm, signal);
-  assert.equal(await open(), portal.home + 'desktop/connect?ticket=test');
-  data = { ...vm, generation: 2 };
-  await assert.rejects(open);
-  data = vm;
-  ticket.expires_at = '2000-01-01';
-  await assert.rejects(open);
-  ticket.expires_at = new Date(Date.now() + 60000).toISOString();
-  ticket.connect_url = 'https://other.example/dev/desktop/connect?ticket=test';
-  await assert.rejects(open);
+  await assert.rejects(api.openComputer(connection, vm, signal));
 });

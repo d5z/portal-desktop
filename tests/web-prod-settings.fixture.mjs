@@ -15,7 +15,7 @@ const bundle = await build({
     import {WebConnectorSession, WebConnectorCard} from './web/connector-cards';
     import Model from './web/model-settings';
     import {portalConnection} from './web/portal';
-    const account = portalConnection({base:'${site}',home:'${home}',direct:true},'owner',
+    const account = portalConnection({base:'${site}',home:'${home}',api:'${home}',clientId:'web-test'},'owner',
       {stage:'ready',being:'b',name:'B'},()=>{});
     const direct = {endpoint:location.origin,api:location.origin,token:'fixture',relaySecret:'fixture',name:'B'};
     const entry={key:'connect:${release}',action:{kind:'connect',releaseId:'${release}',reference:'being-home/${release}'}};
@@ -49,7 +49,7 @@ try {
     const headers = {
       'Access-Control-Allow-Origin': new URL(site).origin,
       'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User',
+      'Access-Control-Allow-Headers': 'X-Being-Web-Client, X-Being-Expected-User',
     };
     const ok = (json) => route.fulfill({ headers, json });
     if (req.url() === site)
@@ -76,8 +76,8 @@ try {
         });
     }
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
-    if (path.startsWith('/portal/api/v1/me/heart/chat/api/llm/')) return route.fulfill({ headers, status: 404 });
-    if (path.startsWith('/portal/api/v1/me')) {
+    if (path.startsWith('/v1/me/heart/chat/api/llm/')) return route.fulfill({ headers, status: 404 });
+    if (path.startsWith('/v1/me')) {
       assert.equal(req.headers()['x-being-expected-user'], 'owner');
       if (path.endsWith('/me'))
         return ok({ user: { id: 'owner' }, being: { being_id: mode === 'wrong' ? 'other' : 'b' } });

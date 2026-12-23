@@ -11,7 +11,7 @@ for (const file of serverFiles)
   await copyFile(`web/${file}`, `out/web/${file}`);
 const server = await bundle({
   metafile: true,
-  entryPoints: ["web/portal-server.ts"],
+  entryPoints: ["web/site-server.ts"],
   platform: "node",
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   format: "esm",
