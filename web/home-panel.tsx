@@ -12,7 +12,7 @@ import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { AppTools } from './app-tools';
 import { phoneQuery } from './viewport';
 import { t as common } from '../desktop/renderer/shared/locales/common';
-import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef, type ReactNode, type Ref } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
 import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
 import { PortalError } from './portal';
@@ -43,6 +43,7 @@ export function HomePanel({
   connection,
   beingName = connection.name,
   close,
+  closeButtonRef,
   profile,
   details,
   actions,
@@ -64,6 +65,7 @@ export function HomePanel({
   connection: WebConnection;
   beingName?: string;
   close: () => void;
+  closeButtonRef?: Ref<HTMLButtonElement>;
 }) {
   const [section, setSection] = useState<'profile' | 'library' | 'apps' | 'computer'>(
     details ? 'profile' : 'apps',
@@ -114,7 +116,12 @@ export function HomePanel({
         <div className="dialog-heading">
           <h2 id="web-home-title">Being Home</h2>
           {details && needsHome && refreshButton}
-          <button className="close" aria-label={t('closeHome')} onClick={close} />
+          <button
+            ref={closeButtonRef}
+            className="close"
+            aria-label={t('closeHome')}
+            onClick={close}
+          />
         </div>
       )}
       <div className="dialog-body">

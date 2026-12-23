@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' beings://desktop; style-src 'self' 'unsafe-inline'; connect-src 'self' beings://chat beings://desktop beings://codex beings://deepseek ws://localhost:* ws://127.0.0.1:*; frame-src 'self' http: https: beings://desktop beings://chat beings://plugins beings://preview; media-src 'self' beings://chat beings://desktop blob:; img-src 'self' beings://chat beings://desktop https: data: blob:; font-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
   <title>Being</title>
+  <style>
+    /* Let the native window's saved surface show until the shell applies its palette. */
+    html:root:not([data-theme]), html:root:not([data-theme]) body {
+      background: transparent;
+      color-scheme: normal;
+    }
+  </style>
   <link rel="stylesheet" href="/chat-fonts.css">
   <link rel="stylesheet" href="/highlight.css">
   <link rel="stylesheet" href="/desktop-chat.css">

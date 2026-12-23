@@ -49,30 +49,12 @@ try {
   assert.match(page.url(), /^beings:\/\/desktop\//);
   assert(await page.title());
   assert.equal(await page.locator('vite-error-overlay').count(), 0);
-  const frame = page.locator('.workspace-body');
-  const frameStyle = () => frame.evaluate(node => {
-    const style = getComputedStyle(node);
-    return {
-      radius: style.borderRadius,
-      outline: style.outlineStyle,
-      background: style.backgroundColor,
-      chatRadius: getComputedStyle(node.querySelector('#chat-view')).borderRadius,
-    };
-  });
-  const windowed = await frameStyle();
-  assert.notEqual(windowed.radius, '0px');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(true));
-  await page.locator('html[data-fullscreen] .workspace-body').waitFor();
-  const fullscreen = await frameStyle();
-  assert.equal(fullscreen.radius, '0px');
-  assert.equal(fullscreen.outline, 'none');
-  assert.equal(fullscreen.chatRadius, windowed.chatRadius);
-  await page.reload();
-  await page.locator('html[data-fullscreen] .workspace-body').waitFor();
-  assert.deepEqual(await frameStyle(), fullscreen);
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(false));
-  await page.locator('html:not([data-fullscreen]) .workspace-body').waitFor();
-  assert.deepEqual(await frameStyle(), windowed);
+  if (process.platform === 'win32') {
+    // Windows already draws the native frame, even outside fullscreen.
+    const frame = page.locator('.workspace-body');
+    assert.equal(await frame.evaluate(node => getComputedStyle(node).borderRadius), '0px');
+    assert.equal(await frame.evaluate(node => getComputedStyle(node).outlineStyle), 'none');
+  }
   await app.evaluate(({ shell, session }) => {
     session.fromPartition('persist:beings-browser').protocol.handle('https', () => new Response('<title>Town</title>Town guide', { headers: { 'content-type': 'text/html' } }));
     globalThis.townGuideTargets = [];

@@ -3,7 +3,7 @@ import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
 import { messageScene, stripSceneTransition } from '../models/scenes';
-import { beingReplyBody } from '../models/being-reply';
+import { beingReplyBody, savedReplyFor, streamCompletion } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { imageMessageId } from '../../../shared/chat/content';
 import { messageReferences } from '../attachments/services/messages';
@@ -59,7 +59,6 @@ interface HistoryOwner {
     scene: MessageScene,
     message: Message | null,
     aliases: string[],
-    requestMessageId?: string,
   ): void;
   registerPersistedGroup(fragments: SpeechFragment[], persisted: PersistedSpeech): void;
   bindPersisted(message: Message, seq: number): void;
@@ -386,40 +385,23 @@ export function createHistoryReconciler(
     return texts.includes(text);
   }
 
-  function historyEchoFor(
-    role: string,
-    texts: string[],
-    message: Message,
-    requestMessageId?: string,
-  ) {
-    // Normally an echo follows the live bubble. Legacy servers can expose
-    // the final row even before the first delta. Only accept an earlier row
-    // if it directly follows this confirmed request in the same room.
-    const localIndex = state.items.indexOf(message);
-    if (role === 'being' && requestMessageId && !message.interim && !message.proactive) {
-      const request = state.items.find((item) => item.id === requestMessageId);
-      if (
-        request?.kind === 'message' &&
-        request.historySeq &&
-        request.sceneId === message.sceneId
-      ) {
-        const seq = request.historySeq + 1;
-        const earlier = state.items.find(
-          (item, index): item is Message =>
-            index < localIndex &&
-            item.kind === 'message' &&
-            item.role === 'being' &&
-            item.historySeq === seq &&
-            item.sceneId === message.sceneId &&
-            !item.replyId &&
-            !item.interim &&
-            !item.proactive &&
-            !item.persistedStreamId &&
-            texts.includes(normalizeEcho(item.text, role)),
-        );
-        if (earlier) return earlier;
-      }
+  // Both the question and the final history row must be available. They can
+  // arrive in the same batch, or on either side of the stream boundary.
+  function reconcileTruncatedReplies(candidates: ChatItem[] = state.items) {
+    for (const message of candidates) {
+      if (message.kind !== 'message' || !message.requestMessageId || message.streaming) continue;
+      const saved = streamCompletion(state.items, message);
+      if (!saved?.historySeq) continue;
+      message.interim = false;
+      bindPersisted(message, saved.historySeq);
     }
+  }
+
+  function historyEchoFor(role: string, texts: string[], message: Message) {
+    const localIndex = state.items.indexOf(message);
+    const earlier = savedReplyFor(state.items, message);
+    if (earlier && !message.interim && texts.includes(normalizeEcho(earlier.text, role)))
+      return earlier;
     const candidates = state.items.filter(
       (item, index): item is Message =>
         index > localIndex &&
@@ -445,11 +427,9 @@ export function createHistoryReconciler(
     scene: MessageScene = state.activeScene,
     localMessage: Message | null = null,
     aliases: string[] = [],
-    requestMessageId?: string,
   ): void {
     const owner = options.historyOwner?.();
-    if (owner)
-      return owner.noteLocalEcho(role, text, scene, localMessage, aliases, requestMessageId);
+    if (owner) return owner.noteLocalEcho(role, text, scene, localMessage, aliases);
     if (localMessage?.historySeq) return;
     const t = normalizeEcho(text, role);
     if (!t && !localMessage?.attachmentOnly) return;
@@ -467,7 +447,7 @@ export function createHistoryReconciler(
     // History can win the race against message_stop. In that order the normal
     // history -> local echo matcher has not been registered yet, so reconcile
     // the already-rendered persisted row back into the live bubble here.
-    const history = historyEchoFor(role, texts, message, requestMessageId);
+    const history = historyEchoFor(role, texts, message);
     if (history) {
       applyHistoryIdentity(message, history);
       moveMessageReferences(new Set([history.id]), message.id);
@@ -479,6 +459,7 @@ export function createHistoryReconciler(
     if (role === 'user') localEchoes = localEchoes.filter((echo) => echo.message !== message);
     localEchoes.push({ role, texts, message, notedAt: Date.now(), historyFloor: cursor() });
     if (localEchoes.length > 40) localEchoes.shift();
+    if (message.requestMessageId) reconcileTruncatedReplies([message]);
   }
 
   function moveMessageReferences(from: Set<string>, to: string) {
@@ -787,11 +768,13 @@ export function createHistoryReconciler(
       present.add(message.seq);
       added = true;
     }
+    if (!initial) reconcileTruncatedReplies();
     if (added) changed();
   }
 
   return {
     insertCachedHistory,
+    reconcileTruncatedReplies,
     mergeContinuationMarker,
     noteLocalEcho,
     bindPersisted,

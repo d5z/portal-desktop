@@ -1,7 +1,6 @@
 import { useSwipe } from './swipe';
 import { applyInitialWebTheme } from './appearance';
 import { inspectPortal, portalConnection, sessionChannel } from './portal';
-import { bindBrowserAttachments } from '../desktop/renderer/shared/services/attachment-transport';
 import { loadDeployment } from './deployment';
 import './language';
 import { WebFilePreviews } from './file-previews';
@@ -17,7 +16,7 @@ import { t } from './locales';
 import { createRoot } from 'react-dom/client';
 import { IntelligentUIExamples } from '../desktop/renderer/chat/components/intelligent-ui-examples';
 import { ChatApp } from '../desktop/renderer/chat/page';
-import { readChatConnection, deploymentConnection } from './connection';
+import { enablePortalMode } from './connection';
 import '../desktop/renderer/chat/document.scss';
 import 'highlight.js/styles/github-dark.min.css';
 import './chat.scss';
@@ -27,10 +26,8 @@ const connectorRenderer = { Card: WebConnectorCard, prepare: webConnectorCards }
 const root = createRoot(document.getElementById('root')!);
 const { portal } = await loadDeployment();
 async function chatConnection() {
-  if (!portal) {
-    const saved = readChatConnection();
-    return saved && deploymentConnection(saved);
-  }
+  if (!portal) return null;
+  enablePortalMode();
   const notify = () => {
     const channel = new BroadcastChannel(sessionChannel(portal));
     channel.postMessage('changed');
@@ -53,38 +50,7 @@ async function chatConnection() {
 }
 const connection = await chatConnection();
 
-if (!portal && connection && new URL(connection.endpoint).origin === 'https://echo.beings.town') {
-  const deployment = await loadDeployment();
-  if (deployment.mode === 'server' || deployment.apiBase) {
-    const base = deployment.apiBase || location.origin;
-    bindBrowserAttachments({
-      endpoint: connection.endpoint,
-      request(path, init) {
-        const current = readChatConnection();
-        if (current?.endpoint !== connection.endpoint || current.token !== connection.token)
-          return Promise.reject(new Error(t('homeMismatch')));
-        const headers = new Headers(init.headers);
-        headers.set('Authorization', 'Bearer ' + connection.token);
-        headers.set('X-Being-Id', connection.name);
-        return fetch(base + '/attachment-api' + path, {
-          ...init,
-          headers,
-          credentials: 'omit',
-          redirect: 'error',
-          cache: 'no-store',
-          referrerPolicy: 'no-referrer',
-        });
-      },
-    });
-  }
-}
-
 const revision = new URL(location.href).searchParams.get('revision');
-// Reuse the direct connection's existing Home identity check without another request.
-function reportProfileName(name: string) {
-  if (revision && parent !== window && typeof name === 'string')
-    parent.postMessage({ type: 'beings:home-profile-name', revision, name }, location.origin);
-}
 
 if (connection) {
   // Firefox can focus only the iframe on the first click after a popup closes.
@@ -153,7 +119,7 @@ function WebChat() {
             }
       }
     >
-      <WebConnectorSession connection={connection} onProfileName={reportProfileName}>
+      <WebConnectorSession connection={connection}>
         <ConnectorCardRenderer.Provider value={connectorRenderer}>
           <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
             <WebFilePreviews connection={connection}>

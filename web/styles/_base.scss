@@ -35,6 +35,16 @@ select:focus-visible {
   color: var(--text);
 }
 
+.web-config-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+}
+
 .web-app {
   position: fixed;
   top: var(--web-viewport-offset, 0);

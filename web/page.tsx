@@ -7,6 +7,7 @@ import {
   readBeingThemeProposal,
 } from '../desktop/shared/theme';
 import { BeingOrb, useBeingStatus } from '../desktop/renderer/app/components/being-orb';
+import { IconButton } from '../desktop/renderer/shared/components/icon-button';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { SplitChatToggle } from '../desktop/renderer/shared/components/split-chat-toggle';
@@ -34,14 +35,7 @@ import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
 import { beingMonogram, resolveBeingDisplayName } from '../desktop/renderer/shared/lib/being-name';
 import { createTownAPI, savedTownName } from './town-api';
-import {
-  CONNECTION_KEY,
-  saveConnection,
-  parseWebConnection,
-  readConnection,
-  deploymentConnection,
-  type WebConnection,
-} from './connection';
+import type { WebConnection } from './connection';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
 import { editScenes, loadScenes, type WebScenes } from './scenes';
@@ -54,7 +48,6 @@ import {
   primaryTab,
   WebRail,
   MobileNavigation,
-  ChatWelcome,
   TownHome,
   DiscoverHome,
 } from './screens';
@@ -100,60 +93,25 @@ export function WebApp({
   reread,
 }: {
   installation: InstallController;
-  account?: WebConnection;
+  account: WebConnection;
   letterEntry?: LetterEntry | null;
-  logout?: () => void;
+  logout: () => void;
   reread?: () => void;
 }) {
   useLocale();
   // PortalEntry keys this component by account and Being. A rename must not reload chat.
-  const [connection, setConnection] = useState(() => account ?? readConnection());
-  const [login, setLogin] = useState(false);
+  const [connection] = useState(account);
   const [toast, setToast] = useState('');
   const appearance = useWebAppearance(setToast);
   useEffect(() => installWebViewport(), []);
-  useEffect(() => {
-    if (account) return;
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== CONNECTION_KEY && event.key !== null) return;
-      if (!readConnection()) {
-        setConnection(null);
-        setLogin(false);
-        setToast('');
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [account]);
-  if (!connection)
-    return (
-      <>
-        <div className="web-login">
-          <ChatWelcome
-            connect={() => setLogin(true)}
-            logo={appearance.colorScheme === 'dark' ? logoWhite : logo}
-          />
-        </div>
-        <ConnectionDialog
-          open={login}
-          close={() => setLogin(false)}
-          save={(value) => {
-            setLogin(false);
-            location.hash = 'chat';
-            setConnection(value);
-          }}
-        />
-      </>
-    );
   return (
     <Workspace
       installation={installation}
       connection={connection}
-      profileName={account?.name}
+      profileName={account.name}
       logout={logout}
       reread={reread}
       letterEntry={letterEntry}
-      setConnection={setConnection}
       appearance={appearance}
       toast={toast}
       setToast={setToast}
@@ -176,7 +134,6 @@ function Workspace({
   installation,
   connection,
   profileName,
-  setConnection,
   logout,
   reread,
   appearance,
@@ -187,9 +144,8 @@ function Workspace({
   connection: WebConnection;
   profileName?: string;
   letterEntry?: LetterEntry | null;
-  logout?: () => void;
+  logout: () => void;
   reread?: () => void;
-  setConnection(value: WebConnection | null): void;
   appearance: ReturnType<typeof useWebAppearance>;
   toast: string;
   setToast(value: string): void;
@@ -206,8 +162,15 @@ function Workspace({
   const phone = size === 'phone';
   // Only an explicitly opened or used panel follows the user into overlay mode.
   const [homeOpen, setHomeOpen] = useState<boolean>();
-  const homeTrigger = useRef<HTMLButtonElement>(null);
+  const homeAction = useRef<HTMLButtonElement>(null);
+  const focusHomeAction = useRef(false);
   const panelOpen = route.view === 'chat' && (wide || !settingsOpen) && (homeOpen ?? wide);
+  // Only move focus on an explicit open or close, never on a breakpoint change.
+  useLayoutEffect(() => {
+    if (!focusHomeAction.current) return;
+    focusHomeAction.current = false;
+    homeAction.current?.focus({ preventScroll: true });
+  }, [panelOpen]);
   useEffect(() => {
     const phoneMedia = matchMedia(phoneQuery);
     const wideMedia = matchMedia(wideQuery);
@@ -220,10 +183,7 @@ function Workspace({
       wideMedia.removeEventListener('change', resize);
     };
   }, []);
-  const closeHome = () => {
-    setHomeOpen(wide ? false : undefined);
-    homeTrigger.current?.focus();
-  };
+  const closeHome = () => setHomeOpen(wide ? false : undefined);
   const [pairPrompt, setPairPrompt] = useState<string>();
   const [mobileTownName, setMobileTownName] = useState('');
   useEffect(() => {
@@ -248,7 +208,6 @@ function Workspace({
   const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState('connecting');
   const [chatName, setChatName] = useState('');
-  const [directProfileName, setDirectProfileName] = useState('');
   const [creatingScene, setCreatingScene] = useState(false);
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
   const [sceneActivity, setSceneActivity] =
@@ -369,7 +328,6 @@ function Workspace({
   useEffect(() => {
     setHomeOpen(undefined);
     setChatName('');
-    setDirectProfileName('');
     setStatus('connecting');
     setChatSource('');
     setRefreshId('');
@@ -449,7 +407,7 @@ function Workspace({
     id: beingId,
     chatName,
     townName: phone ? mobileTownName : town?.displayName,
-    profileName: connection.portalFetch ? profileName : directProfileName,
+    profileName,
   });
   const monogram = beingMonogram(beingName, beingId);
   useEffect(() => {
@@ -615,13 +573,11 @@ function Workspace({
       sendPreferences();
     }
     if (
-      (data.type === 'beings:being-name' ||
-        (!connection.portalFetch && data.type === 'beings:home-profile-name')) &&
+      data.type === 'beings:being-name' &&
       typeof data.name === 'string' &&
       data.name.length <= 128
     ) {
-      if (data.type === 'beings:being-name') setChatName(data.name.trim());
-      else setDirectProfileName(data.name.trim());
+      setChatName(data.name.trim());
     }
     if (data.type === 'beings:open-place' && typeof data.view === 'string')
       navigate(data.view, typeof data.id === 'string' ? data.id : undefined);
@@ -754,17 +710,6 @@ function Workspace({
     navigate('chat');
     post({ type: 'beings:chat-action', action });
   };
-  const signOut = () => {
-    try {
-      saveConnection(null);
-    } catch (error) {
-      notify(error);
-      return;
-    }
-    setToast('');
-    location.hash = 'chat';
-    setConnection(null);
-  };
   const searchTerm = search.trim().toLocaleLowerCase();
   return (
     <div
@@ -778,7 +723,7 @@ function Workspace({
           canReturnToMainChat={
             !sceneSwitching && (route.view !== 'chat' || currentScene !== sceneGroup?.scenes[0])
           }
-          signOut={logout ?? signOut}
+          signOut={logout}
           about={about}
           name={beingName}
           initial={monogram.initial}
@@ -795,7 +740,7 @@ function Workspace({
           close={() => setMenuOpen(false)}
           search={openSearch}
           about={about}
-          signOut={logout ?? signOut}
+          signOut={logout}
           refresh={chatSource && !sceneSwitching && !refreshId ? refreshChat : undefined}
           group={sceneGroup}
           select={(id) => {
@@ -864,7 +809,6 @@ function Workspace({
               <SbsControl
                 key={JSON.stringify([connection.endpoint, sceneGroup?.active])}
                 conversation={beingStatus}
-                detailsOpen={panelOpen}
                 name={beingName}
                 known={wake !== undefined && !wakeDisabled}
                 enabled={wake === true}
@@ -895,18 +839,19 @@ function Workspace({
                 <Glyph name="refresh" />
               </button>
             )}
-            {route.view === 'chat' && (
-              <button
-                ref={homeTrigger}
-                aria-expanded={panelOpen}
+            {route.view === 'chat' && !panelOpen && (
+              <IconButton
+                ref={homeAction}
                 aria-haspopup={wide ? undefined : 'dialog'}
                 className="web-home-trigger"
-                aria-label="Being Home"
-                title={panelOpen ? appText('closeBeingInfo') : 'Being Home'}
-                onClick={() => (panelOpen ? closeHome() : setHomeOpen(true))}
+                label={wide ? appText('openRightSidebar') : t('openHome')}
+                onClick={() => {
+                  focusHomeAction.current = true;
+                  setHomeOpen(true);
+                }}
               >
-                <Glyph name={panelOpen ? 'panel-right-close' : 'panel-right-open'} />
-              </button>
+                <Glyph name="panel-right-open" />
+              </IconButton>
             )}
             {town && route.view === 'town' && (
               <button
@@ -979,12 +924,16 @@ function Workspace({
       </main>
       {panelOpen && (
         <HomePanel
-          signOut={logout ?? signOut}
+          signOut={logout}
           connection={connection}
           beingName={beingName}
           overlay={!wide}
           onSectionChange={() => setHomeOpen(true)}
-          close={closeHome}
+          closeButtonRef={homeAction}
+          close={() => {
+            focusHomeAction.current = true;
+            closeHome();
+          }}
           profile={
             <BeingOrb
               key={sceneGroup?.active}
@@ -1123,109 +1072,5 @@ function Workspace({
         </div>
       )}
     </div>
-  );
-}
-
-function ConnectionDialog({
-  open,
-  close,
-  save,
-}: {
-  open: boolean;
-  close(): void;
-  save(value: WebConnection): void;
-}) {
-  const [link, setLink] = useState(''),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (open) {
-      setLink('');
-      setError('');
-    }
-  }, [open]);
-  const submit = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const parsed = parseWebConnection(link);
-      const resolved = await deploymentConnection(parsed);
-      const url = new URL(resolved.api + '/api/status');
-      url.searchParams.set('token', parsed.token);
-      const response = await fetch(url, {
-        credentials: 'omit',
-        redirect: 'error',
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw new Error(t('verificationFailed', { status: response.status }));
-      const data = await response.json();
-      if (!data || typeof data !== 'object' || Array.isArray(data))
-        throw new Error(t('beingReturnedAnInvalidResponse'));
-      saveConnection(parsed);
-      save(parsed);
-    } catch (reason) {
-      setError(
-        reason instanceof TypeError
-          ? t('connectionTroubleshooting')
-          : reason instanceof Error
-            ? reason.message
-            : t('connectionFailedTryAgain'),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open={open}
-      onClose={close}
-      busy={busy}
-      aria-labelledby="web-settings-title"
-      id="web-settings"
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <div className="dialog-heading">
-          <h2 id="web-settings-title">{t('connectBeing')}</h2>
-          <button
-            type="button"
-            className="close"
-            aria-label={t('closeSettings')}
-            disabled={busy}
-            onClick={close}
-          />
-        </div>
-        <div className="dialog-body">
-          <h3>{t('connectYourBeing')}</h3>
-          <p className="field-help">{t('pasteTheFullLoomLinkIncluding')}</p>
-          <label htmlFor="web-link">{t('loomLink')}</label>
-          <input
-            id="web-link"
-            type="password"
-            autoComplete="off"
-            placeholder="https://example.com/your-being/?token=…"
-            value={link}
-            disabled={busy}
-            onChange={(event) => setLink(event.target.value)}
-            required
-          />
-          <p className="field-help town-pair-hint">{t('townUsesASeparateIdentityPair')}</p>
-          {error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-        <div className="dialog-footer">
-          <button className="primary" disabled={busy || !link.trim()}>
-            {busy ? t('verifying') : t('connectBeing')}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

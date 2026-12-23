@@ -4,24 +4,8 @@ import styles from './sbs-control.module.scss';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
-function StatusLine({ label, transient }: { label: string; transient: boolean }) {
-  const [expired, setExpired] = useState(false);
-  useEffect(() => {
-    if (!transient) return;
-    const timer = window.setTimeout(() => setExpired(true), 2600);
-    return () => window.clearTimeout(timer);
-  }, [transient]);
-  if (expired) return null;
-  return (
-    <span className={styles.inlineStatus} role="status" aria-live="polite">
-      <span>{label}</span>
-    </span>
-  );
-}
-
 export function SbsControl({
   conversation,
-  detailsOpen,
   known,
   enabled,
   origin,
@@ -35,7 +19,6 @@ export function SbsControl({
   name,
 }: {
   conversation?: { phase: string; label?: string };
-  detailsOpen?: boolean;
   name?: string;
   known: boolean;
   enabled: boolean;
@@ -164,12 +147,10 @@ export function SbsControl({
                 {name}
               </span>
             </span>
-            {!detailsOpen && caption && (
-              <StatusLine
-                key={activity + ':' + caption}
-                label={caption}
-                transient={activity === 'thinking' || activity === 'working' || activity === 'done'}
-              />
+            {caption && (
+              <span className={styles.inlineStatus} role="status" aria-live="polite">
+                <span>{caption}</span>
+              </span>
             )}
           </>
         ) : (

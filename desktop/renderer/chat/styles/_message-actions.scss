@@ -158,7 +158,7 @@
   .message-hover-buttons {
     gap: 4px;
 
-    button:is(.message-more, .message-compose, [data-copy-message]) {
+    button:is(.message-more, [data-copy-message]) {
       border-radius: 7px;
       transition:
         background-color var(--ui-motion-fast) ease,

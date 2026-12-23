@@ -441,7 +441,7 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   --things-pane-edge: 1px;
   --things-pane-border: var(--things-pane-edge) solid var(--panel-border);
 
-  > #chat-view {
+  &:has(> #place-panel[data-open='true']) > #chat-view {
     --resize-gap: calc(var(--panel-gap) + 2 * var(--things-pane-edge));
 
     border: var(--things-pane-border);
@@ -454,6 +454,35 @@ html[data-platform='darwin'] .workspace-stage .topbar {
     > .topbar {
       border-top-left-radius: calc(var(--panel-radius) - var(--things-pane-edge));
       border-top-right-radius: calc(var(--panel-radius) - var(--things-pane-edge));
+    }
+  }
+
+  // Resolve chat breakpoints at the destination width once. The composer
+  // and controls still follow the visible edge as Work slides away.
+  &:has(> #place-panel[data-open='false']) > #chat-view[data-drawer-target-width] {
+    --expanded-width: attr(data-drawer-target-width px);
+
+    > #chat-frame {
+      --drawer-size: inherit;
+
+      width: var(--expanded-width);
+
+      // Only pass the animated size to the root, not to every message.
+      > .chat-root {
+        --drawer-size: inherit;
+
+        width: var(--drawer-size);
+      }
+
+      #messages {
+        width: var(--expanded-width);
+      }
+
+      &[data-chat-layout='bubble'] #messages {
+        max-width: calc(var(--chat-content-width) + 2 * var(--chat-gutter));
+        padding-inline: var(--chat-gutter);
+        margin-inline: auto;
+      }
     }
   }
 

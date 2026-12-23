@@ -62,7 +62,8 @@
 
 .bar > :global([class~='topbar-actions']) {
   align-self: start;
-  margin-top: 15px;
+  margin-top: 12px;
+  gap: 10px;
 }
 
 .bar :global([class~='topbar-icon-button']) {

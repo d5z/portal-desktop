@@ -66,6 +66,15 @@ const sessionRunFixture = { offline: false };
 let contactDirectoryAvailable=true;
 const bookModel = {};
 const chatHistory = [];
+if (workspaceChat) {
+  const { report } = await import('../support/message-layout.mjs');
+  for (let i = 0; i < 20; i++) {
+    chatHistory.push(
+      {seq:2*i+1,scene_id:'scene-main',role:'user',content:'检查第 ' + (i+1) + ' 份报告'},
+      {seq:2*i+2,scene_id:'scene-main',role:'being',from:'final',content:report},
+    );
+  }
+}
 const reportUrl = (version, index = 0) => `beings://desktop/api/work/results/agent_codex_report%3Aturn-${version}/files/${index}`;
 if (workFileLinks) {
   chatHistory.push(
@@ -959,7 +968,7 @@ workTest: try {
     assert.equal(response.status(), 200);
     assert.deepEqual(await response.json(), { name: '  春柳  ' });
     await name.getByText('春柳', { exact: true }).waitFor();
-    await page.getByRole('button', {name: '春柳 · 返回主对话'}).waitFor();
+    await page.locator('#rail-main-chat-trigger[aria-label="春柳"]:disabled').waitFor();
     await frame.evaluate(() => parent.postMessage({type: 'beings:being-name', name:'过期名称', revision:'previous'}, 'beings://desktop'));
     await name.click();
     await page.getByRole('dialog', { name: 'SBS 自主活动' }).waitFor();
@@ -970,6 +979,7 @@ workTest: try {
     console.log('PASS real status name, rename on reconnect, stale chat revision and SBS toggle');
     if (await split.getAttribute('aria-expanded') === 'true') await split.click();
     await chat.waitFor({ state: 'hidden' });
+    await page.getByRole('button', {name: '春柳 · 返回主对话'}).waitFor();
     await page.locator('[data-things-surface] > [data-compact="false"]').waitFor();
     if (await sidebarToggle.getAttribute('aria-expanded') !== 'true') {
       await page.getByRole('button', { name: '展开事项侧栏', exact: true }).click();

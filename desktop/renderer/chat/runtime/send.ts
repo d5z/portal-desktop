@@ -335,7 +335,7 @@ export function createMessageSender(
       return;
     }
     if (res.ok && res.body) {
-      transcript.resetReply(undefined, sendOptions.feedbackDraftId);
+      transcript.resetReply(localMessage?.id, sendOptions.feedbackDraftId);
       turn.streamId = turn.lastStreamId = null;
       turn.streaming = false;
       setStatus('thinking');

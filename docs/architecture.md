@@ -51,9 +51,13 @@ flowchart TD
 
 桌面端已显示对话时，点击左侧「对话」图标会收起其他分栏，让当前对话铺满工作区，保留历史范围和输入草稿。事项视图有未保存的修改时，先询问是否保存。对话隐藏时，首次点击会在当前页面旁打开主对话。若内置浏览器占用了右栏，主对话会替换左侧页面，网页保持原状。再次点击会关闭浏览器。左上角头像仍用于返回主对话。
 
+从事项分栏切回全宽对话时，[工作区](../desktop/renderer/app/styles/_workspace.scss)按最终宽度排版消息，输入框随可见区域展开。事项占满窗口时，[虚拟列表](../desktop/renderer/chat/components/messages.tsx)忽略隐藏时上报的零尺寸，保留当前挂载的消息和行高。对话重新显示时沿用原来的顶部留白和输入框高度。
+
 Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog.tsx)在整个窗口居中。弹窗期间暂时隐藏浏览器的原生视图，关闭后恢复。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --workspace-chat` 验证分栏切换、草稿保留和弹窗。
 
 [Being 语义色](../desktop/renderer/shared/styles/_dialogue-palette.scss)为浅色、深色、晨雾、夜海、霞光、鎏金提供相同的颜色角色。窗口和面板分别绘制底色，卡片使用实色，内嵌区域、悬停和按下分别叠加 3%、6% 和 10% 的黑色或白色。主按钮用 `--action-primary` 和 `--text-on-primary`，开关与滑块用 `--accent-default`。[主题标识](../desktop/shared/theme.ts)随外观消息同步至 Web 聊天帧和云电脑预览，导入的主题继续使用用户的颜色和字体。手动颜色和字体编辑器暂时隐藏。
+
+桌面端在创建主窗口前读取本机外观设置。Windows 和 Linux 使用当前主题的面板底色绘制首帧，macOS 保留原生透明效果。加载页在本地主题返回后立即应用配色，应用快照和 Home 状态并行加载。
 
 默认的气泡布局按内容收窄短消息。桌面壳直接将布局偏好绑定到聊天容器和事项会话，选择后立即重排已显示的消息。Web 单独保存偏好，通过 `beings:reading` 的可选 `layout` 字段同步到聊天帧。切换到[对话流](../desktop/renderer/chat/styles/_flow-layout.scss)时，回复使用消息区的可用宽度，输入框保持原宽。主动推送由外层气泡统一承载正文，段落中的文件卡片保留上下间距。任务文档和成果预览保留原排版。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --message-layout` 验证布局切换和重载恢复。
 
@@ -84,7 +88,9 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 [视口钩子](../desktop/renderer/chat/hooks/use-transcript-memory.ts)上报可见消息 ID 和跟随状态。[会话实例](../desktop/renderer/chat/history/transcript-memory.ts)管理翻页、正文和工具记录恢复、缓存提交订阅与内存清理。[场景协调器](../desktop/renderer/chat/runtime/scenes.ts)按选中房间的设置过滤共享回复。相邻窗口复用在途读取。插入前复核场景、显示范围、历史版本和首条消息。搜索改变翻页起点后，丢弃旧结果。参考 [Orca 的历史分页](https://github.com/stablyai/orca/blob/8764091be43f4747e8c67532a2e128d329e51476/src/renderer/src/components/native-chat/viewport/history/native-chat-pagination.ts)和 [DeepSeek Harness 的会话控制器](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/api/session-controller/src/client/sessions/session.ts)。
 
-正文缓存保留时间线最近 40 项。预取窗口只按消息计数，用范围内首条消息的 ID 判断滚动方向，避免翻页或工具记录的恢复和移除引发反复加载。跟随底部时在预渲染范围上下各预取 12 至 19 条消息。阅读历史时，窗口最多保留 60 条消息，在滚动方向前方预取约 32 条，后方保留至少 18 条，方便快速折返。预取边界每 8 条消息移动一次，合并回复包含的原始消息一起加载。正文读回与移出合并成一次更新。只有 IndexedDB 已提交的正文才能移出内存。场景加载期间暂停清理，等本地缓存与远端记录合并，再按当前场景的可见窗口取舍。[历史索引](../desktop/renderer/chat/history/transcript-window.ts)在跟随底部时保留最近两页（80 项），提问预览最多保留 240 个字符。阅读历史时保留起始页、最新两页及预取范围两侧各 64 项，移出窗口时一并释放消息序号和旧行高。接近已释放的区间时，按方向合并附近的序号缺口，从 IndexedDB 每个方向补读最多 40 项，跳过其他会话和已在内存中的记录。滑动换向时复用同一会话中仍在读取的消息。缓存最多保留 160 条跳过记录的会话 ID 和角色，避免反复扫描同一段。切换历史版本后丢弃过期结果。发送中、等待重试及尚未可靠写入的消息保留原文。搜索逐页扫描，最多保留 200 条命中摘要，跳转时再取正文和上下文。旧服务可能在首个流式片段前返回已保存的回答。流写入方保留本次提问 ID 到回复结束，按会话、相邻历史序号和完整文本核对提前到达的回答，避免重复显示。
+正文缓存保留时间线最近 40 项。预取窗口只按消息计数，用范围内首条消息的 ID 判断滚动方向，避免翻页或工具记录的恢复和移除引发反复加载。跟随底部时在预渲染范围上下各预取 12 至 19 条消息。阅读历史时，窗口最多保留 60 条消息，在滚动方向前方预取约 32 条，后方保留至少 18 条，方便快速折返。预取边界每 8 条消息移动一次，合并回复包含的原始消息一起加载。正文读回与移出合并成一次更新。只有 IndexedDB 已提交的正文才能移出内存。场景加载期间暂停清理，等本地缓存与远端记录合并，再按当前场景的可见窗口取舍。[历史索引](../desktop/renderer/chat/history/transcript-window.ts)在跟随底部时保留最近两页（80 项），提问预览最多保留 240 个字符。阅读历史时保留起始页、最新两页及预取范围两侧各 64 项，移出窗口时一并释放消息序号和旧行高。接近已释放的区间时，按方向合并附近的序号缺口，从 IndexedDB 每个方向补读最多 40 项，跳过其他会话和已在内存中的记录。滑动换向时复用同一会话中仍在读取的消息。缓存最多保留 160 条跳过记录的会话 ID 和角色，避免反复扫描同一段。切换历史版本后丢弃过期结果。发送中、等待重试及尚未可靠写入的消息保留原文。搜索逐页扫描，最多保留 200 条命中摘要，跳转时再取正文和上下文。
+
+[流式回复](../desktop/renderer/chat/models/being-reply.ts)保留原提问 ID。缺少保存回执时，客户端只检查同一会话中序号紧接原提问的历史回答。若它的开头与已收到的整段文字一致，就用它补全这条回复。流仍在输出时只显示原气泡，流结束或断线后由[历史合并](../desktop/renderer/chat/history/reconcile.ts)在原气泡上补全正文并关联历史序号。主动推送、工具进度和已有独立序号的消息各自保留。用 `pnpm test tests/chat/chat-activity-recovery.test.ts` 验证历史先到、后到和断线回放。
 
 [工具活动](../desktop/renderer/chat/models/tool-activity.ts)复制截短的摘要和详情，避免字符串切片引用整份输出。时间线末尾 6 项以外的已完成运行把参数、结果和思考详情写到[临时数据库](../desktop/renderer/chat/history/activity-details.ts)。已绑定历史序号的工具摘要与单步详情分开加密，使用同一事务写入。消息离开正文窗口时释放已写入的摘要及读取函数，滚回时按消息序号恢复摘要，并将其关联到当前气泡。密钥只留在当前渲染实例中，关闭实例时释放数据库连接并删除临时库。写入失败则保留内存原文。展开单步时读取该步，收起或卸载时释放。复制 JSON 只读取所选轮次的详情。
 
@@ -384,6 +390,8 @@ When an HTTP 200 stream closes without a final reply, the client checks `/api/st
 
 When Chat is visible on desktop, clicking the Chat icon in the left rail expands the current conversation to fill the workspace. It preserves the history scope and draft, and prompts before leaving an edited Work view. When Chat is hidden, the first click opens the main conversation alongside the current page. If the built-in browser occupies the right pane, Chat replaces the left page and keeps the browser open. A second click closes the browser. The avatar still returns to the main conversation.
 
+When Chat expands from a split with Work, the [workspace](../desktop/renderer/app/styles/_workspace.scss) lays out messages at their final width while the composer follows the visible pane. When Work hides Chat, the [virtual list](../desktop/renderer/chat/components/messages.tsx) ignores zero-size measurements and keeps the current rows mounted with their measured heights. Chat reuses the previous top inset and composer height when it reopens.
+
 Being info uses a [native modal](../desktop/renderer/shared/components/dialog.tsx) centered in the window. The shell hides the native browser view until the modal closes. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --workspace-chat` to check pane transitions, draft retention and the modal.
 
 Short messages size to their content in the default Bubbles layout. The desktop shell binds the selected layout directly to the chat container and Work sessions so visible messages reflow immediately. Web saves its own preference and sends the optional `layout` field with `beings:reading` to the chat frame. [Flow](../desktop/renderer/chat/styles/_flow-layout.scss) gives replies the available transcript width and keeps the composer at its original width. A proactive message shares one outer bubble across its text blocks, with vertical spacing around inline file cards. Task documents and result previews keep their own layouts. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --message-layout` to check switching and persistence.
@@ -415,6 +423,8 @@ The [composer queue](../desktop/renderer/chat/components/composer-queue.tsx) own
 Desktop [chat request diagnostics](../desktop/shared/chat/network.ts) distinguish timeouts, network failures, rejected credentials (401) and insufficient permissions (403). The proxy clears its 30-second timer when response headers arrive. Only locally generated errors carry `X-Portal-Chat-Error`. Upstream status, Content-Type and body pass through unchanged. Compare `[chat-network]` and `[chat-proxy]` in `client-runtime.log`. Proxy failures record source, path, method, stage, duration, status, category and available network codes without queries, credentials or bodies. Refresh history before resending after a timeout. Run `node tests/chat/chat-sessions-electron.mjs --send-errors` to check the messages and retry counts.
 
 The [scene coordinator](../desktop/renderer/chat/runtime/scenes.ts) reads cached scene rows on initial restore, scene changes and manual refresh. Idle polls check active streams and incremental history without reloading archived bodies on empty responses. An empty timeline accepts sorted, deduplicated history directly. Existing timelines reconcile sequence numbers and local echoes.
+
+[Streamed replies](../desktop/renderer/chat/models/being-reply.ts) retain the original question ID. Without a persistence receipt, a saved answer can complete a single streamed fragment only when its sequence immediately follows the confirmed question in the same scene and its text starts with the entire fragment. While streaming, only the live bubble appears. On completion or disconnection, [history reconciliation](../desktop/renderer/chat/history/reconcile.ts) fills that bubble with the saved text and sequence. Proactive messages, tool progress and independently saved rows stay separate. Run `pnpm test tests/chat/chat-activity-recovery.test.ts` to check both arrival orders and replay after a disconnect.
 
 The top indicator tracks autonomous activity and clears at a reply boundary even if the transport stays open. The sidebar shows a scene failure for six seconds without clearing the transcript or scene list. After an ordinary send times out, release input and read history without resubmitting. Clear the timeout notice only after matching the saved request and its reply.
 

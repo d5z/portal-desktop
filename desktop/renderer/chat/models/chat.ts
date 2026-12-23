@@ -39,6 +39,8 @@ export interface Message extends MessageScene {
   feedbackDraftId?: string;
   /** Shared by speech fragments before the same reply boundary. */
   replyId?: string;
+  /** Local question that opened this reply stream. */
+  requestMessageId?: string;
   /** Original message IDs represented by a combined display bubble. */
   sourceMessageIds?: string[];
   subagentReceipts?: import('../../../shared/subagent/tasks').SceneTask[];
@@ -200,12 +202,7 @@ export class ChatState extends ChatEnvironment {
   }
   // The selected scene and its stream refer to the same draft, including the
   // one-message UI choice. Switching scenes only changes this reference.
-  composer: {
-    text: string;
-    intelligentUI: boolean;
-    themeDraftPrompt?: string;
-    reference?: { kind: 'quote' | 'edit'; text: string };
-  } = {
+  composer: { text: string; intelligentUI: boolean; themeDraftPrompt?: string } = {
     text: '',
     intelligentUI: false,
   };

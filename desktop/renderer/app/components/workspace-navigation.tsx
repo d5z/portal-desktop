@@ -408,10 +408,16 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
   const privacyOpen = !!detail;
   const heading = detail === 'cloud' ? privacyText('manage') : t('privacy');
   const cloudEntry = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const restoreTriggerFocus = useRef(false);
   useLayoutEffect(() => {
     if (app.beingInfoOpen) {
       setTab('profile');
       setDetail(undefined);
+      closeButton.current?.focus({ preventScroll: true });
+    } else if (restoreTriggerFocus.current) {
+      restoreTriggerFocus.current = false;
+      document.getElementById('toggle-being-info')?.focus();
     }
   }, [app.beingInfoOpen]);
   const privacyEntry = useRef<HTMLButtonElement>(null);
@@ -477,8 +483,8 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
   }, [app, hidden, connected, model]);
 
   const closeInfo = () => {
+    restoreTriggerFocus.current = true;
     app.toggleBeingInfo();
-    document.getElementById('toggle-being-info')?.focus();
   };
   return (
     <WorkspaceDrawer
@@ -507,6 +513,7 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
       />
       <div className="being-info-body">
         <button
+          ref={closeButton}
           className="icon-button being-info-close"
           aria-label={detail === 'privacy' ? t('closePrivacyNotice') : t('closeBeingInfo')}
           onClick={() => {

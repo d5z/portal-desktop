@@ -72,6 +72,7 @@ export function createTranscript(
       if (visible) {
         updateMessage(streamMessage, visible);
         streamMessage.interim = true;
+        streamMessage.requestMessageId = undefined;
         progressBubbles.push({ message: streamMessage, text: streamText });
         anchor(streamMessage);
         setMessageStreaming(streamMessage, false);
@@ -89,7 +90,6 @@ export function createTranscript(
       state.activeScene,
       streamMessage,
       streamReplyPrefix ? [streamReplyPrefix + streamText] : [],
-      requestMessageId,
     );
     streamReplyPrefix = '';
     progressBubbles = [];
@@ -162,6 +162,7 @@ export function createTranscript(
       ...scene,
       kind: 'message',
       id: messageId,
+      requestMessageId: role === 'being' && streaming ? requestMessageId : undefined,
       replyId:
         role === 'being' && streaming
           ? progressBubbles[0]?.message.replyId || messageId
@@ -394,7 +395,6 @@ export function createTranscript(
     showContinuationMarker,
     ensureUserMessage,
     setMessageStreaming,
-    updateMessage,
     appendStreamText,
     splitStreamProgress,
     noteStreamEcho,

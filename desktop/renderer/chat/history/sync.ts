@@ -457,6 +457,7 @@ export function createHistorySync(
       }
       added++;
     }
+    if (rows.length) reconciler.reconcileTruncatedReplies();
     return added;
   }
 

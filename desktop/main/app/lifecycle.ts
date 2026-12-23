@@ -34,6 +34,7 @@ export class DesktopLifecycle {
   quitting = false;
   error = '';
   private windowReady = false;
+  private windowBackground?: () => string;
   private quitCleanupDone = false;
   private sessionEnding = false;
   private prepareInstallerShutdown: ((target: string) => void) | undefined;
@@ -181,7 +182,8 @@ export class DesktopLifecycle {
     for (const window of BrowserWindow.getAllWindows()) windowPresentation(window).cancelQuit();
   }
 
-  openWhenReady() {
+  openWhenReady(windowBackground?: () => string) {
+    this.windowBackground = windowBackground;
     this.windowReady = true;
     this.createWindow();
     if (this.pendingOAuthReturn) {
@@ -205,6 +207,7 @@ export class DesktopLifecycle {
     const { shellURL, errorLog, closePluginSessions, closeComputerPreview } = this.options;
     const created = createMainWindow({
       shellURL,
+      backgroundColor: this.windowBackground?.(),
       recoverPlugins: () => {
         void this.options.recoverPlugins()?.then(() => this.window?.webContents.reload());
       },

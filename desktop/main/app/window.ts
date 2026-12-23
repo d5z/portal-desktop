@@ -10,6 +10,7 @@ import { floatingComposerWindow } from './floating-composer';
 import { ClientBrowser } from '../browser/browser';
 
 export interface MainWindowOptions {
+  backgroundColor?: string;
   shellURL: () => string;
   recoverPlugins?: () => void;
   pluginRoute?: (url: URL) => boolean;
@@ -25,6 +26,7 @@ export interface MainWindowOptions {
 export function createMainWindow(options: MainWindowOptions) {
   const window = new BrowserWindow({
     ...clientWindowOptions(),
+    ...(options.backgroundColor && { backgroundColor: options.backgroundColor }),
     ...(process.platform === 'darwin'
       ? { backgroundColor: '#00000000', vibrancy: 'hud' as const }
       : {}),

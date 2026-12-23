@@ -2,10 +2,10 @@
 @mixin action {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--icon-secondary, var(--secondary));
   border: 0;
@@ -16,7 +16,7 @@
     height: 18px;
     fill: none;
     stroke: currentcolor;
-    stroke-width: 2;
+    stroke-width: 1.7;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -34,10 +34,6 @@
       background: var(--hover);
       color: var(--icon-primary, var(--text));
     }
-  }
-  &[aria-expanded='true'] {
-    background: var(--navigation-selected, var(--dialogue-card));
-    color: var(--icon-primary, var(--text));
   }
   &:enabled:active {
     background: var(--dialogue-selected);

@@ -45,9 +45,11 @@ it('allows reloading the Town shell while blocking other main-window destination
 it('keeps the caption black while shell theme listeners follow Windows independently', async () => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
   const { window } = createMainWindow({
+    backgroundColor: '#11171B',
     shellURL: () => 'beings://desktop/', isQuitting: () => false, isSessionEnding: () => false,
     markSessionEnding: vi.fn(), openExternal: vi.fn(), onBrowser: vi.fn(), onClosed: vi.fn(), onHideError: vi.fn(),
   });
+  expect(window).toMatchObject({ options: { backgroundColor: '#11171B' } });
   expect((window as unknown as { options: { icon: string } }).options.icon).toMatch(/logo\.png$/);
   expect(window.setAppDetails).not.toHaveBeenCalled();
   const shellIcon = vi.fn();

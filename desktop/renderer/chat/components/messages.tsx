@@ -35,7 +35,12 @@ import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling
 import { readBodies } from '../history/transcript-memory';
 import { useTranscriptMemory } from '../hooks/use-transcript-memory';
 import { limitOverscan, retainMountedRows } from '../models/scroll-position';
-import { defaultRangeExtractor, elementScroll, useVirtualizer } from '@tanstack/react-virtual';
+import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementRect,
+  useVirtualizer,
+} from '@tanstack/react-virtual';
 import {
   memo,
   Fragment,
@@ -474,37 +479,8 @@ export function ChatMessages({
           .join('\n');
       }
     }
-    const copyText = text.trim() && (attachment || !isImageOnlyMarkdown(text)) ? text : '';
-    const edit = item.role === 'user';
-    const compose =
-      copyText &&
-      !item.streaming &&
-      !editingFeedback &&
-      !item.queued &&
-      !item.attachmentOnly &&
-      state.sendingMessageId !== item.id &&
-      inCurrentScene(item, state.currentScene) &&
-      (!edit || (!state.draft.trim() && !state.composer.reference && !state.streaming))
-        ? {
-            label: edit ? t('editAsNew') : t('quoteReply'),
-            icon: edit ? ('chat-edit' as const) : ('chat-reply' as const),
-            run(value: string) {
-              if (!inCurrentScene(item, state.currentScene)) return;
-              if (edit) {
-                if (state.draft.trim() || state.composer.reference || state.streaming) return;
-                state.draft = copyText;
-              }
-              state.composer.reference = edit
-                ? { kind: 'edit', text: copyText }
-                : { kind: 'quote', text: value };
-              state.changed();
-              requestAnimationFrame(() => composer.current?.focus());
-            },
-          }
-        : undefined;
     const info = {
-      text: copyText,
-      compose,
+      text: text.trim() && (attachment || !isImageOnlyMarkdown(text)) ? text : '',
       time: item.createdAt,
       fallbackTime: item.timestamp,
       feedback:
@@ -712,18 +688,6 @@ export function ChatMessages({
                 actions={(mediaActions, hasExtraActions) =>
                   !editingFeedback && (
                     <>
-                      {compose && !compactActions && (
-                        <ChatActionTooltip content={compose.label}>
-                          <button
-                            type="button"
-                            className="message-compose"
-                            aria-label={compose.label}
-                            onClick={() => compose.run(copyText)}
-                          >
-                            <Icon name={compose.icon} width="16" height="16" />
-                          </button>
-                        </ChatActionTooltip>
-                      )}
                       <ChatActionTooltip
                         content={t('moreMessageActions')}
                         disabled={activeMenuMessageId === item.id}
@@ -1085,11 +1049,18 @@ function VirtualTranscript({
     getScrollElement: () => reader.container.current,
     getItemKey: useMemo(() => (index: number) => keys[index], [keys]),
     estimateSize: () => 120,
-    // Preserve fractional line heights when a mounted row becomes a spacer.
-    measureElement: (node, entry, list) =>
-      entry?.borderBoxSize[0]?.blockSize ??
-      list.itemSizeCache.get(keys[list.indexFromElement(node)]) ??
-      node.getBoundingClientRect().height,
+    // A hidden pane reports 0 × 0 for both the viewport and its rows. Keep the
+    // last visible range and fractional heights until the pane has a layout again.
+    observeElementRect: (list, update) =>
+      observeElementRect(list, (rect) => {
+        if (rect.width || rect.height) update(rect);
+      }),
+    measureElement: (node, entry, list) => {
+      const box = entry?.borderBoxSize[0];
+      if (box?.inlineSize) return box.blockSize;
+      const index = list.indexFromElement(node);
+      return list.itemSizeCache.get(keys[index]) ?? node.getBoundingClientRect().height;
+    },
     initialOffset: () => keys.length * 120,
     anchorTo: beforeShift === undefined ? 'start' : 'end',
     scrollToFn: (offset, options, list) => elementScroll(offset + pendingScroll, options, list),
