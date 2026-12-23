@@ -43,7 +43,6 @@ const glyphs = {
   'chat-copy': beingGlyphs.copy,
   'chat-download': Download,
   'chat-edit': beingGlyphs.edit,
-  'chat-reply': beingGlyphs.quote,
   'panel-right-open': PanelRightOpen,
   'panel-right-close': PanelRightClose,
   'chat-error': CircleAlert,

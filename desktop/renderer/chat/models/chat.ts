@@ -200,12 +200,7 @@ export class ChatState extends ChatEnvironment {
   }
   // The selected scene and its stream refer to the same draft, including the
   // one-message UI choice. Switching scenes only changes this reference.
-  composer: {
-    text: string;
-    intelligentUI: boolean;
-    themeDraftPrompt?: string;
-    reference?: { kind: 'quote' | 'edit'; text: string };
-  } = {
+  composer: { text: string; intelligentUI: boolean; themeDraftPrompt?: string } = {
     text: '',
     intelligentUI: false,
   };

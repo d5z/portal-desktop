@@ -50,7 +50,7 @@ try{
  const menu=page.getByRole('menu',{name:'消息操作'});
  await menu.waitFor();assert.equal(await menu.evaluate(n=>getComputedStyle(n).borderRadius),'12px');assert.match(await menu.locator('time').innerText(),/10月29日.*15:31/);
  assert.doesNotMatch(await menu.locator('time').innerText(),/2026|15:31:00/);
- assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['复制','引用回复','复制对话流 JSON']);
+ assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['复制','复制对话流 JSON']);
  assert.equal(await menu.locator('small').count(),0);
  await page.evaluate(()=>window.failCopy=true);
  await menu.getByRole('menuitem',{name:'复制',exact:true}).click();
@@ -69,14 +69,17 @@ try{
  await bubble.focus();await page.keyboard.press('Shift+F10');await menu.waitFor();
  await page.keyboard.press('Home');await page.keyboard.press('Enter');
  await menu.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>copied.at(-1)),history[1].content);
+ // Check both sides of the conversation while the draft is still empty.
+ for (const seq of [2, 4]) {
+   const actions = page.locator(`[data-history-seq="${seq}"] .message-hover-buttons button`);
+   assert.deepEqual(await actions.evaluateAll(buttons => buttons.map(b => b.getAttribute('aria-label'))),
+     ['复制正文', '更多消息操作']);
+ }
+ await page.locator('[data-history-seq="4"] .message-bubble-body').click({button:'right'});
+ await menu.waitFor();
+ assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['复制','复制对话流 JSON']);
+ await page.keyboard.press('Escape');await menu.waitFor({state:'detached'});
  await page.locator('#input').fill('保留我的草稿');
- await bubble.click({button:'right'});
- await menu.getByRole('menuitem',{name:'引用回复'}).click();
- await page.locator('.composer-reference summary').waitFor();
- assert.match(await page.locator('.composer-reference summary').innerText(),/这段文字/);
- await page.getByRole('button',{name:'取消引用'}).click();
- assert.equal(await page.locator('#input').evaluate(n=>n.editor.getMarkdown()),'保留我的草稿');
- assert.equal(sends,0);
  const select=async()=>{
   // Tiptap restores composer focus on the next frame; finish that before a new selection.
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -109,11 +112,11 @@ try{
  // A selection still has one Copy command; it copies only the selected characters.
  await bubble.focus();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));await bubble.evaluate(node=>{const text=node.querySelector('.content p').firstChild;const range=document.createRange();range.setStart(text,0);range.setEnd(text,4);getSelection().removeAllRanges();getSelection().addRange(range);});
  await bubble.dispatchEvent('contextmenu',{button:2,clientX:120,clientY:180});await menu.waitFor();
- assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['复制','引用回复','复制对话流 JSON']);
+ assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['复制','复制对话流 JSON']);
  await menu.getByRole('menuitem',{name:'复制',exact:true}).click();
  assert.equal(await page.evaluate(()=>copied.at(-1)),'这段文字');
  await page.evaluate(()=>getSelection().removeAllRanges());
- // The selection shortcut still adds literal text independently of Quote reply.
+ // Selection adds literal text only; there is no Reply action in the menu.
  await page.locator('#input').fill('保留我的草稿');
  const formatted=page.locator('[data-history-seq="3"] .message-bubble-body');
  await formatted.locator('p code').scrollIntoViewIfNeeded();

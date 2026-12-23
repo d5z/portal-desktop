@@ -474,37 +474,8 @@ export function ChatMessages({
           .join('\n');
       }
     }
-    const copyText = text.trim() && (attachment || !isImageOnlyMarkdown(text)) ? text : '';
-    const edit = item.role === 'user';
-    const compose =
-      copyText &&
-      !item.streaming &&
-      !editingFeedback &&
-      !item.queued &&
-      !item.attachmentOnly &&
-      state.sendingMessageId !== item.id &&
-      inCurrentScene(item, state.currentScene) &&
-      (!edit || (!state.draft.trim() && !state.composer.reference && !state.streaming))
-        ? {
-            label: edit ? t('editAsNew') : t('quoteReply'),
-            icon: edit ? ('chat-edit' as const) : ('chat-reply' as const),
-            run(value: string) {
-              if (!inCurrentScene(item, state.currentScene)) return;
-              if (edit) {
-                if (state.draft.trim() || state.composer.reference || state.streaming) return;
-                state.draft = copyText;
-              }
-              state.composer.reference = edit
-                ? { kind: 'edit', text: copyText }
-                : { kind: 'quote', text: value };
-              state.changed();
-              requestAnimationFrame(() => composer.current?.focus());
-            },
-          }
-        : undefined;
     const info = {
-      text: copyText,
-      compose,
+      text: text.trim() && (attachment || !isImageOnlyMarkdown(text)) ? text : '',
       time: item.createdAt,
       fallbackTime: item.timestamp,
       feedback:
@@ -712,18 +683,6 @@ export function ChatMessages({
                 actions={(mediaActions, hasExtraActions) =>
                   !editingFeedback && (
                     <>
-                      {compose && !compactActions && (
-                        <ChatActionTooltip content={compose.label}>
-                          <button
-                            type="button"
-                            className="message-compose"
-                            aria-label={compose.label}
-                            onClick={() => compose.run(copyText)}
-                          >
-                            <Icon name={compose.icon} width="16" height="16" />
-                          </button>
-                        </ChatActionTooltip>
-                      )}
                       <ChatActionTooltip
                         content={t('moreMessageActions')}
                         disabled={activeMenuMessageId === item.id}

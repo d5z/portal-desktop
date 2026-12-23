@@ -28,7 +28,6 @@ export type MessageInfo = {
   time?: number;
   fallbackTime?: string;
   hasExtraActions?: boolean;
-  compose?: { label: string; icon: 'chat-reply' | 'chat-edit'; run(text: string): void };
   feedback?(text: string): void;
   conversationJSON?: () => string | Promise<string>;
 };
@@ -363,20 +362,6 @@ export function useMessageMenu(copy: (text: string) => Promise<void>, scope: str
               >
                 <Icon name="chat-copy" />
                 {t('copy')}
-              </button>
-            )}
-            {context.compose && (
-              <button
-                role="menuitem"
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  close();
-                  context.compose?.run(context.copyText || context.text);
-                }}
-              >
-                <Icon name={context.compose.icon} />
-                {context.compose.label}
               </button>
             )}
             {context.feedback && (
