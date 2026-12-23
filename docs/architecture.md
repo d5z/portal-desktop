@@ -51,6 +51,8 @@ flowchart TD
 
 桌面端已显示对话时，点击左侧「对话」图标会收起其他分栏，让当前对话铺满工作区，保留历史范围和输入草稿。事项视图有未保存的修改时，先询问是否保存。对话隐藏时，首次点击会在当前页面旁打开主对话。若内置浏览器占用了右栏，主对话会替换左侧页面，网页保持原状。再次点击会关闭浏览器。左上角头像仍用于返回主对话。
 
+从事项分栏切回全宽对话时，[工作区](../desktop/renderer/app/styles/_workspace.scss)按最终宽度排版消息，输入框随可见区域展开。事项占满窗口时，[虚拟列表](../desktop/renderer/chat/components/messages.tsx)忽略隐藏时上报的零尺寸，保留当前挂载的消息和行高。对话重新显示时沿用原来的顶部留白和输入框高度。
+
 Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog.tsx)在整个窗口居中。弹窗期间暂时隐藏浏览器的原生视图，关闭后恢复。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --workspace-chat` 验证分栏切换、草稿保留和弹窗。
 
 [Being 语义色](../desktop/renderer/shared/styles/_dialogue-palette.scss)为浅色、深色、晨雾、夜海、霞光、鎏金提供相同的颜色角色。窗口和面板分别绘制底色，卡片使用实色，内嵌区域、悬停和按下分别叠加 3%、6% 和 10% 的黑色或白色。主按钮用 `--action-primary` 和 `--text-on-primary`，开关与滑块用 `--accent-default`。[主题标识](../desktop/shared/theme.ts)随外观消息同步至 Web 聊天帧和云电脑预览，导入的主题继续使用用户的颜色和字体。手动颜色和字体编辑器暂时隐藏。
@@ -383,6 +385,8 @@ When an HTTP 200 stream closes without a final reply, the client checks `/api/st
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
 When Chat is visible on desktop, clicking the Chat icon in the left rail expands the current conversation to fill the workspace. It preserves the history scope and draft, and prompts before leaving an edited Work view. When Chat is hidden, the first click opens the main conversation alongside the current page. If the built-in browser occupies the right pane, Chat replaces the left page and keeps the browser open. A second click closes the browser. The avatar still returns to the main conversation.
+
+When Chat expands from a split with Work, the [workspace](../desktop/renderer/app/styles/_workspace.scss) lays out messages at their final width while the composer follows the visible pane. When Work hides Chat, the [virtual list](../desktop/renderer/chat/components/messages.tsx) ignores zero-size measurements and keeps the current rows mounted with their measured heights. Chat reuses the previous top inset and composer height when it reopens.
 
 Being info uses a [native modal](../desktop/renderer/shared/components/dialog.tsx) centered in the window. The shell hides the native browser view until the modal closes. Run `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --workspace-chat` to check pane transitions, draft retention and the modal.
 

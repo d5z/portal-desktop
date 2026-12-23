@@ -106,12 +106,10 @@ export function useChatBridge(
     if (!panel || !header) return;
     let pending = 0;
     const measure = () => {
-      const top = header.getBoundingClientRect();
       const chat = panel.getBoundingClientRect();
-      const inset =
-        top.height && chat.height
-          ? Math.max(0, Math.min(128, Math.ceil(top.bottom - chat.top)))
-          : 0;
+      if (!chat.height) return;
+      const top = header.getBoundingClientRect();
+      const inset = top.height ? Math.max(0, Math.min(128, Math.ceil(top.bottom - chat.top))) : 0;
       panel.style.setProperty('--chat-top-inset', inset + 'px');
       if (inset === app.chatTopInset) return;
       app.chatTopInset = inset;
@@ -124,7 +122,9 @@ export function useChatBridge(
     const observer = new ResizeObserver(schedule);
     observer.observe(panel);
     observer.observe(header);
-    measure();
+    // Let the drawer coordinator measure the destination before reading the
+    // header. During a view switch both panes still occupy their old slots.
+    schedule();
     window.addEventListener('resize', schedule);
     return () => {
       observer.disconnect();
