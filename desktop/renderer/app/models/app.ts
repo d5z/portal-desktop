@@ -215,8 +215,9 @@ export class AppModel extends Store {
     }
   };
 
-  theme: 'light' | 'dark' = 'light';
-  themePreferences: ThemePreferences = { mode: 'light', themes: {} };
+  theme: 'light' | 'dark' =
+    globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  themePreferences: ThemePreferences = { mode: 'system', themes: {} };
   themeSaving = false;
   private readonly themes = new DesktopThemes(this);
   readonly editDesktopTheme = this.themes.editDesktopTheme;
@@ -593,15 +594,21 @@ export class AppModel extends Store {
     this.startup = 'loading';
     this.changed();
     try {
-      const [appearance, state, home] = await Promise.all([
+      // Paint the saved palette as soon as local IPC returns, even if Home is still loading.
+      const appearance =
         this.api.desktopTheme?.() ??
-          this.api.appearance().then((scheme) => ({ mode: scheme, themes: {}, scheme })),
+        this.api.appearance().then((scheme) => ({ mode: scheme, themes: {}, scheme }));
+      const [, state, home] = await Promise.all([
+        appearance.then((theme) => {
+          if (revision !== this.initializeRevision) return;
+          this.theme = theme.scheme;
+          this.themePreferences = theme;
+          this.changed();
+        }),
         this.api.snapshot(),
         this.api.home?.state(),
       ]);
       if (revision !== this.initializeRevision) return;
-      this.theme = appearance.scheme;
-      this.themePreferences = appearance;
       if (home) this.updateHome(home);
       this.applySnapshot(state);
       this.startup = 'ready';

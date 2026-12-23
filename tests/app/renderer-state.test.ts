@@ -687,6 +687,26 @@ describe("React desktop state lifecycle", () => {
     expect(app.town.data?.messages).toEqual([{ content: 'fresh bonfire' }]);
   });
 
+  it('applies the saved night sea palette while the startup snapshot is pending', async () => {
+    const snapshot = deferred<Snapshot>();
+    const fixture = api({
+      snapshot: () => snapshot.promise,
+      desktopTheme: async () => ({
+        mode: 'dark', scheme: 'dark', themes: {}, presets: { dark: 'sea' },
+      }),
+    });
+    const app = new AppModel(fixture.value);
+    const initializing = app.initialize();
+    await settle();
+    expect(app.startup).toBe('loading');
+    expect(app.theme).toBe('dark');
+    expect(app.desktopPalette.surface).toBe('#11171B');
+    snapshot.resolve(state('river'));
+    await initializing;
+    expect(app.startup).toBe('ready');
+    expect(app.desktopPalette.surface).toBe('#11171B');
+  });
+
   it("releases IPC subscriptions and ignores startup reads from an earlier mount", async () => {
     const old = deferred<Snapshot>(),
       fresh = deferred<Snapshot>();

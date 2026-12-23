@@ -57,6 +57,8 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 [Being 语义色](../desktop/renderer/shared/styles/_dialogue-palette.scss)为浅色、深色、晨雾、夜海、霞光、鎏金提供相同的颜色角色。窗口和面板分别绘制底色，卡片使用实色，内嵌区域、悬停和按下分别叠加 3%、6% 和 10% 的黑色或白色。主按钮用 `--action-primary` 和 `--text-on-primary`，开关与滑块用 `--accent-default`。[主题标识](../desktop/shared/theme.ts)随外观消息同步至 Web 聊天帧和云电脑预览，导入的主题继续使用用户的颜色和字体。手动颜色和字体编辑器暂时隐藏。
 
+桌面端在创建主窗口前读取本机外观设置。Windows 和 Linux 使用当前主题的面板底色绘制首帧，macOS 保留原生透明效果。加载页在本地主题返回后立即应用配色，应用快照和 Home 状态并行加载。
+
 默认的气泡布局按内容收窄短消息。桌面壳直接将布局偏好绑定到聊天容器和事项会话，选择后立即重排已显示的消息。Web 单独保存偏好，通过 `beings:reading` 的可选 `layout` 字段同步到聊天帧。切换到[对话流](../desktop/renderer/chat/styles/_flow-layout.scss)时，回复使用消息区的可用宽度，输入框保持原宽。主动推送由外层气泡统一承载正文，段落中的文件卡片保留上下间距。任务文档和成果预览保留原排版。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --message-layout` 验证布局切换和重载恢复。
 
 桌面聊天的 `.chat-root` 和 `#app` 逐层继承 `#chat-frame` 的圆角，让顶部和底部的渐变模糊在侧栏开合时贴合面板。点击消息里的链接或文件时，[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)在侧栏开合期间保留点击处的纵向位置。侧栏测量时，浏览器可能临时缩短滚动范围，这次位移不算手动滚动。用户主动滚动对话后改为保留新的阅读位置。运行 `node tests/app/workspace-motion.mjs` 检查动画中的圆角、模糊效果和窄窗预览前后的阅读位置。

@@ -2,7 +2,6 @@ import { t } from '../locales/app';
 import { localeRuntime, isLanguagePreference, type LanguagePreference } from '../../shared/i18n';
 import { app, dialog, nativeTheme, type BrowserWindow } from 'electron';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { CLIENT_NAME } from './branding';
 import type { RegisterHandler } from './ipc';
@@ -78,14 +77,8 @@ export async function loadAppearance(
           currentPalette = theme;
           changed(nextScheme);
         }
-        if (
-          process.platform !== 'darwin' &&
-          !(process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22621)
-        ) {
-          getWindow()?.setBackgroundColor(
-            theme?.surface ?? (nextScheme === 'dark' ? '#212121' : '#ffffff'),
-          );
-        }
+        // The Windows shell uses an opaque background, including on Windows 11.
+        if (process.platform !== 'darwin') getWindow()?.setBackgroundColor(theme.surface);
       };
       nativeTheme.on('updated', update);
       const save = async (next: ThemePreferences) => {
