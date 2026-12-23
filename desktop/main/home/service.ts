@@ -40,6 +40,13 @@ const json = (body = {}, key?: string): RequestInit => ({
   headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },
   body: JSON.stringify(body),
 });
+function sameProfile(me: HomeMe, previous: HomeMe) {
+  return (
+    me.user?.id === previous.user?.id &&
+    me.being?.id === previous.being?.id &&
+    me.being?.being_id === previous.being?.being_id
+  );
+}
 export class HomeService {
   state: HomeState = { authenticated: false, authenticating: false, viewer: 'closed' };
   private context: Connection | null = null;
@@ -62,6 +69,7 @@ export class HomeService {
   private viewIntent = 0;
   private generation = 0;
   private refreshFlight?: Promise<HomeState>;
+  private computerFlight?: Promise<HomeState>;
   private actionFlight?: Promise<HomeState>;
   private me?: HomeMe;
   get profileId() {
@@ -184,15 +192,24 @@ export class HomeService {
     this.generation++;
     this.closeWebTools?.();
     this.client.cancelRequests();
-    this.me = undefined;
     this.refreshFlight = undefined;
-    this.viewer.close();
+    this.clearAccess();
+    this.update();
+  }
+  private clearAccess() {
+    const closeViewer = this.state.viewer !== 'closed';
+    this.me = undefined;
+    this.verifiedSession = -1;
+    this.authorizedConnection = undefined;
+    this.readyChat = undefined;
+    this.computerFlight = undefined;
+    this.viewIntent++;
     this.state = {
       authenticated: this.client.authenticated,
       authenticating: this.client.authenticating,
       viewer: 'closed',
     };
-    this.update();
+    if (closeViewer) this.viewer.close();
   }
   private current(generation: number) {
     this.contextChanged();
@@ -251,28 +268,39 @@ export class HomeService {
       resourceUnsaved: this.unsavedResource?.session === this.client.sessionVersion,
     });
     const context = this.state.contextVersion;
-    await this.refreshFlight;
-    if (context === this.state.contextVersion) await this.refresh();
+    await this.computerFlight;
+    if (context === this.state.contextVersion) await this.refreshComputer();
   }
   async refresh(): Promise<HomeState> {
     this.contextChanged();
     if (this.refreshFlight) return this.refreshFlight;
     const generation = this.generation,
       session = this.client.sessionVersion;
-    const flight = this.read(generation).catch((error) => {
+    let checkingHeart = false;
+    const flight = this.readAccount(generation, async () => {
+      checkingHeart = true;
+      const heart = await this.client.request<HomeHeart>('/v1/me/heart');
+      if (typeof heart?.configured !== 'boolean') throw new HomeError(502, 'invalid_response');
+      return heart;
+    }).catch((error) => {
       if (
         generation !== this.generation ||
         (this.client.authenticated && session !== this.client.sessionVersion)
       )
         return this.state;
-      if (!this.client.authenticated) {
-        this.me = undefined;
-        this.viewer.close();
-        this.state = { authenticated: false, authenticating: false, viewer: 'closed' };
-      }
+      const retry =
+        this.client.authenticated &&
+        error instanceof HomeError &&
+        (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500);
+      // A lost response cannot grant access or invalidate a previously verified identity.
+      if (!retry || (this.state.access && this.verifiedSession !== session)) this.clearAccess();
+      let message = t('accessCheckFailed');
+      if (!this.client.authenticated) message = t('signInExpired');
+      else if (retry) message = checkingHeart ? t('heartRetry') : t('accessRetry');
+      else if (error instanceof HomeError) message = error.message;
       return this.update({
-        ...(this.client.authenticated && { access: { stage: 'error' as const } }),
-        error: error instanceof Error ? error.message : t('statusFailed'),
+        accessError: message,
+        retryAccess: retry,
       });
     });
     this.refreshFlight = flight;
@@ -282,26 +310,28 @@ export class HomeService {
       if (this.refreshFlight === flight) this.refreshFlight = undefined;
     }
   }
-  private async read(generation: number) {
+  private async readAccount(generation: number, readHeart: () => Promise<HomeHeart>) {
     if (!this.client.authenticated) return this.update();
     const session = this.client.sessionVersion;
     const check = () => {
       this.current(generation);
       if (session !== this.client.sessionVersion) throw new Error(t('accountChanged'));
     };
-    let me = await this.client.request<HomeMe>('/v1/me');
+    const me = await this.client.request<HomeMe>('/v1/me');
     check();
+    if (this.me && !sameProfile(me, this.me)) {
+      this.clearAccess();
+      this.update();
+    }
     const access = await accountAccess(this.client.accountId, me, async (path) => {
       check();
       return this.client.request(path);
     });
     check();
-    this.me = me;
-    this.verifiedSession = session;
     if (access.stage !== 'ready') {
-      this.authorizedConnection = undefined;
-      this.readyChat = undefined;
-      this.viewer.close();
+      this.clearAccess();
+      this.me = me;
+      this.verifiedSession = session;
       return this.update({
         access,
         username: me.username || undefined,
@@ -309,12 +339,14 @@ export class HomeService {
         beingName: me.being?.display_name,
       });
     }
-    const heart = me.being ? await this.client.request<HomeHeart>('/v1/me/heart') : undefined;
+    const heart = await readHeart();
     check();
+    this.me = me;
+    this.verifiedSession = session;
     const connection = this.connection();
     const matched = matchesHomeHeart(connection, heart);
-    if (!heart?.configured || heart.conflicted) this.setAutomaticConnection(session, 'unavailable');
-    if (heart?.configured && !heart.conflicted) {
+    if (!heart.configured || heart.conflicted) this.setAutomaticConnection(session, 'unavailable');
+    else {
       this.onAccessReady?.(heart);
       const key = JSON.stringify([session, access.being]);
       if (
@@ -322,33 +354,151 @@ export class HomeService {
         ['not_bound', 'unavailable'].includes(this.state.beingConnection || '')
       ) {
         this.requestedConnection = key;
-        void this.client
-          .refreshBeingConnection()
-          .catch(() => this.update({ error: t('statusFailed') }));
+        void this.client.refreshBeingConnection().catch(() => {
+          if (session === this.client.sessionVersion && generation === this.generation)
+            this.update({ accessError: t('accessCheckFailed') });
+        });
       }
     }
+    // Closing the viewer publishes Home state synchronously, including desktop access.
+    this.authorizedConnection =
+      matched && connection ? { session, link: connection.link } : undefined;
+    this.readyChat =
+      heart.configured && !heart.conflicted ? { session, beingId: access.being } : undefined;
+    const available = matched && me.computer_enabled && computerAvailable(me.lifecycle);
+    if (!matched) this.computerFlight = undefined;
+    if (!available || this.state.computer?.status !== 'running') this.viewer.close();
+    return this.update({
+      access,
+      accessError: undefined,
+      retryAccess: false,
+      username: me.username || undefined,
+      beingName: me.being?.display_name,
+      needsInitialization: !me.being,
+      binding: !connection
+        ? 'no-connection'
+        : matched
+          ? 'matched'
+          : heart.configured
+            ? 'mismatch'
+            : 'missing',
+      lifecycle: matched ? me.lifecycle : undefined,
+      canWriteFiles: this.client.scopes?.includes('files:write'),
+      ...(!available && { computer: undefined, browserReady: false }),
+      ...(!matched && {
+        enabled: undefined,
+        storageReady: undefined,
+        operation: undefined,
+        pending: undefined,
+        resourceProgress: undefined,
+        error: undefined,
+      }),
+    });
+  }
+
+  async refreshComputer(verifyAccess = false): Promise<HomeState> {
+    this.contextChanged();
+    const generation = this.generation,
+      session = this.client.sessionVersion;
+    while (this.computerFlight) {
+      if (!verifyAccess) return this.computerFlight;
+      // A background poll cannot authorize a write or the issue of a viewer ticket.
+      await this.computerFlight;
+      if (generation !== this.generation || session !== this.client.sessionVersion) return this.state;
+    }
+    const check = () => {
+      this.current(generation);
+      if (session !== this.client.sessionVersion || this.computerFlight !== flight)
+        throw new Error(t('accountChanged'));
+    };
+    let path = '';
+    const request = async <T>(endpoint: string) => {
+      path = endpoint;
+      const result = await this.client.request<T>(endpoint);
+      check();
+      return result;
+    };
+    const failed = (error: unknown) => {
+      if (generation !== this.generation || this.computerFlight !== flight) return this.state;
+      if (!this.client.authenticated) {
+        this.clearAccess();
+        return this.update({ accessError: t('signInExpired') });
+      }
+      if (session !== this.client.sessionVersion) return this.state;
+      let message = t('statusFailed');
+      if (path.endsWith('/browser')) message = t('browserCheckFailed');
+      if (path.includes('/operations/')) message = t('operationCheckFailed');
+      if (error instanceof HomeError && [401, 403, 429].includes(error.status))
+        message = error.message;
+      return this.update({ error: message });
+    };
+    const flight: Promise<HomeState> = this.readComputer(verifyAccess, request, check).catch(failed);
+    this.computerFlight = flight;
+    try {
+      return await flight;
+    } finally {
+      if (this.computerFlight === flight) this.computerFlight = undefined;
+    }
+  }
+
+  private async readComputer(
+    verifyAccess: boolean,
+    request: <T>(path: string) => Promise<T>,
+    check: () => void,
+  ) {
+    if (!this.client.authenticated) return this.update();
+    const session = this.client.sessionVersion;
+    // The panel polls independently. Recheck ownership without rerunning onboarding on every tick.
+    let me: HomeMe;
+    if (
+      verifyAccess ||
+      this.refreshFlight ||
+      !this.me ||
+      this.verifiedSession !== session ||
+      this.state.binding !== 'matched'
+    ) {
+      await this.refresh();
+      check();
+      if (!this.me || this.state.accessError) return this.state;
+      me = this.me;
+    } else {
+      if (this.state.access?.stage !== 'ready') return this.state;
+      me = await request<HomeMe>('/v1/me');
+      if (!sameProfile(me, this.me)) {
+        this.clearAccess();
+        return this.update({ accessError: t('accountChanged') });
+      }
+      const heart = await request<HomeHeart>('/v1/me/heart');
+      if (typeof heart?.configured !== 'boolean') throw new HomeError(502, 'invalid_response');
+      if (!matchesHomeHeart(this.connection(), heart)) {
+        this.clearAccess();
+        this.update();
+        return this.refresh();
+      }
+    }
+    if (this.state.access?.stage !== 'ready' || this.state.binding !== 'matched') return this.state;
     const retry = this.unsavedResource;
     const saved = retry?.session === session ? retry.receipt : this.client.resource;
-    let progress = matched && saved && saved.profile === me.being?.id ? saved.progress : undefined;
+    let progress = saved && saved.profile === me.being?.id ? saved.progress : undefined;
     if (progress && retry && saved === retry.receipt) {
       await this.saveReceipt(saved);
       check();
     }
     if (progress && progress.action.endsWith('_computer')) {
-      const result = await this.client.request<HomeOperation>(
+      const result = await request<HomeOperation>(
         '/v1/me/computer/operations/' + encodeURIComponent(progress.id),
       );
-      check();
       if (result.id !== progress.id) throw new HomeError(502, 'invalid_response');
       progress = { ...progress, status: result.status, error_code: result.error_code };
       if (result.status === 'succeeded') {
-        const latest = await this.client.request<HomeMe>('/v1/me');
-        check();
-        if (latest.being?.id !== me.being?.id) throw new HomeError(409, 'home_session_changed');
-        this.me = me = latest;
+        const latest = await request<HomeMe>('/v1/me');
+        if (!sameProfile(latest, me)) {
+          this.clearAccess();
+          return this.update({ accessError: t('accountChanged') });
+        }
+        me = latest;
       }
     } else if (
-      matched &&
       me.lifecycle?.operation?.action.endsWith('_filesystem') &&
       (!progress || progress.id === me.lifecycle.operation.id)
     ) {
@@ -371,9 +521,9 @@ export class HomeService {
     }
     const available = computerAvailable(me.lifecycle);
     let computer: HomeComputer | undefined;
-    if (matched && available && me.computer_enabled && me.being) {
+    if (available && me.computer_enabled && me.being) {
       try {
-        computer = await this.client.request<HomeComputer>('/v1/me/computer');
+        computer = await request<HomeComputer>('/v1/me/computer');
       } catch (error) {
         if (!(
           error instanceof HomeError &&
@@ -383,28 +533,17 @@ export class HomeService {
           throw error;
       }
     }
-    this.current(generation);
+    check();
     if (computer && computer.being_profile_id !== me.being?.id) {
-      this.authorizedConnection = undefined;
-      this.readyChat = undefined;
-      throw new Error(t('accountMismatch'));
+      this.clearAccess();
+      return this.update({ error: t('accountMismatch') });
     }
     const browser =
       computer?.status === 'running' && !browserBlocked(computer)
-        ? await this.client.request<{ ready: boolean }>('/v1/me/computer/browser')
+        ? await request<{ ready: boolean }>('/v1/me/computer/browser')
         : undefined;
     check();
-    // Closing the viewer publishes Home state synchronously, including desktop access.
-    this.authorizedConnection =
-      matched && connection
-        ? { session: this.client.sessionVersion, link: connection.link }
-        : undefined;
-    this.readyChat =
-      heart?.configured && !heart.conflicted && me.being?.being_id
-        ? { session: this.client.sessionVersion, beingId: me.being.being_id }
-        : undefined;
     if (
-      !matched ||
       browserBlocked(computer) ||
       computer?.status !== 'running' ||
       (this.state.computer &&
@@ -414,32 +553,22 @@ export class HomeService {
       this.viewer.close();
     let pending = this.client.pending;
     let operation = pending?.operation;
-    if (operation && matched) {
-      operation = await this.client.request<HomeOperation>(
+    if (operation) {
+      const result = await request<HomeOperation>(
         '/v1/me/computer/operations/' + encodeURIComponent(operation.id),
       );
-      check();
+      if (result.id !== operation.id) throw new HomeError(502, 'invalid_response');
+      operation = result;
       if (['succeeded', 'failed'].includes(operation.status)) {
         await this.client.setPending();
         pending = undefined;
       } else await this.client.setPending({ ...pending!, operation });
+      check();
     }
     return this.update({
-      access,
-      username: me.username || undefined,
-      beingName: me.being?.display_name,
-      needsInitialization: !me.being,
-      binding: !connection
-        ? 'no-connection'
-        : matched
-          ? 'matched'
-          : heart?.configured
-            ? 'mismatch'
-            : 'missing',
-      lifecycle: matched ? me.lifecycle : undefined,
+      lifecycle: me.lifecycle,
       resourceProgress: progress,
       resourceUnsaved: !!progress && !!saved && this.unsavedResource?.receipt === saved,
-      canWriteFiles: this.client.scopes?.includes('files:write'),
       enabled: me.computer_enabled && available,
       browserReady: browser?.ready === true,
       storageReady:
@@ -525,6 +654,7 @@ export class HomeService {
       this.viewer.close();
       this.me = undefined;
       this.refreshFlight = undefined;
+      this.computerFlight = undefined;
       this.actionFlight = undefined;
       this.state = { authenticated: false, authenticating: false, viewer: 'closed' };
       this.authorizedConnection = undefined;
@@ -582,10 +712,11 @@ export class HomeService {
       this.current(generation);
       return this.refresh();
     }
-    await this.refresh();
+    if (action === 'initialize' || action === 'bind') await this.refresh();
+    else await this.refreshComputer(true);
     this.current(generation);
-    if (this.state.access?.stage !== 'ready' || this.state.error || !this.me)
-      throw new Error(this.state.error || t('connectFirst'));
+    if (this.state.accessError || this.state.error) return this.state;
+    if (this.state.access?.stage !== 'ready' || !this.me) throw new Error(t('connectFirst'));
     if (action === 'initialize') {
       if (!this.me.being) await this.client.request('/v1/me/bootstrap', json());
       this.current(generation);
@@ -648,7 +779,7 @@ export class HomeService {
     if (!kind) throw new Error(t('unsupportedAction'));
     const pending = this.client.pending;
     if (pending && pending.kind !== kind) throw new Error(t('waitForAction'));
-    if (pending?.operation) return this.refresh();
+    if (pending?.operation) return this.state;
     const status = this.state.computer?.status;
     if (status && !['running', 'stopped', 'error'].includes(status)) throw new Error(t('busy'));
     const intent = pending || { kind, key: randomUUID() };

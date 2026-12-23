@@ -65,14 +65,18 @@ export function upstreamRequest(request: Request, connection: Connection) {
   return { url: url.href, headers };
 }
 
+interface ChatSend {
+  key: string;
+  computer: AbortController;
+  digest?: string;
+  reference?: string;
+}
+
 export class ChatProxy {
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   attachmentSources?: Pick<AttachmentDownloads, 'bindSource' | 'sourcePaths'>;
   private requests = new Set<AbortController>();
-  private chatSends = new Map<
-    AbortController,
-    { key: string; digest: string; reference?: string } | undefined
-  >();
+  private chatSends = new Map<AbortController, ChatSend>();
   private lastWorkSource?: {
     key: string;
     reference: string;
@@ -105,11 +109,26 @@ export class ChatProxy {
     if (connection?.endpoint !== endpoint) throw new Error(t('sceneContextUnavailable'));
     return this.guides.read(sceneKey(connection, sceneId), id);
   }
-  private activeChatTurn(key: string) {
+  private activeChatTurn(key: string, includePreparing = false) {
     const turns = [...this.chatSends.entries()].filter(
-      ([controller, turn]) => !controller.signal.aborted && turn?.key === key,
+      ([controller, turn]) =>
+        !controller.signal.aborted &&
+        turn.key === key &&
+        (includePreparing || turn.digest !== undefined),
     );
     return turns.length === 1 ? turns[0][1] : undefined;
+  }
+  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+    const connection = this.getConnection();
+    if (connection?.endpoint !== endpoint) return;
+    const turn = this.activeChatTurn(sceneKey(connection, sceneId), true);
+    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn.computer.signal;
+  }
+  endComputerTurn(endpoint: string, sceneId: string) {
+    const connection = this.getConnection();
+    if (connection?.endpoint !== endpoint) return;
+    const key = sceneKey(connection, sceneId);
+    for (const turn of this.chatSends.values()) if (turn.key === key) turn.computer.abort();
   }
   async workChatSource(
     endpoint: string,
@@ -320,13 +339,24 @@ export class ChatProxy {
       return Response.json({ error: t('conversationChangedRetryInTheOriginal') }, { status: 409 });
     const controller = new AbortController();
     this.requests.add(controller);
-    if (isChatSend) this.chatSends.set(controller, undefined);
+    const turn: ChatSend | undefined =
+      isChatSend && scene
+        ? { key: sceneKey(connection, scene.scene_id), computer: new AbortController() }
+        : undefined;
+    if (turn && scene) {
+      // An accepted follow-up can reuse the older stream. Retire its grant
+      // immediately, even if the new request finishes before the older one.
+      this.endComputerTurn(connection.endpoint, scene.scene_id);
+      this.chatSends.set(controller, turn);
+      controller.signal.addEventListener('abort', () => turn.computer.abort(), { once: true });
+    }
     const abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     if (request.signal.aborted) abort();
     const cleanup = () => {
       this.requests.delete(controller);
       this.chatSends.delete(controller);
+      turn?.computer.abort();
       request.signal.removeEventListener('abort', abort);
     };
     // Header timeout only. Long-running chat streams must remain open.
@@ -399,7 +429,7 @@ export class ChatProxy {
           return Response.json({ error: t('invalidModelRequest') }, { status: 400 });
         }
       }
-      if (isChatSend && scene) {
+      if (turn && scene) {
         if (body instanceof ArrayBuffer && body.byteLength > MAX_CHAT_REQUEST_BYTES) {
           clearTimeout(timeout);
           cleanup();
@@ -431,7 +461,7 @@ export class ChatProxy {
             (message.content && imageMessageId.test(meta.client_ref)))
             ? meta.client_ref
             : undefined;
-        const key = sceneKey(connection, scene.scene_id);
+        const { key } = turn;
         const paths =
           clientRef && attachmentMessageId.test(clientRef)
             ? await this.attachmentSources?.sourcePaths(
@@ -466,7 +496,8 @@ export class ChatProxy {
           // i18n-ignore: Work source reference for this turn only.
           sourceHint = `${sourcePrefix}${reference}。创建或更新任务、目标时传 sourceRef。`;
         }
-        this.chatSends.set(controller, { key, digest: messageDigest(text), reference });
+        turn.digest = messageDigest(text);
+        turn.reference = reference;
         guide = this.guides.prepare(
           key,
           scene,
@@ -500,6 +531,7 @@ export class ChatProxy {
         signal: controller.signal,
       });
       clearTimeout(timeout);
+      if (!response.ok || response.status === 202) turn?.computer.abort();
       guide?.finish(response.ok);
       if (!response.ok) logFailure('upstream', chatHttpFailure(response.status), response.status);
       stage = 'body';

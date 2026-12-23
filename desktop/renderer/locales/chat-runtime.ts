@@ -52,6 +52,43 @@ export const messages = {
     en: 'Run tasks and deliver files from a cloud computer.',
     zh: '在云电脑上执行任务、生成并交付文件',
   },
+  computerUse: { en: 'Use this computer', zh: '本机操作' },
+  computerUseDescription: {
+    en: 'Ask Being to work in an app or browser on this computer.',
+    zh: '让 Being 操作本机应用或浏览器。',
+  },
+  computerUseUnavailable: {
+    en: 'Open the desktop chat connected to your Being to use this computer.',
+    zh: '请在连接到你的 Being 的桌面对话中使用「本机操作」。',
+  },
+  computerUseTaskRequired: {
+    en: 'Add the app and the task after /computer use.',
+    zh: '请在 /computer use 后填写应用和要完成的任务。',
+  },
+  computerUseConflict: {
+    en: 'Choose either /computer use for this computer or /cloud for the cloud computer.',
+    zh: '请只保留一个命令，使用 /computer use 操作本机，或使用 /cloud 操作云电脑。',
+  },
+  computerUseHelpRequest: {
+    en: 'Start Portal, then add the app and task after /computer use. Being can group up to 8 steps in one request. On macOS, Portal works in the background and brings the window forward automatically when a step needs focus.',
+    zh: '启动 Portal，在 /computer use 后填写应用和任务。Being 可将最多 8 步合并为一次请求。macOS 默认在后台操作，操作需要焦点时会自动切到目标窗口。',
+  },
+  computerUseHelpExample: {
+    en: '/computer use Tell me the title of the current tab in Chrome.',
+    zh: '/computer use 告诉我 Chrome 当前标签页的标题。',
+  },
+  computerUseHelpDelegate: {
+    en: 'To delegate the task to a built-in subagent, start with /subagent /computer use. Keep this conversation open while it runs.',
+    zh: '要委派给内置子代理，请以 /subagent /computer use 开头，执行时保持当前对话打开。',
+  },
+  computerUseHelpPreview: {
+    en: 'On macOS, Screen Recording access lets you preview the selected window at the top right of this chat. The live feed stays on your Mac, even for controls-only requests. A separate pointer marks actions without moving your mouse. Choose View app to switch to the target window. Windows and Linux show the latest screenshot. Click the image to enlarge it. Closing the preview keeps the task running.',
+    zh: 'macOS 开启「屏幕录制」后，对话右上角会实时预览目标窗口。实时画面仅在本机显示，只读控件时也可预览。独立指针标出操作位置，不移动你的鼠标。点「查看应用」可切到目标窗口。Windows 和 Linux 显示最近的截图。点击画面可放大，关闭预览不会中断任务。',
+  },
+  computerUseHelpApproval: {
+    en: 'Portal permissions apply. Ask every time lets you approve one request, including all steps in a batch, or the current turn when available. Full access skips prompts. Subagent restrictions still apply. On macOS, enable Accessibility for control. With Screen Recording access, single actions and observations normally share a screenshot. Batches share only the final screenshot when requested. Enter secrets yourself.',
+    zh: '沿用 Portal 权限。「每次询问」可批准单次请求（含整批步骤），也可按提示授权本轮。「完全访问」跳过审批，子代理仍受执行器权限限制。macOS 需开启「辅助功能」。开启「屏幕录制」后，单步观察和操作默认向模型发截图。批量操作默认不发截图，按需只发最后一步的画面。密码和验证码请自行输入。',
+  },
   delegateTasksToSubagentsAndSummarize: {
     en: 'Delegate tasks to subagents and summarize the results.',
     zh: '委派子代理处理任务并汇总结果',

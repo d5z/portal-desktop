@@ -160,7 +160,7 @@ export function PermissionSettings({
   );
 }
 
-type ApprovalAction = 'allow' | 'deny';
+type ApprovalAction = 'allow' | 'allow-turn' | 'deny';
 
 function logApproval(entry: object) {
   console.info(`[approval-ui] ${JSON.stringify(entry)}`);
@@ -207,6 +207,12 @@ export function ToolApprovalDialog({
   );
   const [collapsed, setCollapsed] = useState<string>();
   const id = request?.id;
+  const turnChoice = request?.canAllowTurn &&
+    request.scope !== 'turn' && {
+      label: t(request.taskId ? 'allowComputerTask' : 'allowComputerTurn'),
+      description: t(request.taskId ? 'computerTaskScope' : 'computerTurnScope'),
+      receipt: t(request.taskId ? 'computerTaskAllowed' : 'computerTurnAllowed'),
+    };
   const minimized = !!id && collapsed === id;
   const closeMenu = useCallback(() => {
     setSettings((current) => (current?.id === id ? undefined : current));
@@ -256,7 +262,7 @@ export function ToolApprovalDialog({
     if (!id || busy || answering.current === id) return;
     const after = inline?.node.dataset.after;
     const epoch = inline?.node.dataset.epoch ?? '';
-    const allowed = action === 'allow';
+    const allowed = action !== 'deny';
     answering.current = id;
     setBusy(true);
     const input = event
@@ -267,7 +273,7 @@ export function ToolApprovalDialog({
     logApproval({ event: 'submitting', id, action, input, allowed });
     try {
       if (!app.api.answerToolApproval) throw new Error(t('theApprovalChannelIsUnavailable'));
-      await app.api.answerToolApproval(id, allowed);
+      await app.api.answerToolApproval(id, action === 'allow-turn' ? action : allowed);
       if (inline && target && request && after) {
         inline.remember({
           id,
@@ -277,7 +283,11 @@ export function ToolApprovalDialog({
           card: (
             <details className={styles.receipt} data-approved={allowed}>
               <summary>
-                <strong>{t(allowed ? 'requestAllowed' : 'requestDenied')}</strong>
+                <strong>
+                  {action === 'allow-turn' && turnChoice
+                    ? turnChoice.receipt
+                    : t(allowed ? 'requestAllowed' : 'requestDenied')}
+                </strong>
                 <span>{request.command || request.message}</span>
                 <small>{commonText('viewDetails')}</small>
               </summary>
@@ -313,7 +323,7 @@ export function ToolApprovalDialog({
     );
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
   const deviceSettings = Boolean(
-    inline && request?.livePermissionMode && app.api.setToolApprovalMode,
+    (inline || turnChoice) && request?.livePermissionMode && app.api.setToolApprovalMode,
   );
   const allowButton = (
     <button
@@ -327,6 +337,17 @@ export function ToolApprovalDialog({
       {request?.scope === 'turn' ? commonText('allowThisTurn') : commonText('allowOnce')}
     </button>
   );
+  const turnButton = turnChoice && (
+    <button
+      type="button"
+      aria-disabled={busy}
+      aria-describedby="tool-approval-scope"
+      data-approval-action="allow-turn"
+      onClick={(event) => void answer('allow-turn', event)}
+    >
+      {turnChoice.label}
+    </button>
+  );
   const card = (
     <>
       <header className={styles.header}>
@@ -334,10 +355,15 @@ export function ToolApprovalDialog({
         <div>
           <h2 id="tool-approval-title">{t('thisActionNeedsYourPermission')}</h2>
           <p>
-            {request?.title} ·{' '}
-            {request?.scope === 'turn'
-              ? commonText('permissionLastsForThisTurn')
-              : commonText('onlyAppliesToThisCall')}
+            {request?.title}
+            {!turnChoice && (
+              <>
+                {' · '}
+                {request?.scope === 'turn'
+                  ? commonText('permissionLastsForThisTurn')
+                  : commonText('onlyAppliesToThisCall')}
+              </>
+            )}
           </p>
         </div>
         {inline ? (
@@ -395,7 +421,7 @@ export function ToolApprovalDialog({
         ) : (
           <pre className={styles.request}>{request?.detail}</pre>
         )}
-        <p className={styles.note}>{t('approvalWaitForever')}</p>
+        {!turnChoice && <p className={styles.note}>{t('approvalWaitForever')}</p>}
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -403,7 +429,13 @@ export function ToolApprovalDialog({
         )}
       </div>
       <footer className={styles.footer}>
+        {turnChoice && (
+          <p className={styles.turnScope} id="tool-approval-scope">
+            {turnChoice.description}
+          </p>
+        )}
         {inline && allowButton}
+        {inline && turnButton}
         {request?.livePermissionMode && (
           <button
             type="button"
@@ -428,6 +460,7 @@ export function ToolApprovalDialog({
         >
           {commonText('deny')}
         </button>
+        {!inline && turnButton}
         {!inline && allowButton}
       </footer>
       {settings && settings.id === id && request && (

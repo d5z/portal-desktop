@@ -1,0 +1,216 @@
+.preview {
+  --inset: clamp(10px, 2cqi, 20px);
+  --size: 28px;
+  --top: calc(var(--chat-top-inset, 0px) + var(--inset));
+
+  position: absolute;
+  z-index: 4;
+  top: var(--top);
+  right: var(--inset);
+  width: min(clamp(184px, 30%, 252px), 100% - 2 * var(--inset));
+  border-radius: 10px;
+  background: var(--dialogue-card);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--dialogue-ink) 14%, transparent),
+    0 3px 9px #0002,
+    0 10px 30px #0002;
+  -webkit-app-region: no-drag;
+  user-select: none;
+
+  &[data-expanded='true'] {
+    width: min(760px, 100% - 2 * var(--inset));
+  }
+}
+
+.picture,
+.reveal,
+.close {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--dialogue-primary);
+    outline-offset: 3px;
+  }
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--size) + 12px);
+  padding: 10px 12px 10px calc(var(--size) + 14px);
+  color: var(--dialogue-ink);
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+}
+
+.picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  background: transparent;
+  cursor: zoom-in;
+
+  img {
+    display: block;
+    width: 100%;
+    max-height: min(220px, 31dvh);
+    object-fit: contain;
+  }
+
+  [data-expanded='true'] & {
+    cursor: zoom-out;
+
+    img {
+      max-height: min(68dvh, 100dvh - var(--top) - 144px);
+    }
+  }
+}
+
+// The image always fills the width until max-height adds side gutters.
+.imageBounds {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  max-width: 100%;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.pointer {
+  position: absolute;
+  width: 1em;
+  height: 1em;
+  font-size: 20px;
+  animation: pointer-fade 2.4s ease-out;
+
+  [data-expanded='true'] & {
+    font-size: 27px;
+  }
+
+  svg {
+    display: block;
+    width: 1em;
+    height: 1em;
+    translate: -12.5% -12.5%;
+    transform-origin: 12.5% 12.5%;
+    stroke: white;
+    stroke-width: 1.5;
+    fill: #a1abb5;
+  }
+
+  &[data-computer-pointer='click']::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0.8em;
+    height: 0.8em;
+    translate: -50% -50%;
+    border: 1.5px solid white;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #19335355;
+    animation: click-feedback 360ms ease-out forwards;
+  }
+}
+
+@keyframes pointer-fade {
+  0%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes click-feedback {
+  from {
+    scale: 0.35;
+  }
+  to {
+    scale: 1.35;
+    opacity: 0;
+  }
+}
+
+.close,
+.reveal,
+.expand {
+  position: absolute;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dialogue-card) 86%, transparent);
+  color: var(--dialogue-ink);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 1px 3px #0002;
+}
+
+.close {
+  left: 6px;
+}
+
+.reveal {
+  right: 6px;
+}
+
+.expand {
+  left: calc(10px + var(--size));
+}
+
+.close:hover,
+.reveal:hover,
+.picture:hover .expand {
+  background: var(--dialogue-ink);
+  color: var(--dialogue-card);
+}
+
+.caption {
+  position: absolute;
+  bottom: 7px;
+  left: 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 14px);
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: #141416ca;
+  color: white;
+  font-size: var(--font-xs);
+  line-height: 1.25;
+  backdrop-filter: blur(10px);
+
+  i {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #5ee5a5;
+  }
+
+  span {
+    flex: none;
+    color: #fffc;
+  }
+
+  bdi {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (pointer: coarse) {
+  .preview {
+    --size: 38px;
+  }
+}

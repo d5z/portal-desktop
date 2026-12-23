@@ -95,9 +95,10 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
   const update = (save: () => void, message: string, trigger?: HTMLElement) => {
     try {
       save();
-      trigger?.closest('.shortcut-settings-actions')?.querySelector<HTMLButtonElement>(
-        '.shortcut-record',
-      )?.focus();
+      trigger
+        ?.closest('.shortcut-settings-actions')
+        ?.querySelector<HTMLButtonElement>('.shortcut-record')
+        ?.focus();
       setNotice(message);
       setError('');
       setRecording(undefined);
@@ -270,7 +271,9 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
                             />
                           )}
                           {active && error && (
-                            <span className="form-error" role="alert">{error}</span>
+                            <span className="form-error" role="alert">
+                              {error}
+                            </span>
                           )}
                         </>
                       ) : (

@@ -3,7 +3,11 @@ import { t } from '../../locales/chat';
 import { Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { AllSelection, Plugin, Selection, type EditorState } from '@tiptap/pm/state';
-import { availableComposerCommands } from '../models/composer-commands';
+import {
+  availableComposerCommands,
+  leadingComposerToken,
+  matchesComposerToken,
+} from '../models/composer-commands';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
 import { Icon } from '../../shared/icons/icon';
@@ -14,15 +18,13 @@ export type WorkReferencePresentation = (
 ) => { context: string; open: () => void } | undefined;
 
 const nodeName = 'composerCommand';
-const commandFor = (token: string, feedback = false) =>
-  availableComposerCommands(true, feedback).find((command) =>
-    [command.id, ...command.aliases].some(
-      (name) => '/' + name.toLowerCase() === token.toLowerCase(),
-    ),
+const commandFor = (token: string, feedback = false, computerUse = true) =>
+  availableComposerCommands(true, feedback, computerUse).find((command) =>
+    matchesComposerToken(command, token),
   );
 
 /** Keep slash source and Work references in Markdown while presenting them as atomic labels. */
-function normalizeCommands(state: EditorState, feedback: boolean) {
+function normalizeCommands(state: EditorState, feedback: boolean, computerUse: boolean) {
   const existing: { from: number; to: number; token: string }[] = [];
   const workMentions: { from: number; to: number; token: string; href: string }[] = [];
   state.doc.descendants((node, pos) => {
@@ -53,24 +55,28 @@ function normalizeCommands(state: EditorState, feedback: boolean) {
       source += text;
       positions[source.length] = from + node.nodeSize;
     });
-    const pattern = /\s*(\/[^\s/]+)(\s+|$)/gy;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(source))) {
-      const token = match[1],
-        command = commandFor(token, feedback && !desired.length);
+    let cursor = source.length - source.trimStart().length;
+    for (let match; (match = leadingComposerToken(source.slice(cursor)));) {
+      const token = match[1];
+      const command = commandFor(token, feedback && !desired.length, computerUse);
       if (!command) break;
-      const start = match.index + match[0].indexOf('/');
-      const from = positions[start],
-        to = positions[start + token.length];
+      const from = positions[cursor];
+      const to = positions[cursor + token.length];
       // An unfinished token stays editable while the slash picker is filtering.
-      if (!match[2] && !existing.some((node) => node.from === from && node.to === to)) break;
+      if (
+        !match[2] &&
+        command.id !== 'computer-use' &&
+        !existing.some((node) => node.from === from && node.to === to)
+      )
+        break;
       desired.push({ from, to, token, id: command.id });
       if (command.id === 'feed') break;
+      cursor += match[0].length;
     }
   }
   const changes = [
     ...existing
-      .filter((node) => !desired.some((next) => next.from === node.from && next.to === node.to))
+      .filter((node) => !desired.some((next) => next.from <= node.from && next.to >= node.to))
       .map((node) => ({ ...node, content: state.schema.text(node.token) })),
     ...desired
       .filter((node) => !existing.some((prev) => prev.from === node.from && prev.to === node.to))
@@ -161,6 +167,7 @@ function CommandLabel({ node, selected, extension, editor, getPos }: NodeViewPro
 const ComposerCommandNode = Node.create<{
   workReference?: WorkReferencePresentation;
   feedback?: () => boolean;
+  computerUse?: boolean;
 }>({
   name: nodeName,
   addOptions: () => ({}),
@@ -201,7 +208,11 @@ const ComposerCommandNode = Node.create<{
     };
   },
   onCreate() {
-    const tr = normalizeCommands(this.editor.state, !!this.options.feedback?.());
+    const tr = normalizeCommands(
+      this.editor.state,
+      !!this.options.feedback?.(),
+      !!this.options.computerUse,
+    );
     if (tr) this.editor.view.dispatch(tr);
   },
   addProseMirrorPlugins() {
@@ -209,7 +220,7 @@ const ComposerCommandNode = Node.create<{
       new Plugin({
         appendTransaction: (transactions, _oldState, state) =>
           transactions.some((tr) => tr.docChanged)
-            ? normalizeCommands(state, !!this.options.feedback?.())
+            ? normalizeCommands(state, !!this.options.feedback?.(), !!this.options.computerUse)
             : null,
       }),
     ];
@@ -219,4 +230,5 @@ const ComposerCommandNode = Node.create<{
 export const composerEditorExtensions = (
   workReference: WorkReferencePresentation,
   feedback: () => boolean,
-) => [ComposerCommandNode.configure({ workReference, feedback })];
+  computerUse: boolean,
+) => [ComposerCommandNode.configure({ workReference, feedback, computerUse })];

@@ -274,7 +274,7 @@ describe('desktop lifecycle', () => {
       clientName: 'Test Desktop', shellURL: () => 'beings://desktop/', errorLog: log(), exclusive: queue.run,
       canCleanup: () => true, cleanup: vi.fn(async () => {}), finishServices: vi.fn(),
       resumeAfterFailedShutdown: vi.fn(async () => {}), cancelPairing: vi.fn(), closePluginSessions: vi.fn(),
-      recoverPlugins: vi.fn(), matchesPlugin: () => false,
+      closeComputerPreview: vi.fn(), recoverPlugins: vi.fn(), matchesPlugin: () => false,
     };
     const lifecycle = new DesktopLifecycle(options);
     const window = Object.assign(new EventEmitter(), {
@@ -296,6 +296,15 @@ describe('desktop lifecycle', () => {
     expect(mocks.createWindow).toHaveBeenCalledTimes(1);
     expect(window.show).toHaveBeenCalledTimes(1);
     expect(window.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['close', 'hide', 'minimize'])('ends the live preview on %s, but keeps it on blur', event => {
+    const { lifecycle, window, options } = setup();
+    lifecycle.openWhenReady();
+    window.emit('blur');
+    expect(options.closeComputerPreview).not.toHaveBeenCalled();
+    window.emit(event);
+    expect(options.closeComputerPreview).toHaveBeenCalledOnce();
   });
 
   it('retains an installer request arriving before startup registers its shutdown callback', async () => {

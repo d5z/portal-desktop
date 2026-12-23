@@ -12,7 +12,8 @@ const commandAliases = {
   image: ['出图', '图片', 'imagegen'],
   ui: ['智能UI', '智能ui', '界面'],
   doc: ['文档', 'html', 'md', 'markdown', 'document'],
-  computer: ['云电脑', '电脑', 'cloud'],
+  cloud: ['云电脑', '电脑'],
+  'computer-use': ['computer use', '本机操作'],
   subagent: ['子代理', 'agent'],
 } as const;
 
@@ -56,10 +57,16 @@ export const composerCommands = localized(
         aliases: commandAliases.doc,
       },
       {
-        id: 'computer',
+        id: 'cloud',
         label: t('useCloudComputer'),
         description: t('computerDescription'),
-        aliases: commandAliases.computer,
+        aliases: commandAliases.cloud,
+      },
+      {
+        id: 'computer-use',
+        label: t('computerUse'),
+        description: t('computerUseDescription'),
+        aliases: commandAliases['computer-use'],
       },
       {
         id: 'subagent',
@@ -73,14 +80,33 @@ export type ComposerCommand = ReturnType<typeof composerCommands>[number];
 export type ComposerCommandId = ComposerCommand['id'];
 export type ComposerToolId = ComposerCommandId | 'feed';
 
-function findCommand(token: string) {
-  return composerCommands().find((command) =>
-    [command.id, ...command.aliases].some((name) => name.toLowerCase() === token.toLowerCase()),
-  );
+// i18n-data: Retired slash tokens only label earlier messages, in any locale.
+const historyCommandIds = new Map<string, ComposerCommandId>([
+  ['/computer', 'cloud'],
+  ['/电脑操作', 'computer-use'],
+]);
+
+export function composerCommandSource(id: ComposerToolId) {
+  return id === 'computer-use' ? '/computer use' : '/' + id;
+}
+
+export function leadingComposerToken(text: string) {
+  return /^(\/computer[ \t]+use|\/[^\s/]+)(\s+|$)/iu.exec(text);
+}
+
+export function matchesComposerToken(
+  command: { readonly id: string; readonly aliases: readonly string[] },
+  token: string,
+) {
+  const name = token.toLowerCase().replace(/[ \t]+/g, ' ');
+  return [command.id, ...command.aliases].some((alias) => '/' + alias.toLowerCase() === name);
 }
 
 /** Only leading, complete tokens are commands. Paths, prose and code stay literal. */
-export function parseComposerCommands(text: string): {
+export function parseComposerCommands(
+  text: string,
+  source: 'draft' | 'history' | 'legacy-queue' = 'draft',
+): {
   commands: ComposerCommandId[];
   rest: string;
   prefix: string;
@@ -89,10 +115,15 @@ export function parseComposerCommands(text: string): {
   let rest = text.trimStart();
   let prefix = text.slice(0, text.length - rest.length);
   while (rest.startsWith('/')) {
-    const match = /^\/([^\s/]+)(\s+|$)/u.exec(rest);
-    const command = match && findCommand(match[1]);
-    if (!match || !command) break;
-    if (!commands.includes(command.id)) commands.push(command.id);
+    // In older queued messages, "use" always started the user's task text.
+    const match =
+      source === 'legacy-queue' ? /^(\/[^\s/]+)(\s+|$)/u.exec(rest) : leadingComposerToken(rest);
+    if (!match) break;
+    const id =
+      (source !== 'draft' ? historyCommandIds.get(match[1].toLowerCase()) : undefined) ??
+      composerCommands().find((command) => matchesComposerToken(command, match[1]))?.id;
+    if (!id) break;
+    if (!commands.includes(id)) commands.push(id);
     prefix += match[0];
     rest = rest.slice(match[0].length);
   }
@@ -108,16 +139,23 @@ export function appendComposerDraft(previous: string, addition: string) {
 }
 
 export function composerCommandQuery(text: string): string | null {
-  // The final token remains a query until a space commits it.
-  const match = /^(.*?)\/([^\s/]*)$/su.exec(text);
+  // A complete multi-word command can be submitted with no trailing space.
+  const match = /^(.*?)\/(computer[ \t]+us?|[^\s/]*)$/isu.exec(text);
   if (!match || parseComposerCommands(match[1]).rest.trim()) return null;
-  return match[2].toLowerCase();
+  return match[2].toLowerCase().replace(/[ \t]+/g, ' ');
 }
 
-export function availableComposerCommands(desktop: boolean, feedback = false) {
-  const commands = composerCommands();
-  if (!desktop) return commands.filter((command) => command.id !== 'work');
-  return feedback ? [...commands, feedbackCommand()] : commands;
+export function availableComposerCommands(
+  desktop: boolean,
+  feedback = false,
+  computerUse = desktop,
+) {
+  const commands = composerCommands().filter(
+    (command) =>
+      (desktop || command.id !== 'work') &&
+      ((desktop && computerUse) || command.id !== 'computer-use'),
+  );
+  return desktop && feedback ? [...commands, feedbackCommand()] : commands;
 }
 
 // Feedback consumes the whole description, including any other slash tokens.
@@ -142,12 +180,19 @@ export function feedbackCommandDraft(text: string) {
     : notes;
 }
 
-export function matchingComposerCommands(query: string, desktop = true, feedback = false) {
-  return availableComposerCommands(desktop, feedback).filter((command) =>
-    [command.id, command.label, ...command.aliases].some((value) =>
+export function matchingComposerCommands(
+  query: string,
+  desktop = true,
+  feedback = false,
+  computerUse = desktop,
+) {
+  return availableComposerCommands(desktop, feedback, computerUse).filter((command) => {
+    // The English cloud label also contains "computer".
+    if (query === 'computer') return command.id === 'computer-use';
+    return [command.id, command.label, ...command.aliases].some((value) =>
       value.toLowerCase().includes(query),
-    ),
-  );
+    );
+  });
 }
 
 export function insertComposerCommand(text: string, id: ComposerToolId): string {
@@ -157,5 +202,5 @@ export function insertComposerCommand(text: string, id: ComposerToolId): string 
     return feedbackCommandDraft(base) === undefined ? '/feed ' + base.trimStart() : base;
   const parsed = parseComposerCommands(base);
   if (parsed.commands.includes(id)) return base.trimEnd() + ' ';
-  return `${parsed.prefix}${parsed.prefix && !/\s$/.test(parsed.prefix) ? ' ' : ''}/${id} ${parsed.rest}`;
+  return `${parsed.prefix}${parsed.prefix && !/\s$/.test(parsed.prefix) ? ' ' : ''}${composerCommandSource(id)} ${parsed.rest}`;
 }

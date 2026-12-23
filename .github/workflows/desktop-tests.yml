@@ -84,6 +84,16 @@ jobs:
           $env:PSModulePath = "$PSHOME\Modules"
           Get-CimInstance Win32_OperatingSystem | Out-Null
           Get-ScheduledTask | Out-Null
+      - name: Verify the development Electron host for macOS Portal tests
+        if: runner.os == 'macOS'
+        run: |
+          # Electron downloads its binary on first use. This suite has not run Forge yet.
+          node -e "require('electron')"
+          electron=node_modules/electron/dist/Electron.app
+          if ! codesign --verify --strict "$electron"; then
+            codesign --force --deep --sign - "$electron"
+          fi
+          codesign --verify --strict --verbose=2 "$electron"
       - name: Run complete suite
         run: pnpm run test:all
       - name: Save completed Windows Node build

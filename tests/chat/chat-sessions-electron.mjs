@@ -1179,6 +1179,26 @@ review: try {
   await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,createdId);
   await chat.locator('#input').fill('并发重启状态测试');
   await chat.locator('#send-btn').click();
+  await chat.locator('#send-btn[data-action="stop"]').waitFor();
+  const queuedText = '请检查长消息在窄聊天栏中的预览效果。'.repeat(60);
+  await compose.fill(queuedText);
+  await compose.press('ControlOrMeta+Enter');
+  await frame.evaluate(el => { el.style.width = '320px'; });
+  await chat.getByRole('button', { name: /^预览第 1 条待发消息/ }).click();
+  const queuedPreview = page.getByRole('dialog', { name: '待发消息预览' });
+  await queuedPreview.waitFor();
+  assert.equal(await queuedPreview.textContent(), queuedText);
+  assert.ok(await queuedPreview.evaluate(el => {
+    const panel = document.querySelector('#chat-frame').getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    el.scrollTop = el.scrollHeight;
+    return rect.left >= panel.left && rect.right <= panel.right &&
+      rect.top >= panel.top && rect.bottom <= panel.bottom && el.scrollTop > 0;
+  }), 'Long queued messages scroll inside the chat panel');
+  await page.keyboard.press('Escape');
+  await queuedPreview.waitFor({ state: 'detached' });
+  await chat.getByRole('button', { name: /^取消排队/ }).click();
+  await frame.evaluate((el, width) => { el.style.width = width; }, frameWidth);
   await picker.click();
   await sceneMenu.locator(`[data-scene-id="${createdId}"]`).getByText('思考中',{exact:true}).waitFor();
   await page.evaluate(id => {

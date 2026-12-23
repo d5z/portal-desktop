@@ -34,6 +34,45 @@ export interface BackgroundState extends PortalMessage {
   pid?: number;
 }
 
+export type ComputerPermission = 'accessibility' | 'screenRecording';
+
+export type ComputerPermissionStatus =
+  | { available: false }
+  | { available: true; accessibility: boolean; screenRecording: boolean; screenLocked: boolean };
+
+// Ephemeral, local to the active desktop conversation. Never part of a chat message.
+export interface ComputerPointer {
+  /** Normalized coordinates inside the shared window. */
+  x: number;
+  y: number;
+  seq: number;
+  kind: 'move' | 'click' | 'drag' | 'scroll' | 'input';
+}
+
+export const nativePreviewFailures = [
+  'permission',
+  'window',
+  'protected',
+  'locked',
+  'stream',
+  'timeout',
+] as const;
+export type ComputerPreviewFailure = (typeof nativePreviewFailures)[number] | 'transport';
+
+export interface ComputerPreviewFrame {
+  id: string;
+  endpoint: string;
+  sceneId: string;
+  appName: string;
+  // Empty during startup, while paused and after a failure.
+  image: string;
+  live: boolean;
+  paused?: boolean;
+  unavailable?: boolean;
+  reason?: ComputerPreviewFailure;
+  pointer?: ComputerPointer;
+}
+
 export interface PortalAPI {
   startPortal(): Promise<PortalState>;
   restartPortal(): Promise<PortalState>;
@@ -41,5 +80,12 @@ export interface PortalAPI {
   stopPortal(): Promise<PortalState>;
   openWorkspace(): Promise<void>;
   portalLogReference(): Promise<{ endpoint: string; text: string }>;
+  computerPermissionStatus?(): Promise<ComputerPermissionStatus>;
+  requestComputerPermission?(permission: ComputerPermission): Promise<ComputerPermissionStatus>;
+  onComputerPreview?(callback: (frame: ComputerPreviewFrame | null) => void): () => void;
+  controlComputerPreview?(
+    id: string,
+    action: 'watch' | 'reveal' | 'dismiss' | 'end',
+  ): Promise<void>;
   onPortal(callback: (state: PortalState) => void): () => void;
 }

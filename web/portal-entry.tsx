@@ -1,7 +1,11 @@
 import { VerifyPassword } from './verify-password';
 import { StartupScreen } from '../desktop/renderer/shared/components/startup-screen';
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { HomeAccess, useLetterPrompt } from '../desktop/renderer/shared/components/home-access';
+import {
+  HomeAccess,
+  useHomeRefresh,
+  useLetterPrompt,
+} from '../desktop/renderer/shared/components/home-access';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import {
   PortalError,
@@ -26,7 +30,6 @@ import logo from '../resources/branding/logo.png';
 import logoWhite from '../resources/branding/logo-white.png';
 import welcome from './portal-welcome.module.scss';
 import type { InstallController } from './install';
-import styles from '../desktop/renderer/shared/components/home-access.module.scss';
 
 type Session = Awaited<ReturnType<typeof inspectPortal>>;
 export function PortalEntry({
@@ -52,6 +55,7 @@ export function PortalEntry({
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const flight = useRef<AbortController | null>(null);
+  const verified = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const identity = useRef('');
   const connectionError = (err: unknown) =>
@@ -61,10 +65,13 @@ export function PortalEntry({
     setChecking(true);
     flight.current?.abort();
     const ctrl = (flight.current = new AbortController());
+    let rejected = false;
     try {
-      const next = await inspectPortal(portal, ctrl.signal).catch((err) => {
-        if (err instanceof PortalError && [401, 403, 409].includes(err.status))
+      const next = await inspectPortal(portal, ctrl.signal, session).catch((err) => {
+        if (err instanceof PortalError && [401, 403, 409].includes(err.status)) {
+          rejected = true;
           return inspectPortal(portal, ctrl.signal);
+        }
         throw err;
       });
       if (ctrl.signal.aborted) return;
@@ -73,19 +80,26 @@ export function PortalEntry({
         setReading(false);
         identity.current = id;
       }
+      verified.current?.abort();
+      verified.current = next ? ctrl : null;
       setSession(next);
       setError(undefined);
     } catch (err) {
       if (!ctrl.signal.aborted) {
         setError(connectionError(err));
-        if (!(
+        const transient =
           err instanceof TypeError ||
           (err instanceof DOMException && err.name === 'TimeoutError') ||
-          (err instanceof PortalError && err.status >= 500)
-        ))
+          (err instanceof PortalError &&
+            (err.status === 408 || err.status === 429 || err.status >= 500));
+        if (rejected || !transient) {
+          verified.current?.abort();
+          verified.current = null;
           setSession(undefined);
+        }
       }
     } finally {
+      if (flight.current === ctrl) flight.current = null;
       if (!ctrl.signal.aborted) setChecking(false);
     }
   };
@@ -114,30 +128,39 @@ export function PortalEntry({
       if (failure && ['cancelled', 'invalid', 'changed', 'unavailable'].includes(failure))
         setError(failure === 'cancelled' ? 'cancelled' : 'incomplete');
     });
-    window.addEventListener('focus', update);
-    window.addEventListener('online', update);
     window.addEventListener('pageshow', pageShow);
     return () => {
       flight.current?.abort();
+      verified.current?.abort();
       bc.close();
-      window.removeEventListener('focus', update);
-      window.removeEventListener('online', update);
       window.removeEventListener('pageshow', pageShow);
     };
   }, [portal]);
+  useHomeRefresh({
+    enabled: !busy,
+    waiting: session?.access.stage === 'waiting',
+    retry: !!session && errorKey === 'unavailable',
+    refresh,
+  });
+  const [notice, setNotice] = useState('');
+  const sessionError = session && errorKey === 'unavailable' ? t('sessionRetry') : error;
   useEffect(() => {
-    if (session?.access.stage !== 'waiting') return;
-    const timer = setInterval(() => {
-      if (document.hasFocus() && navigator.onLine) void current.current();
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [session]);
+    if (!session || !sessionError) {
+      setNotice('');
+      return;
+    }
+    setNotice(sessionError);
+    const timer = setTimeout(() => setNotice(''), 4500);
+    return () => clearTimeout(timer);
+  }, [session, sessionError]);
   const action = async () => {
     if (busy) return;
     setBusy(true);
     setChecking(false);
     setError(undefined);
     flight.current?.abort();
+    verified.current?.abort();
+    verified.current = null;
     const ctrl = (flight.current = new AbortController());
     try {
       if (!session) {
@@ -187,19 +210,10 @@ export function PortalEntry({
     return (
       <>
         <VerifyPassword key={session.user} portal={portal} user={session.user} />
-        {error && (
-          <dialog
-            className={styles.screen}
-            ref={(node) => {
-              if (node && !node.open) node.showModal();
-            }}
-            onCancel={(event) => event.preventDefault()}
-          >
-            <section>
-              <p role="alert">{error}</p>
-              <button onClick={() => void refresh()}>{commonText('retry')}</button>
-            </section>
-          </dialog>
+        {notice && (
+          <div className="web-toast" role="alert">
+            {notice}
+          </div>
         )}
         {connection && (
           <WebApp

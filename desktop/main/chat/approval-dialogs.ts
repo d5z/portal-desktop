@@ -5,6 +5,7 @@ import type { ToolApprovalView } from '../../shared/security';
 
 type Pending = {
   view: ToolApprovalView;
+  computer?: ApprovalPrompt['computer'];
   finish: (
     source: 'renderer' | 'aborted' | 'quit' | 'settings-change',
     result: boolean | Error,
@@ -28,11 +29,17 @@ export class ApprovalDialogs {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
     const previous = this.current();
     this.owner = this.endpoint();
-    const { signal, ...fields } = input;
+    const { signal, computer, ...fields } = input;
     return new Promise((resolve, reject) => {
       const abort = () => entry.finish('aborted', new Error(t('approvalCancelled')));
       const entry: Pending = {
-        view: { ...fields, id: randomUUID(), requestedAt: Date.now() },
+        computer,
+        view: {
+          ...fields,
+          ...(computer?.allowTurn ? { canAllowTurn: true } : {}),
+          id: randomUUID(),
+          requestedAt: Date.now(),
+        },
         finish: (source, result) => {
           if (!this.pending.delete(entry)) return;
           signal.removeEventListener('abort', abort);
@@ -61,20 +68,28 @@ export class ApprovalDialogs {
   answer(id: unknown, allowed: unknown) {
     const view = this.current();
     const entry = this.pending.values().next().value;
-    if (!entry || view?.id !== id || typeof allowed !== 'boolean') {
+    const allowTurn = allowed === 'allow-turn' && entry?.computer?.allowTurn;
+    if (!entry || view?.id !== id || (typeof allowed !== 'boolean' && !allowTurn)) {
       this.log?.({ event: 'answer-rejected', pendingId: view?.id });
       throw new Error(t('approvalExpiredOrNoLongerExists'));
     }
     this.log?.({ event: 'answer-received', id, allowed });
-    entry.finish('renderer', allowed);
+    if (allowTurn) allowTurn();
+    entry.finish('renderer', allowed === true || allowed === 'allow-turn');
   }
-  renewScope() {
-    this.current();
+  renewScope(fullAccessRequestId?: string) {
+    const current = this.current();
+    const pending = this.pending.values().next().value;
+    // Only the computer card whose device menu saved full access can release
+    // its own request. Other pending approvals must still be confirmed.
+    const release =
+      current && current.id === fullAccessRequestId && pending?.computer?.followsPortal();
     for (const entry of this.pending) {
-      if (entry.view.livePermissionMode)
+      if (entry.view.livePermissionMode && !(release && entry === pending))
         entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };
     }
-    this.publish(this.current());
+    if (release && pending) pending.finish('renderer', true);
+    else this.publish(this.current());
   }
   cancel(source: 'quit' | 'settings-change') {
     if (!this.pending.size) return;

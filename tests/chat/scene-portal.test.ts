@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ChatScene } from '../../desktop/shared/chat/scenes';
-import { attachmentContextHeading } from '../../desktop/shared/chat/guide';
+import { attachmentContextHeading, fitsInlineGuide } from '../../desktop/shared/chat/guide';
 import type { PortalState } from '../../desktop/shared/host/portal';
 import { composerGuide } from '../../desktop/renderer/chat/services/composer-command-context';
 import { withScenePortal } from '../../desktop/main/chat/scene-portal';
@@ -20,6 +20,184 @@ describe('scene Portal identity', () => {
     message: '',
     logs: [],
   };
+
+  describe('computer approval turn', () => {
+    const request = (scene = a, signal?: AbortSignal) =>
+      new Request('beings://chat/api/chat/stream', {
+        method: 'POST',
+        headers: { 'X-Portal-Scene-Id': scene.scene_id },
+        body: JSON.stringify({ message: 'Check the window', scene_id: 'spoofed' }),
+        signal,
+      });
+
+    it('uses one local identity per validated send and ends it on EOF or reader error', async () => {
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      let current = { ...connection, homeAccountId: 'first' };
+      const proxy = new ChatProxy(
+        () => current,
+        async () =>
+          new Response(
+            new ReadableStream({
+              start: (out) => {
+                stream = out;
+              },
+            }),
+          ),
+        a,
+      );
+      const turn = () => proxy.computerTurn(connection.endpoint, a.scene_id);
+      const pending = proxy.handle(request());
+      expect(turn()).toBeUndefined();
+      const first = await pending;
+      const identity = turn();
+      expect(identity?.aborted).toBe(false);
+      expect(turn()).toBe(identity);
+      expect(proxy.computerTurn(connection.endpoint, 'spoofed')).toBeUndefined();
+      expect(proxy.computerTurn('another', a.scene_id)).toBeUndefined();
+      current = { ...current, homeAccountId: 'second' };
+      expect(turn()).toBeUndefined();
+      stream.close();
+      await first.text();
+      expect(identity?.aborted).toBe(true);
+      current = { ...current, homeAccountId: 'first' };
+      expect(turn()).toBeUndefined();
+
+      const second = await proxy.handle(request());
+      const replacement = turn();
+      expect(replacement).not.toBe(identity);
+      expect(replacement?.aborted).toBe(false);
+      stream.error(new Error('connection lost'));
+      await expect(second.text()).rejects.toThrow('connection lost');
+      expect(replacement?.aborted).toBe(true);
+      expect(turn()).toBeUndefined();
+    });
+
+    it('never revives a superseded grant and leaves other rooms and streams alone', async () => {
+      const proxy = new ChatProxy(
+        () => connection,
+        async () => new Response(new ReadableStream()),
+        a,
+        (id) => (id === b.scene_id ? b : undefined),
+      );
+      const turn = (scene = a) => proxy.computerTurn(connection.endpoint, scene.scene_id);
+      const first = await proxy.handle(request());
+      const initial = turn();
+      const other = await proxy.handle(request(b));
+      const independent = turn(b);
+      expect(turn()).toBe(initial);
+      expect(initial?.aborted).toBe(false);
+      const second = proxy.handle(request());
+      expect(initial?.aborted).toBe(true);
+      expect(turn()).toBeUndefined();
+      const overlap = await second;
+      expect(turn()).toBeUndefined();
+      await overlap.body!.cancel();
+      expect(turn()).toBeUndefined();
+      expect(turn(b)).toBe(independent);
+      expect(independent?.aborted).toBe(false);
+      await first.body!.cancel();
+      proxy.abortAll();
+      expect(independent?.aborted).toBe(true);
+      await other.body!.cancel();
+    });
+
+    it('revokes only the computer grant when a reply completes before the stream', async () => {
+      const proxy = new ChatProxy(
+        () => connection,
+        async (url) =>
+          String(url).includes('/history')
+            ? Response.json({
+                messages: [
+                  { role: 'user', scene_id: a.scene_id, seq: 9, content: 'Check the window' },
+                ],
+              })
+            : new Response(new ReadableStream()),
+        a,
+      );
+      const response = await proxy.handle(request());
+      const grant = proxy.computerTurn(connection.endpoint, a.scene_id);
+      proxy.endComputerTurn('other', a.scene_id);
+      proxy.endComputerTurn(connection.endpoint, b.scene_id);
+      expect(grant?.aborted).toBe(false);
+      proxy.endComputerTurn(connection.endpoint, a.scene_id);
+      expect(grant?.aborted).toBe(true);
+      expect(proxy.computerTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+      expect(proxy.sending).toBe(true);
+      expect(
+        await proxy.workChatSource(
+          connection.endpoint,
+          a.scene_id,
+          undefined,
+          new AbortController().signal,
+        ),
+      ).toEqual({ sceneId: a.scene_id, seq: 9 });
+      await response.body!.cancel();
+    });
+
+    it('treats a send still being prepared as an overlap even when it validates last', async () => {
+      const proxy = new ChatProxy(
+        () => connection,
+        async () => new Response(new ReadableStream()),
+        a,
+      );
+      const turn = () => proxy.computerTurn(connection.endpoint, a.scene_id);
+      const slow = request();
+      let resume!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const read = slow.arrayBuffer.bind(slow);
+      vi.spyOn(slow, 'arrayBuffer').mockImplementation(async () => {
+        await gate;
+        return read();
+      });
+      const pending = proxy.handle(slow);
+      const latest = await proxy.handle(request());
+      expect(turn()).toBeUndefined();
+      resume();
+      const original = await pending;
+      expect(turn()).toBeUndefined();
+      await latest.body!.cancel();
+      expect(turn()).toBeUndefined();
+      await original.body!.cancel();
+    });
+
+    it('ends on request abort or response cancellation, including during overlap', async () => {
+      const proxy = new ChatProxy(
+        () => connection,
+        async () => new Response(new ReadableStream()),
+        a,
+      );
+      const turn = () => proxy.computerTurn(connection.endpoint, a.scene_id);
+      const controller = new AbortController();
+      const first = await proxy.handle(request(a, controller.signal));
+      const identity = turn();
+      controller.abort();
+      expect(identity?.aborted).toBe(true);
+      expect(turn()).toBeUndefined();
+      await first.body!.cancel();
+      const second = await proxy.handle(request());
+      const third = await proxy.handle(request());
+      expect(turn()).toBeUndefined();
+      await second.body!.cancel();
+      const active = turn();
+      expect(active?.aborted).toBe(false);
+      await third.body!.cancel();
+      expect(active?.aborted).toBe(true);
+      expect(turn()).toBeUndefined();
+    });
+
+    it.each([202, 409])('retires the permission scope on HTTP %s', async (status) => {
+      const proxy = new ChatProxy(
+        () => connection,
+        async () => new Response('receipt', { status }),
+        a,
+      );
+      const response = await proxy.handle(request());
+      expect(proxy.computerTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+      expect(await response.text()).toBe('receipt');
+    });
+  });
 
   it('validates Heart image blocks before forwarding the native content body', async () => {
     const proxy = new ChatProxy(() => connection, async (_url, init) =>
@@ -207,6 +385,47 @@ describe('scene Portal identity', () => {
       await stream.body!.cancel();
     },
   );
+
+  it.each(['', '/subagent '])('keeps %scomputer use routing in the outgoing guide even when attachments are paged', async prefix => {
+    const proxy = new ChatProxy(
+      () => connection,
+      async (_url, init) => Response.json(JSON.parse(String(init?.body))),
+      () => withScenePortal(a, { ...portal, portalName: '测'.repeat(128), phase: 'running' }, connection.endpoint),
+      undefined, true,
+    );
+    const send = async (message: string, guide: string) => {
+      const response = await proxy.handle(new Request('beings://chat/api/chat/stream', {
+        method: 'POST', body: JSON.stringify({ message, scene_meta:{guide} }),
+      }));
+      const body = await response.json();
+      expect(body.message).toBe(message);
+      expect(fitsInlineGuide(body.scene_meta.guide)).toBe(true);
+      return body.scene_meta.guide as string;
+    };
+    const message = prefix + '/computer use 在后台查看 Chrome';
+    const guide = composerGuide(message, false);
+    const check = (sent: string) => {
+      expect(sent).toContain(guide.split('\n', 1)[0]);
+      expect(sent).toContain('operation=computer.batch');
+      expect(sent).toContain('snapshot.elements');
+      expect(sent).toContain('action.draftStatus');
+      expect(sent.includes('portal_client capability=computer')).toBe(!prefix);
+      expect(sent.includes('内置 Pi 子任务')).toBe(Boolean(prefix));
+    };
+    const plain = await send(message, guide);
+    check(plain);
+    expect(plain).toContain('text_mismatch');
+    expect(plain).not.toContain('scene.context');
+    const large = guide + '\n' + attachmentContextHeading + '\n' + '附件正文'.repeat(500);
+    const paged = await send(message, large);
+    check(paged);
+    expect(paged).not.toContain('附件正文');
+    const id = /"id":"([^"]+)"/.exec(paged)![1];
+    expect(JSON.parse(proxy.sceneContext(connection.endpoint, a.scene_id, id)).text).toBe(large);
+    const quoted = await send('查看附件', attachmentContextHeading + '\n' + large);
+    expect(quoted).not.toContain('portal_computer');
+    expect(await send('继续', '')).not.toContain('portal_computer');
+  });
 
   it('sends changed guides per room, resets transient instructions and retries failed changes', async () => {
     let current = a;

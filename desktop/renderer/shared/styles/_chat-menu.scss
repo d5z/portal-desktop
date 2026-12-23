@@ -1,7 +1,7 @@
 // Keep text behind a floating panel from showing through a translucent theme.
-@mixin opaque-surface {
+@mixin opaque-surface($surface: var(--chat-menu-surface)) {
   background-color: var(--neutral-raised, Canvas);
-  background-image: linear-gradient(var(--chat-menu-surface), var(--chat-menu-surface));
+  background-image: linear-gradient($surface, $surface);
 }
 
 @mixin surface(
@@ -15,7 +15,7 @@
   box-shadow: $shadow;
 }
 
-@mixin action-row {
+@mixin action-row($radius: var(--chat-menu-row-radius, var(--radius-sm))) {
   display: flex;
   align-items: center;
   gap: var(--space-sm, 8px);
@@ -23,7 +23,7 @@
   min-height: 32px;
   padding: 6px var(--space-sm, 8px);
   border: 0;
-  border-radius: var(--chat-menu-row-radius, var(--radius-sm));
+  border-radius: $radius;
   background: transparent;
   color: var(--chat-ink, var(--text));
   font: 400 var(--chat-ui-text-size, 13px)/var(--chat-ui-line-height, 20px)

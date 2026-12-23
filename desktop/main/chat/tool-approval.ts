@@ -19,6 +19,8 @@ export interface ApprovalPrompt {
   isolation?: string;
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
+  // Supplied only by the native computer capability. Never forwarded over IPC.
+  computer?: { allowTurn?(): void; followsPortal(): boolean };
   livePermissionMode?: boolean;
   focusDialog?: boolean;
 }

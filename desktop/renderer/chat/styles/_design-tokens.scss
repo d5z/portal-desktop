@@ -42,8 +42,10 @@
   --chat-queue-thumbnail-size: 24px;
   --chat-queue-preview-width: 432px;
   --chat-queue-max-height: 30dvh;
-  --chat-composer-primary-surface: var(--chat-sent);
-  --chat-composer-primary-foreground: var(--chat-sent-foreground);
+
+  // Keep high-contrast action fills separate from large reading surfaces.
+  --chat-composer-primary-surface: var(--dialogue-primary);
+  --chat-composer-primary-foreground: var(--dialogue-on-primary);
   --chat-turn-gap: 18px;
   --chat-message-group-gap: var(--space-lg);
   --chat-message-sequence-gap: var(--space-sm);

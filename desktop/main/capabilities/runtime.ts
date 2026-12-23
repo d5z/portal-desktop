@@ -8,20 +8,25 @@ import type {
 export interface InvocationContext {
   readonly endpoint: string;
   readonly sceneId?: string;
+  readonly taskId?: string;
   readonly generation: number;
   readonly signal: AbortSignal;
   readonly caller: 'heart' | 'subagent';
 }
+
+// A domain that supplies its own confirmation UI may skip it only when the
+// trusted policy has explicitly granted full access for this invocation.
+export type ExecutionContext = InvocationContext & { readonly fullAccess: boolean };
 
 export type Effect = 'discover' | 'read' | 'write' | 'execute' | 'destructive';
 export interface Invocation {
   operation: string;
   effect: Effect;
   input?: unknown;
-  businessConfirmation?: boolean;
+  businessConfirmation?: boolean | 'domain';
   timeout?: number | 'interactive';
   timeoutMessage?: string;
-  execute(context: InvocationContext): Promise<string>;
+  execute(context: ExecutionContext): Promise<string>;
 }
 export interface Capability {
   name: string;
@@ -36,7 +41,7 @@ export interface CapabilityPlan {
   operation: string;
   effect: Effect;
   input?: unknown;
-  businessConfirmation: boolean;
+  businessConfirmation: boolean | 'domain';
   allowExec: boolean;
   supervised: boolean;
 }
@@ -46,9 +51,10 @@ type Operation = Pick<Invocation, 'effect' | 'timeout' | 'businessConfirmation'>
   inputSchema: SchemaObject;
   example?: Record<string, unknown>;
   idField?: string;
+  requiresExecution?(input: Record<string, unknown>): boolean;
   execute(
     input: Record<string, unknown>,
-    context: InvocationContext,
+    context: ExecutionContext,
   ): Promise<string | CapabilityReceipt>;
 };
 const validator = new Ajv({ ownProperties: true });
@@ -124,7 +130,7 @@ export function defineCapability(
       return {
         operation,
         input,
-        effect: action.effect,
+        effect: action.requiresExecution?.(input) ? 'execute' : action.effect,
         timeout: action.timeout,
         businessConfirmation: action.businessConfirmation,
         execute: async (context) => {
@@ -140,13 +146,19 @@ export class ClientCapabilityRuntime {
   private readonly registry = new Map<string, Capability>();
   constructor(
     capabilities: Capability[],
-    private readonly authorize: (context: InvocationContext, plan: CapabilityPlan) => Promise<void>,
+    private readonly authorize: (
+      context: InvocationContext,
+      plan: CapabilityPlan,
+    ) => Promise<void | 'full-access'>,
   ) {
     for (const capability of capabilities) {
       if (!/^[a-z][a-z0-9_-]{0,63}$/.test(capability.name) || this.registry.has(capability.name))
         throw new Error('Invalid or duplicate capability: ' + capability.name);
       this.registry.set(capability.name, capability);
     }
+  }
+  has(name: string) {
+    return this.registry.has(name);
   }
   async invoke(call: CapabilityCall, context: InvocationContext) {
     const visible = (capability: Capability) =>
@@ -159,7 +171,10 @@ export class ClientCapabilityRuntime {
         tools: Object.fromEntries(available.map((c) => [c.name, c.tool ?? 'portal_client'])),
         services: Object.fromEntries(available.map((c) => [c.name, c.description])),
         usage:
-          'Follow tools[capability]. For portal_client use {capability} for actions, {capability, operation:"group.action.help"} for inputSchema and toolExample, then {capability, operation:"group.action", input:{...}}.',
+          'Follow tools[capability]. For portal_client use {capability} for actions, {capability, operation:"group.action.help"} for inputSchema and toolExample, then {capability, operation:"group.action", input:{...}}.' +
+          (context.caller === 'heart' && available.some((c) => c.name === 'computer')
+            ? ' If only portal_client is exposed, use capability=computer with the same computer.* operations.'
+            : ''),
       });
     }
     const provider = this.registry.get(call.capability);
@@ -177,7 +192,7 @@ export class ClientCapabilityRuntime {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     });
     const run = async () => {
-      await this.authorize(context, {
+      const decision = await this.authorize(context, {
         capability: provider.name,
         tool: provider.tool ?? 'portal_client',
         operation,
@@ -203,7 +218,7 @@ export class ClientCapabilityRuntime {
           );
         }, timeout);
       }
-      return invocation.execute({ ...context, signal });
+      return invocation.execute({ ...context, signal, fullAccess: decision === 'full-access' });
     };
     try {
       return await Promise.race([stopped, run()]);

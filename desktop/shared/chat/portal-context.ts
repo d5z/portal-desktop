@@ -28,5 +28,5 @@ export function portalGuide(scene: ChatScene): string {
   const { portal_name, portal_status } = scene.scene_meta;
   const portal = portal_name ? label(portal_name) : '未确认';
   const status = portal_status ? states[portal_status] : '未确认';
-  return `本机 Portal ${portal}（${status}）。工具入口 portal_client {"operation":"/help"}，${connectorGuide}`;
+  return `本机 Portal ${portal}（${status}）。工具目录 portal_client {"operation":"/help"}，${connectorGuide}`;
 }

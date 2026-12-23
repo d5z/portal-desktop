@@ -2,6 +2,7 @@
 import { t } from '../../locales/chat';
 import { marked } from 'marked';
 import { isBeingThemeDraft, type BeingThemeProposal } from '../../../shared/theme';
+import { computerUseGuide, delegatedComputerUseGuide } from '../../../shared/chat/computer-use';
 import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
 import { intelligentUIGuide } from '../../shared/intelligent-ui/context';
 import { workCommandHint, workPageHint, workPromptStages } from '../../../shared/work/prompts';
@@ -162,7 +163,7 @@ export function composerGuide(
   themeDraftPrompt?: string,
   sceneHasWork = false,
 ): string {
-  const { commands } = parseComposerCommands(text);
+  const { commands, rest } = parseComposerCommands(text);
   const context: string[] = [];
   if (commands.includes('scene'))
     context.push(
@@ -219,8 +220,12 @@ export function composerGuide(
         : workCommandHint,
     );
   }
-  if (commands.includes('computer'))
+  if (commands.includes('computer-use')) {
+    if (rest.trim())
+      context.unshift(commands.includes('subagent') ? delegatedComputerUseGuide : computerUseGuide);
+  } else if (commands.includes('cloud')) {
     context.push('云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');
+  }
   if (commands.includes('doc'))
     context.push('HTML / Markdown 文档指南 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3');
   if (commands.includes('image'))

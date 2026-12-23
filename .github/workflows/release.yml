@@ -8,6 +8,10 @@ on:
         description: 'Retry a tag build using its original, preflight-verified push run ID'
         required: true
         type: string
+      use_macos_26:
+        description: 'Use macos-26 for Apple Silicon when macos-15 runners are unavailable'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -95,7 +99,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.use_macos_26 && matrix.target == 'macos-arm64' && 'macos-26' || matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}
@@ -169,6 +173,15 @@ jobs:
           node tests/windows/windows-sandbox-cancellation-native.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/portal/portal-permissions-native.mjs
+      - name: Verify the development Electron host for macOS Portal tests
+        if: runner.os == 'macOS' && needs.preflight.outputs.publish == 'false'
+        run: |
+          # The parent check uses the test Electron, not the packaged Being.app.
+          electron=node_modules/electron/dist/Electron.app
+          if ! codesign --verify --strict "$electron"; then
+            codesign --force --deep --sign - "$electron"
+          fi
+          codesign --verify --strict --verbose=2 "$electron"
       - run: pnpm test
       - run: node tests/work/work-electron.mjs --work-fallback
       - run: node tests/work/work-plugin-install-electron.mjs
@@ -185,6 +198,17 @@ jobs:
         env:
           PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: '1'
         run: pnpm exec vitest run tests/updates/runtime-update-native.test.ts
+      - name: Use the dual-attribution resource test for an RC 5 retry
+        if: github.event_name == 'workflow_dispatch' && needs.preflight.outputs.tag == 'v0.1.22-rc.5'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the verifier comes from the workflow revision. The app was built from the original tag.
+          test_file=tests/updates/packaged-resources.mjs
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/$test_file?ref=$GITHUB_SHA" > "$test_file"
+          test -s "$test_file"
       - name: Verify packaged resources, PDF image decoders and cloud computer frame
         run: node tests/updates/packaged-resources.mjs
       - name: Verify packaged Node runtime and plugin host without system Node

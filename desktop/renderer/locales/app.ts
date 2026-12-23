@@ -132,6 +132,18 @@ export const messages = {
   approvalTimeoutSeconds: { en: 'Timeout {seconds}s', zh: '超时 {seconds} 秒' },
   approvalParameters: { en: 'View full parameters', zh: '查看完整参数' },
   devicePermissions: { en: 'Always allow on this device…', zh: '此设备始终允许…' },
+  allowComputerTurn: { en: 'Allow for this turn', zh: '本轮操作始终允许' },
+  allowComputerTask: { en: 'Allow for this subagent task', zh: '本次子代理任务始终允许' },
+  computerTurnAllowed: { en: 'Allowed for this turn', zh: '已允许本轮操作' },
+  computerTaskAllowed: { en: 'Allowed for this subagent task', zh: '已允许本次子代理任务' },
+  computerTurnScope: {
+    en: 'Turn access lets only the requesting agent read apps, take screenshots and control this computer until this turn ends. Portal settings stay unchanged.',
+    zh: '本轮授权仅允许当前智能体读取应用、获取窗口截图和操作电脑。本轮结束即失效，不更改 Portal 设置。',
+  },
+  computerTaskScope: {
+    en: 'Task access lets only the requesting subagent read apps, take screenshots and control this computer until this task ends. Portal settings stay unchanged.',
+    zh: '任务授权仅允许发起请求的子代理读取应用、获取窗口截图和操作电脑。本次任务结束即失效，不更改 Portal 设置。',
+  },
   approvalWaiting: { en: 'Waiting for approval', zh: '等待审批' },
   approvalWaitForever: {
     en: 'The task waits until you approve or deny this request.',
@@ -389,8 +401,8 @@ export const messages = {
   },
   allowCommandExecution: { en: 'Allow command execution', zh: '允许命令执行' },
   permissionScope: {
-    en: 'Controls shell commands and starting or continuing tasks. Work help and file tools have separate permissions.',
-    zh: '控制命令和任务执行。事项帮助和文件工具有各自的权限规则。',
+    en: 'Controls shell commands, task execution and app actions such as clicking and typing. Work help and file tools have separate permissions.',
+    zh: '控制命令、任务执行和点击、输入等应用操作。事项帮助和文件工具有各自的权限规则。',
   },
   enableKitsAndCustomTools: { en: 'Enable Kits and custom tools', zh: '启用 Kits 与自定义工具' },
   allowInstalledExtensionsAndTools: {
@@ -430,7 +442,6 @@ export const messages = {
   unassigned: { en: 'Unassigned', zh: '未分配' },
   clearShortcutForLabel: { en: 'Clear shortcut for {label}', zh: '取消「{label}」的快捷键绑定' },
   clearedLabel: { en: 'Cleared “{label}”.', zh: '已取消「{label}」的快捷键绑定。' },
-  clear: { en: 'Clear', zh: '取消绑定' },
   restoreDefaultShortcutForLabel: {
     en: 'Restore default shortcut for {label}',
     zh: '恢复{label}的默认快捷键',

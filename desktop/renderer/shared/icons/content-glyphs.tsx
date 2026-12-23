@@ -323,14 +323,9 @@ export const contentGlyphs = {
       </>
     ),
   },
-  'composer-computer': {
+  'composer-cloud': {
     viewBox: '0 0 24 24',
-    content: (
-      <>
-        <rect x="3" y="3" width="18" height="13" rx="2" />
-        <path d="M12 16v5M8 21h8" />
-      </>
-    ),
+    content: <path d="M7 19a5 5 0 0 1-1-9.9 6.5 6.5 0 0 1 12.7 1.1A4.5 4.5 0 0 1 18 19Z" />,
   },
   'permission-read': {
     viewBox: '0 0 24 24',

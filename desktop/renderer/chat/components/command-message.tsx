@@ -3,6 +3,7 @@ import { memo, type ComponentProps } from 'react';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import {
   availableComposerCommands,
+  composerCommandSource,
   feedbackCommandDraft,
   parseComposerCommands,
 } from '../models/composer-commands';
@@ -14,7 +15,7 @@ function commandContent(text: string, feedback = false) {
   const notes = feedback ? feedbackCommandDraft(clean) : undefined;
   const parsed =
     notes === undefined
-      ? parseComposerCommands(clean)
+      ? parseComposerCommands(clean, 'history')
       : { commands: ['feed' as const], rest: notes };
   const labels = parsed.commands.length ? (
     <span className="message-command-labels" data-with-body={!!parsed.rest.trim() || undefined}>
@@ -23,7 +24,12 @@ function commandContent(text: string, feedback = false) {
           (command) => command.id === id,
         )!;
         return (
-          <span key={id} className="message-command-token" data-command={id} title={`/${id}`}>
+          <span
+            key={id}
+            className="message-command-token"
+            data-command={id}
+            title={composerCommandSource(id)}
+          >
             <ComposerMenuIcon chat kind={id} />
             <span>{command.label}</span>
           </span>
