@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { preview } from 'vite';
 import { chromium } from 'playwright';
+import { checkChatTooltip } from './support/chat-tooltip.mjs';
 
 const server = await preview({ configFile: 'vite.web.config.mjs', preview: { host: '127.0.0.1', port: 0 } });
 let browser;
@@ -187,6 +188,8 @@ try {
       });
       assert.ok(lastMessage <= composer.top, 'The final reply is visible above the composer at the bottom of the transcript');
       await page.screenshot({ path: `test-results/web-styles-${width}-${preset}.png` });
+      await checkChatTooltip(frame, frame.locator('.composer-add-trigger'));
+      await page.mouse.move(0, 0);
     }
     if (width <= 760) {
       await page.locator('.mobile-menu-trigger').click();

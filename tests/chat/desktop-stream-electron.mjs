@@ -7,6 +7,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clickWhenPointerReady, desktopExecutable, waitForChatReady } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { checkChatTooltip } from '../support/chat-tooltip.mjs';
 
 const profile = await mkdtemp(path.join(os.tmpdir(), 'town-stream-'));
 const output = 'output/playwright/desktop-stream';
@@ -241,9 +242,14 @@ try {
   assert.equal(await reply.count(), 1);
   assert.equal(await panel.locator('.run-activity.running,.thinking-dots').count(), 0);
   await capture('02-completed');
+  const question = panel.locator('.message.user').last();
+  await question.locator('.message-bubble-body').hover();
+  await checkChatTooltip(page, question.getByRole('button', { name: '复制正文', exact: true }));
   const body = reply.locator('.message-bubble-body');
   await body.hover();
-  await reply.getByRole('button', { name: '复制正文', exact: true }).click();
+  const copyButton = reply.getByRole('button', { name: '复制正文', exact: true });
+  await checkChatTooltip(page, copyButton);
+  await copyButton.click();
   const copied = () => app.evaluate(() => globalThis.lastCopy);
   for (let i = 0; i < 50 && !(await copied()); i++) await delay(20);
   assert.equal(await copied(), answer);
