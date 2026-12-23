@@ -3,7 +3,7 @@ import { sendDesktopEvent } from './events';
 import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { nativeResource } from './resources';
+import { macWindowModule, nativeResource } from './resources';
 import { CLIENT_NAME, systemIcon } from './branding';
 import { windowPresentation } from './window-presentation';
 import { floatingComposerWindow } from './floating-composer';
@@ -30,7 +30,7 @@ export function createMainWindow(options: MainWindowOptions) {
       : {}),
   });
   if (process.platform === 'darwin' && existsSync(nativeResource('macos-window.node'))) {
-    const { layoutWindowButtons } = require(nativeResource('macos-window.node'));
+    const { layoutWindowButtons } = macWindowModule();
     const layoutButtons = () => {
       if (!window.isFullScreen()) layoutWindowButtons(window.getNativeWindowHandle());
     };

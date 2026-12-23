@@ -4,9 +4,11 @@ import path from 'node:path';
 import { portalSource } from './portal-source.mjs';
 import { checkPortalCapabilities } from './portal-capabilities.mjs';
 import prepareWindowsFileOps from './prepare-windows-file-ops.mjs';
+import { preparePortalComputer } from './prepare-portal-computer.mjs';
 
 // Development and packaging start from the same freshly generated public files.
 prepareWindowsFileOps();
+await preparePortalComputer();
 await rm('desktop/generated', { recursive: true, force: true });
 await Promise.all([import('./build-chat.mjs'), import('./build-home-viewer.mjs'), import('./build-dsh-host.mjs')]);
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 const assets = await standaloneChat();
+const desktopAssets = await standaloneChat(undefined, { inspectSession: true });
 const sends = [], history = [];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -17,6 +18,14 @@ const server = createServer(async (req, res) => {
     history.push({ seq: history.length + 1, role: 'assistant', scene_id: 'commands', content: '已收到' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     return res.end('event: content_block_delta\ndata: {"delta":{"text":"已收到"}}\n\nevent: message_stop\ndata: {}\n\n');
+  }
+  if (url.pathname === '/desktop.html') {
+    res.setHeader('Content-Type', 'text/html');
+    return res.end(desktopAssets.get('/chat.html').toString().replaceAll('/chat.', '/desktop.'));
+  }
+  if (url.pathname === '/desktop.js' || url.pathname === '/desktop.css') {
+    res.setHeader('Content-Type', url.pathname.endsWith('.js') ? 'text/javascript' : 'text/css');
+    return res.end(desktopAssets.get(url.pathname.replace('/desktop.', '/chat.')));
   }
   if (assets.has(url.pathname)) { res.setHeader('Content-Type', url.pathname.endsWith('.js') ? 'text/javascript' : url.pathname.endsWith('.css') ? 'text/css' : 'text/html'); return res.end(assets.get(url.pathname)); }
   return json({ sbs_enabled: false, being_name: 'Fixture', presets: [] });
@@ -85,15 +94,21 @@ try {
   await input.fill('生成表格');
   await page.getByRole('button', { name: '添加附件和工具' }).click();
   await page.getByRole('menuitem', { name: /使用云电脑/ }).click();
-  assert.equal(await input.locator('[data-command=computer]').textContent(), '使用云电脑');
+  assert.equal(await input.locator('[data-command=cloud]').textContent(), '使用云电脑');
   assert.ok((await input.textContent()).endsWith('生成表格'));
   await sent(3);
-  assert.ok(sends[3].message.startsWith('/computer 生成表格'));
+  assert.equal(sends[3].message, '/cloud 生成表格');
+  assert.equal(await bubbles.nth(3).locator('[data-command=cloud]').getAttribute('title'), '/cloud');
+  assert.doesNotMatch(sends[3].scene_meta.guide, /portal_computer/);
   assert.ok(sends[3].scene_meta.guide.includes('https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg'));
   await input.fill('/云电脑');
   assert.equal(await picker.getByRole('option').count(), 1);
   await input.press('Tab');
-  assert.equal(await input.locator('[data-command=computer]').textContent(), '使用云电脑');
+  assert.equal(await input.locator('[data-command=cloud]').textContent(), '使用云电脑');
+  assert.equal(await input.locator('[data-command=cloud]').getAttribute('title'), '/cloud');
+  await input.fill('/clo');
+  await picker.getByRole('option', { name: '使用云电脑' }).click();
+  await input.locator('[data-command=cloud][title="/cloud"]').waitFor();
   // Labels remain part of the editable document and serialize as slash commands.
   await input.fill('/ui ');
   await input.locator('[data-command=ui]').waitFor();
@@ -136,6 +151,8 @@ try {
   await input.press('Enter');
   assert.equal(sends.length, 4);
   await input.dispatchEvent('compositionend');
+  await input.fill('/computer us');
+  assert.equal(await picker.count(), 0, 'Web does not suggest local Computer use');
   await input.fill('');
   await page.reload();
   await bubbles.nth(3).waitFor();
@@ -185,6 +202,75 @@ try {
     }
     await page.keyboard.press('Escape');
   }
+  const desktop = await browser.newPage({ viewport: { width: 860, height: 700 } });
+  desktop.on('pageerror', error => errors.push(error.message));
+  await desktop.addInitScript(() => {
+    const request = window.fetch;
+    window.fetch = (url, init) => request(String(url).replace('beings://chat/', '/'), init);
+  });
+  const desktopUrl = new URL('/desktop.html', page.url());
+  desktopUrl.searchParams.set('desktop_probe', '1');
+  desktopUrl.searchParams.set('scene_id', 'commands');
+  history.push({ seq: history.length + 1, role: 'user', scene_id: 'commands', content: '/computer 旧版云端任务' });
+  await desktop.goto(desktopUrl.href);
+  const previous = desktop.locator('.message.user').filter({ hasText: '旧版云端任务' });
+  await previous.locator('[data-command=cloud][title="/cloud"]').waitFor();
+  const desktopInput = desktop.getByRole('textbox', { name: '消息输入框' });
+  const desktopPicker = desktop.getByRole('listbox', { name: '斜杠功能' });
+  await desktopInput.pressSequentially('/computer');
+  assert.deepEqual(await desktopPicker.locator('strong').allTextContents(), ['本机操作']);
+  await desktopInput.pressSequentially(' us');
+  await desktopPicker.getByRole('option', { name: '本机操作' }).waitFor();
+  await desktopInput.press('e');
+  await desktopInput.locator('[data-command=computer-use]').waitFor();
+  assert.equal(await desktopPicker.count(), 0);
+  await desktopInput.press('Enter');
+  const help = desktop.getByRole('dialog', { name: '本机操作' });
+  await help.getByText(/启动 Portal/).waitFor();
+  await help.getByText(/最多 8 步合并为一次请求/).waitFor();
+  await help.getByText(/批量操作默认不发截图.*最后一步/).waitFor();
+  await help.getByText(/后台操作.*操作需要焦点.*自动切到目标窗口/).waitFor();
+  await help.getByText(/查看应用/).waitFor();
+  await help.getByText(/\/subagent \/computer use/).waitFor();
+  await help.getByText(/沿用 Portal 权限.*每次询问.*完全访问/).waitFor();
+  await desktop.screenshot({ animations:'disabled',path:'test-results/portal-computer-help.png' });
+  await desktop.setViewportSize({width:320,height:520});
+  const bounds=await help.boundingBox();
+  assert.ok(bounds.x>=0 && bounds.x+ bounds.width<=320 && bounds.y>=0 && bounds.y+bounds.height<=520);
+  assert.ok(Math.abs(bounds.x + bounds.width/2 - 160) <= 1 && Math.abs(bounds.y + bounds.height/2 - 260) <= 1);
+  await desktop.setViewportSize({width:860,height:700});
+  assert.equal(sends.length, 4, 'Bare Computer use opens local instructions without sending');
+  await help.getByRole('button', { name: '关闭' }).click();
+  await desktopInput.fill('查看当前标签页');
+  await desktop.getByRole('button', { name: '添加附件和工具' }).click();
+  await desktop.getByRole('menuitem', { name: '本机操作' }).click();
+  await desktopInput.locator('[data-command=computer-use]').waitFor();
+  await Promise.all([
+    desktop.waitForResponse(response => response.url().endsWith('/api/chat/stream')),
+    desktopInput.press('Enter'),
+  ]);
+  assert.equal(sends[4].message, '/computer use 查看当前标签页');
+  assert.match(sends[4].scene_meta.guide, /portal_computer/);
+  assert.match(sends[4].scene_meta.guide, /portal_client capability=computer operation=computer\.batch/);
+  assert.doesNotMatch(sends[4].scene_meta.guide, /云电脑指南/);
+  const computerMessage = desktop.locator('.message.user').filter({ hasText: '查看当前标签页' });
+  assert.equal(await computerMessage.locator('[data-command=computer-use]').textContent(), '本机操作');
+  assert.doesNotMatch(await computerMessage.innerText(), /portal_computer/);
+  await desktopInput.fill('/subagent /computer use 查看测试窗口');
+  await desktopInput.locator('[data-command=subagent]').waitFor();
+  await desktopInput.locator('[data-command=computer-use]').waitFor();
+  await Promise.all([
+    desktop.waitForResponse(response => response.url().endsWith('/api/chat/stream')),
+    desktopInput.press('Enter'),
+  ]);
+  assert.equal(sends[5].message, '/subagent /computer use 查看测试窗口');
+  assert.match(sends[5].scene_meta.guide, /内置 Pi 子任务/);
+  for (const { scene_meta } of sends.slice(4, 6)) {
+    assert.match(scene_meta.guide, /operation=computer\.batch/);
+    assert.match(scene_meta.guide, /if_empty:true/);
+    assert.match(scene_meta.guide, /勿重跑整批/);
+  }
+  assert.doesNotMatch(sends[5].scene_meta.guide, /portal_client capability=computer/);
   assert.deepEqual(errors, []);
-  console.log('PASS: slash keyboard/pointer selection, Chinese filtering, IME, + menu, transport context, clean restored bubbles and responsive layout.');
+  console.log('PASS: slash keyboard/pointer selection, Chinese filtering, IME, + menu, transport context, responsive layout and desktop-only Computer use help and sending.');
 } finally { await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

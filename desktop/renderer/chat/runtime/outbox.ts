@@ -21,6 +21,7 @@ import type {
   Message,
 } from '../models/chat';
 import type { MessageScene } from '../../shared/models/chat-activity';
+import { computerUseError } from './composer-draft';
 import { SceneQueueStore, type SavedSceneSend } from './queue';
 import type { ActiveStream } from './recovery';
 import type { SceneSession } from './types';
@@ -182,6 +183,12 @@ export function createSceneOutbox(
         return false;
       queued.claimed = true;
       try {
+        const error = computerUseError(text, state);
+        if (error) {
+          entry.message.queueNotice = error;
+          entry.message.queueNoticeTone = 'error';
+          return false;
+        }
         // Removing /feed must also remove the reply schema when the queue drains or reloads.
         const sendOptions =
           entry.sendOptions?.feedbackDraftId && feedbackCommandDraft(text) === undefined
@@ -692,7 +699,17 @@ export function createSceneOutbox(
         continue;
       }
       const target = sessionFor(row.scene);
-      const entry = target.runtime.stageQueuedSend(row.text, row.files, row.sendOptions);
+      let text = row.text;
+      if (!row.commandVersion) {
+        const { prefix, rest } = parseComposerCommands(text, 'legacy-queue');
+        text = prefix.replace(/\/computer(?=\s|$)/giu, '/cloud') + rest;
+        // Reconcile uncertain sends against the original Heart message.
+        if (row.phase !== 'sending') {
+          row.text = text;
+          row.commandVersion = 2;
+        }
+      }
+      const entry = target.runtime.stageQueuedSend(text, row.files, row.sendOptions);
 
       if (!entry) continue;
       entry.message.createdAt = row.createdAt;
@@ -817,6 +834,7 @@ export function createSceneOutbox(
           endpoint: queueStore.endpoint,
           scene: { ...target.local.currentScene },
           text: entry.text,
+          commandVersion: 2,
           files: entry.files,
           createdAt: entry.message.createdAt || Date.now(),
           order: (tail?.order ?? tail?.createdAt ?? -1) + 1,

@@ -51,3 +51,35 @@ it('requires a fresh decision on scope change and releases cancelled callers', a
   await expect(second).rejects.toThrow();
   expect(dialogs.current()).toBeNull();
 });
+
+it('accepts a temporary grant only on the exact trusted computer request', async () => {
+  const dialogs = new ApprovalDialogs(() => {});
+  const spoofed = dialogs.request({ ...prompt(), tool: 'portal_computer' });
+  const id = dialogs.current()!.id;
+  expect(() => dialogs.answer(id, 'allow-turn')).toThrow();
+  dialogs.answer(id, false);
+  expect(await spoofed).toBe(false);
+  const allowTurn = vi.fn();
+  const approved = dialogs.request({ ...prompt(), computer: { allowTurn, followsPortal: () => true } });
+  expect(dialogs.current()?.canAllowTurn).toBe(true);
+  expect(dialogs.current()).not.toHaveProperty('computer');
+  expect(() => dialogs.answer(id, 'allow-turn')).toThrow();
+  dialogs.answer(dialogs.current()!.id, 'allow-turn');
+  expect(await approved).toBe(true);
+  expect(allowTurn).toHaveBeenCalledOnce();
+});
+
+it('saving full access releases only the matching computer operation when its executor follows Portal', async () => {
+  const dialogs = new ApprovalDialogs(() => {});
+  const first = dialogs.request({ ...prompt(), computer: { followsPortal: () => true } });
+  const id = dialogs.current()!.id;
+  const other = dialogs.request({ ...prompt(), computer: { followsPortal: () => false } });
+  dialogs.renewScope(id);
+  expect(await first).toBe(true);
+  const pending = dialogs.current()!.id;
+  dialogs.renewScope(pending);
+  expect(dialogs.current()?.scopeChanged).toBe(true);
+  expect(() => dialogs.answer(pending, true)).toThrow();
+  dialogs.answer(dialogs.current()!.id, false);
+  expect(await other).toBe(false);
+});

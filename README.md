@@ -26,6 +26,14 @@ In **Settings → Models → subagent**, add and verify self-hosted models or cu
 
 See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Commands run with your operating system account's privileges.
 
+## Local apps and browsers
+
+Start Portal and type `/computer use` in desktop chat for instructions. Try `/computer use Tell me the title of the current Chrome tab.` Use `/subagent /computer use` followed by a task to delegate to the built-in Pi executor.
+
+Keep the originating conversation open. Portal’s Ask every time setting prompts for window access and actions. Full access skips Portal approvals. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
+
+With Screen Recording access, the selected window appears live at the top right of the chat on your Mac. The live feed stays on your device. A separate pointer marks actions. The preview leaves Being at its normal window level. Choose View app to switch to the shared window. By default, observations and actions also share individual screenshots with the model. Ask for controls only to skip sending screenshots while keeping the local preview. Enter passwords and codes yourself in the app. For cloud computer tasks, use `/cloud`. See [Portal Computer and permissions (Chinese)](docs/portal-computer-use.md).
+
 ## Other features
 
 Choose **Settings → Appearance & reading → Message layout → Flow** to give code, charts and long replies the full width of chats and Work sessions. The default is **Bubbles**. Switching layouts preserves your draft.

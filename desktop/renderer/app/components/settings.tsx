@@ -32,6 +32,7 @@ import { WorkAgentSettings } from '../../work/sessions/agent-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { GeneralSettings } from './general-settings';
 import { NotificationSettings } from './notification-settings';
+import { PortalComputerPermissions } from './portal-computer-permissions';
 import { PortalSettings } from './portal-settings';
 import { ShortcutSettings } from './shortcut-settings';
 
@@ -560,7 +561,17 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   model={app}
                   embedded
                   configuration={
-                    <PortalSettings app={app} expanded={portalConfigOpen} busy={busy} />
+                    <>
+                      {app.api.platform === 'darwin' &&
+                        app.api.computerPermissionStatus &&
+                        app.api.requestComputerPermission && (
+                          <PortalComputerPermissions
+                            check={app.api.computerPermissionStatus}
+                            request={app.api.requestComputerPermission}
+                          />
+                        )}
+                      <PortalSettings app={app} expanded={portalConfigOpen} busy={busy} />
+                    </>
                   }
                 />
               )}

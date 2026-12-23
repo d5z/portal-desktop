@@ -9,7 +9,7 @@ import {
   type WindowOpenHandlerResponse,
 } from 'electron';
 import type { FloatingComposerPlacement } from '../../shared/host/window';
-import { nativeResource } from './resources';
+import { macWindowModule } from './resources';
 import { windowPresentation } from './window-presentation';
 
 const controllers = new WeakMap<
@@ -218,7 +218,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
             visibleOnFullScreen: true,
             skipTransformProcessType: true,
           });
-          const { configureFloatingWindow } = require(nativeResource('macos-window.node'));
+          const { configureFloatingWindow } = macWindowModule();
           configureFloatingWindow(window.getNativeWindowHandle());
         }
         const contents = window.webContents;

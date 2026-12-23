@@ -1,0 +1,54 @@
+.dialog {
+  box-sizing: border-box;
+  width: min(31rem, calc(100% - 1.5rem));
+  max-height: calc(100% - 1.5rem);
+  margin: auto;
+  padding: 1.5rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--chat-raised-surface);
+  box-shadow: var(--shadow-modal);
+  color: var(--text);
+  font-size: var(--font-ui);
+  line-height: 1.5;
+}
+
+.dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+}
+
+.dialog p {
+  margin: 0 0 0.75rem;
+}
+
+.example {
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+  border-radius: 0.5rem;
+  background: var(--chat-code-surface);
+}
+
+.privacy {
+  color: var(--chat-secondary);
+  font-size: var(--font-sm);
+}
+
+.dialog button {
+  display: block;
+  margin: 1rem 0 0 auto;
+  padding: 0.5rem 1.25rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--chat-composer-primary-surface);
+  color: var(--chat-composer-primary-foreground);
+  cursor: pointer;
+}
+
+.dialog button:hover {
+  opacity: 0.85;
+}

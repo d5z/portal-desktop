@@ -1,6 +1,10 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  invalidComputerPermission: {
+    en: 'Choose Accessibility or Screen Recording.',
+    zh: '请选择辅助功能或屏幕录制。',
+  },
   oldPathInvalid: {
     en: 'Skipped cleanup. The previous service path is not a regular directory.',
     zh: '旧服务路径不是普通目录，已跳过清理。',

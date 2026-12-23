@@ -17,6 +17,7 @@ import { bundledPluginDirectories } from './desktop/main/plugins/bundled';
 import { macDmgIdentifier, verifyMacSignature } from './desktop/main/updates/mac-signature';
 import pkg from './package.json';
 import electronChecksums from 'electron/checksums.json';
+import { preparePortalComputer } from './scripts/prepare-portal-computer.mjs';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
 const macWindowModule = path.resolve('resources/macos-window.node');
@@ -34,6 +35,7 @@ const extraResource = [
 ];
 if (process.platform === 'darwin') extraResource.push(macWindowModule);
 if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
+if (['win32', 'linux'].includes(process.platform)) extraResource.push(path.resolve('resources/portal-computer'));
 const rendererName = 'main_window';
 const macLocalTest = process.platform === 'darwin' && useLocalMacSigning();
 const macIdentity = macLocalTest ? '-' : signing.identity;
@@ -75,7 +77,7 @@ const config: ForgeConfig = {
       if (process.platform !== 'darwin') return;
       const nodeHeaders = path.resolve(path.dirname(realpathSync(process.execPath)), '../include/node');
       execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
-        '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit',
+        '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit', '-framework', 'CoreGraphics',
         '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-window.m', '-o', macWindowModule,
       ], { stdio: 'inherit' });
     },
@@ -85,6 +87,7 @@ const config: ForgeConfig = {
     prePackage: async () => {
       execFileSync(process.execPath, ['scripts/check-desktop-dependencies.mjs'], { stdio: 'inherit' });
       if (!existsSync(binary)) throw new Error('Portal binary missing. Run pnpm run build:portal first.');
+      await preparePortalComputer();
       if (process.platform === 'darwin') execFileSync(process.execPath, ['scripts/sign-macos-runtime.mjs'], { stdio: 'inherit' });
     },
     postPackage: async (_forgeConfig, result) => {

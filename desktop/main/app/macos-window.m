@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #include <node_api.h>
 #include <string.h>
 
@@ -46,11 +47,18 @@ static napi_value configureFloatingWindow(napi_env env, napi_callback_info info)
   return NULL;
 }
 
+// Only Being requests screen access. The Portal child performs a passive preflight.
+static napi_value requestScreenCaptureAccess(napi_env env, napi_callback_info info) {
+  CGRequestScreenCaptureAccess();
+  return NULL;
+}
+
 NAPI_MODULE_INIT() {
   const napi_property_descriptor functions[] = {
     { .utf8name = "configureFloatingWindow", .method = configureFloatingWindow },
     { .utf8name = "layoutWindowButtons", .method = layoutWindowButtons },
+    { .utf8name = "requestScreenCaptureAccess", .method = requestScreenCaptureAccess },
   };
-  napi_define_properties(env, exports, 2, functions);
+  napi_define_properties(env, exports, sizeof(functions) / sizeof(functions[0]), functions);
   return exports;
 }

@@ -39,6 +39,7 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
   const portal = Object.assign(new EventEmitter(), { state: {phase:'connected', pid:42, runtimePath:directory} });
   const send = vi.fn();
   const onSubagentAvailable = vi.fn();
+  const onSubagentFinished = vi.fn();
   const status = {pid:42, nonce:'launch', enabled:true, configured:true, ready:false, state_dir:path.join(directory,'state')};
   try {
     await mkdir(status.state_dir);
@@ -46,7 +47,7 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await writeFile(ledger, '{"tasks":[]}');
     await writeFile(path.join(directory,'.portal-ready.json'), JSON.stringify({pid:42,nonce:'launch'}));
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify(status));
-    const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable,
+    const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable, onSubagentFinished,
       store:{connection:{endpoint:'https://example.test/being'},settings:{}},
       window:()=>({isDestroyed:()=>false,webContents:{send}}), publishPluginEvent:vi.fn(),
     } as any);
@@ -62,10 +63,13 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
         expect.objectContaining({ tasks: [expect.objectContaining({ status, turns })] })), { timeout: 3000 });
     };
     await update('running', 1);
+    expect(onSubagentFinished).not.toHaveBeenCalled();
     expect(onSubagentAvailable).toHaveBeenCalledTimes(1);
     await update('cancelled', 2, 10);
+    expect(onSubagentFinished).toHaveBeenCalledWith('https://example.test/being', 'sub_live');
     expect(onSubagentAvailable).toHaveBeenCalledTimes(2);
     await update('cancelled', 3, 10);
+    expect(onSubagentFinished).toHaveBeenCalledOnce();
     expect(onSubagentAvailable).toHaveBeenCalledTimes(2);
     app.emit('will-quit');
     expect(portal.listenerCount('state')).toBe(0);

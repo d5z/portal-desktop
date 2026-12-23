@@ -11,6 +11,7 @@ export interface ToolApprovalView {
   isolation?: string;
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
+  canAllowTurn?: boolean;
   sceneId?: string;
   turnId?: string;
   taskTitle?: string;

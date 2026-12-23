@@ -5,7 +5,7 @@ import type { ToolApprovalView } from '../security';
 import type { SceneTaskSnapshot } from '../subagent/tasks';
 import type { BrowserState, FloatingComposerPlacement } from './window';
 import type { DesktopAPI, SaveSettings, Snapshot } from '../types';
-import type { PortalState } from './portal';
+import type { ComputerPreviewFrame, PortalState } from './portal';
 import type { UpdateState } from './system';
 import type { TownLiveState } from '../town/types';
 
@@ -136,6 +136,9 @@ export interface DesktopRequests {
   'beings:portal-force-start': Desktop['forceStartPortal'];
   'beings:connection-defaults': Desktop['connectionDefaults'];
   'beings:portal-stop': Desktop['stopPortal'];
+  'beings:computer-permission-status': Desktop['computerPermissionStatus'];
+  'beings:computer-permission-request': Desktop['requestComputerPermission'];
+  'beings:computer-preview-control': Desktop['controlComputerPreview'];
 
   'beings:workspace': Desktop['openWorkspace'];
   'beings:logs': Desktop['openLogs'];
@@ -157,6 +160,7 @@ export interface DesktopEvents {
   'beings:locale-changed': [state: import('../i18n').HostLocale];
   'beings:browser-state': [state: BrowserState];
   'beings:confirmation-changed': [];
+  'beings:computer-preview': [frame: ComputerPreviewFrame | null];
   'beings:chat-sessions-changed': [endpoint: string, open: boolean];
   'beings:dsh-model-notice': [message: string];
   'beings:floating-composer-closed': [];

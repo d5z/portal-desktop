@@ -42,7 +42,8 @@ export function TownHome({ town, data }: { town: TownModel; data: Data }) {
       service: record(raw),
     }))
     .filter(
-      ({ key }) => showTownEntry(key) && key !== 'beings' && (key !== 'portal' || town.supportsLocalKits),
+      ({ key }) =>
+        showTownEntry(key) && key !== 'beings' && (key !== 'portal' || town.supportsLocalKits),
     );
   const routes: Record<string, [IconName, string, string]> = {
     grove: ['rail-kits', t('groveMarketplace'), 'kits'],

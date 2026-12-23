@@ -5,6 +5,8 @@ export interface SavedSceneSend {
   endpoint: string;
   scene: MessageScene;
   text: string;
+  /** Before v2, /computer selected the cloud even when the task began with "use". */
+  commandVersion?: 2;
   files: Attachment[];
   createdAt: number;
   /** Stable ordering within the local outbox. Older rows fall back to createdAt. */

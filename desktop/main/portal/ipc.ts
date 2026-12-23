@@ -3,6 +3,7 @@ import type { SaveSettings, Snapshot } from '../../shared/types';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
 import type { PortalController } from './controller';
+import { computerPermissions } from '../computer/native';
 import { validateProfileChange } from '../subagent/profiles';
 import { validateSubagentSetup } from '../subagent/setup';
 import type { SubagentModelNetwork } from '../subagent/network';
@@ -113,4 +114,10 @@ export function registerPortalIpc(options: {
   handle('beings:portal-restart', () => exclusive(() => controller.start(true)));
   handle('beings:portal-force-start', () => exclusive(controller.forceStart));
   handle('beings:portal-stop', () => exclusive(controller.stop));
+  handle('beings:computer-permission-status', () => computerPermissions());
+  handle('beings:computer-permission-request', (permission) => {
+    if (permission !== 'accessibility' && permission !== 'screenRecording')
+      throw new Error(t('invalidComputerPermission'));
+    return computerPermissions(permission);
+  });
 }

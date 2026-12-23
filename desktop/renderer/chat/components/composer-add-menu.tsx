@@ -19,6 +19,7 @@ export function ComposerAddMenu({
   floating,
   onReturnFocus,
   uploadUnavailable,
+  computerUse = state.desktop && !state.params.has('home_session'),
 }: {
   state: ChatState;
   onUpload?: () => void;
@@ -26,6 +27,7 @@ export function ComposerAddMenu({
   uploadUnavailable?: string;
   floating?: boolean;
   onReturnFocus?: () => void;
+  computerUse?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -175,26 +177,28 @@ export function ComposerAddMenu({
             <div role="separator" />
           </>
         )}
-        {availableComposerCommands(state.desktop, state.canRequestFeedback).map((command) => (
-          <button
-            key={command.id}
-            className="composer-command-main"
-            type="button"
-            role="menuitem"
-            title={command.description}
-            onClick={() => {
-              close();
-              state.draft = insertComposerCommand(state.draft, command.id);
-              state.changed();
-              onSelect(command.id);
-            }}
-          >
-            <ComposerMenuIcon chat kind={command.id} />
-            <span className="composer-menu-copy">
-              <strong>{command.label}</strong>
-            </span>
-          </button>
-        ))}
+        {availableComposerCommands(state.desktop, state.canRequestFeedback, computerUse).map(
+          (command) => (
+            <button
+              key={command.id}
+              className="composer-command-main"
+              type="button"
+              role="menuitem"
+              title={command.description}
+              onClick={() => {
+                close();
+                state.draft = insertComposerCommand(state.draft, command.id);
+                state.changed();
+                onSelect(command.id);
+              }}
+            >
+              <ComposerMenuIcon chat kind={command.id} />
+              <span className="composer-menu-copy">
+                <strong>{command.label}</strong>
+              </span>
+            </button>
+          ),
+        )}
       </div>
     </div>
   );

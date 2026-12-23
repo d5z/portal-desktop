@@ -1,4 +1,5 @@
 import { sendDesktopEvent } from './events';
+import { isChatSceneActivityMap } from '../../shared/chat/activity';
 import { app, nativeImage, Notification, shell, type BrowserWindow } from 'electron';
 import type { NotificationTarget } from '../../shared/host/system';
 import type { TownLive } from '../../shared/town/live';
@@ -75,7 +76,11 @@ export async function createDesktopNotifications(options: {
       pendingNotification = undefined;
     }
   };
-  const registerIpc = (handle: RegisterHandler, exclusive: Exclusive) => {
+  const registerIpc = (
+    handle: RegisterHandler,
+    exclusive: Exclusive,
+    onSceneFinished: (endpoint: string, sceneId: string) => void,
+  ) => {
     handle('beings:notifications', (patch?: unknown) =>
       exclusive(async () => {
         const state = patch === undefined ? notifications.state : await notifications.save(patch);
@@ -93,36 +98,16 @@ export async function createDesktopNotifications(options: {
       if (
         typeof endpoint !== 'string' ||
         endpoint !== store.connection?.endpoint ||
-        !activity ||
-        typeof activity !== 'object' ||
-        Array.isArray(activity)
+        !isChatSceneActivityMap(activity)
       )
         return;
-      const entries = Object.entries(activity);
-      const allowed = new Set([
-        'queued',
-        'thinking',
-        'replying',
-        'working',
-        'waiting',
-        'reconnecting',
-        'timeout',
-        'done',
-        'error',
-        'stopped',
-      ]);
-      if (
-        entries.length > 500 ||
-        !entries.every(
-          ([id, status]) =>
-            id.length > 0 && id.length <= 256 && typeof status === 'string' && allowed.has(status),
+      for (const [sceneId, status] of Object.entries(activity)) {
+        if (
+          !['queued', 'thinking', 'replying', 'working', 'waiting', 'reconnecting'].includes(status)
         )
-      )
-        return;
-      notifications.receiveSceneActivity(
-        endpoint,
-        activity as Record<string, import('../../shared/chat/activity').ChatSceneActivity>,
-      );
+          onSceneFinished(endpoint, sceneId);
+      }
+      notifications.receiveSceneActivity(endpoint, activity);
     });
     handle('beings:notification-target', () => {
       const pending = pendingNotification;
