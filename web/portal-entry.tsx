@@ -1,9 +1,12 @@
+import { recordSyncFailure, type SyncFailure } from '../desktop/shared/home/sync';
+import { Toast } from '../desktop/renderer/shared/components/toast';
 import { VerifyPassword } from './verify-password';
 import { StartupScreen } from '../desktop/renderer/shared/components/startup-screen';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   HomeAccess,
   useHomeRefresh,
+  useSyncNotice,
   useLetterPrompt,
 } from '../desktop/renderer/shared/components/home-access';
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
@@ -40,6 +43,8 @@ export function PortalEntry({
   installation: InstallController;
 }) {
   useLocale();
+  const [syncFailure, setFailure] = useState<SyncFailure>();
+  const syncNotice = useSyncNotice(syncFailure);
   const [session, setSession] = useState<Session>();
   const errors = {
     unavailable: t('sessionUnavailable'),
@@ -82,6 +87,7 @@ export function PortalEntry({
       }
       verified.current?.abort();
       verified.current = next ? ctrl : null;
+      setFailure(undefined);
       setSession(next);
       setError(undefined);
     } catch (err) {
@@ -92,7 +98,11 @@ export function PortalEntry({
           (err instanceof DOMException && err.name === 'TimeoutError') ||
           (err instanceof PortalError &&
             (err.status === 408 || err.status === 429 || err.status >= 500));
-        if (rejected || !transient) {
+        if (session && !rejected && transient) {
+          const now = Date.now();
+          setFailure((previous) => recordSyncFailure(previous, now));
+        } else if (rejected || !transient) {
+          setFailure(undefined);
           verified.current?.abort();
           verified.current = null;
           setSession(undefined);
@@ -143,7 +153,7 @@ export function PortalEntry({
     refresh,
   });
   const [notice, setNotice] = useState('');
-  const sessionError = session && errorKey === 'unavailable' ? t('sessionRetry') : error;
+  const sessionError = syncFailure ? '' : error;
   useEffect(() => {
     if (!session || !sessionError) {
       setNotice('');
@@ -156,6 +166,7 @@ export function PortalEntry({
   const action = async () => {
     if (busy) return;
     setBusy(true);
+    setFailure(undefined);
     setChecking(false);
     setError(undefined);
     flight.current?.abort();
@@ -210,7 +221,8 @@ export function PortalEntry({
     return (
       <>
         <VerifyPassword key={session.user} portal={portal} user={session.user} />
-        {notice && (
+        {syncNotice && <Toast {...syncNotice} />}
+        {!syncNotice && notice && (
           <div className="web-toast" role="alert">
             {notice}
           </div>

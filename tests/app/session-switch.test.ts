@@ -122,13 +122,18 @@ function connectionDraft(overrides: Partial<DesktopAPI>) {
   return app;
 }
 
-it('keeps the active chat and shows one toast per Home outage', async () => {
+it('keeps the active chat and deduplicates Heart errors without alerting for sync retries', async () => {
   const app = linkedApp({});
   const account = app.homeState!;
   const source = app.chatSource;
   const toast = vi.spyOn(app, 'toastError');
   const refresh = vi.spyOn(app.api.home!, 'refresh');
   const offline = { ...account, accessError: 'Home temporarily offline', retryAccess: true };
+  refresh.mockResolvedValue({ ...offline, syncFailure: { since: 1000, repeated: false } });
+  await app.refreshHome();
+  await app.refreshHome();
+  expect(toast).not.toHaveBeenCalled();
+  expect(app.homeState?.syncFailure?.repeated).toBe(false);
   refresh.mockResolvedValue(offline);
   await app.refreshHome();
   await app.refreshHome();

@@ -1,3 +1,4 @@
+import type { SyncFailure } from './sync';
 import { homeBase } from './environment';
 import { t } from '../locales/common';
 declare const PORTAL_DESKTOP_HOME_DEV: boolean | undefined;
@@ -85,6 +86,7 @@ export interface HomeState {
   access?: import('./onboarding').Access;
   accessError?: string;
   retryAccess?: boolean;
+  syncFailure?: SyncFailure;
   beingConnection?: HomeBeingConnectionState;
   localPortalUnavailable?: boolean;
   homeBound?: boolean;

@@ -6,11 +6,26 @@ import {
   type Access,
   type AccountRequest,
 } from '../../../shared/home/onboarding';
+import { syncPhase, syncWarningDelay, type SyncFailure } from '../../../shared/home/sync';
+import { t as sharedText } from '../../../shared/locales/common';
 import { t } from '../locales/home-access';
 import { t as commonText } from '../locales/common';
 import { useLocale } from '../hooks/use-locale';
 import { StartupScreen } from './startup-screen';
 import styles from './home-access.module.scss';
+
+export function useSyncNotice(failure?: SyncFailure) {
+  const since = failure?.since;
+  const [expired, setExpired] = useState<number>();
+  useEffect(() => {
+    if (since === undefined) return;
+    const timer = setTimeout(() => setExpired(since), syncWarningDelay(since, Date.now()));
+    return () => clearTimeout(timer);
+  }, [since]);
+  if (!failure) return;
+  const tone = syncPhase(failure, expired);
+  if (tone) return { tone, message: sharedText(tone === 'warning' ? 'syncWarning' : 'syncRetry') };
+}
 
 export function useHomeRefresh({
   enabled,

@@ -1,7 +1,12 @@
 import { StartupScreen } from '../shared/components/startup-screen';
 import { HOME_BASE_URL } from '../../shared/home/api';
 import { LetterArchive } from '../chat/components/letter-card';
-import { HomeAccess, useHomeRefresh, useLetterPrompt } from '../shared/components/home-access';
+import {
+  HomeAccess,
+  useHomeRefresh,
+  useLetterPrompt,
+  useSyncNotice,
+} from '../shared/components/home-access';
 import type { ToolApprovalView } from '../../shared/security';
 import { useLocale } from '../shared/hooks/use-locale';
 import { t } from '../locales/app';
@@ -151,6 +156,7 @@ export function App({ model }: { model: AppModel }) {
       app.workspace.toggle(false);
   });
   const account = app.homeState;
+  const syncNotice = useSyncNotice(account?.syncFailure);
   const access = account?.access;
   const needsRecheck =
     account?.authenticated && !access && !!(account.accessError || account.error);
@@ -506,9 +512,9 @@ export function App({ model }: { model: AppModel }) {
               />
               <DesktopConfirmation api={app.api} />
               <Toast
-                message={app.toastMessage}
-                copied={app.toastCopied}
-                tone={app.toastTone}
+                message={app.toastMessage || syncNotice?.message || ''}
+                copied={!!app.toastMessage && app.toastCopied}
+                tone={app.toastMessage ? app.toastTone : syncNotice?.tone}
                 quiet={app.view === 'work'}
               />
               <EditContextMenu

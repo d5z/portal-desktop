@@ -44,3 +44,16 @@
     margin-block-start: 2px;
   }
 }
+
+.root:is([data-tone='sync'], [data-tone='warning']) {
+  top: calc(var(--web-viewport-offset, 0px) + env(safe-area-inset-top) + 18px);
+  background: color-mix(in srgb, var(--text) 6%, var(--bg));
+  color: color-mix(in srgb, var(--text) 75%, var(--bg));
+  box-shadow: 0 4px 16px #0001;
+}
+
+.root[data-tone='warning'] {
+  border-color: color-mix(in srgb, #eab308 55%, var(--bg));
+  background: color-mix(in srgb, #eab308 18%, var(--bg));
+  color: var(--text);
+}

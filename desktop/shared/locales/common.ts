@@ -1,6 +1,11 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  syncRetry: { en: 'Resuming sync…', zh: '正在恢复同步…' },
+  syncWarning: {
+    en: 'Sync failed. Check your network and try again.',
+    zh: '同步遇到问题，请检查网络后重试。',
+  },
   mainChat: { en: 'Main chat', zh: '主对话' },
   requestTimeout: { en: 'The request timed out. Try again.', zh: '请求超时，请重试' },
   uploadInterrupted: { en: 'Upload canceled or connection lost', zh: '上传已取消或连接已中断' },
