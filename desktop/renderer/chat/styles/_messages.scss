@@ -142,6 +142,7 @@
 .message .content .code-block {
   background: var(--bg-softer);
   margin: 10px 0;
+
   // Clip rounded corners without taking sticky positioning away from #messages.
   overflow: clip;
 }

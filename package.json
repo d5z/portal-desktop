@@ -58,6 +58,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.7.0",
     "app-builder-lib": "26.15.3",
+    "css-tree": "3.2.1",
     "electron": "44.12.2",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.25.0",

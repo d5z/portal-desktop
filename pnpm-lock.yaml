@@ -282,6 +282,9 @@ importers:
       app-builder-lib:
         specifier: 26.15.3
         version: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)(supports-color@10.2.2)
+      css-tree:
+        specifier: 3.2.1
+        version: 3.2.1
       electron:
         specifier: 44.12.2
         version: 44.12.2(supports-color@10.2.2)

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parse } = require('parse5');
+const { cssResourceUrls } = require('./css-resource-urls.cjs');
 const [resources, renderer, ...external] = process.argv.slice(2);
 const archive = path.join(resources, 'app.asar');
 const { main } = JSON.parse(fs.readFileSync(path.join(archive, 'package.json'), 'utf8'));
@@ -63,7 +64,7 @@ for (const file of expected.keys()) {
       }
     }
   } else {
-    for (const match of code.matchAll(/url\(\s*['"]?([^)'"]+)['"]?\s*\)/g)) refs.push(match[1].trim());
+    refs.push(...cssResourceUrls(code));
   }
   const base = 'beings://desktop/' + path.relative(publicRoot, file).split(path.sep).join('/');
   for (const ref of refs) {

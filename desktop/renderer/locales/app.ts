@@ -36,7 +36,6 @@ export const messages = {
   themePreset: { en: 'Theme preset', zh: '主题预设' },
   currentPalette: { en: 'Current palette', zh: '当前配色' },
   pluginThemes: { en: 'Plugin themes', zh: '插件主题' },
-  custom: { en: 'Custom', zh: '自定义' },
   pasteCodexThemeText: { en: 'Paste Codex theme text', zh: '粘贴 Codex 主题文本' },
   chooseThemeFile: { en: 'Choose theme file', zh: '选择主题文件' },
   themeFileTooLarge: { en: 'Theme file too large.', zh: '主题文件过大。' },
