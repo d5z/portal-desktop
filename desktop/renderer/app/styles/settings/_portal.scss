@@ -1,3 +1,5 @@
+@use './responsive';
+
 /* One scroll surface per right-hand settings page. */
 #client-settings-dialog .settings-inline-body {
   overflow: auto;
@@ -315,7 +317,7 @@ html[data-theme='dark'] .town-logo-light {
   min-width: 0;
 }
 
-@media (max-width: 720px) {
+@media #{responsive.$compact} {
   #client-settings-dialog .settings-page-heading {
     min-height: 52px;
     padding: 12px 20px;

@@ -18,6 +18,7 @@ import {
 } from '../../../shared/host/window';
 import {
   normalizeDesktopTheme,
+  dialoguePaletteForKey,
   beingThemeDraftPrompt,
   isBeingThemeDraft,
 } from '../../../shared/theme';
@@ -576,7 +577,9 @@ export function createChatBridge(state: ChatState) {
             state.toastHosted = true;
             state.changed();
           }
-          const palette = normalizeDesktopTheme(data.palette);
+          const palette =
+            dialoguePaletteForKey(data.dialoguePreset, data.theme) ??
+            normalizeDesktopTheme(data.palette);
           if ('palette' in data) {
             if (!state.host) applyDesktopTheme(palette);
             state.desktopThemeContext =

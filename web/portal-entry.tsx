@@ -198,7 +198,7 @@ export function PortalEntry({
     setReading(false);
   }, [letterReadAt]);
   const user = session?.user;
-  const { prompt, dismiss, entry } = useLetterPrompt(access, user, portal.home);
+  const { prompt, dismiss, entry, prepareArchive } = useLetterPrompt(access, user, portal.home);
   const connection = useMemo(
     () =>
       user && access?.stage === 'ready'
@@ -235,6 +235,8 @@ export function PortalEntry({
               'version' in access && access.version,
             ])}
             access={access}
+            fromArchive={reading}
+            prepareArchive={prepareArchive}
             request={async (path, body) => {
               try {
                 return await session.request(path, body);

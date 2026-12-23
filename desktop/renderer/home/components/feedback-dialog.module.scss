@@ -2,8 +2,8 @@
   --inset: clamp(16px, 4vw, 26px);
   --field-surface: var(--bg);
   --field-radius: var(--radius-sm);
-  --accent: var(--theme-accent, #176ce0);
-  --button-text: var(--neutral-0);
+  --accent: var(--dialogue-primary);
+  --button-text: var(--dialogue-on-primary);
 
   width: min(664px, calc(100vw - 24px));
   -webkit-app-region: no-drag;

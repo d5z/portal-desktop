@@ -10,6 +10,7 @@ export function ComposerSend({
   label,
   action,
   stopping,
+  reading = false,
   disabled,
   alternate,
   keys,
@@ -20,6 +21,7 @@ export function ComposerSend({
   label: string;
   action: 'send' | 'stop' | 'steer' | 'queue';
   stopping: boolean;
+  reading?: boolean;
   disabled: boolean;
   mobileWeb: boolean;
   arrowIcon?: boolean;
@@ -35,7 +37,9 @@ export function ComposerSend({
   const popupId = useId();
   const hasChoices = !!alternate && !disabled;
   const visible = hasChoices && !!openedBy;
-  const submitIcon = mobileWeb || arrowIcon ? 'chat-arrow-up' : 'chat-send';
+  const busy = stopping || (reading && action !== 'stop');
+  const submitIcon =
+    action === 'queue' ? 'chat-clock' : mobileWeb || arrowIcon ? 'chat-arrow-up' : 'chat-send';
   if (!hasChoices && openedBy) setOpenedBy(undefined);
   useEffect(() => {
     if (hasChoices && matchMedia('(hover: hover)').matches && trigger.current?.matches(':hover')) {
@@ -107,7 +111,7 @@ export function ComposerSend({
           type="button"
           data-action={action}
           aria-label={label}
-          aria-busy={stopping}
+          aria-busy={busy}
           disabled={disabled}
           aria-expanded={hasChoices ? visible : undefined}
           aria-controls={visible ? popupId : undefined}
@@ -140,7 +144,7 @@ export function ComposerSend({
           }}
         >
           <Icon
-            name={stopping ? 'chat-busy' : action === 'stop' ? 'chat-composer-stop' : submitIcon}
+            name={busy ? 'chat-busy' : action === 'stop' ? 'chat-composer-stop' : submitIcon}
           />
         </button>
       </ChatActionTooltip>

@@ -10,6 +10,7 @@ import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-t
 import { t as appText } from '../desktop/renderer/locales/app';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { AppTools } from './app-tools';
+import { phoneQuery } from './viewport';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
@@ -171,6 +172,7 @@ export function HomePanel({
               key={connection.endpoint}
               profile={me.being.id}
               account={me.user.id}
+              initiallyUnprovisioned={me.lifecycle?.computer === 'unprovisioned'}
               signOut={signOut}
               connection={connection}
             />
@@ -404,14 +406,17 @@ function Computer({
   signOut,
   profile,
   account,
+  initiallyUnprovisioned,
   connection,
 }: {
   signOut?: () => void;
   profile: string;
   account: string;
+  initiallyUnprovisioned: boolean;
   connection: WebConnection;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof computerStatus>>>();
+  const unprovisioned = data?.unprovisioned ?? initiallyUnprovisioned;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState(false);
@@ -457,7 +462,12 @@ function Computer({
             if (operation.status === 'failed') setError(t('computerFailed'));
           }
         }
-        const next = await computerStatus(connection, profile, signal);
+        const next = await computerStatus(
+          connection,
+          profile,
+          signal,
+          unprovisioned ? account : undefined,
+        );
         if (!disposed) {
           setData(next);
           setError((previous) =>
@@ -490,7 +500,7 @@ function Computer({
       disposed = true;
       clearTimeout(timer);
     };
-  }, [connection, profile, signal, busy, pending, retry]);
+  }, [connection, profile, account, unprovisioned, signal, busy, pending, retry]);
   useEffect(() => () => controller.abort(), [controller]);
   async function act(kind: 'ensure' | 'stop' | 'open' | 'browser/reset') {
     if (!data || busy || pending) return;
@@ -499,19 +509,20 @@ function Computer({
     setNotice('');
     let tab: Window | null = null;
     try {
-      if (
-        kind === 'open' &&
-        (connection.portalAccount ||
-          !window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)')
-            .matches)
-      ) {
+      if (kind === 'open' && (connection.portalAccount || !matchMedia(phoneQuery).matches)) {
         tab = window.open('about:blank', '_blank');
         if (tab) tab.opener = null;
       }
-      const me = await computerIdentity(connection, signal);
-      if (me.user.id !== account || me.being?.id !== profile || !me.computer_enabled) throw Error();
-      const latest = await computerStatus(connection, profile, signal);
+      const latest = await computerStatus(connection, profile, signal, account);
       if (
+        kind === 'ensure' &&
+        (latest.waitingForStorage || latest.unprovisioned !== data.unprovisioned)
+      ) {
+        setData(latest);
+        return;
+      }
+      if (
+        (!latest.computer && kind !== 'ensure') ||
         latest.computer?.id !== data.computer?.id ||
         latest.computer?.generation !== data.computer?.generation ||
         latest.computer?.status !== data.computer?.status
@@ -569,24 +580,25 @@ function Computer({
     connection.portalAccount && data?.ready && data.computer && !closed && !pending
       ? { portal: connection.portalAccount.portal, computer: data.computer }
       : null;
+  let status = t('computerOff');
+  if (!data && error) status = error;
+  else if (pending || busy) status = unprovisioned ? homeText('creatingComputer') : t('connecting');
+  else if (preview) status = homeText('preparingDisplay');
+  else if (data?.ready) status = homeText('browserReady');
+  else if (!data || running) status = error || t('connecting');
+  else if (data.waitingForStorage) status = homeText('preparingCloudStorage');
+  else if (unprovisioned) status = homeText('computerNotCreated');
+  else if (data.computer?.status === 'starting') status = homeText('waking');
+  else if (data.computer?.status === 'stopping') status = homeText('stopping');
+  else if (data.computer?.status === 'stopped') status = homeText('computerAsleep');
+  else if (data.computer?.status === 'error') status = homeText('computerNeedsRecovery');
+  else if (data.computer) status = homeText('checkingComputerStatus');
   return (
     <ComputerScreen
       name="Being"
       running={running}
-      loading={busy || !!pending || (!data && !error)}
-      status={
-        !data && error
-          ? error
-          : pending || busy
-            ? t('connecting')
-            : preview
-              ? homeText('preparingDisplay')
-              : data?.ready
-                ? homeText('browserReady')
-                : !data || running
-                  ? error || t('connecting')
-                  : t('computerOff')
-      }
+      loading={busy || !!pending || !!data?.waitingForStorage || (!data && !error)}
+      status={status}
       controls={
         <div
           ref={controls}
@@ -729,7 +741,7 @@ function Computer({
           {common('retry')}
         </button>
       )}
-      {data && !preview && (
+      {data && !preview && !data.waitingForStorage && (
         <button
           className="primary being-computer-primary"
           disabled={blocked || (running && !data.ready)}
@@ -739,11 +751,13 @@ function Computer({
               : void act(running ? 'open' : 'ensure')
           }
         >
-          {!running
-            ? t('wakeComputer')
-            : connection.portalAccount
-              ? t('showPreview')
-              : homeText('openBrowser')}
+          {unprovisioned
+            ? homeText('createAndStart')
+            : !running
+              ? t('wakeComputer')
+              : connection.portalAccount
+                ? t('showPreview')
+                : homeText('openBrowser')}
         </button>
       )}
     </ComputerScreen>

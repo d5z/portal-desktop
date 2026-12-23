@@ -210,8 +210,8 @@
 }
 
 .footer button:global(.primary) {
-  background: var(--accent);
-  color: var(--button-text);
+  background: var(--dialogue-primary);
+  color: var(--dialogue-on-primary);
   border-color: transparent;
 }
 
@@ -387,21 +387,36 @@
 
 section.dialog:global(#tool-approval-dialog) {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   box-sizing: border-box;
-  width: min(560px, 100%);
+  width: 100%;
   max-height: none;
-  margin-block: 10px;
-  padding: clamp(12px, 4vw, 20px);
+  margin: 0;
+  padding: 0;
   overflow: visible;
   overflow-wrap: anywhere;
   color: var(--dialogue-ink);
   background: var(--dialogue-card);
   border: 0;
-  border-radius: 24px;
-  box-shadow:
-    0 22px 50px #0000001a,
-    0 2px 4px #0000000a;
+  border-radius: 16px;
+  box-shadow: none;
+
+  .approvalIntro {
+    margin: 0;
+    white-space: pre-wrap;
+    font-size: var(--font-body);
+    line-height: 1.73;
+  }
+  .approvalCard {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px clamp(10px, 3%, 16px);
+    background: var(--dialogue-inset);
+    border: 1px solid var(--dialogue-divider);
+    border-radius: 16px;
+  }
 
   .header,
   .body,
@@ -410,15 +425,15 @@ section.dialog:global(#tool-approval-dialog) {
     padding: 0;
   }
   .header {
-    gap: 12px;
+    gap: 8px;
     flex-wrap: wrap;
     > div {
       flex: 1 1 155px;
       min-width: 0;
     }
     h2 {
-      font-size: 15px;
-      font-weight: 700;
+      font-size: 13px;
+      font-weight: 600;
     }
     p {
       margin-top: 3px;
@@ -426,74 +441,92 @@ section.dialog:global(#tool-approval-dialog) {
     }
   }
   .headerIcon {
-    width: 36px;
-    height: 36px;
-    background: var(--dialogue-inset);
+    align-self: flex-start;
+    width: 16px;
+    height: 20px;
+    background: transparent;
     border: 0;
     border-radius: 10px;
     &::before {
       content: '';
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       background: currentcolor;
       mask: url('../assets/dialogue/shield.svg') center / contain no-repeat;
       forced-color-adjust: none;
     }
   }
   .pendingBadge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     margin-inline-start: auto;
-    padding: 3px 9px;
-    border-radius: 10px;
-    font-size: 11px;
-    color: light-dark(#9a5b00, #ffcb72);
-    background: #f5a52424;
+    padding: 3px 11px;
+    border-radius: 13px;
+    font-size: 12px;
+    background: var(--dialogue-control);
+    &::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--dialogue-wait);
+    }
   }
   .body {
     display: grid;
-    gap: 14px;
+    gap: 8px;
     grid-template-columns: minmax(0, 1fr);
     overflow: visible;
   }
-  .action {
-    font-size: 14px;
-    margin: 0;
-  }
   .note {
     margin: 0;
-    color: var(--secondary);
+    color: var(--dialogue-secondary);
     font-size: 11px;
   }
   .request {
     max-height: min(28vh, 260px);
-    padding: 14px;
-    background: var(--dialogue-paper);
-    border-radius: 12px;
-    border: 1px solid var(--dialogue-edge);
+    padding: 8px 12px;
+    background: var(--dialogue-control);
+    border-radius: 8px;
+    border: 0;
   }
   .footer {
     border: 0;
     justify-content: flex-start;
+    .note {
+      margin-inline-start: auto;
+    }
     button {
-      padding: 8px 16px;
-      font: 500 13px/16px var(--font-sans);
+      min-height: 26px;
+      padding: 4px 10px;
+      font: 500 12.5px/16px var(--font-sans);
       white-space: normal;
       border: 0;
-      border-radius: var(--radius-pill);
+      border-radius: 8px;
+      color: var(--dialogue-secondary);
       &.manage,
       &[data-approval-action='allow-turn'] {
-        background: var(--dialogue-inset);
+        background: var(--dialogue-card);
+        border: 1px solid var(--dialogue-edge);
         color: var(--dialogue-ink);
         margin: 0;
       }
-      &:hover:not([aria-disabled='true']) {
-        background: var(--dialogue-disabled);
+      &:enabled:hover:not([aria-disabled='true']) {
+        background: var(--dialogue-control);
+      }
+      &:enabled:active:not([aria-disabled='true']) {
+        background: var(--dialogue-selected);
       }
       &:global(.primary) {
         background: var(--dialogue-primary);
         color: var(--dialogue-on-primary);
       }
-      &:global(.primary):hover:not([aria-disabled='true']) {
+      &:global(.primary):enabled:hover:not([aria-disabled='true']) {
         background: var(--dialogue-hover);
+      }
+      &:global(.primary):enabled:active:not([aria-disabled='true']) {
+        background: var(--dialogue-pressed);
       }
       @media (pointer: coarse) {
         min-height: 44px;
@@ -511,10 +544,7 @@ section.dialog:global(#tool-approval-dialog) {
 .command {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 14px;
-  background: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 5%);
-  border-radius: 12px;
+  gap: 8px;
   > div {
     display: flex;
     gap: 6px;
@@ -532,8 +562,9 @@ section.dialog:global(#tool-approval-dialog) {
   }
   > pre {
     margin: 0;
-    padding: 0;
-    background: none;
+    padding: 6px 12px;
+    background: var(--dialogue-control);
+    border-radius: 8px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     max-height: 160px;
@@ -597,11 +628,11 @@ section.dialog:global(#tool-approval-dialog) {
   summary::before {
     content: '×';
     grid-row: 1/3;
-    color: light-dark(#b33838, #f99);
+    color: var(--error, var(--chat-on-error));
   }
   &[data-approved='true'] summary::before {
     content: '✓';
-    color: light-dark(#138649, #72d49a);
+    color: var(--dialogue-done);
   }
   span {
     grid-column: 2;

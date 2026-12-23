@@ -14,9 +14,11 @@ import WarmTooltip, {
 } from './react-bits/WarmTooltip';
 
 import { WarmTooltipAnchors } from './warm-tooltip-anchors';
+import styles from './chat-action-tooltip.module.scss';
 
-const surfaceColor = 'var(--chat-menu-surface)';
-const inkColor = 'var(--chat-ink)';
+// Tooltips render in the owning document's body, outside the desktop #chat-frame scope.
+const surfaceColor = 'var(--dialogue-card, var(--chat-menu-surface, var(--neutral-raised, Canvas)))';
+const inkColor = 'var(--dialogue-ink, var(--chat-ink, var(--neutral-text, CanvasText)))';
 
 const anchorAppearance = {
   side: 'top' as const,
@@ -46,7 +48,13 @@ export function ChatTooltipGroup({
     return () => document.removeEventListener('keydown', close, true);
   }, [anchorRoot]);
   return (
-    <WarmTooltipGroup ref={group} delay={300} warmWindow={350} travel={0}>
+    <WarmTooltipGroup
+      ref={group}
+      delay={300}
+      warmWindow={350}
+      travel={0}
+      tooltipClassName={styles.tooltip}
+    >
       {children}
       {anchorRoot && <WarmTooltipAnchors rootRef={anchorRoot} appearance={anchorAppearance} />}
     </WarmTooltipGroup>

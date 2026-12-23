@@ -24,6 +24,7 @@ export default function Envelope(actions: EnvelopeActions) {
     modal.showModal();
     const dispose = mountEnvelope(root, {
       ...latest.current,
+      prepareArchive: (unread) => latest.current.prepareArchive(unread),
       confirm: () => latest.current.confirm(),
       complete: () => latest.current.complete(),
       refresh: () => latest.current.refresh(),

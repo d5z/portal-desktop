@@ -31,7 +31,6 @@ import { useModel } from '../../shared/hooks/use-model';
 import { FileThumbnail } from '../../shared/components/file-thumbnail';
 import fileStyles from '../../shared/components/file-thumbnail.module.scss';
 import { FileTypeIcon } from '../../shared/components/file-type-icon';
-import Folder from '../../shared/components/react-bits/Folder';
 import { WarmTooltipGroup } from '../../shared/components/react-bits/WarmTooltip';
 import {
   shellTooltipAppearance,
@@ -43,7 +42,6 @@ import { HomeLibrary } from '../models/home-library';
 import styles from './home-library.module.scss';
 import { HomeFilePanel } from './home-file-panel';
 
-const folderPapers = [{}, {}];
 const viewModes = localized(
   () =>
     [
@@ -368,6 +366,11 @@ function Library({
                 )}
               </span>
             ))}
+            {workspaceReady && (
+              <span className={styles.count} role="status">
+                {t(workspaceSearch ? 'matches' : 'items', { count: entries.length })}
+              </span>
+            )}
           </nav>
         )}
         <div className={styles.searchRow}>
@@ -500,9 +503,6 @@ function Library({
           hidden={tab !== 'workspace'}
         >
           <div className={styles.status} role="status">
-            {workspaceReady && (
-              <span>{t(workspaceSearch ? 'matches' : 'items', { count: entries.length })}</span>
-            )}
             {fileFeedback && <span>{fileFeedback}</span>}
           </div>
           {deletion.feedback && (
@@ -600,26 +600,7 @@ function Library({
                 )}
                 {entry.type === 'directory' ? (
                   <>
-                    {list ? (
-                      <LibraryListIcon name={entry.name} directory />
-                    ) : (
-                      <Folder
-                        items={folderPapers}
-                        size={0.42}
-                        theme={document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}
-                        openOn="hover"
-                        compactOpen
-                        openPaperInset={14}
-                        tilt={0.15}
-                        bounce={0}
-                        intro={false}
-                        draggable={false}
-                        zoomOnClick={false}
-                        onItemClick={() => {
-                          if (!model.busy) navigate(entry.path);
-                        }}
-                      />
-                    )}
+                    {list && <LibraryListIcon name={entry.name} directory />}
                     <button
                       className={styles.folderName}
                       type="button"
@@ -629,6 +610,11 @@ function Library({
                       disabled={model.busy}
                       onClick={() => navigate(entry.path)}
                     >
+                      {!list && (
+                        <span className={styles.folder} aria-hidden="true">
+                          <span />
+                        </span>
+                      )}
                       <span className={styles.fileName}>{entry.name}</span>
                     </button>
                   </>

@@ -66,5 +66,10 @@ export function browserBlocked(computer: HomeComputer | undefined) {
   );
 }
 export function computerAvailable(lifecycle?: ResourceLifecycle | null) {
-  return !lifecycle || (lifecycle.computer === 'enabled' && lifecycle.filesystem === 'enabled');
+  // An unprovisioned computer can be created by ensure. A closed one requires explicit reopening.
+  return (
+    !lifecycle ||
+    (lifecycle.filesystem === 'enabled' &&
+      (lifecycle.computer === 'enabled' || lifecycle.computer === 'unprovisioned'))
+  );
 }

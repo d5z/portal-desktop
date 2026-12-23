@@ -1,4 +1,6 @@
-@media (max-width: 760px) {
+@use './viewport';
+
+@media #{viewport.$phone} {
   .ios-sidebar {
     display: none;
   }
@@ -188,7 +190,6 @@
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .ios-sidebar button,
-  .ios-header-actions button,
   .ios-header .ios-back {
     min-width: 44px;
     min-height: 44px;
@@ -217,7 +218,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@media #{viewport.$phone} {
   .ios-header .ios-back {
     margin-left: 0;
   }
@@ -238,7 +239,7 @@
   }
 }
 
-@media (max-height: 480px) and (max-width: 760px) {
+@media #{viewport.$short-phone} {
   .ios-header {
     padding-block: env(safe-area-inset-top) 0;
     min-height: 44px;

@@ -1,3 +1,4 @@
+@use './viewport';
 @use '../../desktop/renderer/shared/styles/model-settings';
 @use '../../desktop/renderer/app/styles/settings/options';
 @use '../../desktop/renderer/app/styles/settings/connectors';
@@ -10,7 +11,9 @@
 @use '../../desktop/renderer/app/styles/settings/surface-base';
 @use '../../desktop/renderer/app/styles/settings/dialog-layout';
 @use '../../desktop/renderer/app/styles/settings/dialog-content';
-@use '../../desktop/renderer/app/styles/settings/responsive';
+@use '../../desktop/renderer/app/styles/settings/responsive' with (
+  $compact: viewport.$phone
+);
 @use '../../desktop/renderer/app/styles/settings/frame';
 @use '../../desktop/renderer/app/styles/settings/services';
 @use '../../desktop/renderer/app/styles/settings/portal';
@@ -46,7 +49,7 @@
   #settings-panel {
     width: 100%;
   }
-  @media (max-width: 720px) {
+  @media #{viewport.$phone} {
     width: 100vw;
     border-radius: 0;
     .settings-tabs {
@@ -73,6 +76,27 @@
     .settings-tabs button {
       min-height: 44px;
     }
+    .settings-item:has(.desktop-theme-toolbar) {
+      grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+      .desktop-theme-toolbar {
+        flex-wrap: nowrap;
+        min-width: 0;
+      }
+      #theme-toggle {
+        flex: 0 1 180px;
+        min-width: 0;
+      }
+    }
+    .desktop-theme-toolbar .desktop-theme-icon {
+      flex-basis: 44px;
+      width: 44px;
+      height: 44px;
+    }
+    .desktop-theme-select,
+    .home-model-access button,
+    .web-catalog-error button {
+      min-height: 44px;
+    }
     .settings-page-heading {
       padding: 12px 60px 12px 20px;
       min-height: 52px;
@@ -87,7 +111,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@media #{viewport.$phone} {
   dialog#client-settings-dialog[open] {
     margin: 0;
     max-width: 100%;
@@ -200,24 +224,35 @@
         text-overflow: ellipsis;
       }
       .settings-item:has(.desktop-theme-toolbar) {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
+        display: grid;
+        grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
         gap: 4px;
-        padding-block: 4px 12px;
-        .settings-item-copy {
-          margin-inline-end: auto;
-        }
-        .settings-item-control,
+        padding-block: 6px;
         .desktop-theme-toolbar {
-          display: contents;
+          gap: 2px;
         }
-        .desktop-theme-icon {
-          width: 44px;
-          height: 44px;
+        @container preferences (max-width: 310px) {
+          gap: 0;
+          padding-inline: 6px;
+          .desktop-theme-toolbar {
+            gap: 0;
+          }
+          #theme-toggle {
+            gap: 4px;
+            padding-inline: 6px;
+          }
         }
-        #theme-toggle {
-          flex-basis: min(180px, 100%);
+        @container preferences (max-width: 275px) {
+          // The select retains its accessible label when "Follow system" needs the space.
+          &:lang(en) {
+            grid-template-columns: minmax(0, 1fr);
+            .settings-item-copy {
+              display: none;
+            }
+            #theme-toggle {
+              flex: 1;
+            }
+          }
         }
       }
       .settings-item:has(.desktop-theme-color) {
@@ -320,9 +355,11 @@
       color: var(--text);
       background: var(--settings-card);
 
-      &:hover:not(:disabled),
-      &:active:not(:disabled) {
+      &:hover:not(:disabled) {
         background: var(--settings-hover);
+      }
+      &:active:not(:disabled) {
+        background: var(--dialogue-selected);
       }
     }
   }
@@ -332,7 +369,7 @@
     background: var(--settings-hover);
   }
 
-  @media (max-width: 720px) {
+  @media #{viewport.$phone} {
     .connector-detail-heading {
       flex-wrap: wrap;
       gap: 8px;
@@ -394,7 +431,7 @@ dialog#client-settings-dialog[open] :is(.town-manual-prompt, .town-advanced-auth
   padding-inline: 2px;
 }
 
-@media (max-width: 720px) {
+@media #{viewport.$phone} {
   :root[data-keyboard='true']
     dialog#client-settings-dialog[open]
     .client-settings-content:has(.settings-inline-body :focus) {
@@ -411,7 +448,7 @@ dialog#client-settings-dialog[open] :is(.town-manual-prompt, .town-advanced-auth
   }
 }
 
-@media (max-width: 720px) and (max-height: 480px) {
+@media #{viewport.$short-phone} {
   dialog#client-settings-dialog[open] .settings-page-heading:not(:has(.settings-page-back)) {
     display: none;
   }
@@ -474,7 +511,7 @@ dialog#client-settings-dialog[open] :is(.town-manual-prompt, .town-advanced-auth
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 720px) {
+@media #{viewport.$phone} {
   dialog[aria-labelledby='web-disconnect-title'] {
     max-width: calc(100vw - 32px);
 

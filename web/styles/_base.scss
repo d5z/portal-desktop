@@ -24,7 +24,7 @@ button {
 button:focus-visible,
 a:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--ios-blue);
+  outline: 2px solid var(--focus-ring, var(--dialogue-focus));
   outline-offset: 2px;
 }
 

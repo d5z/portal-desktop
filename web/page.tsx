@@ -1,7 +1,12 @@
 import { useSwipe } from './swipe';
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
-import { activeDesktopTheme, defaultThemes, readBeingThemeProposal } from '../desktop/shared/theme';
-import { BeingOrb } from '../desktop/renderer/app/components/being-orb';
+import {
+  activeDesktopTheme,
+  defaultThemes,
+  dialogueThemeKey,
+  readBeingThemeProposal,
+} from '../desktop/shared/theme';
+import { BeingOrb, useBeingStatus } from '../desktop/renderer/app/components/being-orb';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { SplitChatToggle } from '../desktop/renderer/shared/components/split-chat-toggle';
@@ -16,7 +21,7 @@ import { t as sharedText } from '../desktop/shared/locales/common';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { installWebViewport } from './viewport';
+import { installWebViewport, phoneQuery } from './viewport';
 import { HomePanel } from './home-panel';
 import { Town } from '../desktop/renderer/town/page';
 import { TownModel } from '../desktop/renderer/town/models/town';
@@ -83,12 +88,9 @@ const readRoute = () => {
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
   };
 };
+const wideQuery = '(min-width: 1024px)';
 const workspaceSize = () =>
-  innerWidth >= 1024
-    ? 'wide'
-    : matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 480px)').matches
-      ? 'phone'
-      : 'tablet';
+  matchMedia(wideQuery).matches ? 'wide' : matchMedia(phoneQuery).matches ? 'phone' : 'tablet';
 
 export function WebApp({
   installation,
@@ -203,10 +205,16 @@ function Workspace({
   const homeTrigger = useRef<HTMLButtonElement>(null);
   const panelOpen = route.view === 'chat' && (wide || !settingsOpen) && (homeOpen ?? wide);
   useEffect(() => {
+    const phoneMedia = matchMedia(phoneQuery);
+    const wideMedia = matchMedia(wideQuery);
     const resize = () => setSize(workspaceSize());
-    window.addEventListener('resize', resize);
+    phoneMedia.addEventListener('change', resize);
+    wideMedia.addEventListener('change', resize);
     resize();
-    return () => window.removeEventListener('resize', resize);
+    return () => {
+      phoneMedia.removeEventListener('change', resize);
+      wideMedia.removeEventListener('change', resize);
+    };
   }, []);
   const closeHome = () => {
     setHomeOpen(wide ? false : undefined);
@@ -229,7 +237,8 @@ function Workspace({
   const [displayName, setDisplayName] = useState('');
   const [creatingScene, setCreatingScene] = useState(false);
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
-  const [sceneActivity, setSceneActivity] = useState<ChatSceneStatuses['current']>();
+  const [sceneActivity, setSceneActivity] =
+    useState<Pick<ChatSceneStatuses, 'current' | 'live' | 'liveSince'>>();
   const sceneStatuses = useRef<ChatSceneStatuses>(null);
   const [sceneError, setSceneError] = useState('');
   const [chatSource, setChatSource] = useState('');
@@ -462,17 +471,23 @@ function Workspace({
     if (connection.portalFetch) post({ type: 'beings:letter', entry: letterEntry ?? null });
   };
   useEffect(sendLetter, [connection.portalFetch, letterEntry]);
+  const sendAppearance = () => {
+    post({
+      type: 'beings:appearance',
+      theme,
+      palette,
+      dialoguePreset: dialogueThemeKey(desktopPalette),
+    });
+  };
+  useEffect(sendAppearance, [theme, palette, desktopPalette]);
   const sendPreferences = () => {
     sendLetter();
-    post({ type: 'beings:appearance', theme, palette });
+    sendAppearance();
     post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
     post({ type: 'beings:history-limit', limit: chatHistoryLimit });
     post({ type: 'beings:reasoning-display', show: showReasoning });
     post({ type: 'beings:shortcut-bindings', bindings });
   };
-  useEffect(() => {
-    post({ type: 'beings:appearance', theme, palette });
-  }, [theme, palette]);
   useLayoutEffect(() => {
     post({ type: 'beings:reading', size: readingSize, layout: chatLayout });
   }, [readingSize, chatLayout]);
@@ -555,7 +570,11 @@ function Workspace({
       const statuses = sceneStatuses.current;
       if (data.type === 'beings:scene-activity') statuses.observe(data.activity);
       else statuses.recover(data.activity);
-      setSceneActivity(statuses.current);
+      setSceneActivity({
+        current: statuses.current,
+        live: statuses.live,
+        liveSince: statuses.liveSince,
+      });
     }
     if (
       data.type === 'beings:chat-panel' &&
@@ -676,6 +695,12 @@ function Workspace({
         ? commonText('connected')
         : t('connecting');
   const currentScene = sceneGroup?.scenes.find((scene) => scene.scene_id === sceneGroup.active);
+  const beingStatus = useBeingStatus(
+    status === 'online',
+    false,
+    sceneGroup && sceneActivity?.live[sceneGroup.active],
+    sceneGroup && sceneActivity?.liveSince.get(sceneGroup.active),
+  );
   const refreshDisabled = Boolean(refreshId) || sceneSwitching || !chatSource;
   const currentTitle =
     sceneGroup?.generatedMainTitle && currentScene === sceneGroup.scenes[0]
@@ -688,7 +713,7 @@ function Workspace({
         sessions={sceneGroup.scenes}
         mainTitle={sceneGroup.generatedMainTitle ? sharedText('mainChat') : undefined}
         current={sceneGroup.active}
-        activity={sceneActivity}
+        activity={sceneActivity?.current}
         select={openHistory}
         remove={(id) => updateScenes({ remove: id })}
         onCreate={appearance.sceneCreationEnabled ? () => setCreatingScene(true) : undefined}
@@ -811,7 +836,9 @@ function Workspace({
           {route.view === 'chat' && (
             <div className="web-chat-identity" title={connectionLabel}>
               <SbsControl
-                key={connection.endpoint}
+                key={JSON.stringify([connection.endpoint, sceneGroup?.active])}
+                conversation={beingStatus}
+                detailsOpen={panelOpen}
                 name={beingName}
                 known={wake !== undefined && !wakeDisabled}
                 enabled={wake === true}
@@ -849,10 +876,10 @@ function Workspace({
                 aria-haspopup={wide ? undefined : 'dialog'}
                 className="web-home-trigger"
                 aria-label="Being Home"
-                title="Being Home"
+                title={panelOpen ? appText('closeBeingInfo') : 'Being Home'}
                 onClick={() => (panelOpen ? closeHome() : setHomeOpen(true))}
               >
-                <Glyph name="person" />
+                <Glyph name={panelOpen ? 'panel-right-close' : 'panel-right-open'} />
               </button>
             )}
             {town && route.view === 'town' && (
@@ -937,10 +964,8 @@ function Workspace({
               name={beingName}
               palette="default"
               connection={connectionLabel}
-              online={status === 'online'}
-              pending={false}
+              status={beingStatus}
               visible
-              activity={sceneGroup && sceneActivity?.[sceneGroup.active]}
             />
           }
           details={
@@ -993,6 +1018,7 @@ function Workspace({
       )}
       {settingsOpen && (
         <WebSettings
+          compact={phone}
           close={() => navigate(route.view, route.id)}
           installation={installation}
           connection={connection}

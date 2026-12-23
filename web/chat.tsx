@@ -1,4 +1,5 @@
 import { useSwipe } from './swipe';
+import { applyInitialWebTheme } from './appearance';
 import { inspectPortal, portalConnection, sessionChannel } from './portal';
 import { bindBrowserAttachments } from '../desktop/renderer/shared/services/attachment-transport';
 import { loadDeployment } from './deployment';
@@ -21,6 +22,7 @@ import '../desktop/renderer/chat/document.scss';
 import 'highlight.js/styles/github-dark.min.css';
 import './chat.scss';
 
+applyInitialWebTheme();
 const connectorRenderer = { Card: WebConnectorCard, prepare: webConnectorCards };
 const root = createRoot(document.getElementById('root')!);
 const { portal } = await loadDeployment();
@@ -96,8 +98,8 @@ if (connection) {
 
 function WebChat() {
   useSwipe('#messages', !!revision && parent !== window, () => {
-    if (innerWidth <= 760 || matchMedia('(pointer:coarse) and (max-height:480px)').matches)
-      parent.postMessage({ type: 'beings:mobile-navigation', revision }, location.origin);
+    // Only the host knows whether navigation is a drawer or a permanent rail.
+    parent.postMessage({ type: 'beings:mobile-navigation', revision }, location.origin);
   });
   const [entry, setEntry] = useState<LetterEntry | null>(null);
   useEffect(() => {

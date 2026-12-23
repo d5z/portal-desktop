@@ -16,14 +16,6 @@ export const controlsGlyphs = {
       </>
     ),
   },
-  close: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="m6 6 12 12M18 6 6 18" />
-      </>
-    ),
-  },
   edit: {
     viewBox: '0 0 24 24',
     content: (
@@ -92,28 +84,6 @@ export const controlsGlyphs = {
       </>
     ),
   },
-  sliders: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path
-          d="M4 8h16M4 16h16M8 5v6m8 2v6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-      </>
-    ),
-  },
-  'chevron-right-20': {
-    viewBox: '0 0 20 20',
-    content: (
-      <>
-        <path d="m8 5 5 5-5 5" />
-      </>
-    ),
-  },
   'update-download': {
     viewBox: '0 0 24 24',
     content: (
@@ -148,14 +118,6 @@ export const controlsGlyphs = {
       </>
     ),
   },
-  plus: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="M12 5v14M5 12h14" />
-      </>
-    ),
-  },
   'arrow-up-right-16': {
     viewBox: '0 0 16 16',
     content: (
@@ -185,15 +147,6 @@ export const controlsGlyphs = {
     content: (
       <>
         <path d="m15 5-7 7 7 7" />
-      </>
-    ),
-  },
-  search: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <circle cx="10.5" cy="10.5" r="6.5" />
-        <path d="m16 16 4.5 4.5" />
       </>
     ),
   },
@@ -234,29 +187,12 @@ export const controlsGlyphs = {
       </>
     ),
   },
-  back: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="m14 6-6 6 6 6" />
-      </>
-    ),
-  },
   'info-20': {
     viewBox: '0 0 20 20',
     content: (
       <>
         <circle cx="10" cy="10" r="7.25" />
         <path d="M10 6.5v4M10 13h.01" />
-      </>
-    ),
-  },
-  copy: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <rect x="4" y="8" width="12" height="13" rx="3" />
-        <path d="M9 8V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-2" />
       </>
     ),
   },
@@ -273,22 +209,6 @@ export const controlsGlyphs = {
     content: (
       <>
         <path d="m7.5 4.5 5.5 5.5-5.5 5.5" />
-      </>
-    ),
-  },
-  'chevron-left-20': {
-    viewBox: '0 0 20 20',
-    content: (
-      <>
-        <path d="m12 5-5 5 5 5" />
-      </>
-    ),
-  },
-  'edit-20': {
-    viewBox: '0 0 20 20',
-    content: (
-      <>
-        <path d="m12.5 3.5 4 4M4 12l9-9a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2l-9 9-5 1 1-5Z" />
       </>
     ),
   },
@@ -375,54 +295,11 @@ export const controlsGlyphs = {
       </>
     ),
   },
-  'check-16': {
-    viewBox: '0 0 16 16',
-    content: (
-      <>
-        <path d="m3 8 3 3 7-7" />
-      </>
-    ),
-  },
-  'copy-16': {
-    viewBox: '0 0 16 16',
-    content: (
-      <>
-        <rect x="5" y="5" width="8" height="9" rx="1.5" />
-        <path d="M10 3V2H2v9h1" />
-      </>
-    ),
-  },
   'disclosure-up': {
     viewBox: '0 0 20 20',
     content: (
       <>
         <path d="m5 12 5-5 5 5" />
-      </>
-    ),
-  },
-  refresh: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7" />
-      </>
-    ),
-  },
-  expand: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" />
-      </>
-    ),
-  },
-  more: {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <circle cx="5" cy="12" r="1" />
-        <circle cx="12" cy="12" r="1" />
-        <circle cx="19" cy="12" r="1" />
       </>
     ),
   },

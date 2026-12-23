@@ -27,6 +27,13 @@
   scrollbar-width: thin;
 }
 
+:where(:root[data-dialogue-theme]) .ui-segments {
+  --segment-track: var(--surface-control);
+  --segment-selected: var(--control-segment-on);
+  --segment-muted: var(--text-secondary);
+  --segment-shadow: none;
+}
+
 .ui-segments > button {
   display: inline-flex;
   flex: 1 0 auto;
@@ -45,13 +52,13 @@
   line-height: var(--lh-ui);
   white-space: nowrap;
 
-  &:hover:not(:disabled, [aria-selected='true'], [aria-checked='true']) {
-    background: color-mix(in srgb, var(--segment-ink) 5%, transparent);
+  &:hover:not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true']) {
+    background: transparent;
     color: var(--segment-ink);
   }
 
-  &:active:not(:disabled, [aria-selected='true'], [aria-checked='true']) {
-    background: color-mix(in srgb, var(--segment-ink) 9%, transparent);
+  &:active:not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true']) {
+    background: var(--pressed);
   }
 
   &:is([aria-selected='true'], [aria-checked='true']) {
@@ -73,7 +80,7 @@
 
 .ui-segments.being-tabs {
   --segment-light-fill: var(--dialogue-card);
-  --segment-track: var(--dialogue-inset);
+  --segment-track: var(--dialogue-control);
 
   > button {
     flex-basis: 0;

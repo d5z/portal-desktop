@@ -1,3 +1,5 @@
+@use '../styles/file-glyph';
+
 .fileIcon {
   display: grid;
   place-items: center;
@@ -59,5 +61,35 @@
   }
   .code {
     color: #bca7e7;
+  }
+}
+
+:global(:root[data-dialogue-theme]) {
+  .fileIcon:not(.compact) {
+    @include file-glyph.paper;
+  }
+  :global([data-slot='file-card-open']) > .fileIcon:not(.compact) {
+    --paper-width: 30px;
+    --paper-height: 36px;
+  }
+  .sheet {
+    --file-band: var(--file-sheet);
+
+    color: var(--file-sheet);
+  }
+  .document:is(
+    [data-format='doc'],
+    [data-format='docx'],
+    [data-format='odt'],
+    [data-format='rtf']
+  ) {
+    --file-band: var(--file-doc);
+
+    color: var(--file-doc);
+  }
+  .pdf {
+    --file-band: var(--file-pdf);
+
+    color: var(--file-pdf);
   }
 }

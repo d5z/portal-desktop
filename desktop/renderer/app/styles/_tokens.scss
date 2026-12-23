@@ -34,6 +34,16 @@
   --error: var(--theme-diff-removed, light-dark(#c83242, #ff858d));
 }
 
+:root[data-dialogue-theme] {
+  --workspace-frame: var(--surface-window);
+  --workspace-frame-border: var(--border-panel);
+  --navigation-hover: var(--surface-control);
+  --navigation-selected: var(--surface-card);
+  --accent: var(--action-primary);
+  --button-text: var(--text-on-primary);
+  --green: var(--status-done);
+}
+
 :root[data-opaque-theme] {
   background-color: var(--theme-surface);
 }
@@ -43,4 +53,9 @@
 #place-panel {
   --utility-group: color-mix(in srgb, var(--text) 3.5%, var(--bg));
   --utility-divider: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+:root[data-dialogue-theme] :is(#client-settings-dialog, #being-info, #place-panel) {
+  --utility-group: var(--surface-card);
+  --utility-divider: var(--border-subtle);
 }

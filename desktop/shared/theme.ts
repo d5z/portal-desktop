@@ -39,12 +39,16 @@ export type ThemeChange =
   | { variant: ThemeVariant; preset: ThemePreset; activate?: boolean };
 
 export const defaultThemes: Record<ThemeVariant, DesktopTheme> = {
-  light: { ink: '#202020', surface: '#FFFFFF', accent: '#086FD1', fonts: { ui: null, code: null } },
-  dark: { ink: '#F6F6F6', surface: '#141414', accent: '#5CB8FF', fonts: { ui: null, code: null } },
+  light: { ink: '#191919', surface: '#FAFAFA', accent: '#656AD9', fonts: { ui: null, code: null } },
+  dark: { ink: '#E8E8E8', surface: '#1C1C1C', accent: '#8C8FE2', fonts: { ui: null, code: null } },
 };
 
 export const themePresets = localizedLabels({
   portal: () => t('themePortal'),
+  mist: () => t('themeMist'),
+  sea: () => t('themeSea'),
+  glow: () => t('themeGlow'),
+  gold: () => t('themeGold'),
   ocean: () => t('themeOcean'),
   forest: () => t('themeForest'),
   plum: () => t('themePlum'),
@@ -57,6 +61,33 @@ const palette = (ink: string, surface: string, accent: string): DesktopTheme => 
   accent,
   fonts: { ui: null, code: null },
 });
+export const dialoguePresets = {
+  mist: { variant: 'light', palette: palette('#191919', '#FDFDFE', '#4A4DC4') },
+  sea: { variant: 'dark', palette: palette('#E7E8E9', '#11171B', '#5FE3CF') },
+  glow: { variant: 'light', palette: palette('#3237A6', '#FBF9F4', '#4A4DC4') },
+  gold: { variant: 'dark', palette: palette('#E8E7E8', '#15131A', '#9459FF') },
+} as const;
+export const isDialoguePreset = (value: unknown): value is keyof typeof dialoguePresets =>
+  typeof value === 'string' && Object.hasOwn(dialoguePresets, value);
+
+export type DialogueThemeKey = ThemeVariant | keyof typeof dialoguePresets;
+
+export function dialogueThemeKey(theme?: DesktopTheme | null): DialogueThemeKey | undefined {
+  if (theme === defaultThemes.light) return 'light';
+  if (theme === defaultThemes.dark) return 'dark';
+  for (const key of Object.keys(dialoguePresets)) {
+    if (isDialoguePreset(key) && dialoguePresets[key].palette === theme) return key;
+  }
+}
+
+// Structured cloning drops the object identity used to distinguish a preset from a draft.
+export function dialoguePaletteForKey(key: unknown, variant: unknown) {
+  if (key === 'light' || key === 'dark') return key === variant ? defaultThemes[key] : undefined;
+  if (isDialoguePreset(key) && dialoguePresets[key].variant === variant) {
+    return dialoguePresets[key].palette;
+  }
+}
+
 const presetThemes = {
   ocean: {
     light: palette('#24282E', '#F8F9FB', '#38649A'),
@@ -72,13 +103,16 @@ const presetThemes = {
   },
 };
 
-export const isThemePreset = (value: unknown): value is ThemePreset =>
-  typeof value === 'string' && Object.hasOwn(themePresets, value);
+export const isThemePreset = (value: unknown, variant?: ThemeVariant): value is ThemePreset =>
+  typeof value === 'string' &&
+  Object.hasOwn(themePresets, value) &&
+  (!variant || !isDialoguePreset(value) || dialoguePresets[value].variant === variant);
 export function selectedThemePreset(
   preferences: ThemePreferences,
   variant: ThemeVariant,
 ): ThemePreset {
-  return preferences.presets?.[variant] ?? (preferences.themes[variant] ? 'custom' : 'portal');
+  const preset = preferences.presets?.[variant];
+  return preset ?? (preferences.themes[variant] ? 'custom' : 'portal');
 }
 export function activeDesktopTheme(
   preferences: ThemePreferences,
@@ -87,6 +121,7 @@ export function activeDesktopTheme(
   const preset = selectedThemePreset(preferences, variant);
   if (preset === 'portal') return defaultThemes[variant];
   if (preset === 'custom') return preferences.themes[variant] ?? defaultThemes[variant];
+  if (isDialoguePreset(preset)) return dialoguePresets[preset].palette;
   return presetThemes[preset][variant];
 }
 

@@ -53,6 +53,18 @@
   --work-focus: var(--focus-ring);
   --work-link: var(--accent);
   --work-reading-width: 760px;
+
+  :global(:root[data-dialogue-theme]) & {
+    --work-sidebar-surface: var(--surface-window);
+    --work-canvas: var(--dialogue-canvas);
+    --work-subtle-surface: var(--surface-inset);
+    --work-divider: var(--border-subtle);
+    --work-popover-surface: var(--surface-card);
+    --work-action-hover: var(--dialogue-hover);
+    --work-action-pressed: var(--dialogue-pressed);
+    --work-link: var(--accent-default);
+    --work-reading-width: 720px;
+  }
   --work-project-width: 840px;
   --work-task-gutter: var(--space-lg);
   --work-project-gutter: max(16px, calc((100% - var(--work-project-width)) / 2));

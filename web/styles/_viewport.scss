@@ -1,0 +1,4 @@
+// Mirrors phoneQuery in viewport.ts. A short touch screen uses the phone layout in landscape.
+$phone: '(max-width: 760px), (width < 1024px) and (pointer: coarse) and (max-height: 480px)';
+$framed: '(width > 760px) and ((width >= 1024px) or (height > 480px) or (not (pointer: coarse)))';
+$short-phone: '(max-height: 480px) and ((max-width: 760px) or ((width < 1024px) and (pointer: coarse)))';

@@ -306,6 +306,7 @@ function QueueRow({
       }
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-queue-id={item.id}
+      data-delivery={failed ? 'failed' : unconfirmed ? 'unconfirmed' : working ? 'sending' : 'queued'}
       data-queue-dragging={isDragging || undefined}
       data-working={working || undefined}
     >
@@ -371,6 +372,11 @@ function QueueRow({
       <div className="composer-queue-row-actions">
         {desktop && !unconfirmed && (
           <small className="queue-delivery" role="status">
+            <Icon
+              name={failed ? 'chat-error' : working ? 'chat-busy' : 'chat-clock'}
+              width="14"
+              height="14"
+            />
             {failed ? t('sendFailed') : attachmentProgress || status || t('nextStepQueue')}
           </small>
         )}

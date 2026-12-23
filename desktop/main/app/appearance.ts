@@ -27,7 +27,7 @@ export async function loadAppearance(
 ) {
   const languageFile = path.join(directory, 'language');
   const file = path.join(directory, 'appearance.json');
-  let preferences: ThemePreferences = { mode: 'light', themes: {} };
+  let preferences: ThemePreferences = { mode: 'system', themes: {} };
   try {
     const saved = JSON.parse(await readFile(file, 'utf8'));
     if (isThemeMode(saved?.mode ?? saved?.theme)) preferences.mode = saved.mode ?? saved.theme;
@@ -35,7 +35,7 @@ export async function loadAppearance(
       const theme = normalizeDesktopTheme(saved?.themes?.[variant]);
       if (theme) preferences.themes[variant] = theme;
       const preset = saved?.presets?.[variant];
-      if (isThemePreset(preset) && (preset !== 'custom' || theme)) {
+      if (isThemePreset(preset, variant) && (preset !== 'custom' || theme)) {
         (preferences.presets ??= {})[variant] = preset;
       }
     }
@@ -48,7 +48,7 @@ export async function loadAppearance(
       preferences.customVariant = preferences.mode;
     }
   } catch {
-    /* First launch uses the light workspace. */
+    /* Follow the system until the user chooses a theme. */
   }
   nativeTheme.themeSource = preferences.mode;
   const scheme = (): ThemeVariant => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
@@ -128,7 +128,7 @@ export async function loadAppearance(
             let presets = preferences.presets;
             if (preset !== undefined) {
               if (
-                !isThemePreset(preset) ||
+                !isThemePreset(preset, mode === 'system' ? undefined : mode) ||
                 (mode === 'system'
                   ? preset !== 'portal'
                   : preset === 'custom' && !preferences.themes[mode])
@@ -145,7 +145,7 @@ export async function loadAppearance(
             const { variant } = change;
             if ('preset' in change) {
               if (
-                !isThemePreset(change.preset) ||
+                !isThemePreset(change.preset, variant) ||
                 (change.preset === 'custom' && !preferences.themes[variant])
               )
                 throw new Error(t('invalidPreset'));

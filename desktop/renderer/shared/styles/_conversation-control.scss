@@ -7,16 +7,19 @@
   box-shadow: var(--ui-floating-control-shadow);
   transition: background-color var(--ui-motion-fast) ease;
 
-  &:is(:hover, [aria-expanded='true']) {
-    background: color-mix(in srgb, var(--neutral-raised), var(--neutral-text) 5%);
+  &:is(:hover, [aria-expanded='true']):not(:disabled, [aria-disabled='true']) {
+    color: var(--neutral-text);
+    background:
+      linear-gradient(var(--dialogue-control), var(--dialogue-control)), var(--neutral-raised);
   }
 
-  &:active {
-    background: color-mix(in srgb, var(--neutral-raised), var(--neutral-text) 9%);
+  &:active:not(:disabled, [aria-disabled='true']) {
+    background:
+      linear-gradient(var(--dialogue-selected), var(--dialogue-selected)), var(--neutral-raised);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--neutral-secondary);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 

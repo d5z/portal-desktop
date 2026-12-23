@@ -1,0 +1,55 @@
+// Keep the same chrome in the desktop title bar and the Web workspace.
+@mixin action {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--icon-secondary, var(--secondary));
+  border: 0;
+  box-shadow: none;
+
+  svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  &:disabled {
+    opacity: var(--opacity-disabled);
+  }
+  &:focus-visible {
+    color: var(--icon-primary, var(--text));
+    outline: 2px solid var(--focus-ring, var(--dialogue-focus));
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    &:enabled:hover {
+      background: var(--hover);
+      color: var(--icon-primary, var(--text));
+    }
+  }
+  &[aria-expanded='true'] {
+    background: var(--navigation-selected, var(--dialogue-card));
+    color: var(--icon-primary, var(--text));
+  }
+  &:enabled:active {
+    background: var(--dialogue-selected);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+    &:enabled:active {
+      transform: scale(0.97);
+    }
+  }
+  @media (pointer: coarse) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

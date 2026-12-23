@@ -751,7 +751,7 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
     }
 
     .workspace-body {
-      background: color-mix(in srgb, var(--workspace-frame) 78%, transparent);
+      background-color: color-mix(in srgb, var(--workspace-frame) 78%, transparent);
     }
   }
 }

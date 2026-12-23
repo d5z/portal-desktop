@@ -111,7 +111,7 @@ input:not([type='checkbox']):where(:not(.dsh-plugin-content *)) {
 }
 
 input::placeholder {
-  color: var(--secondary);
+  color: var(--text-tertiary, var(--secondary));
   font-size: inherit;
 }
 
@@ -128,12 +128,12 @@ input::placeholder {
   line-height: 20px;
 
   &:hover:enabled {
-    border-color: color-mix(in srgb, var(--field-edge) 68%, var(--secondary));
+    border-color: var(--border-strong, color-mix(in srgb, var(--field-edge) 68%, var(--secondary)));
   }
 
   &:focus {
     border-color: var(--focus-ring);
-    background: var(--bg);
+    background: var(--surface-card, var(--bg));
     box-shadow: 0 0 0 3px var(--field-highlight);
     outline: 2px solid transparent;
   }
@@ -227,15 +227,15 @@ select option {
   cursor: pointer;
 }
 
-select option:hover,
+select option:enabled:hover,
 select option:focus-visible {
   background: var(--hover);
   outline: none;
 }
 
 select option:checked {
-  background: var(--theme-selected, var(--selected));
-  color: var(--theme-on-accent, var(--text));
+  background: var(--surface-selected, var(--theme-selected, var(--selected)));
+  color: var(--text-primary, var(--theme-on-accent, var(--text)));
   font-weight: 550;
 }
 

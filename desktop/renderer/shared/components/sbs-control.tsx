@@ -4,7 +4,24 @@ import styles from './sbs-control.module.scss';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+function StatusLine({ label, transient }: { label: string; transient: boolean }) {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!transient) return;
+    const timer = window.setTimeout(() => setExpired(true), 2600);
+    return () => window.clearTimeout(timer);
+  }, [transient]);
+  if (expired) return null;
+  return (
+    <span className={styles.inlineStatus} role="status" aria-live="polite">
+      <span>{label}</span>
+    </span>
+  );
+}
+
 export function SbsControl({
+  conversation,
+  detailsOpen,
   known,
   enabled,
   origin,
@@ -17,6 +34,8 @@ export function SbsControl({
   onToggle,
   name,
 }: {
+  conversation?: { phase: string; label?: string };
+  detailsOpen?: boolean;
   name?: string;
   known: boolean;
   enabled: boolean;
@@ -51,6 +70,14 @@ export function SbsControl({
         : enabled
           ? t('sbsOnStandby')
           : t('sbsOff');
+  // The disclosure always reports autonomous wake. Its trigger reflects the current conversation.
+  const activity = conversation?.phase;
+  const caption =
+    activity && activity !== 'idle'
+      ? conversation?.label
+      : !idle
+        ? status.replace(/^SBS /, '')
+        : undefined;
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -114,11 +141,12 @@ export function SbsControl({
         type="button"
         className={`${styles.trigger}${name ? ` ${styles.identity}` : ''}`}
         data-idle={idle}
+        data-phase={activity}
         aria-label={t('sbsStatusAndDisplay')}
         aria-controls={open ? id : undefined}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={status}
+        title={caption || status}
         onClick={() => setOpen((value) => !value)}
       >
         {name ? (
@@ -127,22 +155,19 @@ export function SbsControl({
               <span
                 className={styles.dot}
                 data-enabled={known && enabled}
-                data-active={!!origin}
+                data-active={activity ? activity === 'thinking' || activity === 'working' : !!origin}
                 aria-hidden="true"
               />
               <span id="conversation-name" className={styles.name}>
                 {name}
               </span>
             </span>
-            {!idle && (
-              <span
-                className={styles.inlineStatus}
-                role="status"
-                aria-live="polite"
-                aria-label={status}
-              >
-                <span>{status.replace(/^SBS /, '')}</span>
-              </span>
+            {!detailsOpen && caption && (
+              <StatusLine
+                key={activity + ':' + caption}
+                label={caption}
+                transient={activity === 'thinking' || activity === 'working' || activity === 'done'}
+              />
             )}
           </>
         ) : (

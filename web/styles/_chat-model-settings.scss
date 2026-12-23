@@ -1,4 +1,4 @@
-/* The web model editor is a full page on phones, with one scrolling surface. */
+/* The touch model editor uses a single full-page scrolling surface. */
 #settings-panel .btn-close {
   font-size: 0;
 }
@@ -63,7 +63,7 @@
   font-size: var(--font-ui);
 }
 
-@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+@media (hover: none) and (pointer: coarse) {
   #settings-panel {
     width: 100%;
   }

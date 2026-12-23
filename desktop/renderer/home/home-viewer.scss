@@ -20,9 +20,9 @@
 
 :root[data-custom-theme] {
   --bg: var(--theme-surface);
-  --text: var(--theme-foreground);
+  --text: var(--neutral-text);
   --secondary: var(--neutral-secondary);
-  --focus: var(--theme-accent);
+  --focus: var(--focus-ring);
 }
 * {
   box-sizing: border-box;
@@ -124,8 +124,8 @@ button:focus-visible {
   min-height: 36px;
   border-radius: var(--radius-sm);
   padding: 8px 12px;
-  background: var(--text);
-  color: var(--bg);
+  background: var(--dialogue-primary);
+  color: var(--dialogue-on-primary);
 }
 #expand svg {
   width: 16px;
@@ -133,7 +133,7 @@ button:focus-visible {
 }
 #expand:hover,
 #control:hover:not(:disabled) {
-  filter: brightness(0.9);
+  background: var(--dialogue-hover);
 }
 #keyboard {
   position: absolute;

@@ -110,7 +110,7 @@ export const messages = {
   closing: { zh: '注销中', en: 'Closing' },
   opening: { zh: '重开中', en: 'Reopening' },
   blocked: { zh: '清理受阻', en: 'Blocked' },
-  unprovisioned: { zh: '未开通', en: 'Not provisioned' },
+  unprovisioned: { zh: '尚未创建', en: 'Not created yet' },
   pending: { zh: '处理中', en: 'In progress' },
   succeeded: { zh: '已完成', en: 'Completed' },
   failed: { zh: '操作失败', en: 'Failed' },

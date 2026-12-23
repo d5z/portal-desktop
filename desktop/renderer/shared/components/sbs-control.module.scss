@@ -32,17 +32,30 @@
 .trigger.identity {
   @include conversation-control.surface;
 
-  --ui-floating-control-shadow: 0 2px 8px rgb(0 0 0 / 8%);
-  --neutral-raised: var(--neutral-main);
+  --ui-floating-control-shadow: var(--dialogue-shadow, 0 2px 8px #0001);
+  --neutral-raised: var(--dialogue-card, var(--neutral-main));
 
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   min-width: 0;
   max-width: min(240px, 100%);
-  min-height: 62px;
-  padding: 10px 20px;
-  &[data-idle='true'] {
-    min-height: 42px;
+  min-height: 32px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  &[data-phase] .dot {
+    background: var(--dialogue-done);
+  }
+  &[data-phase='offline'] .dot {
+    background: var(--dialogue-muted);
+  }
+  &:is([data-phase='thinking'], [data-phase='working']) .dot {
+    background: var(--dialogue-ink);
+  }
+  &[data-phase='waiting'] .dot {
+    background: var(--dialogue-wait);
+  }
+  &[data-phase='error'] .dot {
+    background: light-dark(#c74339, #ff9189);
   }
 }
 
@@ -68,9 +81,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-size: var(--font-ui);
+  font-size: var(--font-sm);
   font-weight: 550;
-  line-height: 20px;
+  line-height: 16px;
 }
 
 .inlineStatus {
@@ -78,9 +91,13 @@
   flex: 0 0 auto;
   align-items: center;
   max-width: 100%;
-  color: var(--secondary);
+  justify-content: center;
+  align-self: stretch;
+  border-top: 1px solid var(--dialogue-divider);
+  padding-top: 6px;
+  color: var(--text);
   font-size: var(--font-xs);
-  line-height: 18px;
+  line-height: 14px;
 }
 
 .inlineStatus > span {

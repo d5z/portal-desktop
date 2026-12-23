@@ -2,6 +2,8 @@ export interface EnvelopeActions {
   letter: { zh: string; en: string };
   english: boolean;
   reread: boolean;
+  fromArchive: boolean;
+  prepareArchive: (unread: boolean) => void;
   confirm: () => Promise<void>;
   complete: () => void;
   refresh: () => void;

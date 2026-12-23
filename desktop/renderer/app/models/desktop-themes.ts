@@ -2,6 +2,7 @@ import { t } from '../../locales/app';
 import { selectColorScheme, type ColorScheme } from '../../shared/color-scheme';
 import {
   activeDesktopTheme,
+  dialogueThemeKey,
   type DesktopTheme,
   type ThemeChange,
   type ThemeVariant,
@@ -89,10 +90,12 @@ export class DesktopThemes {
   }
   postThemeAppearance() {
     const app = this.app;
+    const palette = this.palette;
     app.post({
       type: 'beings:appearance',
       theme: app.colorScheme,
-      palette: this.palette,
+      palette,
+      dialoguePreset: dialogueThemeKey(palette),
       toastHost: true,
     });
   }

@@ -76,11 +76,11 @@
 }
 
 #being-info .being-status[data-phase='waiting'] > span {
-  background: #e7a339;
+  background: var(--dialogue-wait);
 }
 
 #being-info .being-status:is([data-phase='thinking'], [data-phase='working']) > span {
-  background: #8581d9;
+  background: var(--dialogue-ink);
 }
 
 #being-info .being-status[data-phase='error'] > span {
