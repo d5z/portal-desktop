@@ -134,6 +134,8 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [发件箱](../desktop/renderer/chat/runtime/outbox.ts)在打开队列编辑器之前先把草稿写入 IndexedDB。草稿即使为空也暂停发送，刷新、重开或换房间后仍可继续编辑。刷新时若输入还在等待写入，当前标签页在 `pagehide` 时将未提交的草稿暂存于 `sessionStorage`。恢复时核对账号范围、房间、排队记录和版本，只补回仍在暂停的同版草稿。保存后只发送修改稿，Esc 恢复原稿排队，取消排队则删除记录。[队列存储](../desktop/renderer/chat/runtime/queue.ts)在同一个读写事务中核对记录版本并提交变更。多页同时领取时，只有成功写入发送状态的页面会提交请求。
 
+图文消息使用已校验的标题文字登记本轮请求，图片数据不进入审批摘要。图片和文件混合发送时，发件箱按附件消息编号、会话和提交的正文核对历史回执。
+
 图片预览以 Blob 保存在本机，按历史缓存范围、历史版本、房间和引用读取。桌面端收到回执后若预览写入失败，会提示用户并保留发件箱中的图片。重启时只重试保存预览，不重发消息。缺少引用的旧图文历史保留文字和图片占位。搜索、最近提问和事项来源只读取文字。
 
 桌面主对话发送其他附件时，[主进程](../desktop/main/chat/downloads.ts)核对上传时登记的原件、账号、Being、房间和文件校验值。上传成功并建立附件消息后，客户端等待解析接口回复，不设解析时限。服务端仍在排队、重试或解析时继续轮询，刷新后复用已保存的任务。用户可以手动取消。解析成功的附件在 Heart 的 `scene_meta.guide` 中带上解析资料和本地绝对路径，解析失败或结果不完整的附件只带本地路径。多附件沿用原顺序编号，整条消息只发送一次。路径可能包含系统用户名和目录名。已变更或无法核实的文件不带路径。如果也没有解析资料，用 `null` 标记对应序号，消息照常发送。取消发送、上传失败和投递状态不明仍按原发件箱规则处理。长资料分页时优先在说明中保留路径，路径列表过长时移至分页资料开头。路径用于定位，修改原件仍需用户明确要求和本机写入权限。附件网关及对象存储不会收到本地路径。
@@ -238,7 +240,7 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 给 `task.note` 和 `task.ask` 传 `request_id` 时，写入和请求回执在同一事务中保存。同一 Being 和来源会话内，原参数重试复用已有结果，改动参数需换新 ID。
 
-事项请求缺少提交标识时，只有当前对话中恰好有一条正在处理的消息，才可弹窗确认来源。在确认前不得读取事项记录或执行写入。拒绝后，同一条消息不能通过重试绕过决定。静态帮助不读取事项记录。
+事项请求缺少提交标识时，只有当前对话中恰好有一条正在处理的消息，才可弹窗确认来源。在确认前不得读取事项记录或执行写入。拒绝后，同一条消息不能通过重试绕过决定。静态帮助不读取事项记录。等待事项审批时暂停执行计时，审批结束后沿用剩余时限。断开连接仍会取消等待。
 
 普通对话和 `/work` 共用 `portal_work`。用 `{}` 查目录，`{"operation":"task"}` 查分组，`{"operation":"task.create.help"}` 查单项。帮助调用允许空对象，不能带业务参数。[分组索引](../desktop/main/work/commands.ts)仅展示操作名、简述和必填字段。单项帮助返回完整的 `inputSchema`、`toolExample` 和适用的审批、分页与场景说明。每项的 [JSON Schema](../desktop/main/work/tool-schemas.ts) 描述内层 `input`。客户端用 [Ajv](../desktop/main/work/tool-input.ts) 在审批和派发前按同一份定义校验，拒绝未知字段，不自动转换类型。日期允许空字符串清除，`maxUtf8Bytes` 按 UTF-8 字节计。执行端仍核对权限、资源归属、模型可用性和版本。字段错误返回 `invalid_parameter`，按 `field`（如 `runs[1].item_id`）、`expected`、`allowed` 和 `suggested_call` 改正。创建和修改任务时，`project_id`、`parent_id`、`goal_ids` 分别映射到 `projectId`、`parentId`、`goalIds`。同一字段的两种写法值不一致时拒绝写入。
 
@@ -485,7 +487,7 @@ On macOS, both callers omit `activate` and `foreground` for ordinary background 
 
 ### Using Work from Being
 
-If a Work request lacks a submission ID, source confirmation requires exactly one active message in that conversation. Reads and writes wait for confirmation. Retrying within the same submission cannot override a refusal. Static help reads no Work records.
+If a Work request lacks a submission ID, source confirmation requires exactly one active message in that conversation. Reads and writes wait for confirmation. Retrying within the same submission cannot override a refusal. Static help reads no Work records. Waiting for Work approval pauses the execution timer. The remaining budget resumes after the decision. Disconnecting still cancels the request.
 
 Ordinary chat and `/work` share `portal_work`. The general catalog points to this tool via `tools.work`. Calling Work through `portal_client` returns a routing error. The `heart-portal work` CLI and structured calls share validated operation names and inputs before approval. Plugin descriptions only advertise operations allowed by the installed manifest.
 

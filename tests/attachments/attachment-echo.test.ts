@@ -705,6 +705,32 @@ describe('desktop attachment queue and echo',()=>{
     },
   );
 
+  it('matches the attachment envelope when a send also includes an inline image', async()=>{
+    failSend=true;
+    let current=await start();
+    try {
+      const caption='Review both files';
+      await current.runtime.send(caption,[file(),{...file(),name:'photo.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].scene_meta.client_ref).toBe(id);
+      expect(posts[0].content[0].text).toBe(caption);
+      current.runtime.dispose();
+      const receipt={role:'user',scene_id:'room',content:caption,scene_meta:posts[0].scene_meta,at:new Date().toISOString()};
+      history=[{...receipt,seq:1,scene_id:'other'},{...receipt,seq:2,content:'different'}];
+      current=await start();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(1);
+      expect(delivery).toBe('unknown');
+      history.push({...receipt,seq:3});
+      await current.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(0);
+      expect(delivery).toBe('accepted');
+      expect(posts).toHaveLength(1);
+    }finally{current.runtime.dispose();}
+  });
+
   it.each(['parsing', 'serialization failure'])('does not acknowledge a same-room reference before any POST during %s', async (phase) => {
     // Parse failure now sends a local-only reference. Fail serialization to exercise
     // the unsent state after an attachment has already acquired a message ID.

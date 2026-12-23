@@ -522,8 +522,10 @@ export class SettingsStore {
     const change = this.workspaceChange;
     if (change && change.path === workspace && change.subject !== permissionSubject(connection))
       throw new Error(t('invalidSettings'));
-    if ((persist || change) && (!this.published || candidate)) {
-      const staged = change && change.path === workspace;
+    // The engine reads the permission transaction once, during startup.
+    // Its private staging file must exist while the old settings are still published.
+    const staged = change && change.path === workspace;
+    if (staged || (persist && (!this.published || candidate))) {
       await writeFileAtomically(
         path.join(this.directory, staged ? stagedConnection : savedConnection),
         JSON.stringify({

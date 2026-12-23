@@ -396,13 +396,12 @@ export async function verifyAccessMode({
   }, folder);
   assert.ok(todo.id && !todo.sourceSceneId);
   const start = 'Start [@' + todo.title + '](beings://work/' + todo.id + '#run=initial)';
-  await chat.step(page, start, async ({ scene_id }) => {
-    const meta = { scene_id };
+  await chat.step(page, start, async (meta) => {
     const before = promptCount();
     await allowed('portal_work', { operation: 'task.get', id: todo.id }, meta);
     await allowed('portal_work', { operation: 'run.executors' }, meta);
     assert.equal(promptCount(), before);
-    const read = call('', 'portal_file_read', { path: document }, meta);
+    const read = call('', 'portal_file_read', { path: document }, { scene_id: meta.scene_id });
     await card().getByText('允许此任务按现有权限继续吗？').waitFor();
     await card().locator('[data-approval-action=deny]').click();
     assert.match(JSON.stringify(await read), /Chat source not confirmed/);
@@ -470,6 +469,7 @@ export async function verifyAccessMode({
     const result = await pending;
     assert.ok(!result.result.isError, JSON.stringify(result));
     assert.equal((await savedFile()).rule, 'read');
+    await card().waitFor({ state: 'hidden' });
     await allowed('portal_file_read', { path: single }, meta);
   });
   const sibling = path.join(directory, 'sibling.txt');
@@ -633,9 +633,12 @@ export async function verifyAccessMode({
   }
   await chat.step(page, 'Organize goals', async ({ scene_id }) => {
     const before = promptCount();
-    const listing = await call('', 'portal_work', { operation:'goal.list' }, {scene_id});
+    const list = call('', 'portal_work', { operation:'goal.list' }, {scene_id});
+    await card().getByText('允许此任务按现有权限继续吗？').waitFor();
+    await card().locator('[data-approval-action=allow]').click();
+    const listing = await list;
     assert(!listing.error && !listing.result.isError);
-    assert.equal(promptCount(), before);
+    assert.equal(promptCount(), before + 1);
     const create = () => call('', 'portal_work', { operation: 'goal.create', input:{title:'Another goal'} }, { scene_id });
     const pending = create();
     await card().getByText(/整理目标、项目和任务/).waitFor();
@@ -646,20 +649,20 @@ export async function verifyAccessMode({
     for (const result of [await pending, await create()]) {
       assert.match(JSON.stringify(result), /denied by user/i);
     }
-    assert.equal(promptCount(), before + 1);
+    assert.equal(promptCount(), before + 2);
   });
   console.log(
-    'PASS saved reads and dispatch check source, Work combines source and scope, refusals suppress retries',
+    'PASS saved reads and dispatch check source, Work verifies source before scope, refusals suppress retries',
   );
   const build = 'Build "' + folder + '" in standard mode';
   await chat.step(page, build, async ({ scene_id }) => {
     const meta = { scene_id };
     const before = promptCount();
-    await allowed(
-      'portal_work',
-      { operation: 'task.create', input: { title: 'Build from chat' } },
-      meta,
-    );
+    const creation = call('', 'portal_work', { operation: 'task.create', input: { title: 'Build from chat' } }, meta);
+    await card().getByText('允许此任务按现有权限继续吗？').waitFor();
+    await card().locator('[data-approval-action=allow]').click();
+    const created = await creation;
+    assert(!created.error && !created.result.isError, JSON.stringify(created));
     await allowed('portal_work', { operation: 'run.executors' }, meta);
     const read = call('', 'portal_file_read', { path: source }, meta);
     await card().waitFor();
@@ -694,10 +697,10 @@ export async function verifyAccessMode({
     );
     assert.ok(reply.result && !reply.result.isError, JSON.stringify(reply));
     assert.equal((await readFile(path.join(nested, 'standard.txt'), 'utf8')).trim(), 'standard');
-    assert.equal(promptCount() - before, 1);
+    assert.equal(promptCount() - before, 2);
   });
   console.log(
-    'PASS one combined task and folder decision for concurrent reads, write, search and nested command',
+    'PASS one source check and one folder decision for concurrent reads, write, search and nested command',
   );
   await chat.step(page, build, async ({ scene_id }) => {
     const deniedFile = path.join(folder, 'denied.txt');

@@ -132,8 +132,35 @@ it('keeps planning help out of Work operation approval and retains the source fo
   const context={caller:'heart' as const,endpoint:'fixture',sceneId:'scene',generation:1,signal:new AbortController().signal,submission};
   for (const operation of ['goal.plan','goal.list'])
     await runtime.invoke({capability:'work',operation,input:{},supervised:true,allowExec:false},context);
-  expect(run).toHaveBeenNthCalledWith(1,'plan',expect.anything(),context.sceneId,{},undefined);
-  expect(run).toHaveBeenNthCalledWith(2,expect.any(String),expect.anything(),context.sceneId,expect.anything(),submission);
+  expect(run).toHaveBeenNthCalledWith(1,'plan',expect.anything(),context.sceneId,{},undefined,expect.any(Function));
+  expect(run).toHaveBeenNthCalledWith(2,expect.any(String),expect.anything(),context.sceneId,expect.anything(),submission,expect.any(Function));
+});
+
+it('charges the Work execution budget only outside domain approval and keeps cancellation live',async()=>{
+  vi.useFakeTimers();
+  try {
+    for (const outcome of ['allow','timeout','cancel']) {
+      const abort=new AbortController();
+      const run=vi.fn(async (_command,signal,_scene,_input,_source,waitForApproval)=>{
+        await new Promise(resolve=>setTimeout(resolve,3000));
+        await waitForApproval(new Promise(resolve=>setTimeout(resolve,10000)));
+        signal.throwIfAborted();
+        await new Promise(resolve=>setTimeout(resolve,outcome==='timeout'?5500:4500));
+        signal.throwIfAborted();
+        return 'created';
+      });
+      const runtime=new ClientCapabilityRuntime([workCapability(run)],async()=>{});
+      const response=runtime.invoke({capability:'work',operation:'goal.create',input:{title:'Test'},allowExec:true,supervised:true},
+        {caller:'heart',endpoint:'fixture',sceneId:'scene',generation:1,signal:abort.signal,submission:{id:'message',summary:'Create',manual:false}});
+      const check=outcome==='allow'?expect(response).resolves.toBe('created'):
+        expect(response).rejects.toThrow(outcome==='timeout'?'timeout':'cancelled');
+      await vi.advanceTimersByTimeAsync(12000);
+      if(outcome==='cancel')abort.abort(new Error('cancelled'));
+      await vi.advanceTimersByTimeAsync(7000);
+      await check;
+      expect(run).toHaveBeenCalledOnce();
+    }
+  } finally { vi.useRealTimers(); }
 });
 
 it('keeps discovery separate from execution and trusts the local policy over a caller grant',async()=>{

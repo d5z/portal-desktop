@@ -499,7 +499,7 @@ export function createSceneOutbox(
   function restoredSendWasAccepted(queued: QueuedSend) {
     const { attachment, scene, phase } = queued.saved;
     if (queued.saved.phase !== 'sending') return false;
-    if (queued.saved.files.some(directImage))
+    if (!attachment?.messageId && queued.saved.files.some(directImage))
       return state.items.some(
         (item) =>
           item.kind === 'message' &&
@@ -1076,6 +1076,9 @@ export function createSceneOutbox(
     reconcile,
     send,
     preparingMessage,
+    tracksAttachment(id: string) {
+      return sendQueue.some((row) => row.saved.attachment?.messageId === id);
+    },
     scheduleDrain,
     get ready() {
       return queueReady;

@@ -388,6 +388,6 @@ function createSceneCommand(sessions: ChatSessions,exclusive:MutationQueue['run'
  return (request:{endpoint:string;verb:string;args:string;sceneId:string},signal:AbortSignal)=>{
  const prepared=scene.prepare({command:request.args});
  if('help' in prepared) throw Error(prepared.help);
- return prepared.execute({...request,signal,caller:'heart',generation:1,fullAccess:false});
+ return prepared.execute({...request,signal,caller:'heart',generation:1,fullAccess:false,waitForApproval:answer=>answer});
  };
 }

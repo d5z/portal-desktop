@@ -480,16 +480,11 @@ export class ChatProxy {
         }
         // Only the host creates a submission. Neither caller headers nor JSON
         // fields are used to associate a later Relay request with this send.
-        if (
-          scene &&
-          typeof message.message === 'string' &&
-          message.message.trim() &&
-          this.onSubmission
-        ) {
+        if (text.trim() && this.onSubmission) {
           submission = await this.onSubmission(
             connection,
             scene.scene_id,
-            message.message,
+            text,
             controller.signal,
             request.headers.get(permissionPlanHeader) ?? undefined,
             request.headers.get(deviceMessageHeader) ?? undefined,

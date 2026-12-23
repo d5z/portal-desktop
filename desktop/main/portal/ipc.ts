@@ -21,7 +21,7 @@ export function registerPortalIpc(options: {
   prepareWorkspace?(
     choice: NonNullable<SaveSettings['workspaceSelection']>,
     path: string,
-  ): Promise<(apply: () => Promise<void>, restore: () => Promise<void>) => Promise<void>>;
+  ): Promise<(apply: () => Promise<void>) => Promise<void>>;
   afterSave(): void | Promise<void>;
   afterProfileChange?(): void | Promise<void>;
   prepareConnection?(input: SaveSettings): Promise<((saved: boolean) => Promise<void>) | undefined>;
@@ -99,7 +99,6 @@ export function registerPortalIpc(options: {
         )
           return options.snapshot();
       }
-      const previous = input.workspaceSelection ? options.snapshot().settings : undefined;
       if (
         input.workspaceSelection &&
         (!options.prepareWorkspace ||
@@ -116,10 +115,8 @@ export function registerPortalIpc(options: {
       let saved = false;
       try {
         options.beforeSave();
-        const apply = () => controller.save(input, modelRequest);
-        if (commitWorkspace && previous)
-          await commitWorkspace(apply, () => controller.save(previous));
-        else await apply();
+        if (commitWorkspace) await controller.save(input, modelRequest, commitWorkspace);
+        else await controller.save(input, modelRequest);
         saved = true;
       } finally {
         await complete?.(saved);

@@ -1,4 +1,4 @@
-import { ClientCapabilityRuntime } from '../capabilities/runtime';
+import { ClientCapabilityRuntime, type ExecutionContext } from '../capabilities/runtime';
 import { PortalComputer } from '../computer/capability';
 import { computerDriver } from '../computer/native';
 import { ComputerPreview } from '../computer/preview';
@@ -188,7 +188,11 @@ export async function createDesktopCommands(options: {
   );
   const confirmOperation = (input: ApprovalPrompt) =>
     toolApproval.confirm({ ...input, focusDialog: true });
-  async function localCommand(request: ClientCommandRequest, signal: AbortSignal): Promise<string> {
+  async function localCommand(
+    request: ClientCommandRequest,
+    signal: AbortSignal,
+    waitForApproval?: ExecutionContext['waitForApproval'],
+  ): Promise<string> {
     if (request.verb === 'device-action' && options.deviceAction)
       return options.deviceAction(request, signal);
     if (request.verb === 'chat-active')
@@ -348,7 +352,7 @@ export async function createDesktopCommands(options: {
           combineReview: workflowOnly && body.combineReview === true,
           confirm: (message, detail, workGrant, count, scope) => {
             const policy = shell ? undefined : workOperation(command);
-            return toolApproval.confirmWork({
+            const answer = toolApproval.confirmWork({
               confirmOnFullAccess: confirmRequest,
               diagnostics: {
                 operation: shell
@@ -371,6 +375,7 @@ export async function createDesktopCommands(options: {
               removal: count === undefined ? undefined : { kind: 'work', count },
               scope,
             });
+            return waitForApproval ? waitForApproval(answer) : answer;
           },
           current: () => options.activeSubmission?.(id, request.sceneId, manual) === submission,
         },
@@ -398,7 +403,7 @@ export async function createDesktopCommands(options: {
       [
         ...(options.workContext
           ? [
-              workCapability(async (command, signal, sceneId, input, source) => {
+              workCapability(async (command, signal, sceneId, input, source, waitForApproval) => {
                 if (!source) return options.workContext!(command, signal, sceneId, input);
                 const endpoint = store.connection?.endpoint;
                 if (!endpoint || !sceneId) throw new Error(t('approvalCancelled'));
@@ -413,6 +418,7 @@ export async function createDesktopCommands(options: {
                     }),
                   },
                   signal,
+                  waitForApproval,
                 );
                 if (text === JSON.stringify({ cancelled: true }))
                   throw new Error(JSON.stringify({ error: 'approval_denied' }));

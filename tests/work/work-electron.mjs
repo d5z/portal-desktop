@@ -655,7 +655,7 @@ workTest: try {
     const approval = currentWindow.getByRole('dialog', { name: '此操作需要你的允许' });
     const [result] = await Promise.all([
       callWork(verb, input),
-      approval.getByRole('button', { name: allow ? '允许这一次' : '拒绝', exact: true }).click(),
+      approval.locator(allow ? '[data-approval-action=allow]' : '[data-approval-action=deny]').click(),
     ]);
     // The IPC result can arrive before the renderer closes the previous dialog.
     await approval.waitFor({ state: 'hidden' });
@@ -1343,7 +1343,7 @@ workTest: try {
     break workTest;
   }
   if (workCallbackQuestions) {
-    const { project } = await confirmedWork('add-project', { directory: projectDirectory });
+    const { project } = await callWork('add-project', { directory: projectDirectory });
     const item = await callWork('create', { title: '准备可发布的目录', projectId: project.id, executor: 'internal' });
     const { task_id: runId } = await callWork('run', { item_id: item.id });
     const ordinary = await callWork('ask', { item_id: item.id, prompt: '记录可选建议' });
@@ -2542,7 +2542,7 @@ workTest: try {
     const approval = page.getByRole('dialog', { name: '此操作需要你的允许' });
     const pickProject = callWork('cli project add');
     await approval.getByText('允许 project.add 执行这一次操作？', { exact: true }).waitFor();
-    await approval.getByRole('button', { name: '允许这一次', exact: true }).click();
+    await approval.locator('[data-approval-action=allow]').click();
     assert.deepEqual(await pickProject, { cancelled: true });
     const rejectedDirectory = path.join(projectDirectory, '拒绝后的目录');
     const pending = callWork('cli project add --input', { directory: rejectedDirectory, create_directory: true });

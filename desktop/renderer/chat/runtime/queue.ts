@@ -70,7 +70,7 @@ export class SceneQueueStore {
         };
       });
     } finally {
-      db.close();
+      store.close();
     }
   }
   private open() {

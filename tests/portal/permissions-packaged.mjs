@@ -161,15 +161,98 @@ validation: try {
   await reconnectedAfter(0);
   const review = async (name,args,allow,expectError=!allow,inspect,whileActive) => chat.step(page,args.command || args.path || name,async meta=>{
     const result=call('',name,args,meta);
-    const dialog=page.locator('#tool-approval-dialog[open]');
+    const dialog=page.locator('#tool-approval-dialog:visible');
     await Promise.race([dialog.waitFor(),result.then(reply=>assert.fail(JSON.stringify(reply)))]);
     if(inspect)await inspect(dialog);
     await dialog.locator(allow?'[data-approval-action=allow]':'[data-approval-action=deny]').click();
     const reply=await result;
     assert.equal(reply.result?.isError===true, expectError, JSON.stringify(reply));
     assert.equal(reply.error,undefined);
+    await dialog.waitFor({state:'hidden'});
     return whileActive ? whileActive(reply,meta) : reply;
   });
+  if (process.argv.includes('--workspace-commit')) {
+    const note='migration.txt';
+    const contents='saved in the original workspace';
+    await writeFile(path.join(workspace,note),contents);
+    for (const copy of [true,false]) {
+      const target=path.join(directory,copy?'copied':'empty');
+      await mkdir(target);
+      await application.evaluate(({dialog},path)=>{
+        dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]});
+      },target);
+      const selectAndSave=()=>page.evaluate(async copy=>{
+        const api=window.beings;
+        const {settings}=await api.snapshot();
+        const choice=await api.selectWorkspace();
+        const result=await api.save({...settings,workspace:choice.path,workspaceSelection:choice,
+          workspaceChange:{from:settings.workspace,copy}});
+        return result.settings.workspace;
+      },copy);
+      if(copy){
+        // Exercise the same failed transaction as the engine tests, in this test profile only.
+        const {DatabaseSync}=await import('node:sqlite');
+        const profile=path.join(directory,'profile');
+        const database=new DatabaseSync(path.join(profile,'permissions','permissions.sqlite3'));
+        try{
+          database.exec("CREATE TRIGGER reject_copy BEFORE INSERT ON workspace_commits BEGIN SELECT RAISE(ABORT,'failure'); END;");
+          await assert.rejects(selectAndSave(),/beings:save/);
+          assert.equal(await page.evaluate(async()=> (await window.beings.snapshot()).settings.workspace),workspace);
+          assert.equal(await readFile(path.join(target,note),'utf8'),contents);
+          await access(path.join(profile,'workspace-change.json'));
+          await assert.rejects(access(path.join(profile,'workspace-pending.json')),{code:'ENOENT'});
+          await page.evaluate(()=>window.beings.workspacePermission());
+          console.log('PASS rejected permission commit rolls back settings and retains the copy journal');
+        }finally{
+          database.exec('DROP TRIGGER IF EXISTS reject_copy');
+          database.close();
+        }
+      }
+      const generation=relayGeneration;
+      assert.equal(await selectAndSave(),target);
+      await reconnectedAfter(generation);
+      if(copy)assert.equal(await readFile(path.join(target,note),'utf8'),contents);
+      else await assert.rejects(access(path.join(target,note)),{code:'ENOENT'});
+      assert.equal(await readFile(path.join(workspace,note),'utf8'),contents);
+      await application.close();
+      await launch();
+      await waitForChatReady(page);
+      assert.equal(await page.evaluate(async()=> (await window.beings.snapshot()).settings.workspace),target);
+      await page.evaluate(()=>window.beings.workspacePermission());
+      console.log('PASS workspace commit, retained original and restart, copy='+copy);
+    }
+    break validation;
+  }
+  if (process.argv.includes('--file-management')) {
+    const manage = 'portal_file_manage';
+    const file = path.join(workspace, 'seed.txt');
+    await writeFile(file, 'source');
+    const target = path.join(workspace, 'approved');
+    const moved = path.join(target, 'moved.txt');
+    const request = {action:'mkdir',path:target,request_id:'folder-creation'};
+    await review(manage,{action:'mkdir',path:target},false);
+    await assert.rejects(access(target),{code:'ENOENT'});
+    await review(manage,request,true);
+    await review(manage,{action:'move',path:file,destination:moved},true,false, async dialog=>{
+      const text=await dialog.innerText();
+      assert(text.includes(JSON.stringify(file))&&text.includes(JSON.stringify(moved)),text);
+    });
+    assert.equal(await readFile(moved,'utf8'),'source');
+    for (const args of [{action:'status',request_id:request.request_id}, request]) {
+      await chat.step(page,'Check a previous file request',async ({scene_id})=>{
+        const reply=call('',manage,args,{scene_id});
+        const card=page.locator('#tool-approval-dialog[open]');
+        await Promise.race([card.waitFor(),reply.then(r=>assert.fail(JSON.stringify(r)))]);
+        assert.match(await card.innerText(),/允许此任务按现有权限继续吗/);
+        await card.locator('[data-approval-action=allow]').click();
+        const result=await reply;
+        assert.equal(result.result?.replayed,true,JSON.stringify(result));
+        assert.equal(result.result.status,'completed');
+      });
+    }
+    console.log('PASS file management approval, denial, move and source verification for status and replay');
+    break validation;
+  }
   if (deviceNotices) {
     const { verifyDeviceNotices } = await import('./device-access.mjs');
     await verifyDeviceNotices({ page, replies: sceneReplies, promptCount: () => prompts });

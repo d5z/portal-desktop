@@ -53,13 +53,14 @@ async function fixture(contents?: string, installed = false, run?: Command) {
   vi.spyOn(background, 'portalState').mockResolvedValue(portal.state);
   vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async (_connection, _intent, start) => { await start(false); return true; });
   const changed = vi.fn();
+  const migrateWork = vi.fn(async()=>{});
   const controller = await createPortalController({
-    directory, binary, store, portal, background, errorLog,
+    directory, binary, store, portal, background, errorLog, migrateWork,
     mutations: new MutationQueue(), proxy: { portalStateChanged: vi.fn() } as unknown as ChatProxy,
     window: () => null, isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: changed,
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
   });
-  return { controller, store, file, start, stop, ready, changed, background };
+  return { controller, store, file, start, stop, ready, changed, background, migrateWork };
 }
 
 const original = '[subagent]\nenabled=true\nmodel_source="custom"\n[subagent.model]\nprovider="openai"\nmodel="old-model"\napi_key="old-key"\n';
@@ -574,6 +575,40 @@ it('recognizes a committed copy after interruption only for the owning Home bind
   await store.load();
   await store.resumeWorkspaceChange(migrate);
   expect(migrate).toHaveBeenCalledTimes(2);
+});
+
+it('stages the permission change before engine startup and migrates only after a successful commit', async()=>{
+  const {controller,store,file,bind,ready,migrateWork}=await homeFixture();
+  await bind();
+  const root=path.dirname(file), source=path.join(root,'first'), target=path.join(root,'second');
+  await controller.save({...store.settings,workspace:source});
+  const change={...store.settings,workspace:target,workspaceChange:{from:source,copy:true}};
+  const pending=path.join(root,'workspace-pending.json');
+  const {DatabaseSync}=await import('node:sqlite');
+  await mkdir(path.join(root,'permissions'),{recursive:true});
+  const db=new DatabaseSync(path.join(root,'permissions','permissions.sqlite3'));
+  db.exec('CREATE TABLE workspace_commits(subject TEXT PRIMARY KEY,id TEXT NOT NULL)');
+  db.close();
+  const switchFolder=(approve:boolean)=>controller.save(change,undefined,async apply=>{
+    const id=store.stagePermissionWorkspace(target);
+    ready.mockImplementationOnce(async()=>{
+      expect(store.snapshotSettings.workspace).toBe(source);
+      expect(JSON.parse(await readFile(pending,'utf8'))).toMatchObject({workspaceChange:{id},settings:{workspace:target}});
+    });
+    await apply();
+    expect(store.snapshotSettings.workspace).toBe(source);
+    expect(migrateWork).not.toHaveBeenCalled();
+    expect(await readdir(root)).toContain('workspace-change.json');
+    if(!await store.finishWorkspace(approve))throw Error('permission commit refused');
+  });
+  await expect(switchFolder(false)).rejects.toThrow('permission commit refused');
+  expect(store.snapshotSettings.workspace).toBe(source);
+  expect(migrateWork).not.toHaveBeenCalled();
+  expect(await readdir(root)).not.toContain('workspace-pending.json');
+  await switchFolder(true);
+  expect(store.snapshotSettings.workspace).toBe(target);
+  expect(migrateWork).toHaveBeenCalledOnce();
+  expect(await readdir(root)).not.toContain('workspace-change.json');
 });
 
 it('stops the writer first, rolls back staged paths and retries only an identical copy', async () => {

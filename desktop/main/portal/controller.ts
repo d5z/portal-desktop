@@ -275,6 +275,7 @@ export async function createPortalController(options: {
   const save = async (
     input: SaveSettings,
     modelRequest: typeof fetch = net.fetch.bind(net) as typeof fetch,
+    commitWorkspace?: (apply: () => Promise<void>) => Promise<void>,
   ) => {
     // A pending edit can outlive an account switch to the same Being.
     if (
@@ -339,19 +340,13 @@ export async function createPortalController(options: {
     const commit = async (connection: Connection) => {
       if (change) await verifyWorkspaceTarget(change, store.settings.workspace);
       await store.save(store.settings, true, connection);
-      if (!change) return;
-      if (change.copy) await options.migrateWork?.(connection.endpoint, change.from, change.to);
-      committedEndpoint = connection.endpoint;
-      await clearWorkspaceChange(directory).catch((error) =>
-        errorLog.report('workspace-cleanup', error),
-      );
     };
     let configBackup: { path: string; contents: string | null } | undefined;
     let workspaceWritten = false,
       modelWritten = false,
       restartAttempted = false;
     let resumeService: BackgroundPortal['installedService'] = null;
-    try {
+    const apply = async () => {
       // Stage the candidate in memory while model verification and Portal
       // takeover are still reversible. SettingsStore commits the connection
       // file only after this transaction reaches a successful start.
@@ -493,7 +488,21 @@ export async function createPortalController(options: {
           phase: portal.state.phase,
         }),
       );
+    };
+    try {
+      if (commitWorkspace) await commitWorkspace(apply);
+      else await apply();
+      // Keep Work paused and the previous snapshot visible through permission
+      // commit. Recovery replays a committed copy if migration is interrupted.
+      if (change) {
+        committedEndpoint = store.connection!.endpoint;
+        if (change.copy) await options.migrateWork?.(committedEndpoint, change.from, change.to);
+        await clearWorkspaceChange(directory).catch((error) =>
+          errorLog.report('workspace-cleanup', error),
+        );
+      }
     } catch (error) {
+      if (committedEndpoint) throw error;
       errorLog.info(
         'portal-settings',
         JSON.stringify({

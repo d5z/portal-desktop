@@ -430,7 +430,7 @@ export function registerPermissionIpc(
       contentHash(JSON.stringify([permissionSubject(connection), entry.object])) !== choice.object
     )
       throw changed();
-    return async (apply: () => Promise<void>, restore: () => Promise<void>) => {
+    return async (apply: () => Promise<void>) => {
       const id = store.stagePermissionWorkspace(path);
       try {
         await apply();
@@ -449,10 +449,7 @@ export function registerPermissionIpc(
           entry: actual.entry,
         });
       } catch (error) {
-        if (!(await store.finishWorkspace(false))) {
-          await restore();
-          throw error;
-        }
+        if (!(await store.finishWorkspace(false))) throw error;
         selection = undefined;
         return;
       }

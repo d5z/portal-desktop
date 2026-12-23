@@ -267,6 +267,8 @@ export function createSceneRuntime(
             if (
               view.channel !== 'portal' ||
               item.attachmentRef !== view.message_id ||
+              // The outbox verifies scene and submitted text before acknowledging a pending send.
+              outbox.tracksAttachment(view.message_id) ||
               view.delivery_status === 'accepted' ||
               view.delivery_status === 'cancelled' ||
               item.sceneId !== view.scene_id ||

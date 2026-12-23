@@ -7,7 +7,7 @@
 | 符号 | 含义与定位方式 |
 | --- | --- |
 | `D` | [客户端数据目录](../desktop/main/app/profile.ts)。显式 `PORTAL_DESKTOP_USER_DATA` 优先。新安装默认使用 Electron 的 `appData/portal-desktop`，macOS 为 `~/Library/Application Support/portal-desktop`。升级时也检查旧目录 `appData/Beings`。 |
-| `B` | `SHA-256(endpoint)` 的小写十六进制值。按保存的 Being 地址原文计算。相同地址共用事项历史。 |
+| `B` | [Work 存储键](../desktop/main/work/persist.ts)使用 `SHA-256(JSON.stringify([subject, endpoint]))` 的小写十六进制值，按权限主体和 Being 地址隔离。没有主体的客户端沿用 `SHA-256(endpoint)`。旧版仅按地址保存的文件保留在原处，不会自动归给新主体。 |
 | `H` | Home 配置的标识，取 `SHA-256(JSON.stringify([homeAccountId, endpoint]))`。同一地址下不同 Home 账号各有自己的 Portal 配置和默认工作目录。 |
 | `W` | 当前 Being 的 Portal 实际工作目录。新任务和独立会话默认使用其 `Work` 子目录。 |
 | `S` | 内置执行器的状态目录。按 TOML 的 `[subagent].state_dir` 或 Portal 的默认身份目录计算，并和[运行状态](../desktop/main/portal/status.ts)核对。默认位于 `~/.heart-portal/subagent/<16 位标识>`。 |
@@ -26,7 +26,8 @@
 | --- | --- | --- |
 | `connection.json` | [SettingsStore](../desktop/main/app/settings.ts) 保存已提交的连接、Portal 路径、默认工作目录和加密凭据 | 保存成功后替换，忘记连接时删除 |
 | `home-portal-<H>.toml`、`desktop-portal.toml` | 前者由 Home 绑定生成，后者用于直接连接。Portal 从中读取工作目录、工具及模型配置 | 已有绑定复用配置。损坏的 Home 配置先保留为带 UUID 的备份。外部导入的 TOML 仍由原文件管理 |
-| `workspace-change.json` | [Portal 目录模块](../desktop/main/portal/workspace.ts)记录切换前后的路径、Being 摘要、Home 归属和复制选择 | 成功后清理。失败保留供相同目录重试，启动时以已提交的连接为准 |
+| `workspace-pending.json` | 选择工作区后，在启动候选引擎前写入待提交的连接和权限事务标识 | 权限提交后才替换 `connection.json`。中断后按 SQLite 的提交记录恢复 |
+| `workspace-change.json` | [Portal 目录模块](../desktop/main/portal/workspace.ts)记录切换前后的路径、Being 摘要、Home 归属和复制选择 | 确认权限提交后才迁移 Work 数据并清理。失败保留供相同目录重试，启动时以已提交的连接为准 |
 | `portal-service.json`、`.portal-*.json` | 后台服务登记、就绪信息、本机调用凭据及运行状态 | 只供当前设备运行使用。不要公开、同步或用作业务备份 |
 | `work-projects/items/<B>.json` | [WorkItems](../desktop/main/work/items.ts) 写入目标、任务、依赖、执行、成果索引、回执和验收 | **事项主账本**。切换默认工作区仍保留 |
 | `work-projects/<B>.json` | [WorkProjects](../desktop/main/work/projects.ts) 登记项目、绑定目录和项目规则 | 结合主账本里的移除标记、显示名称和导入信息生成列表 |
