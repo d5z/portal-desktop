@@ -28,19 +28,18 @@ export const messages = {
     zh: '暂时无法取信，请重试。',
   },
   retryLetter: { en: 'Retry', zh: '重新取信' },
-  firstLetter: { en: 'Your first letter from Being', zh: '来自 Being 的第一封信' },
-  unreadLetter: { en: 'Unread · Open letter', zh: '未读 · 拆开来信' },
+  firstLetter: { en: 'First letter', zh: '初始来信' },
+  unreadLetter: { en: 'Unread', zh: '未读' },
   readAgain: { en: 'Read again', zh: '重读来信' },
   readLater: { en: 'Read later', zh: '稍后再读' },
   skipAnimation: { en: 'Skip animation', zh: '跳过动画' },
-  openLetter: { en: 'Pull left or click to open', zh: '向左撕开封条或点按拆信' },
+  openLetter: { en: 'Gently pull left or tap to open', zh: '向左轻拉封条或点按拆信' },
   welcome: { en: 'Welcome', zh: '初次见面' },
   letterTitle: { en: 'Your letter', zh: '初始来信' },
   fold: { en: 'Fold', zh: '收起' },
   closeLetter: { en: 'Close letter', zh: '收起信件' },
   closeAndMarkRead: { en: 'Close and mark as read', zh: '收起并标为已读' },
-  keepPulling: { en: 'Keep pulling left', zh: '继续向左撕开' },
-  pullLeft: { en: 'Pull the strip to the left', zh: '向左撕开封条' },
+  pullLeft: { en: 'Gently pull the strip to the left', zh: '向左轻拉封条' },
 } as const;
 
 declare module '../../../shared/i18n' {

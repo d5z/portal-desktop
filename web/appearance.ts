@@ -1,7 +1,8 @@
 import { t as appText } from '../desktop/renderer/locales/app';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import {
   activeDesktopTheme,
+  dialogueThemeKey,
   exportCodexTheme,
   isThemeMode,
   isThemePreset,
@@ -32,7 +33,7 @@ function read(key: string) {
 function loadTheme(): ThemePreferences {
   const mode = read('town-web:theme');
   const prefs: ThemePreferences = {
-    mode: isThemeMode(mode) ? mode : 'light',
+    mode: isThemeMode(mode) ? mode : 'system',
     themes: {},
     presets: {},
   };
@@ -43,12 +44,31 @@ function loadTheme(): ThemePreferences {
       const theme = normalizeDesktopTheme(saved?.themes?.[scheme]);
       if (theme) prefs.themes[scheme] = theme;
       const preset = saved?.presets?.[scheme];
-      if (isThemePreset(preset)) prefs.presets![scheme] = preset;
+      if (isThemePreset(preset, scheme)) prefs.presets![scheme] = preset;
     }
   } catch {
     /* Ignore malformed preferences from browser storage. */
   }
   return prefs;
+}
+
+function applyWebTheme(scheme: ThemeVariant, palette: DesktopTheme) {
+  applyPortalTheme(scheme, palette);
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = palette.surface;
+  }
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  const key = dialogueThemeKey(palette) ?? scheme;
+  const href = `./manifest.${key}.webmanifest`;
+  if (manifest && manifest.getAttribute('href') !== href) manifest.href = href;
+}
+
+// Paint both documents before deployment discovery and the first frame handshake.
+export function applyInitialWebTheme() {
+  const prefs = loadTheme();
+  const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const scheme = prefs.mode === 'system' ? system : prefs.mode;
+  applyWebTheme(scheme, activeDesktopTheme(prefs, scheme));
 }
 
 export function useWebAppearance(notify: (text: string) => void) {
@@ -80,8 +100,8 @@ export function useWebAppearance(notify: (text: string) => void) {
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
   }, []);
-  useEffect(() => {
-    applyPortalTheme(colorScheme, desktopPalette);
+  useLayoutEffect(() => {
+    applyWebTheme(colorScheme, desktopPalette);
   }, [colorScheme, desktopPalette]);
   useEffect(() => {
     document.documentElement.style.setProperty('--reading-size', readingSize + 'px');
@@ -104,9 +124,11 @@ export function useWebAppearance(notify: (text: string) => void) {
         return {
           ...previous,
           mode: change.mode,
-          presets: change.preset
-            ? { ...previous.presets, [variant]: change.preset }
-            : previous.presets,
+          presets: !change.preset
+            ? previous.presets
+            : change.mode === 'system'
+              ? ({ light: 'portal', dark: 'portal' } as const)
+              : { ...previous.presets, [variant]: change.preset },
         };
       }
       const { variant } = change;

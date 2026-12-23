@@ -1,9 +1,6 @@
-@use '../../desktop/renderer/shared/styles/dialogue-palette';
 @use '../../desktop/renderer/shared/styles/chat-palette';
 
 :root {
-  @include dialogue-palette.colors;
-
   --ios-blue: var(--chat-link);
   --ios-bg: var(--dialogue-canvas);
   --ios-card: var(--dialogue-card);
@@ -21,4 +18,20 @@
   --hover: var(--neutral-card);
   --accent: var(--chat-action);
   --button-text: #fff;
+  &[data-dialogue-theme] {
+    --ios-separator: var(--border-subtle);
+    --ios-soft-blue: var(--surface-selected);
+    --accent: var(--action-primary);
+    --button-text: var(--text-on-primary);
+    --hover: var(--surface-control);
+    --pressed: var(--surface-selected);
+    --surface: var(--surface-card);
+    --workspace-panel-border: var(--dialogue-panel-edge);
+    --ios-secondary: var(--dialogue-secondary);
+    --secondary: var(--dialogue-secondary);
+    --muted: var(--dialogue-muted);
+    --focus-ring: var(--dialogue-focus);
+    --green: var(--dialogue-done);
+    --chat-link: var(--dialogue-accent);
+  }
 }

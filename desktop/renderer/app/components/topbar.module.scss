@@ -1,3 +1,5 @@
+@use '../../shared/styles/chat-toolbar';
+
 .bar.bar {
   box-shadow: none;
   z-index: 5;
@@ -64,40 +66,5 @@
 }
 
 .bar :global([class~='topbar-icon-button']) {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  transition:
-    background-color 150ms ease,
-    color 150ms ease,
-    transform 150ms ease;
-
-  svg {
-    width: 18px;
-    height: 18px;
-    stroke-width: 2;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--text);
-  }
-  &[aria-expanded='true'] {
-    background: var(--navigation-selected);
-    color: var(--text);
-  }
-  &:active:not(:disabled) {
-    transform: scale(0.97);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bar :global([class~='topbar-icon-button']) {
-    transition: none;
-    transform: none;
-  }
+  @include chat-toolbar.action;
 }

@@ -1,0 +1,22 @@
+/* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
+.tooltip :global(.warm-tooltip__box) {
+  border: 1px solid var(--dialogue-edge, var(--neutral-border, currentColor));
+  box-shadow: var(--popover-shadow);
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    border-color: currentColor;
+    box-shadow: none;
+  }
+}
+
+.tooltip [data-warm-tooltip-text] {
+  flex: none;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 36px));
+  font-size: var(--font-sm, 13px);
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

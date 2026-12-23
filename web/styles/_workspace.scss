@@ -1,3 +1,5 @@
+@use './viewport';
+@use '../../desktop/renderer/shared/styles/chat-toolbar';
 @use '../../desktop/renderer/home/components/computer-screen';
 
 .web-home {
@@ -32,12 +34,34 @@
     width: 100%;
   }
 }
-@media (hover: hover) {
-  .web-home-trigger:hover {
-    background: var(--surface);
+:root[data-dialogue-theme] .web-app {
+  background-color: var(--dialogue-frame);
+  background-image: var(--dialogue-backdrop);
+  .web-main,
+  .web-home-docked {
+    background: var(--dialogue-panel);
+  }
+  .ios-sidebar button.web-monogram {
+    background: var(--dialogue-selected);
+    color: var(--dialogue-ink);
+    outline-color: var(--dialogue-panel-edge);
+  }
+  .web-rail-links button {
+    border-radius: 12px;
+    &:not([aria-current='page'], [aria-expanded='true'], [data-current], :hover, :focus-visible) {
+      color: var(--icon-tertiary);
+    }
+    &:enabled:hover:not([aria-current='page'], [aria-expanded='true'], [data-current]) {
+      background: var(--surface-control);
+      color: var(--icon-secondary);
+    }
+    &:is([aria-current='page'], [aria-expanded='true'], [data-current]) {
+      color: var(--icon-primary);
+      background: var(--surface-card);
+    }
   }
 }
-@media (min-width: 761px) {
+@media #{viewport.$framed} {
   .web-app {
     background: var(--dialogue-frame);
     padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
@@ -80,7 +104,7 @@
   white-space: nowrap;
 }
 
-@media (min-width: 761px) {
+@media #{viewport.$framed} {
   .web-chat-header {
     min-height: 72px;
     padding: 12px 24px 0;
@@ -91,17 +115,10 @@
     .ios-header-actions {
       margin-top: 3px;
     }
-
-    .web-chat-refresh,
-    .web-home-trigger {
-      width: 30px;
-      height: 30px;
-      border-radius: var(--radius-sm);
-    }
   }
 }
 
-@media (max-width: 760px), (max-width: 1023px) and (pointer: coarse) and (max-height: 480px) {
+@media #{viewport.$phone} {
   .web-chat-header .web-chat-identity {
     max-width: calc(100vw - 152px);
 
@@ -180,7 +197,7 @@
     display: flex;
     gap: 6px;
     align-items: center;
-    background: var(--surface);
+    background: var(--hover);
     padding: 5px 10px;
     border-radius: 20px;
     margin: 0;
@@ -192,13 +209,16 @@
       background: var(--muted);
     }
     &[data-online='true'] span {
-      background: #32975b;
+      background: var(--dialogue-done);
     }
-    &:is([data-phase='thinking'], [data-phase='working'], [data-phase='waiting']) span {
-      background: var(--accent);
+    &:is([data-phase='thinking'], [data-phase='working']) span {
+      background: var(--dialogue-ink);
+    }
+    &[data-phase='waiting'] span {
+      background: var(--dialogue-wait);
     }
     &[data-phase='error'] span {
-      background: #dd6256;
+      background: var(--error);
     }
   }
   .being-tabs {
@@ -215,6 +235,13 @@
       min-width: 0;
       white-space: normal;
       overflow-wrap: anywhere;
+    }
+  }
+  @media (pointer: coarse) {
+    .being-tabs > button,
+    .dialog-heading :is(.close, .home-refresh) {
+      min-width: 44px;
+      min-height: 44px;
     }
   }
   .web-home-content {
@@ -280,10 +307,10 @@
       outline-offset: -3px;
     }
     button:enabled:hover {
-      background: var(--surface);
+      background: var(--hover);
     }
     i {
-      background: var(--muted);
+      background: var(--switch-track-off);
       padding: 2px;
       width: 30px;
       border-radius: 12px;
@@ -294,19 +321,19 @@
       width: 13px;
       height: 13px;
       border-radius: 50%;
-      background: white;
+      background: var(--switch-thumb);
       box-shadow: 0 1px 3px #0004;
       transition: transform 0.18s;
     }
     [aria-checked='true'] i {
-      background: var(--accent);
+      background: var(--switch-track-on);
       &::after {
         transform: translateX(13px);
       }
     }
   }
-  .home-refresh:hover {
-    background: var(--surface);
+  .home-refresh:enabled:hover {
+    background: var(--hover);
   }
   @media (prefers-reduced-motion: no-preference) {
     .web-home-content {
@@ -328,34 +355,18 @@
 
 .web-chat-refresh,
 .web-home-trigger {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 9px;
-  color: var(--secondary);
-  svg {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentcolor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  &:enabled:hover {
-    background: var(--surface);
-    color: var(--text);
-  }
+  @include chat-toolbar.action;
 }
-.web-home-trigger[aria-expanded='true'] {
-  color: var(--text);
-  background: var(--control);
+.web-chat-header .ios-header-actions {
+  gap: 6px;
 }
-@media (max-width: 760px) {
-  .ios-header-actions {
+@media #{viewport.$phone} {
+  .web-chat-header .ios-header-actions {
     gap: 2px;
+  }
+  .ios-header .web-home-trigger {
+    min-width: 44px;
+    min-height: 44px;
   }
   .ios-header .web-chat-refresh {
     display: none;
@@ -455,7 +466,7 @@ dialog#web-home-dialog[open] {
   .being-tabs {
     margin-top: 14px;
     button {
-      min-height: 40px;
+      min-height: 44px;
     }
   }
   .web-being-group > :is(div, button) {
@@ -463,7 +474,7 @@ dialog#web-home-dialog[open] {
     overflow-wrap: anywhere;
   }
 
-  @media (max-width: 760px) {
+  @media #{viewport.$phone} {
     width: 100%;
     padding-left: env(safe-area-inset-left);
     border-radius: 0;
@@ -485,7 +496,7 @@ dialog#web-home-dialog[open] {
   > .file-preview-panel {
     position: absolute;
     inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
-    @media (max-width: 760px) {
+    @media #{viewport.$phone} {
       left: env(safe-area-inset-left);
     }
 

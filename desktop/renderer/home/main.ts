@@ -5,6 +5,7 @@ import './home-viewer.scss';
 import RFB from '@novnc/novnc/lib/rfb.js';
 import type { BrowserState, BrowserInput, ViewerEvent } from '../../shared/home/viewer';
 import { framePoint, keyModifiers } from './input';
+import { dialoguePaletteForKey } from '../../shared/theme';
 import { applyDesktopTheme } from '../shared/desktop-theme';
 const api = window.homeViewer!;
 const screen = document.querySelector<HTMLDivElement>('#screen')!;
@@ -332,8 +333,9 @@ api.subscribe((event) => {
   preview = event.preview;
   visible = event.visible;
   document.body.classList.toggle('preview', preview);
-  document.documentElement.dataset.theme = event.dark ? 'dark' : 'light';
-  applyDesktopTheme(event.palette);
+  const variant = event.dark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = variant;
+  applyDesktopTheme(dialoguePaletteForKey(event.dialoguePreset, variant) ?? event.palette);
   if (rfb) rfb.background = background();
   fitViewport();
   if (changed) {

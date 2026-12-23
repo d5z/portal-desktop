@@ -1,0 +1,40 @@
+// Sheet, document and PDF bands are independent of the theme accent.
+@mixin paper {
+  position: relative;
+  flex: none;
+  width: var(--paper-width, 30px);
+  height: var(--paper-height, 36px);
+  border-radius: 4px;
+  overflow: hidden;
+  --paper-face: linear-gradient(
+    color-mix(in srgb, var(--dialogue-card) 92%, var(--dialogue-ink)),
+    color-mix(in srgb, var(--dialogue-card) 80%, var(--dialogue-ink))
+  );
+  background: var(--paper-face);
+  box-shadow:
+    inset 0 0 0 1px var(--dialogue-edge),
+    0 1px 2px #0002;
+
+  > :is(img, svg) {
+    display: none;
+  }
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+  }
+  &::before {
+    inset: 8px 7px auto;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--surface-skeleton);
+    box-shadow:
+      0 5px var(--surface-skeleton),
+      -3px 10px var(--surface-skeleton);
+  }
+  &::after {
+    inset: auto 0 0;
+    height: 7px;
+    background: var(--file-band, var(--surface-skeleton));
+  }
+}

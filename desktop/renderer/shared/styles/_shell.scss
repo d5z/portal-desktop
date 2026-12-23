@@ -43,6 +43,24 @@
   --utility-surface: var(--neutral-inset);
 }
 
+:root[data-dialogue-theme] {
+  --bg: var(--dialogue-canvas);
+  --surface: var(--surface-card);
+  --control: var(--surface-card);
+  --hover: var(--surface-control);
+  --pressed: var(--surface-selected);
+  --selected: var(--surface-selected);
+  --accent: var(--action-primary);
+  --button-text: var(--text-on-primary);
+  --green: var(--status-done);
+  --selection-face: var(--surface-card);
+  --selection-row: var(--surface-selected);
+  --selection-mark: var(--accent-default);
+  --code: var(--surface-inset);
+  --message-surface: var(--surface-bubble-user);
+  --utility-surface: var(--surface-card);
+}
+
 /* Preserve keyboard focus for controls without a component-specific rule. */
 
 * {
@@ -79,11 +97,15 @@ button {
     color 0.15s;
 }
 
-button:hover:not(:disabled):where(:not([aria-pressed='true'], [aria-selected='true'])) {
-  background: var(--hover);
+@media (hover: hover) {
+  button:hover:not(:disabled):where(
+      :not([aria-disabled='true'], [aria-pressed='true'], [aria-selected='true'])
+    ) {
+    background: var(--hover);
+  }
 }
 
-button:active:not(:disabled) {
+button:active:not(:disabled):where(:not([aria-disabled='true'])) {
   background: var(--pressed);
 }
 
@@ -226,19 +248,43 @@ main {
   font-weight: 600;
 }
 
-.primary:hover:not(:disabled) {
+.primary:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--accent);
   opacity: var(--opacity-primary-hover);
 }
 
-.primary:active:not(:disabled) {
+.primary:active:not(:disabled, [aria-disabled='true']) {
   background: var(--accent);
   opacity: var(--opacity-primary-pressed);
 }
 
-.secondary:hover:not(:disabled) {
+.secondary:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface);
   border-color: color-mix(in srgb, var(--text) 16%, var(--line));
+}
+
+:root[data-dialogue-theme] {
+  .primary:not(.danger):enabled:not([aria-disabled='true']) {
+    &:hover {
+      background: var(--dialogue-hover);
+      opacity: 1;
+    }
+    &:active {
+      background: var(--dialogue-pressed);
+      opacity: 1;
+    }
+  }
+
+  .secondary {
+    border-color: var(--border-strong);
+    &:enabled:not([aria-disabled='true']):hover {
+      background: var(--surface-card);
+      box-shadow: inset 0 0 0 48px var(--surface-control);
+    }
+    &:enabled:not([aria-disabled='true']):active {
+      box-shadow: inset 0 0 0 48px var(--surface-selected);
+    }
+  }
 }
 
 .text-button {

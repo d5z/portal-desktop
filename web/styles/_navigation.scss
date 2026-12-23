@@ -1,3 +1,4 @@
+@use './viewport';
 @use '../../desktop/renderer/shared/styles/options-icon';
 
 .web-main {
@@ -116,7 +117,7 @@
     border-radius: 10px;
     color: var(--text);
     &[aria-current='page'] {
-      background: var(--surface);
+      background: var(--hover);
       box-shadow: none;
     }
   }
@@ -179,7 +180,7 @@
     padding: 8px 12px;
     border-radius: var(--radius-sm);
     &:hover {
-      background: var(--surface);
+      background: var(--hover);
     }
   }
   kbd {
@@ -187,7 +188,7 @@
     color: var(--secondary);
   }
 }
-@media (max-width: 760px) {
+@media #{viewport.$phone} {
   .web-rail-popover {
     display: none;
   }
@@ -202,7 +203,7 @@
 }
 
 .web-dot.online {
-  background: #07b75b;
+  background: var(--dialogue-done);
 }
 
 .ios-header {

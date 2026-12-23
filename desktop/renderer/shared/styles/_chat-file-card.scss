@@ -25,9 +25,9 @@
     color: var(--chat-file-sent-text, var(--chat-file-text, light-dark(#202020, #f0f0f0)));
 
     > :first-child {
-      width: var(--chat-icon-primary, 18px);
-      height: var(--chat-icon-primary, 18px);
-      background: transparent;
+      width: var(--paper-width, var(--chat-icon-primary, 18px));
+      height: var(--paper-height, var(--chat-icon-primary, 18px));
+      background: var(--paper-face, transparent);
       color: var(--chat-file-sent-icon, var(--chat-file-icon, light-dark(#545454, #cbcbcb)));
     }
 

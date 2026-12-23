@@ -7,7 +7,9 @@ import { createRoot } from 'react-dom/client';
 import { WebApp } from './page';
 import './styles.scss';
 import { InstallController } from './install';
+import { applyInitialWebTheme } from './appearance';
 
+applyInitialWebTheme();
 const installation = new InstallController(window);
 installation.start();
 const root = createRoot(document.getElementById('root')!);

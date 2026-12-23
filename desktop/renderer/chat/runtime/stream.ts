@@ -883,7 +883,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
   return {
     start,
-    captureSendSnapshot: () => ({ draft: state.draft, files: composer.snapshot() }),
+    captureSendSnapshot: () => ({
+      draft: state.draft,
+      reference: state.composer.reference,
+      files: composer.snapshot(),
+    }),
     prepareSend,
     isBusy: () =>
       (turn.streaming && !turn.replayTransportOnly && !turn.autonomous) ||

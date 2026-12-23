@@ -31,7 +31,7 @@ const bundle = await build({
  return <div className="web-app" data-view="chat">
  {open&& <MobileNavigation logo={logo} signOut={()=>window.didSignOut=true} about={noop} refresh={noop} active="chat" navigate={v=>setSettings(v==='settings')} close={()=>setOpen(false)} search={noop} select={noop} group={group} create={noop} online name="Xu" busy={false}/>}
  <main className="web-main"><header className="ios-header"><div><button className="mobile-menu-trigger" onClick={()=>setOpen(true)}><span/></button><div><h1>Xu</h1></div></div></header></main>
- {settings&&<WebSettings close={()=>setSettings(false)} appearance={appearance} connection={account} installation={installation} selected={selected} select={select} toggleWake={noop}/>}</div>}
+ {settings&&<WebSettings compact close={()=>setSettings(false)} appearance={appearance} connection={account} installation={installation} selected={selected} select={select} toggleWake={noop}/>}</div>}
  createRoot(document.querySelector('#root')).render(<Fixture/>)
 `,
   },
@@ -247,9 +247,18 @@ try {
       assert.equal(await page.locator('.shortcut-settings-actions[data-fixed] button').count(), 0);
     }
     await snap(id);
-    for (const width of [320, 390]) {
-      await page.setViewportSize({ width, height: 844 });
+    for (const [width, height] of [[320, 568], [721, 900], [844, 390], [390, 844]]) {
+      await page.setViewportSize({ width, height });
       const panel = page.locator('.settings-inline-body');
+      if (id === 'appearance') {
+        const toolbar = page.locator('.desktop-theme-toolbar');
+        const controls = await toolbar.locator('button, select').evaluateAll(elements =>
+          elements.map(el => el.getBoundingClientRect().toJSON()));
+        assert.ok(controls.length >= 2);
+        assert.ok(controls.every(rect => rect.width >= 44 && rect.height >= 44 &&
+          Math.abs(rect.y - controls[0].y) < 1), 'Theme actions fit one row at ' + width);
+        assert.ok((await panel.boundingBox()).height > height / 2, 'Settings body fills the phone');
+      }
       assert.ok(
         await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         id + ' ' + width,

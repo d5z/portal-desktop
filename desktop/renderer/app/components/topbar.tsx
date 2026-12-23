@@ -27,12 +27,16 @@ import { GettingStarted } from './getting-started';
 import { SceneCreationForm } from './scene-creation-form';
 import { TOWN_ORIGIN } from '../../../shared/town/client';
 import styles from './topbar.module.scss';
-export function Topbar({ model }: { model: AppModel }) {
+import type { BeingStatus } from './being-orb';
+
+type TopbarProps = { model: AppModel; beingStatus: BeingStatus };
+
+export function Topbar({ model, beingStatus }: TopbarProps) {
   const app = useModel(model);
   // Body portals escape the hidden startup shell; mount them only when it is ready.
-  return app.startup === 'ready' ? <ReadyTopbar model={app} /> : null;
+  return app.startup === 'ready' ? <ReadyTopbar model={app} beingStatus={beingStatus} /> : null;
 }
-function ReadyTopbar({ model: app }: { model: AppModel }) {
+function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
   const settingsKeys = shortcutKeys('settings', useShortcutBindings());
   useModel(app.town);
   const [expanded, setExpanded] = useState(false),
@@ -133,6 +137,9 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
           <span id="conversation-name">{beingName}</span>
         ) : (
           <SbsControl
+            key={JSON.stringify([app.snapshot?.settings.endpoint, scene?.scene_id])}
+            conversation={beingStatus}
+            detailsOpen={app.beingInfoOpen}
             name={beingName}
             known={hasToken && app.sbsKnown && !app.chatLoading}
             enabled={app.sbsEnabled}
@@ -168,11 +175,12 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             id="toggle-being-info"
             className="topbar-icon-button"
             label={t('profile')}
+            title={app.beingInfoOpen ? t('closeBeingInfo') : t('profile')}
             aria-controls="being-info"
             aria-expanded={app.beingInfoOpen}
             onClick={app.toggleBeingInfo}
           >
-            <Icon name="person" />
+            <Icon name={app.beingInfoOpen ? 'panel-right-close' : 'panel-right-open'} />
           </IconButton>
         )}
         {createPortal(

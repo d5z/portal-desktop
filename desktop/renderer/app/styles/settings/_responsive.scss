@@ -1,3 +1,5 @@
+$compact: '(max-width: 720px)' !default;
+
 @media (max-width: 820px) {
   #client-settings-dialog .connector-grid {
     grid-template-columns: 1fr;
@@ -8,7 +10,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@media #{$compact} {
   #client-settings-dialog {
     width: calc(100vw - 24px);
     height: calc(100dvh - 24px);

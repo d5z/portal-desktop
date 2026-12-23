@@ -22,7 +22,7 @@ export function FileTypeIcon({
           ? 'sheet'
           : extension === 'pdf'
             ? 'pdf'
-            : ['doc', 'docx', 'txt', 'md', 'markdown', 'rtf'].includes(extension)
+            : ['doc', 'docx', 'odt', 'txt', 'md', 'markdown', 'rtf'].includes(extension)
               ? 'document'
               : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg'].includes(extension)
                 ? 'image'
@@ -66,6 +66,7 @@ export function FileTypeIcon({
   return (
     <span
       className={`${styles.fileIcon} ${styles[kind]} ${compact ? styles.compact : ''} ${className}`}
+      data-format={extension}
       aria-hidden="true"
     >
       <Icon

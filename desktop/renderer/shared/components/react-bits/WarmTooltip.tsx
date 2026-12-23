@@ -30,7 +30,6 @@ import {
   type Variants
 } from 'motion/react';
 
-import { messageOverlayPosition } from '../../lib/message-overlay';
 import './WarmTooltip.css';
 
 export type WarmTooltipSide = 'top' | 'bottom' | 'left' | 'right';
@@ -165,13 +164,15 @@ const anchorOf = (rect: DOMRect, side: WarmTooltipSide, gap: number): [number, n
   return [rect.right + gap, rect.top + rect.height / 2];
 };
 
-function measuredAnchor(c: Payload, width: number, height: number): [number, number] {
-  if (!c.arrow && c.side === 'top') {
-    const position = messageOverlayPosition(c.trigger, width, height);
-    // layoutOf takes the bottom centre of a top tooltip.
-    if (position) return [position.x + width / 2, position.y + height];
+function measuredAnchor(c: Payload, height: number): [number, number] {
+  const rect = c.trigger.getBoundingClientRect();
+  const [x, y] = anchorOf(rect, c.side, c.gap);
+  // Stay attached to the control even when neighbouring messages fill the viewport.
+  // layoutOf expects the bottom edge for a top tooltip.
+  if (!c.arrow && c.side === 'top' && y - height < MARGIN) {
+    return [x, rect.bottom + c.gap + height];
   }
-  return anchorOf(c.trigger.getBoundingClientRect(), c.side, c.gap);
+  return [x, y];
 }
 
 const layoutOf = (x: number, y: number, width: number, height: number, side: WarmTooltipSide, view: Window | null | undefined) => {
@@ -251,7 +252,9 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
   const place = useTransform([ax, ay, w, h], ([x, y, width, height]: number[]) => {
     const side = st.current.current ? st.current.current.side : 'top';
     const { X, Y } = layoutOf(x, y, width, height, side, st.current.current?.trigger.ownerDocument.defaultView);
-    return `translate(${X}px, ${Y}px)`;
+    return travel === 0
+      ? `translate(${Math.round(X)}px, ${Math.round(Y)}px)`
+      : `translate(${X}px, ${Y}px)`;
   });
   const arrowAt = useTransform([ax, ay, w, h], ([x, y, width, height]: number[]) => {
     const side = st.current.current ? st.current.current.side : 'top';
@@ -368,7 +371,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
     if (!c || !text || state !== 'open') return;
     const tw = text.offsetWidth + c.px * 2;
     const th = text.offsetHeight + c.py * 2;
-    const [tx, ty] = measuredAnchor(c, tw, th);
+    const [tx, ty] = measuredAnchor(c, th);
     const mode = st.current.mode;
     if (mode === 'move' && !reduce && travel > 0) {
       const spring = { type: 'spring' as const, duration: travel / 1000, bounce: 0.1 };
@@ -402,21 +405,30 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
       raf = view.requestAnimationFrame(() => {
         const c = st.current.current;
         if (!c) return;
-        const [tx, ty] = measuredAnchor(c, w.get(), h.get());
+        const [tx, ty] = measuredAnchor(c, h.get());
         ax.jump(tx);
         ay.jump(ty);
       });
+    };
+    const resize = () => {
+      const c = st.current.current;
+      const text = textRef.current;
+      if (!c || !text) return;
+      // A wrapped label can change both dimensions when the viewport narrows.
+      w.jump(text.offsetWidth + c.px * 2);
+      h.jump(text.offsetHeight + c.py * 2);
+      follow();
     };
     const onHidden = () => {
       if (owner.visibilityState === 'hidden' && st.current.current) api.current.hide(st.current.current.id, true);
     };
     view.addEventListener('scroll', follow, { capture: true, passive: true });
-    view.addEventListener('resize', follow);
+    view.addEventListener('resize', resize);
     owner.addEventListener('visibilitychange', onHidden);
     return () => {
       view.cancelAnimationFrame(raf);
       view.removeEventListener('scroll', follow, { capture: true });
-      view.removeEventListener('resize', follow);
+      view.removeEventListener('resize', resize);
       owner.removeEventListener('visibilitychange', onHidden);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -461,7 +473,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
               <motion.span className="warm-tooltip__box" style={{ transform: pop, opacity: presence, filter: blur }}>
                 <AnimatePresence initial={false} custom={st.current.swap}>
                   <motion.span
-                    key={current.id}
+                    key={travel === 0 || reduce ? 'instant' : current.id}
                     className="warm-tooltip__layer"
                     custom={st.current.swap}
                     variants={LAYER}

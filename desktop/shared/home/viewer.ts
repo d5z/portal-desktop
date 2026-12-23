@@ -25,6 +25,7 @@ export type ViewerEvent =
       visible: boolean;
       dark: boolean;
       palette?: import('../theme').DesktopTheme;
+      dialoguePreset?: import('../theme').DialogueThemeKey;
     }
   | {
       type: 'stream';

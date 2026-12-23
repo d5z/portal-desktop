@@ -348,6 +348,8 @@ export function BeingComputer({
     !!state.pending || ['starting', 'stopping'].includes(state.computer?.status || '');
   const ready =
     state.authenticated && state.binding === 'matched' && state.enabled && state.storageReady;
+  const unprovisioned = state.lifecycle?.computer === 'unprovisioned';
+  const starting = unprovisioned ? t('creatingComputer') : t('waking');
   let title = t('computerAsleep'),
     detail = '';
   let action: HomeAction | undefined = 'wake',
@@ -403,20 +405,20 @@ export function BeingComputer({
     action = undefined;
   } else if (pending) {
     title =
-      state.pending === 'stop'
+      state.pending === 'stop' || state.computer?.status === 'stopping'
         ? t('stopping')
         : state.pending === 'recreate'
           ? t('restoring')
-          : t('waking');
-    detail = state.operation ? '' : t('resumePendingAction');
-    action = state.operation
-      ? undefined
-      : state.pending === 'stop'
-        ? 'stop'
-        : state.pending === 'recreate'
-          ? 'recreate'
-          : 'wake';
-    label = t('resume');
+          : starting;
+    action = undefined;
+    if (state.pending && !state.operation) {
+      detail = t('resumePendingAction');
+      action = state.pending === 'ensure' ? 'wake' : state.pending;
+      label = t('resume');
+    }
+  } else if (unprovisioned && !state.computer) {
+    title = t('computerNotCreated');
+    label = t('createAndStart');
   } else if (blocked) {
     const scheduled =
       state.computer?.browser_reset_pending || state.computer?.browser_reset_state === 'pending';
@@ -647,7 +649,7 @@ export function BeingComputer({
           <div className="being-computer-screen" data-connection={running ? 'running' : 'sleeping'}>
             <ComputerPresence loading={loading} />
             <strong role="status">
-              {busy === 'wake' ? t('waking') : busy === 'open' ? commonText('connecting') : title}
+              {busy === 'wake' ? starting : busy === 'open' ? commonText('connecting') : title}
             </strong>
             {detail && !busy && <p>{detail}</p>}
             {action && (!busy || action === 'cancel-login') && (

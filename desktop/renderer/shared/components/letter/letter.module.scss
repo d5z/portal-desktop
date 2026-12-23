@@ -10,6 +10,13 @@
   font-weight: 500;
   font-display: swap;
 }
+@font-face {
+  font-family: Garamond;
+  src: url('./Garamond-Italic.woff2') format('woff2');
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+}
 
 .dialog {
   width: 100vw;
@@ -18,7 +25,12 @@
   max-height: none;
   border: none;
   padding: 0;
-  background: #f6efea;
+  background: transparent;
+  overflow: hidden;
   color-scheme: light;
   -webkit-app-region: no-drag;
+
+  &::backdrop {
+    background: transparent;
+  }
 }

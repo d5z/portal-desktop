@@ -125,8 +125,46 @@
 }
 
 .desktop-theme-select::picker(select) {
-  max-height: min(240px, 50dvh);
+  max-height: min(360px, 60dvh);
   overflow-y: auto;
+}
+
+@supports (appearance: base-select) {
+  #theme-toggle {
+    option[value='system'] {
+      --swatch: linear-gradient(115deg, #fafafa 50%, #1c1c1c 50%);
+    }
+    option[value='light'] {
+      --swatch: #fafafa;
+    }
+    option[value='dark'] {
+      --swatch: #1c1c1c;
+    }
+    option[value='mist'] {
+      --swatch: #e7e3fa;
+    }
+    option[value='sea'] {
+      --swatch: #5fe3cf;
+    }
+    option[value='glow'] {
+      --swatch: #a9b9ee;
+    }
+    option[value='gold'] {
+      --swatch: #9459ff;
+    }
+    option:is(
+      [value='system'], [value='light'], [value='dark'], [value='mist'],
+      [value='sea'], [value='glow'], [value='gold']
+    )::before {
+      content: '';
+      flex: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--swatch);
+      box-shadow: inset 0 0 0 1px light-dark(#0002, #fff2);
+    }
+  }
 }
 
 .desktop-theme-select option {
@@ -197,8 +235,8 @@
   margin-top: -5px;
   border: 2px solid var(--bg);
   border-radius: var(--radius-circle);
-  background: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--dialogue-accent);
+  box-shadow: 0 0 0 1px var(--dialogue-accent);
 }
 
 .reading-setting-footer {

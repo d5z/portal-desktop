@@ -1,3 +1,5 @@
+@use './responsive';
+
 #client-settings-dialog .client-settings-content > .dialog-heading {
   display: block;
   padding: 16px 14px;
@@ -272,7 +274,7 @@
     }
   }
 
-  @media (max-width: 720px) {
+  @media #{responsive.$compact} {
     .client-settings-content {
       grid-template-rows: 56px auto minmax(0, 1fr);
       > .dialog-heading {

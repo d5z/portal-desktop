@@ -69,6 +69,8 @@ export function useLetterPrompt(
       ? 'beings:initial-letter:' + JSON.stringify([home, account, access.being, access.version])
       : '';
   const [record, setRecord] = useState<{ key: string; at: number }>();
+  // Give the animation a real destination without persisting a deferral before it finishes.
+  const [landing, setLanding] = useState<{ key: string; at: number; unread: boolean }>();
   const stored = useMemo(() => (key ? storedLetterTime(key) : undefined), [key]);
   const readAt = access?.stage === 'ready' ? access.readAt : null;
   const at = record?.key === key ? record.at : stored;
@@ -97,21 +99,31 @@ export function useLetterPrompt(
   }, [key, at, readAt, remember]);
   const placed = at ?? readAt;
   const prompt = !!key && placed === null;
+  const pending = readAt === null && landing?.key === key ? landing : undefined;
   const entry = useMemo(
-    () => (key && placed !== null ? { at: placed, unread: readAt === null } : null),
-    [key, placed, readAt],
+    () => {
+      if (pending) return { at: pending.at, unread: pending.unread };
+      return key && placed !== null ? { at: placed, unread: readAt === null } : null;
+    },
+    [key, placed, readAt, pending],
   );
   return {
     prompt,
     entry,
+    prepareArchive: (unread: boolean) => {
+      if (key && readAt === null) setLanding({ key, at: placed ?? Date.now(), unread });
+    },
     dismiss: () => {
-      if (prompt) remember(Date.now());
+      if (prompt) remember(pending?.at ?? Date.now());
+      setLanding(undefined);
     },
   };
 }
 
 export function HomeAccess({
   access,
+  fromArchive,
+  prepareArchive,
   request,
   refresh,
   logout,
@@ -119,6 +131,8 @@ export function HomeAccess({
   close,
 }: {
   access: Access;
+  fromArchive: boolean;
+  prepareArchive: (unread: boolean) => void;
   request: AccountRequest;
   refresh: () => void;
   logout: () => void;
@@ -220,6 +234,8 @@ export function HomeAccess({
     return (
       <Envelope
         letter={letter}
+        fromArchive={fromArchive}
+        prepareArchive={prepareArchive}
         reread={access.readAt !== null}
         english={!zh}
         refresh={refresh}

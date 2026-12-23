@@ -133,14 +133,10 @@
   background: var(--surface);
 }
 
-.mention-tag {
-  color: #a05013;
-  background: #be731418;
-}
-
+.mention-tag,
 .mentions-me .social-avatar {
-  color: #a05013;
-  background: #be731418;
+  color: var(--dialogue-ink);
+  background: var(--highlight-code);
 }
 
 .social-body {

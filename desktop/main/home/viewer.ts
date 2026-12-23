@@ -5,7 +5,7 @@ import { BaseWindow, WebContentsView, session, ipcMain, type BrowserWindow } fro
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { DesktopTheme } from '../../shared/theme';
+import { dialogueThemeKey, type DesktopTheme } from '../../shared/theme';
 import { HOME_PATH_PREFIX, type HomeBounds, type HomeState } from '../../shared/home/api';
 import { HOME_ORIGIN, viewerNavigation } from './protocol';
 import { HomeTransport, ViewerExpired, type HomeViewerLog } from './transport';
@@ -244,15 +244,18 @@ export class HomeViewer {
     const b = this.bounds;
     const visible = !!b?.visible && !!this.owner?.isVisible() && !this.owner?.isMinimized();
     this.transport?.setActive(visible && b?.presentation === 'browser');
-    if (this.view && !this.view.webContents.isDestroyed())
+    if (this.view && !this.view.webContents.isDestroyed()) {
+      const palette = this.palette?.();
       sendDesktopEvent(this.view.webContents, 'home-viewer:event', {
         type: 'presentation',
         locale: localeRuntime.hostState(),
         preview: b?.presentation !== 'browser',
         visible,
         dark: b?.dark === true,
-        palette: this.palette?.(),
+        palette,
+        dialoguePreset: dialogueThemeKey(palette),
       });
+    }
   }
   refreshAppearance() {
     this.presentation();

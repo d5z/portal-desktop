@@ -96,15 +96,6 @@ export const navigationGlyphs = {
       </>
     ),
   },
-  'web-refresh': {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="M20 7v5h-5M4 17v-5h5" />
-        <path d="M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9" />
-      </>
-    ),
-  },
   'web-install': {
     viewBox: '0 0 24 24',
     content: (
@@ -112,12 +103,6 @@ export const navigationGlyphs = {
         <rect x="4" y="3" width="16" height="18" rx="4" />
         <path d="M12 7v8m-3-3 3 3 3-3M9 18h6" />
       </>
-    ),
-  },
-  'web-chat': {
-    viewBox: '0 0 24 24',
-    content: (
-      <path d="M21 11.5a8.3 8.3 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.3 8.3 0 0 1-3.8-.9L3 21l1.9-5.7a8.3 8.3 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.3 8.3 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" />
     ),
   },
   'web-town': {
@@ -191,51 +176,7 @@ export const navigationGlyphs = {
       </>
     ),
   },
-  'web-grid': {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <rect x="3" y="3" width="7" height="7" rx="2" />
-        <rect x="14" y="3" width="7" height="7" rx="2" />
-        <rect x="3" y="14" width="7" height="7" rx="2" />
-        <rect x="14" y="14" width="7" height="7" rx="2" />
-      </>
-    ),
-  },
   'web-arrow': { viewBox: '0 0 24 24', content: <path d="M5 12h14m-6-6 6 6-6 6" /> },
-  'web-chevron': { viewBox: '0 0 24 24', content: <path d="m9 6 6 6-6 6" /> },
-  'web-sun': {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
-      </>
-    ),
-  },
-  'web-moon': {
-    viewBox: '0 0 24 24',
-    content: <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" />,
-  },
-  'web-search': {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <circle cx="10.5" cy="10.5" r="6.5" />
-        <path d="m16 16 5 5" />
-      </>
-    ),
-  },
-  'web-sliders': {
-    viewBox: '0 0 24 24',
-    content: (
-      <>
-        <path d="M4 7h7m4 0h5M4 17h3m4 0h9" />
-        <circle cx="13" cy="7" r="2" />
-        <circle cx="9" cy="17" r="2" />
-      </>
-    ),
-  },
   'web-link': {
     viewBox: '0 0 24 24',
     content: (
@@ -326,15 +267,6 @@ export const navigationGlyphs = {
       </>
     ),
   },
-  'rail-work': {
-    viewBox: '0 0 24 24',
-    content: (
-      <path
-        className="rail-icon-line"
-        d="M8 5V3h8v2M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2 6 2 2 4-4m-6 8h8"
-      />
-    ),
-  },
   'rail-goal': {
     viewBox: '0 0 24 24',
     content: (
@@ -382,26 +314,6 @@ export const navigationGlyphs = {
         className="rail-icon-line"
         pathLength="100"
         d="m3 10 7.2-6a2.8 2.8 0 0 1 3.6 0L21 10M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9m-10 12v-6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6"
-      />
-    ),
-  },
-  'rail-chat': {
-    viewBox: '0 0 24 24',
-    content: (
-      <path
-        className="rail-icon-line"
-        pathLength="100"
-        d="M21 11.5c0 4.4-4 8-9 8-1.6 0-3.1-.4-4.4-1L3 20l1.5-4A7.3 7.3 0 0 1 3 11.5c0-4.4 4-8 9-8s9 3.6 9 8Z"
-      />
-    ),
-  },
-  'rail-search': {
-    viewBox: '0 0 24 24',
-    content: (
-      <path
-        className="rail-icon-line"
-        pathLength="100"
-        d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15.5 15.5 21 21"
       />
     ),
   },

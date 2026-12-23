@@ -405,7 +405,7 @@
 }
 
 #town-live-status[data-phase='auth-error'] {
-  color: #ad6e50;
+  color: var(--error);
 }
 
 #town-updates {

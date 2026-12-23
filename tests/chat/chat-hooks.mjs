@@ -141,8 +141,15 @@ try {
   await page.setViewportSize({ width: 901, height: 760 });
   await page.waitForFunction(() => narrow === false);
   assert.equal(await page.evaluate(() => harnessCommits), desktopCommits + 2, 'Leaving the overlay breakpoint renders once');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 734, height: 765 });
   await page.evaluate(() => update({ mobileWeb: true }));
+  await page.waitForFunction(() => viewport?.width === 734 && pendingFrames() === 0);
+  assert.equal(await page.evaluate(() => nativeTouch), false, 'A narrow chat frame keeps mouse actions');
+  const emulation = await page.context().newCDPSession(page);
+  await emulation.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await page.setViewportSize({ width: 834, height: 1024 });
+  await page.waitForFunction(() => nativeTouch && viewport?.width === 834);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => nativeTouch && viewport?.height === 844 && pendingFrames() === 0);
   await page.evaluate(() => {
     Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 });

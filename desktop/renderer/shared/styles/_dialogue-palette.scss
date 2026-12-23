@@ -37,48 +37,146 @@
   --dialogue-disabled: color-mix(in srgb, var(--dialogue-card), var(--dialogue-ink) 14%);
   --dialogue-disabled-ink: var(--neutral-tertiary);
 
-  &[data-portal-light] {
-    --dialogue-ink: #111;
-    --dialogue-primary: #111;
-    --dialogue-hover: #333;
-    --dialogue-pressed: #000;
-    --dialogue-on-primary: white;
-    --dialogue-frame: #f1f1f2;
-    --dialogue-canvas: #fafafa;
-    --dialogue-inset: #f1f1f2;
-    --dialogue-edge: #e5e5ea;
-    --dialogue-paper: #f7f7f9;
-    --dialogue-disabled: #e5e5ea;
-    --dialogue-disabled-ink: white;
-    --dialogue-glow: #a599ff;
-    --dialogue-cool: #80dafa;
-    --dialogue-warm: #ffbcb3;
-    --dialogue-rim: linear-gradient(
-      105deg,
-      #ff8ad8,
-      #b39aff 17%,
-      #89baff 34%,
-      #73e6fb 54%,
-      #ffd28c 75%,
-      #ff8ad8
-    );
+  --dialogue-done: var(--status-done);
+  --dialogue-wait: var(--status-waiting);
+  --dialogue-secondary: var(--neutral-secondary);
+  --dialogue-muted: var(--neutral-tertiary);
+  --dialogue-divider: var(--dialogue-edge);
+  --dialogue-control: var(--dialogue-inset);
+  --dialogue-panel: var(--dialogue-canvas);
+  --dialogue-panel-edge: var(--dialogue-edge);
+  --dialogue-backdrop: none;
+  --dialogue-focus: var(--dialogue-primary);
+
+  --dialogue-selected: var(--neutral-inset);
+  --dialogue-accent: var(--dialogue-primary);
+  --status-done: #2b9a66;
+  --status-waiting: light-dark(#f5a524, #f9cc83);
+  --highlight-selection: rgb(0 120 255 / 16%);
+  --highlight-code: rgb(252 231 25 / 24%);
+  --file-sheet: #2b9a66;
+  --file-doc: #0f80ff;
+  --file-pdf: #e5484d;
+
+  // Being semantic roles. Overlays blend with the local surface, including
+  // translucent panels. Text tint (glow) never affects borders or tracks.
+  &[data-dialogue-theme] {
+    --surface-window: light-dark(#f2f2f2, #141414);
+    --surface-panel: var(--theme-surface);
+    --surface-card: light-dark(white, #232323);
+    --surface-bubble-user: var(--surface-control);
+    --surface-bubble-being: var(--surface-card);
+    --surface-inset: light-dark(rgb(0 0 0 / 3%), rgb(255 255 255 / 3%));
+    --surface-control: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 6%));
+    --surface-selected: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
+    --surface-skeleton: light-dark(rgb(0 0 0 / 20%), rgb(255 255 255 / 20%));
+    --surface-track-off: var(--surface-skeleton);
+    --control-knob: white;
+    --control-segment-on: light-dark(var(--surface-card), var(--surface-skeleton));
+    --text-primary: light-dark(rgb(0 0 0 / 90%), rgb(255 255 255 / 90%));
+    --text-secondary: light-dark(rgb(0 0 0 / 60%), rgb(255 255 255 / 60%));
+    --text-tertiary: light-dark(rgb(0 0 0 / 40%), rgb(255 255 255 / 40%));
+    --text-on-primary: light-dark(white, black);
+    --icon-primary: var(--text-primary);
+    --icon-secondary: var(--text-secondary);
+    --icon-tertiary: var(--text-tertiary);
+    --icon-on-primary: var(--text-on-primary);
+    --border-subtle: var(--surface-control);
+    --border-strong: var(--surface-selected);
+    --border-focus: var(--action-primary);
+    --border-panel: light-dark(white, var(--border-subtle));
+    --action-primary: light-dark(black, white);
+    --accent-default: var(--theme-accent);
+
+    --dialogue-frame: var(--surface-window);
+    --dialogue-canvas: var(--theme-surface);
+    --dialogue-panel: var(--surface-panel);
+    --dialogue-card: var(--surface-card);
+    --dialogue-bubble: var(--surface-bubble-user);
+    --dialogue-inset: var(--surface-inset);
+    --dialogue-control: var(--surface-control);
+    --dialogue-selected: var(--surface-selected);
+    --dialogue-ink: var(--text-primary);
+    --dialogue-secondary: var(--text-secondary);
+    --dialogue-muted: var(--text-tertiary);
+    --dialogue-on-primary: var(--text-on-primary);
+    --dialogue-divider: var(--border-subtle);
+    --dialogue-edge: var(--border-strong);
+    --dialogue-panel-edge: var(--border-panel);
+    --dialogue-focus: var(--border-focus);
+    --dialogue-primary: var(--action-primary);
+    --dialogue-accent: var(--accent-default);
+    --dialogue-hover: color-mix(in srgb, var(--action-primary), var(--text-on-primary) 12%);
+    --dialogue-pressed: color-mix(in srgb, var(--action-primary), var(--text-on-primary) 20%);
+    --dialogue-paper: var(--surface-inset);
+    --dialogue-disabled: var(--surface-selected);
+    --dialogue-disabled-ink: var(--text-tertiary);
+    --dialogue-shadow: 0 1px 2px #0000000a, 0 6px 16px #0000000d;
   }
-  &[data-portal-dark] {
-    --dialogue-primary: #ededf0;
-    --dialogue-hover: #dcdce1;
-    --dialogue-pressed: #c9c9cf;
-    --dialogue-on-primary: #17171a;
-    --dialogue-glow: #9686d4;
-    --dialogue-cool: #62aaca;
-    --dialogue-warm: #c986a6;
-    --dialogue-rim: linear-gradient(
-      105deg,
-      #c178a7,
-      #9281cb 17%,
-      #739ad6 34%,
-      #58b5c3 54%,
-      #c09c64 75%,
-      #c178a7
+
+  &[data-dialogue-theme='mist'] {
+    --surface-window: #f2f1f5;
+    --dialogue-backdrop: linear-gradient(150deg, #f4e8df, #dee6f4);
+    --surface-panel: rgb(253 253 254 / 78%);
+    --border-panel: rgb(255 255 255 / 75%);
+    --surface-bubble-user: #e7e3fa;
+  }
+  &[data-dialogue-theme='sea'] {
+    --surface-window: #0a0d10;
+    --dialogue-backdrop: linear-gradient(150deg, #08141c, #0f2c33);
+    --surface-panel: rgb(17 23 27 / 86%);
+    --border-panel: var(--border-strong);
+    --surface-card: #192126;
+    --surface-bubble-user: #143039;
+    --text-on-primary: #06201d;
+  }
+  &[data-dialogue-theme='glow'] {
+    --surface-window: #e4e8f5;
+    --dialogue-backdrop: linear-gradient(
+      180deg,
+      #a9b9ee,
+      #d3daf5 20%,
+      #f2e1dc 45%,
+      #faf0e3 62%,
+      #dde2f4 85%,
+      #b7c4ef
     );
+    --surface-panel: rgb(251 249 244 / 88%);
+    --border-panel: rgb(255 255 255 / 70%);
+    --surface-card: #fffefa;
+    --surface-bubble-user: #dde1f8;
+    --text-primary: #3237a6;
+    --text-secondary: #656ad9;
+    --text-tertiary: #8c8fe2;
+  }
+  &[data-dialogue-theme='gold'] {
+    --surface-window: #0c0b10;
+    --dialogue-backdrop:
+      radial-gradient(60% 40% at 0% 85%, #7a3dff6b, transparent 70%),
+      radial-gradient(40% 26% at 6% 96%, #f2b84b61, transparent 70%),
+      radial-gradient(55% 40% at 100% 12%, #f2b84b4d, transparent 70%),
+      radial-gradient(60% 46% at 96% 26%, #6b2bff5c, transparent 70%);
+    --surface-panel: rgb(21 19 26 / 86%);
+    --border-panel: var(--border-strong);
+    --surface-card: #1f1c26;
+    --surface-bubble-user: #2c2244;
+    --text-on-primary: white;
+    --border-focus: #af82ff;
+  }
+  &:is(
+    [data-dialogue-theme='mist'],
+    [data-dialogue-theme='sea'],
+    [data-dialogue-theme='glow'],
+    [data-dialogue-theme='gold']
+  ) {
+    --action-primary: var(--accent-default);
+    --dialogue-hover: rgb(from var(--action-primary) calc(r * 1.12) calc(g * 1.12) calc(b * 1.12));
+    --dialogue-pressed: color-mix(in srgb, var(--action-primary), black 10%);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    &[data-dialogue-theme] {
+      --surface-panel: var(--theme-surface);
+    }
   }
 }

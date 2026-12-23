@@ -365,7 +365,9 @@ export class HomeService {
       matched && connection ? { session, link: connection.link } : undefined;
     this.readyChat =
       heart.configured && !heart.conflicted ? { session, beingId: access.being } : undefined;
-    const available = matched && me.computer_enabled && computerAvailable(me.lifecycle);
+    const available =
+      matched && me.computer_enabled && computerAvailable(me.lifecycle) &&
+      me.lifecycle?.computer !== 'unprovisioned';
     if (!matched) this.computerFlight = undefined;
     if (!available || this.state.computer?.status !== 'running') this.viewer.close();
     return this.update({
@@ -519,9 +521,9 @@ export class HomeService {
       await this.client.saveResource(undefined);
       check();
     }
-    const available = computerAvailable(me.lifecycle);
+    const enabled = me.computer_enabled && computerAvailable(me.lifecycle);
     let computer: HomeComputer | undefined;
-    if (available && me.computer_enabled && me.being) {
+    if (enabled && me.being && me.lifecycle?.computer !== 'unprovisioned') {
       try {
         computer = await request<HomeComputer>('/v1/me/computer');
       } catch (error) {
@@ -569,7 +571,7 @@ export class HomeService {
       lifecycle: me.lifecycle,
       resourceProgress: progress,
       resourceUnsaved: !!progress && !!saved && this.unsavedResource?.receipt === saved,
-      enabled: me.computer_enabled && available,
+      enabled,
       browserReady: browser?.ready === true,
       storageReady:
         me.storage?.status === 'ready' && (!me.lifecycle || me.lifecycle.filesystem === 'enabled'),
@@ -780,7 +782,10 @@ export class HomeService {
     const pending = this.client.pending;
     if (pending && pending.kind !== kind) throw new Error(t('waitForAction'));
     if (pending?.operation) return this.state;
+    if (!this.state.computer && kind !== 'ensure') throw new Error(t('notReady'));
     const status = this.state.computer?.status;
+    if (kind === 'ensure' && !pending && (status === 'running' || status === 'starting'))
+      return this.state;
     if (status && !['running', 'stopped', 'error'].includes(status)) throw new Error(t('busy'));
     const intent = pending || { kind, key: randomUUID() };
     await this.client.setPending(intent);

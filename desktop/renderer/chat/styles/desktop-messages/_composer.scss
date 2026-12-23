@@ -137,7 +137,7 @@
 
   #input-area #input-row #input::selection,
   #input-area #input-row #input *::selection {
-    background: color-mix(in srgb, var(--chat-ink) 24%, transparent);
+    background: var(--highlight-selection);
   }
 
   #input-area .markdown-input input[type='checkbox'] {

@@ -7,7 +7,7 @@
 }
 
 .web-chat-refresh[aria-busy='true'] svg {
-  animation: web-refresh-spin 1s linear infinite;
+  animation: web-refresh-spin 0.8s linear infinite;
 }
 
 @keyframes web-refresh-spin {
@@ -118,7 +118,7 @@
 }
 
 .ios-list-row > svg:last-child {
-  color: #b5b5b5;
+  color: var(--muted);
   flex-shrink: 0;
 }
 

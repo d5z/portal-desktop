@@ -1,4 +1,59 @@
 /* Input area */
+.composer-reference {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--dialogue-control, var(--chat-subtle-surface));
+  color: var(--chat-secondary);
+  padding: 6px 8px 6px 12px;
+  font-size: var(--font-sm);
+  > svg {
+    flex: none;
+    margin-top: 7px;
+  }
+  details {
+    flex: 1;
+    min-width: 0;
+  }
+  summary {
+    line-height: 28px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  p {
+    max-height: min(20dvh, 144px);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--chat-ink);
+  }
+  button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    &:hover {
+      background: var(--chat-edge);
+      color: var(--chat-ink);
+    }
+    @media (pointer: coarse) {
+      width: 40px;
+      height: 40px;
+    }
+  }
+}
+
 #input-area {
   z-index: 1;
   flex-shrink: 0;

@@ -31,19 +31,8 @@ import type { TownModel } from '../desktop/renderer/town/models/town';
 
 const WebModelSettings = lazy(() => import('./model-settings'));
 
-function useSettingsMedia(query: string) {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const media = matchMedia(query);
-    const sync = () => setMatches(media.matches);
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, [query]);
-  return matches;
-}
-
 export function WebSettings({
+  compact,
   close,
   installation,
   connection,
@@ -56,6 +45,7 @@ export function WebSettings({
   wakeDisabled,
   toggleWake,
 }: {
+  compact: boolean;
   close(): void;
   installation: InstallController;
   connection: WebConnection;
@@ -72,7 +62,6 @@ export function WebSettings({
   const [detail, setDetail] = useState<SettingsDetail | null>(null);
   const [saving, setSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const compact = useSettingsMedia('(max-width: 720px)');
   const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
     (item) =>
       (town || (item.id !== 'town' && item.id !== 'plugins')) &&

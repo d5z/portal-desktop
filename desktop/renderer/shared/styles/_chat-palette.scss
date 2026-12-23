@@ -93,3 +93,26 @@
   --chat-menu-surface: var(--dialogue-card);
   --chat-menu-radius: 18px;
 }
+
+:root[data-dialogue-theme] {
+  --chat-canvas: var(--dialogue-canvas);
+  --chat-ink: var(--text-primary);
+  --chat-secondary: var(--text-secondary);
+  --chat-placeholder: var(--text-tertiary);
+  --chat-edge: var(--border-subtle);
+  --chat-action: var(--action-primary);
+  --chat-action-hover: var(--dialogue-hover);
+  --chat-action-pressed: var(--dialogue-pressed);
+  --chat-sent: var(--surface-bubble-user);
+  --chat-sent-foreground: var(--text-primary);
+  --chat-reply: var(--surface-bubble-being);
+  --chat-reply-surface: var(--surface-bubble-being);
+  --chat-being-bubble: var(--surface-bubble-being);
+  --chat-sent-file-surface: var(--surface-card);
+  --chat-link: var(--accent-default);
+  --chat-code-surface: var(--surface-inset);
+  --chat-menu-surface: var(--surface-card);
+  --chat-menu-hover: var(--surface-control);
+  --chat-menu-pressed: var(--surface-selected);
+  --chat-menu-border: 1px solid var(--border-subtle);
+}

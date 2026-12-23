@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { preview } from 'vite';
 import { chromium } from 'playwright';
+import { checkChatTooltip } from './support/chat-tooltip.mjs';
 
 const server = await preview({ configFile: 'vite.web.config.mjs', preview: { host: '127.0.0.1', port: 0 } });
 let browser;
@@ -120,14 +121,25 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const navigation = width > 760 ? page.getByRole('navigation', { name: '主导航', exact: true }) : page.locator('#web-mobile-nav');
-    for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark']]) {
+    for (const [label, preset, theme] of [
+      ['浅色', 'light', 'light'],
+      ['深色', 'dark', 'dark'],
+      ['晨雾', 'mist', 'light'],
+      ['夜海', 'sea', 'dark'],
+      ['霞光', 'glow', 'light'],
+      ['鎏金', 'gold', 'dark'],
+    ]) {
       if (width > 760) await navigation.getByRole('button', { name: '客户端设置' }).click();
       else await page.locator('.mobile-menu-trigger').click();
       await navigation.getByRole('button', { name: '设置', exact: true }).click();
       await page.locator('#settings-tab-appearance').click();
-      await page.locator('#theme-toggle').selectOption(theme);
+      const picker = page.locator('#theme-toggle');
+      assert.deepEqual(await picker.locator('option:enabled').evaluateAll(options =>
+        options.slice(0, 7).map(option => option.value)
+      ), ['system', 'light', 'dark', 'mist', 'sea', 'glow', 'gold']);
+      await picker.selectOption(preset);
       assert.equal(await page.locator('#theme-toggle option:checked').textContent(), label);
-      const layout = theme === 'dark' ? 'flow' : 'bubble';
+      const layout = preset === 'dark' ? 'flow' : 'bubble';
       await page.getByRole('radiogroup', { name: '消息布局' })
         .getByRole('radio', { name: layout === 'flow' ? '对话流' : '气泡' }).click();
       await frame.locator(`[data-chat-layout="${layout}"]`).waitFor({ state: 'attached' });
@@ -135,7 +147,28 @@ try {
         getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'), layout === 'flow');
       await page.locator('#close-client-settings').click();
       if (width > 760) await navigation.getByRole('button', { name: '对话', exact: true }).click();
-      await frame.locator(`html[data-theme="${theme}"] [data-chat-layout="${layout}"]`).waitFor();
+      await frame.locator(`html[data-theme="${theme}"][data-dialogue-theme="${preset}"] [data-chat-layout="${layout}"]`).waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-dialogue-theme'), preset);
+      const surface = await page.locator('html').evaluate(el => el.style.getPropertyValue('--theme-surface'));
+      const manifestURL = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
+      assert.equal(new URL(manifestURL).pathname, '/manifest.' + preset + '.webmanifest');
+      const manifest = await (await context.request.get(manifestURL)).json();
+      assert.equal(manifest.background_color, surface);
+      assert.equal(manifest.theme_color, surface);
+      assert.ok(await page.locator('meta[name="theme-color"]').evaluateAll(
+        (tags, color) => tags.length > 0 && tags.every(tag => tag.content === color), surface,
+      ));
+      const chatPalette = await frame.locator('html').evaluate(el => {
+        const style = getComputedStyle(el);
+        return ['--dialogue-bubble', '--dialogue-primary', '--dialogue-card']
+          .map(key => style.getPropertyValue(key).trim());
+      });
+      assert.ok(chatPalette.every(Boolean));
+      assert.deepEqual(chatPalette, await page.locator('html').evaluate(el => {
+        const style = getComputedStyle(el);
+        return ['--dialogue-bubble', '--dialogue-primary', '--dialogue-card']
+          .map(key => style.getPropertyValue(key).trim());
+      }));
       if (layout === 'flow') {
         assert.equal(await draft.evaluate(el => el.editor.getMarkdown()), '保留编辑器布局');
         // Center the question so the chart above it and the long reply below it are both mounted.
@@ -163,7 +196,9 @@ try {
         return [...el.querySelectorAll('.message.being .content')].at(-1).getBoundingClientRect().bottom;
       });
       assert.ok(lastMessage <= composer.top, 'The final reply is visible above the composer at the bottom of the transcript');
-      await page.screenshot({ path: `test-results/web-styles-${width}-${theme}.png` });
+      await page.screenshot({ path: `test-results/web-styles-${width}-${preset}.png` });
+      await checkChatTooltip(frame, frame.locator('.composer-add-trigger'));
+      await page.mouse.move(0, 0);
     }
     if (width <= 760) {
       await page.locator('.mobile-menu-trigger').click();
