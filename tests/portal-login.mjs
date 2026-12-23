@@ -8,7 +8,7 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
 export * from './web/portal';
-export * from './web/portal-server';
+export * from './web/site-server';
 export * from './desktop/shared/home/onboarding';
 export {HomeService} from './desktop/main/home/service';
 `,
@@ -30,20 +30,31 @@ const {
   invitation,
   checkRead,
   letterContent,
-  portalServer,
+  siteMiddleware,
   webSettings,
   inspectPortal,
   returnPath,
   portalConnection,
   login,
 } = mod.exports;
-const sites = portalServer(
-  webSettings(true, { PORTAL_WEB_ADDITIONAL_URLS: 'https://portal-dev.example.com/app/' }),
+const webEnv = {
+  PORTAL_WEB_PUBLIC_URL: 'https://web.example.com/',
+  BEING_HOME_BASE_URL: 'https://account.example.com/',
+  WEB_HOME_API_URL: 'https://api.example.com/',
+  WEB_OAUTH_ISSUER: 'https://api.example.com/oidc/',
+  PORTAL_WEB_CLIENT_ID: 'web-test',
+};
+const sites = siteMiddleware(
+  webSettings(true, {
+    ...webEnv,
+    PORTAL_WEB_ADDITIONAL_URLS: 'https://portal-dev.example.com/app/',
+  }),
 );
 async function siteConfig(host) {
   let status, value;
   await sites(
     {
+      method: 'GET',
       url: '/app/web-config.json',
       headers: { host, 'x-forwarded-host': 'portal-dev.example.com' },
     },
@@ -68,17 +79,16 @@ const defaults = webSettings(true, {});
 assert.deepEqual(defaults, webSettings(true, {}, true));
 assert.equal(defaults.port, 5174);
 assert.equal(defaults.host, '127.0.0.1');
-assert.equal(defaults.accountBase, 'https://dev.beings.town/being-home/');
-assert.equal(defaults.clientId, 'being-portal-web-dev');
+assert.equal(defaults.portalBase, undefined);
+assert.throws(() => webSettings(true, { PORTAL_WEB_PUBLIC_URL: 'https://example.test/' }));
 assert.equal(
-  new URL('auth/callback', defaults.portalBase).href,
-  'http://127.0.0.1:5174/auth/callback',
+  webSettings(true, { ...webEnv, PORTAL_WEB_PUBLIC_URL: 'http://127.0.0.1:8080/' }).port,
+  8080,
 );
-assert.equal(webSettings(true, { PORT: '8080' }).portalBase, 'http://127.0.0.1:8080/');
-assert.equal(webSettings(true, { PORTAL_WEB_PUBLIC_URL: 'http://127.0.0.1:8080/' }).port, 8080);
 assert.equal(webSettings(false, {}).port, 4174);
-assert.equal(portalServer(webSettings(false, {})), undefined);
+assert.equal(siteMiddleware(webSettings(false, {})), undefined);
 assert.throws(() => webSettings(true, { PORT: 'bad' }));
+assert.throws(() => webSettings(true, { WEB_HOME_API_URL: 'https://example.test/' }));
 assert.equal(invitation(' abc234 '), 'ABC234');
 for (const bad of ['ABCDEF', '123456', 'ZZZZ01', 'O23456']) assert.equal(invitation(bad), '');
 const first = { being_id: 'being', version: '1', requires_read: true, completed_at: '2020-02-02' };
@@ -124,32 +134,26 @@ assert.equal((await home.refresh()).access.stage, 'error');
 data['/v1/me/onboarding'].being_id = 'being';
 data['/v1/me/first-use'] = { ...first, requires_read: false };
 const upstream = createServer(async (req, res) => {
-  const path = req.url.replace(/^\/being-home\/portal\//, '');
-  assert.equal(req.headers['x-being-portal'], portal.base);
-  if (path.startsWith('auth/callback')) {
-    assert.equal(path, 'auth/callback?code=test&state=demo');
-    res.writeHead(303, { Location: '/done', 'Set-Cookie': ['one=1; HttpOnly', 'two=2; HttpOnly'] });
-    res.end();
-    return;
-  }
+  const path = req.url.slice('/being-home/'.length);
+  assert.equal(req.headers['x-being-web-client'], portal.clientId);
   assert.equal(req.headers.authorization, undefined);
   const json = (value) => res.end(JSON.stringify(value));
   if (path === 'auth/session')
     return json({ authenticated: true, user_id: 'owner', expires_at: '2099-01-01T00:00:00Z' });
-  if (path === 'auth/login') {
+  if (path === 'auth/session/login') {
     let body = '';
     for await (const chunk of req) body += chunk;
     assert.deepEqual(JSON.parse(body), {
       return_to: new URL(portal.base).pathname + '?tab=chat#chat/welcome',
     });
-    const url = new URL('oidc/oauth2/auth', portal.home);
+    const url = new URL('oauth2/auth', portal.issuer);
     url.search = new URLSearchParams({
-      client_id: 'being-portal-web-local',
+      client_id: portal.clientId,
       state: 'demo',
       code_challenge: 'demo',
       code_challenge_method: 'S256',
       response_type: 'code',
-      redirect_uri: portal.base + 'auth/callback',
+      redirect_uri: portal.api + 'auth/session/callback',
     });
     return json({ authorization_url: url.href });
   }
@@ -163,7 +167,7 @@ const upstream = createServer(async (req, res) => {
     setTimeout(() => res.end('data: end\n\n'), 50);
     return;
   }
-  return json(data[path.slice(3)]);
+  return json(data['/' + path]);
 });
 async function start(server) {
   server.listen(0, '127.0.0.1');
@@ -184,13 +188,22 @@ try {
     );
     try {
       const base = (await start(proxy)) + prefix;
-      portal = { base, home: accountBase };
-      handler = portalServer(
+      portal = {
+        base,
+        home: webEnv.BEING_HOME_BASE_URL,
+        api: accountBase,
+        issuer: accountBase + 'oidc/',
+        clientId: webEnv.PORTAL_WEB_CLIENT_ID,
+      };
+      handler = siteMiddleware(
         webSettings(false, {
           PORTAL_WEB_PUBLIC_URL: new URL('/', base).href,
           PORTAL_WEB_ADDITIONAL_URLS:
             new URL('/app/', base).href + ',https://portal-dev.example.com/app/',
-          BEING_HOME_BASE_URL: accountBase,
+          BEING_HOME_BASE_URL: portal.home,
+          WEB_HOME_API_URL: portal.api,
+          WEB_OAUTH_ISSUER: portal.issuer,
+          PORTAL_WEB_CLIENT_ID: portal.clientId,
         }),
       );
       globalThis.fetch = (url, init = {}) => {
@@ -202,26 +215,19 @@ try {
         '//other.com',
         'https://other.com',
         'auth/login',
-        'api/v1/me',
+        'v1/me',
+        'desktop/test',
         '../outside',
         '%2e%2e/',
       ])
         assert.equal(returnPath(portal, bad), '/' + prefix);
       const config = await (await fetch(base + 'web-config.json')).json();
       assert.equal(config.portalBase, base);
-      const spoof = { 'X-Being-Portal': 'https://portal-dev.example.com/app/' };
-      assert.equal((await fetch(base + 'auth/session', { headers: spoof })).status, 403);
-      assert.equal(
-        (await fetch(base + 'auth/callback', { headers: spoof, redirect: 'manual' })).status,
-        403,
-      );
-      const callback = await fetch(base + 'auth/callback?code=test&state=demo', {
-        redirect: 'manual',
-      });
-      assert.equal(callback.status, 303);
-      assert.equal(callback.headers.getSetCookie().length, 2);
-      assert.equal((await fetch(base + 'api/v1/me')).status, 403);
-      assert.equal((await fetch(base + 'api/v1/me/unknown')).status, 404);
+      assert.equal(config.homeApi, portal.api);
+      assert.equal(config.clientId, portal.clientId);
+      for (const path of ['auth/session', 'v1/me', 'desktop/abc/browser/preview/state'])
+        assert.equal((await fetch(base + path)).status, 404);
+      assert.equal((await fetch(base + 'auth/session/login', { method: 'POST' })).status, 405);
       const signal = AbortSignal.timeout(5000);
       let assigned;
       globalThis.location = {

@@ -3,12 +3,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  attachmentAPI,
-  attachComputerStream,
-  portalServer,
-  webSettings,
-} from './attachment-api.mjs';
+import { attachmentAPI, siteMiddleware, webSettings } from './attachment-api.mjs';
 import { createProxy } from './proxy.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -26,16 +21,14 @@ const types = {
 const proxy = createProxy({ attachmentAPI });
 export function startWeb(dev = false) {
   const settings = webSettings(dev);
-  const portal = portalServer(settings);
+  const portal = siteMiddleware(settings);
   const server = createServer((req, res) => {
     if (portal) return void portal(req, res, () => serve(req, res));
     serve(req, res);
   });
-  attachComputerStream(server, settings);
   const { host, port, portalBase } = settings;
   return server.listen(port, host, () => {
     console.log('Beings Town Web:', portalBase || 'http://' + host + ':' + port);
-    if (portalBase) console.log('Portal callback:', new URL('auth/callback', portalBase).href);
   });
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) startWeb();

@@ -10,10 +10,31 @@ import {
   type Access,
 } from '../desktop/shared/home/onboarding';
 export type Portal = NonNullable<WebDeployment['portal']>;
-// Direct static deployments use Home's existing Portal routes with the registered site header.
-// The public site remains the registered OAuth client and return target.
-const portalAPI = (portal: Portal) =>
-  portal.direct ? new URL('portal/', portal.home).href : portal.base;
+function apiURL(portal: Portal, path: string) {
+  if (!path.startsWith('/') || path.includes('\\')) throw Error('Invalid Home route');
+  const url = new URL(path.slice(1), portal.api);
+  if (!url.href.startsWith(portal.api) || url.hash) throw Error('Invalid Home route');
+  const route = '/' + url.pathname.slice(new URL(portal.api).pathname.length);
+  if (route !== path.split('?')[0]) throw Error('Invalid Home route');
+  if (/^\/v1\/me\/computer\/desktop-ticket(?:\/|$)/.test(route))
+    throw Error('Native credential unavailable');
+  if (
+    !/^\/v1\/me(?:\/|$)/.test(route) &&
+    !/^\/auth\/session(?:\/(login|logout|reauthenticate))?$/.test(route) &&
+    !/^\/desktop\/[a-f0-9-]+\/browser\/preview\/(state|frame|renew|revoke)$/.test(route)
+  )
+    throw Error('Invalid Home route');
+  return url;
+}
+function clientHeaders(portal: Portal, user?: string) {
+  const headers = new Headers({ 'X-Being-Web-Client': portal.clientId });
+  if (user) headers.set('X-Being-Expected-User', user);
+  return headers;
+}
+function verification(portal: Portal, user?: string) {
+  if (user)
+    window.dispatchEvent(new CustomEvent('being-reauthenticate', { detail: { portal, user } }));
+}
 export const sessionChannel = (portal: Portal) => 'portal-session:' + portal.base;
 export function returnPath(portal: Portal, value: string) {
   const base = new URL(portal.base);
@@ -32,7 +53,7 @@ export function returnPath(portal: Portal, value: string) {
     target.password ||
     !target.pathname.startsWith(base.pathname) ||
     !/^[\w./-]*$/.test(path) ||
-    /^(auth|api)(\/|$)/i.test(path) ||
+    /^(auth|api|v1|desktop)(\/|$)/i.test(path) ||
     path.startsWith('/')
   )
     return base.pathname;
@@ -52,7 +73,7 @@ export class PortalError extends Error {
     super('Portal ' + status);
   }
 }
-async function portalResponse(
+export async function portalResponse(
   portal: Portal,
   path: string,
   signal: AbortSignal,
@@ -61,22 +82,27 @@ async function portalResponse(
   method = body ? 'POST' : 'GET',
   key?: string,
 ) {
-  const headers = new Headers({ 'X-Being-Portal': portal.base });
+  const url = apiURL(portal, path);
+  if (!user && path !== '/auth/session' && path !== '/auth/session/login')
+    throw Error('Expected user required');
+  const headers = clientHeaders(portal, user);
   if (key) headers.set('Idempotency-Key', key);
-  if (user) headers.set('X-Being-Expected-User', user);
+
   if (body) headers.set('Content-Type', 'application/json');
-  const response = await fetch(new URL(path, portalAPI(portal)), {
+  const response = await fetch(url, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
-    credentials: portal.direct ? 'include' : 'same-origin',
+    referrerPolicy: 'strict-origin',
+    credentials: 'include',
     redirect: 'error',
     cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
   });
-  if (response.status === 401 && path === 'auth/session') return null;
+  if (response.status === 401 && path === '/auth/session') return null;
   if (!response.ok) {
     const data = await response.json().catch(() => null);
+    if (data?.error === 'reauthentication_required') verification(portal, user);
     throw new PortalError(
       response.status,
       typeof data?.error === 'string' ? data.error : undefined,
@@ -94,27 +120,32 @@ export async function portalRequest(...args: Parameters<typeof portalResponse>) 
 export function portalFileContent(portal: Portal, user: string, path: string, signal: AbortSignal) {
   return portalResponse(
     portal,
-    'api/v1/me/files/content?' + new URLSearchParams({ path }),
+    '/v1/me/files/content?' + new URLSearchParams({ path }),
     signal,
     user,
   );
 }
 export async function login(portal: Portal, signal: AbortSignal) {
-  const { authorization_url } = await portalRequest(portal, 'auth/login', signal, undefined, {
-    return_to: returnPath(portal, location.href),
-  });
+  const { authorization_url } = await portalRequest(
+    portal,
+    '/auth/session/login',
+    signal,
+    undefined,
+    {
+      return_to: returnPath(portal, location.href),
+    },
+  );
   const url = new URL(authorization_url);
   const q = url.searchParams;
   const one = (key: string) => (q.getAll(key).length === 1 ? q.get(key) : null);
   const client = one('client_id');
   if (
-    url.origin + url.pathname !== new URL('oidc/oauth2/auth', portal.home).href ||
+    url.origin + url.pathname !== new URL('oauth2/auth', portal.issuer).href ||
     url.username ||
     url.password ||
     url.hash ||
-    !client ||
-    (portal.clientId ? client !== portal.clientId : !/^being-portal-web-[\w-]+$/.test(client)) ||
-    one('redirect_uri') !== new URL('auth/callback', portal.base).href ||
+    client !== portal.clientId ||
+    one('redirect_uri') !== new URL('auth/session/callback', portal.api).href ||
     one('response_type') !== 'code' ||
     one('code_challenge_method') !== 'S256' ||
     !one('state') ||
@@ -125,7 +156,7 @@ export async function login(portal: Portal, signal: AbortSignal) {
   location.assign(url.href);
 }
 export async function inspectPortal(portal: Portal, signal: AbortSignal) {
-  const session = await portalRequest(portal, 'auth/session', signal);
+  const session = await portalRequest(portal, '/auth/session', signal);
   if (session === null) return null;
   const user = session.user_id;
   if (
@@ -137,7 +168,7 @@ export async function inspectPortal(portal: Portal, signal: AbortSignal) {
     throw Error('Invalid session');
   const request = (path: string, body?: object) => {
     if (accountMethods[path] !== (body ? 'POST' : 'GET')) throw Error('Unsupported Home route');
-    return portalRequest(portal, 'api' + path, signal, user, body);
+    return portalRequest(portal, path, signal, user, body);
   };
   const me = await request('/v1/me');
   const access = await accountAccess(user, me, request);
@@ -157,7 +188,7 @@ export function portalConnection(
     ).href +
     '#' +
     encodeURIComponent(portal.home);
-  const api = portalAPI(portal) + 'api/v1/me/heart/chat';
+  const api = apiURL(portal, '/v1/me/heart/chat').href;
   let needsCheck = false;
   let checking: Promise<boolean> | undefined;
   return {
@@ -199,7 +230,7 @@ export function portalConnection(
         // A Home account can be rebound while the settings editor is open.
         const me = await portalRequest(
           portal,
-          'api/v1/me',
+          '/v1/me',
           init.signal ?? AbortSignal.timeout(20000),
           user,
         );
@@ -208,7 +239,7 @@ export function portalConnection(
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
         }
       }
-      const headers = new Headers({ 'X-Being-Portal': portal.base, 'X-Being-Expected-User': user });
+      const headers = clientHeaders(portal, user);
       if (route === '/api/chat/stream') {
         headers.set('Accept', 'text/event-stream');
         if (typeof init.body === 'string') {
@@ -228,13 +259,26 @@ export function portalConnection(
       const response = await fetch(input, {
         ...init,
         headers,
-        credentials: portal.direct ? 'include' : 'same-origin',
+        referrerPolicy: 'strict-origin',
+        credentials: 'include',
         cache: 'no-store',
         redirect: 'error',
       }).catch((error) => {
         if (!model && !init.signal?.aborted) needsCheck = true;
         throw error;
       });
+      if (
+        response.status === 403 &&
+        (
+          await response
+            .clone()
+            .json()
+            .catch(() => null)
+        )?.error === 'reauthentication_required'
+      ) {
+        verification(portal, user);
+        return response;
+      }
       if (!model && response.status >= 500) needsCheck = true;
       if (response.status === 401 || (!model && [403, 409].includes(response.status))) {
         needsCheck = true;

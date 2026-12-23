@@ -1,3 +1,4 @@
+import { VerifyPassword } from './verify-password';
 import { StartupScreen } from '../desktop/renderer/shared/components/startup-screen';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { HomeAccess, useLetterPrompt } from '../desktop/renderer/shared/components/home-access';
@@ -144,7 +145,13 @@ export function PortalEntry({
         await login(portal, ctrl.signal);
         return;
       }
-      const result = await portalRequest(portal, 'auth/logout', ctrl.signal, session.user, {});
+      const result = await portalRequest(
+        portal,
+        '/auth/session/logout',
+        ctrl.signal,
+        session.user,
+        {},
+      );
       if (ctrl.signal.aborted) return;
       channel.current?.postMessage('changed');
       setSession(null);
@@ -179,6 +186,7 @@ export function PortalEntry({
   if (session && access)
     return (
       <>
+        <VerifyPassword key={session.user} portal={portal} user={session.user} />
         {error && (
           <dialog
             className={styles.screen}

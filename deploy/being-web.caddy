@@ -1,14 +1,6 @@
-# Imported only inside www.meetbeing.com.
+# Import inside the registered Web site on each environment’s own host.
 redir /being-web /being-web/ 308
 handle_path /being-web/* {
-    @devCallback {
-        path /auth/callback
-        file /dev-environment
-    }
-    route /auth/callback {
-        redir @devCallback https://dev.beings.town/being-home/portal/auth/callback?{query} 302
-        redir https://home.beings.town/portal/auth/callback?{query} 302
-    }
     root * /srv/being-web/current
     header {
         Cache-Control "no-cache"

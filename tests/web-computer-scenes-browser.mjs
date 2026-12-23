@@ -27,25 +27,29 @@ try {
       user_id: 'user',
       expires_at: new Date(Date.now() + 600000).toISOString(),
     },
-    '/api/v1/me': me,
-    '/api/v1/me/eligibility': { state: 'active', can_redeem: false },
-    '/api/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
-    '/api/v1/me/first-use': {
+    '/v1/me': me,
+    '/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
+    '/v1/me/first-use': {
       being_id: 'chat-id',
       version: '1',
       requires_read: false,
       read_at: '2026-12-18T00:00:00Z',
     },
-    '/api/v1/me/initial-letter': { being_id: 'chat-id', version: '1', zh_cn: '你好', en: 'Hello' },
-    '/api/v1/me/computer/browser': { ready: true },
-    '/api/v1/me/computer/operations/op1': { id: 'op1', computer_id: 'vm', status: 'succeeded' },
+    '/v1/me/initial-letter': { being_id: 'chat-id', version: '1', zh_cn: '你好', en: 'Hello' },
+    '/v1/me/computer/browser': { ready: true },
+    '/v1/me/computer/operations/op1': { id: 'op1', computer_id: 'vm', status: 'succeeded' },
   };
   await page.route('**/*', async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname;
     if (url.origin !== origin) return route.abort();
-    if (path.startsWith('/api/v1/me/computer')) {
+    if (path === '/web-config.json') return route.fulfill({json:{
+      mode:'server', apiBase:'', portalBase:origin+'/', accountBase:origin+'/',
+      homeApi:origin+'/', issuer:origin+'/oidc/',clientId:'web-test'
+    }});
+    if (path.startsWith('/v1/me/computer')) {
       assert.equal(request.headers()['x-being-expected-user'], 'user');
       if (path.endsWith('/computer'))
         return running
@@ -80,7 +84,7 @@ try {
         body: 'event: content_block_delta\ndata: {"delta":{"text":"收到"}}\n\nevent: message_stop\ndata: {}\n\n',
       });
     }
-    if (path.startsWith('/api/') || path.startsWith('/auth/'))
+    if (path.startsWith('/v1/') || path.startsWith('/auth/'))
       return route.fulfill({ json: replies[path] ?? {} });
     if (request.method() !== 'GET') return route.abort();
     return route.continue();

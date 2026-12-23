@@ -1,26 +1,11 @@
 // Standalone browser fixture. No real Home credentials or cloud computers.
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createRequire } from 'node:module';
 import { compile } from 'sass';
 import { build } from 'esbuild';
 import { WebSocketServer } from 'ws';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-const require = createRequire(import.meta.url);
-const serverJS = await build({
-  entryPoints: ['web/computer-stream.ts'],
-  platform: 'node',
-  format: 'cjs',
-  bundle: true,
-  write: false,
-});
-const mod = { exports: {} };
-new Function('module', 'exports', 'require', serverJS.outputFiles[0].text)(
-  mod,
-  mod.exports,
-  require,
-);
 const browserJS = await build({
   outdir: 'fixture',
   plugins: [
@@ -39,9 +24,20 @@ const browserJS = await build({
     loader: 'tsx',
     contents: `
 import {createRoot} from 'react-dom/client';
-import Preview from './web/computer-preview';
+import Preview from './web/read-only-preview';
+const api = new URLSearchParams(location.search).get('api');
+const portal = {api,clientId:'web-test'};
+if (location.search.includes('phone=1')) {
+  const panel = document.querySelector('aside');
+  const dialog = document.createElement('dialog');
+  dialog.id = 'web-home-dialog';
+  dialog.className = panel.className;
+  dialog.append(...panel.childNodes);
+  panel.replaceWith(dialog);
+  dialog.showModal();
+}
 const root=createRoot(document.getElementById('root'));
-root.render(<figure className="being-computer"><div className="being-computer-screen"><button id="fallback">Open desktop</button><Preview portal={location.origin+'/'} user="owner" computer={{id:'vm',generation:1,being_profile_id:'p'}} open={()=>document.title='opened'} disabled={false}/></div><figcaption>Being</figcaption></figure>);
+root.render(<figure className="being-computer"><div className="being-computer-screen"><button id="fallback">Open desktop</button><Preview portal={portal} user="owner" computer={{id:'abc',generation:1,being_profile_id:'p'}} open={()=>document.title='opened'} disabled={false}/></div><figcaption>Being</figcaption></figure>);
 document.querySelector('#leave').onclick=()=>root.unmount();
 `,
   },
@@ -55,68 +51,58 @@ const listen = async (server) => {
   await once(server, 'listening');
   return 'http://127.0.0.1:' + server.address().port + '/';
 };
-let tickets = 0,
-  states = 0;
-let mode = 'rfb',
-  image;
-const actions = [];
+let jpeg;
+let created = 0,
+  revoked = 0;
+const privateBase = '/desktop/abc/browser/preview/';
 const home = createServer(async (req, res) => {
   const json = (x) => res.end(JSON.stringify(x));
-  if (req.url.startsWith('/portal/')) {
-    assert.equal(req.headers.cookie, 'session=demo');
+  if (req.url.startsWith(privateBase) || req.url === '/v1/me/computer/live-view-session') {
+    assert.equal(req.headers.origin, new URL(base).origin);
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'X-Being-Web-Client, X-Being-Expected-User, Content-Type',
+    );
+    if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    assert.equal(req.headers['x-being-web-client'], 'web-test');
     assert.equal(req.headers['x-being-expected-user'], 'owner');
-    if (req.url.endsWith('/desktop-ticket')) {
-      tickets++;
+    assert.match(req.headers.cookie, /session=demo/);
+    if (req.url.endsWith('/live-view-session')) {
+      created++;
+      res.setHeader('Set-Cookie', 'view=bound; HttpOnly; SameSite=Strict; Path=/');
       return json({
-        ticket: 'demo',
-        connect_url: '/desktop/connect?ticket=demo',
+        computer_id: 'abc',
+        generation: 1,
         expires_at: new Date(Date.now() + 60000).toISOString(),
+        base_url: privateBase,
+        stream_url: privateBase + 'stream',
       });
     }
-    return json({
-      id: 'vm',
-      generation: mode === 'stale' ? 2 : 1,
-      being_profile_id: 'p',
-      status: 'running',
-    });
+    assert.match(req.headers.cookie, /view=bound/);
+    if (req.url.endsWith('/revoke')) {
+      revoked++;
+      return json({ revoked: true });
+    }
+    if (jpeg && req.url.endsWith('/frame'))
+      return res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(jpeg);
+    if (req.url.endsWith('/state'))
+      return json({ can_control: false, live_view: { protocol: 'rfb', available: !jpeg } });
+    assert.fail('Unexpected preview operation');
   }
-  if (req.url === '/desktop/connect?ticket=demo') {
-    assert.equal(req.headers.cookie, undefined);
-    return res
-      .writeHead(303, {
-        Location: '/desktop/vm/',
-        'Set-Cookie':
-          'bh_desktop=test; Secure; HttpOnly; SameSite=Strict; Max-Age=300; Path=/desktop',
-      })
-      .end();
-  }
-  assert.equal(req.headers.cookie, 'bh_desktop=test');
-  if (req.url.endsWith('/control') || req.url.endsWith('/action')) {
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    const msg = JSON.parse(body);
-    actions.push(msg.action);
-    return json({
-      can_control: msg.action !== 'release',
-      lease_remaining_seconds: 60,
-      view_mode: 'native',
-      frame_width: 320,
-      frame_height: 180,
-    });
-  }
-  if (req.url.endsWith('/state'))
-    return json({
-      ready: ++states > 1,
-      live_view: mode === 'rfb' ? { available: true, protocol: 'rfb' } : undefined,
-    });
-  assert.ok(req.url.endsWith('/frame'));
-  res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(image);
+  res.writeHead(404).end();
 });
 const accountBase = await listen(home);
 const wss = new WebSocketServer({ server: home });
 wss.on('connection', (socket, req) => {
-  assert.equal(req.url, '/desktop/vm/browser/stream');
-  assert.equal(req.headers.cookie, 'bh_desktop=test');
+  if (req.url === privateBase + 'stream') {
+    assert.equal(req.headers.origin, new URL(base).origin);
+    assert.equal(req.headers['x-being-web-client'], undefined);
+    assert.match(req.headers.cookie, /view=bound/);
+    assert.match(req.headers.cookie, /session=demo/);
+    assert.equal(socket.protocol, 'binary');
+  } else assert.fail('Unexpected WebSocket path');
   let phase = 0,
     pending = Buffer.alloc(0),
     frames = 0;
@@ -202,91 +188,96 @@ ${workspace}
     );
 });
 const base = await listen(server);
-mod.exports.attachComputerStream(server, { sites: [new URL(base)], accountBase });
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
-  page.on('pageerror', (e) => console.error(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error') console.error(m.text().slice(0, 150));
-  });
-  await page.goto(base);
-  await page.waitForSelector('[data-live=false] [role=status]');
-  assert.equal(await page.locator('#fallback').isVisible(), false);
-  await page.waitForFunction(
+  const direct = await browser.newPage();
+  direct.setDefaultTimeout(5000);
+  const socket = direct.waitForEvent('websocket', (ws) =>
+    ws.url().endsWith(privateBase + 'stream'),
+  );
+  await direct.goto(base + '?api=' + encodeURIComponent(accountBase));
+  await direct.waitForFunction(
     () =>
       document.querySelector('[data-live=true] canvas')?.getContext('2d')?.getImageData(1, 1, 1, 1)
         .data[1] === 170,
   );
-  assert.equal(await page.locator('#fallback').isVisible(), false);
-  assert.equal(tickets, 1);
-  const expand = page.locator('[data-live=true] button:visible');
-  const column = page.locator('aside');
-  const before = await column.boundingBox();
-  await expand.click();
-  await page.waitForSelector('[data-computer-expanded] canvas');
-  assert.equal(wss.clients.size, 1);
-  assert.equal(await page.locator(':modal').count(), 0);
-  assert.deepEqual(await column.boundingBox(), before);
-  const view = await page.locator('[data-computer-expanded]').boundingBox();
-  assert.ok(
-    Math.abs(view.height - before.height) < 4 && Math.abs(view.width - before.width) < 4,
-    JSON.stringify({ view, before }),
+  const stream = await socket;
+  const directCanvas = await direct.locator('canvas').elementHandle();
+  const enlarge = direct.locator('[data-readonly-preview]:not([data-computer-expanded]) button');
+  await direct.fill('#chat-view', 'draft');
+  const small = await direct.locator('aside').boundingBox();
+  await enlarge.click();
+  const panel = direct.locator('[data-computer-expanded]');
+  const toggle = panel.locator('header button').first();
+  assert.ok((await panel.boundingBox()).width > small.width);
+  assert.ok(await direct.locator('.web-main').isVisible());
+  await toggle.click();
+  assert.equal(await direct.locator('.web-main').isVisible(), false);
+  await toggle.click();
+  assert.equal(await direct.inputValue('#chat-view'), 'draft');
+  await direct.keyboard.press('Escape');
+  assert.ok(await enlarge.evaluate((el) => el === document.activeElement));
+  await enlarge.click();
+  await direct.keyboard.press('a');
+  assert.notEqual(await direct.title(), 'opened');
+  assert.equal(await directCanvas.evaluate((el) => el === document.querySelector('canvas')), true);
+  assert.equal(stream.isClosed(), false);
+  assert.equal(created, 1);
+  assert.equal(revoked, 0);
+  await panel.locator('button[title]').last().click();
+  assert.equal(await direct.title(), 'opened');
+  const revoke = direct.waitForResponse(
+    (r) => r.url().endsWith('/revoke') && r.request().method() === 'POST',
   );
-  await page.fill('#chat-view', 'still chatting');
-  assert.equal(await page.locator('.being-profile').isVisible(), false);
-  const split = page.locator('[data-computer-expanded] header button').first();
-  const width = await page.locator('[data-computer-expanded]').evaluate((el) => el.clientWidth);
-  await split.click();
-  assert.ok(
-    (await page.locator('[data-computer-expanded]').evaluate((el) => el.clientWidth)) > width,
-  );
-  await split.click();
-  assert.equal(await page.inputValue('#chat-view'), 'still chatting');
-  assert.ok(!actions.includes('claim'));
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('section:not([data-computer-expanded]) canvas');
-  assert.ok(await page.locator('.being-profile').isVisible());
-  await expand.click();
-  await page.locator('[data-computer-expanded] button:visible').last().click();
-  await page.waitForSelector('[data-control=true]');
-  const canvas = await page.locator('[data-computer-expanded] canvas').boundingBox();
-  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
-  await page.keyboard.type('a');
-  await page.locator('[data-computer-expanded] header button').last().click();
-  await page.waitForSelector('section:not([data-computer-expanded]) canvas');
-  assert.ok(actions.includes('claim'));
+  for (const client of wss.clients)
+    if (client.protocol === 'binary') client.close(4001, 'view_session_ended');
+  await revoke;
+  await direct.waitForSelector('[data-live=false]');
+  assert.equal(await direct.locator('canvas').count(), 0);
+  assert.equal(created, 1);
+  assert.equal(revoked, 1);
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  phone.setDefaultTimeout(5000);
+  await phone.goto(base + '?phone=1&api=' + encodeURIComponent(accountBase));
+  await phone.locator('[data-live=true] button').tap();
+  const full = phone.locator('[data-computer-expanded]');
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await phone.setViewportSize(viewport);
+    const bounds = await full.boundingBox();
+    assert.ok(Math.abs(bounds.width - viewport.width) < 3, JSON.stringify(bounds));
+    assert.ok(Math.abs(bounds.height - viewport.height) < 3, JSON.stringify(bounds));
+    assert.equal(await full.locator('header button:visible').count(), 1);
+    assert.ok(await full.locator('canvas').isVisible());
+  }
+  await full.locator('header button:visible').tap();
+  assert.equal(await phone.locator(':modal').count(), 1);
+  assert.equal(await full.count(), 0);
+  assert.equal(created, 2);
+  assert.equal(revoked, 1);
+  assert.notEqual(await phone.title(), 'opened');
+  jpeg = await phone.screenshot({ type: 'jpeg' });
+  await phone.close();
 
-  const closed = once([...wss.clients][0], 'close');
-  await page.click('#leave');
-  await closed;
-  assert.ok(actions.includes('native_click'), actions.join(','));
-  assert.ok(actions.includes('native_type'), actions.join(','));
-  assert.equal(actions.at(-1), 'release');
-  image = await page.screenshot({ type: 'jpeg' });
-  await page.setViewportSize({ width: 320, height: 620 });
-  mode = 'jpeg';
-  await page.reload();
-  await page.waitForSelector('[data-live=true] img');
-  await expand.click();
-  assert.ok(
-    await page
-      .locator('[data-computer-expanded]')
-      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  const fallback = await browser.newPage();
+  fallback.setDefaultTimeout(5000);
+  let sockets = 0;
+  fallback.on('websocket', () => sockets++);
+  await fallback.goto(base + '?api=' + encodeURIComponent(accountBase));
+  await fallback.waitForFunction(() => document.querySelector('[data-live=true] img')?.naturalWidth > 0);
+  assert.equal(sockets, 0);
+  const exit = fallback.waitForResponse(
+    (r) => r.url().endsWith('/revoke') && r.request().method() === 'POST',
   );
-  await page.keyboard.press('Escape');
-  mode = 'stale';
-  const ws = page.waitForEvent('websocket').then((s) => s.waitForEvent('close'));
-  await page.reload();
-  await ws;
-  assert.equal(await page.locator('[data-live=false]').count(), 1);
-  assert.equal(await page.locator('#fallback').isVisible(), false);
-  const retry = page.locator('section .being-computer-primary');
-  await retry.waitFor({ timeout: 14000 });
-  mode = 'rfb';
-  await retry.click();
-  await page.waitForSelector('[data-live=true] canvas');
+  await fallback.locator('#leave').evaluate((button) => button.click());
+  assert.ok((await exit).ok());
+  assert.equal(created, 3);
+  await fallback.close();
   console.log('Preview passed');
 } finally {
   await browser.close();

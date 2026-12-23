@@ -11,7 +11,7 @@ const bundle = await build({
   import {createRoot} from 'react-dom/client';
   import Model from './web/model-settings';
   import {portalConnection} from './web/portal';
-  const c=portalConnection({base:location.href,home:'https://home.test/',direct:location.hostname==='static.test'},'u',{stage:'ready',being:'b',name:'B'},()=>{});
+  const c=portalConnection({base:location.href,home:'https://home.test/',api:location.hostname==='static.test'?'https://home.test/':location.href,clientId:'web-test'},'u',{stage:'ready',being:'b',name:'B'},()=>{});
   createRoot(document.body).render(<Model connection={c} compact={innerWidth<600} close={()=>{}} onBusy={()=>{}}/>);
   `,
   },
@@ -25,7 +25,7 @@ const browser = await chromium.launch({ channel: 'chrome' });
 try {
   for (const direct of [true, false]) {
     const site = direct ? 'https://static.test/app/' : 'https://local.test/';
-    const base = direct ? 'https://home.test/portal/' : site;
+    const base = direct ? 'https://home.test/' : site;
     const page = await browser.newPage({
       locale: 'en-US',
       viewport: { width: direct ? 390 : 1250, height: 844 },
@@ -42,14 +42,14 @@ try {
       const headers = {
         'Access-Control-Allow-Origin': new URL(site).origin,
         'Access-Control-Allow-Credentials': 'true',
-        'Access-Control-Allow-Headers': 'X-Being-Portal, X-Being-Expected-User, Content-Type',
+        'Access-Control-Allow-Headers': 'X-Being-Web-Client, X-Being-Expected-User, Content-Type',
         'Access-Control-Allow-Methods': 'GET,PATCH,POST',
       };
       if (req.url() === site)
         return route.fulfill({ contentType: 'text/html', body: '<body></body>' });
       if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
       if (
-        !req.url().startsWith(base + 'api/v1/me') ||
+        !req.url().startsWith(base + 'v1/me') ||
         req.headers()['x-being-expected-user'] !== 'u' ||
         req.headers()['x-relay-secret']
       ) {
@@ -57,12 +57,12 @@ try {
         return route.abort();
       }
       const ok = (json) => route.fulfill({ headers, json });
-      if (req.url() === base + 'api/v1/me')
+      if (req.url() === base + 'v1/me')
         return ok({ user: { id: 'u' }, being: { id: 'profile', being_id: being } });
       const config = { provider: 'demo', model: 'alpha', thinking: 'medium', has_api_key: true };
       if (new URL(req.url()).pathname.endsWith('/llm/models')) return ok({ models: [] });
       if (req.url().endsWith('/llm/routes')) return ok({ routes: [], current: config });
-      if (req.url() !== base + 'api/v1/me/heart/chat/api/llm/config') {
+      if (req.url() !== base + 'v1/me/heart/chat/api/llm/config') {
         errors.push(new URL(req.url()).pathname);
         return route.abort();
       }

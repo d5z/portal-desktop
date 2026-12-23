@@ -1,11 +1,16 @@
 import { siteBase } from '../desktop/shared/home/environment';
-import { HOME_BASE_URL } from '../desktop/shared/home/api';
 import { t } from './locales';
 export interface WebDeployment {
   mode: 'server' | 'static';
   apiBase: string;
-  townOrigin?: string;
-  portal?: { base: string; home: string; direct?: boolean; clientId?: string };
+  townOrigin?: string | null;
+  portal?: {
+    base: string;
+    home: string;
+    api: string;
+    issuer: string;
+    clientId: string;
+  };
 }
 export function parseDeployment(value: unknown, origin: string): WebDeployment {
   const data = value as Record<string, unknown> | null;
@@ -26,8 +31,9 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
       throw new Error(t('theSiteApiUrlMustUse'));
     apiBase = url.href.replace(/\/+$/, '');
   }
-  let townOrigin: string | undefined;
-  if (data.townOrigin !== undefined) {
+  let townOrigin: string | null | undefined;
+  if (data.townOrigin === null) townOrigin = null;
+  else if (data.townOrigin !== undefined) {
     if (typeof data.townOrigin !== 'string') throw new Error(t('invalidTownUrl'));
     const url = new URL(data.townOrigin);
     if (
@@ -42,29 +48,35 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
     townOrigin = url.origin;
   }
   let portal: WebDeployment['portal'];
-  if (data.portalBase !== undefined) {
-    const base = siteBase(String(data.portalBase));
-    if (new URL(base).origin !== origin) throw Error(t('invalidSiteApiUrl'));
-    const home = siteBase(String(data.accountBase ?? HOME_BASE_URL));
-    const direct = data.mode === 'static' && data.directPortal === true;
+  if (
+    [data.portalBase, data.accountBase, data.homeApi, data.issuer, data.clientId].some(
+      (value) => value !== undefined,
+    )
+  ) {
+    const address = (value: unknown) => {
+      if (typeof value !== 'string' || !value) throw Error(t('invalidSiteApiUrl'));
+      return siteBase(value);
+    };
+    const base = address(data.portalBase);
     if (
-      direct &&
-      new URL(home).origin !== origin &&
-      !(base === 'https://www.meetbeing.com/being-web/' && home === HOME_BASE_URL + '/')
+      new URL(base).origin !== origin ||
+      typeof data.clientId !== 'string' ||
+      !/^[a-zA-Z0-9_-]+$/.test(data.clientId)
     )
       throw Error(t('invalidSiteApiUrl'));
     portal = {
-      ...(direct && { direct }),
       base,
-      home,
-      clientId: typeof data.clientId === 'string' ? data.clientId : undefined,
+      home: address(data.accountBase),
+      api: address(data.homeApi),
+      issuer: address(data.issuer),
+      clientId: data.clientId,
     };
   }
   return {
     ...(portal && { portal }),
     mode: data.mode as WebDeployment['mode'],
     apiBase,
-    ...(townOrigin ? { townOrigin } : {}),
+    ...(townOrigin !== undefined ? { townOrigin } : {}),
   };
 }
 let pending: Promise<WebDeployment> | undefined;

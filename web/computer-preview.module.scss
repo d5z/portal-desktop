@@ -24,30 +24,13 @@ section.preview {
   color: inherit;
   &[data-computer-expanded] {
     background: var(--control);
-    .expand {
-      display: none;
-    }
     .viewport {
       inset: 70px 20px 78px;
-    }
-    &[data-control='true'] .viewport {
-      pointer-events: auto;
-
-      // Keep noVNC in view-only mode. The viewport sends validated Home input.
-      > * {
-        pointer-events: none;
-      }
     }
     @media (max-width: 1023px) {
       .heading > button:first-child {
         display: none;
       }
-    }
-  }
-  &:not([data-computer-expanded]) {
-    .heading,
-    .bar {
-      display: none;
     }
   }
   &[data-live='false'] .viewport {
@@ -113,61 +96,6 @@ section.preview {
       font-size: inherit;
     }
   }
-  .keyboard {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
-  }
-  &[data-live='true'] .expand {
-    position: absolute;
-    background: rgb(0 0 0 / 65%);
-    color: white;
-    border-radius: 24px;
-    padding: 10px 16px;
-    min-height: 40px;
-  }
-  .expand {
-    bottom: 8px;
-    right: 8px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    svg {
-      width: 16px;
-      height: 16px;
-      stroke: currentcolor;
-    }
-  }
-  @media (hover: hover) {
-    .expand {
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      justify-content: center;
-      opacity: 0;
-      &:hover,
-      &:focus-visible {
-        opacity: 1;
-      }
-    }
-    &[data-live='true'] .expand {
-      border-radius: inherit;
-      background: rgb(0 0 0 / 40%);
-    }
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .expand {
-      transition: opacity 160ms ease;
-    }
-  }
-}
-.message {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
 }
 .viewport {
   position: absolute;
@@ -180,5 +108,60 @@ section.preview {
   img {
     max-width: 100%;
     max-height: 100%;
+  }
+}
+
+section.preview[data-readonly-preview] {
+  .enlarge {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    background: transparent;
+    cursor: zoom-in;
+    padding: 10px;
+    border-radius: inherit;
+    color: white;
+
+    svg {
+      box-sizing: border-box;
+      width: 36px;
+      height: 36px;
+      padding: 9px;
+      border-radius: 50%;
+      background: rgb(0 0 0 / 65%);
+    }
+    &:hover svg,
+    &:focus-visible svg {
+      background: rgb(0 0 0 / 85%);
+    }
+  }
+  .bar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  @media (max-width: 1023px) {
+    .heading {
+      height: 48px;
+      padding: 0 8px 0 16px;
+      button {
+        width: 44px;
+        height: 44px;
+      }
+    }
+    .bar {
+      bottom: 6px;
+    }
+    &[data-computer-expanded] .viewport {
+      inset: 48px 0 58px;
+    }
   }
 }
