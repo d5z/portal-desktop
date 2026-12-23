@@ -65,6 +65,7 @@ export interface Message extends MessageScene {
   label: string;
   consecutive: boolean;
   attachmentRef?: string;
+  imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];
   attachmentEndpoint?: string;

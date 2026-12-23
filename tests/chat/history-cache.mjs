@@ -6,6 +6,8 @@ import { chromium } from 'playwright';
 const { outputFiles } = await build({ stdin: {
   resolveDir: process.cwd(),
   contents: `export * from './desktop/renderer/chat/history/history-cache';
+    export { ChatState } from './desktop/renderer/chat/models/chat';
+    export { createChatRuntime } from './tests/support/scene-runtime';
     export {chatCacheScope} from './desktop/shared/chat/history';
     export {readHistoryPage} from './desktop/renderer/chat/history/pagination';`,
 }, define: { PORTAL_DESKTOP_HOME_DEV: 'true' }, bundle: true, write: false, format: 'iife', globalName: 'HistoryCacheModule', platform: 'browser' });
@@ -63,6 +65,100 @@ try {
     return {saved, hit, isolated, rejected, cleared, content};
   });
   assert.deepEqual(previews, {saved:true, hit:true, isolated:true, rejected:true, cleared:true, content:'preview'});
+  for (const order of ['together', 'after restart', 'legacy caption', 'old cache', 'old cache reversed']) {
+    const photos = await page.evaluate(async order => {
+      const { ChatState, createChatRuntime, HistoryCache } = HistoryCacheModule;
+      const endpoint = location.origin + '/photo-' + encodeURIComponent(order);
+      const initialUrl = location.href, fetch = window.fetch;
+      history.replaceState(null, '', '?scene_id=room&history_scope=' + encodeURIComponent(endpoint));
+      const posts = [], rows = [];
+      window.fetch = async (input, init) => {
+        const url = new URL(input);
+        if (url.pathname === '/health') return new Response('OK');
+        if (url.pathname === '/api/stream/active') return new Response(null, {status: 204});
+        if (url.pathname === '/api/history')
+          return Response.json({ messages: rows.filter(row => row.seq > Number(url.searchParams.get('after'))) });
+        if (url.pathname === '/api/chat/stream') {
+          posts.push(JSON.parse(init.body));
+          return Response.json({}, {status: 202});
+        }
+        return Response.json({name: 'Alice', being_id: 'alice', presets: []});
+      };
+      let state = new ChatState(), runtime = createChatRuntime(state);
+      const restart = async () => {
+        runtime.dispose();
+        state = new ChatState();
+        runtime = createChatRuntime(state);
+        await runtime.start();
+      };
+      try {
+        await runtime.start();
+        await runtime.send('caption', [{name: 'photo.png', type: 'image/png', size: 3, base64: 'YWJj'}]);
+        const ref = posts[0].scene_meta.client_ref;
+        const live = () => state.items.filter(item => item.kind === 'message' && item.role === 'user')
+          .map(item => [item.historySeq, item.attachmentRef === ref]);
+        const caption = {role: 'user', content: 'caption', scene_id: 'room'};
+        const first = Date.now() - (order === 'together' ? 116000 : 0);
+        rows.push({...caption, seq: 1, at: new Date(first).toISOString()});
+        if (order === 'after restart') {
+          await runtime.refreshHistory();
+          const firstPage = await runtime.historySearchCache().read();
+          if (firstPage.messages[0].imageSource !== 'caption') throw new Error('Missing caption match');
+          await restart();
+        }
+        if (order !== 'legacy caption')
+          rows.push({...caption, seq: 2, at: new Date().toISOString(), scene_meta: {client_ref: ref}});
+        if (order.startsWith('old cache')) {
+          if (order === 'old cache reversed') {
+            rows[0].scene_meta = rows[1].scene_meta;
+            delete rows[1].scene_meta;
+          }
+          // Simulate the old client persisting two identical references without
+          // their origin. The server is the only source of the correct owner.
+          const old = runtime.historySearchCache();
+          await old.write(rows.map(({scene_meta, ...row}) => ({...row, attachmentRef: ref})), 2);
+          if (!(await old.read()).messages.every(row => row.attachmentRef === ref))
+            throw new Error('Expected unresolved legacy references');
+          await restart();
+        }
+        await runtime.refreshHistory();
+        const rendered = live();
+        const cache = new HistoryCache(endpoint);
+        const stored = (await cache.read()).messages.map(row => [row.seq, row.attachmentRef === ref]);
+        const [file] = await cache.readImages('room', ref);
+        cache.close();
+        await restart();
+        return {rendered, stored, reopened: live(), posts: posts.length, bytes: await file.blob.text()};
+      } finally {
+        runtime.dispose();
+        window.fetch = fetch;
+        history.replaceState(null, '', initialUrl);
+      }
+    }, order);
+    const expected = order === 'legacy caption' ? [[1,true]] :
+      order === 'old cache reversed' ? [[1,true],[2,false]] : [[1,false],[2,true]];
+    assert.deepEqual(photos, {rendered: expected, stored: expected, reopened: expected, posts: 1, bytes: 'abc'}, order);
+  }
+  console.log('PASS: Chrome keeps each photo on its confirmed message across refresh, legacy cache repair and restart.');
+  const replayed = await page.evaluate(async () => {
+    const { HistoryCache } = HistoryCacheModule;
+    const endpoint = location.origin + '/photo-replay';
+    const ref = 'img_' + crypto.randomUUID();
+    const caption = { role: 'user', scene_id: 'room', content: 'same', attachmentRef: ref };
+    const stale = { ...caption, seq: 1, imageSource: 'caption' };
+    const receipt = { ...caption, seq: 2, imageSource: 'client_ref' };
+    const first = new HistoryCache(endpoint);
+    await first.write([receipt], 2);
+    first.close();
+    const reopened = new HistoryCache(endpoint);
+    await reopened.write([{...stale, seq: 2, attachmentRef: 'img_' + crypto.randomUUID()}], 1);
+    await reopened.write([stale], 1);
+    await reopened.write([{ ...stale, seq: 3, scene_id: 'other' }], 3);
+    const result = await reopened.readMessages([1, 2, 3]);
+    reopened.close();
+    return result.map(row => [row.seq, row.attachmentRef === ref, row.imageSource || '']);
+  });
+  assert.deepEqual(replayed, [[1,false,''],[2,true,'client_ref'],[3,true,'caption']]);
   const result = await page.evaluate(async () => {
     const { HistoryCache } = HistoryCacheModule;
     let cache = new HistoryCache(location.origin);

@@ -129,7 +129,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 客户端将含内联附件的单次 JSON 请求限制在 128 MiB。选择文件时先估算 Base64 总大小，发送前再核对编码后的请求大小。桌面发件箱保存原始图片字节，发送时才编码。桌面与 Web 图文消息的 `scene_meta.client_ref` 使用 `img_` 加 UUID，回执按房间和引用匹配。桌面混发文档时，只有文档进入网关，图片和文档说明随同一条请求发出，沿用网关的 `msg_` 引用。升级前已上传的附件继续原事务。
 
-旧版 Heart 有时只回传图文消息的文字。回执缺少附件引用时，客户端在同一房间内查找发送后新增的历史记录。仅当非空文字一致、时间相差不超过两分钟且只有一条已发出的图文消息符合条件时，才把历史序号绑定到原气泡。缓存保留本机图片引用，重载后仍能显示预览。运行 `node tests/attachments/attachments-electron.mjs` 核对发送和重载后的气泡数量与图片。
+旧版 Heart 有时只回传图文消息的文字。回执缺少附件引用时，客户端在同一房间内查找发送后新增的历史记录。仅当非空文字一致、时间相差不超过两分钟且只有一条已发出的图文消息符合条件时，才把历史序号绑定到原气泡。同批回执先按明确的 `client_ref` 分配图片，按文字匹配的记录会标记来源。后续页面出现明确引用时，[历史同步](../desktop/renderer/chat/history/sync.ts)会同时纠正气泡和 IndexedDB 中的归属，保留原来的纯文字消息。运行 `node tests/attachments/attachments-electron.mjs` 核对发送和重载后的气泡数量与图片。
 
 图片预览以 Blob 保存在本机，按历史缓存范围、历史版本、房间和引用读取。桌面端收到回执后若预览写入失败，会提示用户并保留发件箱中的图片。重启时只重试保存预览，不重发消息。缺少引用的旧图文历史保留文字和图片占位。搜索、最近提问和事项来源只读取文字。
 
@@ -374,7 +374,7 @@ Desktop and Web send PNG, JPEG, GIF and WebP images directly to Heart through [c
 
 Desktop queues the original image bytes and encodes them at dispatch. Desktop and Web use `img_` plus a UUID for `scene_meta.client_ref` and match receipts by room and reference. When desktop users include documents, only the documents use the gateway. The single Heart request includes their guide and uses the gateway’s `msg_` reference. Already uploaded files finish their original transaction.
 
-When older Heart versions return only the caption, the client can associate a new history row with a single pending photo in the same room. The nonempty caption must match and the timestamps must be within two minutes. The cache retains the local image reference for reloads.
+When older Heart versions return only the caption, the client can associate a new history row with a single pending photo in the same room. The nonempty caption must match and the timestamps must be within two minutes. An explicit `client_ref` takes precedence over caption matching. When the reference arrives on a later page, [history sync](../desktop/renderer/chat/history/sync.ts) corrects both the visible messages and IndexedDB, preserving the plain text row.
 
 The client stores preview Blobs locally by history scope, epoch, room and reference. If a preview write fails after admission, desktop shows a warning and retains the bytes in the outbox. On restart it retries only the local write. Legacy image rows without a reference keep their caption and an image placeholder. Search, recent questions and work source lookup read only the text.
 

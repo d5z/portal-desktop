@@ -157,7 +157,11 @@ export function createHistorySync(
           item.attachmentRef ??
           (item.attachmentViews?.length === 1 ? item.attachmentViews[0].message_id : undefined);
         if (attachmentRef)
-          local.set(item.historySeq, { ...local.get(item.historySeq), attachmentRef });
+          local.set(item.historySeq, {
+            ...local.get(item.historySeq),
+            attachmentRef,
+            imageSource: item.imageSource,
+          });
       }
     }
     messages = messages.map((row) =>
@@ -450,7 +454,7 @@ export function createHistorySync(
         const scene = messageScene(row);
         if (
           mergePersistedHistory(row) ||
-          consumeLocalEcho(role, row.content, scene, historyIdentity(row, scene))
+          consumeLocalEcho(role, row.content, scene, historyIdentity(row, scene), rows)
         )
           continue;
         addHistoryMessage(row);
