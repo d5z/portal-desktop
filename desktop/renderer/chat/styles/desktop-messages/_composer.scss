@@ -18,20 +18,8 @@
     box-shadow: var(--chat-prompt-shadow);
   }
 
-  #input-area:focus-within {
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--focus-ring) 50%, var(--chat-edge)),
-      0 0 0 3px color-mix(in srgb, var(--focus-ring) 8%, transparent),
-      var(--panel-shadow);
-  }
-
   #app #input-area {
     outline: none;
-  }
-
-  &:not([data-pointer-focus]) #app #input-area:has(#input:focus-visible) {
-    outline: 1px solid color-mix(in srgb, var(--chat-link) 65%, var(--chat-edge));
-    outline-offset: -1px;
   }
 
   @media (prefers-contrast: more), (forced-colors: active) {

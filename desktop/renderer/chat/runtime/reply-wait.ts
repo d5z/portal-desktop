@@ -14,6 +14,7 @@ export function createReplyWait(
   { state, turn, lifetime, transport, scheduler, changed }: StreamContext,
   {
     activity,
+    onReplyConfirmed,
     restoredHistory,
     reconcileHistory,
     refreshHistory,
@@ -22,6 +23,7 @@ export function createReplyWait(
     publishStreamState,
   }: {
     activity: ReturnType<typeof createStreamActivity>;
+    onReplyConfirmed(): void;
     restoredHistory: HistoryOptions['restoredHistory'];
     reconcileHistory: ReturnType<typeof createHistorySync>['reconcileHistory'];
     refreshHistory(): Promise<void>;
@@ -113,6 +115,7 @@ export function createReplyWait(
       }
     }
     turn.settled = true;
+    if (answer) onReplyConfirmed();
     if (!turn.streaming) activity.hideActivity();
     changed();
   }
@@ -377,6 +380,7 @@ export function createReplyWait(
       turn.run.replyWait = undefined;
       logReplyWait('late-reply', turn.unresolvedReply.reply);
       turn.unresolvedReply = null;
+      onReplyConfirmed();
       changed();
     }
   }

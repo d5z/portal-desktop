@@ -112,14 +112,16 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   app.homeState = { authenticated: true, authenticating: false, desktopAccess: 'linked', beingName: 'My Being', viewer: 'closed' };
   app.applySnapshot(state());
   expect(app.beingDisplayName).toBe('willow');
-  app.chatBeingName = ' Being ';
+  app.chatBeingName = '  ';
   app.homeState.beingName = '小柳';
   expect(app.beingDisplayName).toBe('小柳');
   app.town.live = { ...live(), display: '柳树' };
   expect(app.beingDisplayName).toBe('柳树');
+  app.setHeartName(' Being ');
+  expect(app.beingDisplayName).toBe('Being');
   app.homeState.beingName = 'My Being';
   app.chatBeingName = 'willow';
-  expect(app.beingDisplayName).toBe('柳树');
+  expect(app.beingDisplayName).toBe('willow');
   app.chatBeingName = '春柳';
   app.applySnapshot(state(), true);
   expect(app.beingDisplayName).toBe('春柳');
@@ -133,6 +135,11 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   expect(app.beingDisplayName).toBe('brook');
   app.homeState.beingName = '小溪';
   expect(app.beingDisplayName).toBe('小溪');
+  app.homeState.accountId = 'owner';
+  app.setHeartName('Being');
+  expect(app.beingDisplayName).toBe('Being');
+  app.setHeartName('春溪');
+  expect(app.beingDisplayName).toBe('春溪');
 });
 const result = (data: Record<string, unknown>): TownResult => ({
   ok: true,

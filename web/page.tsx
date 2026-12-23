@@ -620,8 +620,8 @@ function Workspace({
       sendPreferences();
     }
     if (
-      !connection.portalFetch &&
-      (data.type === 'beings:being-name' || data.type === 'beings:home-profile-name') &&
+      (data.type === 'beings:being-name' ||
+        (!connection.portalFetch && data.type === 'beings:home-profile-name')) &&
       typeof data.name === 'string' &&
       data.name.length <= 128
     ) {

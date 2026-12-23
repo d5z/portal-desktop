@@ -142,7 +142,26 @@
 .message .content .code-block {
   background: var(--bg-softer);
   margin: 10px 0;
-  overflow: hidden;
+
+  // Clip rounded corners without taking sticky positioning away from #messages.
+  overflow: clip;
+}
+
+.message .content .code-block > .markdown-code-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: inherit;
+  flex-wrap: nowrap;
+
+  > span {
+    flex: 1;
+  }
+}
+
+// A Markdown preview can itself contain a fenced code block.
+.message .content .markdown-preview .code-block > .markdown-code-toolbar {
+  top: 48px;
 }
 
 .message .content .code-lang {

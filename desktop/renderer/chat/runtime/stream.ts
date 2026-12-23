@@ -54,7 +54,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const transport = createChatTransport(state, options, lifetime, scheduler);
   const context = { state, turn, lifetime, scheduler, transport, changed };
 
-  const { apiUrl, fetch, traceNetwork, configHeaders, homeChat } = transport;
+  const { apiUrl, fetch, traceNetwork, configHeaders } = transport;
   const monitor = createConnectionMonitor(state, transport, scheduler, lifetime, options, {
     changed() {
       applyDotClass();
@@ -185,6 +185,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     finalizeReplayStream,
   });
   const wait = createReplyWait(context, {
+    onReplyConfirmed() {
+      const owner = options.historyOwner();
+      void (owner?.refreshBeingStatus ?? refreshBeingStatus)('reply');
+    },
     activity,
     restoredHistory: options.restoredHistory,
     reconcileHistory,
@@ -857,7 +861,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     started = true;
     if (!options.historyOwner()) state.historyEpoch = history.historySearchCache().epoch;
     transport.prefetch(history.limit());
-    if (!homeChat) void refreshBeingStatus();
+    void refreshBeingStatus();
     await reconcileHistory({ full: true });
     if (lifetime.aborted) return;
     // Avoid a second full history reconciliation on the first health probe.
@@ -967,6 +971,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         type !== 'error'
       ) {
         turn.routed = true;
+        turn.proactiveReplay = proactive;
         turn.streaming = true;
         publishStreamState();
       }
@@ -992,6 +997,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     applyConfigChange,
     toggleSbs,
     loadSbsState,
+    refreshBeingStatus,
     refreshHistory: history.refreshHistory,
     refreshOnRegainedAttention,
     request: (path: string, init: RequestInit = {}) =>

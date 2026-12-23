@@ -284,6 +284,9 @@ async function run(browser) {
     bad = false;
     await p.route('**/api/status*', (route) => route.fulfill({ json: { being_name: 'Being' } }));
     await p.reload();
+    await p.locator('#conversation-name').filter({ hasText: /^Being$/ }).waitFor();
+    await p.route('**/api/status*', (route) => route.fulfill({ json: {} }));
+    await p.reload();
     await p.locator('#conversation-name').filter({ hasText: 'Home name' }).waitFor();
     assert.deepEqual(errors, []);
     console.log('PASS', browser.name());

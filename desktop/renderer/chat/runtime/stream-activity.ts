@@ -54,6 +54,7 @@ export function createStreamActivity(
         streamId: turn.streamId || undefined,
         id: `run-${nextId()}`,
         progressMessageId: turn.pendingReply?.requestMessageId,
+        remoteReply: !turn.pendingReply && !turn.autonomous && !turn.proactiveReplay,
         entries: [],
         start: turn.replayRunStartedAt ?? Date.now(),
         label: t('thinkingStatus'),

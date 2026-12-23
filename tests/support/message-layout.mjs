@@ -124,14 +124,15 @@ export async function runMessageLayout(page, output) {
     app.work.select('sub_report');
     app.changed();
   });
-  const workReply = page
+  const conversation = page.locator('[data-work-scroll="conversation"]');
+  const workReply = conversation
     .getByLabel('Subagent 的消息', { exact: true })
     .locator('.chat-message-body');
   await workReply.locator('pre').waitFor();
   const work = await workReply.evaluate(measure);
   checkFlow(work);
   assert(work.width > 760);
-  const request = page.getByLabel('你的消息', { exact: true }).locator('.chat-message-body');
+  const request = conversation.getByLabel('你的消息', { exact: true }).locator('.chat-message-body');
   const link = request.getByRole('button', { name: '发运清单', exact: true });
   await link.waitFor();
   await workReply.getByRole('button', { name: '预览文件：Work preview.html', exact: true }).waitFor();
@@ -148,8 +149,11 @@ export async function runMessageLayout(page, output) {
   const mountedWork = await workReply.elementHandle();
   await page.evaluate(() => window.workApp.openClientSettings());
   await page.getByRole('tab', { name: '外观与阅读', exact: true }).click();
-  assert((await switchLayout(original, mountedWork)) < work.width);
-  assert.equal(await mountedWork.evaluate((el) => getComputedStyle(el).maxWidth), '70%');
+  const readingWidth = await mountedWork.evaluate(el =>
+    parseFloat(getComputedStyle(el).getPropertyValue('--work-reading-width')),
+  );
+  assert.equal(await switchLayout(original, mountedWork), readingWidth);
+  assert.ok(readingWidth < work.width);
   assert(Math.abs((await switchLayout(flow, mountedWork)) - work.width) < 1);
   assert(await group.isVisible());
   await page.keyboard.press('Escape');

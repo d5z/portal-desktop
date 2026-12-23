@@ -660,7 +660,8 @@ export function createSceneRuntime(
       if (lastActivity) options.onSceneActivity?.({});
       for (const session of sessions.values()) session.runtime.dispose();
     },
-    async refreshHistory() {
+    async refreshHistory({ refreshName = false } = {}) {
+      if (refreshName) void owner.runtime.refreshBeingStatus();
       historyRefreshes++;
       state.historyRefreshing = true;
       state.changed();

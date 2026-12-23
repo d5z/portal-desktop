@@ -35,7 +35,12 @@ import { splitSchedulingHint, submittedPlanReceipts } from '../models/scheduling
 import { readBodies } from '../history/transcript-memory';
 import { useTranscriptMemory } from '../hooks/use-transcript-memory';
 import { limitOverscan, retainMountedRows } from '../models/scroll-position';
-import { defaultRangeExtractor, elementScroll, useVirtualizer } from '@tanstack/react-virtual';
+import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementRect,
+  useVirtualizer,
+} from '@tanstack/react-virtual';
 import {
   memo,
   Fragment,
@@ -1044,11 +1049,18 @@ function VirtualTranscript({
     getScrollElement: () => reader.container.current,
     getItemKey: useMemo(() => (index: number) => keys[index], [keys]),
     estimateSize: () => 120,
-    // Preserve fractional line heights when a mounted row becomes a spacer.
-    measureElement: (node, entry, list) =>
-      entry?.borderBoxSize[0]?.blockSize ??
-      list.itemSizeCache.get(keys[list.indexFromElement(node)]) ??
-      node.getBoundingClientRect().height,
+    // A hidden pane reports 0 × 0 for both the viewport and its rows. Keep the
+    // last visible range and fractional heights until the pane has a layout again.
+    observeElementRect: (list, update) =>
+      observeElementRect(list, (rect) => {
+        if (rect.width || rect.height) update(rect);
+      }),
+    measureElement: (node, entry, list) => {
+      const box = entry?.borderBoxSize[0];
+      if (box?.inlineSize) return box.blockSize;
+      const index = list.indexFromElement(node);
+      return list.itemSizeCache.get(keys[index]) ?? node.getBoundingClientRect().height;
+    },
     initialOffset: () => keys.length * 120,
     anchorTo: beforeShift === undefined ? 'start' : 'end',
     scrollToFn: (offset, options, list) => elementScroll(offset + pendingScroll, options, list),

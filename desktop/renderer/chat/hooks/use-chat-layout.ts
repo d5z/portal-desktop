@@ -27,7 +27,9 @@ export function useChatLayout(visibleItems: ChatItem[], scrollLock: RefObject<bo
       container = messages.current;
     if (!app || !area || !container) return;
     const sync = () => {
-      app.style.setProperty('--chat-composer-height', `${area.getBoundingClientRect().height}px`);
+      const { width, height } = area.getBoundingClientRect();
+      if (!width) return;
+      app.style.setProperty('--chat-composer-height', `${height}px`);
       if (scrollLock.current) {
         releaseAnchor();
         container.scrollTop = Math.max(0, container.scrollHeight - container.clientHeight);

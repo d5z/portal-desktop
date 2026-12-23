@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneItems } from "../../desktop/renderer/chat/models/scenes";
-import { replyBubbles } from "../../desktop/renderer/chat/models/reply-bubbles";
+import { placeReplyActivity, replyBubbles } from "../../desktop/renderer/chat/models/reply-bubbles";
 import { ChatState, type Message } from "../../desktop/renderer/chat/models/chat";
 import { createChatRuntime } from "../support/scene-runtime";
 
@@ -40,6 +40,27 @@ describe("stream progress and persisted replies", () => {
       replies: () => state.items.filter((item): item is Message => item.kind === "message" && item.role === "being"),
     };
   }
+
+  it.each(['history-first', 'thinking-first', 'text-first'])('keeps remote questions above replay activity (%s)', async order => {
+    const f = fixture();
+    const scene_id = 'desktop-test';
+    const question = { seq: 1, role: 'user', scene_id, content: 'remote question' };
+    if (order === 'history-first') f.history.push(question);
+    try {
+      await f.runtime.start();
+      const events = [{ event: 'thinking', seq: 1, data: { scene_id, text: 'thinking' } },
+        ...(order === 'text-first' ? [{ event: 'content_block_delta', seq: 2, data: { scene_id, delta: { text: 'answer' } } }] : [])];
+      f.setActive({ stream_id: 'other-device', scene_id, origin: 'human', finished: false, events, next_seq: events.length + 1 });
+      await vi.advanceTimersByTimeAsync(10000);
+      if (order !== 'history-first') {
+        f.history.push(question);
+        await f.runtime.refreshHistory();
+      }
+      const timeline = placeReplyActivity(replyBubbles(f.state.items));
+      expect(timeline.slice(0, 2)).toMatchObject([{ role: 'user', text: question.content }, { kind: 'run' }]);
+      if (order === 'text-first') expect(timeline[2]).toMatchObject({ role: 'being', text: 'answer' });
+    } finally { f.runtime.dispose(); }
+  });
 
   it('joins a saved answer that arrives before the first delta without stealing a previous identical reply', async () => {
     const f = fixture();

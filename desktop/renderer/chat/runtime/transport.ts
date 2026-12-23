@@ -12,7 +12,6 @@ import type { MessageScene } from '../../shared/models/chat-activity';
 import { t } from '../../locales/chat-runtime';
 import type { ChatState, RuntimeOptions } from '../models/chat';
 import { HOME_CHAT_PATH } from '../../../shared/home/api';
-import { resolveBeingName } from '../../shared/lib/being-name';
 
 export function createChatTransport(
   state: ChatState,
@@ -343,7 +342,7 @@ export function createConnectionMonitor(
 
       setConnState('online');
       if (wasDown || restarted) {
-        if (!homeChat) void refreshBeingStatus();
+        void refreshBeingStatus();
         // A recovery failure does not invalidate a successful health check.
         try {
           await options.recoverScenes({ restarted });
@@ -409,21 +408,30 @@ export function createConnectionMonitor(
     });
   }
 
-  async function refreshBeingStatus() {
+  let statusRevision = 0;
+  // Only poll a gateway after a successful status read. Manual refresh can retry.
+  let statusAvailable = !homeChat;
+  async function refreshBeingStatus(reason: 'initial' | 'reply' = 'initial') {
+    if (reason === 'reply' && !statusAvailable) return;
+    const revision = ++statusRevision;
     try {
       const res = await fetch(apiUrl('/api/status'), {
         cache: 'no-store',
         signal: AbortSignal.timeout(8000),
       });
-      if (!res.ok || lifetime.aborted) return;
+      if (lifetime.aborted || revision !== statusRevision) return;
+      if (homeChat) statusAvailable = res.ok;
+      if (!res.ok) return;
       const data = await res.json();
       const name = [data.being_name, data.name]
         .find((value) => typeof value === 'string' && value.trim())
         ?.trim();
-      if (!name || lifetime.aborted) return;
+      if (!name || lifetime.aborted || revision !== statusRevision) return;
+      if (name.length <= 128) options.onBeingName?.(name);
+      // A rename must not change the active scene or its legacy history key.
+      if (homeChat || reason === 'reply') return;
       // The legacy scene ID still depends on the original status name.
       state.name = name;
-      options.onBeingName?.(resolveBeingName(undefined, data.being_name, data.name));
       state.soul = {
         ...data,
         name,

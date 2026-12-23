@@ -65,6 +65,8 @@ export interface Run extends MessageScene {
   arg: string;
   /** Anchor activity above the first reply, or after the question before a reply arrives. */
   progressMessageId?: string;
+  /** Human activity observed without a locally submitted request. */
+  remoteReply?: boolean;
   waitingForReply?: boolean;
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */

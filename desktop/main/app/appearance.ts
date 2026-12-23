@@ -37,6 +37,8 @@ export async function loadAppearance(
       const preset = saved?.presets?.[variant];
       if (isThemePreset(preset, variant) && (preset !== 'custom' || theme)) {
         (preferences.presets ??= {})[variant] = preset;
+      } else if (preset !== undefined) {
+        (preferences.presets ??= {})[variant] = 'portal';
       }
     }
     const last = saved?.customVariant;

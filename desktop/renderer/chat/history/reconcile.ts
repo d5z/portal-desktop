@@ -500,7 +500,7 @@ export function createHistoryReconciler(
     return a.legacySceneId === b.sceneId || b.legacySceneId === a.sceneId;
   }
 
-  function applyHistoryIdentity(message: Message, history: Partial<Message>) {
+  function applyHistoryIdentity(message: Message, history: Partial<Message>, incoming = false) {
     if (message.proactive === undefined && typeof history.proactive === 'boolean')
       message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
@@ -535,10 +535,10 @@ export function createHistoryReconciler(
     ) {
       message.legacySceneId = history.sceneId;
     }
-    orderHistoryItem(message);
+    orderHistoryItem(message, incoming);
   }
 
-  function orderHistoryItem(message: ChatItem & { historySeq?: number }) {
+  function orderHistoryItem(message: ChatItem & { historySeq?: number }, incoming = false) {
     const items: (ChatItem & { historySeq?: number })[] = state.items;
     let index = items.indexOf(message);
     if (index < 0 || !message.historySeq) return;
@@ -560,6 +560,26 @@ export function createHistoryReconciler(
       const next = items.findIndex((item) => item.historySeq && item.historySeq > seq);
       index = next >= 0 ? next : previousHistoryIndex(items.length) + 1;
       items.splice(index, 0, message);
+    }
+
+    // Active replay and history arrive independently on a second device.
+    // Keep persisted rows in sequence and move only this scene's live reply.
+    if (incoming && message.kind === 'message' && message.role === 'user' && message.sceneId) {
+      for (let i = index - 1; i >= 0; i--) {
+        const item = items[i];
+        if (item.sceneId !== message.sceneId) continue;
+        if (item.historySeq) break;
+        if (item.kind === 'message' && item.role === 'being' && !item.proactive) continue;
+        if (item.kind === 'run' && item.remoteReply && !item.end) {
+          const segment = items.slice(i, index);
+          const live = segment.filter((row) => row.sceneId === message.sceneId);
+          const others = segment.filter((row) => row.sceneId !== message.sceneId);
+          items.splice(i, segment.length + 1, ...others, message, ...live);
+          item.progressMessageId ??= message.id;
+          return;
+        }
+        break;
+      }
     }
 
     // Weixin uses a scene per inbound turn. Live activity for that scene can
@@ -760,7 +780,7 @@ export function createHistoryReconciler(
                   identity.createdAt),
         );
         state.items.splice(index < 0 ? state.items.length : index, 0, item);
-        orderHistoryItem(item);
+        orderHistoryItem(item, true);
       }
       if ('stopMarker' in item && item.stopMarker) options.onStopMarker?.(item);
       options.restoredHistory?.add(item);

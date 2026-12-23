@@ -396,7 +396,7 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:chat-refresh':
           if (typeof data.id !== 'string' || data.id.length > 64) return;
-          void runtime.refreshHistory().then(
+          void runtime.refreshHistory({ refreshName: true }).then(
             () => {
               if (!disposed)
                 send({ type: 'beings:chat-refreshed', id: data.id, ok: !state.historyLoadFailed });
