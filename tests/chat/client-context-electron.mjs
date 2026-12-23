@@ -103,8 +103,8 @@ try {
       const guide = (await submitted.json()).scene_meta.guide;
       globalThis.detailId = guide.match(/"id":"([^"]+)"/)[1];
       const sceneCommand = createSceneCapability(sessions, new MutationQueue().run, () => activeEndpoint, (...change) => sceneChanges.push(change),
-        (endpoint,scene,id)=>proxy.sceneContext(endpoint,scene,id));
-      const consent = new ToolApproval(()=>'supervised',async value=>{
+        (endpoint,scene,id)=>proxy.sceneContext(endpoint,scene,id),()=>activeEndpoint,input=>consent.confirm(input));
+      const consent = new ToolApproval(async value=>{
         (globalThis.reviewed ??= []).push(value.tool);
         return true;
       });

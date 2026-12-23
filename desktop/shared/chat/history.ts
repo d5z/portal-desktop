@@ -1,5 +1,7 @@
 import { HOME_DEV, type HomeState } from '../home/api';
 
+export const directScopePrefix = 'direct:';
+export const deliveryScopeHeader = 'X-Portal-Delivery-Scope';
 export const DEFAULT_CHAT_HISTORY_LIMIT = 100;
 export const MAX_CHAT_HISTORY_LIMIT = 1000;
 export const CHAT_HISTORY_LIMIT_KEY = 'beings:chat-history-limit';

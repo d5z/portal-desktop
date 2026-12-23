@@ -3,10 +3,23 @@ import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { LocalApps } from '../../desktop/main/app/local-apps';
-import { toolEntries } from '../../desktop/renderer/town/models/tool-library';
+import { permissionKit, toolEntries } from '../../desktop/renderer/town/models/tool-library';
 import { parsePluginManifest, pluginUpgradeAvailable, type InstalledPlugin } from '../../desktop/shared/plugins/manifest';
 import board from '../support/plugin-manifest.json';
 import type { LocalKit } from '../../desktop/shared/host/tools';
+it('links permission controls to a single installation with consistent provenance', () => {
+  const manual = { name: 'notes', directory: 'first' } as LocalKit;
+  const installSource = { sourceId: 'publisher', releaseId: 'current', sha256: 'd'.repeat(64) };
+  const installed = { ...manual, directory: 'second', installSource };
+  const kits = [manual, installed];
+  expect(permissionKit(kits, 'notes')).toBeUndefined();
+  expect(permissionKit(kits, 'publisher')).toBe(installed);
+  expect(permissionKit(kits, undefined, 'current')).toBe(installed);
+  expect(permissionKit(kits, 'other', 'current')).toBeUndefined();
+  expect(permissionKit(kits, 'publisher', 'older')).toBeUndefined();
+  expect(permissionKit([...kits, { ...installed, directory: 'third' }], 'publisher')).toBeUndefined();
+  expect(permissionKit([manual])).toBeUndefined();
+});
 const temporary: string[] = [];
 afterEach(async () => { for (const folder of temporary.splice(0)) await rm(folder, { recursive: true, force: true }); });
 it('merges local and remote entries by type while retaining sideloaded plugins and kits', () => {

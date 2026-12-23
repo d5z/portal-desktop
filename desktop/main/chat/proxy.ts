@@ -1,3 +1,7 @@
+import { deliveryScope } from '../portal/service-record';
+import { deviceMessageHeader } from '../../shared/devices';
+import { permissionPlanHeader } from '../../shared/security';
+import { deliveryScopeHeader } from '../../shared/chat/history';
 import { t } from '../locales/chat';
 import { llmMethods, llmPaths } from '../../shared/llm';
 import { createHash, randomUUID } from 'node:crypto';
@@ -71,8 +75,23 @@ interface ChatSend {
   digest?: string;
   reference?: string;
 }
+interface ChatSubmission {
+  id: string;
+  close(): void;
+  ticket?: string;
+  bindSplit?(ref: string): void;
+}
 
 export class ChatProxy {
+  readonly submissions = new Map<string, { connection: Connection; scene: string }>();
+  onSubmission?: (
+    connection: Connection,
+    scene: string,
+    message: string,
+    signal: AbortSignal,
+    continuation?: string,
+    deviceMessageId?: string,
+  ) => Promise<ChatSubmission | undefined>;
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   attachmentSources?: Pick<AttachmentDownloads, 'bindSource' | 'sourcePaths'>;
   private requests = new Set<AbortController>();
@@ -90,6 +109,7 @@ export class ChatProxy {
     private resolveScene?: (id: string) => ChatScene | undefined,
     private notifyScenePortal = false,
     private diagnostic?: (details: Record<string, unknown>) => void,
+    private sendChat: typeof fetch = fetchUpstream,
   ) {}
   get sending() {
     return this.chatSends.size > 0;
@@ -223,7 +243,11 @@ export class ChatProxy {
         },
       );
     const expectedEndpoint = request.headers.get('X-Portal-Being-Endpoint');
-    if (expectedEndpoint && expectedEndpoint !== connection.endpoint)
+    const expectedScope = request.headers.get(deliveryScopeHeader);
+    if (
+      (expectedEndpoint && expectedEndpoint !== connection.endpoint) ||
+      (expectedScope !== null && expectedScope !== deliveryScope(connection))
+    )
       return Response.json({ error: t('conversationConnectionChanged') }, { status: 409 });
     const local = new URL(request.url);
     if (
@@ -353,7 +377,10 @@ export class ChatProxy {
     const abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     if (request.signal.aborted) abort();
+    let submission: ChatSubmission | undefined;
     const cleanup = () => {
+      submission?.close();
+      submission = undefined;
       this.requests.delete(controller);
       this.chatSends.delete(controller);
       turn?.computer.abort();
@@ -451,6 +478,25 @@ export class ChatProxy {
           cleanup();
           return Response.json({ error: t('invalidChatRequest') }, { status: 400 });
         }
+        // Only the host creates a submission. Neither caller headers nor JSON
+        // fields are used to associate a later Relay request with this send.
+        if (
+          scene &&
+          typeof message.message === 'string' &&
+          message.message.trim() &&
+          this.onSubmission
+        ) {
+          submission = await this.onSubmission(
+            connection,
+            scene.scene_id,
+            message.message,
+            controller.signal,
+            request.headers.get(permissionPlanHeader) ?? undefined,
+            request.headers.get(deviceMessageHeader) ?? undefined,
+          );
+          if (submission) upstream.headers.set('X-Portal-Submission', submission.id);
+          controller.signal.throwIfAborted();
+        }
         // Resolve local references here. Never forward handles or accept paths from the page.
         // The main process owns the client, room, Portal and work source identities.
         const meta = message.scene_meta;
@@ -477,6 +523,7 @@ export class ChatProxy {
           const refs = [];
           for (const split of splits) {
             const ref = await this.onWorkSplit!(connection.endpoint, scene.scene_id, split);
+            submission?.bindSplit?.(ref);
             refs.push(`${split.title} → ${ref}`);
           }
           // i18n-ignore: Work source links for confirmed plans.
@@ -521,7 +568,8 @@ export class ChatProxy {
         upstream.headers.set('content-type', 'application/json');
       }
       stage = 'headers';
-      const response = await this.fetchUpstream(upstream.url, {
+      const send = isChatSend ? this.sendChat : this.fetchUpstream;
+      const response = await send(upstream.url, {
         method: request.method,
         headers: upstream.headers,
         redirect: 'error',
@@ -539,6 +587,7 @@ export class ChatProxy {
         'Cache-Control': 'no-store',
         'Content-Type': response.headers.get('content-type') || 'application/json',
       });
+      if (response.ok && submission?.ticket) headers.set(permissionPlanHeader, submission.ticket);
       if (!response.body || response.status === 204 || response.status === 304) {
         cleanup();
         return new Response(null, { status: response.status, headers });

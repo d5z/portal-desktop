@@ -1,55 +1,135 @@
+import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { ToolApproval } from '../../desktop/main/chat/tool-approval';
-import { permissionMode, type PermissionMode } from '../../desktop/shared/security';
+import { permissionSubject } from '../../desktop/main/portal/service-record';
+import { parseConnection } from '../../desktop/main/chat/connection';
+import { approvalRange, ToolApproval } from '../../desktop/main/chat/tool-approval';
+
+it('reviews recovered copies together without turning them into a directory grant', async () => {
+  const workspace = process.cwd();
+  const items = ['one','two'].map(requestId => {
+    const target = path.join(workspace, requestId);
+    return { requestId, target, tool: 'portal_file_copy', arguments: { path: target },
+      destination: path.join(workspace,'out',requestId) };
+  });
+  const choices = [{id:'one',choice:'once'}, {id:'two',choice:'deny'}];
+  const prompt = vi.fn().mockResolvedValue({ individual:true, choices });
+  const approval = new ToolApproval(prompt);
+  const ask = (fields: object) => approval.request({...request,args:JSON.stringify({
+    workspace, taskId:'task', revision:0, resumed:true, items, ...fields,
+  })},new AbortController().signal);
+  expect(JSON.parse(await ask({}))).toEqual(choices);
+  expect(prompt.mock.calls[0][0].workGrant).toBeUndefined();
+  for (const [index,item] of items.entries()) {
+    const display = prompt.mock.calls[0][0].items[index];
+    expect(display.remember).toBeUndefined();
+    expect(display.detail).toContain(JSON.stringify(item.destination));
+  }
+  await expect(ask({resumed:false})).rejects.toThrow();
+  await expect(ask({items:[items[0],{...items[1],destination:'relative'}]})).rejects.toThrow();
+  expect(prompt).toHaveBeenCalledTimes(1);
+});
 
 const request = { endpoint: 'https://fixture.test/being', verb: 'security-approve', sceneId: 'scene-a',
   args: JSON.stringify({ tool: 'portal_exec', arguments: { command: 'echo hello' }, workspace: 'D:\\work' }) };
 
-it('defaults to asking every time and rejects unknown policy values', () => {
-  expect(permissionMode(undefined)).toBe('supervised');
-  expect(() => permissionMode('auto-approve')).toThrow();
+it('offers duration only for scoped ordinary file requests, never for replacements or copies', async () => {
+  const workspace = process.cwd();
+  const target = path.join(workspace, 'document');
+  const prompt = vi.fn().mockResolvedValueOnce(true).mockResolvedValue('always');
+  const approval = new ToolApproval(prompt);
+  const ask = (change:object) => approval.request({...request,args:JSON.stringify({
+    workspace, target, tool:'portal_file_read',arguments:{path:target},isolation:'file-scope',
+    fileAccess:'read',resourceRevision:1,chatSource:{summary:'Read the document',manual:false},...change
+  })},new AbortController().signal);
+  expect(await ask({})).toBe('allow-once');
+  expect(await ask({tool:'portal_file_write',arguments:{path:target,append:true},fileAccess:'edit'})).toBe('allow-always');
+  expect(prompt.mock.calls[0][0]).toMatchObject({scope:'resource',detail:target});
+  for(const fields of [{fileAccess:'edit'},{tool:'portal_file_copy',destination:target},
+    {tool:'portal_file_write',fileAccess:'edit',confirmReplacement:true},{chatSource:null}]){
+    await expect(ask(fields)).rejects.toThrow();
+  }
+  expect(prompt).toHaveBeenCalledTimes(2);
+});
+
+it('uses the same redacted directory signature across command and file diagnostics', async () => {
+  const workspace = process.cwd();
+  const boundary = {root:workspace,directory:workspace,rootObject:'folder',directoryObject:'folder'};
+  const prompt = vi.fn().mockResolvedValue(true);
+  const approval = new ToolApproval(prompt);
+  for (const tool of ['portal_exec','portal_file_list']) {
+    const args = JSON.stringify({workspace,tool,arguments:{command:'private-script',path:workspace},
+      taskSandbox:{boundary},managedTask:'sub_123'});
+    await approval.request({...request,args},new AbortController().signal,workspace);
+  }
+  const diagnostic = prompt.mock.calls.map(([view])=>view.diagnostics);
+  const range = approvalRange(request.sceneId,boundary);
+  expect(diagnostic.map(entry=>entry.range)).toEqual([range,range]);
+  expect(range).not.toBe(approvalRange('another',boundary));
+  expect(JSON.stringify(diagnostic)).not.toContain('private-script');
+  expect(JSON.stringify(diagnostic)).not.toContain(JSON.stringify(workspace));
+});
+
+it('rejects obsolete global approvals and host escalation before display', async () => {
+  const prompt=vi.fn(async()=>true);
+  const approval=new ToolApproval(prompt);
+  for(const patch of [{livePermissionMode:true},{arguments:{command:'echo', sandbox_permissions:'require_escalated'}}]){
+    await expect(approval.request({...request,args:JSON.stringify({...JSON.parse(request.args),...patch})},new AbortController().signal)).rejects.toThrow();
+  }
+  expect(prompt).not.toHaveBeenCalled();
+});
+it('warns before each chat retry, with its original task and no reusable permission', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const approval = new ToolApproval(prompt);
+  const args = JSON.stringify({
+    tool: 'portal_subagent_control', workspace: '/project',
+    arguments: { action: 'retry', task_id: 'sub_previous' },
+    chatSource: { manual: false, summary: 'Check the report' },
+  });
+  for (const reply of ['deny', 'allow-once']) {
+    expect(await approval.request({ ...request, args }, new AbortController().signal)).toBe(reply);
+    expect(prompt.mock.lastCall?.[0]).toMatchObject({
+      focusDialog: true, remember: undefined,
+      message: expect.stringContaining('可能重复执行'),
+      detail: expect.stringContaining('sub_previous'),
+    });
+  }
+  expect(prompt).toHaveBeenCalledTimes(2);
 });
 
 it('shows the exact operation and keeps supervised approvals one-shot', async () => {
   const prompt = vi.fn(async () => true);
-  const approval = new ToolApproval(() => 'supervised', prompt);
+  const approval = new ToolApproval(prompt);
   const signal = new AbortController().signal;
   expect(await approval.request(request, signal)).toBe('allow-once');
   expect(prompt.mock.calls[0]).toBeDefined();
   expect(await approval.request(request, signal)).toBe('allow-once');
   expect(prompt).toHaveBeenCalledTimes(2);
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining('echo hello') }));
-  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ sceneId:'scene-a',taskId:undefined,detail: expect.stringContaining('scene-a') }));
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ sceneId:'scene-a',taskId:undefined,conversation:{endpoint:request.endpoint,sceneId:'scene-a'},command:'echo hello' }));
 });
 
-it('rejects a mode change or cancellation without granting consent',async()=>{
-  let mode:PermissionMode='supervised';
-  const controller=new AbortController();
-  const approval=new ToolApproval(()=>mode,async()=>true);
-  const first=approval.request(request,controller.signal);
-  controller.abort();
-  await expect(first).rejects.toThrow('已取消');
-  const second=approval.request(request,new AbortController().signal);
-  mode='full-access';
-  await expect(second).rejects.toThrow('权限模式已更改');
+it('rejects cancellation without granting consent',async()=>{
+ const controller=new AbortController();
+ const approval=new ToolApproval(async()=>true);
+ const first=approval.request(request,controller.signal);
+ controller.abort();
+ await expect(first).rejects.toThrow('已取消');
 });
-it('keeps parallel approvals independent even when the user switches to full access',async()=>{
-  let mode:PermissionMode='supervised';
-  const replies:((value:boolean)=>void)[]=[];
-  const approval=new ToolApproval(()=>mode,() =>new Promise<boolean>(resolve=>replies.push(resolve)));
-  const live={...request,args:JSON.stringify({...JSON.parse(request.args),livePermissionMode:true})};
-  const calls=[0,1].map(()=>approval.request(live,new AbortController().signal));
-  mode='full-access';
-  expect(replies).toHaveLength(2);
-  replies[1](false);
-  expect(await calls[1]).toBe('deny');
-  replies[0](true);
-  expect(await calls[0]).toBe('allow-once');
+it('requires independent decisions for parallel requests',async()=>{
+ const replies:((value:boolean)=>void)[]=[];
+ const approval=new ToolApproval(()=>new Promise<boolean>(resolve=>replies.push(resolve)));
+ const calls=[0,1].map(()=>approval.request(request,new AbortController().signal));
+ await vi.waitFor(()=>expect(replies).toHaveLength(1));
+ replies[0](true);
+ expect(await calls[0]).toBe('allow-once');
+ await vi.waitFor(()=>expect(replies).toHaveLength(2));
+ replies[1](false);
+ expect(await calls[1]).toBe('deny');
 });
 
 it('rejects malformed and oversized operations without opening a prompt', async () => {
   const prompt = vi.fn(async () => true);
-  const approval = new ToolApproval(() => 'supervised', prompt);
+  const approval = new ToolApproval(prompt);
   for (const args of ['{}', 'null', JSON.stringify({tool:'portal_exec', workspace:'x', arguments:{command:'x'.repeat(21000)}})]) {
     await expect(approval.request({ ...request, args }, new AbortController().signal)).rejects.toThrow();
   }
@@ -58,8 +138,8 @@ it('rejects malformed and oversized operations without opening a prompt', async 
 
 it('does not turn rejection or a dialog failure into authorization', async () => {
   const signal = new AbortController().signal;
-  expect(await new ToolApproval(() => 'supervised', async () => false).request(request, signal)).toBe('deny');
-  const approval = new ToolApproval(() => 'supervised', async () => { throw new Error('window closed'); });
+  expect(await new ToolApproval(async () => false).request(request, signal)).toBe('deny');
+  const approval = new ToolApproval(async () => { throw new Error('window closed'); });
   await expect(approval.request(request, signal)).rejects.toThrow('window closed');
   await expect(approval.request(request, signal)).rejects.toThrow('window closed');
 });
@@ -70,7 +150,121 @@ it.each([
   ['host-tool', '本机工具'],
 ])('describes the actual %s isolation in the approval', async (isolation, label) => {
   const prompt = vi.fn(async () => true);
-  const approval = new ToolApproval(() => 'supervised', prompt);
+  const approval = new ToolApproval(prompt);
   await approval.request({ ...request, args: JSON.stringify({ ...JSON.parse(request.args), isolation }) }, new AbortController().signal);
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining(label) }));
+});
+
+it('cancels a queued caller immediately without allowing a later dialog to overtake the active one', async () => {
+  let finish!: (allowed: boolean) => void;
+  const prompt = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  const approval = new ToolApproval(prompt);
+  const first = approval.request(request, new AbortController().signal);
+  await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+  const cancelled = new AbortController();
+  const second = approval.request(request, cancelled.signal);
+  const rejected = expect(second).rejects.toThrow('已取消');
+  const third = approval.request(request, new AbortController().signal);
+  cancelled.abort();
+  await rejected;
+  expect(prompt).toHaveBeenCalledTimes(1);
+  finish(true);
+  expect(await first).toBe('allow-once');
+  await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2));
+  finish(false);
+  expect(await third).toBe('deny');
+});
+
+it('keeps a durable new-file request explicit and rejects changed scope',async()=>{
+  const prompt=vi.fn(async()=>true);
+  const approval=new ToolApproval(prompt);
+  const value={tool:'portal_file_write',arguments:{path:'draft',create_only:true},workspace:'project',
+    target:'draft',isolation:'file-scope',taskId:'current',requestId:'pending',revision:0};
+  const ask=(args:object)=>approval.request({...request,args:JSON.stringify(args)},new AbortController().signal);
+  expect(await ask(value)).toBe('allow-once');
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({resumable:true}));
+  for (const patch of [{target:'changed'},{livePermissionMode:true},{revision:-1},{taskId:''}])
+    await expect(ask({...value,...patch})).rejects.toThrow();
+  expect(prompt).toHaveBeenCalledTimes(1);
+});
+
+it('requires an explicit source check for an unlinked action even',async()=>{
+  const prompt=vi.fn(async()=>false);
+  const approval=new ToolApproval(prompt);
+  const input={...JSON.parse(request.args),chatSource:{summary:'my source',manual:true}};
+  const ask=(args:object)=>approval.request({...request,args:JSON.stringify(args)},new AbortController().signal);
+  expect(await ask(input)).toBe('deny');
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({
+    title:expect.stringContaining('my source'),focusDialog:true,
+  }));
+  await expect(ask({...input,livePermissionMode:true})).rejects.toThrow();
+  await expect(ask({...input,chatSource:{manual:false}})).rejects.toThrow();
+  expect(prompt).toHaveBeenCalledTimes(1);
+});
+
+it('limits remembered grants to the frozen operation and exact resource', async () => {
+  const prompt = vi.fn(async () => 'always' as const);
+  const approval = new ToolApproval(prompt);
+  const workspace = process.cwd();
+  const target = path.join(workspace,'draft');
+  const entry = {workspace,target,isolation:'file-scope',requestId:'one',taskId:'task',revision:0,
+    tool:'portal_file_write',arguments:{path:target,create_only:true},rememberPath:workspace};
+  const ask = (patch:object) => approval.request({...request,args:JSON.stringify({...entry,...patch})},new AbortController().signal);
+  expect(await ask({})).toBe('allow-always');
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({remember:{operation:'create',path:workspace}}));
+  for (const patch of [{rememberPath:target},{requestId:undefined},{tool:'portal_file_copy',destination:target},
+    {confirmReplacement:true,arguments:{path:target}},{tool:'portal_exec'}])
+    await expect(ask(patch)).rejects.toThrow();
+  expect(prompt).toHaveBeenCalledTimes(1);
+  await expect(ask({rememberPath:null})).rejects.toThrow();
+});
+
+it('accepts only ordinary frozen file calls for a grouped approval', async () => {
+  const workspace = process.cwd();
+  const create = (id:string) => ({requestId:id,tool:'portal_file_write',target:path.join(workspace,id),
+    arguments:{path:path.join(workspace,id),create_only:true},rememberPath:workspace});
+  const first=create('a'), second=create('b');
+  const choices=[{id:'a',choice:'always' as const},{id:'b',choice:'once' as const}];
+  const prompt=vi.fn(async()=>({individual:true,choices}));
+  const approval=new ToolApproval(prompt);
+  const ask=(items:unknown[])=>approval.request({...request,args:JSON.stringify({workspace,taskId:'test',revision:1,items})},new AbortController().signal);
+  for(const invalid of [first,{...second,tool:'portal_exec'},{...second,confirmReplacement:true},
+    {...second,target:first.target},{...second,requestId:undefined},{...second,arguments:{path:second.target}}])
+    await expect(ask([first,invalid])).rejects.toThrow();
+  expect(JSON.parse(await ask([first,second]))).toEqual(choices);
+  expect(prompt).toHaveBeenCalledTimes(1);
+});
+
+it('uses the same task decision for offline programs, a file, and a unified batch', async () => {
+  const workspace = process.cwd();
+  const ask = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    .mockResolvedValueOnce({ individual: false, choices: ['a', 'b'].map(id => ({ id, choice: 'once' })) });
+  const approval = new ToolApproval(ask);
+  const read = (id: string) => ({
+    requestId: id, tool: 'portal_file_read', target: path.join(workspace, id),
+    arguments: { path: path.join(workspace, id) }, rememberPath: path.join(workspace, id),
+  });
+  const task = { taskId: 'internal-id', revision: 1, workspace };
+  for (const input of [
+    JSON.parse(request.args),
+    { ...task, isolation: 'file-scope', ...read('a') },
+    { ...task, items: [read('a'), read('b')] },
+  ]) {
+    expect(await approval.request({ ...request, args: JSON.stringify(input) },
+      new AbortController().signal, workspace)).toBe('allow-task');
+    const card = ask.mock.lastCall![0];
+    expect(card.detail).toBe(workspace);
+    expect(card.workGrant).toBe('sandbox');
+    expect(card.title + card.message).not.toMatch(/internal-id|portal_|echo hello/);
+  }
+});
+
+it('isolates accounts and direct credentials while allowing Home credential rotation',()=>{
+  const direct=parseConnection('https://fixture.invalid/one?token=alpha');
+  const home={...direct,homeAccountId:'first'};
+  expect(permissionSubject(home)).toBe(permissionSubject({...home,token:'rotated',relaySecret:'rotated'}));
+  expect(permissionSubject(home)).not.toBe(permissionSubject({...home,homeAccountId:'second'}));
+  expect(permissionSubject(home)).not.toBe(permissionSubject({...home,endpoint:'https://fixture.invalid/two'}));
+  expect(permissionSubject(home)).not.toBe(permissionSubject(direct));
+  expect(permissionSubject(direct)).not.toBe(permissionSubject({...direct,token:'rotated'}));
 });

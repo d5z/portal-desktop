@@ -39,7 +39,7 @@ export function runResultPhase(
 async function collect(ctx: WorkState, runtime: WorkEndpoint) {
   const { endpoint } = runtime;
   const internal = await ctx.host.readTasks();
-  if (internal.endpoint !== endpoint) return;
+  if (internal.endpoint !== endpoint || ctx.current().endpoint !== endpoint) return;
   // Match a newly completed run against ownership saved before its dispatch.
   const data = await ctx.items.read(endpoint);
   const external = data.pending.length

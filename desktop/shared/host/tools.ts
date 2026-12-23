@@ -49,7 +49,31 @@ export interface LocalKit {
   problem?: string;
 }
 
+export type LocalToolKind = 'kit' | 'custom';
+export interface LocalToolPermission {
+  kind: LocalToolKind;
+  name: string;
+  directory?: string;
+  version?: string;
+  choice: { id: string; revision: number; enabled: boolean };
+  available: boolean;
+  tools: (Pick<KitTool, 'name' | 'description'> & { enabled?: boolean })[];
+}
+
+export interface LocalToolInventory {
+  being: string;
+  items: LocalToolPermission[];
+}
+
 export interface ToolLibraryAPI {
+  localToolPermissions?(kind: LocalToolKind): Promise<LocalToolInventory>;
+  setLocalToolEnabled?(
+    kind: LocalToolKind,
+    id: string,
+    revision: number,
+    enabled: boolean,
+    tools?: string[],
+  ): Promise<LocalToolInventory>;
   localApps?(): Promise<LocalApp[]>;
   associateApp?(entry: { id: string; name: string }): Promise<boolean>;
   unlinkApp?(id: string): Promise<void>;

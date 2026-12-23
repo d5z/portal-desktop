@@ -124,3 +124,85 @@ it.each(['network','cache'])('restores older assistant replies during an active 
     }
   }finally{runtime.dispose();}
 });
+
+it.each([
+  ['cut', 'unknown'],
+  ['empty', 'unknown'],
+  ['admitted', 'accepted'],
+  ['reply', 'accepted'],
+  ['rejected', 'failed'],
+  ['gateway', 'unknown'],
+])('records an attachment receipt from evidence, not headers (%s)', async (kind, expected) => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=a&history_scope=fixture&delivery_scope=partition'));
+  const post = vi.fn(() => {
+    if (kind === 'cut') return new Response(new ReadableStream({ start(c) {c.error(new TypeError('lost'));} }));
+    if (kind === 'empty') return new Response('');
+    if (kind === 'reply') return new Response('event: meta\ndata: {"stream_id":"receipt","scene_id":"a"}\n\nevent: message_stop\ndata: {}\n\n');
+    return new Response(null, {status:kind === 'admitted' ? 202 : kind === 'rejected' ? 400 : 504});
+  });
+  vi.stubGlobal('fetch', async (url:string, init:RequestInit) => {
+    if (!url.endsWith('/api/chat/stream')) return Response.json({messages:[]});
+    expect(new Headers(init.headers).get('X-Portal-Delivery-Scope')).toBe('partition');
+    return post();
+  });
+  const { runtime, streams }=historySession();
+  const delivery=vi.fn(async()=>{});
+  try {
+    await streams[0].send('attachment', [], {attachmentDelivery:delivery});
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(delivery.mock.calls).toEqual([['sending'],[expected]]);
+  } finally { runtime.dispose(); }
+});
+
+it('marks an interrupted desktop response as unconfirmed before reloading when no event arrived', async () => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=a&history_scope=fixture&delivery_scope=partition'));
+  const post=vi.fn(()=>new Response(new ReadableStream({start(c){c.error(new TypeError('connection dropped'));}})));
+  vi.stubGlobal('fetch', async (url:string) => url.endsWith('/api/chat/stream') ? post() : Response.json({messages:[]}));
+  const {state,runtime,streams}=historySession();
+  const received=vi.fn();
+  try {
+    await streams[0].send('保留原稿',[],{received});
+    const texts = state.items.map((row:any)=>row.text).join(' ');
+    expect(texts).toContain('发送结果待确认');
+    expect(texts).toContain('原对话核对历史');
+    expect(texts).toContain('不会自动重发');
+    expect(texts).not.toContain('查看后续回复');
+    expect(received).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(1);
+  } finally {runtime.dispose();}
+});
+
+it.each(['lost','cut','empty','heartbeat','no-content','timeout'])('offers local review after automatic retries for unconfirmed desktop text (%s)',async kind=>{
+  vi.stubGlobal('location',new URL('beings://chat/?scene_id=a&history_scope=fixture&delivery_scope=partition'));
+  const post=vi.fn(()=>{
+    if(kind==='lost')throw new TypeError('before headers');
+    if(kind==='cut')return new Response(new ReadableStream({start(c){c.error(new TypeError('lost'));}}));
+    if(kind==='no-content'||kind==='timeout')return new Response(null,{status:kind==='timeout'?504:204});
+    return new Response(kind==='heartbeat'?': keepalive\n\nevent: usage\ndata: {}\n\n':'');
+  });
+  vi.stubGlobal('fetch',async (url:string)=>url.endsWith('/api/chat/stream')?post():Response.json({messages:[]}));
+  const {state,runtime,streams}=historySession();
+  try {
+    const create=vi.spyOn(SceneQueueStore.prototype,'create');
+    await runtime.send('本机核实');
+    const retryable=kind==='lost'||kind==='timeout';
+    await vi.advanceTimersByTimeAsync(retryable?8000:100);
+    const text=state.items.map((item:any)=>item.text).join(' ');
+    expect(text).toContain('发送结果待确认');
+    expect(text).toContain('原对话核对历史');
+    expect(text).toContain('不会自动重发');
+    expect(streams[0].isBusy()).toBe(false);
+    const pending=state.items.filter((item:any)=>item.queued) as Message[];
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({text:'本机核实',sceneId:'a',queuePhase:'sending'});
+    expect(pending[0].queueNotice).toContain('先在原对话核对历史');
+    const store=vi.mocked(SceneQueueStore.prototype.write);
+    const record=store.mock.calls[0][0];
+    expect(create).toHaveBeenCalledExactlyOnceWith(record);
+    expect(record).toMatchObject({text:'本机核实',phase:'sending'});
+    await pending[0].cancelQueued!();
+    expect(store).toHaveBeenLastCalledWith((record as {id:string}).id);
+    expect(state.items).not.toContain(pending[0]);
+    expect(post).toHaveBeenCalledTimes(kind==='lost'?4:kind==='timeout'?2:1);
+  } finally { runtime.dispose(); }
+});

@@ -59,6 +59,11 @@ export interface Message extends MessageScene {
   historyContentError?: boolean;
   persistedFrom?: 'final' | 'act_talk' | 'partial';
   persistedStreamId?: string;
+  /** Local one-use permission handle for the proposal in this live reply. */
+  permissionPlan?: string;
+  /** Source of the live reply, independent of its later history row. */
+  replyStreamId?: string;
+  replyStreamConflict?: boolean;
   connectorRecords?: import('../../../shared/chat/connectors').ChatConnectorRecord[];
   /** Authoritative history content, applied after live rendering finishes. */
   persistedText?: string;
@@ -85,7 +90,7 @@ export interface Message extends MessageScene {
   /** Message whose bubble owns this feedback. Without one, the notice stays in the timeline. */
   statusMessageId?: string;
   queued?: boolean;
-  queuePhase?: 'queued' | 'preparing' | 'sending' | 'failed';
+  queuePhase?: 'queued' | 'preparing' | 'sending' | 'failed' | 'removed';
   queueBusy?: boolean;
   reorderFailed?: boolean;
   queueNoticeTone?: 'neutral' | 'error';
@@ -111,6 +116,7 @@ export type ChatItem =
       yielded?: boolean;
       handoffMarker?: boolean;
       stopMarker?: boolean;
+      persistedStreamId?: string;
       continuationMarker?: boolean;
       continuationTurn?: string;
       interruptStartedAt?: number;
@@ -195,7 +201,6 @@ export class ChatState extends ChatEnvironment {
   desktopThemeContext?: import('../../../shared/theme').BeingThemeProposal;
   workPluginActive = false;
   intelligentUIEnabled = readIntelligentUIPreference();
-  permissionMode?: import('../../../shared/security').PermissionMode;
   permissionMenuOpen = false;
   get intelligentUITargetSnapshot() {
     if (this.intelligentUIForMessage)
@@ -292,6 +297,7 @@ export class ChatState extends ChatEnvironment {
   soul: Soul = {};
   files: PendingAttachment[] = [];
   queued = 0;
+  removedSceneDrafts: Message[] = [];
   sendWillQueue = false;
   canInterruptQueue = false;
   thinking = false;
@@ -322,6 +328,7 @@ export interface ChatSendOptions {
   intelligentUI?: boolean;
   uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction;
   uiSnapshot?: string;
+  permissionPlan?: string;
   workDispatch?: { itemId: string; id: string };
   themeDraftPrompt?: string;
 }
@@ -337,7 +344,7 @@ export interface ChatRuntime {
   dispose(): void;
   send(text: string, files?: Attachment[] | null, options?: ChatSendOptions): Promise<void>;
   stopCurrentTurn(): Promise<void>;
-  handleFiles(files: Iterable<File>): void;
+  handleFiles(files: Iterable<File>): number;
   removePending(index: number): void;
   loadLlmConfig(): Promise<void>;
   applyConfigChange(patch: Record<string, string | number | boolean>): Promise<ConfigResult | null>;

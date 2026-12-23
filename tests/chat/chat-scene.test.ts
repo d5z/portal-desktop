@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { ChatSessions, loadDesktopScene } from '../../desktop/main/chat/scene';
+import { createSceneCapability } from '../../desktop/main/chat/scene-commands';
+import { MutationQueue } from '../../desktop/main/app/mutations';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
 import { parseConnection } from '../../desktop/main/chat/connection';
 
@@ -71,6 +73,22 @@ describe('desktop scene request scope', () => {
     }
   });
 
+  it('does not fall back to the general transport when the chat receipt is lost', async () => {
+    const general = vi.fn(async () => Response.json({ messages: [] }));
+    const send = vi.fn(async () => { throw new TypeError('Connection closed'); });
+    const proxy = new ChatProxy(() => connection, general, scene, undefined, false, undefined, send);
+    const result = await proxy.handle(new Request('beings://chat/api/chat/stream', {
+      method: 'POST', body: JSON.stringify({ message: '只提交一次' }),
+    }));
+    expect(result.status).toBe(502);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(general).not.toHaveBeenCalled();
+    expect(proxy.sending).toBe(false);
+    await proxy.handle(new Request('beings://chat/api/history'));
+    expect(general).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['loom-Willow', 'all', 'desktop-other'])('overrides renderer scene %s with the persistent desktop identity', async rendererScene => {
     const upstream = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => Response.json(await new Request('https://fixture.test', init).json()));
     const proxy = new ChatProxy(() => connection, upstream, scene);
@@ -106,7 +124,7 @@ describe('multiple sessions for one Being', () => {
     try {
       initializeLocale('zh');
       const main = await loadDesktopScene(directory, 'test');
-      const sessions = new ChatSessions(directory, main);
+      const sessions = new ChatSessions(directory, main, async () => false, endpoint => endpoint);
       const user = await sessions.create('alice', '主对话', false);
       const file = path.join(directory, 'chat-sessions.json');
       const original = await readFile(file, 'utf8');
@@ -122,14 +140,14 @@ describe('multiple sessions for one Being', () => {
   it('does not publish or persist a cancelled scene edit and permits the next edit', async () => {
     const directory = await profile();
     const main = await loadDesktopScene(directory, 'test');
-    const sessions = new ChatSessions(directory, main);
+    const sessions = new ChatSessions(directory, main,async()=>false,endpoint=>endpoint);
     const original = await sessions.create('alice', 'Original');
     const controller = new AbortController();
     const pending = sessions.rename('alice', original.scene_id, 'Stale', controller.signal);
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(sessions.current('alice')).toEqual(original);
-    const restored = new ChatSessions(directory, main);
+    const restored = new ChatSessions(directory, main,async()=>false,endpoint=>endpoint);
     await restored.load();
     expect(restored.list('alice')).toEqual([main, original]);
     await sessions.rename('alice', original.scene_id, 'Current');
@@ -139,7 +157,7 @@ describe('multiple sessions for one Being', () => {
   it('keeps large desktop directories and rejects invalid edits without replacing the loaded scenes', async () => {
     const directory = await profile();
     const main = await loadDesktopScene(directory, 'test');
-    const sessions = new ChatSessions(directory, main);
+    const sessions = new ChatSessions(directory, main, async () => false, endpoint => endpoint);
     const file = path.join(directory, 'chat-sessions.json');
     const scenes = Array.from({ length: 501 }, (_, index) => ({ ...main, scene_id: `legacy:${index}` }));
     const active = scenes[0].scene_id;
@@ -170,7 +188,7 @@ describe('multiple sessions for one Being', () => {
     const saved = JSON.stringify({ version: 1, groups: { alice: { active: legacy.scene_id, scenes: [oldMain, legacy] } } });
     const file = path.join(directory, 'chat-sessions.json');
     await writeFile(file, saved);
-    const sessions = new ChatSessions(directory, fallback);
+    const sessions = new ChatSessions(directory, fallback, async () => false, endpoint => endpoint);
     await sessions.load();
     expect(sessions.current('alice')).toEqual(main);
     expect(sessions.list('alice')).toEqual([main, legacy]);
@@ -191,7 +209,7 @@ describe('multiple sessions for one Being', () => {
     const file = path.join(directory, 'chat-sessions.json');
     const saved = JSON.stringify({ version: 1, groups: { alice: group, bob: group } });
     await writeFile(file, saved);
-    const sessions = new ChatSessions(directory, main);
+    const sessions = new ChatSessions(directory, main, async () => false, endpoint => endpoint);
     await sessions.load();
     sessions.select('alice', legacy.scene_id);
     await expect(sessions.remove('alice', main.scene_id)).rejects.toThrow('主对话不能删除');
@@ -223,3 +241,153 @@ describe('multiple sessions for one Being', () => {
     expect(await (await sending).json()).toMatchObject({ message: 'new', scene_id: 'desktop-b' });
   });
 });
+
+it('binds removal to the reviewed scene and connection without holding the mutation queue', async () => {
+  const directory = await profile();
+  const main = await loadDesktopScene(directory, '1');
+  const sessions = new ChatSessions(directory, main, async () => false, endpoint => endpoint);
+  const endpoint = 'first';
+  const other = await sessions.create(endpoint, '重名', false);
+  const target = await sessions.create(endpoint, '重名');
+  const changed = vi.fn();
+  let revision = 'one';
+  const confirm = vi.fn(async () => false);
+  const run = createSceneCommand(sessions, new MutationQueue().run, () => endpoint, changed, () => revision, confirm);
+  const call = (args: string, sceneId = main.scene_id) =>
+    run({endpoint, verb:'scene', args:'cli scene ' + args, sceneId}, new AbortController().signal);
+  const remove = () => call('delete ' + target.scene_id);
+  await expect(call('delete ' + main.scene_id)).rejects.toThrow();
+  await expect(call('delete ' + target.scene_id, other.scene_id)).rejects.toThrow();
+  expect(confirm).not.toHaveBeenCalled();
+  const file = path.join(directory, 'chat-sessions.json');
+  const before = await readFile(file);
+  expect(JSON.parse(await remove())).toEqual({cancelled:true});
+  expect(await readFile(file)).toEqual(before);
+  expect(changed).not.toHaveBeenCalled();
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+    removal: {kind:'scene'},
+    detail: expect.stringContaining(target.scene_id),
+    message: expect.stringContaining('无法撤销'),
+  }));
+  confirm.mockImplementationOnce(async () => {
+    for (const name of ['改名', '重名'])
+      await call('update --input ' + JSON.stringify({scene_id:target.scene_id, name}));
+    return true;
+  });
+  await expect(remove()).rejects.toThrow('重新核对');
+  confirm.mockImplementationOnce(async () => { revision = 'two'; return true; });
+  await expect(remove()).rejects.toThrow('重新核对');
+  expect(sessions.current(endpoint).scene_id).toBe(target.scene_id);
+  confirm.mockResolvedValue(true);
+  expect(JSON.parse(await remove())).toEqual({scene_id:target.scene_id,deleted:true});
+  await expect(remove()).rejects.toThrow();
+  expect(confirm).toHaveBeenCalledTimes(4);
+  expect(sessions.list(endpoint).map(row=>row.scene_id)).toEqual([main.scene_id,other.scene_id]);
+});
+
+it('preserves an unowned directory and refuses a switch during pending-send lookup', async () => {
+  const directory = await profile();
+  const main = await loadDesktopScene(directory, 'test');
+  const endpoint = 'https://example.org/chat';
+  const legacy = new ChatSessions(
+    directory,
+    main,
+    async () => false,
+    (value) => value,
+  );
+  const old = await legacy.create(endpoint, 'unowned');
+  let owner = 'A';
+  const sessions = new ChatSessions(
+    directory,
+    main,
+    async () => {
+      owner = 'B';
+      return false;
+    },
+    () => owner,
+  );
+  await sessions.load();
+  expect(sessions.list(endpoint)).toEqual([main]);
+  const target = await sessions.create(endpoint, 'new');
+  await expect(sessions.remove(endpoint, target.scene_id)).rejects.toThrow();
+  expect(sessions.list(endpoint)).toEqual([main]);
+  owner = 'A';
+  await sessions.load();
+  expect(sessions.list(endpoint)[1]).toEqual(target);
+  await legacy.load();
+  expect(legacy.list(endpoint)[1]).toEqual(old);
+});
+
+it('binds the scene directory, removal version and outbox to the same credential owner', async () => {
+  const directory = await profile();
+  const main = await loadDesktopScene(directory, 'test');
+  const endpoint = 'https://example.org/chat';
+  let owner = 'a';
+  const open = async () => {
+    const sessions = new ChatSessions(
+      directory,
+      main,
+      async () => owner === 'a',
+      () => owner,
+    );
+    await sessions.load();
+    return sessions;
+  };
+  const a = await open();
+  const { scene_id: id } = await a.create(endpoint, 'private title');
+  await expect(a.remove(endpoint, id)).rejects.toThrow();
+  owner = 'b';
+  expect.soft(a.current(endpoint).scene_id).toBe(main.scene_id);
+  const b = await open();
+  expect.soft(b.list(endpoint)).toEqual([main]);
+  expect.soft(b.removalVersion(endpoint, id, 'new')).toBeUndefined();
+  await expect.soft(b.rename(endpoint, id, 'changed')).rejects.toThrow();
+  await expect.soft(b.remove(endpoint, id)).rejects.toThrow();
+  await b.create(endpoint, 'another title');
+  owner = 'a';
+  expect(
+    (await open())
+      .list(endpoint)
+      .slice(1)
+      .map((s) => s.scene_meta.scene_label),
+  ).toEqual(['private title']);
+});
+
+it('checks the target outbox before asking and again before committing a scene removal', async () => {
+  const directory = await profile();
+  const main = await loadDesktopScene(directory, 'test');
+  const pending = new Set<string>();
+  const sessions = new ChatSessions(directory, main, async (endpoint, id) => {
+    expect(endpoint).toBe('owner');
+    return pending.has(id);
+  }, endpoint => endpoint);
+  const target = await sessions.create('owner', '待核对');
+  const other = await sessions.create('owner', '同一主体另一对话', false);
+  const original = await readFile(path.join(directory, 'chat-sessions.json'));
+  const approve = vi.fn(async () => true);
+  const changed = vi.fn();
+  const run = createSceneCommand(sessions, new MutationQueue().run, () => 'owner', changed, () => 'rev', approve);
+  const remove = () => run({endpoint:'owner',verb:'scene',args:'cli scene delete '+target.scene_id,sceneId:main.scene_id},new AbortController().signal);
+  pending.add(target.scene_id);
+  await expect(remove()).rejects.toThrow('未处理的消息');
+  expect(approve).not.toHaveBeenCalled();
+  pending.clear();
+  approve.mockImplementationOnce(async () => { pending.add(target.scene_id); return true; });
+  await expect(remove()).rejects.toThrow('未处理的消息');
+  expect(changed).not.toHaveBeenCalled();
+  expect(await readFile(path.join(directory, 'chat-sessions.json'))).toEqual(original);
+  pending.delete(target.scene_id);
+  pending.add(other.scene_id);
+  expect(JSON.parse(await remove())).toEqual({scene_id:target.scene_id,deleted:true});
+  expect(approve).toHaveBeenCalledTimes(2);
+  expect(sessions.list('owner').map(row=>row.scene_id)).toEqual([main.scene_id,other.scene_id]);
+});
+
+function createSceneCommand(sessions: ChatSessions,exclusive:MutationQueue['run'],endpoint:()=>string,changed:()=>void,revision:()=>string,confirm:()=>Promise<boolean>){
+ const scene=createSceneCapability(sessions,exclusive,endpoint,changed,()=>'',revision,confirm);
+ return (request:{endpoint:string;verb:string;args:string;sceneId:string},signal:AbortSignal)=>{
+ const prepared=scene.prepare({command:request.args});
+ if('help' in prepared) throw Error(prepared.help);
+ return prepared.execute({...request,signal,caller:'heart',generation:1,fullAccess:false});
+ };
+}

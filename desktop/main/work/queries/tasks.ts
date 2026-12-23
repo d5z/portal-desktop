@@ -232,6 +232,7 @@ export async function taskReadPage(
   const tasks = await taskReadStatuses(ctx, endpoint, items, data.results, { internal });
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
   const rank = {
+    review_permission: 0,
     answer_question: 0,
     check_dispatch: 1,
     inspect_blocker: 1,
@@ -325,6 +326,8 @@ export async function sceneProgress(
             branch: row.workspace?.branch,
             runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
             taskId: row.activeRun?.taskId || row.runIds.at(-1),
+            waitingApproval:
+              row.activeRun && runStatuses.get(row.activeRun.taskId)?.waitingApproval,
             status: row.activeRun
               ? recorded?.status ||
                 runStatuses.get(row.activeRun.taskId)?.status ||

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { t } from '../locales/portal';
 import type { SaveSettings, Snapshot } from '../../shared/types';
 import type { RegisterHandler } from '../app/ipc';
@@ -16,6 +17,11 @@ export function registerPortalIpc(options: {
   controller: PortalController;
   snapshot(): Snapshot;
   beforeSave(): void;
+  setCommands?(enabled: boolean): Promise<boolean>;
+  prepareWorkspace?(
+    choice: NonNullable<SaveSettings['workspaceSelection']>,
+    path: string,
+  ): Promise<(apply: () => Promise<void>, restore: () => Promise<void>) => Promise<void>>;
   afterSave(): void | Promise<void>;
   afterProfileChange?(): void | Promise<void>;
   prepareConnection?(input: SaveSettings): Promise<((saved: boolean) => Promise<void>) | undefined>;
@@ -68,22 +74,52 @@ export function registerPortalIpc(options: {
       };
     }
   };
-  const save = (input: SaveSettings, modelRequest?: typeof fetch, endpoint?: string) =>
+  const save = (
+    settings: SaveSettings | (() => SaveSettings),
+    modelRequest?: typeof fetch,
+    endpoint?: string,
+  ) =>
     exclusive(async () => {
       if (options.isQuitting?.()) throw new Error(t('quitting'));
       if (controller.recoveryBlocked) throw new Error(t('recoveryBlocked'));
       if (endpoint !== undefined && options.snapshot().settings.endpoint !== endpoint)
         throw new Error(t('connectFirst'));
+      const input = typeof settings === 'function' ? settings() : settings;
       if (input.subagentProfile) {
         await controller.save(input, modelRequest);
         await options.afterProfileChange?.();
         return options.snapshot();
       }
+      if (options.setCommands && typeof input.allowExec === 'boolean') {
+        const { settings: current, commandSavePending } = options.snapshot();
+        if (
+          (input.allowExec !== current.allowExec || (!input.allowExec && commandSavePending)) &&
+          isDeepStrictEqual(input, { ...current, allowExec: input.allowExec }) &&
+          (await options.setCommands(input.allowExec))
+        )
+          return options.snapshot();
+      }
+      const previous = input.workspaceSelection ? options.snapshot().settings : undefined;
+      if (
+        input.workspaceSelection &&
+        (!options.prepareWorkspace ||
+          input.connectionLink ||
+          input.subagentSetup ||
+          input.subagentInherit !== undefined ||
+          input.subagentEnabled !== undefined)
+      )
+        throw new Error(t('invalidSettings'));
+      const commitWorkspace = input.workspaceSelection
+        ? await options.prepareWorkspace!(input.workspaceSelection, input.workspace)
+        : undefined;
       const complete = await options.prepareConnection?.(input);
       let saved = false;
       try {
         options.beforeSave();
-        await controller.save(input, modelRequest);
+        const apply = () => controller.save(input, modelRequest);
+        if (commitWorkspace && previous)
+          await commitWorkspace(apply, () => controller.save(previous));
+        else await apply();
         saved = true;
       } finally {
         await complete?.(saved);
@@ -120,4 +156,13 @@ export function registerPortalIpc(options: {
       throw new Error(t('invalidComputerPermission'));
     return computerPermissions(permission);
   });
+  // Route the built-in executor switch through the same serialized save,
+  // cancellation and rollback path as the desktop capability setting.
+  return async (endpoint: string, enabled: boolean) => {
+    await save(
+      () => ({ ...options.snapshot().settings, subagentEnabled: enabled }),
+      undefined,
+      endpoint,
+    );
+  };
 }

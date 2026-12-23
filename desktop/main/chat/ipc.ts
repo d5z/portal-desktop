@@ -1,3 +1,4 @@
+import { permissionSubject } from '../portal/service-record';
 import { t } from '../locales/chat';
 import { sendDesktopEvent } from '../app/events';
 import { app, type BrowserWindow } from 'electron';
@@ -35,23 +36,37 @@ export function registerChatIpc(options: {
     window: getWindow,
     publishPluginEvent,
   } = options;
-  const taskSnapshot = async () => {
-    const endpoint = store.connection?.endpoint || '';
+  // Listing and detail reads share the same authorization, including credential
+  // changes at an unchanged endpoint during asynchronous ledger or log reads.
+  const readTaskScope = async () => {
+    const revision = store.connectionRevision;
+    const connection = store.connection;
+    const subject = connection && permissionSubject(connection);
+    const endpoint = connection?.endpoint || '';
     const settings = store.settings,
       phase = portal.state.phase,
       pid = portal.state.pid;
+    const current = () =>
+      revision === store.connectionRevision &&
+      endpoint === store.connection?.endpoint &&
+      subject === (store.connection && permissionSubject(store.connection)) &&
+      settings.portalConfigPath === store.settings.portalConfigPath &&
+      phase === portal.state.phase &&
+      pid === portal.state.pid;
     const subagent = await readSubagentState(
       portal.state.runtimePath || directory,
       pid,
       settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
       endpoint,
     );
-    const tasks = await sceneTasks.configure(subagent?.state_dir);
-    const current =
-      endpoint === store.connection?.endpoint &&
-      settings.portalConfigPath === store.settings.portalConfigPath &&
-      phase === portal.state.phase &&
-      pid === portal.state.pid;
+    const tasks = current()
+      ? await sceneTasks.configure(subagent?.state_dir, subject ?? undefined)
+      : [];
+    return { endpoint, current, tasks, subagent, phase, connection };
+  };
+  const taskSnapshot = async () => {
+    const { endpoint, current: isCurrent, tasks, subagent, phase } = await readTaskScope();
+    const current = isCurrent();
     return {
       endpoint,
       tasks: current ? tasks : [],
@@ -60,6 +75,7 @@ export function registerChatIpc(options: {
         ? {
             subagentConfigured: subagent.configured,
             subagentEnabled: subagent.enabled,
+            ...(subagent.disabledAt && { subagentDisabledAt: subagent.disabledAt }),
           }
         : {}),
     };
@@ -118,28 +134,20 @@ export function registerChatIpc(options: {
       !taskIds.every((id) => typeof id === 'string' && /^sub_[a-zA-Z0-9_-]{1,100}$/.test(id))
     )
       throw new Error(t('invalidSubagentTaskRequest'));
-    const pid = portal.state.pid;
-    const engine = await readSubagentState(
-      portal.state.runtimePath || directory,
-      pid,
-      store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
-      endpoint,
-    );
-    if (!engine) return [];
-    const available = await sceneTasks.configure(engine.state_dir);
-    const allowed = new Set(available.map((task) => task.id));
-    const connection = store.connection;
+    const { subagent, tasks, connection, current } = await readTaskScope();
+    if (!subagent || !current()) return [];
+    const allowed = new Set(tasks.map((task) => task.id));
     const details = await Promise.all(
       taskIds
         .filter((id) => allowed.has(id))
         .map((id) =>
-          readSubagentActivity(engine.state_dir, id, [
+          readSubagentActivity(subagent.state_dir, id, [
             connection?.token || '',
             connection?.relaySecret || '',
           ]),
         ),
     );
-    return endpoint === store.connection?.endpoint && pid === portal.state.pid ? details : [];
+    return current() ? details : [];
   };
   handle('beings:subagent-task-details', taskDetails);
   const recentHistory = new RecentChatHistory(proxy, () => store.connection);

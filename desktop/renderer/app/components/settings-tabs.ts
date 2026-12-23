@@ -12,6 +12,12 @@ export const baseSettingsTabs = localized(() => [
   },
   { id: 'models', label: t('models'), group: 'workspace', icon: 'settings-models' as const },
   {
+    id: 'permissions',
+    label: t('localPermissions'),
+    group: 'workspace',
+    icon: 'permission-shield' as const,
+  },
+  {
     id: 'appearance',
     label: t('appearanceReading'),
     group: 'workspace',

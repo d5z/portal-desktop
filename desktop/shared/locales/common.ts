@@ -1,6 +1,34 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  invalidComputerPermission: {
+    en: 'Invalid computer access permission.',
+    zh: '无效的电脑操作权限。',
+  },
+  scenePendingSends: {
+    en: 'This conversation has pending messages. Open it and resolve unsent or unconfirmed messages before removing it.',
+    zh: '此对话还有未处理的消息。请先回到原对话处理未发送或送达未确认的记录，再移除对话。',
+  },
+  deleteWorkRecords: { en: 'Delete {count} local Work records', zh: '删除 {count} 条本机记录' },
+  deleteOneWorkRecord: { en: 'Delete 1 local Work record', zh: '删除 1 条本机记录' },
+  workDeleteSummary: {
+    en: 'Delete {count} local Work records. This cannot be undone. Run sessions, delivery history and files are kept.',
+    zh: '删除 {count} 条本机事项记录，无法撤销。保留执行会话、交付记录和文件。',
+  },
+  removeGoalRecord: { en: 'Delete goal', zh: '删除目标' },
+  removeProjectRecord: { en: 'Delete project', zh: '删除项目' },
+  removeTaskRecord: { en: 'Delete task', zh: '删除任务' },
+  unlinkGoalRecord: { en: 'Keep and unlink from goal', zh: '保留并解除目标关联' },
+  unassignTaskRecord: { en: 'Keep and move to Unassigned', zh: '保留并移到未分配项目' },
+  moveChildRecord: { en: 'Move up one level', zh: '子任务上移一级' },
+  missingPrerequisite: {
+    en: 'Loses a prerequisite. Check automatic starts.',
+    zh: '前置任务将缺失，请检查自动启动设置',
+  },
+  workDeleteChanged: {
+    en: 'The connection, record or affected list changed. Refresh Work and review the deletion again.',
+    zh: '连接、记录或影响范围已变化，请刷新事项后重新核对删除清单。',
+  },
   mainChat: { en: 'Main chat', zh: '主对话' },
   requestTimeout: { en: 'The request timed out. Try again.', zh: '请求超时，请重试' },
   uploadInterrupted: { en: 'Upload canceled or connection lost', zh: '上传已取消或连接已中断' },
@@ -178,10 +206,6 @@ export const messages = {
     zh: '已超过任务截止时间，结果待核对。可重新查询，不会重新生成。',
   },
   image: { en: 'Image', zh: '图片' },
-  invalidComputerPermission: {
-    en: 'Invalid computer access permission.',
-    zh: '无效的电脑操作权限。',
-  },
   traceId: { en: 'Trace ID: {traceId}', zh: 'Trace ID：{traceId}' },
 } as const;
 

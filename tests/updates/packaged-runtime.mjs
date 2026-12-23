@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import { desktopExecutable } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
@@ -18,6 +19,7 @@ try {
   const installed = path.join(destination, path.relative(source, executable));
   const resources = process.platform === 'darwin' ? path.join(destination, 'Contents/Resources') : path.join(destination, 'resources');
   const fixture = path.join(directory, 'runtime.cjs');
+  await build({entryPoints:['desktop/shared/i18n.ts'],bundle:true,platform:'node',format:'cjs',outfile:path.join(directory,'i18n.cjs')});
   await cp(fileURLToPath(new URL('../fixtures/packaged-runtime.cjs', import.meta.url)), fixture);
   await cp(new URL('../fixtures/runtime-office.py', import.meta.url), path.join(directory, 'runtime-office.py'));
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PATH', 'NODE_PATH', 'NODE_OPTIONS'].includes(key.toUpperCase())));

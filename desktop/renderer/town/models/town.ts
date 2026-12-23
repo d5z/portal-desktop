@@ -131,6 +131,7 @@ export class TownModel extends Store {
     private onLiveChange: () => void = () => {},
     private hasChat: () => boolean = () => Boolean(this.scenes.being),
     onAuthOpen: () => void = () => {},
+    readonly localBeingName: (being: string) => string = (being) => being,
   ) {
     super();
     this.pairing = new TownPairing(
@@ -594,7 +595,6 @@ export class TownModel extends Store {
           this.localKit = library.kits.find((kit) => kit.name === this.localKit?.name);
         this.status = t('localKitManifest', {
           length: library.kits.length,
-          value: library.enabled ? t('portalKitsEnabled') : t('portalKitsDisabled'),
         });
       } else {
         const [result, auth] = await Promise.all([
@@ -833,6 +833,10 @@ export class TownModel extends Store {
     }
   }
   private readonly messages = new TownMessages(this, (data) => this.post(data));
+  get pendingPosts() {
+    return this.messages.pendingPosts;
+  }
+  readonly dismissPost = this.messages.refreshPending;
   readonly compose = this.messages.compose;
   readonly receiveContactDraft = this.messages.receiveContactDraft;
   readonly prepareContactDeclaration = this.messages.prepareContactDeclaration;
@@ -856,6 +860,7 @@ export class TownModel extends Store {
   get canSend() {
     return (
       !this.sendBusy &&
+      !(this.api.townSendReview && this.sendTarget?.reply?.recipientIsName) &&
       this.live?.phase === 'connected' &&
       Boolean(this.content.trim()) &&
       [...this.content].length <= this.sendLimit

@@ -36,7 +36,9 @@ export class WorkItems {
   readonly reviewDrafts = new Map<string, WorkCriterionReview>();
   readonly automationDrafts = new Map<string, WorkAutomationDraft>();
   private manualTaskDrafts = new Map<string, WorkItemFields>();
-  configure(endpoint: string) {
+  private draftStorageKey = '';
+  configure(scope: string) {
+    this.draftStorageKey = 'beings:work-drafts:' + scope;
     this.taskTextDrafts.clear();
     this.taskRequirementsDrafts.clear();
     this.answerDrafts.clear();
@@ -45,7 +47,7 @@ export class WorkItems {
     this.manualTaskDrafts.clear();
     try {
       this.manualTaskDrafts = new Map(
-        JSON.parse(globalThis.localStorage?.getItem('beings:work-drafts:' + endpoint) || '[]'),
+        JSON.parse(globalThis.localStorage?.getItem(this.draftStorageKey) || '[]'),
       );
     } catch {
       /* Local preferences may be unavailable during startup. */
@@ -103,7 +105,7 @@ export class WorkItems {
       { ...fields, expectedVersion },
     );
     if (endpoint === this.work.endpoint) {
-      if (editor?.draftKey) this.storeItemDraft(editor.draftKey);
+      if (editor?.draftKey && editor === this.work.itemEditor) this.storeItemDraft(editor.draftKey);
       await this.work.refresh({ changed: true });
       if (endpoint === this.work.endpoint && this.work.itemEditor === editor) {
         this.work.itemEditor = undefined;
@@ -193,7 +195,7 @@ export class WorkItems {
     if (fields) this.manualTaskDrafts.set(key, fields);
     else this.manualTaskDrafts.delete(key);
     globalThis.localStorage?.setItem(
-      'beings:work-drafts:' + this.work.endpoint,
+      this.draftStorageKey,
       JSON.stringify([...this.manualTaskDrafts]),
     );
   }

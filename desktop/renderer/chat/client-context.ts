@@ -1,3 +1,4 @@
+import { SceneQueueStore } from './runtime/queue';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { HistoryCache } from './history/history-cache';
 import { handleClientCommand } from './services/client-commands';
@@ -5,6 +6,7 @@ import { handleClientCommand } from './services/client-commands';
 // The sandboxed background window shares the desktop conversation’s origin and session.
 // No remote content, preload, credentials, or dependency on the visible window.
 Object.assign(window, {
+  hasSceneSends: SceneQueueStore.hasPending,
   async clientCommand(
     cacheScope: string,
     verb: string,

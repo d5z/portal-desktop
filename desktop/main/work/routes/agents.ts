@@ -19,19 +19,22 @@ export async function agentRequest(
   const [, id, action] = agent;
   if (!id && request.method === 'GET') {
     ctx.host.bridge?.invalidate();
-    const [snapshot, external] = await Promise.all([
+    const [snapshot, external, configured] = await Promise.all([
       ctx.host.readTasks(),
       ctx.host.bridge?.connections(),
+      ctx.host.internalExecutionEnabled?.(),
     ]);
-    const ready = !!snapshot.subagentReady;
+    const enabled = configured ?? snapshot.subagentEnabled ?? true;
+    const ready = enabled && !!snapshot.subagentReady;
     const internal: WorkAgentConnection = {
       id: 'internal',
       ...ctx.host.bridge?.permissionSettings('internal'),
       name: t('builtInSubagent'),
+      enabled,
       available: ready,
       canExecute: ready,
       ...(ctx.host.subagentModels && { capabilities: { models: true } }),
-      ...(ready ? {} : { diagnostic: 'unavailable', message: t('checkSubagent') }),
+      ...(ready || !enabled ? {} : { diagnostic: 'unavailable', message: t('checkSubagent') }),
     };
     return Response.json([internal, ...(external || [])], { headers });
   }
@@ -61,6 +64,12 @@ export async function agentRequest(
       (typeof body.enabled !== 'boolean' && !Object.hasOwn(body, 'permission'))
     )
       throw new AgentError(t('executionPermissionRequired'), 400);
+    if (id === 'internal' && typeof body.enabled === 'boolean') {
+      if (!ctx.host.setInternalExecution) throw new AgentError(t('connectionNotReady'), 503);
+      await ctx.host.setInternalExecution(runtime.endpoint, body.enabled);
+      ctx.host.onChanged?.(runtime.endpoint);
+      return Response.json({ id, enabled: body.enabled }, { headers });
+    }
     const saved = await ('permission' in body
       ? ctx.host.bridge.setPermission(id, body.permission)
       : ctx.host.bridge.setExecutionEnabled(id, body.enabled));

@@ -1,8 +1,7 @@
 import { t } from '../locales/work';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { writeWorkJson } from './persist';
+import { workStorageKey, writeWorkJson } from './persist';
 import type { WorkImportSelection } from '../../shared/work/types';
 
 /** Import choices belong to a Being; selecting a project never grants execution access. */
@@ -13,9 +12,10 @@ export class WorkImports {
     private directory: string,
     private projectAliases: () => Promise<Map<string, string>>,
     private checkNewTasks: (ids: string[]) => Promise<void>,
+    private readonly subject?: string,
   ) {}
   private file(endpoint: string) {
-    return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`);
+    return path.join(this.directory, `${workStorageKey(endpoint, this.subject)}.json`);
   }
   private accessFile<T>(operation: () => Promise<T>) {
     // Windows cannot replace a selection file while another request is reading it.

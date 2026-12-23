@@ -3,7 +3,7 @@ import type { ChatItem, ChatState, Message, RuntimeOptions } from '../models/cha
 import type { MessageScene } from '../../shared/models/chat-activity';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { createChatTransport } from '../runtime/transport';
-import { chatHistoryLimit } from '../../../shared/chat/history';
+import { chatHistoryLimit, directScopePrefix } from '../../../shared/chat/history';
 import { messageScene } from '../models/scenes';
 import {
   HistoryCache,
@@ -108,12 +108,14 @@ export function createHistorySync(
     if (!epochChecked || needsFullHistory || state.historyLoadFailed || lifetime.aborted)
       return null;
     const endpoint = state.params.get('history_scope');
-    if (
-      !endpoint ||
-      !cacheEndpoint.startsWith('loom:') ||
-      !cacheEndpoint.endsWith(`:${encodeURIComponent(endpoint)}`)
-    )
-      return null;
+    if (!endpoint) return null;
+    const linked =
+      cacheEndpoint.startsWith('loom:') &&
+      cacheEndpoint.endsWith(':' + encodeURIComponent(endpoint));
+    const direct =
+      cacheEndpoint.startsWith(directScopePrefix) &&
+      cacheEndpoint === state.params.get('delivery_scope');
+    if (!linked && !direct) return null;
     return new HistoryCache(endpoint, historyEpoch);
   }
 

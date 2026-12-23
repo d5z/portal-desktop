@@ -22,6 +22,8 @@ export interface WorkImportCatalog extends WorkImportSelection {
 }
 export interface WorkSnapshot extends SceneTaskSnapshot {
   workspace?: { directory: string; managedRoot: string };
+  connectionRevision?: string;
+  approvalRevision?: string;
   splits?: import('./split').WorkSplitView[];
   projects: WorkProject[];
   goals?: import('./domain').WorkGoal[];

@@ -234,7 +234,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
     await say('/work 给下一次活动列个草案。', async () => {
       const plan = { kind: 'goal', title: '社区活动准备', summary: '明确下次活动的准备工作', questions: [],
         criteria: ['包含明确可交付的准备事项'],
-        steps: planSteps.map(title => ({ title, instruction: '梳理现有信息并记录结果', executor: 'internal', after: 0 })) };
+        steps: planSteps.map(title => ({ title, instruction: '梳理现有信息并记录结果', executor: 'internal' })) };
       return '先确认草案范围。\n\n```work-plan\n' + JSON.stringify(plan) + '\n```';
     }, '先确认草案范围。');
     const proposal = chat.getByRole('region', { name: 'Being 工作计划' }).last();
@@ -249,6 +249,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
     bookModel.respond = async (wire, scene) => {
       assert.equal(scene, 'scene-main');
       assert.match(wire, /【纳入的任务】[\s\S]+汇总旧活动名单[\s\S]+【未纳入的任务】[\s\S]+制作报名流程说明/);
+      assert.match(wire, /汇总旧活动名单｜内置 Subagent｜未指定依赖/);
       assert.match(wire, /复用已有事项/);
       assert.match(wire, /先建成待办，等我确认后再开工/);
       const splitRef = /社区活动准备 → ([a-f0-9]{24})/.exec(wire)?.[1];

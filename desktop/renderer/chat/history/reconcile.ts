@@ -2,7 +2,7 @@ import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
-import { messageScene, stripSceneTransition } from '../models/scenes';
+import { messageScene, sameDeliveryScene, stripSceneTransition } from '../models/scenes';
 import { beingReplyBody, savedReplyFor, streamCompletion } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { imageMessageId } from '../../../shared/chat/content';
@@ -11,7 +11,8 @@ import { stripClientMessageContext } from '../services/local-file-context';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { normalizeHistoryRows, type HistoryMessage } from './history-cache';
 
-export type MarkerScene = MessageScene & { historySeq?: number; createdAt?: number };
+export type MarkerScene = MessageScene &
+  Pick<Message, 'historySeq' | 'createdAt' | 'persistedStreamId'>;
 // History markers describe an autonomous breath transition; render them as a
 // separator so SBS activity is visible without pretending it was a chat bubble.
 export function isHistoryMarker(m: HistoryMessage) {
@@ -116,6 +117,7 @@ export function historyIdentity(message: HistoryMessage, scene = messageScene(me
       message.from === 'final' || message.from === 'partial' || message.from === 'act_talk'
         ? message.from
         : undefined,
+    persistedStreamId: message.stream_id,
     historySeq: Number(message.seq) || undefined,
     attachmentRef: message.attachmentRef,
     imageSource: message.imageSource,
@@ -480,7 +482,7 @@ export function createHistoryReconciler(
         index > localIndex &&
         item.kind === 'message' &&
         !!item.historySeq &&
-        !item.persistedStreamId &&
+        (!item.persistedStreamId || item.persistedStreamId === message.replyStreamId) &&
         item.role === role &&
         matchesEcho(message, item, texts, normalizeEcho(item.text, role)),
     );
@@ -565,6 +567,7 @@ export function createHistoryReconciler(
       message.attachmentRef = history.attachmentRef;
       options.onUserTextChanged(message);
     }
+    if (history.persistedStreamId) message.persistedStreamId = history.persistedStreamId;
     if (history.connectorRecords) {
       const records = new Map<string, ChatConnectorRecord>();
       for (const record of history.connectorRecords) records.set(record.key, record);
@@ -676,6 +679,7 @@ export function createHistoryReconciler(
             item.kind === 'message' &&
             item.role === 'user' &&
             !item.historySeq &&
+            !item.queued &&
             echoScenesMatch(item, scene) &&
             !!item.attachmentViews?.some((view) => ids.includes(view.message_id)),
         );
@@ -707,6 +711,10 @@ export function createHistoryReconciler(
           !echo.message.historySeq &&
           state.items.includes(echo.message) &&
           echo.role === role &&
+          (!history.persistedStreamId ||
+            !echo.message.replyStreamId ||
+            history.persistedStreamId === echo.message.replyStreamId) &&
+          echo.texts.includes(t) &&
           // Full rebuilds also revisit old identical user text. It cannot confirm a
           // submission made after that history cursor was already observed.
           (role !== 'user' || !history.historySeq || history.historySeq > echo.historyFloor),
@@ -716,7 +724,11 @@ export function createHistoryReconciler(
     );
     // A progress update and the final answer can legitimately have equal text.
     candidates.sort((a, b) => Number(!!a.echo.message.interim) - Number(!!b.echo.message.interim));
-    const exact = candidates.find(({ echo }) => echoScenesMatch(scene, echo.message));
+    const exact = candidates.find(({ echo }) =>
+      role === 'user' && (echo.message.attachmentViews?.length || messageReferences(text).length)
+        ? sameDeliveryScene(scene, echo.message)
+        : echoScenesMatch(scene, echo.message),
+    );
     let match = exact;
     // Older Heart versions echo just the caption. Only bind a new row to one
     // recent, submitted image in this room. An explicit reference always wins.
@@ -753,6 +765,10 @@ export function createHistoryReconciler(
     if (!match) return false;
     const { echo, index } = match;
     if (scene.sceneId && !echo.message.sceneId) Object.assign(echo.message, scene);
+    if (role === 'user' && echo.message.attachmentViews?.length) {
+      echo.message.text = visibleMessageText(role, text);
+      options.onUserTextChanged(echo.message);
+    }
     applyHistoryIdentity(echo.message, history);
     changed();
     localEchoes.splice(index, 1);

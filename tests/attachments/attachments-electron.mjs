@@ -6,13 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import {_electron as electron} from 'playwright';
 const directory=await mkdtemp(path.join(os.tmpdir(),'town-attachments-'));
+const loseReceipt=process.argv.includes('--lost-receipt');
 let application;
-try {
+validation: try {
   await standaloneChat(directory);
   await build({stdin:{loader:'ts',resolveDir:process.cwd(),contents:`
     import {app, protocol, BrowserWindow, session, net} from 'electron';
     import {createServer} from 'node:http';
     import {AttachmentDownloads} from './desktop/main/chat/downloads';
+    import {deliveryScope} from './desktop/main/portal/service-record';
     import {ChatProxy} from './desktop/main/chat/proxy';
     import {registerLocalProtocol} from './tests/support/chat-protocol';
     app.setPath('userData',${JSON.stringify(path.join(directory,'profile'))});
@@ -32,8 +34,8 @@ try {
       });
       await new Promise(resolve=>objectServer.listen(0,'127.0.0.1',resolve));objectServer.unref();
       const objectOrigin='http://127.0.0.1:'+objectServer.address().port;
-      let delivery='pending', created=false, done=false;
-      globalThis.fixture={sends,history,files,downloads,prepared:()=>created,finish:()=>{done=true;},
+      let delivery='pending', created=false, done=false, failed=false;
+      globalThis.fixture={delivery:()=>delivery,sends,history,files,downloads,prepared:()=>created,fail:()=>failed=true,finish:()=>{failed=false;done=true;},
         streaming:()=>!!textStream, completeImage:()=>{generationComplete=true;},
         event:(event,data)=>{liveEvents.push({seq:liveEvents.length+1,event,data});textStream.enqueue(new TextEncoder().encode('event: '+event+'\\ndata: '+JSON.stringify(data)+'\\n\\n'));},
         end:()=>{textStream.close();textStream=undefined;}};
@@ -73,11 +75,11 @@ try {
         if(p.endsWith('/api/history'))return Response.json({messages:history});
         if(p.endsWith('/api/stream/active'))return textStream ? Response.json({stream_id:'probe',scene_id:'room',origin:'human',finished:false,next_seq:liveEvents.length+1,events:liveEvents}) : new Response(null,{status:204});
         if(p.endsWith('/api/chat/stream')){
-          const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message??b.content.find(part=>part.type==='text')?.text??'',scene_meta:b.scene_meta,scene_id:'room',at:new Date().toISOString()});
-          if(history.at(-1).content==='仅回传图片说明'){
-            delete history.at(-1).scene_meta;
-            history.push({seq:history.length+1,role:'being',content:'已收到图片说明',scene_id:'room',at:new Date().toISOString()});
-          }
+          const b=JSON.parse(init.body);sends.push(b);
+          if(${loseReceipt}) return new Response(new ReadableStream({
+            start(controller){setTimeout(()=>controller.error(new Error('lost before first event')),350);}
+          }),{headers:{'Content-Type':'text/event-stream'}});
+          history.push({seq:history.length+1,role:'user',content:b.message,scene_id:'room',at:new Date().toISOString()});
           if(b.message!=='监听流式回复')return Response.json({}, {status:202});
           return new Response(new ReadableStream({start(controller){textStream=controller;globalThis.fixture.event('meta',{stream_id:'probe',scene_id:'room'});}}),{headers:{'Content-Type':'text/event-stream'}});
         }
@@ -89,7 +91,7 @@ try {
       const window=new BrowserWindow({width:1100,height:1000,show:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
       window.webContents.on('will-navigate', event => event.preventDefault());
       window.webContents.on('will-frame-navigate', event => event.preventDefault());
-      await window.loadURL('beings://chat/?scene_id=room&scene_label='+encodeURIComponent('附件测试')+'&history_scope='+encodeURIComponent(connection.endpoint));
+      await window.loadURL('beings://chat/?scene_id=room&scene_label='+encodeURIComponent('附件测试')+'&history_scope='+encodeURIComponent(connection.endpoint)+'&delivery_scope='+encodeURIComponent(deliveryScope(connection)));
     });
   `},bundle:true,platform:'node',external:['electron'],outfile:path.join(directory,'main.cjs')});
   application=await electron.launch({args:[path.join(directory,'main.cjs')]});
@@ -117,6 +119,52 @@ try {
   await page.getByRole('menuitem',{name:/上传附件/}).click();
   await (await choosing).setFiles([imageFile,sampleFile,otherFile]);
   await page.locator('#input').fill('请分析附件');await page.locator('#send-btn').click();
+  if(loseReceipt){
+    await application.evaluate(async()=>{
+      const fixture=globalThis.fixture;
+      fixture.finish();
+      const deadline=Date.now()+30000;
+      while(fixture.delivery()!=='unknown'){
+        if(Date.now()>deadline) throw new Error('Missing unknown attachment status: '+fixture.delivery());
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
+    });
+    const pendingRow=page.locator('.composer-queue-item').filter({hasText:'请分析附件'});
+    await pendingRow.getByText('送达未确认',{exact:true}).waitFor();
+    await pendingRow.getByRole('button',{name:/移除待发记录/}).and(page.locator(':enabled')).waitFor();
+    await page.reload();
+    await pendingRow.waitFor();
+    const countRequests=()=>application.evaluate(()=>[globalThis.fixture.sends.length,globalThis.fixture.files.length]);
+    assert.deepEqual(await countRequests(),[1,2]);
+    await application.close();
+    application=await electron.launch({args:[path.join(directory,'main.cjs')]});
+    const restored=await application.firstWindow();
+    await restored.waitForFunction(()=>performance.getEntriesByName('loom:ready').length>0);
+    await restored.locator('.composer-queue-item').filter({hasText:'请分析附件'}).waitFor();
+    const saved=await restored.evaluate(async()=>{
+      const db=await new Promise(resolve=>{
+        const request=indexedDB.open('portal-scene-outbox');
+        request.onsuccess=()=>resolve(request.result);
+      });
+      const rows=await new Promise(resolve=>{
+        const request=db.transaction('sends').objectStore('sends').getAll();
+        request.onsuccess=()=>resolve(request.result);
+      });
+      db.close();
+      return Promise.all(rows.map(async row=>({
+        text:row.text,scene:row.scene.sceneId,phase:row.phase,delivery:row.attachment.delivery,
+        hashes:await Promise.all(row.files.map(async file=>Array.from(new Uint8Array(
+          await crypto.subtle.digest('SHA-256',await file.blob.arrayBuffer())
+        ))))
+      })));
+    });
+    const {createHash}=await import('node:crypto');
+    const hashes=await Promise.all([sampleFile,imageFile].map(async file=>Array.from(createHash('sha256').update(await readFile(file)).digest())));
+    assert.deepEqual(saved,[{text:'请分析附件',scene:'room',phase:'sending',delivery:'unknown',hashes}]);
+    assert.deepEqual(await countRequests(),[0,0]);
+    console.log('PASS lost attachment receipt keeps text, scene and both files byte-for-byte after reload and restart with no replay');
+    break validation;
+  }
   const pending = page.getByRole('list',{name:/待发送消息/});
   const pendingRow = pending.getByRole('listitem',{name:/请分析附件/});
   const progress = pendingRow.getByRole('status');

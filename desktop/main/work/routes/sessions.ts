@@ -20,6 +20,7 @@ import {
   continueNative,
   followUpMessage,
 } from '../runs/continuation';
+import { internalLaunches } from '../permissions';
 import { portalRequest } from '../portal';
 import { workModelSelection } from '../model-selection';
 import { executionDirectory, launchNativeSession, startSession } from '../runs/sessions';
@@ -230,7 +231,11 @@ export async function subagentRequest(
       'run.start-session',
       undefined,
       input,
-      (submission) => startSession(ctx, runtime, input, request.signal, headers, { submission }),
+      (submission) =>
+        startSession(ctx, runtime, input, request.signal, headers, {
+          submission,
+          submissionId: internalLaunches.get(request)?.submissionId,
+        }),
     );
   }
   if (!id && request.method === 'GET') {
@@ -242,7 +247,10 @@ export async function subagentRequest(
   }
   if (request.method !== 'POST' || !id || !action)
     return new Response(null, { status: 405, headers });
-  const input = id.startsWith('agent_') && action === 'cancel' ? {} : await request.json();
+  const input =
+    action === 'pause' || (id.startsWith('agent_') && action === 'cancel')
+      ? {}
+      : await request.json();
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new AgentError(t('commandJsonRequired'), 400);
   const submit = async (submission?: RunSubmission) => {
@@ -269,6 +277,33 @@ export async function subagentRequest(
       );
       if (error) throw new AgentError(error, 400);
     }
+    if (action === 'pause') {
+      if (
+        task.executor ||
+        !task.canMoveWorkspace ||
+        !(task.status === 'running' || task.waitingApproval)
+      )
+        throw new AgentError(t('taskMoveChanged'), 409);
+      return portalRequest(ctx, runtime, url.pathname, {}, request.signal, headers);
+    }
+    // Only the desktop picker can supply the local engine's directory binding.
+    if (Object.hasOwn(input ?? {}, 'relocation')) throw new AgentError(t('invalidWorkdir'), 400);
+    const move = input?.workspaceChoice;
+    if (
+      move !== undefined &&
+      (action !== 'messages' ||
+        task.executor ||
+        !task.canMoveWorkspace ||
+        task.status !== 'interrupted' ||
+        typeof move !== 'string' ||
+        typeof input.message !== 'string' ||
+        !input.message.trim() ||
+        Object.keys(input).some(
+          (key) => key !== 'workspaceChoice' && key !== 'message' && key !== 'scene_id',
+        ) ||
+        tasks.some((row) => row.parentTaskId === task.id))
+    )
+      throw new AgentError(t('taskMoveChanged'), 409);
     let questionId: string | undefined;
     if (action === 'messages' || action === 'retry') {
       if (input?.question_id !== undefined) {
@@ -366,6 +401,14 @@ export async function subagentRequest(
         if (action === 'messages' && typeof input.message === 'string')
           input.message = followUpMessage(input.message, answers);
         if (deferContinuationCallback(owner)) input.defer_callback = true;
+        if (move !== undefined) {
+          if (owner && (owner.stage === 'done' || owner.stage === 'cancelled' || owner.workspace))
+            throw new AgentError(t('taskMoveChanged'), 409);
+          const relocation = ctx.host.takeTaskWorkspace?.(task.id, move);
+          if (!relocation) throw new AgentError(t('taskMoveChanged'), 409);
+          delete input.workspaceChoice;
+          input.relocation = relocation;
+        }
         const response = await portalRequest(
           ctx,
           runtime,

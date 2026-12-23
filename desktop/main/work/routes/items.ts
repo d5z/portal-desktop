@@ -2,7 +2,7 @@ import { t } from '../../locales/work';
 import { rootTaskId } from '../queries/tasks';
 import { pluginWorkQuestion } from '../plugin-views';
 import { randomUUID } from 'node:crypto';
-import { constants, copyFile, realpath, stat } from 'node:fs/promises';
+import { writeFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import { localFileReference } from '../../../shared/files/local';
@@ -23,16 +23,21 @@ import {
   type WorkStage,
 } from '../../../shared/work/domain';
 import { directoryProject } from '../../agent-bridge/project-identity';
-import { archiveWorkDelivery, compareWorkFiles, workDeliveryFileLimit } from '../deliveries';
+import {
+  verifiedDelivery,
+  archiveWorkDelivery,
+  compareWorkFiles,
+  workDeliveryFileLimit,
+} from '../deliveries';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker, setWorkStage, supplementWorkDelivery } from '../execution';
 import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
-import { checkClose, activeRunRoots, requireWorkPrerequisites } from '../runs/lifecycle';
+import { checkClose, requireWorkPrerequisites } from '../runs/lifecycle';
 import { applyAutomation } from '../runs/automation';
 import { runGroupRequest } from './groups';
-import { deletionBlocked, removeItems } from './projects';
+import { deleteWorkRecord } from './deletion';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
 import { savePlan } from './plan';
@@ -60,22 +65,7 @@ export async function itemRequest(
   const query = new URL(request.url).searchParams;
   const overview = query.get('view') === 'overview';
   if (id?.startsWith('work_') && !action && request.method === 'DELETE') {
-    const item = (await ctx.items.read(endpoint)).items.find((row) => row.id === id);
-    if (!item) throw new AgentError(t('workItemNotFound'), 404);
-    const nativeIds = item.runIds.filter((run) => run.startsWith('agent_'));
-    const [internal, native] = await Promise.all([
-      item.runIds.some((run) => run.startsWith('sub_')) ? ctx.host.readTasks() : undefined,
-      nativeIds.length ? ctx.host.bridge?.snapshot(nativeIds) : undefined,
-    ]);
-    const activeRuns = activeRunRoots([...(internal?.tasks || []), ...(native?.tasks || [])]);
-    await ctx.updateRequest(endpoint, request, (current) => {
-      const saved = current.items.find((row) => row.id === id);
-      if (!saved) throw new AgentError(t('workItemNotFound'), 404);
-      if (deletionBlocked(ctx, endpoint, saved, current, activeRuns))
-        throw new AgentError(t('waitBeforeDeleting'), 409);
-      removeItems(current, [saved]);
-    });
-    return Response.json({ id }, { headers });
+    return deleteWorkRecord(ctx, request, endpoint, { kind: 'item', id, cascade: false }, headers);
   }
   if (id === 'plan' && request.method === 'POST') return savePlan(ctx, request, endpoint, headers);
   if (id === 'order' && request.method === 'POST') {
@@ -413,6 +403,7 @@ export async function itemRequest(
         const deliveryPlan = latest.planVersion ?? workReviewExecution(owner)?.planVersion ?? 1;
         if ((input.deliveryPlanVersion ?? input.expectedVersion) !== deliveryPlan)
           throw new AgentError(t('deliveryVersionMismatch'), 409);
+        for (const file of latest.files || []) await verifiedDelivery(file);
         await checkClose(ctx, endpoint, [owner], 'done', state, true);
         setWorkStage(owner, 'done', {
           resultId: latest.id,
@@ -455,7 +446,7 @@ export async function itemRequest(
     const { name, ext } = path.parse(file.source);
     const target = path.join(folder, name + '.v' + run.deliveryVersion + ext);
     ctx.checkRequest(endpoint, request.signal);
-    await copyFile(file.path, target, constants.COPYFILE_EXCL).catch((error) => {
+    await writeFile(target, await verifiedDelivery(file), { flag: 'wx' }).catch((error) => {
       if (error.code === 'EEXIST') throw new AgentError(t('versionCopyExists'), 409);
       throw error;
     });

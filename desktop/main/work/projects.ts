@@ -1,10 +1,10 @@
 import { t } from '../locales/work';
 import { codexDirectoryProjectId, directoryProject } from '../agent-bridge/project-identity';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { access, constants, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Workspaces } from './workspaces';
-import { writeWorkJson } from './persist';
+import { workStorageKey, writeWorkJson } from './persist';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkProjectRules } from '../../shared/work/domain';
 import { AgentError } from '../agent-bridge/protocol';
@@ -46,7 +46,7 @@ async function projectDirectory(value: unknown) {
   return directory;
 }
 
-export async function prepareWorkProjectDirectory(value: unknown, create: boolean) {
+async function projectTarget(value: unknown, create: boolean) {
   if (typeof value !== 'string' || !path.isAbsolute(value))
     throw new AgentError(t('absoluteProjectPath'), 400);
   if (!create) return { directory: await projectDirectory(value), create: false };
@@ -63,12 +63,44 @@ export async function prepareWorkProjectDirectory(value: unknown, create: boolea
   return { directory: path.join(parent, path.basename(target)), create: true };
 }
 
-export async function resolveExecutionDirectory(value: string) {
+export async function prepareWorkProjectDirectory(
+  value: unknown,
+  create: boolean,
+  current: () => void,
+) {
+  const target = await projectTarget(value, create);
+  const identity = async (folder: string) => {
+    const info = await stat(folder, { bigint: true });
+    if (!info.isDirectory() || !info.ino) throw new AgentError(t('projectDirectoryChanged'), 409);
+    return [info.dev, info.ino, info.birthtimeNs].join(':');
+  };
+  const folder = target.create ? path.dirname(target.directory) : target.directory;
+  const object = await identity(folder);
+  return {
+    ...target,
+    current,
+    review: undefined as RegistrationReview | undefined,
+    object,
+    createdObject: () => identity(target.directory),
+    async check() {
+      const next = await projectTarget(value, create);
+      if (
+        next.directory !== target.directory ||
+        next.create !== target.create ||
+        (await identity(folder)) !== object
+      )
+        throw new AgentError(t('projectDirectoryChanged'), 409);
+      current();
+    },
+  };
+}
+
+export async function resolveExecutionDirectory(value: string, write = false) {
   if (!path.isAbsolute(value)) throw new AgentError(t('absoluteWorkdir'), 400);
   try {
     const directory = await realpath(value);
     if (!(await stat(directory)).isDirectory()) throw new AgentError(t('workdirNotFolder'), 400);
-    await access(directory, constants.R_OK | constants.W_OK | constants.X_OK);
+    await access(directory, constants.R_OK | constants.X_OK | (write ? constants.W_OK : 0));
     return directory;
   } catch (error) {
     if (error instanceof AgentError) throw error;
@@ -81,22 +113,53 @@ export async function resolveExecutionDirectory(value: string) {
   }
 }
 
+type Registration = { id: string; attach: boolean; scope: string; project: string };
+type RegistrationReview = {
+  submission: object;
+  attach: boolean;
+  request: string;
+  previous: string;
+  remember: boolean;
+};
 type PreparedProjectDirectory = Awaited<ReturnType<typeof prepareWorkProjectDirectory>>;
+
+function projectVersion(project?: WorkProject) {
+  return JSON.stringify(
+    (project && [
+      project.id,
+      project.createdAt,
+      project.directory,
+      project.name,
+      project.goalId,
+      project.executor,
+      project.nativeId,
+    ]) ||
+      null,
+  );
+}
+
+function checkProject(prepared: PreparedProjectDirectory | undefined, project?: WorkProject) {
+  if (prepared?.review && prepared.review.previous !== projectVersion(project))
+    throw new AgentError(t('projectDirectoryChanged'), 409);
+}
 
 /** Work projects belong to one Being. Imported project metadata carries no directory permission. */
 export class WorkProjects {
   private readonly folders: Workspaces;
   private writing: Promise<unknown> = Promise.resolve();
+  // A submission can retrieve its completed registration, never repeat a write.
+  private receipts = new WeakMap<object, Set<string>>();
   constructor(
     private directory: string,
     private onSaved?: (endpoint: string) => void,
     private workData?: (endpoint: string) => Promise<WorkData>,
     readonly workspace: () => string = () => path.dirname(directory),
+    private readonly subject?: string,
   ) {
     this.folders = new Workspaces(path.join(directory, 'workspaces.json'), workspace);
   }
   private profile(endpoint: string) {
-    return createHash('sha256').update(endpoint).digest('hex');
+    return workStorageKey(endpoint, this.subject);
   }
   private file(endpoint: string) {
     return path.join(this.directory, `${this.profile(endpoint)}.json`);
@@ -167,7 +230,14 @@ export class WorkProjects {
   private requireProjectDirectory(directory: string) {
     if (this.isManagedDirectory(directory)) throw new AgentError(t('managedFolder'), 403);
   }
-  async list(endpoint: string, data?: WorkData): Promise<WorkProject[]> {
+  list(endpoint: string, data?: WorkData) {
+    return this.read(endpoint, data);
+  }
+  private async read(
+    endpoint: string,
+    data?: WorkData,
+    grants?: Map<string, Registration>,
+  ): Promise<WorkProject[]> {
     try {
       const value: unknown = JSON.parse(await readFile(this.file(endpoint), 'utf8'));
       if (
@@ -186,7 +256,12 @@ export class WorkProjects {
       data ??= await this.workData?.(endpoint);
       const removed = new Set(data?.removedProjects?.map((project) => project.id));
       const removedGoals = new Set(data?.removedGoalIds);
-      return (value as WorkProject[])
+      return (value as (WorkProject & { registration?: Registration })[])
+        .map(({ registration, ...project }) => {
+          if (grants && registration?.id && registration.project === projectVersion(project))
+            grants.set(project.id, registration);
+          return project;
+        })
         .filter((project) => !removed.has(project.id))
         .map((project) =>
           namedWorkProject(
@@ -200,6 +275,70 @@ export class WorkProjects {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
+  }
+  async registration(
+    endpoint: string,
+    prepared: PreparedProjectDirectory,
+    submission: object,
+    projectId: string,
+    name: string,
+    goalId: string | undefined,
+    workspace?: string,
+  ) {
+    const attach = !!projectId;
+    const request = JSON.stringify([
+      endpoint,
+      this.subject,
+      workspace,
+      attach,
+      projectId,
+      name,
+      goalId,
+      prepared.directory,
+    ]);
+    return this.transaction(endpoint, async (projects, _data, grants) => {
+      const project = projects.find((p) =>
+        attach
+          ? p.id === projectId
+          : p.directory && workDirectoryKey(p.directory) === workDirectoryKey(prepared.directory),
+      );
+      if (attach && !project) throw new AgentError(t('projectNotSynced'), 404);
+      const previous = projectVersion(project);
+      prepared.review = { submission, attach, request, previous, remember: false };
+      const scope = workStorageKey(JSON.stringify([request, previous, prepared.object]));
+      const reused =
+        !prepared.create &&
+        project &&
+        (this.receipts.get(submission)?.has(scope) || grants.get(project.id)?.scope === scope);
+      if (reused) await prepared.check();
+      return { project, reused };
+    });
+  }
+  projectGrants(endpoint: string) {
+    return this.transaction(endpoint, (projects, _data, grants) =>
+      projects.flatMap((project) => {
+        const grant = grants.get(project.id);
+        return grant && grant.project === projectVersion(project)
+          ? [
+              {
+                id: grant.id,
+                name: project.name,
+                directory: project.directory,
+                goalId: project.goalId,
+                attach: grant.attach,
+              },
+            ]
+          : [];
+      }),
+    );
+  }
+  revokeProjectGrant(endpoint: string, id: string, current: () => void) {
+    return this.transaction(endpoint, async (projects, _data, grants) => {
+      const entry = Array.from(grants).find(([, grant]) => grant.id === id);
+      if (!entry) throw new AgentError(t('projectDirectoryChanged'), 409);
+      grants.delete(entry[0]);
+      await this.save(endpoint, projects, grants, current);
+    });
   }
   async registered(endpoint: string) {
     return (await this.list(endpoint)).filter((project) => !project.executor);
@@ -220,35 +359,41 @@ export class WorkProjects {
       prepared?.directory ??
       (value?.directory === undefined ? '' : await projectDirectory(value.directory));
     this.requireProjectDirectory(directory);
-    return this.update(endpoint, async (projects, data) => {
-      if (goalId && data?.removedGoalIds?.includes(goalId))
-        throw new AgentError(t('goalNotFound'), 404);
-      const existing =
-        directory &&
-        projects.find(
-          (project) =>
-            project.directory &&
-            workDirectoryKey(project.directory) === workDirectoryKey(directory),
-        );
-      if (existing) {
-        if (goalId && existing.goalId && existing.goalId !== goalId)
-          throw new AgentError(t('projectAlreadyLinked'), 409);
-        if (goalId) existing.goalId = goalId;
-        delete existing.executor;
-        delete existing.nativeId;
-        return existing;
-      }
-      if (prepared?.create) await mkdir(directory);
-      const project = {
-        id: existingId || `proj_${randomUUID()}`,
-        name: name || path.basename(directory) || directory,
-        directory,
-        createdAt: Date.now(),
-        goalId,
-      };
-      projects.push(project);
-      return project;
-    });
+    return this.update(
+      endpoint,
+      async (projects, data) => {
+        await prepared?.check();
+        if (goalId && data?.removedGoalIds?.includes(goalId))
+          throw new AgentError(t('goalNotFound'), 404);
+        const existing =
+          directory &&
+          projects.find(
+            (project) =>
+              project.directory &&
+              workDirectoryKey(project.directory) === workDirectoryKey(directory),
+          );
+        checkProject(prepared, existing || undefined);
+        if (existing) {
+          if (goalId && existing.goalId && existing.goalId !== goalId)
+            throw new AgentError(t('projectAlreadyLinked'), 409);
+          if (goalId) existing.goalId = goalId;
+          delete existing.executor;
+          delete existing.nativeId;
+          return existing;
+        }
+        if (prepared?.create) await mkdir(directory);
+        const project = {
+          id: existingId || `proj_${randomUUID()}`,
+          name: name || path.basename(directory) || directory,
+          directory,
+          createdAt: Date.now(),
+          goalId,
+        };
+        projects.push(project);
+        return project;
+      },
+      prepared,
+    );
   }
   async attachDirectory(
     endpoint: string,
@@ -258,22 +403,28 @@ export class WorkProjects {
   ) {
     const directory = prepared?.directory ?? (await projectDirectory(input));
     this.requireProjectDirectory(directory);
-    return this.update(endpoint, async (projects) => {
-      const project = projects.find((row) => row.id === id);
-      if (!project) throw new AgentError(t('projectNotSynced'), 404);
-      const key = workDirectoryKey(directory);
-      if (project.directory && workDirectoryKey(project.directory) !== key)
-        throw new AgentError(t('projectAlreadyHasFolder'), 409);
-      if (
-        projects.some(
-          (row) => row.id !== id && row.directory && workDirectoryKey(row.directory) === key,
+    return this.update(
+      endpoint,
+      async (projects) => {
+        await prepared?.check();
+        const project = projects.find((row) => row.id === id);
+        checkProject(prepared, project);
+        if (!project) throw new AgentError(t('projectNotSynced'), 404);
+        const key = workDirectoryKey(directory);
+        if (project.directory && workDirectoryKey(project.directory) !== key)
+          throw new AgentError(t('projectAlreadyHasFolder'), 409);
+        if (
+          projects.some(
+            (row) => row.id !== id && row.directory && workDirectoryKey(row.directory) === key,
+          )
         )
-      )
-        throw new AgentError(t('folderAlreadyLinked'), 409);
-      if (prepared?.create && !project.directory) await mkdir(directory);
-      project.directory = directory;
-      return project;
-    });
+          throw new AgentError(t('folderAlreadyLinked'), 409);
+        if (prepared?.create && !project.directory) await mkdir(directory);
+        project.directory = directory;
+        return project;
+      },
+      prepared,
+    );
   }
   setGoal(endpoint: string, project: WorkProject, goalId: string, expectedGoalId?: string) {
     return this.update(endpoint, (projects, data) => {
@@ -337,20 +488,69 @@ export class WorkProjects {
     endpoint: string,
     operation: (projects: WorkProject[], data?: WorkData) => T | Promise<T>,
   ) {
+    return this.transaction(endpoint, operation);
+  }
+  private transaction<T>(
+    endpoint: string,
+    operation: (
+      projects: WorkProject[],
+      data: WorkData | undefined,
+      grants: Map<string, Registration>,
+    ) => T | Promise<T>,
+  ) {
     const saved = this.writing.then(async () => {
       const data = await this.workData?.(endpoint);
-      return operation(await this.list(endpoint, data), data);
+      const grants = new Map<string, Registration>();
+      return operation(await this.read(endpoint, data, grants), data, grants);
     });
     this.writing = saved.catch(() => {});
     return saved;
   }
-  private update<T>(
+  private save(
+    endpoint: string,
+    projects: WorkProject[],
+    grants: Map<string, Registration>,
+    current?: () => void,
+  ) {
+    return writeWorkJson(
+      this.file(endpoint),
+      projects.map((project) => {
+        const grant = grants.get(project.id);
+        return {
+          ...project,
+          registration: grant?.project === projectVersion(project) ? grant : undefined,
+        };
+      }),
+      current,
+    );
+  }
+  private update<T extends WorkProject | void>(
     endpoint: string,
     change: (projects: WorkProject[], data?: WorkData) => T | Promise<T>,
+    prepared?: PreparedProjectDirectory,
   ) {
-    return this.withProjects(endpoint, async (projects, data) => {
+    return this.transaction(endpoint, async (projects, data, grants) => {
       const project = await change(projects, data);
-      await writeWorkJson(this.file(endpoint), projects);
+      const review = prepared?.review;
+      let scope: string | undefined;
+      if (prepared && review && project) {
+        const version = projectVersion(project);
+        const object = prepared.create ? await prepared.createdObject() : prepared.object;
+        scope = workStorageKey(JSON.stringify([review.request, version, object]));
+        if (review.remember)
+          grants.set(project.id, {
+            id: randomUUID(),
+            attach: review.attach,
+            project: version,
+            scope,
+          });
+      }
+      await this.save(endpoint, projects, grants, prepared?.current);
+      if (review && scope) {
+        const receipts = this.receipts.get(review.submission) ?? new Set<string>();
+        receipts.add(scope);
+        this.receipts.set(review.submission, receipts);
+      }
       this.onSaved?.(endpoint);
       return project;
     });

@@ -232,10 +232,7 @@ export class ConnectorSession {
     const { api, pending } = this;
     await this.syncing;
     this.assertCurrent(pending);
-    const [installation, access] = await Promise.all([
-      api.installation(installationId),
-      api.beingAccess(installationId),
-    ]);
+    const installation = await api.installation(installationId);
     this.assertCurrent(pending);
     if (installation.desired_state === 'disabled') {
       const key = `enable:${installationId}`;
@@ -257,7 +254,6 @@ export class ConnectorSession {
       }
       this.lifecycleRequests.delete(key);
     }
-    if (!access.enabled) await api.setBeingAccess(installationId, true, access.revision);
   }
 
   // Used by whole-app disconnect, single-account removal and fresh reconnect.

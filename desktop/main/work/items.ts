@@ -3,7 +3,7 @@ import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { writeWorkJson } from './persist';
+import { workStorageKey, writeWorkJson } from './persist';
 import type { RunReceipt, RunSubmission } from './runs/requests';
 import {
   newWorkGoalFields,
@@ -12,6 +12,7 @@ import {
   workRunQuestions,
   workStages,
   type WorkBlocker,
+  type WorkCallbackReceipt,
   type WorkGoal,
   type WorkGoalFields,
   type WorkGoalRevision,
@@ -445,6 +446,15 @@ export function linkWorkGoal(data: WorkData, id: string, goalId: unknown, add: b
   item.goalIds = [...goals];
   return { id, goalIds: item.goalIds };
 }
+// Earlier clients also scheduled retries after losing a response. A date alone
+// cannot prove the callback never left the client.
+function restoreReceipt(receipt?: Partial<WorkCallbackReceipt>) {
+  if (!receipt || receipt.delivered || receipt.retryAt === undefined || receipt.retryBeforeSend)
+    return;
+  delete receipt.retryAt;
+  receipt.unconfirmed = true;
+  receipt.error = t('receiptUnconfirmed');
+}
 
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
@@ -453,9 +463,10 @@ export class WorkItems {
   constructor(
     private directory: string,
     private onSaved?: (endpoint: string, previous: WorkData, current: WorkData) => void,
+    private readonly subject?: string,
   ) {}
   private file(endpoint: string) {
-    return path.join(this.directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
+    return path.join(this.directory, workStorageKey(endpoint, this.subject) + '.json');
   }
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
@@ -464,9 +475,14 @@ export class WorkItems {
         (text) => {
           const saved = JSON.parse(text) as WorkData;
           saved.results.forEach(migrateRunPolicy);
+          for (const result of saved.results)
+            if (!result.delivered) restoreReceipt(result.delivery);
           saved.pending.forEach(migrateRunPolicy);
           for (const item of saved.items) {
             item.executions?.forEach(migrateRunPolicy);
+            restoreReceipt(item.workflow?.callback);
+            restoreReceipt(item.handoff?.callback);
+            for (const question of item.questions ?? []) restoreReceipt(question.resume?.callback);
             // Earlier clients kept an accepted task closed when its requirements changed.
             const plan = item.planHistory?.at(-1);
             if (
@@ -511,12 +527,17 @@ export class WorkItems {
     await this.writing;
     return this.read(endpoint);
   }
-  update<T>(endpoint: string, change: (data: WorkData) => T, publish = true) {
+  update<T>(
+    endpoint: string,
+    change: (data: WorkData) => T,
+    publish: boolean | (() => void) = true,
+  ) {
+    const beforeCommit = typeof publish === 'function' ? publish : undefined;
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
       const value = await change(data);
-      await writeWorkJson(this.file(endpoint), data);
+      await writeWorkJson(this.file(endpoint), data, beforeCommit);
       this.loads.set(endpoint, Promise.resolve(data));
       if (publish) this.onSaved?.(endpoint, previous, data);
       return value;

@@ -17,7 +17,7 @@ it('persists pairing display through IPC, exposes saved metadata without confirm
   const live = new TownLive(() => credentials.token, () => credentials.beingId, () => {});
   const restart = vi.spyOn(live, 'restart').mockImplementation(() => {});
   const handlers = new Map<string, (...args: any[]) => any>();
-  registerTownIpc({ handle: (channel, callback) => { handlers.set(channel, callback); }, exclusive: operation => operation(), town, townLive: live, townCredentials: credentials,
+  registerTownIpc({ confirm: vi.fn(), handle: (channel, callback) => { handlers.set(channel, callback); }, exclusive: operation => operation(), town, townLive: live, townCredentials: credentials,
     store: { settings: { being: 'other-loom-being' } } as SettingsStore, secretStorage: storage, getWarning: () => undefined, clearWarning: vi.fn(), open: vi.fn() });
   try {
     await handlers.get('beings:town-pair')!({ beingId: 't_Willow', code: 'AB3XY9' });

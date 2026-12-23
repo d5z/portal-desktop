@@ -23,7 +23,7 @@ describe('client commands', () => {
     let shown!: () => void;
     const ready = new Promise<void>(resolve => { shown = resolve; });
     const dialogs = new ApprovalDialogs(view => { if (view) shown(); });
-    const approval = new ToolApproval(() => 'supervised', input => dialogs.request(input));
+    const approval = new ToolApproval(input => dialogs.request(input));
     const server = new ClientCommandServer(path.join(directory, 'client.json'), () => 'fixture', {'security-approve':(request, signal) => approval.request(request, signal)});
     try {
       await server.start();
@@ -128,7 +128,7 @@ it('validates Desktop operations, retains user command routing and fences an ABA
 it('keeps discovery separate from execution and trusts the local policy over a caller grant',async()=>{
   const { authorizeCapability } = await import('../../desktop/main/capabilities/policy');
   const prompt=vi.fn(async()=>false);
-  const approval=new ToolApproval(()=> 'supervised',prompt);
+  const approval=new ToolApproval(prompt);
   const submit=(args:string,operation:string,allowExec:boolean)=>{
     const runtime=new ClientCapabilityRuntime([workCapability(async()=>args)],(context,plan)=>
       authorizeCapability(context,plan,approval,{allowExec,permissionMode:'supervised'}));

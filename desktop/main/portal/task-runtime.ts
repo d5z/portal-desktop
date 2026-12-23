@@ -1,7 +1,8 @@
 import { t } from '../locales/portal';
 import { constants } from 'node:fs';
 import { access, cp, mkdir, readdir, realpath, stat } from 'node:fs/promises';
-import { renameFile as rename, removeFile as rm } from '../platform/file-operations';
+import { removeFile as rm } from '../platform/file-operations';
+import { publishInstallDirectory } from '../platform/install-directory';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { readPortalJson } from './read-json';
@@ -31,7 +32,6 @@ export function portalSearchPath(
     .join(paths.delimiter);
 }
 
-const renameTimeoutMs = 10_000;
 export const isRuntimeId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
@@ -133,29 +133,16 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
     try {
       await cp(source, temporary, { recursive: true, verbatimSymlinks: true });
       await rm(root, { recursive: true, force: true });
-      // Windows rejects directory renames while a scanner reads a child file.
-      // Keep the completed copy and wait briefly for those handles to close.
-      const deadline = Date.now() + renameTimeoutMs;
-      for (;;) {
-        try {
-          await rename(temporary, root);
-          break;
-        } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
-          const remaining = deadline - Date.now();
-          if (remaining <= 0)
-            throw new PortalRuntimeError('runtime-directory-busy', {
-              path: root,
-              cause: error,
-              detail: t('runtimeRenameFailed', {
-                seconds: renameTimeoutMs / 1000,
-                error: String(error),
-              }),
-            });
-          await new Promise((resolve) => setTimeout(resolve, Math.min(500, remaining)));
-        }
-      }
+      await publishInstallDirectory(
+        temporary,
+        root,
+        (cause, seconds) =>
+          new PortalRuntimeError('runtime-directory-busy', {
+            path: root,
+            cause,
+            detail: t('runtimeRenameFailed', { seconds, error: String(cause) }),
+          }),
+      );
     } catch (error) {
       await rm(temporary, { recursive: true, force: true }).catch((cleanup) => {
         const detail = t('tempCleanupFailed', {

@@ -18,8 +18,8 @@ function connectionStatus(agent: WorkAgentConnection) {
   if (agent.installing) return { label: t('installing'), tone: 'muted' };
   if (agent.diagnostic === 'error') return { label: t('connectionFailed'), tone: 'error' };
   if (agent.canInstall) return { label: t('notInstalled'), tone: 'muted' };
-  if (!agent.available) return { label: t('notReady'), tone: 'muted' };
   if (agent.enabled === false) return { label: t('executionDisabled'), tone: 'muted' };
+  if (!agent.available) return { label: t('notReady'), tone: 'muted' };
   if (agent.canExecute === false)
     return {
       label: agent.capabilities?.historyImport === false ? t('restrictedExecution') : t('syncOnly'),
@@ -28,9 +28,18 @@ function connectionStatus(agent: WorkAgentConnection) {
   return { label: t('readyToRun'), tone: 'ready' };
 }
 
-export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: string }) {
+export function WorkAgentSettings({
+  app,
+  endpoint,
+  selected,
+  onSelect,
+}: {
+  app: AppModel;
+  endpoint: string;
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
   const [agents, setAgents] = useState<WorkAgentConnection[]>([]);
-  const [selected, setSelected] = useState('internal');
   const [revision, setRevision] = useState(0);
   const [checking, setChecking] = useState(true);
   const [updating, setUpdating] = useState<{
@@ -164,7 +173,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                   type="button"
                   key={row.id}
                   aria-pressed={row.id === agent.id}
-                  onClick={() => setSelected(row.id)}
+                  onClick={() => onSelect(row.id)}
                 >
                   <span aria-hidden="true">
                     <WorkExecutorMark executor={row.id} />
@@ -200,6 +209,46 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                 {status.label}
               </span>
             </header>
+            {agent.enabled !== undefined && (
+              <>
+                <SettingsItem
+                  label={t('allowExecution')}
+                  description={
+                    agent.id === 'internal' || agent.capabilities?.historyImport === false
+                      ? t('disabledExecutionHint')
+                      : t('disabledSyncHint')
+                  }
+                  htmlFor="work-agent-enabled"
+                  descriptionId="work-agent-effect"
+                >
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    id="work-agent-enabled"
+                    aria-label={t('allowExecution')}
+                    aria-describedby="work-agent-effect"
+                    checked={agent.enabled}
+                    disabled={busy}
+                    onChange={(event) => void update(agent, 'enable', event.target.checked)}
+                  />
+                </SettingsItem>
+                <small>{t('executorPermissionScope')}</small>
+              </>
+            )}
+            {agent.runtime && (
+              <dl className={styles.runtime}>
+                <div>
+                  <dt>{t('invocationMethod')}</dt>
+                  <dd>{agent.runtime.name}</dd>
+                </div>
+                {agent.runtime.version && (
+                  <div>
+                    <dt>{t('currentVersion')}</dt>
+                    <dd translate="no">{agent.runtime.version}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
             {agent.message && (agent.enabled !== false || !agent.available) && (
               <p>{agent.message}</p>
             )}

@@ -3,16 +3,19 @@
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 import { WebSocketServer } from 'ws';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import { desktopExecutable, waitForChatReady, clickWhenPointerReady } from '../support/desktop.mjs';
 
+import { managedChat } from '../support/managed-chat.mjs';
+const chat=managedChat();
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'portal-runtime-e2e-'));
 const token = 'local-runtime-fixture';
 const chatRequests = [];
 const server = createServer(async (request, response) => {
+  if (chat.accepts(request)) return chat.receive(request,response);
   if (request.url.includes('/api/chat/stream') && request.method === 'POST') {
     let body = ''; for await (const chunk of request) body += chunk;
     chatRequests.push(JSON.parse(body));
@@ -48,7 +51,9 @@ wss.on('connection', socket => {
 });
 const rpc = (method, params = {}) => new Promise((resolve, reject) => {
   const id = ++nextId;
-  const timer = setTimeout(() => { pending.delete(id); reject(new Error('Local MCP request timed out')); }, 10_000);
+  // A reviewed command includes the approval round trip and cold sandbox setup.
+  const timeout = params.name === 'portal_exec' ? 60_000 : 10_000;
+  const timer = setTimeout(() => { pending.delete(id); reject(new Error('Local MCP request timed out: '+(params.name ?? method))); }, timeout);
   pending.set(id, { resolve, reject, timer });
   relay.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
 });
@@ -66,6 +71,7 @@ try {
     env: { ...process.env, PORTAL_DESKTOP_USER_DATA: path.join(temporary, 'profile') } });
   let page = await app.firstWindow();
   await page.waitForFunction(() => Boolean(window.beings));
+  await mkdir(path.join(temporary,'中文 workspace'));
   const defaults = (await page.evaluate(() => window.beings.snapshot())).settings;
   assert.equal(defaults.allowExec, true); assert.equal(defaults.kitsEnabled, true);
   await page.evaluate(async input => {
@@ -132,18 +138,29 @@ try {
   await page.evaluate(() => window.beings.browserAction('external'));
   assert.deepEqual(await app.evaluate(() => globalThis.browserTargets), ['https://example.invalid/guide']);
   assert.equal(await page.evaluate(value => document.documentElement.outerHTML.includes(value), token), false);
-  const result = await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'result.txt', content: '本地运行成功' } });
+  const managedCall=(name,args,approve)=>chat.step(page,args.path || args.command,async _meta=>{
+    const result=rpc('tools/call',{name,arguments:args,_meta});
+    if(approve){
+      const dialog=page.locator('#tool-approval-dialog[open]');
+      await Promise.race([dialog.waitFor(),result.then(reply=>assert.fail(JSON.stringify(reply)))]);
+      await dialog.locator('[data-approval-action=allow]').click();
+    }
+    return result;
+  });
+  const result = await managedCall('portal_file_write',{path:'result.txt',content:'本地运行成功'},true);
   assert.notEqual(result.isError, true);
   assert.equal(await readFile(path.join(temporary, '中文 workspace/result.txt'), 'utf8'), '本地运行成功');
-  assert.equal((await rpc('tools/call', { name: 'portal_exec', arguments: { command: 'echo must-not-run' } })).isError, true);
+  assert.equal((await managedCall('portal_exec',{command:'echo must-not-run'},false)).isError, true);
   assert.equal((await rpc('tools/call', { name: 'portal_file_read', arguments: { path: '../outside' } })).isError, true);
   // Closing the window hides it without dropping its managed Portal or drafts.
   await page.evaluate(() => { document.body.dataset.lifecycleDraft = '保留窗口状态'; });
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   assert.equal((await state()).pid, pid);
-  assert.notEqual((await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'after-close.txt', content: '窗口关闭后继续调用' } })).isError, true);
-  assert.equal(await readFile(path.join(temporary, '中文 workspace/after-close.txt'), 'utf8'), '窗口关闭后继续调用');
+  assert.ok((await rpc('tools/list')).tools.length>0);
+  const unbound=await rpc('tools/call',{name:'portal_file_write',arguments:{path:'after-close.txt',content:'窗口关闭后继续调用'}});
+  assert.match(JSON.stringify(unbound),/source conversation|active submission/i);
+  await assert.rejects(readFile(path.join(temporary,'中文 workspace/after-close.txt')),{code:'ENOENT'});
   await app.evaluate(({ app }) => { app.emit('activate'); });
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
   assert.equal(await page.evaluate(() => document.body.dataset.lifecycleDraft), '保留窗口状态');
@@ -247,28 +264,35 @@ try {
   }, imported);
   await until(async () => (await state()).phase === 'connected');
   for (const enabled of [true, false]) {
+    const previousKits=(await page.evaluate(()=>window.beings.snapshot())).settings.kitsEnabled;
     await openPortal();
     await page.getByRole('button',{name:'本机配置',exact:true}).click();
     assert.equal(await page.locator('#screenshot-input').count(), 0);
-    assert.equal(await page.locator('#exec-input').isEnabled(), true);
-    assert.equal(await page.locator('#kits-input').isEnabled(), true);
-    await page.locator('#exec-input').setChecked(enabled);
-    await page.locator('#kits-input').setChecked(enabled);
-    await page.locator('#save-settings').click();
-    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.allowExec === enabled && !document.querySelector('#save-settings').disabled, enabled);
+    assert.equal(await page.locator('#kits-input').count(), 0);
+    await page.getByRole('tab',{name:'权限',exact:true}).click();
+    assert.equal(await page.locator('#exec-input').isChecked(),!enabled);
+    await page.locator('#exec-input').click();
+    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.allowExec === enabled && !document.querySelector('#exec-input').disabled, enabled);
+    assert.equal((await page.evaluate(()=>window.beings.snapshot())).settings.kitsEnabled,previousKits);
     await page.locator('#close-client-settings').click();
     await page.locator('#client-settings-dialog').waitFor({ state: 'hidden' });
+    await until(async () => (await state()).phase === 'connected');
+    // The legacy flag can only seed a new catalog. It no longer disables discovery.
+    await page.evaluate(async kitsEnabled => {
+      const {settings}=await window.beings.snapshot();
+      await window.beings.save({...settings,kitsEnabled});
+    },enabled);
     await until(async () => (await state()).phase === 'connected');
     const result = await rpc('tools/call', { name: 'portal_status', arguments: {} });
     const status = JSON.parse(result.content.find(item => item.type === 'text').text);
     assert.equal(status.tools.exec, enabled);
-    assert.equal(status.kits.enabled, enabled);
-    assert.equal(status.tools.custom_tools_enabled, enabled);
+    assert.equal(status.kits.enabled, true);
+    assert.equal(status.tools.custom_tools_enabled, true);
     assert.equal(status.tools.screenshot, true);
     const names = (await rpc('tools/list')).tools.map(tool => tool.name);
     assert.equal(names.includes('portal_exec'), enabled);
-    assert.equal(names.includes('portal_kits_status'), enabled);
-    const execution = await rpc('tools/call', { name: 'portal_exec', arguments: { command: 'echo switch-fixture' } });
+    assert.equal(names.includes('portal_kits_status'), true);
+    const execution = await managedCall('portal_exec',{command:'echo switch-fixture'},enabled);
     assert.equal(execution.isError === true, !enabled);
     assert.equal(await readFile(imported, 'utf8'), original);
   }

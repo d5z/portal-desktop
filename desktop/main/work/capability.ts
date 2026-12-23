@@ -7,6 +7,7 @@ type WorkHandler = (
   signal: AbortSignal,
   sceneId?: string,
   input?: Record<string, unknown>,
+  submission?: import('../capabilities/runtime').InvocationContext['submission'],
 ) => Promise<string>;
 
 // Commands outside the Work HTTP method table are local domain operations.
@@ -82,7 +83,8 @@ export function workCapability(run: WorkHandler): Capability {
         input: workInput ?? command,
         timeout: method?.confirm || action?.interactive ? 'interactive' : undefined,
         timeoutMessage: key === 'create' ? t('createTaskTimeout') : undefined,
-        execute: ({ signal, sceneId }) => run(command, signal, sceneId, workInput),
+        execute: ({ signal, sceneId, submission }) =>
+          run(command, signal, sceneId, workInput, submission),
       };
     },
   };

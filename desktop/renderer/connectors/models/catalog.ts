@@ -6,6 +6,7 @@ import type {
   HomeConnectorPreview,
   HomeConnectorTool,
 } from '../../../shared/home/api';
+import { permissionKit } from '../../town/models/tool-library';
 import type { LocalKit } from '../../../shared/host/tools';
 
 export const pendingStatuses = ['awaiting_account', 'preparing', 'unknown'];
@@ -19,14 +20,24 @@ export const isLocalKit = (kit: HomeConnectorCatalogItem) =>
 export const localSourceId = (kit: HomeConnectorCatalogItem) =>
   kit.local_install?.source_id ||
   (kit.local_install === undefined && hasLocalRuntime(kit) ? kit.kit_id : undefined);
+export function linkedLocalKit(kit: HomeConnectorCatalogItem, localKits: LocalKit[]) {
+  const sourceId = localSourceId(kit);
+  if (sourceId) return permissionKit(localKits, sourceId, kit.release_id);
+}
+
+// Legacy matches may describe installation status, but cannot authorize a switch.
 export function localKitFor(kit: HomeConnectorCatalogItem, localKits: LocalKit[]) {
   const sourceId = localSourceId(kit);
-  return localKits.find(
-    (item) =>
-      item.installSource?.releaseId === kit.release_id ||
-      (sourceId && item.installSource?.sourceId === sourceId) ||
-      item.name === kit.kit_id ||
-      item.name === kit.name,
+  if (!sourceId) return;
+  return (
+    linkedLocalKit(kit, localKits) ??
+    localKits.find(
+      (item) =>
+        item.installSource?.releaseId === kit.release_id ||
+        item.installSource?.sourceId === sourceId ||
+        item.name === kit.kit_id ||
+        item.name === kit.name,
+    )
   );
 }
 export const localKitDetail = (kit: HomeConnectorCatalogItem): HomeConnectorDetail => ({
@@ -48,6 +59,39 @@ export type ToggleTool = (
   tool: HomeConnectorTool,
   enabled: boolean,
 ) => void;
+
+// Home writes Being access per installation. A shared binding cannot safely
+// represent an individual account switch.
+export function independentAccess(
+  account: HomeConnectorAccount,
+  accounts: HomeConnectorAccount[],
+  installations: HomeConnectorInstallation[],
+) {
+  const active = account.installation_ids;
+  return (
+    !!account.id &&
+    active.length === 1 &&
+    !!active[0] &&
+    accounts.filter((item) => item.id === account.id).length === 1 &&
+    installations.filter((item) => item.id === active[0] && item.desired_state !== 'removed')
+      .length === 1 &&
+    !accounts.some((item) => item.id !== account.id && item.installation_ids.includes(active[0]))
+  );
+}
+
+export function usableAccount(
+  account: HomeConnectorAccount,
+  installation: HomeConnectorInstallation,
+) {
+  return (
+    account.usable === true &&
+    account.grant_revoked === false &&
+    account.requires_adoption === false &&
+    account.status !== 'reauth_required' &&
+    installation.desired_state === 'enabled' &&
+    (installation.status === 'ready' || installation.status === 'degraded')
+  );
+}
 
 // Use the same installation for the account badge, tool list and tool mutations.
 export function accountInstallation(

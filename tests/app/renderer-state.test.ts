@@ -1,4 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
+import { parseConnection } from '../../desktop/main/chat/connection';
+import { deliveryScope } from '../../desktop/main/portal/service-record';
+import { historyCacheDatabaseName } from '../../desktop/renderer/chat/history/history-cache';
 import { AppModel } from "../../desktop/renderer/app/models/app";
 import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { TownModel } from '../../desktop/renderer/town/models/town';
@@ -10,6 +13,7 @@ import {
   filterMessages,
   newFeedFilters,
 } from "../../desktop/renderer/town/models/feed";
+import type { LocalToolInventory } from '../../desktop/shared/host/tools';
 import type { DesktopAPI, Snapshot } from '../../desktop/shared/types';
 import type { TownLiveState, TownResult } from '../../desktop/shared/town/types';
 const deferred = <T>() => {
@@ -774,11 +778,29 @@ describe("React desktop state lifecycle", () => {
     expect(app.portalNameHelp).toContain("保留你填写的名称");
     app.closeSettings();
   });
-  it.each(['supervised', 'full-access'] as const)("saves other draft edits with the latest unedited permission: %s", async initialMode => {
+  it('offers permissions on connection, without prompting on launch, skip or a repeated snapshot',()=>{
+    const app=new AppModel(api().value);
+    app.applySnapshot(state());
+    expect(app.showFirstAccess).toBe(false);
+    const disconnected={...state(),settings:{...state().settings,hasToken:false,endpoint:'',being:''}};
+    app.applySnapshot(disconnected);
+    app.applySnapshot(state());
+    expect(app.showFirstAccess).toBe(true);
+    app.dismissFirstAccess();
+    app.applySnapshot(state());
+    expect(app.showFirstAccess).toBe(false);
+    app.applySnapshot(disconnected);
+    app.applySnapshot(state('other'));
+    app.openLocalPermissions();
+    expect(app.settingsRoute).toBe('permissions');
+    expect(app.showFirstAccess).toBe(false);
+    app.closeSettings();
+  });
+  it.each([true,false])('saves other draft edits with the latest command switch: %s', async initialMode => {
     const initial = state();
-    initial.settings.permissionMode = initialMode;
-    const nextMode = initialMode === 'supervised' ? 'full-access' : 'supervised';
-    const updated = { ...initial, settings: { ...initial.settings, permissionMode: nextMode } } as Snapshot;
+    initial.settings.allowExec = initialMode;
+    const nextMode = !initialMode;
+    const updated = { ...initial, settings: { ...initial.settings, allowExec: nextMode } } as Snapshot;
     const save = vi.fn(async () => updated);
     const app = new AppModel(api({ save }).value);
     app.applySnapshot(initial);
@@ -786,16 +808,16 @@ describe("React desktop state lifecycle", () => {
     app.editForm('portalName', 'edited-portal');
     app.editForm('workspace', '/edited-workspace');
     app.applySnapshot(updated);
-    expect(app.form).toMatchObject({ permissionMode: nextMode, portalName: 'edited-portal', workspace: '/edited-workspace' });
+    expect(app.form).toMatchObject({ allowExec: nextMode, portalName: 'edited-portal', workspace: '/edited-workspace' });
     expect(app.hasConnectionDraft).toBe(true);
     await app.saveSettings();
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: nextMode, portalName: 'edited-portal', workspace: '/edited-workspace' }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ allowExec: nextMode, portalName: 'edited-portal', workspace: '/edited-workspace' }));
     app.closeSettings();
   });
-  it("updates permission baselines without creating a draft and retains explicit permission choices", async () => {
+  it("updates the command switch without creating a draft", async () => {
     const initial = state();
-    initial.settings.permissionMode = 'supervised';
-    const updated = { ...initial, settings: { ...initial.settings, permissionMode: 'full-access' } } as Snapshot;
+    initial.settings.allowExec = false;
+    const updated = { ...initial, settings: { ...initial.settings, allowExec: true } } as Snapshot;
     const save = vi.fn(async () => initial);
     const app = new AppModel(api({ save }).value);
     app.applySnapshot(initial);
@@ -803,30 +825,11 @@ describe("React desktop state lifecycle", () => {
     await settle();
     app.applySnapshot(updated);
     app.applySnapshot(updated);
-    expect(app.form?.permissionMode).toBe('full-access');
+    expect(app.form?.allowExec).toBe(true);
     expect(app.hasConnectionDraft).toBe(false);
-    app.editForm('permissionMode', 'supervised');
-    app.applySnapshot(updated);
-    expect(app.form?.permissionMode).toBe('supervised');
-    expect(app.hasConnectionDraft).toBe(true);
-    await app.saveSettings();
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'supervised' }));
     app.closeSettings();
   });
-  it("preserves an explicit choice back to the original permission", () => {
-    const initial = state();
-    initial.settings.permissionMode = 'supervised';
-    const app = new AppModel(api().value);
-    app.applySnapshot(initial);
-    app.openConnectionSettings('portal');
-    app.editForm('permissionMode', 'full-access');
-    app.editForm('permissionMode', 'supervised');
-    app.applySnapshot({ ...initial, settings: { ...initial.settings, permissionMode: 'full-access' } });
-    expect(app.form?.permissionMode).toBe('supervised');
-    expect(app.hasConnectionDraft).toBe(true);
-    app.closeSettings();
-  });
-  it("syncs hidden drafts without losing other edits and clears permission intent on discard", () => {
+  it("syncs hidden drafts without losing other edits", () => {
     const app = new AppModel(api().value);
     app.applySnapshot(state());
     app.openConnectionSettings('portal');
@@ -834,33 +837,15 @@ describe("React desktop state lifecycle", () => {
     app.editForm('workspace', '/edited-workspace');
     app.editForm('connectionLink', 'https://fixture.test/willow?token=draft');
     app.returnToClientSettings();
-    const updated = { ...state(), settings: { ...state().settings, permissionMode: 'full-access' } } as Snapshot;
+    const updated = { ...state(), settings: { ...state().settings, allowExec: true } } as Snapshot;
     app.applySnapshot(updated);
     app.openConnectionSettings('portal');
-    expect(app.form).toMatchObject({ permissionMode: 'full-access', portalName: 'edited-portal', workspace: '/edited-workspace', connectionLink: 'https://fixture.test/willow?token=draft' });
-    app.editForm('permissionMode', 'supervised');
+    expect(app.form).toMatchObject({ allowExec: true, portalName: 'edited-portal', workspace: '/edited-workspace', connectionLink: 'https://fixture.test/willow?token=draft' });
     app.discardConnectionDraft();
-    expect(app.form?.permissionMode).toBe('full-access');
+    expect(app.form?.allowExec).toBe(true);
     expect(app.hasConnectionDraft).toBe(false);
-    app.applySnapshot(state());
-    expect(app.form?.permissionMode).toBe('supervised');
-    expect(app.hasConnectionDraft).toBe(false);
-    app.closeSettings();
-  });
-  it.each(['close', 'save', 'connection'] as const)("does not carry permission intent into a new form after %s", async action => {
-    const initial = state();
-    initial.settings.permissionMode = 'supervised';
-    const app = new AppModel(api({ save: async () => ({ ...initial, settings: { ...initial.settings, permissionMode: 'full-access' } }) }).value);
-    app.applySnapshot(initial);
-    app.openConnectionSettings('portal');
-    app.editForm('permissionMode', 'full-access');
-    if (action === 'save') await app.saveSettings();
-    else if (action === 'close') app.closeSettings();
-    else app.applySnapshot(state('river'));
-    app.openConnectionSettings('portal');
-    const next = { ...app.snapshot!, settings: { ...app.snapshot!.settings, permissionMode: action === 'save' ? 'supervised' : 'full-access' } } as Snapshot;
-    app.applySnapshot(next);
-    expect(app.form?.permissionMode).toBe(next.settings.permissionMode);
+    app.applySnapshot({...state(),settings:{...state().settings,allowExec:false}});
+    expect(app.form?.allowExec).toBe(false);
     expect(app.hasConnectionDraft).toBe(false);
     app.closeSettings();
   });
@@ -1502,6 +1487,61 @@ describe('Town cached refresh', () => {
     pending.resolve(result({ scrolls: [] }));
     await Promise.all([differentDetail, nextPage]);
   });
+  it('saves kit tool changes only against the current installation and revision', async () => {
+    const item: LocalToolInventory['items'][number] = {
+      kind: 'kit', name: 'notes', available: true,
+      tools: [{ name: 'read', description: 'Read', enabled: true }],
+      choice: { id: 'installed', revision: 3, enabled: true },
+    };
+    const updated = { ...item, tools: [{ ...item.tools[0], enabled: false }], choice: { ...item.choice, revision: 4 } };
+    const save = vi.fn().mockResolvedValue({ being: 'one', items: [updated] });
+    const { model: { tools } } = town({
+      localToolPermissions: async () => ({ being: 'one', items: [item] }),
+      setLocalToolEnabled: save,
+    });
+    await tools.loadAccess('kit');
+    await tools.toggleTool(item, { names: ['read'], enabled: false });
+    expect(tools.access.kit.inventory?.items[0]).toBe(updated);
+    await tools.toggleTool(item, { names: ['read'], enabled: true });
+    expect(save).toHaveBeenCalledExactlyOnceWith('kit', 'installed', 3, false, ['read']);
+    tools.resetAccess();
+    await tools.toggleTool(updated, { names: ['read'], enabled: true });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates late local tool reads, saved choices and stale clicks across Being changes', async () => {
+    const oldRead = deferred<LocalToolInventory>();
+    const oldSave = deferred<LocalToolInventory>();
+    const previous: LocalToolInventory = {
+      being: 'first',
+      items: [{
+        kind: 'kit', name: 'shared name', tools: [], available: true,
+        choice: { id: 'original', revision: 0, enabled: true },
+      }],
+    };
+    const fresh: LocalToolInventory = { being: 'second', items: [] };
+    const save = vi.fn(() => oldSave.promise);
+    const { model: { tools } } = town({
+      localToolPermissions: vi.fn()
+        .mockResolvedValueOnce(previous)
+        .mockReturnValueOnce(oldRead.promise)
+        .mockResolvedValue(fresh),
+      setLocalToolEnabled: save,
+    });
+    await tools.loadAccess('kit');
+    const pendingSave = tools.toggleTool(previous.items[0]);
+    const pendingRead = tools.loadAccess('custom');
+    tools.resetAccess();
+    await Promise.all([tools.loadAccess('kit'), tools.loadAccess('custom')]);
+    oldRead.resolve(previous);
+    oldSave.resolve(previous);
+    await Promise.all([pendingRead, pendingSave]);
+    await tools.toggleTool(previous.items[0]);
+    expect(save).toHaveBeenCalledExactlyOnceWith('kit', 'original', 0, false);
+    expect(tools.access.kit.inventory).toBe(fresh);
+    expect(tools.access.custom.inventory).toBe(fresh);
+  });
+
   it('keeps local Kit data when the filesystem refresh fails', async () => {
     const library = { directory: '/kits', enabled: true, kits: [] };
     const localKits = vi.fn(async () => library);
@@ -1846,4 +1886,35 @@ it('retains Being-wide SBS status through scene switches and clears it on reload
   app.applySnapshot({...initial,settings:state('river').settings});
   expect(app.chatSbsOrigin).toBeUndefined();
   expect(app.chatSbsPhase).toBeUndefined();
+});
+
+it('uses a private history database across direct credential changes at the same address', () => {
+  const app = new AppModel(api().value);
+  const db = (id: string) => {
+    const snapshot = state();
+    const connection = parseConnection(snapshot.settings.endpoint + '/?token=' + id);
+    app.applySnapshot({ ...snapshot, deliveryScope: deliveryScope(connection) });
+    const params = new URL(app.chatSource).searchParams;
+    return historyCacheDatabaseName(params.get('chat_cache_scope') || params.get('history_scope')!);
+  };
+  const original = db('a');
+  expect(original).toBeTruthy();
+  expect(original).not.toEqual(historyCacheDatabaseName(state().settings.endpoint));
+  expect(db('b')).not.toEqual(original);
+  expect(db('a')).toEqual(original);
+});
+
+it('switches both delivery stores at a new subject on the same Being address', () => {
+  const app = new AppModel(api().value);
+  const configure = vi.spyOn(app.work.runs, 'configure');
+  app.applySnapshot({...state(), deliveryScope:'first'});
+  const original = app.chatSource;
+  app.work.newDraft = 'first draft';
+  app.applySnapshot({...state(), deliveryScope:'first'});
+  expect(app.chatSource).toBe(original);
+  expect(app.work.newDraft).toBe('first draft');
+  app.applySnapshot({...state(), deliveryScope:'second'});
+  expect(app.work.newDraft).toBe('');
+  expect(configure).toHaveBeenLastCalledWith('second');
+  expect(new URL(app.chatSource).searchParams.get('delivery_scope')).toBe('second');
 });

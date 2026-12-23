@@ -7,8 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { archiveWorkDeliveries } from '../../desktop/main/work/deliveries';
 import { workCliCommand } from '../../desktop/main/work/commands';
+import { resultWithPortalCallback } from '../../desktop/main/work/queries/results';
+import { currentWorkEndpoint } from '../../desktop/main/work/runtime';
+import { parseConnection } from '../../desktop/main/chat/connection';
+import { permissionSubject } from '../../desktop/main/portal/service-record';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { WorkItems } from '../../desktop/main/work/items';
+import * as snapshots from '../../desktop/main/work/queries/snapshot';
+import * as portal from '../../desktop/main/work/portal';
 import * as sessions from '../../desktop/main/work/runs/sessions';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { AgentError } from '../../desktop/main/agent-bridge/protocol';
@@ -16,6 +22,26 @@ import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
 import { submittedWorkSplits } from '../../desktop/shared/work/split';
 import { workAcceptanceEffects, type WorkItem, type WorkItemFields } from '../../desktop/shared/work/domain';
+
+it('publishes identical parallel deliveries once without replacing a changed archive', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-archive-')));
+  try {
+    const archive = path.join(root, 'archive');
+    const inputs = [path.join(root, 'a'), path.join(root, 'b')];
+    const [a, b] = await Promise.all(inputs.map(async directory => {
+      await mkdir(directory);
+      await writeFile(path.join(directory, 'report.txt'), 'same');
+      return (await archiveWorkDeliveries(archive, directory, '[result](report.txt)'))[0];
+    }));
+    expect(a.source).not.toBe(b.source);
+    expect(a.path).toBe(b.path);
+    await writeFile(a.source, 'edit');
+    expect(await readFile(a.path, 'utf8')).toBe('same');
+    await writeFile(a.path, 'user');
+    await expect(archiveWorkDeliveries(archive, inputs[1], '[result](report.txt)')).rejects.toThrow();
+    expect(await readFile(a.path, 'utf8')).toBe('user');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 it('archives the declared output without capturing a parallel task or its reference page', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-parallel-files-')));
@@ -138,6 +164,268 @@ it.each(['交付文件：', '## 交付物', '**Deliverables**:'])('archives file
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it.each([
+  'foreground',
+  'background',
+  'during-read',
+  'during-save',
+  'snapshot',
+  'remote-503',
+  'remote-409',
+])('isolates queued Work and callbacks throughout a same-address %s takeover', async (mode) => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-capacity-')));
+  const owner = parseConnection('https://example.org/work/?token=owner');
+  const otherAccount = parseConnection('https://example.org/work/?token=other');
+  const { endpoint } = owner;
+  const pid = 7;
+  const callbackOwners: string[] = [];
+  let engine = owner;
+  let connection = owner;
+  let connectionRevision = crypto.randomUUID();
+  const runtime = () =>
+    currentWorkEndpoint(
+      directory,
+      { connection, connectionRevision, snapshotSettings: { workspace: directory } },
+      {
+        state: {
+          phase: 'connected',
+          message: '',
+          logs: [],
+          pid,
+          beingEndpoint: endpoint,
+          runtimePath: directory,
+          managed: true,
+        },
+        runningSubject: mode !== 'background' ? permissionSubject(engine) : undefined,
+      },
+      {
+        state: {
+          pid: mode === 'background' ? pid : undefined,
+          supported: true,
+          enabled: true,
+          installed: true,
+          running: true,
+          existing: false,
+          message: '',
+        },
+        installedService:
+          mode === 'background'
+            ? {
+                root: directory,
+                existing: false,
+                label: 'service',
+                file: '',
+                beingEndpoint: endpoint,
+                environment: { HEART_PORTAL_PERMISSION_SUBJECT: permissionSubject(engine) },
+              }
+            : null,
+      },
+    );
+
+  const tasks: SceneTask[] = Array.from({ length: 6 }, (_, i) => ({
+    id: 'sub_busy' + i,
+    sceneId: 'another-scene',
+    status: 'running',
+    createdAt: Date.now(),
+  }));
+  const busy = {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text: '6/6 sub-agent tasks already running; retry after a running task completes',
+      },
+    ],
+  };
+  let ready = true;
+  const prompts: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (_, init) => {
+    const { brief, event_id } = JSON.parse(String(init?.body));
+    if (event_id) {
+      callbackOwners.push(permissionSubject(engine));
+      if (mode.startsWith('remote-')) return new Response(null, { status: Number(mode.slice(7)) });
+      return Response.json({ delivered: true });
+    }
+    if (tasks.length >= 6) return Response.json(busy, { status: 409 });
+    prompts.push(brief);
+    const id = 'sub_resume' + prompts.length;
+    tasks.push({ id, sceneId: 'scene', status: 'running', createdAt: Date.now() });
+    return Response.json({ task_id: id }, { status: 201 });
+  });
+  const desktop = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', runtime, fetcher);
+    network.confirmCommand = async () => true;
+    network.sceneIds = () => ['scene', 'another-scene'];
+    network.readTasks = async () => ({ endpoint, tasks, subagentReady: ready });
+    return network;
+  };
+  let network = desktop();
+  const request = (resource: string, body?: object, method = body ? 'POST' : 'GET') =>
+    network.handle(
+      new Request('beings://desktop/api/work/' + resource, {
+        method,
+        headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      }),
+    );
+  const create = async (title: string) =>
+    (await (await request('items', { title, stage: 'todo' })).json()).id;
+  try {
+    await writeFile(
+      path.join(directory, '.portal-ready.json'),
+      JSON.stringify({ pid: 7, nonce: 'fixture' }),
+    );
+    await writeFile(
+      path.join(directory, '.portal-work.json'),
+      JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }),
+    );
+
+    const first = await create('only for the first account');
+    const receipt = await request('items/' + first + '/runs', {
+      executor: 'internal',
+      scene_id: 'scene',
+      request_id: 'scoped',
+    });
+    expect(receipt.status).toBe(202);
+    tasks.length = 0;
+    tasks.push({
+      id: 'sub_done',
+      sceneId: 'scene',
+      status: 'failed',
+      error: 'previous result',
+      createdAt: Date.now(),
+      endedAt: Date.now() + 1,
+    });
+    ready = false;
+    await network.collectResults();
+    expect((await network.snapshot()).results?.entries).toHaveLength(1);
+    await new WorkItems(
+      path.join(directory, 'work-projects', 'items'),
+      undefined,
+      permissionSubject(owner),
+    ).update(endpoint, (data) => {
+      data.results.push({
+        id: 'agent_codex_work:turn',
+        taskId: 'agent_codex_work',
+        sceneId: 'scene',
+        executor: 'codex',
+        status: 'done',
+        title: 'owner',
+        summary: 'private',
+        at: Date.now(),
+      });
+    });
+    engine = connection = otherAccount;
+    connectionRevision = crypto.randomUUID();
+    ready = true;
+    tasks.length = 0;
+    await network.collectResults();
+    const other = await network.snapshot();
+    expect.soft(other.items).toEqual([]);
+    expect.soft(other.results?.entries).toEqual([]);
+    expect.soft(prompts).toEqual([]);
+    connection = owner;
+    connectionRevision = crypto.randomUUID();
+    network = desktop();
+    await network.collectResults();
+    expect.soft(prompts).toEqual([]);
+    expect.soft(callbackOwners).toEqual([]);
+    engine = owner;
+    if (mode === 'snapshot') {
+      const snapshot = snapshots.dispatchSnapshot;
+      const interrupt = vi
+        .spyOn(snapshots, 'dispatchSnapshot')
+        .mockImplementationOnce(async (...args) => {
+          const data = await snapshot(...args);
+          connection = otherAccount;
+          connectionRevision = crypto.randomUUID();
+          return data;
+        });
+      try {
+        await network.collectResults();
+        expect(interrupt).toHaveBeenCalled();
+      } finally {
+        interrupt.mockRestore();
+        connection = owner;
+        connectionRevision = crypto.randomUUID();
+      }
+      network = desktop();
+      expect
+        .soft(
+          (await network.snapshot()).items?.find((item) => item.id === first)?.launches?.at(-1)
+            ?.status,
+        )
+        .toBe('queued');
+    }
+    if (mode.startsWith('during-')) {
+      const actual = portal.portalRequest;
+      const interrupted = new Set<string>();
+      const send = vi.spyOn(portal, 'portalRequest').mockImplementation(async (...args) => {
+        const route = args[2];
+        const change = () => {
+          interrupted.add(route);
+          connection = otherAccount;
+          connectionRevision = crypto.randomUUID();
+        };
+        const launch = args[6];
+        if (mode === 'during-save' && launch?.beforePortalSubmit) {
+          const save = launch.beforePortalSubmit;
+          launch.beforePortalSubmit = async (admission) => {
+            await save(admission);
+            change();
+          };
+        } else change();
+        try {
+          return await actual(...args);
+        } finally {
+          connection = owner;
+          connectionRevision = crypto.randomUUID();
+        }
+      });
+      try {
+        await network.collectResults();
+      } finally {
+        send.mockRestore();
+      }
+      expect(interrupted).toEqual(new Set(['/api/subagent/tasks', '/api/subagent/results']));
+      const paused = await network.snapshot();
+      expect
+        .soft(paused.items?.find((item) => item.id === first)?.launches?.at(-1)?.status)
+        .toBe('queued');
+      expect
+        .soft(
+          paused.results?.entries.find((item) => item.id === 'agent_codex_work:turn')?.delivery
+            ?.unconfirmed,
+        )
+        .not.toBe(true);
+      expect.soft(prompts).toEqual([]);
+      expect.soft(callbackOwners).toEqual([]);
+      network = desktop();
+    }
+    await network.collectResults();
+    await network.collectResults();
+    if (mode.startsWith('remote-')) {
+      network = desktop();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
+      try {
+        await network.collectResults();
+      } finally {
+        now.mockRestore();
+      }
+      const review = (await network.snapshot()).results?.entries.find(
+        (item) => item.id === 'agent_codex_work:turn',
+      );
+      expect.soft(review?.delivery?.unconfirmed).toBe(true);
+      expect.soft(review?.delivery?.retryAt).toBeUndefined();
+    }
+    expect.soft(prompts).toHaveLength(1);
+    expect(callbackOwners).toEqual([permissionSubject(owner)]);
+    expect((await network.snapshot()).results?.entries).toHaveLength(2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('queues saturated internal launches without blockers and drains once per available slot across restart', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-capacity-')));
   const endpoint = 'fixture';
@@ -159,6 +447,7 @@ it('queues saturated internal launches without blockers and drains once per avai
   });
   const desktop = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }), fetcher);
+    network.confirmCommand = async () => true;
     network.sceneIds = () => ['scene', 'another-scene'];
     network.readTasks = async () => ({ endpoint, tasks: ready ? tasks : [], subagentReady: ready });
     network.onBlockersChanged = popups;
@@ -238,6 +527,17 @@ it('queues saturated internal launches without blockers and drains once per avai
     expect(await bad.json()).toEqual({ isError: true, content: [{ type: 'text', text: '没有执行权限' }] });
     expect(popups).toHaveBeenCalledTimes(1);
     expect(await (await request('blockers')).json()).toMatchObject([{ reason: '没有执行权限' }]);
+    const revoked=await create('关闭前排队');
+    expect((await run(revoked)).status).toBe(202);
+    const cutoff=Date.now();
+    tasks.shift();
+    network=desktop();
+    network.readTasks=async()=>({endpoint,tasks,subagentReady:true,subagentEnabled:true,subagentDisabledAt:cutoff});
+    const priorRequests=fetcher.mock.calls.length;
+    await network.collectResults();
+    await network.collectResults();
+    expect((await (await request('items/'+revoked+'/dispatch')).json()).status).toBe('failed');
+    expect(fetcher).toHaveBeenCalledTimes(priorRequests);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -446,6 +746,18 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(await (await request(itemPath)).json()).toMatchObject({ title: plan.title, priority: 'high', labels: ['验收'], stage: 'review' });
     const acceptance = `${itemPath}/acceptance`;
     const accept = { resultId: v2.resultId, expectedVersion: 2 };
+    const archive = v2.files![0].path;
+    const bytes = await readFile(archive);
+    const tampered = Buffer.from(bytes);
+    tampered[0] ^= 1;
+    await writeFile(archive, tampered);
+    expect((await request(`work/results/${v2.resultId}/files/0`)).status).toBe(409);
+    expect((await request(`${itemPath}/file-diff`, 'POST', { ...selection, from: v2.resultId })).status).toBe(409);
+    expect((await request(`${itemPath}/file-copy`, 'POST', selection)).status).toBe(409);
+    expect((await request(acceptance, 'POST', accept)).status).toBe(409);
+    expect((await (await request(itemPath)).json()).stage).toBe('review');
+    await writeFile(archive, bytes);
+    expect((await request(`work/results/${v2.resultId}/files/0`)).status).toBe(200);
     expect((await request(acceptance, 'GET')).status).toBe(405);
     expect((await request(acceptance, 'POST', { resultId: v2.resultId })).status).toBe(400);
     expect((await request(acceptance, 'POST', accept, { 'X-Being-Endpoint': 'other' })).status).toBe(409);
@@ -522,7 +834,7 @@ it('archives a result when its task starts and finishes during a ledger read', a
   });
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), fetcher);
   network.sceneIds = () => ['scene'];
-  network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   network.readTasks = async () => {
     if (blockLedger) {
       blockLedger = false;
@@ -573,7 +885,7 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   const receipt = { content: [{ type: 'text', text: JSON.stringify({ task_id: 'sub_retry', status: 'running' }) }] };
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async () => Response.json(receipt), directory);
   network.sceneIds = () => ['scene'];
-  network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
   const command = async (args: string) => JSON.parse(await network.context(args, undefined, 'scene'));
   try {
@@ -650,6 +962,7 @@ it('links tasks directly to goals and reorders tasks in the same group without c
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-goal-order-')));
   const endpoint = 'fixture';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }));
+  network.confirmCommand = async () => true;
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   const request = (route: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/work/' + route, {
     method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
@@ -1309,7 +1622,7 @@ it('keeps plans separate from runs, collects native results once and restores re
   const project = path.join(root, 'project');
   const endpoint = 'fixture';
   const runtime = () => ({ directory: root, pid: 7, endpoint });
-  const posted: unknown[] = [];
+  const posted: { event_id?: string }[] = [];
   const native: SceneTask[] = [];
   const internal: SceneTask[] = [];
   const details = new Map<string, SubagentTaskDetail>();
@@ -1321,10 +1634,12 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture');
     const payload = JSON.parse(String(init?.body));
     posted.push(payload);
+    if (payload.event_id === 'agent_codex_lost:lost') throw new Error('Connection closed after submit');
     if (payload.event_id === 'agent_codex_bad:bad') return Response.json({ error: 'Invalid Work result' }, { status: 400 });
     return Response.json({ delivered: true });
   });
   network.readTasks = async () => ({ endpoint, tasks: internal, subagentReady: true });
+  network.confirmCommand = async () => true;
   network.sceneIds = () => ['scene'];
   network.bridge = new AgentBridge([{
     id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: nativeOnline, message: nativeOnline ? undefined : 'CLI 连接已断开' }),
@@ -1350,6 +1665,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     await writeFile(path.join(root, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
     await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture', questionCallbacks: true }));
     await new WorkItems(path.join(root, 'work-projects', 'items')).update(endpoint, data => {
+      data.results.push({ id: 'agent_codex_lost:lost', taskId: 'agent_codex_lost', executor: 'codex', sceneId: '', title: '回执丢失', summary: '', status: 'done', at: Date.now() });
       data.results.push({ id: 'agent_codex_bad:bad', taskId: 'agent_codex_bad', executor: 'codex', sceneId: '', title: '无效回执', summary: '', status: 'done', at: Date.now() });
     });
     const savedProject = await (await request('subagent/projects', 'POST', { directory: project })).json();
@@ -1404,10 +1720,12 @@ it('keeps plans separate from runs, collects native results once and restores re
     network.bridge.invalidate();
     await Promise.all([network.collectResults(), network.collectResults()]);
     await network.collectResults();
-    expect(posted).toHaveLength(2);
+    expect(posted).toHaveLength(3);
+    expect(posted.filter(event => event.event_id === 'agent_codex_lost:lost')).toHaveLength(1);
     expect(posted).toEqual(expect.arrayContaining([expect.objectContaining({ event_id: 'agent_codex_bad:bad' }), expect.objectContaining({ task_id: receipt.task_id, scene_id: 'scene', summary: '完成验收' })]));
     const result = JSON.parse(await network.context('results'));
-    expect(result).toHaveLength(3);
+    expect(result).toHaveLength(4);
+    expect(result.find((row: { id: string }) => row.id === 'agent_codex_lost:lost')).toMatchObject({ delivered: false, delivery: { unconfirmed: true } });
     expect(result.find((row: { id: string }) => row.id === 'agent_codex_bad:bad')).toMatchObject({ delivered: false, delivery: { error: '回执送达失败（HTTP 400）' } });
     expect(result.find((row: { taskId: string }) => row.taskId === receipt.task_id)).toMatchObject({ delivered: true, status: 'done', planVersion: 1, deliveryVersion: 1 });
     expect(JSON.parse(await network.context('results', undefined, 'scene'))).toEqual(result.filter((row: { sceneId: string }) => row.sceneId === 'scene'));
@@ -1471,9 +1789,9 @@ it('keeps plans separate from runs, collects native results once and restores re
     network.confirmCommand = vi.fn(async () => false);
     const resolveOffline = () => network.context('resolve-blocker ' + JSON.stringify({ id: offline.id, action: 'ignore' }), undefined, 'scene');
     expect(JSON.parse(await resolveOffline())).toEqual({ cancelled: true });
-    network.permissionMode = () => 'full-access';
+    vi.mocked(network.confirmCommand).mockResolvedValueOnce(true);
     await resolveOffline();
-    expect(network.confirmCommand).toHaveBeenCalledOnce();
+    expect(network.confirmCommand).toHaveBeenCalledTimes(2);
     await network.collectResults();
     expect((await (await request('work/blockers')).json()).some((row: { itemId: string }) => row.itemId === plan.id)).toBe(false);
     nativeOnline = true;
@@ -1511,6 +1829,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(persisted.items?.find(row => row.id === plan.id)).toMatchObject({ notifyBeing: true, latestCallback: 'suppressed' });
     expect(posted).not.toContainEqual(expect.objectContaining({ event_id: receipt.task_id + ':followup' }));
     expect(persisted.results?.entries.find(row => row.id === receipt.task_id + ':turn')).toMatchObject({ read: true, portalCallback: 'sent' });
+    expect(persisted.results?.entries.find(row => row.id === 'agent_codex_lost:lost')?.portalCallback).toBe('unconfirmed');
+    expect(posted.filter(event => event.event_id === 'agent_codex_lost:lost')).toHaveLength(1);
     expect(persisted.results?.entries.find(row => row.id === 'agent_codex_bad:bad')?.portalCallback).toBe('failed');
     expect(JSON.parse(await restarted.context('run ' + JSON.stringify(run), undefined, 'scene'))).toMatchObject({ task_id: receipt.task_id, status: 'started' });
     const manual = await request('work/items', 'POST', { ...fields, title: '生成 HTML 草稿', stage: 'in_progress' });
@@ -1547,6 +1867,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect((await network.snapshot()).results?.entries.find(row => row.id === task.id)?.summary).toBe('报名页已生成，移动端校验通过。');
     expect(readDetails).toHaveBeenCalledTimes(2);
     const grandchild = JSON.parse(await network.context('create ' + JSON.stringify({ ...fields, title: '生成交付说明页', parentId: child.id })));
+    vi.mocked(network.confirmCommand).mockResolvedValueOnce(true);
     const removed = await request(`work/items/${child.id}`, 'DELETE');
     expect(removed.status).toBe(200);
     expect(await removed.json()).toEqual({ id: child.id });
@@ -1619,7 +1940,6 @@ it('hands off review and wakes on a dependency, all children, or time only once'
   const verdicts = new Map<string, string>();
   const callbacks: string[] = [];
   const workflowCallbacks: Array<Record<string, unknown>> = [];
-  let retryWorkflowCallback = true;
   const fetcher: typeof fetch = async (url, init) => {
     const body = JSON.parse(String(init?.body));
     if (String(url).endsWith('/messages')) {
@@ -1638,7 +1958,6 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     callbacks.push(body.scene_id);
     if (body.workflow) {
       workflowCallbacks.push(body);
-      if (retryWorkflowCallback) return Response.json({ error: 'Busy' }, { status: 503 });
     }
     return Response.json({ delivered: true });
   };
@@ -1798,27 +2117,63 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     const beforeReview = callbacks.length;
     reviewer.status = 'done';
     bridge.invalidate();
-    await restarted.collectResults();
-    expect(callbacks).toHaveLength(beforeReview + 1);
-    expect(workflowCallbacks[0]).toMatchObject({ task_id: worker.id, event_id: `${worker.id}:workflow`, executor: 'internal', scene_id: 'scene', status: 'done',
-      workflow: { work_id: flow.id, review_task_id: reviewer.id } });
+    // A local capability mismatch is provably before fetch. A 503 after
+    // submission is covered separately and must never authorize replay.
+    const readyFile = path.join(root, '.portal-ready.json');
+    const ready = await readFile(readyFile);
+    await writeFile(readyFile, JSON.stringify({ pid: runtime().pid, nonce: crypto.randomUUID() }));
+    try {
+      await restarted.collectResults();
+    } finally {
+      await writeFile(readyFile, ready);
+    }
+    expect(callbacks).toHaveLength(beforeReview);
+    expect(workflowCallbacks).toHaveLength(0);
+    const retry = connect();
+    const getFlow = async () => (await retry.snapshot()).items!.find((item) => item.id === flow.id)!;
+    const completedFlow = await getFlow();
+    expect(completedFlow).toMatchObject({
+      stage: 'review',
+      workflow: { reviewTaskId: reviewer.id, callback: { delivered: false } },
+    });
+    expect(completedFlow.executions?.map((execution) => execution.deliveryVersion)).toEqual([
+      1,
+      undefined,
+    ]);
+    await retry.collectResults();
+    expect(workflowCallbacks).toHaveLength(0);
+    expect(completedFlow.workflow!.callback!.retryBeforeSend).toBe(true);
+    const afterRetry = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(completedFlow.workflow!.callback!.retryAt!);
+    try {
+      await retry.collectResults();
+      await retry.collectResults();
+    } finally {
+      afterRetry.mockRestore();
+    }
+    expect(workflowCallbacks).toHaveLength(1);
+    expect(workflowCallbacks[0]).toMatchObject({
+      task_id: worker.id,
+      event_id: `${worker.id}:workflow`,
+      executor: 'internal',
+      scene_id: 'scene',
+      status: 'done',
+      workflow: { work_id: flow.id, review_task_id: reviewer.id },
+    });
     expect(workflowCallbacks[0].summary).toContain('Worker delivery');
     expect(workflowCallbacks[0].summary).toContain('first result');
-    const retry = connect();
-    const getFlow = async () => (await retry.snapshot()).items!.find(item => item.id === flow.id)!;
-    const completedFlow = await getFlow();
-    expect(completedFlow).toMatchObject({ stage: 'review', workflow: { reviewTaskId: reviewer.id, callback: { delivered: false } } });
-    expect(completedFlow.executions?.map(execution => execution.deliveryVersion)).toEqual([1, undefined]);
-    await retry.collectResults();
-    expect(workflowCallbacks).toHaveLength(1);
-    retryWorkflowCallback = false;
-    const afterRetry = vi.spyOn(Date, 'now').mockReturnValue(completedFlow.workflow!.callback!.retryAt!);
-    try { await retry.collectResults(); await retry.collectResults(); }
-    finally { afterRetry.mockRestore(); }
-    expect(workflowCallbacks).toHaveLength(2);
-    expect(workflowCallbacks[1]).toEqual(workflowCallbacks[0]);
     expect((await getFlow()).workflow?.callback).toEqual({ delivered: true });
     const [delivery, reviewReport] = completedFlow.executions!;
+    const priorReceipt = {
+      id: delivery.resultId!, taskId: worker.id, workItemId: completedFlow.id, delivered: true,
+      status: 'done' as const, executor: 'internal', sceneId: 'scene', title: '', summary: '', at: Date.now(),
+    };
+    const pendingReview = {
+      ...completedFlow, workflow: { ...completedFlow.workflow!, callback: { delivered: false, unconfirmed: true } },
+    };
+    expect(resultWithPortalCallback(priorReceipt, [pendingReview], [priorReceipt]).portalCallback).toBe('unconfirmed');
+    expect(resultWithPortalCallback(priorReceipt, [completedFlow], [priorReceipt]).portalCallback).toBe('retrying');
     const reviewProgress = await (await retry.handle(new Request('beings://desktop/api/work/progress', {
       headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': 'scene' },
     }))).json();
@@ -2019,7 +2374,7 @@ it('queues budget and launch failures for the active Being, retries with a note,
   const tasks: SceneTask[] = [];
   network.readTasks = async () => ({ endpoint, tasks, subagentReady: available });
   network.sceneIds = () => ['scene'];
-  network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   const signal = vi.fn();
   network.onBlockersChanged = signal;
   const request = (path: string, body?: object, target = network) => target.handle(new Request('beings://desktop/api/' + path, {

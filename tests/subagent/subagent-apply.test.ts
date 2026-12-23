@@ -109,7 +109,7 @@ it.each([
   ready.mockRejectedValueOnce(new Error('candidate failed'));
   await expect(controller.save({ ...store.settings, ...input })).rejects.toThrow('candidate failed');
   expect(launches).toHaveLength(2);
-  expect(parse(launches[0]).subagent).toMatchObject({ enabled: true });
+  expect(parse(launches[0]).subagent).toMatchObject({ enabled: 'subagentEnabled' in input });
   expect(launches[1]).toBe(contents);
   expect(background.installedService).toEqual(previous);
   expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
@@ -129,6 +129,7 @@ it('does not stop the working runtime or change its file when generation fails',
   const settingsFile = path.join(path.dirname(file), 'connection.json');
   const settingsBefore = await readFile(settingsFile, 'utf8');
   probe.mockRejectedValueOnce(new Error('HTTP 500'));
+  await mkdir(path.join(path.dirname(file),'candidate'));
   await expect(controller.save({ ...store.settings, workspace: path.join(path.dirname(file), 'candidate'), subagentInherit: true })).rejects.toThrow('HTTP 500');
   expect(await readFile(file, 'utf8')).toBe(original);
   expect(await readFile(settingsFile, 'utf8')).toBe(settingsBefore);
@@ -187,20 +188,20 @@ it('loads and enables the default on startup, recovering after a failed verifica
   expect(start).toHaveBeenCalledTimes(2);
 });
 
-it('enables the manually selected model at startup without loading the default', async () => {
+it('preserves the disabled custom executor at startup without loading the default', async () => {
   const { controller, file } = await fixture(original.replace('enabled=true', 'enabled=false'));
   await controller.start();
   expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({
-    enabled: true, model_source: 'custom', model: { model: 'old-model', api_key: 'old-key' },
+    enabled: false, model_source: 'custom', model: { model: 'old-model', api_key: 'old-key' },
   });
   const saved = await controller.subagentConfig();
-  expect(saved.profiles).toMatchObject([{ model: 'old-model', isDefault: true, selfHosted: false }]);
+  expect(saved).toMatchObject({enabled:false,model:'old-model'});
   expect(JSON.stringify(saved)).not.toContain('old-key');
   expect(probe).not.toHaveBeenCalled();
 });
 
 it.each([true, false])('initializes and synchronizes the installed runtime config after upgrade (generated=%s)', async generatedConfig => {
-  const { controller, store, file, start, background } = await fixture('[subagent]\nenabled=false\n', true);
+  const { controller, store, file, start, background } = await fixture('[subagent]\nenabled=false\ndesktop_retry_sync=true\n', true);
   vi.spyOn(app, 'isPackaged', 'get').mockReturnValue(true);
   vi.spyOn(runtime, 'loadRuntimeBundle').mockResolvedValue({ binary: '/unused/portal', bundle: {
     schema: 1, id: 'fixture', clientVersion: '1.0.0', portalVersion: '1.0.0', sha256: '', platform: process.platform, arch: process.arch,
@@ -221,7 +222,7 @@ it.each([true, false])('initializes and synchronizes the installed runtime confi
   expect(store.settings.portalConfigPath).toBe(file);
 });
 
-it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enabled=false')])('restarts an existing background runtime only when startup changes its subagent configuration (%s)', async contents => {
+it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enabled=false')])('does not re-enable a disabled background runtime on startup (%s)', async contents => {
   const { controller, store, file, background } = await fixture(contents, true);
   await store.save({ ...store.settings, backgroundEnabled: true });
   vi.spyOn(app, 'isPackaged', 'get').mockReturnValue(true);
@@ -237,8 +238,8 @@ it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enable
     return background.state;
   });
   await controller.restoreStartup();
-  expect(runtimeEnabled).toBe(true);
-  expect(enable.mock.lastCall?.[2]).toBe(true);
+  expect(runtimeEnabled).toBe(false);
+  expect(enable.mock.lastCall?.[2]).toBe(false);
   await controller.restoreStartup();
   expect(enable.mock.lastCall?.[2]).toBe(false);
 });
@@ -537,7 +538,8 @@ it('resets a new Home binding and restores the first account on return', async (
   const privateFolder = path.join(path.dirname(file), 'account one');
   await controller.save({ ...store.settings, workspace: privateFolder });
   await bind({ ...home, homeAccountId: 'different-account' });
-  expect(store.settings.workspace).toBe(path.join(os.homedir(), 'portal-desktop Workspace'));
+  expect(store.settings.workspace).not.toBe(privateFolder);
+  expect(path.relative(path.dirname(file),store.settings.workspace).split(path.sep)[0]).toBe('workspaces');
   expect(parse(await readFile(store.settings.portalConfigPath!, 'utf8')).workspace).toBe(store.settings.workspace);
   await bind();
   expect(store.settings.workspace).toBe(privateFolder);
@@ -657,6 +659,8 @@ it('rejects stale, overlapping and occupied migration folders before restart and
 it('respects the workspace from an external configuration across restarts', async () => {
   const { controller, store, file } = await fixture();
   const external = path.join(path.dirname(file), 'imported.toml');
+  await mkdir(path.join(path.dirname(file),'files'));
+  await mkdir(path.join(path.dirname(file),'changed'));
   await writeFile(external,'workspace = "./files"\n');
   await store.save({ ...store.settings, portalConfigPath: external });
   expect(store.snapshotSettings.managedPortalConfig).toBe(false);

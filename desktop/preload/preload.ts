@@ -220,8 +220,8 @@ const api: DesktopAPI = {
     onEvent: subscribe('beings:plugin-event'),
   },
   platform: process.platform,
-  changeChatSession: (operation, value, endpoint) =>
-    invoke('beings:chat-session', operation, value, endpoint),
+  changeChatSession: (operation, value, endpoint, removalVersion) =>
+    invoke('beings:chat-session', operation, value, endpoint, removalVersion),
   language: (preference) => invoke('beings:language', preference),
   clientStartup: (enabled) => invoke('beings:client-startup', enabled),
   notifications: (patch) => invoke('beings:notifications', patch),
@@ -259,13 +259,18 @@ const api: DesktopAPI = {
   town: (query) => invoke('beings:town', query),
   townLive: () => invoke('beings:town-live'),
   reconnectTown: () => invoke('beings:town-reconnect'),
-  sendTown: (input) => invoke('beings:town-send', input),
+  townSendReview: true,
+  pendingTownPosts: (sender, dismissId) => invoke('beings:town-pending', sender, dismissId),
+  sendTown: (input, sender) => invoke('beings:town-send', input, sender),
   onTownLive: subscribe('beings:town-live'),
   townAuth: () => invoke('beings:town-auth'),
   pairTown: (input) => invoke('beings:town-pair', input),
   autoPairTown: (input) => invoke('beings:town-auto-pair', input),
   cancelTownPair: (requestId) => invoke('beings:town-pair-cancel', requestId),
   saveTownToken: (token) => invoke('beings:town-token', token),
+  localToolPermissions: (kind) => invoke('beings:local-tools', kind),
+  setLocalToolEnabled: (kind, id, revision, enabled, tools) =>
+    invoke('beings:set-local-tool', kind, id, revision, enabled, tools),
   localKits: () => invoke('beings:kits'),
   deleteKit: (name) => invoke('beings:kit-delete', name),
   importKit: () => invoke('beings:kit-import'),
@@ -318,6 +323,69 @@ const api: DesktopAPI = {
     await response.arrayBuffer();
     return invoke('beings:subagent-network-result', key);
   },
+  onDeviceNotice: subscribe('beings:device-notice'),
+  onDeviceDraft: subscribe('beings:device-draft'),
+  answerDeviceDraft: (id, accepted) => invoke('beings:answer-device-draft', id, accepted),
+  nativeDeviceStep: (id, step) => invoke('beings:native-device-step', id, step),
+  requestRecording: (id, action) => invoke('beings:request-recording', id, action),
+  finishRecording: (id, bytes) => invoke('beings:finish-recording', id, bytes),
+  accessMode: () => invoke('beings:access-mode'),
+  changeAccessMode: (scope, revision, full, approval) =>
+    invoke('beings:change-access-mode', scope, revision, full, approval),
+  onAccessModeChanged: subscribe('beings:access-mode-changed'),
+  devicePermissions: () => invoke('beings:device-permissions'),
+  changeDevicePermission: (scope, revision, change) =>
+    invoke('beings:change-device-permission', scope, revision, change),
+  selectTaskWorkspace: (id) => invoke('beings:select-task-workspace', id),
+  selectWorkspace: () => invoke('beings:select-workspace'),
+  workspacePermission: () => invoke('beings:workspace-permission'),
+  localFilePermissions: (pick) => invoke('beings:local-file-permissions', pick),
+  onWorkspaceFiles: (id, revision, accept) => {
+    // Only native drops and picker selections on the registered folder can mint a copy.
+    // The page gets a single-use action, never a source path or a general file reader.
+    let active = true;
+    const receive = (event: Event) => {
+      const target = event.target;
+      if (!event.isTrusted || !(target instanceof Element)) return;
+      const zone = target.closest<HTMLElement>('[data-workspace-import]');
+      if (zone?.dataset.workspaceImport !== id || zone.matches(':disabled, [disabled] *')) return;
+      const input = target instanceof HTMLInputElement && target.type === 'file' ? target : null;
+      const files = event instanceof DragEvent ? event.dataTransfer?.files : input?.files;
+      if (!files?.length) return;
+      event.preventDefault();
+      const selected = Array.from(files, (file) => {
+        const path = webUtils.getPathForFile(file);
+        const source = { path, size: file.size, modified: file.lastModified };
+        let used = false;
+        return {
+          name: file.name,
+          async copy(): Promise<import('../shared/security').WorkspaceCopyResult> {
+            if (!active || used || !path) return 'failed';
+            used = true;
+            return invoke('beings:import-workspace-file', id, revision, source);
+          },
+        };
+      });
+      if (input) input.value = '';
+      accept(selected);
+    };
+    window.addEventListener('drop', receive, true);
+    window.addEventListener('change', receive, true);
+    return () => {
+      active = false;
+      window.removeEventListener('drop', receive, true);
+      window.removeEventListener('change', receive, true);
+    };
+  },
+  saveFileRule: (id, revision, rule) => invoke('beings:save-file-rule', id, revision, rule),
+  setGrantBlocked: (id, revision, blocked) =>
+    invoke('beings:set-grant-blocked', id, revision, blocked),
+  savedFileGrants: () => invoke('beings:saved-file-grants'),
+  revokeWorkGrant: (id) => invoke('beings:revoke-work-grant', id),
+  revokeProjectGrant: (id) => invoke('beings:revoke-project-grant', id),
+  revokeFileGrant: (id, revision) => invoke('beings:revoke-file-grant', id, revision),
+  waitingPermissions: () => invoke('beings:waiting-permissions'),
+  reviewPermission: (id, revision, copy) => invoke('beings:review-permission', id, revision, copy),
   toolApprovalPending: () => invoke('beings:tool-approval-pending'),
   answerToolApproval: (id, allowed) => invoke('beings:tool-approval-answer', id, allowed),
   prepareWorkSessionDirectory: (endpoint, sceneId, executor, projectId) =>
@@ -325,7 +393,6 @@ const api: DesktopAPI = {
   onWorkChanged: subscribe('beings:work-changed'),
   onChatSessionsChanged: subscribe('beings:chat-sessions-changed'),
   onWorkBlockersChanged: subscribe('beings:work-blockers-changed'),
-  setToolApprovalMode: (id, mode) => invoke('beings:tool-approval-mode', id, mode),
   onToolApproval: subscribe('beings:tool-approval'),
   sceneTasks: () => invoke('beings:scene-tasks'),
   subagentTaskDetails: (endpoint, taskIds) =>

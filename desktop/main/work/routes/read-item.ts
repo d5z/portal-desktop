@@ -11,10 +11,11 @@ import {
   workReadPage,
   workReadTask,
   workReadText,
+  workRunState,
 } from '../reads';
 import { taskReadStatuses, openBlockers, withCurrentLaunch } from '../queries/tasks';
 import { reviewDelivery } from '../queries/results';
-import { recoverLaunch } from '../runs/dispatch';
+import { readLaunch } from '../runs/dispatch';
 import type { WorkState } from '../runtime';
 import { workSourceResponse } from './results';
 
@@ -175,9 +176,11 @@ export async function readItem(
         return {
           id: id === activeId ? 'active:' + id : id,
           run_id: id,
-          status: task?.status || (activeId === id ? 'submitted' : 'unknown'),
+          status: workRunState(task) || (activeId === id ? 'submitted' : 'unknown'),
           executor: task?.executor || item.executor || undefined,
-          reason: workReadExcerpt(task?.error, 200),
+          reason: task?.waitingApproval
+            ? t('waitingForLocalApproval')
+            : workReadExcerpt(task?.error, 200),
         };
       }),
       ...recorded
@@ -206,7 +209,7 @@ export async function readItem(
     const item = data.items.find((row) => row.id === id);
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
     return Response.json(
-      await recoverLaunch(ctx, endpoint, item, query.get('request_id') || undefined),
+      await readLaunch(ctx, endpoint, item, query.get('request_id') || undefined),
       { headers },
     );
   }

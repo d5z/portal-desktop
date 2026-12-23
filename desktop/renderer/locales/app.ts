@@ -9,6 +9,58 @@ export const messages = {
   orbWaiting: { en: 'Waiting for confirmation', zh: '等你确认' },
   requestAllowed: { en: 'Request approved', zh: '已允许本次请求' },
   requestDenied: { en: 'Request denied', zh: '已拒绝本次请求' },
+
+  accessMode: { en: 'Access mode', zh: '访问模式' },
+  standardAccess: { en: 'Standard access', zh: '标准访问' },
+  standardRecommended: { en: 'Standard access (recommended)', zh: '标准访问（推荐）' },
+  standardHelp: {
+    en: 'Use your permission settings and run commands in a sandbox. Ask when more access is needed.',
+    zh: '按你的权限设置访问文件和使用工具。命令在受保护的环境中运行，需要更多权限时询问你。',
+  },
+  fullAccess: { en: 'Full access', zh: '完全访问' },
+  fullHelp: {
+    en: 'Allow this Being and its built-in subagents to use your account to access files, run programs and connect to the network without routine prompts.',
+    zh: '允许当前 Being 和内置子代理使用你的系统账户访问文件、运行程序并联网。常规本机操作不再询问。',
+  },
+  fullScope: {
+    en: 'All tasks for {being} on this computer',
+    zh: '适用于「{being}」在这台电脑上的所有任务',
+  },
+  fullRiskTitle: {
+    en: 'Allow {being} full access to this computer?',
+    zh: '允许「{being}」完全访问这台电脑？',
+  },
+  fullRisk: {
+    en: 'This Being and its built-in subagents can run programs as your system account, access files outside the project and connect to the network. Programs can delete files or expose sensitive information without further prompts.',
+    zh: '当前 Being 和内置子代理可使用你的系统账户运行程序、读写项目外的文件并联网。程序可能删除文件或泄露敏感信息，Portal 无法逐项拦截。',
+  },
+  fullDuration: {
+    en: 'Applies to all current and future tasks for this Being on this computer, even after restart, until you switch back to standard access.',
+    zh: '此设置适用于该 Being 在这台电脑上的所有任务，重启后仍有效，直到你切回标准访问。',
+  },
+  fullRules: {
+    en: 'Folder restrictions cannot constrain these programs. Your rules apply again when you return to standard access.',
+    zh: '这些文件夹限制无法约束以完全访问运行的程序。切回标准访问后，原规则继续生效。',
+  },
+  enableFull: { en: 'Enable full access', zh: '开启完全访问' },
+  restoreStandard: { en: 'Switch to standard access', zh: '切回标准访问' },
+  accessUnavailable: {
+    en: 'Could not verify the current access mode.',
+    zh: '无法核实当前访问模式。',
+  },
+  accessSaveFailed: {
+    en: 'Could not confirm the change. Check the current access mode before continuing.',
+    zh: '未能确认切换结果，请核实当前访问模式后再继续。',
+  },
+  standardRestored: {
+    en: 'Standard access restored. Earlier changes may remain.',
+    zh: '已恢复标准访问。已发生的更改不会撤销。',
+  },
+  stoppedCommands: { en: 'Local processes stopped: {count}.', zh: '已停止 {count} 个本机进程。' },
+  uncertainCommands: {
+    en: 'Could not verify that {count} processes stopped. Check before retrying.',
+    zh: '有 {count} 个进程无法确认已停止，请核实后再重试。',
+  },
   followSystem: { en: 'Follow system', zh: '跟随系统' },
   light: { en: 'Light', zh: '浅色' },
   dark: { en: 'Dark', zh: '深色' },
@@ -104,25 +156,14 @@ export const messages = {
   },
   chat: { en: 'Chat', zh: '对话' },
   backToChat: { en: 'Back to chat', zh: '回到对话' },
-  permissionsUnavailable: {
-    en: "This Portal version can't change permissions during approval. Finish this request first.",
-    zh: '此 Portal 版本不支持在审批中切换权限，请先完成本次审批',
-  },
-  couldntApplyPermissions: { en: "Couldn't apply permissions", zh: '无法应用权限设置' },
   computerAccess: { en: 'Computer access', zh: '电脑操作权限' },
-  runOnThisComputer: { en: 'Run on this computer', zh: '在此电脑上运行' },
-  switching: { en: 'Switching…', zh: '正在切换…' },
-  theNewSettingAppliesToQueued: {
-    en: 'Pending operations still need confirmation. The new setting applies to future operations.',
-    zh: '新设置适用于后续操作，等待中的操作仍需逐一确认。',
-  },
-  restartInterruptsTasks: {
-    en: 'Switching restarts the runtime and interrupts local tasks',
-    zh: '切换会重启运行时，中断当前本机任务',
-  },
   theApprovalChannelIsUnavailable: {
     en: 'The approval channel is unavailable',
     zh: '客户端审批通道不可用',
+  },
+  approvalFailed: {
+    en: 'Could not confirm your decision. Check whether the request has expired or already been handled before retrying.',
+    zh: '未能确认处理结果。请先检查请求是否已过期或已处理，再决定是否重试。',
   },
   thisActionNeedsYourPermission: {
     en: 'This action needs your permission',
@@ -131,7 +172,6 @@ export const messages = {
   approvalWorkspace: { en: 'Workspace {path}', zh: '工作区 {path}' },
   approvalTimeoutSeconds: { en: 'Timeout {seconds}s', zh: '超时 {seconds} 秒' },
   approvalParameters: { en: 'View full parameters', zh: '查看完整参数' },
-  devicePermissions: { en: 'Always allow on this device…', zh: '此设备始终允许…' },
   allowComputerTurn: { en: 'Allow for this turn', zh: '本轮操作始终允许' },
   allowComputerTask: { en: 'Allow for this subagent task', zh: '本次子代理任务始终允许' },
   computerTurnAllowed: { en: 'Allowed for this turn', zh: '已允许本轮操作' },
@@ -151,7 +191,610 @@ export const messages = {
   },
   approvalTask: { en: 'Task or conversation', zh: '任务或对话' },
   approvalLater: { en: 'Review later', zh: '稍后处理' },
-  changePermissions: { en: 'Change permissions…', zh: '调整权限…' },
+  taskReadScope: { en: 'Only for this task', zh: '仅限本次任务' },
+  taskReadImpact: {
+    en: 'Your Being receives the results. Only this request can be verified, so access ends when the task finishes or is cancelled. Declining skips this read.',
+    zh: '读取结果交给当前 Being。仅能核实本次请求，任务结束或取消后授权失效。不允许则跳过这项读取。',
+  },
+  permissionLastsForThisTurn: {
+    en: 'Permission lasts for this turn',
+    zh: '授权有效期为当前执行轮次',
+  },
+  localToolImpact: {
+    en: 'This tool can access other files and the network. Approval covers the displayed tool and inputs. It does not restrict what the tool does internally.',
+    zh: '工具可能读写工作目录外的文件，也可能联网。授权仅匹配所示工具和输入参数，无法限制工具内部实际访问的文件和网站。',
+  },
+  operationTaskScope: {
+    en: 'Allow matching calls for this task. Choose Always allow to review and save this scope.',
+    zh: '此任务内可重复相同操作。选择「始终允许」可核对并保存范围。',
+  },
+  operationSavedScope: {
+    en: 'Allow matching calls in this conversation for this Being on this computer. Revoke this operation in Settings → Permissions.',
+    zh: '允许当前 Being 在本机此对话中重复所示操作。可在「设置 → 权限」中单独撤销。',
+  },
+  readSavedScope: {
+    en: 'Allow this Being to repeat this read within the displayed limit in this conversation. Changing this site’s rule invalidates this choice.',
+    zh: '允许当前 Being 在本机此对话中重复所示范围内的读取。更改该网站的规则后此授权失效。',
+  },
+  onlyAppliesToThisCall: { en: 'Only applies to this call', zh: '仅对当前这一次调用生效' },
+  taskOnly: { en: 'Allow for this task', zh: '此任务内允许' },
+  allowOptions: { en: 'Allow options', zh: '选择允许方式' },
+  declineTask: { en: 'Don’t allow', zh: '不允许' },
+  confirmGrantCount: { en: 'Confirm {count} saved permissions', zh: '确认保存 {count} 项长期授权' },
+  individualPermissions: { en: 'Choose separately', zh: '分别设置' },
+  unifiedPermissions: { en: 'Choose together', zh: '统一选择' },
+  submitPermissions: { en: 'Submit choices', zh: '提交选择' },
+  selectPermission: { en: 'Choose access', zh: '请选择权限' },
+  fileTaskOnly: {
+    en: 'This operation can only be approved for the current task.',
+    zh: '此操作仅限本次授权。',
+  },
+  confirmSavedAccess: { en: 'Confirm saved access', zh: '确认保存长期授权' },
+  confirmGrant: { en: 'Confirm access', zh: '确认允许' },
+  filesAndFolders: { en: 'Files and folders', zh: '文件与文件夹' },
+  addFile: { en: 'Add file', zh: '添加文件' },
+  addFolder: { en: 'Add folder', zh: '添加文件夹' },
+  parentRule: { en: 'Parent folder setting · {rule}', zh: '上级目录设置 · {rule}' },
+  resourceUnavailable: {
+    en: 'The original item is unavailable or has changed. Its permission does not apply to a replacement.',
+    zh: '原对象不可用或已变更，原授权不适用于同名的新对象。',
+  },
+  editScope: {
+    en: 'Allow reading, creating, editing and overwriting ordinary files here.',
+    zh: '允许读取、新建、修改和覆盖这里的普通文件。',
+  },
+  readScope: { en: 'Allow reading here. Ask before editing.', zh: '允许读取，编辑时另行询问。' },
+  removeBlock: { en: 'Remove restriction', zh: '解除禁止' },
+  operationSettings: { en: 'View scope and settings', zh: '查看范围与设置' },
+  myChoice: { en: 'My choice', zh: '我的选择' },
+  savedOperationScope: {
+    en: 'Applies to this operation for the same Being, built-in executor, workspace and model connection on this computer.',
+    zh: '仅适用于本机当前 Being 使用相同内置执行器、工作目录和模型连接时的这项操作。',
+  },
+  operationLastUsed: { en: 'Last used {time} · Task {task}', zh: '上次使用 {time} · 任务 {task}' },
+  createScope: {
+    en: 'Does not cover existing files or nested folders.',
+    zh: '不包含已有文件及下级目录。',
+  },
+  grantRevoked: {
+    en: 'Revoked. Access will be requested again when needed.',
+    zh: '已撤销，下次需要时再询问。',
+  },
+  permissionSaved: { en: 'Permission saved.', zh: '权限已保存。' },
+  permissionChangeFailed: {
+    en: 'Could not update permissions. Refresh to check the current setting.',
+    zh: '未能更新权限，请刷新核对当前设置。',
+  },
+  reloadAccess: { en: 'Refresh', zh: '刷新' },
+  addLocation: { en: 'Add location', zh: '添加位置' },
+  dataScope: {
+    en: 'Local data is not uploaded automatically. Deletion and sending data still require confirmation.',
+    zh: '本机资料不会自动上传。删除和对外发送仍需逐次确认。',
+  },
+  screenHeading: { en: 'Screen viewing and control', zh: '屏幕查看与控制' },
+  audioVideoHeading: { en: 'Audio and video', zh: '音视频' },
+  windowsCapture: {
+    en: 'Select a region, a window or all displays for one screenshot. Only added to your draft.',
+    zh: '每次可框选区域、选择窗口或截取整个屏幕。图片仅加入草稿。',
+  },
+  windowsControl: {
+    en: 'Allow one scroll, page, caret click or text insertion in a supported document after confirmation.',
+    zh: '逐次确认后在指定文档内滚动、翻页，或在支持的多行编辑区点击定位、插入文字。',
+  },
+  systemCalendarScope: {
+    en: 'Choose a day of events or reminders, an email address, a message, a note or a photo. You can also select an exported file. Review the draft before sending.',
+    zh: '可按任务选择一天的日程或提醒事项、一个邮箱地址、一封邮件、一条备忘录或一张照片。也可手选导出副本。加入草稿后由你核对并发送。',
+  },
+  captureWindow: { en: 'Selected window', zh: '指定窗口' },
+  captureRegion: { en: 'Selected area', zh: '矩形区域' },
+  selectRegion: { en: 'Select area to capture', zh: '框选区域截屏' },
+  regionScope: {
+    en: 'Portal will hide while you drag. Release to capture only the visible area inside the rectangle, including any notifications. Press Esc to cancel. The image goes into the draft without being saved or sent.',
+    zh: 'Portal 将暂时隐藏。拖动鼠标框选，松开后仅截取框内可见画面，包括通知。按 Esc 取消。图片只加入草稿，不保存、不发送。',
+  },
+  captureDesktop: { en: 'Entire screen', zh: '整个屏幕' },
+  scrollUp: { en: 'Scroll up once', zh: '向上滚动一次' },
+  scrollDown: { en: 'Scroll down once', zh: '向下滚动一次' },
+  pageUp: { en: 'Page up once', zh: '向上翻一页' },
+  pageDown: { en: 'Page down once', zh: '向下翻一页' },
+  clickEditor: { en: 'Click once to place the caret', zh: '单击一次定位光标' },
+  typeText: { en: 'Insert text once', zh: '插入一次文字' },
+  clickPosition: { en: 'Click position', zh: '点击位置' },
+  insertContent: { en: 'Text to insert', zh: '插入内容' },
+  targetWindow: { en: 'Selected window', zh: '目标窗口' },
+  contactStatus: {
+    en: 'System picker only.',
+    zh: '仅限系统手选。',
+  },
+  editorPoint: {
+    en: 'From the top left of the editor, {x}% across and {y}% down',
+    zh: '从编辑区左上角向右 {x}%，向下 {y}%',
+  },
+  editorScope: {
+    en: 'Window titles stay on this device. After approval, Portal restores the window if minimized and switches to its multiline editor. You can pause or stop in the tray.',
+    zh: '窗口标题仅在本机列出。允许后自动还原并切换到选定窗口，仅在该窗口的多行编辑区执行本次操作。可在托盘暂停或停止。',
+  },
+  insertScope: {
+    en: 'Insert at the caret without replacing a selection. The app may save or sync immediately. Stopping will not undo the edit.',
+    zh: '在光标处插入，不覆盖选区。目标应用可能立即保存或同步，停止不会撤销已插入的内容。',
+  },
+  remindersDay: { en: 'Read one day of due reminders', zh: '读取一天内到期的提醒事项' },
+  chooseList: { en: 'Choose an account and list', zh: '选择账号和清单' },
+  remindersList: { en: 'Check permission and choose list', zh: '核对权限并选择清单' },
+  remindersSystem: {
+    en: 'Full reminders access (read and write)',
+    zh: '完全访问提醒事项（可读写）',
+  },
+  remindersLimit: {
+    en: 'List names stay on this device. Only add titles and due times of incomplete reminders due on the selected day in the chosen list to the draft. No changes.',
+    zh: '在本机列出清单名称。仅将所选清单中当天到期的未完成事项标题和到期时间加入草稿，不修改事项。',
+  },
+  remindersDenied: { en: 'Reminders read access is missing.', zh: '系统尚未允许读取提醒事项。' },
+  remindersAlternative: {
+    en: 'You can also add an exported list in the original chat.',
+    zh: '也可在原对话中手选导出的清单。',
+  },
+  selectedMail: { en: 'Read one selected message', zh: '读取选中的一封邮件' },
+  selectedNote: { en: 'Read one selected note', zh: '读取选中的一条备忘录' },
+  pickPhoto: { en: 'Choose one photo', zh: '选择一张照片' },
+  photoLimit: {
+    en: 'Choose one photo in the system picker. Add a still JPEG copy to the draft without location metadata. No library access or edits.',
+    zh: '用系统选择器手选一张照片，仅将不含定位信息的静态 JPEG 副本加入草稿。不读取整个图库，不改原图。',
+  },
+  photoAlternative: {
+    en: 'Unable to load the photo. You can choose a JPEG or PNG file in the original chat.',
+    zh: '暂时无法加载照片，可在原对话中手选 JPEG 或 PNG 文件。',
+  },
+  mailLimit: {
+    en: 'Select one message in Mail. Review its account, mailbox, date and subject here before adding plain text to the local chat draft. No attachments, mail drafts or sending.',
+    zh: '请在邮件应用中选中一封邮件，回来核对账号、邮箱、日期和主题后，仅将纯文本正文加入对话草稿。不读取附件，不在邮箱建草稿或发送。',
+  },
+  notesLimit: {
+    en: 'Select one unlocked note. Review its account, folder, date and title here before adding plain text to the local draft. No attachments or edits.',
+    zh: '请在备忘录中选中一条未加密的笔记，回来核对账号、文件夹、日期和标题后，仅将纯文本加入对话草稿。不读取附件，不修改笔记。',
+  },
+  automationScope: {
+    en: 'Automation can control {source} and access its data. This task only reads the selected item.',
+    zh: '系统的自动化权限允许控制“{source}”并访问其数据。本次仅读取你选定的单项。',
+  },
+  automationPath: {
+    en: 'In Privacy & Security → Automation, allow {app} to control {source}. Return here to check again.',
+    zh: '在“隐私与安全 → 自动化”中允许 {app} 控制“{source}”，返回后将自动核对。',
+  },
+  automationGranted: {
+    en: 'System allows automation.',
+    zh: '系统允许自动化。',
+  },
+  automationDenied: { en: 'System automation access is missing.', zh: '系统尚未允许自动化访问。' },
+  automationMissing: {
+    en: 'System automation access is missing.',
+    zh: '系统未允许自动化访问。',
+  },
+  itemReview: { en: 'Review current selection', zh: '核对当前选择' },
+  itemRead: { en: 'Add text to draft once', zh: '仅本次将正文加入草稿' },
+  itemChosen: { en: 'Selected item', zh: '已选对象' },
+  itemChanged: {
+    en: 'Unable to verify the selection. Check that exactly one item is selected in the open system app.',
+    zh: '无法核实当前选择，请在已打开的系统应用中只选中一项。',
+  },
+  itemAlternative: {
+    en: 'You can also choose an exported copy in the original chat.',
+    zh: '也可在原对话中手选导出副本。',
+  },
+  contactEmail: { en: 'Choose one email address', zh: '选择一个邮箱地址' },
+  contactLimit: {
+    en: 'Use the system picker to add one email address to the draft. No directory access or sending.',
+    zh: '通过系统选择器将你选的一个邮箱地址加入草稿，不读取整本通讯录，不发送邮件。',
+  },
+  contactAlternative: {
+    en: 'You can enter the email address in the original chat.',
+    zh: '可在原对话中手动输入邮箱地址。',
+  },
+  calendarDay: { en: 'Read one day of events', zh: '读取一天的日程' },
+  chooseTarget: { en: 'Choose a window', zh: '选择窗口' },
+  chooseCalendar: { en: 'Choose an account and calendar', zh: '选择账号和日历' },
+  calendarDate: { en: 'Date · {zone}', zh: '日期 · {zone}' },
+  windowScope: {
+    en: 'List window titles on this computer, then capture only the window you choose. Add one image to the draft without saving or sending it.',
+    zh: '先在本机列出窗口标题。仅截取你选定的窗口，图片只加入草稿，不保存、不发送。',
+  },
+  desktopScope: {
+    en: 'All connected displays, including other windows and notifications. Add one image to the draft without saving or sending it.',
+    zh: '包括所有显示器上的其他窗口和通知。图片只加入草稿，不保存、不发送。',
+  },
+  controlScope: {
+    en: 'List window titles locally. After approval, Portal restores the document if minimized and switches to it. Only the requested scroll or page step is allowed. You can pause or stop from the tray.',
+    zh: '先在本机列出窗口标题。允许后自动还原并切换到选定的文档，仅执行这一次滚动或翻页。可在托盘暂停或停止。',
+  },
+  calendarGranted: {
+    en: 'System allows read and write.',
+    zh: '系统允许读写。',
+  },
+  calendarMissing: {
+    en: 'No system read access.',
+    zh: '系统未允许读取。',
+  },
+  calendarBlocked: {
+    en: 'Restricted by the system.',
+    zh: '系统已限制。',
+  },
+  calendarUnknown: {
+    en: 'System status unconfirmed.',
+    zh: '系统状态尚未确认。',
+  },
+  calendarSystem: { en: 'Full calendar access (read and write)', zh: '完全访问日历（可读写）' },
+  calendarLimit: {
+    en: 'List calendar names locally. Only add event titles and times for the calendar and date you select to your draft. No changes or invitations.',
+    zh: '在本机列出日历名称，仅将你选定的日历和日期内的日程标题与时间加入草稿。不更改日历，不发送邀请。',
+  },
+  calendarList: { en: 'Check permission and choose calendar', zh: '核对权限并选择日历' },
+  calendarDenied: { en: 'Calendar read access is missing.', zh: '系统尚未允许读取日历。' },
+  calendarAlternative: {
+    en: 'You can also choose an exported calendar event in the original chat.',
+    zh: '也可在原对话中手选日程导出副本。',
+  },
+  captureAlternative: {
+    en: 'Unable to verify the requested screen area. You can attach a screenshot in the original chat.',
+    zh: '无法核实所需画面，可在原对话中手选截图。',
+  },
+  noEditorWindow: {
+    en: 'No supported editor found. Open or restore a window with one editable multiline text area, then check again.',
+    zh: '未找到支持的编辑窗口。请打开或还原文档，确保窗口内只有一个可编辑的多行文本框，然后重新检测。',
+  },
+  noDocumentWindow: {
+    en: 'No document window available. Open or restore a document, then check again.',
+    zh: '未找到可选的文档窗口。请打开或还原文档，然后重新检测。',
+  },
+  controlAlternative: {
+    en: 'Cannot safely control this document. Complete the step yourself.',
+    zh: '无法安全控制此文档，请手动完成这一步。',
+  },
+  controlActivating: { en: 'Switching to the selected window…', zh: '正在切换到选定窗口…' },
+  controlWaiting: {
+    en: 'Could not switch automatically. Please switch to the selected document.',
+    zh: '未能自动切换，请手动切换到选定的文档。',
+  },
+  controlPause: { en: 'Pause control', zh: '暂停控制' },
+  controlPaused: {
+    en: 'Control paused. Choose the window again to continue.',
+    zh: '控制已暂停，请重新选择窗口后继续。',
+  },
+  captureNow: { en: 'Capture once', zh: '仅本次截屏' },
+  captureBusy: { en: 'Capturing', zh: '正在截屏' },
+  nativeStop: { en: 'Stop', zh: '停止' },
+  nativeOnce: { en: 'Allow once', zh: '仅本次允许' },
+  screenCaptureScope: {
+    en: 'Select a screenshot yourself for a draft. Automatic window and screen capture is unavailable.',
+    zh: '可手选截图加入草稿，暂不支持自动捕获窗口或整屏。',
+  },
+  inputControlScope: {
+    en: 'Window control is unavailable. Use your mouse and keyboard yourself.',
+    zh: '暂不支持限定窗口控制，请自行操作鼠标与键盘。',
+  },
+  microphoneScope: {
+    en: 'Start each audio recording yourself. Switching this on does not request system access.',
+    zh: '每次录音由你启动。开启时不申请系统权限，不采集。',
+  },
+  cameraScope: {
+    en: 'Start each silent video yourself. Switching this on does not request system access.',
+    zh: '每次无声录像由你启动。开启时不申请系统权限，不采集。',
+  },
+  mediaTask: { en: 'Task', zh: '任务' },
+  mediaSystem: { en: 'System access', zh: '系统将开放' },
+  mediaRange: { en: 'This time', zh: '本次范围' },
+  mediaSystemScope: { en: '{source} access for the app', zh: '允许应用访问{source}' },
+  mediaDesktopScope: { en: '{source} access for desktop apps', zh: '允许桌面应用访问{source}' },
+  mediaMicOnly: {
+    en: 'Default microphone only. No camera or system audio.',
+    zh: '仅用默认麦克风录音，不采集画面或系统声音。',
+  },
+  mediaCameraOnly: { en: 'Default camera only. No audio.', zh: '仅用默认摄像头录像，不采集声音。' },
+  mediaEnd: {
+    en: 'Stop to add to your local draft for review. Send it yourself. Leaving during recording, closing or timing out discards it. {seconds}s left.',
+    zh: '停止后仅加入本地草稿，由你核对并发送。录制中离开、关闭或超时将丢弃。剩余 {seconds} 秒。',
+  },
+  mediaStart: { en: 'Allow once and start', zh: '仅本次允许并开始' },
+  mediaAudioRequest: { en: 'Microphone recording request', zh: '麦克风录音请求' },
+  mediaVideoRequest: { en: 'Camera recording request', zh: '摄像头录像请求' },
+  mediaDetecting: { en: '{source} detection in progress…', zh: '正在检测{source}…' },
+  mediaDetectionFailed: { en: '{source} detection failed', zh: '无法检测{source}' },
+  mediaDetectionHelp: {
+    en: 'Check your system privacy settings, then check again.',
+    zh: '请检查系统隐私设置，然后重新检测。',
+  },
+  mediaRemaining: { en: 'Request expires in {seconds}s.', zh: '请求将在 {seconds} 秒后过期。' },
+  mediaReady: { en: 'Waiting for your decision', zh: '等待你确认' },
+  mediaChecking: { en: 'Checking access and device', zh: '正在核对权限与设备' },
+  mediaSaving: { en: 'Adding to the local draft', zh: '正在加入本地草稿' },
+  mediaRecording: { en: 'Recording', zh: '正在录制' },
+  mediaStop: { en: 'Stop and add to draft', zh: '停止并加入草稿' },
+  mediaWait: { en: 'Waiting for system permission', zh: '等待系统授权' },
+  mediaOpen: { en: 'Go to system settings', zh: '前往系统设置' },
+  mediaPath: {
+    en: 'Settings → Privacy & Security → {source}. Access will be checked automatically when you return.',
+    zh: '设置 → 隐私与安全 → {source}。返回后将自动检测。',
+  },
+  mediaDenied: { en: '{source} access is off in system settings', zh: '系统未允许访问{source}' },
+  mediaBlocked: { en: '{source} access denied', zh: '未获准访问{source}' },
+  mediaEnable: {
+    en: 'Allow access in system settings, then return here.',
+    zh: '请前往系统设置开启访问权限，然后返回。',
+  },
+  recordingRestricted: {
+    en: '{source} access is restricted by system policy',
+    zh: '系统策略限制了{source}访问',
+  },
+  mediaAdmin: {
+    en: 'Contact your administrator to request access.',
+    zh: '请联系管理员开通访问权限。',
+  },
+  mediaMissing: { en: '{source} not detected', zh: '未检测到可用的{source}' },
+  mediaConnect: {
+    en: 'Connect the device, enable it in system settings, then check again.',
+    zh: '请连接设备，在系统设置中启用后重新检测。',
+  },
+  mediaReconnect: {
+    en: 'Check the device connection, then request a new recording.',
+    zh: '请检查设备连接，然后重新发起录制。',
+  },
+  mediaUnreadable: {
+    en: '{source} may be in use by another app',
+    zh: '{source}可能被其他应用占用',
+  },
+  mediaRelease: {
+    en: 'Close other apps using the device, check the connection, then request a new recording.',
+    zh: '请关闭占用设备的应用，检查连接后重新发起录制。',
+  },
+  mediaCheckAccess: {
+    en: 'Check your system privacy settings and keep this window in focus when you request a new recording.',
+    zh: '请检查系统隐私设置，重新发起录制时保持此窗口在前台。',
+  },
+  mediaRetry: { en: 'Check again', zh: '重新检测' },
+  mediaUnknown: { en: 'Not yet confirmed', zh: '尚未确认' },
+  mediaRestricted: {
+    en: 'System policy restricts access to this device.',
+    zh: '系统策略限制了这项设备访问。',
+  },
+  mediaUnavailable: { en: 'Recording could not be completed', zh: '未能完成录制' },
+  mediaRestart: {
+    en: 'Request a new recording and keep this window in focus.',
+    zh: '请重新发起录制，并保持此窗口在前台。',
+  },
+  mediaAlternative: {
+    en: 'You can also choose an existing file in the chat composer.',
+    zh: '也可在原对话中手选已有文件。',
+  },
+  blockedActions: { en: 'Blocked operations', zh: '已禁止的操作' },
+  commandsAndTools: { en: 'Commands and tools', zh: '命令与工具' },
+  commandStopPending: {
+    en: 'Commands are off, but the change was not saved. They may be enabled again after a restart.',
+    zh: '命令已关闭，但设置未保存。重启后可能重新开启。',
+  },
+  retryCommandSave: { en: 'Retry saving', zh: '重新保存' },
+  commandScope: {
+    en: 'Turning off blocks commands and input and requests a stop. Check process status for exit. Prior effects remain. Some background services need to restart to apply this change.',
+    zh: '关闭后禁止新命令和输入，并请求停止运行中的命令。请查询进程状态确认退出，已有操作不会撤销。部分后台服务需要重启才能应用更改。',
+  },
+  appScopeOwner: { en: 'This computer · {being}', zh: '本机 · {being}' },
+  appCopy: {
+    en: 'Add one hand-picked {source} file to the local chat draft',
+    zh: '将手选的一份{source}文件加入本地对话草稿',
+  },
+  appCopyLimit: {
+    en: 'Choose one file yourself each time. The entire file, including metadata and embedded attachments, goes to the draft. No access to the account or library. Nothing is sent.',
+    zh: '每次仍由你手选一个文件。整个文件含元数据和内嵌附件，只加入发起任务的对话草稿。不访问应用账号或资料库，不发送。',
+  },
+  appRemember: {
+    en: 'For future tasks on this computer, allow only the scope shown here until revoked in Local permissions → System apps. No automatic sending or changes.',
+    zh: '以后仅在你委托的任务中按以上范围加入本地草稿，不自动发送或修改原件。可在“本机权限 → 系统应用”撤销，撤销前有效。',
+  },
+  appExact: {
+    en: 'Only the reviewed account, item and time range. Changes require a new review.',
+    zh: '仅限已核对的账号、对象及时间范围，范围变化后重新询问。',
+  },
+  appManual: {
+    en: 'You must still pick one item each time. No other items are accessible.',
+    zh: '每次仍须本人手选一项，不能访问其他内容。',
+  },
+  appOnly: {
+    en: 'Permission only. Saving changes this rule without opening a picker, requesting system access or starting a task.',
+    zh: '仅设置权限。保存后不打开选择器、不申请系统许可、不读取数据、不执行任务。',
+  },
+  appReused: {
+    en: 'Covered by your saved permission. Check the target to continue.',
+    zh: '已匹配保存的授权，核对目标后即可继续。',
+  },
+  appBlocked: {
+    en: 'Blocked in Local permissions → System apps.',
+    zh: '已在“本机权限 → 系统应用”中禁止这项操作。',
+  },
+  appNoGrants: { en: 'No saved permissions', zh: '暂无授权' },
+  appManage: { en: 'Manage permissions', zh: '管理权限' },
+  appManageNamed: { en: 'Manage {source} permissions', zh: '{source}管理权限' },
+  appRemoveHint: {
+    en: 'Saving removes this rule. Ask again in the next task.',
+    zh: '保存后移除这条长期选择，下次任务需要时重新询问。',
+  },
+  appBlockHint: {
+    en: 'Block this operation until you change the setting.',
+    zh: '持续禁止这项操作，直到你修改设置。',
+  },
+  appOnlyAsk: {
+    en: 'Ask when a new task first needs this scope.',
+    zh: '每项新任务首次需要这一范围时询问。',
+  },
+  appSaveFailed: {
+    en: 'Permission could not be saved. No data added. Try again or cancel.',
+    zh: '授权未能保存，未加入草稿。请重试或取消。',
+  },
+  appUse: { en: 'Add to draft', zh: '加入草稿' },
+  appSetting: { en: 'Save settings', zh: '保存设置' },
+  systemApps: { en: 'System apps', zh: '系统应用' },
+  systemScope: {
+    en: 'When requested, choose one photo or exported file in the system picker. Review the draft and send it yourself. No direct access to accounts or libraries.',
+    zh: '任务需要时，用系统选择器手选一张照片或一份导出副本。加入草稿后由你核对并发送，不直接访问应用账号或资料库。',
+  },
+  systemUnverified: {
+    en: 'System permission not checked.',
+    zh: '未检测系统权限。',
+  },
+  siteScope: {
+    en: 'These rules apply to direct reads of public pages through Portal on this computer, including requests from built-in subagents. They do not control manual browsing, external browsers, commands or third-party tools.',
+    zh: '仅适用于通过本机 Portal 直接读取的公开网页，包括内置子代理通过本机发起的读取。手动浏览、外部浏览器、命令和第三方工具自行联网不受限制。',
+  },
+  siteCloudLimit: {
+    en: 'These rules do not restrict websites that Being accesses independently in the cloud.',
+    zh: '这些规则不限制 Being 在云端独立访问网站。',
+  },
+  sitePermissions: { en: 'Website permissions', zh: '网站权限' },
+  siteEdit: { en: 'Manage', zh: '管理' },
+  siteRemove: { en: 'Remove', zh: '移除' },
+  siteEditNamed: { en: 'Manage {origin}', zh: '管理 {origin}' },
+  siteRemoveNamed: { en: 'Remove {origin}', zh: '移除 {origin}' },
+  siteAdd: { en: 'Add website', zh: '添加网站' },
+  sitePolicy: { en: 'Website access', zh: '网站访问' },
+  siteAddress: { en: 'Website address', zh: '网站地址' },
+  siteInvalid: {
+    en: 'Enter an HTTP or HTTPS site without a page path, query, credentials or fragment.',
+    zh: '请输入以 http:// 或 https:// 开头的网站地址，不含页面路径、参数、账号或片段。',
+  },
+  siteDuplicate: {
+    en: 'This website is already listed. Manage the existing rule.',
+    zh: '该网站已添加，请管理已有规则。',
+  },
+  siteExact: {
+    en: 'Matches this protocol, host and port only. Other subdomains are excluded.',
+    zh: '仅匹配当前协议、主机和端口，不包含其他子域。',
+  },
+  siteAsk: { en: 'Ask every time', zh: '每次询问' },
+  siteAllow: { en: 'Always allow', zh: '始终允许' },
+  siteDeny: { en: 'Never allow', zh: '不允许' },
+  siteAskHint: {
+    en: 'Portal asks before the first direct read of this site in each task. Approval covers other pages on the same site for that task.',
+    zh: '本机 Portal 在每项任务首次直接读取该网站时询问。允许后，同一任务读取该站其他页面不再询问。',
+  },
+  siteTaskScope: {
+    en: 'This task can read public pages on this site through Portal on this computer.',
+    zh: '此任务内可通过本机 Portal 读取该站的公开网页。',
+  },
+  siteSavedScope: {
+    en: 'Always allow this Being to read public pages on this site through Portal on this computer. Change this in Settings → Permissions → Website permissions.',
+    zh: '始终允许当前 Being 通过本机 Portal 读取该站公开网页。可在「设置 → 权限 → 网站权限」中修改。',
+  },
+  siteAllowHint: {
+    en: 'Portal can read public pages on this site without asking.',
+    zh: '本机 Portal 读取该站公开网页无需询问。',
+  },
+  siteDenyHint: {
+    en: 'Portal blocks direct reads of public pages on this site. Even with Never allow, Being can still access this site independently in the cloud.',
+    zh: '本机 Portal 会阻止直接读取该站公开网页。即使选择「不允许」，Being 仍可在云端独立访问该网站。',
+  },
+  deviceLoadFailed: {
+    en: 'Cannot load permissions. Check the Portal connection.',
+    zh: '无法读取权限，请检查 Portal 连接。',
+  },
+  deviceSaveFailed: {
+    en: 'Could not verify the save. Refresh to check current permissions.',
+    zh: '未能确认保存结果，请刷新核对当前权限。',
+  },
+  localTools: { en: 'Local tools', zh: '本地工具' },
+  cloudApplications: { en: 'Cloud apps', zh: '云端应用' },
+  cloudApps: { en: 'Apps · Cloud', zh: '应用 · 云端' },
+  localApps: { en: 'Apps · Local', zh: '应用 · 本地' },
+  legacyOperation: { en: 'Earlier permission {number}', zh: '早期保存的授权 {number}' },
+  savedWebRead: {
+    en: 'Only the approved page, up to {limit} bytes. The full URL is not stored.',
+    zh: '仅限已确认的网页，最多读取 {limit} 字节。不保存完整网址。',
+  },
+  savedExactOperation: {
+    en: 'Only the approved operation and input in the original conversation. Input details are not stored.',
+    zh: '仅限原会话已确认的操作和输入，不保存输入原文。',
+  },
+  operationLabel: {
+    en: 'Permission name (optional, avoid sensitive details)',
+    zh: '授权名称（可选，请勿填写敏感信息）',
+  },
+  revokeNamedOperation: { en: 'Revoke {name}', zh: '撤销「{name}」' },
+  operationSavedAt: { en: 'Saved {time}', zh: '保存于 {time}' },
+  savedFileGrants: { en: 'Saved operation permissions', zh: '已保存的操作授权' },
+  revokeGrant: { en: 'Revoke', zh: '撤销' },
+  fileTaskScope: {
+    en: 'Access applies only to this file for this task. Choose Always allow to save it.',
+    zh: '仅授权此任务访问这个文件。选择「始终允许」可保存权限。',
+  },
+  fileSavedScope: {
+    en: 'Save access to this file for the current Being on this computer. Revoke it in Local permissions.',
+    zh: '为当前 Being 在本机保存这个文件的权限，可在「本机权限」中撤销。',
+  },
+  confirmScope: {
+    en: 'Future tasks for this Being on this computer can repeat this operation with the same built-in executor, workspace and model route. Revoke it in Local permissions under Saved operation permissions.',
+    zh: '在这台电脑上，当前 Being 后续任务使用相同的内置执行器、工作目录和模型配置时，可重复此操作。可在「本机权限 → 已保存的操作授权」中撤销。',
+  },
+  createInDirectory: {
+    en: 'Create new files directly in this folder only',
+    zh: '仅在此目录下直接新建文件',
+  },
+  grantLoadFailed: {
+    en: 'Could not load permissions. Check that Portal is running and refresh.',
+    zh: '未能读取权限，请确认 Portal 正在运行后刷新。',
+  },
+  approvalResumable: {
+    en: 'Closing or timing out pauses this operation. Review it later in Permissions.',
+    zh: '关闭或超时后暂停本次操作，可从权限菜单继续处理。',
+  },
+  workGrantIntro: {
+    en: 'Always allow remembers this scope for the current Being and conversation. Review it before saving.',
+    zh: '始终允许会记住当前 Being 和会话的访问范围，保存前可核对。',
+  },
+  workGrantManage: {
+    en: 'Applies only to this Being and conversation. Revoke in Local permissions.',
+    zh: '仅限当前 Being 和会话，可在本机权限撤销。',
+  },
+  workReadScope: {
+    en: 'View only the Work records described above. No edits or execution.',
+    zh: '仅可查看上方所列范围的事项，不允许修改或执行。',
+  },
+  organizeScope: {
+    en: 'Create and organize goals, projects and tasks for this Being, including notes, links and status changes. Does not allow deletion, folder registration or launching tasks.',
+    zh: '可新增和整理当前 Being 的目标、项目和任务，包括修改内容、状态、关联和备注。不包括删除、登记目录或启动任务。',
+  },
+  dispatchScope: {
+    en: 'Allow starting and resuming tasks in the displayed project or task. Execution may edit files. Retries still need confirmation.',
+    zh: '可启动和接续上方项目或任务中的工作，执行可能修改文件。重试仍需确认。',
+  },
+  sandboxScope: {
+    en: 'This conversation and its built-in tasks can read and modify files throughout the workspace and run programs and scripts offline from this directory. The command switch still applies.',
+    zh: '允许当前对话及其内置子任务离线读写整个工作区的文件，并从此目录运行程序和脚本。关闭命令执行后不能继续运行命令。',
+  },
+  exactScope: {
+    en: 'Only this precise action and input can be reused. A change requires new approval.',
+    zh: '只允许上方这一项操作和完全相同的参数。内容改变需重新确认。',
+  },
+  readPermission: { en: 'View Work records', zh: '查看事项' },
+  organizePermission: { en: 'Organize Work records', zh: '整理事项' },
+  dispatchPermission: { en: 'Run project tasks', zh: '运行项目任务' },
+  sandboxPermission: { en: 'Work offline in this directory', zh: '在此目录离线工作' },
+  exactPermission: { en: 'Specific Work action', zh: '指定事项操作' },
+  projectGrantScope: {
+    en: 'Allow for this task registers the folder once. Always allow remembers this registration for the current Being. Neither grants file access or runs a build.',
+    zh: '选择「此任务内允许」只登记一次。始终允许会为当前 Being 记住这项登记。两者都不授权读写文件或执行构建。',
+  },
+  confirmProjectGrant: {
+    en: 'Only reuse this registration for the same Being, folder, project and goal. Never recreate a folder or change its link. Revoke in Local permissions.',
+    zh: '仅为当前 Being 复用相同目录、项目和目标的登记结果。不会自动重建目录或改绑。可在本机权限中撤销。',
+  },
+  projectRegistration: { en: 'Project registration', zh: '登记项目目录' },
+  projectAttachment: { en: 'Link project folder', zh: '关联项目目录' },
+  approvalExpiry: {
+    en: "Closing denies access · Expires in 1 minute · Permission isn't saved",
+    zh: '关闭即拒绝 · 1 分钟后自动过期 · 不会记住此授权',
+  },
+  deny: { en: 'Deny', zh: '拒绝' },
+  confirmContinue: { en: 'Continue', zh: '确认继续' },
+  confirmOverwrite: { en: 'Confirm overwrite', zh: '确认覆盖' },
+  confirmWorkRetry: { en: 'Confirm retry', zh: '确认重试' },
+  confirmWorkImpact: { en: 'Confirm action', zh: '确认操作' },
+  allowOnce: { en: 'Allow once', zh: '允许一次' },
   couldntLoadLocalChatsTryAgain: {
     en: "Couldn't load local chats. Try again.",
     zh: '本地对话读取失败，请重试。',
@@ -216,6 +859,10 @@ export const messages = {
     zh: '下载设置读取失败，请重新打开设置重试。',
   },
   notificationSettings: { en: 'Notification settings', zh: '通知设置' },
+  settingsInProgress: {
+    en: 'Settings are being updated. You can close this window when the update finishes.',
+    zh: '正在处理设置，完成后即可关闭。',
+  },
   settingsAreBusyTryTheShortcut: {
     en: 'Settings are busy. Try the shortcut again shortly.',
     zh: '设置正在处理，请稍后重试快捷键。',
@@ -238,11 +885,30 @@ export const messages = {
     en: 'No official plugins installed. Add one from Plugins in the tool library.',
     zh: '尚未安装官方插件，可在工具库的 Plugin 中添加。',
   },
+  capabilityScope: {
+    en: 'Turning on a feature does not grant data access or start collection. Tasks request access when needed.',
+    zh: '开启功能不会授予数据权限或开始采集。任务需要时再核对权限。',
+  },
+  viewOriginalTask: { en: 'View task', zh: '查看原任务' },
+  willInheritAccess: {
+    en: 'Removing this setting will allow this operation under the existing file or folder rule.',
+    zh: '移除此设置后，已有文件或目录规则将允许这项操作。',
+  },
+  remainsBlocked: {
+    en: 'The file or folder rule will still block this operation.',
+    zh: '文件或目录规则仍会禁止这项操作。',
+  },
+  ruleScopeChange: {
+    en: 'Saving clears saved approvals in this scope. Explicit blocks remain.',
+    zh: '保存后将清除该范围内已保存的操作许可，明确禁止仍保留。',
+  },
+  permissions: { en: 'Permissions', zh: '权限' },
+  localPermissions: { en: 'Local permissions', zh: '本机权限' },
   localSettings: { en: 'Local settings', zh: '本机配置' },
   unsavedChanges: { en: 'Unsaved changes', zh: '有未保存的修改' },
   localSettingsSummary: {
-    en: 'Name, working directory, background mode, and tool permissions',
-    zh: '名称、工作目录、后台常驻与工具权限',
+    en: 'Name, working directory, and background mode',
+    zh: '名称、工作目录与后台运行',
   },
   appearance: { en: 'Appearance', zh: '外观' },
   readingSize: { en: 'Reading size', zh: '阅读字号' },
@@ -358,6 +1024,45 @@ export const messages = {
     zh: '登录并连接你的 Being 后，即可保存本机配置。',
   },
   localPortalName: { en: 'Local Portal name', zh: '本机 Portal 名称' },
+  workspaceAccess: { en: 'Working directory access', zh: '工作目录权限' },
+  workspaceUnassigned: { en: 'Not authorized', zh: '未授权' },
+  workspaceDenied: { en: 'Deny access', zh: '禁止访问' },
+  denyFolderScope: {
+    en: 'Block access to this folder and its contents without prompting.',
+    zh: '禁止访问此目录及其内容，任务中不再询问。',
+  },
+  editFolderScope: {
+    en: 'Allow reading, writing and offline commands here when execution is enabled.',
+    zh: '允许在此目录读写文件。命令执行开启时也可在此离线运行程序。',
+  },
+  deleteFolderRule: { en: 'Delete', zh: '删除' },
+  folderRuleDeleted: {
+    en: 'Setting deleted. Files were not changed.',
+    zh: '已删除目录配置，文件未改动。',
+  },
+  folderRuleInheritance: {
+    en: 'Deleting this setting restores the parent permission · {rule}',
+    zh: '删除配置后将继承上级权限 · {rule}',
+  },
+  folderRuleDeleteHint: {
+    en: 'Deleting this rule keeps the folder and its files. You’ll be asked again next time.',
+    zh: '删除配置后保留目录和文件，下次访问时会重新询问。',
+  },
+  workspaceEditDenied: { en: 'Editing prohibited', zh: '已禁止编辑' },
+  workspaceEdit: { en: 'Read and write', zh: '可读写' },
+  workspaceRead: { en: 'Read only', zh: '只读' },
+  noPendingAccess: { en: 'No pending requests', zh: '暂无待处理的授权申请' },
+  pendingFileAccess: { en: 'Pending file requests', zh: '待处理的文件申请' },
+
+  reviewSend: { en: 'Review message', zh: '核对发送内容' },
+  confirmSend: { en: 'Confirm send', zh: '确认发送' },
+  sendImpact: {
+    en: 'Only the text above will be sent, without attachments. Cancel to edit.',
+    zh: '只发送以上正文，不含附件。取消后可继续编辑。',
+  },
+
+  deferApproval: { en: 'Review later', zh: '稍后处理' },
+  requestDetails: { en: 'Operation details', zh: '操作详情' },
   workingDirectory: { en: 'Working directory', zh: '工作目录' },
   workingDirectoryHelp: {
     en: 'New tasks and sessions use the Work subfolder of this directory by default. Linked projects and Git worktrees keep their own folders.',
@@ -385,12 +1090,62 @@ export const messages = {
     en: 'Saving will change the directory without copying files.',
     zh: '保存后仅更改目录，不迁移文件。',
   },
-  chooseFolder: { en: 'Choose…', zh: '选择…' },
+  chooseFolder: { en: 'Change folder', zh: '更改目录' },
+  workspaceLocationOnly: {
+    en: 'Only the location will change. Current permissions will stay in effect.',
+    zh: '仅保存位置，保留现有权限设置。',
+  },
+  workspaceChange: {
+    en: 'Change the working directory for {being} from {before} to {after}. New tasks use the new location after saving. Existing tasks keep their directory.',
+    zh: '{being} 的工作目录将从「{before}」更改为「{after}」。保存后，新任务使用新位置，已有任务保留原位置。',
+  },
+  copyToDedicated: {
+    en: 'Drop files here or choose files to copy',
+    zh: '拖入或选择文件，复制到专属目录',
+  },
+  copyToDedicatedHint: {
+    en: 'Only the copies are available to this Being. Originals stay in place. No upload.',
+    zh: '仅向当前 Being 提供副本，不移动原件，不授权原路径，不上传。',
+  },
+  importingCopy: { en: 'Copying {name}…', zh: '正在复制「{name}」…' },
+  copiedToDedicated: {
+    en: 'Copied {copied} of {total} files to the dedicated folder.',
+    zh: '已复制 {copied} / {total} 个文件到专属目录。',
+  },
+  copyConflict: {
+    en: 'A file with this name already exists. Choose a differently named copy.',
+    zh: '已有同名文件，未覆盖。请为副本改名后重新选择。',
+  },
+  copyRestricted: {
+    en: 'Check the file and folder permissions, then select the file again.',
+    zh: '请核对文件和专属目录的权限，再重新选择。',
+  },
+  copyTooLarge: {
+    en: 'This file exceeds the local tool’s file size limit.',
+    zh: '文件超出本机工具的大小限制。',
+  },
+  copyFailed: {
+    en: 'Could not copy. Select an ordinary local file and check available space.',
+    zh: '复制失败，请选择普通本地文件并检查可用空间。',
+  },
+  copyUnconfirmed: {
+    en: 'Check the dedicated folder before trying again. No automatic retry.',
+    zh: '结果待核实，请先查看专属目录。不会自动重试。',
+  },
+  dedicatedWorkspace: { en: 'Dedicated Portal folder', zh: 'Portal 专属目录' },
+  dedicatedFirstAccess: {
+    en: 'Your Being can read and write in its dedicated Portal folder by default. Other folders require permission when needed.',
+    zh: '当前 Being 默认可读写自己的 Portal 专属目录。其他目录按需授权。',
+  },
+  firstAccess: {
+    en: 'Connecting does not grant access to existing files. Other folders require permission when needed.',
+    zh: '连接不会授予电脑上已有文件的访问权，其他目录按需授权。',
+  },
+  skipAccess: { en: 'Skip', zh: '跳过' },
   existingConfig: {
     en: 'The working directory comes from {portalConfigPath}. Edit that file and restart the client.',
     zh: '工作目录由外部配置文件 {portalConfigPath} 指定。可修改该文件后重启客户端。',
   },
-  runtimeAndTools: { en: 'Runtime and tools', zh: '运行与工具' },
   backgroundMode: {
     en: 'Run Portal in the background and at login',
     zh: 'Portal 后台常驻与登录自启',
@@ -400,20 +1155,7 @@ export const messages = {
     zh: '打开客户端时自动启动 Portal；退出后继续运行，连续故障最多重试 5 次。未启用时，退出客户端后停止。',
   },
   allowCommandExecution: { en: 'Allow command execution', zh: '允许命令执行' },
-  permissionScope: {
-    en: 'Controls shell commands, task execution and app actions such as clicking and typing. Work help and file tools have separate permissions.',
-    zh: '控制命令、任务执行和点击、输入等应用操作。事项帮助和文件工具有各自的权限规则。',
-  },
-  enableKitsAndCustomTools: { en: 'Enable Kits and custom tools', zh: '启用 Kits 与自定义工具' },
-  allowInstalledExtensionsAndTools: {
-    en: 'Allow installed extensions and tools',
-    zh: '允许调用已安装的扩展和工具',
-  },
-  permissions: { en: 'Permissions', zh: '访问权限' },
-  theMainAssistantSubagentsAndRoutine: {
-    en: 'In Ask every time, ordinary workspace reads are allowed. Reading outside the workspace, reading sensitive files and changing files require approval. Bulk deletion, local session import or sync, executor configuration, and extra permissions for external executors still require confirmation.',
-    zh: '「每次询问」允许读取工作区内的普通文件。读取工作区外文件、敏感文件和修改文件时逐次确认。批量删除、导入或同步本机会话、配置执行器和外部执行器申请额外权限时仍需确认。',
-  },
+
   pendingSettings: {
     en: 'Unsaved · Saving applies pending Portal and subagent settings together',
     zh: '尚未保存 · 保存会一并应用 Portal 与子代理的待保存配置',
@@ -648,7 +1390,7 @@ export const messages = {
   keepingTheNameYouEntered: { en: 'Keeping the name you entered.', zh: '保留你填写的名称。' },
   usingTheExistingNameYouCan: {
     en: 'Using the existing name. You can change it.',
-    zh: '已默认沿用，可修改。',
+    zh: '已沿用本机 Portal 名称，可修改。',
   },
   detectedPortalNamePortalnameValue: {
     en: 'Detected Portal name: {portalName}. {value}',

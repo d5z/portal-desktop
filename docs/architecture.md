@@ -117,6 +117,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 - **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat/scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。
 - **随包插件**　[打包清单](../desktop/main/plugins/bundled.ts)由 Forge 和插件宿主共用。安装请求只能按清单 ID 选择受信目录，宿主读取包后核对 manifest，再请求用户确认。见[多插件与身份错配测试](../tests/plugins/bundled-plugins.test.ts)。
 - **Town 状态**　[配对模型](../desktop/renderer/town/models/pairing.ts)管理一次弹窗的凭据和取消操作。配对成功先退出忙碌状态，再刷新列表。[工具库](../desktop/renderer/town/models/tool-library.ts)持有本机清单、安装票据和删除确认。Town 和连接器共用安装进度，切换账号时释放旧票据，旧请求不能写入当前清单。
+- **Town 外发**　桌面[编辑器](../desktop/renderer/town/models/messages.ts)只把起草要求放入本地对话草稿，已有草稿和附件保留。私信使用明确的 Town ID，旧邮件的显示名只供阅读。[主进程](../desktop/main/town/ipc.ts)按[实际请求](../desktop/shared/town/client.ts)核对发件账号、目标、回复编号和完整正文。确认只对当次文本有效。等待时释放修改队列，提交前重查连接、身份、凭据和请求。取消后保留草稿，结果未知时不自动重发。系统邮件选区只进入本地草稿，邮件和附件由本人在原应用核对后发送。
 - **DSH 插件**　[宿主协议](../desktop/shared/plugins/dsh.ts)定义进程消息和配置快照。[本地服务](../desktop/main/plugins/dsh/local-services.ts)校验外部参数后再写配置。插件作者使用的接口见 [SDK](../plugins/sdk/dsh.d.ts)，兼容范围和测试命令见[兼容性说明](../plugins/DSH-COMPATIBILITY.md)。
 
 ### 沿一条事件找代码
@@ -187,7 +188,11 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 ### 工具审批
 
-[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。收起弹窗或隐藏窗口不会结束请求，重新打开时读取当前操作。权限变化后重新核对待审批请求。用户从本机操作卡切换到「完全访问」并成功保存后，只放行发起切换且跟随 Portal 的那一步，其他请求重新生成审批 ID。停止任务、退出或切换连接时取消，客户端不重放操作。
+本机权限由当前连接的 Portal 管理。切换账号、权限更新丢失回执时，桌面端恢复逐项询问，收到引擎确认后再应用新状态。v2 的 Work 调用通过受信通道传递提交标识，主进程核对对应对话，按资源和操作范围审批。Computer Use 的任务或轮次授权不能跨连接沿用。
+
+桌面和网页对普通聊天请求沿用自动重试。Work、Computer Use 和附件使用各自的送达确认流程。恢复附件时核对场景、消息标识和正文，引用其他附件的历史消息不能确认本次发送。
+
+[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。普通审批收起后仍等待确认，可恢复的任务、媒体和原生审批使用各自的期限。切换到「完全访问」仅影响后续请求。队列中的审批重新生成 ID，仍需逐项确认。停止任务、退出或切换连接时取消，客户端不重放操作。
 
 执行器通过 [AgentAdapter](../desktop/main/agent-bridge/types.ts) 的 `confirmApproval` 请求人工确认，负责撤回调用、核对待执行操作与权限范围。Portal 在执行前重新解析文件目标，DeepSeek 重新读取工具参数。新建通过 `onCreated`，续跑通过 `AgentTurn` 返回可选的 `WorkRunPolicy`，仅供显示实际策略。
 
@@ -360,11 +365,15 @@ Start at [bootstrap](../desktop/main/app/bootstrap.ts) to see which services han
 
 The main process owns [local Town credentials](../desktop/main/town/credentials.ts). Desktop and Web share the [Town client](../desktop/shared/town/client.ts). Each [chat session](../desktop/renderer/chat/hooks/use-chat-session.ts) creates the scene coordinator and supplies its stream factory. The session releases both the runtime and the bridge on unmount.
 
+Desktop Town posts and replies require a one-time review of the sending account, destination, reply ID and complete message. The [main process](../desktop/main/town/ipc.ts) checks the connection and request again before posting. Direct messages require a Town ID. Drafting in chat leaves submission to the user. System mail selections only populate a local draft.
+
 Shared contracts live under [chat](../desktop/shared/chat), [town](../desktop/shared/town), [work](../desktop/shared/work), [plugins](../desktop/shared/plugins), [home](../desktop/shared/home), [files](../desktop/shared/files) and [subagent](../desktop/shared/subagent). The [desktop API](../desktop/shared/types.ts) composes feature protocols and [host capabilities](../desktop/shared/host). Feature protocols stay independent of the assembled API and IPC map.
 
 The [pairing dialog](../desktop/renderer/town/models/pairing.ts) releases its credentials before refreshing the page. Town and Connectors share the [installation state](../desktop/renderer/town/models/tool-library.ts). Switching identities invalidates pending reads and discards installation tickets. The [DSH protocol](../desktop/shared/plugins/dsh.ts) defines host messages and configuration snapshots. [Local services](../desktop/main/plugins/dsh/local-services.ts) validate external inputs before committing changes.
 
 The renderer shares [activity views](../desktop/renderer/shared/components/chat-activity.tsx) and [attachment actions](../desktop/renderer/shared/components/attachment-download.tsx). The app shell composes [model settings](../desktop/renderer/app/components/model-settings.tsx). The [desktop](../desktop/renderer/app/styles.scss) and [Web](../web/styles.scss) style entries each load the shared styles they use. The [Web shell](../web/page.tsx) checks the sender, origin and current frame revision before acting on a message.
+
+The cloud filter opens the existing app catalog. [Account access](../desktop/renderer/connectors/components/account-access.tsx) uses Home's installation-scoped Being permission only for a one-to-one account binding. Saving rechecks the binding, profile and revision. Pausing leaves the connection and individual tool preferences in place. Reconnecting does not restore permission. Automatic replies require an explicit action. The enabled action list includes Home defaults and is scoped to the selected connection. Home does not expose resource-specific standing grants here.
 
 [Settings navigation](../desktop/renderer/app/components/settings.tsx) switches between sections. The [connector catalog](../desktop/renderer/connectors/hooks/use-connector-catalog.ts) and [tool toggles](../desktop/renderer/connectors/hooks/use-connector-tools.ts) share a [connector session](../desktop/renderer/connectors/runtime/connector-session.ts) that tracks pending authorizations across detail views.
 
@@ -456,7 +465,7 @@ Executors use [AgentAdapter](../desktop/main/agent-bridge/types.ts) to request m
 
 The [desktop dialog](../desktop/renderer/app/components/permissions.tsx) handles tool approval. Needs you handles questions, blockers and delivery review.
 
-[ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Collapsing the dialog or hiding the window leaves the request pending without a deadline. Quitting or switching connections cancels it.
+[ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Ordinary requests can be collapsed and resumed. Resumable tasks, media and native requests retain their deadlines. Switching to full access affects future requests only. Pending requests receive new IDs and still require individual decisions. Quitting or switching connections cancels it.
 
 Supervised file tools ask before reading, listing or searching outside the resolved workspace and before reading sensitive files. File changes bind consent to the target and its reviewed revision or absence. The desktop displays bounded before/after text and sends regular files to the OS trash only after rechecking their identity. Background processes and file receipts are scoped to their originating conversation within the host.
 

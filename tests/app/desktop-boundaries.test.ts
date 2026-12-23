@@ -370,6 +370,34 @@ describe('desktop lifecycle', () => {
 });
 
 describe('Portal save input boundary', () => {
+  it('restores the prior settings when the selected folder changes before the location change is committed',async()=>{
+    const {registerPortalIpc}=await import('../../desktop/main/portal/ipc');
+    const handlers=new Map<string,(...args:any[])=>unknown>();
+    const previous={workspace:'/original',allowExec:false};
+    const candidate={workspace:'/chosen',workspaceSelection:{path:'/chosen',revision:1,object:'selected'}};
+    const save=vi.fn(async()=>{});
+    const afterSave=vi.fn();
+    const commit=vi.fn(async(apply:()=>Promise<void>, restore:()=>Promise<void>)=>{
+      await apply();
+      await restore();
+      throw Error('folder changed');
+    });
+    const prepareWorkspace=vi.fn(async()=>commit);
+    registerPortalIpc({
+      handle:(key,fn)=>{handlers.set(key,fn)},
+      exclusive:new MutationQueue().run,
+      controller:{save} as unknown as import('../../desktop/main/portal/controller').PortalController,
+      snapshot:()=>({settings:previous}) as import('../../desktop/shared/types').Snapshot,
+      beforeSave:()=>{},afterSave,prepareWorkspace,
+    });
+    const invoke=handlers.get('beings:save')!;
+    await expect(invoke({...candidate,connectionLink:'other'})).rejects.toThrow();
+    expect(save).not.toHaveBeenCalled();
+    await expect(invoke(candidate)).rejects.toThrow('folder changed');
+    expect(prepareWorkspace).toHaveBeenCalledWith(candidate.workspaceSelection,candidate.workspace);
+    expect(save.mock.calls).toEqual([[candidate,undefined],[previous]]);
+    expect(afterSave).not.toHaveBeenCalled();
+  });
   it('rejects invalid setup before cancelling current work and forwards valid input', async () => {
     const { registerPortalIpc } = await import('../../desktop/main/portal/ipc');
     const handlers = new Map<string, (...args: any[]) => unknown>();

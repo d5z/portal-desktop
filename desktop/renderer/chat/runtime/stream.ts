@@ -1,3 +1,4 @@
+import { visibleMessageText } from '../history/reconcile';
 import { createTranscript } from './transcript';
 import {
   probeStream,
@@ -15,7 +16,7 @@ import { createComposerDraft } from './composer-draft';
 import { createModelSettings } from './model-settings';
 import type { StreamOptions } from './types';
 import { createHistorySync } from '../history/sync';
-import { inCurrentScene, messageScene } from '../models/scenes';
+import { messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
 import type { ChatState } from '../models/chat';
 import { StreamTurn } from './stream-turn';
@@ -89,7 +90,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     epoch: () => turn.epoch,
     reconciler: () => history.reconciler,
     anchor: (message) => {
-      if (!turn.replayingSettledReply) anchorRunToMessage(message);
+      if (!turn.replayingSettledReply && !(message.proactive && turn.pendingReply))
+        anchorRunToMessage(message);
     },
     onText() {
       turn.phase = 'text';
@@ -103,6 +105,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     addMessageNotice,
     removeMessage,
     addBreathMarker,
+    updateMessage,
     setMessageStreaming,
     appendStreamText,
     splitStreamProgress,
@@ -163,7 +166,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     addMessage,
     addBreathMarker,
   });
-  const { reconcileHistory, syncHistoryCursor } = history;
+  const { reconcileHistory } = history;
+  async function syncHistoryCursor() {
+    await history.syncHistoryCursor();
+    // A metadata sync can be the first source of a final receipt, even
+    // while the original reader is still open. Reconcile it before polling.
+    settleReply();
+  }
   const { noteLocalEcho } = history.reconciler;
 
   const {
@@ -198,9 +207,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const {
     stopCatchUpWatcher,
     settleReplyBoundary,
-    findReplyResult,
-    settlePendingReply,
+    isFinalReplyFor,
+    findPendingReply,
+    settleReply,
     settleHistoryReply,
+    releaseReply,
     captureActivity,
     reconcileActivity,
     recordProgress,
@@ -290,14 +301,19 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     const recoveryRequest = transport.revision;
 
     turn.reader?.abort();
+    const disconnected = !turn.streaming;
+    const streamId =
+      turn.pendingReply?.streamId || turn.delivery?.reply.streamId || turn.recoveryId;
+    const tracked = turn.pendingReply?.directReply !== undefined || !!turn.delivery;
     const partialMessage = transcript.message;
-    // History may have arrived while the reader was still draining. Resolve
-    // only against this question, never a text-only echo from another room.
     if (partialMessage) {
       partialMessage.interim = partialMessage.persistedFrom !== 'final';
-      finalizePartialBubble();
-      history.reconciler.reconcileTruncatedReplies([partialMessage]);
+      if (!tracked) {
+        finalizePartialBubble();
+        history.reconciler.reconcileTruncatedReplies([partialMessage]);
+      }
     }
+    const partialText = transcript.text;
     transcript.resetReply();
     turn.streaming = false;
     turn.routed = false;
@@ -307,31 +323,37 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     turn.recovery = null;
     removeThinkingIndicator();
 
-    const previousItems = source === 'checked' ? null : new Set(state.items);
-    if (previousItems) await reconcileHistory({ full: source === 'restart', preserve: true });
+    const pending = turn.pendingReply;
+    const historyChecked = source === 'checked';
+    const previousItems = historyChecked ? null : new Set(state.items);
+    if (!historyChecked) await reconcileHistory({ full: source === 'restart', preserve: true });
     if (lifetime.aborted || turn.epoch !== recoveryEpoch || transport.revision !== recoveryRequest)
       return false;
-    const result = findReplyResult();
+    const result = tracked ? findPendingReply(pending) : wait.findReplyResult(pending);
     const finalReply = result?.kind === 'message' ? result : undefined;
     const recovered =
       !!finalReply ||
-      (!turn.pendingReply &&
+      (!pending &&
         !!previousItems &&
-        state.items.some(
-          (item) =>
-            item.kind === 'message' &&
-            item.role === 'being' &&
-            !item.interim &&
-            !previousItems.has(item) &&
-            inCurrentScene(item, partialMessage || state.activeScene),
-        ));
-    if (recovered && partialMessage !== finalReply && !partialMessage?.historySeq)
-      removeMessage(partialMessage);
+        state.items.some((item) => !previousItems.has(item) && isFinalReplyFor(item, streamId)));
+    if (recovered) {
+      // The saved reply supersedes the local partial bubble.
+      if (partialMessage !== finalReply) removeMessage(partialMessage);
+    } else if (tracked && partialMessage) {
+      setMessageStreaming(partialMessage, false);
+      const visible = visibleMessageText('being', partialText);
+      if (visible) updateMessage(partialMessage, visible);
+      else removeMessage(partialMessage);
+    }
 
+    // A vanished disconnected stream leaves an actionable outbox entry.
+    // Do not hold unrelated scenes waiting for a second history probe.
+    if (tracked && disconnected && !finalReply) releaseReply();
     setStatus('connected');
     finishActivity();
     clearHint();
     settleReplyBoundary('history-recovery');
+    if (turn.releasedReply) settleHistoryReply();
     publishStreamState();
     return recovered;
   }
@@ -382,6 +404,12 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
     // There is no reader left to wait on. Poll even a quiet stream from
     // the saved cursor instead of replaying its entire prefix on discovery.
+    if (turn.delivery) {
+      turn.recovery = null;
+      const action = await applyProbeVerdict(verdict, r.streamId, r.localSeq);
+      if (action === 'stalled') turn.recovery = r;
+      return action;
+    }
     if (verdict === 'stalled') {
       cutoverToReplay(r.streamId, r.localSeq);
       return 'cutover';
@@ -416,6 +444,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       if (action === 'cutover' || action === 'recovered' || action === 'stale') return;
     }
     await reconcileHistory();
+    settleReply();
     await checkActiveStream();
   }
 
@@ -439,7 +468,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
 
     if (!options.historyOwner() && !turn.streaming) await checkActiveStream();
-    if (!turn.streaming) await reconcileHistory();
+    if (!turn.streaming) {
+      await reconcileHistory();
+      settleReply();
+    }
   }
 
   let lastRefreshAt = 0;
@@ -450,6 +482,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     void loadSbsState();
     if (turn.streaming || turn.recovery) return;
     await reconcileHistory();
+    settleReply();
     if (!turn.streaming) await checkActiveStream();
   }
 
@@ -521,14 +554,32 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     source: 'sse' | 'replay',
     proactive?: boolean,
   ) {
-    if (!turn.replayingSettledReply && !recordSceneProgress(type, data, source)) return;
+    if (
+      !turn.replayingSettledReply &&
+      !(proactive && turn.pendingReply) &&
+      !recordSceneProgress(type, data, source)
+    )
+      return;
     switch (type) {
       case 'meta':
         transcript.acceptPersisted(data, turn.streamId, source);
+        if (data.continuation === true && !proactive && !turn.replayingSettledReply) {
+          const previous = turn.pendingReply;
+          if (previous?.followUp && (!previous.previous || previous.previous.continued)) {
+            if (transcript.text) {
+              finishReplyBubble(turn.streamId, source === 'sse');
+              noteStreamEcho();
+              transcript.resetReply();
+            }
+            if (!settleReply()) wait.activateFollowUp(previous);
+          }
+          const segment = turn.pendingReply?.previous;
+          if (segment) segment.continued = true;
+        }
         break;
       case 'content_block_delta':
         if (typeof data.delta !== 'string' && data.delta?.text)
-          appendStreamText(data.delta.text, proactive);
+          appendStreamText(data.delta.text, proactive, data.stream_id);
         break;
       case 'thinking':
       case 'reasoning': {
@@ -565,6 +616,53 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
   }
 
+  function finishReplyBubble(streamId: string | null, live = false) {
+    finalizePartialBubble(true);
+    const message = transcript.message;
+    if (message && !transcript.matchesStream(streamId)) message.replyStreamConflict = true;
+    else if (message && streamId) message.replyStreamId = streamId;
+    const pending = turn.pendingReply;
+    if (
+      live &&
+      message &&
+      pending?.permissionPlan &&
+      !turn.routed &&
+      !message.replyStreamConflict &&
+      (!pending.streamId || pending.streamId === streamId)
+    ) {
+      message.permissionPlan = pending.permissionPlan;
+    }
+    const previous = turn.pendingReply?.previous;
+    if (
+      message &&
+      previous?.answer &&
+      !previous.continued &&
+      streamId &&
+      previous.streamId === streamId &&
+      previous.answer !== message &&
+      previous.answer.text === message.text
+    ) {
+      // History already rendered this segment. Its live echo is not the interrupt.
+      removeMessage(message);
+      transcript.resetReply();
+      return;
+    }
+    // A direct POST can first learn its stream ID at the final boundary.
+    // Only its own completed bubble can supply this missing identity.
+    if (
+      live &&
+      message &&
+      !turn.pendingReply?.streamId &&
+      !turn.routed &&
+      !turn.replayingSettledReply &&
+      turn.delivery &&
+      turn.pendingReply === turn.delivery.reply
+    ) {
+      turn.delivery.reply.directReply = message;
+      if (streamId && !message.replyStreamConflict) turn.delivery.reply.streamId = streamId;
+    }
+  }
+
   function applyLiveEvent(eventType: string, data: RoutedEvent) {
     traceStreamEvent('sse', eventType, data, turn.seq);
     if (options.routeEvent?.(eventType, data, false, 'sse')) {
@@ -577,6 +675,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     applySceneEvent(eventType, data, 'sse', false);
 
     if (eventType === 'meta' && data.stream_id) {
+      if (turn.pendingReply) turn.pendingReply.streamId ??= data.stream_id;
+      if (turn.delivery && turn.delivery.reply === turn.pendingReply)
+        turn.delivery.reply.streamId ??= data.stream_id;
       turn.streamId = data.stream_id;
       turn.lastStreamId = data.stream_id;
       void syncHistoryCursor();
@@ -585,7 +686,17 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (eventType === 'message_stop') {
       // Commit this reply but allow later replies on the same stream.
       removeThinkingIndicator();
-      finalizePartialBubble(true);
+      const streamId = data.stream_id || turn.streamId;
+      // Attachment processing can acknowledge intake without a text bubble.
+      if (
+        streamId &&
+        turn.delivery?.attachment &&
+        turn.delivery.reply === turn.pendingReply &&
+        turn.delivery.reply.streamId === streamId &&
+        transcript.matchesStream(streamId)
+      )
+        turn.delivery.confirm();
+      finishReplyBubble(streamId, true);
       recordCompletedReply(data.stream_id || turn.streamId, turn.seq);
       noteStreamEcho();
       settleReplyBoundary('message-stop');
@@ -603,22 +714,25 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   function failReply(data: RoutedEvent) {
+    const failed = turn.pendingReply;
     turn.pendingReply = null;
     stopCatchUpWatcher();
     removeThinkingIndicator();
     finalizePartialBubble();
     addMessageNotice('⚠ ' + (data.message || t('replyFailed')), currentReplyBubble());
-    turn.streaming = false;
+    if (!failed?.followUp) turn.streaming = false;
     setStatus('error');
     hideActivity();
     clearActivityLog();
+    transcript.resetReply();
+    if (failed?.followUp) wait.activateFollowUp(failed);
   }
 
   function finishLiveReply() {
     // The transport may close without a final message_stop.
     if (transcript.text) {
       removeThinkingIndicator();
-      finalizePartialBubble(true);
+      finishReplyBubble(turn.streamId, true);
       // EOF can finalize a reply without message_stop. Retain its echo before
       // releasing the live scene so a later history read does not append it again.
       noteStreamEcho();
@@ -626,11 +740,18 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       finishActivity();
     }
 
-    settlePendingReply();
+    settleReply();
   }
 
   function replayStream(data: ActiveStream) {
-    const direct = turn.pendingReply?.diagnostics.httpStatus === 200;
+    const direct =
+      turn.pendingReply?.diagnostics.httpStatus === 200 &&
+      !(
+        turn.pendingReply.directReply !== undefined &&
+        data.origin &&
+        data.origin !== 'human' &&
+        data.stream_id !== turn.recoveryId
+      );
     if (!direct && options.routeReplay?.(data)) return;
     if (lifetime.aborted || transport.inFlight || turn.streaming) return;
     // If the stream already finished, its content is in history — skip replay to avoid duplicates
@@ -745,14 +866,16 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   ) {
     const previous = turn.replayingSettledReply;
     turn.replayingSettledReply = settled;
-    // A continuation can switch this transport from autonomous work to a human reply.
-    if (routedPush === undefined && eventType === 'meta' && eventData.continuation === true)
-      turn.proactiveReplay = false;
-    const proactive = (routedPush ?? turn.proactiveReplay) && !turn.pendingReply;
+    // A continuation belongs to its destination. Preserve the source
+    // transport's origin across routing and check ownership at the receiver.
+    const proactive = routedPush ?? turn.proactiveReplay;
     try {
+      // Both terminal events consume the replay segment. Capture the
+      // reader before an error releases it so a stale poll cannot replay it.
+      const streamId = turn.streamId;
       applyReplayEvent(eventType, eventData, seq, source, proactive);
-      if (eventType === 'message_stop' && seq !== undefined)
-        recordCompletedReply(turn.streamId, seq);
+      if ((eventType === 'message_stop' || eventType === 'error') && seq !== undefined)
+        recordCompletedReply(streamId, seq);
     } finally {
       turn.replayingSettledReply = previous;
     }
@@ -766,7 +889,19 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   ) {
     if (isProgressEvent(eventType, eventData)) turn.transportProgressAt = Date.now();
     traceStreamEvent(seq === undefined ? 'routed' : 'replay', eventType, eventData, seq);
-    if (options.routeEvent?.(eventType, eventData, turn.replayingSettledReply, source, proactive)) {
+    const sourceId = eventData.stream_id || turn.streamId;
+    const routed =
+      !eventData.stream_id && sourceId ? { ...eventData, stream_id: sourceId } : eventData;
+    if (
+      options.routeEvent?.(
+        eventType,
+        routed,
+        turn.replayingSettledReply,
+        source,
+        proactive || turn.autonomous,
+        turn.autonomousOrigin,
+      )
+    ) {
       // SBS may hand the same transport to a room. Close the previous activity
       // segment without stopping the shared reader or the room's pending reply.
       if (
@@ -798,13 +933,31 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       return;
     }
     if (eventType === 'error' && repeatedServerError(eventData)) return;
+    if (
+      proactive &&
+      eventType === 'meta' &&
+      eventData.continuation === true &&
+      turn.pendingReply &&
+      (!turn.pendingReply.streamId || turn.pendingReply.streamId === sourceId)
+    ) {
+      turn.proactiveReplay = false;
+      proactive = false;
+    }
     applySceneEvent(eventType, eventData, source, proactive || undefined);
     switch (eventType) {
       case 'message_stop':
-        finalizeReplayReply();
+        finalizeReplayReply(eventData.stream_id || turn.streamId);
         break;
       case 'error':
         cancelPoll();
+        if (proactive && turn.pendingReply) {
+          // The callback owns this failure. End only its replay, preserving
+          // the queued request, its deadline and its history watcher.
+          addMessageNotice('⚠ ' + (eventData.message || t('replyFailed')), currentReplyBubble());
+          finalizeReplayStream();
+          void reconcileHistory();
+          break;
+        }
         turn.streamId = null;
         failReply(eventData);
         clearHint();
@@ -814,8 +967,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   }
 
   // A reply boundary leaves the transport open for the next message.
-  function finalizeReplayReply() {
-    finalizePartialBubble(true);
+  function finalizeReplayReply(streamId: string | null) {
+    finishReplyBubble(streamId);
     if (!turn.replayingSettledReply) settleReplyBoundary('message-stop');
     const finished = !turn.pendingReply && !turn.replayingSettledReply;
     finishActivity(finished);
@@ -833,7 +986,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
 
     cancelPoll();
 
-    finalizePartialBubble(true);
+    finishReplyBubble(turn.streamId);
     noteStreamEcho();
     settleReplyBoundary('stream-finished');
 
@@ -888,6 +1041,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       sender.preparing,
     isSceneStreaming: () =>
       turn.streaming && !turn.autonomous && !turn.replayTransportOnly && !turn.settled,
+    currentStreamId: () => turn.streamId ?? undefined,
     activeAutonomousOrigin: () =>
       turn.streaming && !turn.settled && !turn.autonomousHandedOff
         ? turn.autonomousOrigin
@@ -895,6 +1049,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     autonomousPhase: () =>
       turn.phase === 'tool' ? 'working' : turn.phase === 'text' ? 'replying' : 'thinking',
 
+    settleReply,
     settleHistoryReply,
     acceptStopMarker,
     captureActivity,
@@ -951,6 +1106,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       settled: boolean,
       source: 'sse' | 'replay',
       proactive = false,
+      autonomousOrigin?: string,
     ) => {
       if (type === 'meta' && !data.persisted) {
         turn.lastServerError = undefined;
@@ -971,8 +1127,37 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         turn.streaming = true;
         publishStreamState();
       }
+      const pending = turn.pendingReply;
+      const expected = pending?.streamId ?? pending?.interruptedStreamId;
+      const foreign = !!expected && !!data.stream_id && expected !== data.stream_id;
+      const handoff = turn.routed && data.stream_id && expected === data.stream_id;
+      // A global beating stream can first be discovered after a queued POST.
+      // Only its complete, room-addressed answer can establish this handoff.
+      const yielded =
+        !expected &&
+        pending?.phase === 'queued' &&
+        turn.routed &&
+        autonomousOrigin === 'beating' &&
+        type === 'message_stop' &&
+        data.stream_id &&
+        transcript.message?.proactive &&
+        transcript.matchesStream(data.stream_id);
+      if (yielded && transcript.message) transcript.message.proactive = false;
+      const push = foreign || (proactive && !handoff && !yielded);
+      if (push && pending && (type === 'error' || type === 'message_stop')) {
+        // The source reader owns deduplication and teardown, including errors.
+        if (type === 'error') addMessageNotice('⚠ ' + (data.message || t('replyFailed')), null);
+        if (turn.routed) {
+          finalizePartialBubble();
+          transcript.resetReply();
+          turn.routed = false;
+          turn.streaming = false;
+          publishStreamState();
+        }
+        return;
+      }
       if (type === 'message_stop' && data.session_id) turn.sessionId = data.session_id;
-      processReplayEvent(type, data, undefined, settled, source, proactive);
+      processReplayEvent(type, data, undefined, settled, source, push);
       if (!settled && turn.routed && (type === 'message_stop' || type === 'error')) {
         turn.routed = false;
         turn.streaming = false;

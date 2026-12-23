@@ -24,7 +24,13 @@ Try `/work Group this week's feedback by topic and write a short summary. Show m
 
 In **Settings → Models → subagent**, add and verify self-hosted models or custom APIs. In a chat plan or Work task, choose the built-in Subagent and a model for each task. Parallel tasks can use different models. A change during a run applies to the next follow-up or retry.
 
-See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Commands run with your operating system account's privileges.
+See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Standard access runs commands in a sandbox. The two approval durations on a folder card apply only to the displayed scope. A sandbox that includes a file or folder with an explicit access or edit prohibition cannot run commands. Use a smaller workspace that excludes the restricted items.
+
+### Local access mode
+
+The approval card and Local permissions share one setting. Enabling Full access after reviewing the warning lets this Being, its Work tasks and built-in subagents use your system account for routine file operations and commands without further prompts. Programs can access or delete files outside the project and use the network. Portal cannot intercept each effect. The command switch, system permissions and confirmations for Portal's overwrite, delete and send actions still apply.
+
+The setting persists across tasks and clean restarts. After an unclean shutdown with uncertain revocation, Portal restores Standard access. With one active message in the original conversation, Desktop checks internal Work steps against the submitted task and its executor. Creating a task, launching its built-in Subagent and checking its progress need no separate approval. If the relay omits the message link, other actions still require source verification. The folder approval can include this check. Return to Standard access from chat, Work or Local permissions to restore your existing rules. Previous changes remain. Check unconfirmed process exits and submission outcomes before retrying.
 
 ## Local apps and browsers
 

@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdtemp, mkdir, readFile, realpath, rename, writeFile, rm, symlink, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { WorkNetwork } from '../../desktop/main/work/network';
+import { WorkNetwork as DesktopWorkNetwork } from '../../desktop/main/work/network';
+class WorkNetwork extends DesktopWorkNetwork {
+ override confirmCommand:DesktopWorkNetwork['confirmCommand']=async()=>true;
+}
 import { WorkProjects } from '../../desktop/main/work/projects';
 import { codexDirectoryProjectId, directoryProject } from '../../desktop/main/agent-bridge/project-identity';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
@@ -680,7 +684,7 @@ it('renames projects by ID without changing directories, relationships, or rules
     await ledger.update(endpoint, data => {
       data.items.find(row => row.id === item.id)!.runIds.push(session.id);
       data.results.push({ id: session.id, taskId: session.id, workItemId: item.id, status: 'done', at: 1, executor: 'internal',
-        sceneId: scene, title: 'Result', summary: 'Original result', files: [{ path: artifact, source: artifact, name: 'result.txt', sha256: 'fixture', bytes: 12 }] });
+        sceneId: scene, title: 'Result', summary: 'Original result', files: [{ path: artifact, source: artifact, name: 'result.txt', sha256: createHash('sha256').update('Result bytes').digest('hex'), bytes: 12 }] });
     });
     work = connect();
     const resource = 'subagent/projects/' + project.id;
@@ -816,6 +820,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
   network.readTasks = async () => ({ endpoint, tasks: [] });
   let mode: PermissionMode = 'supervised';
+  network.sceneIds=()=>['scene-delete'];
   network.permissionMode = () => mode;
   let answer!: (allowed: boolean) => void;
   const confirm = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
@@ -829,7 +834,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     const first = await create('等待审批');
     const second = await create('下一笔操作');
     const pending = remove(first);
-    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
+    await vi.waitFor(()=>expect(confirm).toHaveBeenCalledWith('删除任务',expect.stringContaining(first),expect.any(AbortSignal),true,'scene-delete',expect.any(Number)));
 
     mode = 'full-access';
     expect(JSON.parse(await remove(second))).toEqual({ id: second });
@@ -858,7 +863,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     mode = 'supervised';
     confirm.mockResolvedValueOnce(true);
     expect(JSON.parse(await remove(first))).toEqual({ id: first });
-    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
+    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete', 1);
     expect((await read(first)).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -321,7 +321,7 @@ it.each(['disconnect', 'switch'])(
     };
     let handler: Promise<string> | undefined;
     const runtime = new ClientCapabilityRuntime(
-      [workCapability((...args) => (handler = network.context(...args)))],
+      [workCapability((command,signal,scene,input) => (handler = network.context(command,signal,scene,input)))],
       async () => {},
     );
     const pending = runtime.invoke(
@@ -362,7 +362,7 @@ it.each([6001, 8001])(
     lookup.mockImplementationOnce(gate.block);
     let handler: Promise<string> | undefined;
     const runtime = new ClientCapabilityRuntime(
-      [workCapability((...args) => (handler = network.context(...args)))],
+      [workCapability((command,signal,scene,input) => (handler = network.context(command,signal,scene,input)))],
       async () => {},
     );
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

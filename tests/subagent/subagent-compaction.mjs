@@ -166,7 +166,11 @@ export async function runCompactionCases({
     if (preflight) assert.equal(work, 1, 'A failed or cancelled preflight must not start a new model turn');
     if (name === 'preflight') {
       assert.match(result.error, /fixture refused summary/);
-      const retry = await call('portal_subagent_control', { action: 'retry', task_id: task.task_id });
+      const retryArgs = { action: 'retry', task_id: task.task_id };
+      await assert.rejects(call('portal_subagent_control', retryArgs), /approval denied/i);
+      assert.equal(work, 1);
+      assert.equal(summaries, 1);
+      const retry = await call('portal_subagent_control', retryArgs);
       assert.equal(retry.session_file, task.session_file);
       const recovered = await finish(retry);
       assert.equal(recovered.status, 'done');

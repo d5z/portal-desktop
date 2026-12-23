@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises';
+import { WorkPermissions, type WorkReview, type SandboxRequest } from './permissions';
 import { t } from '../locales/work';
 import { t as sharedText } from '../../shared/locales/work';
 import { pluginWorkGoals, pluginWorkTasks } from './plugin-views';
@@ -8,6 +10,7 @@ import type { LocalFileRevealResult } from '../../shared/files/local';
 import type { PermissionMode } from '../../shared/security';
 import type { WorkModelGroup } from '../../shared/work/types';
 import {
+  workDirectoryKey,
   workRunOwner,
   workRunScene,
   workReviewing,
@@ -74,12 +77,18 @@ const workResources = [
   workResultPath,
   new RegExp(`^/api/work/items/work_[0-9a-f-]+/run-groups(?:/${workRequestIdPattern})?$`),
   /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
-  /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/,
+  /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry|pause))?)?$/,
 ];
 
 /** Work reads the existing ledger; writes go to the selected Portal's bounded HTTP API. */
 export class WorkNetwork {
   bridge?: AgentBridge;
+  internalExecutionEnabled?: () => Promise<boolean>;
+  setInternalExecution?: (endpoint: string, enabled: boolean) => Promise<void>;
+  takeTaskWorkspace?: (
+    taskId: string,
+    key: string,
+  ) => { path: string; object: string; revision: number; subject: string } | undefined;
   subagentModels?: () => Promise<WorkModelGroup[]>;
   resolveChatSource?: (
     endpoint: string,
@@ -100,13 +109,14 @@ export class WorkNetwork {
     title: string,
     detail: string,
     signal: AbortSignal,
-    livePermissionMode: boolean,
+    livePermissionMode?: boolean,
     sceneId?: string,
+    deleteCount?: number,
   ) => Promise<boolean>;
   chooseProject!: () => Promise<string | null>;
   sceneIds: () => string[] = () => [];
   chatSending: () => boolean = () => false;
-  private readonly state: WorkState;
+
   private mutations = 0;
   private workspacePaused = false;
 
@@ -164,13 +174,50 @@ export class WorkNetwork {
     );
   }
 
+  // Retain each store's write serialization when switching back during an in-flight write.
+  private readonly states = new Map<string | undefined, WorkState>();
+  private get state() {
+    const { subject } = this.current();
+    let state = this.states.get(subject);
+    if (!state) {
+      state = new WorkState(
+        this,
+        () => {
+          const current = this.current();
+          if (current.subject !== subject) throw new AgentError(t('connectionChanged'), 409);
+          return current;
+        },
+        this.fetcher,
+        this.projectDirectory,
+        subject,
+      );
+      this.states.set(subject, state);
+    }
+    return state;
+  }
+  private readonly permissions: WorkPermissions;
   constructor(
     private shellURL: () => string,
-    current: () => WorkEndpoint,
-    fetcher: typeof fetch = fetch,
-    projectDirectory = path.join(current().directory, 'work-projects'),
+    private readonly current: () => WorkEndpoint,
+    private readonly fetcher: typeof fetch = fetch,
+    private readonly projectDirectory = path.join(current().directory, 'work-projects'),
   ) {
-    this.state = new WorkState(this, current, fetcher, projectDirectory);
+    this.permissions = new WorkPermissions(projectDirectory, (endpoint) =>
+      this.onBlockersChanged?.(endpoint, false),
+    );
+  }
+
+  // Compare the original instance without acquiring a different owner's stores.
+  isCurrentRuntime(runtime: WorkEndpoint) {
+    const owner = this.current();
+    return (
+      owner.endpoint === runtime.endpoint &&
+      owner.subject === runtime.subject &&
+      owner.pid === runtime.pid &&
+      owner.directory === runtime.directory &&
+      owner.connectionRevision === runtime.connectionRevision &&
+      owner.workspace === runtime.workspace
+    );
   }
 
   snapshot() {
@@ -205,6 +252,115 @@ export class WorkNetwork {
 
   context(id: string, signal?: AbortSignal, sceneId?: string, workInput?: Record<string, unknown>) {
     return workContext(this.state, id, signal, sceneId, workInput);
+  }
+
+  async sandboxActive(id: string, scene: string) {
+    const grants = await this.workGrants();
+    return grants.some(
+      (grant) => grant.id === id && grant.operation === 'sandbox' && grant.scene === scene,
+    )
+      ? 'active'
+      : 'expired';
+  }
+
+  // A registration identifies a possible sandbox. It never grants access.
+  async projectSandbox(subject: string, scene: string, target: string, signal: AbortSignal) {
+    const owner = this.current();
+    const current = () =>
+      !signal.aborted &&
+      !!owner.endpoint &&
+      !!subject &&
+      owner.subject === subject &&
+      this.isCurrentRuntime(owner) &&
+      this.sceneIds().includes(scene);
+    if (!current() || !path.isAbsolute(target)) throw new AgentError(t('connectionChanged'), 409);
+    const projects = await this.state.projects.list(owner.endpoint);
+    const match = projects
+      .map((project) => project.directory)
+      .filter((directory) => {
+        if (!directory || path.parse(directory).root === directory) return false;
+        const relative = path.relative(
+          path.toNamespacedPath(directory),
+          path.toNamespacedPath(target),
+        );
+        return (
+          relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
+        );
+      })
+      .sort((a, b) => b.length - a.length)[0];
+    const root = match && (await realpath(match));
+    if (!current()) throw new AgentError(t('connectionChanged'), 409);
+    return root && workDirectoryKey(root) === workDirectoryKey(match) ? root : '';
+  }
+
+  async taskSandbox(
+    subject: string,
+    scene: string,
+    boundary: SandboxRequest['boundary'],
+    signal: AbortSignal,
+    prompt?: (description: string) => Promise<string>,
+  ) {
+    const owner = this.current();
+    const current = () =>
+      !signal.aborted &&
+      !!owner.endpoint &&
+      !!owner.subject &&
+      owner.subject === subject &&
+      this.isCurrentRuntime(owner) &&
+      this.sceneIds().includes(scene);
+    if (!current()) throw new AgentError(t('connectionChanged'), 409);
+    return this.permissions.taskSandbox(owner, scene, boundary, current, prompt);
+  }
+
+  async reviewWork(
+    command: string | SandboxRequest,
+    scene: string,
+    signal: AbortSignal,
+    review: WorkReview,
+  ) {
+    const ctx = this.state;
+    const owner = ctx.current();
+    const current = () =>
+      !!owner.endpoint && !signal.aborted && this.isCurrentRuntime(owner) && review.current();
+    const result = await this.permissions.run(
+      owner,
+      scene,
+      command,
+      { ...review, current },
+      ctx,
+      (id, confirmation) => workContext(ctx, id, signal, scene, undefined, confirmation),
+    );
+    if (!current()) throw new AgentError(t('connectionChanged'), 409);
+    return result;
+  }
+
+  async workGrants() {
+    const owner = this.current();
+    const grants = await this.permissions.list(owner);
+    if (!this.isCurrentRuntime(owner)) throw new AgentError(t('connectionChanged'), 409);
+    return grants;
+  }
+  invalidateDirectory(entry: { path: string; object: string }) {
+    const owner = this.current();
+    return this.permissions.invalidateDirectory(owner, entry, () => this.isCurrentRuntime(owner));
+  }
+  revokeWorkGrant(id: string) {
+    const owner = this.current();
+    return this.permissions.revoke(owner, id, () => this.isCurrentRuntime(owner));
+  }
+
+  async projectGrants() {
+    const runtime = this.current();
+    const grants = await this.state.projects.projectGrants(runtime.endpoint);
+    if (!this.isCurrentRuntime(runtime)) throw new AgentError(t('connectionChanged'), 409);
+    return grants;
+  }
+
+  revokeProjectGrant(id: string) {
+    const runtime = this.current();
+    return this.state.projects.revokeProjectGrant(runtime.endpoint, id, () => {
+      if (!this.isCurrentRuntime(runtime)) throw new AgentError(t('connectionChanged'), 409);
+    });
   }
 
   async prepareSessionDirectory(
@@ -246,10 +402,12 @@ export class WorkNetwork {
   }
 
   async collectResults() {
-    const runtime = this.state.current();
+    const ctx = this.state;
+    const runtime = ctx.current();
     if (!runtime.endpoint || this.workspacePaused) return;
-    await runResultPhase(this.state, runtime, 'collect');
-    if (!this.workspacePaused) await runResultPhase(this.state, runtime, 'publishResults');
+    await runResultPhase(ctx, runtime, 'collect');
+    if (!this.workspacePaused && ctx === this.state)
+      await runResultPhase(ctx, runtime, 'publishResults');
   }
 
   matches(pathname: string) {

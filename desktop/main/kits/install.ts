@@ -1,17 +1,7 @@
 import { t } from '../locales/kits';
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  stat,
-  writeFile,
-  rename,
-  access,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, access } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import path from 'node:path';
 import { x as extract } from 'tar';
@@ -23,6 +13,7 @@ import { TOWN_ORIGIN, TownClient } from '../../shared/town/client';
 import { readKit, kitLocation } from './catalog';
 import type { KitRuntime } from './runtime';
 import { redact } from '../chat/connection';
+import { publishInstallDirectory } from '../platform/install-directory';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { groveEntryKind } from '../../shared/plugins/manifest';
 import type { Settings } from '../../shared/types';
@@ -544,7 +535,7 @@ export class KitInstaller {
       { mode: 0o600 },
     );
     await mkdir(location.directory, { recursive: true });
-    await rename(item.directory, target);
+    await publishInstallDirectory(item.directory, target);
     await this.discard(input.ticket);
     return { name: item.plan.name, tools: item.plan.tools, message: t('installed') };
   }

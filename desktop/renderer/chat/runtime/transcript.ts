@@ -39,6 +39,8 @@ export function createTranscript(
   },
 ) {
   const { requestAnimationFrame, cancelAnimationFrame } = scheduler;
+  let textStreamId: string | undefined;
+  let conflictingStream = false;
   let streamMessage: Message | null = null,
     streamText = '';
   let lastMessageTime: number | null = null;
@@ -266,7 +268,11 @@ export function createTranscript(
 
   /** Both SSE and replay share one visual writer. After the first bubble,
    * token bursts update the store only once per animation frame. */
-  function appendStreamText(text: string, proactive?: boolean) {
+  function appendStreamText(text: string, proactive?: boolean, streamId?: string) {
+    if (streamId) {
+      textStreamId ??= streamId;
+      if (textStreamId !== streamId) conflictingStream = true;
+    }
     streamText += text;
     if (!streamMessage) {
       const visible = visibleMessageText('being', streamText, true);
@@ -395,6 +401,7 @@ export function createTranscript(
     showContinuationMarker,
     ensureUserMessage,
     setMessageStreaming,
+    updateMessage,
     appendStreamText,
     splitStreamProgress,
     noteStreamEcho,
@@ -407,6 +414,9 @@ export function createTranscript(
       lastRole = null;
       lastSceneId = undefined;
       lastMessageTime = null;
+    },
+    matchesStream(id: string | null) {
+      return !conflictingStream && (!id || !textStreamId || textStreamId === id);
     },
     get message() {
       return streamMessage;

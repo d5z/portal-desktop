@@ -254,12 +254,8 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } }
             : {}),
         };
-        const { delivered, error, retryAt } = await sendPortalCallback(
-          ctx,
-          runtime,
-          '/api/subagent/results',
-          payload,
-        );
+        const { delivered, error, retryAt, unconfirmed, retryBeforeSend } =
+          await sendPortalCallback(ctx, runtime, '/api/subagent/results', payload);
         return {
           itemId,
           reviewRuleId,
@@ -267,7 +263,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           id: result.id,
           resultIds: resultIds || [workerResultId || result.id],
           delivered,
-          delivery: error ? { error, retryAt } : undefined,
+          delivery: error ? { error, retryAt, unconfirmed, retryBeforeSend } : undefined,
         };
       },
     ),
@@ -279,7 +275,8 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
         const question = current.items
           .find((item) => item.id === itemId)
           ?.questions?.find((row) => row.id === questionId);
-        if (question?.resume) question.resume.callback = receipt;
+        if (question?.resume && !question.resume.callback?.delivered)
+          question.resume.callback = receipt;
       }
       for (const {
         itemId,
@@ -291,13 +288,19 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       } of deliveries) {
         for (const resultId of resultIds) {
           const result = current.results.find((row) => row.id === resultId);
-          if (result) Object.assign(result, delivery);
+          if (result && !result.delivered) Object.assign(result, delivery);
         }
         if (reviewRuleId && workerResultId) {
           const owner = current.items.find((row) => row.id === itemId);
           const rule = owner?.handoff;
           const latest = owner?.executions?.at(-1);
-          if (!rule || rule.id !== reviewRuleId || !latest) continue;
+          if (
+            !rule ||
+            rule.id !== reviewRuleId ||
+            !latest ||
+            (rule.callback?.resultId === workerResultId && rule.callback.delivered)
+          )
+            continue;
           if (latest.resultId !== workerResultId) {
             // An addition can commit while Portal is acknowledging the original
             // review. Record that acknowledgement against the original ID only.
@@ -312,7 +315,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             ...delivery.delivery,
           };
           if (delivery.delivered) rule.status = 'started';
-          else if (!delivery.delivery?.retryAt) {
+          else if (!delivery.delivery?.retryAt && !delivery.delivery?.unconfirmed) {
             rule.status = 'failed';
             rule.error = delivery.delivery?.error;
             queueBlocker(current, {
@@ -326,7 +329,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           }
         } else if (itemId) {
           const flow = current.items.find((item) => item.id === itemId)?.workflow;
-          if (flow && `${flow.workerTaskId}:workflow` === id)
+          if (flow && !flow.callback?.delivered && `${flow.workerTaskId}:workflow` === id)
             flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
         }
       }
@@ -339,6 +342,7 @@ async function sendPortalCallback(
   pathname: string,
   payload: object,
 ) {
+  let submitted = false;
   const response = await portalRequest(
     ctx,
     runtime,
@@ -346,14 +350,30 @@ async function sendPortalCallback(
     payload,
     AbortSignal.timeout(30_000),
     {},
+    {
+      onSubmit: () => {
+        submitted = true;
+      },
+    },
   ).catch(() => undefined);
-  if (response?.ok) return { delivered: true };
   const status = response?.status;
-  const retry =
-    status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
+  if (response?.ok) {
+    const receipt = await response.json().catch(() => undefined);
+    if (receipt?.delivered === true) return { delivered: true };
+  }
+  // An owner change can throw or return a local conflict. Once fetch starts,
+  // neither a lost response nor a remote conflict proves non-submission.
+  if (!submitted)
+    return {
+      delivered: false,
+      error: status === 503 ? t('receiptEndpointUnavailable') : t('portalChangedTryAgain'),
+      retryBeforeSend: true,
+      retryAt: status === 503 ? Date.now() + 30_000 : Date.now(),
+    };
+  if (!status || response?.ok || status === 408 || status === 409 || status >= 500)
+    return { delivered: false, unconfirmed: true, error: t('receiptUnconfirmed') };
   return {
     delivered: false,
-    error: status ? t('receiptDeliveryFailed', { status }) : t('receiptEndpointUnavailable'),
-    retryAt: retry ? Date.now() + 30_000 : undefined,
+    error: t('receiptDeliveryFailed', { status }),
   };
 }

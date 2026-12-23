@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState } from "../../desktop/renderer/chat/models/chat";
 import { createChatRuntime } from "../support/scene-runtime";
+import { permissionPlanHeader } from '../../desktop/shared/security';
+import { bindWorkRuns } from '../../desktop/main/work/permissions';
 import { ChatProxy } from "../../desktop/main/chat/proxy";
 import { parseConnection } from "../../desktop/main/chat/connection";
 import { createElement } from "react";
@@ -90,9 +92,15 @@ describe("React chat runtime lifecycle", () => {
       await flush();
       expect(saved).toBe('生成页面');
       await runtime.refreshHistory();
-      const messages = state.items.filter(item => item.kind === 'message' && item.role === 'user');
-      expect(messages).toHaveLength(1);
-      expect(messages[0]).toMatchObject({ text: '生成页面', historySeq: 1 });
+      // The empty stop and same-text history do not acknowledge the POST.
+      // The transcript and the local review queue each have one distinct row.
+      const users = state.items.filter(item => item.kind === 'message' && item.role === 'user');
+      expect(users.filter(item => item.kind === 'message' && !item.queued)).toMatchObject([
+        { text: '生成页面', historySeq: 1 },
+      ]);
+      expect(users.filter(item => item.kind === 'message' && item.queued)).toMatchObject([
+        { text: '生成页面', queuePhase: 'sending', cancelQueued: expect.any(Function) },
+      ]);
     } finally { runtime.dispose(); proxy.abortAll(); }
   });
   it("preserves catalog switch errors and candidates without replacing confirmed configuration", async () => {
@@ -137,6 +145,40 @@ describe("React chat runtime lifecycle", () => {
       expect(state.files).toHaveLength(change === 'edit' ? 1 : 0);
     } finally { runtime.dispose(); }
   });
+  it('returns a one-use permission handle only with the original desktop plan response', async () => {
+    const connection = parseConnection('https://fixture.test/plan/?token=plan-fixture');
+    const scene = { scene_id: 'desktop-plan', scene_meta: { client: 'fixture', scene_label: 'Plan' } };
+    vi.stubGlobal('location', new URL('beings://chat/?history_scope=' + encodeURIComponent(connection.endpoint) + '&scene_id=' + scene.scene_id));
+    const registrations: ReturnType<typeof bindWorkRuns>[] = [];
+    const forwarded: Headers[] = [];
+    const proxy = new ChatProxy(() => connection, async (_url, init) => {
+      forwarded.push(new Headers(init?.headers));
+      return new Response('event: meta\ndata: {"stream_id":"plan"}\n\nevent: content_block_delta\ndata: {"delta":{"text":"Plan"}}\n\nevent: message_stop\ndata: {}\n\n',
+        { headers: { 'Content-Type': 'text/event-stream' } });
+    }, () => scene);
+    proxy.onSubmission = async (owner, sceneId, message, _signal, continuation) => {
+      const binding = bindWorkRuns({}, sceneId, message, async () => false, { connection: owner, continuation });
+      registrations.push(binding);
+      return { id: crypto.randomUUID(), ticket: binding.ticket, close: () => {} };
+    };
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) =>
+      input.includes('/chat/stream') ? proxy.handle(new Request(new URL(input, 'beings://chat'), init)) : response({ messages: [] }));
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await runtime.send('/work Build', []);
+      await vi.advanceTimersByTimeAsync(100);
+      const answer = state.items.find(item => item.kind === 'message' && item.role === 'being');
+      const permissionPlan = answer?.kind === 'message' && answer.permissionPlan;
+      expect(permissionPlan).toBeTruthy();
+      if (!permissionPlan) throw Error('Missing proposal handle');
+      await runtime.send('/work 我已确认以下目标方案，请按此创建：Build\n【纳入的任务】\nOne\n【执行方式】\nLocal', [],
+        { preserveComposer: true, permissionPlan });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(registrations[1].scope.confirmed).toBe(registrations[0].scope.plan);
+      expect(forwarded.map(headers => headers.has(permissionPlanHeader))).toEqual([false, false]);
+    } finally { runtime.dispose(); }
+  });
+
   it("binds diagnostic sends to their original Being even if the proxy connection changes", async () => {
     const alice = parseConnection('https://fixture.test/alice/?token=alice-fixture');
     const bob = parseConnection('https://fixture.test/bob/?token=bob-fixture');
@@ -150,7 +192,7 @@ describe("React chat runtime lifecycle", () => {
     });
     const state = new ChatState(), runtime = createChatRuntime(state);
     await runtime.send('Diagnostic fixture', []);
-    expect(result).toBe(409);
+    await vi.waitFor(() => expect(result).toBe(409));
     expect(upstream).not.toHaveBeenCalled();
     runtime.dispose();
   });

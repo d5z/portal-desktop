@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
@@ -18,12 +18,26 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
   try {
     const store = new SettingsStore(dir, storage, process.execPath);
     await store.load(); expect(store.connection).toBeNull();
-    expect(store.settings.permissionMode).toBe('supervised');
+    expect(store.settings).not.toHaveProperty('permissionMode');
     expect(parse(portalConfig(store.settings))).toMatchObject({ security: { permission_mode: 'supervised' } });
     expect(store.settings.allowExec).toBe(true);
     expect(store.settings.kitsEnabled).toBe(true);
-    expect(parse(portalConfig(store.settings))).toMatchObject({ kits_enabled: true, subagent: { max_concurrent: 12 }, tools: { exec: true, screenshot: true, custom_tools_enabled: true } });
+    expect(parse(portalConfig(store.settings))).toMatchObject({ kits_enabled: true, subagent: { max_concurrent: 12 }, tools: { exec: true, screenshot: false, custom_tools_enabled: true } });
+    await mkdir(path.join(dir,'中文 workspace'));
     await store.save({ ...store.settings, workspace: path.join(dir, '中文 workspace'), connectionLink: 'https://echo.example/alice/?token=private-test-credential&secret=relay-secret' });
+    const owner = store.connection!;
+    store.rememberAccess(owner, 2, true);
+    expect(store.currentAccess).toBe('full-access');
+    store.switchingAccess = true;
+    store.switchingAccess = false; // lost engine response
+    expect(store.currentAccess).toBe('supervised');
+    store.rememberAccess(owner, 3, false);
+    store.rememberAccess(owner, 2, true);
+    expect(store.currentAccess).toBe('supervised');
+    store.rememberAccess(owner, 4, true);
+    store.connectionAllowed = false;
+    store.connectionAllowed = true;
+    expect(store.currentAccess).toBe('supervised');
     expect(JSON.stringify(store.settings)).not.toContain('private-test-credential');
     const disk = await readFile(path.join(dir, 'connection.json'), 'utf8');
     expect(disk).not.toContain('private-test-credential'); expect(disk).not.toContain('relay-secret');
@@ -50,23 +64,24 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
     const optedOut = new SettingsStore(dir, storage, process.execPath); await optedOut.load();
     expect(optedOut.settings.allowExec).toBe(false);
     expect(optedOut.settings.kitsEnabled).toBe(false);
-    expect(parse(portalConfig(optedOut.settings))).toMatchObject({ kits_enabled: false, tools: { exec: false, screenshot: true, custom_tools_enabled: false } });
+    expect(parse(portalConfig(optedOut.settings))).toMatchObject({ kits_enabled: false, tools: { exec: false, screenshot: false, custom_tools_enabled: false } });
     const unavailable = new SettingsStore(dir, { ...storage, isEncryptionAvailable: () => false }, process.execPath);
     await expect(unavailable.save({ ...store.settings, connectionLink: 'https://echo.example/alice/?token=test' })).rejects.toThrow('密钥库');
     await expect(store.save({ ...store.settings, portalName: 'bad\nname' })).rejects.toThrow();
     await expect(store.save({ ...store.settings, workspace: '../outside' })).rejects.toThrow();
-    await expect(store.save({ ...store.settings, permissionMode: 'invalid' as any })).rejects.toThrow('权限');
-    for (const legacyMode of ['auto-review', 'read-only']) {
+    for (const legacyMode of ['auto-review', 'read-only', 'full-access','supervised','invalid']) {
       const saved = JSON.parse(await readFile(path.join(dir, 'connection.json'), 'utf8'));
       saved.settings.permissionMode = legacyMode;
+      saved.fullAccessProof = 'legacy-signature';
       await writeFile(path.join(dir, 'connection.json'), JSON.stringify(saved));
       const migrated = new SettingsStore(dir, storage, process.execPath); await migrated.load();
-      expect(migrated.settings.permissionMode).toBe('supervised');
+      expect(migrated.settings).not.toHaveProperty('permissionMode');
+      await migrated.save(migrated.settings);
+      const current = JSON.parse(await readFile(path.join(dir, 'connection.json'), 'utf8'));
+      expect(current).not.toHaveProperty('fullAccessProof');
+      expect(current.settings).not.toHaveProperty('permissionMode');
       expect(parse(portalConfig(migrated.settings))).toMatchObject({ security: { permission_mode: 'supervised' } });
     }
-    await store.save({ ...store.settings, permissionMode: 'full-access' });
-    const always = new SettingsStore(dir, storage, process.execPath); await always.load();
-    expect(always.settings.permissionMode).toBe('full-access');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -78,6 +93,7 @@ it('uses the current client binary after reinstall, upgrade and saves while reta
   try {
     await writeFile(config, source);
     const old = new SettingsStore(dir, storage, '/removed/old-portal');
+    await mkdir(path.join(dir,'work'));
     await old.save({ ...old.settings, workspace: dir, portalName: 'original-name', portalConfigPath: config,
       portalEnvironmentPath: '/my/tools', allowExec: false, kitsEnabled: false, backgroundEnabled: false, autoStart: true,
       connectionLink: 'https://example.org/alice/?token=fixture&secret=relay-fixture' });
@@ -106,6 +122,8 @@ it('reuses a stopped Portal configuration and connection without requiring its e
     expect(store.settings).toMatchObject({ portalBinary: '/client/heart-portal', portalConfigPath: config,
       portalName: 'old-name', workspace: path.join(dir, '中文 workspace'), allowExec: false, kitsEnabled: false, hasToken: true });
     expect(store.connection?.being).toBe('alice');
+    await expect(store.save(store.settings)).rejects.toMatchObject({code:'ENOENT'});
+    await mkdir(store.settings.workspace);
     await store.save(store.settings);
     await store.reusePortalConfig([path.join(dir, 'another.toml')]);
     expect(store.settings.portalConfigPath).toBe(config);

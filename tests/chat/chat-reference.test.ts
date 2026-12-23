@@ -210,12 +210,12 @@ it.each([undefined, 'previous'])('ignores a draft, direct reply and settings fro
     expect(f.reasoning).not.toHaveBeenCalled();
   } finally { f.bridge.dispose(); }
 });
-it('sends a Town reply request immediately without replacing the visible draft or attachments', async () => {
+it('ignores the old direct Town reply action on desktop and preserves the draft and attachments', async () => {
   const f = fixture();
   f.state.draft = '保留手写草稿';
   f.state.files = [{ draftId: 1, name: 'private.txt', type: 'text/plain', base64: 'cHJpdmF0ZQ==', size: 7 }];
   f.send({ type: 'beings:town-reply', text: '请回复这条 Town 消息' });
-  expect(f.runtime.send).toHaveBeenCalledWith('请回复这条 Town 消息', []);
+  expect(f.runtime.send).not.toHaveBeenCalled();
   expect(f.state.draft).toBe('保留手写草稿');
   expect(f.state.files).toHaveLength(1);
   f.bridge.dispose();

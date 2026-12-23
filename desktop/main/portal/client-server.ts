@@ -48,6 +48,12 @@ function validCall(call: CapabilityCall): boolean {
 }
 
 const privateLimits = {
+  'device-action': 16000,
+  'chat-active': 1024,
+  'sandbox-review': 16000,
+  'sandbox-access': 16000,
+  'sandbox-project': 16000,
+  'sandbox-active': 1024,
   'security-approve': 16000,
   'file-trash': 16000,
   'home-web': 32000,
@@ -122,7 +128,18 @@ export class ClientCommandServer {
             : undefined;
         const execute = hostCommand && this.host[hostCommand];
         const taskId = raw?.taskId;
+        const submission = raw?.submission;
         if (
+          (submission !== undefined &&
+            (!rpc ||
+              raw.call?.capability !== 'work' ||
+              !raw.sceneId ||
+              typeof submission?.id !== 'string' ||
+              !submission.id ||
+              typeof submission.manual !== 'boolean' ||
+              typeof submission.summary !== 'string' ||
+              !submission.summary.trim() ||
+              Array.from(submission.summary).length > 160)) ||
           (raw?.sceneId != null && (typeof raw.sceneId !== 'string' || raw.sceneId.length > 256)) ||
           (taskId != null &&
             (!rpc ||
@@ -154,6 +171,7 @@ export class ClientCommandServer {
             ? await this.runtime!.invoke(raw.call, {
                 caller: taskId ? 'subagent' : 'heart',
                 taskId: taskId ?? undefined,
+                submission,
                 endpoint,
                 sceneId,
                 generation,

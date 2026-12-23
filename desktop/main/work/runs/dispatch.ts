@@ -1,8 +1,11 @@
+import { workExecutionDisabled } from '../../agent-bridge/permissions';
 import { executorPrompt } from '../prompts';
 import { workInputReceipt, workPromptStages } from '../../../shared/work/prompts';
+import { internalRun, type InternalLaunch } from '../permissions';
 import { t } from '../../locales/work';
 import { t as sharedText } from '../../../shared/locales/work';
-import { rootTaskId } from '../queries/tasks';
+import { rootTaskId, taskReadStatuses } from '../queries/tasks';
+import { workRunState } from '../reads';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
@@ -51,6 +54,7 @@ export class ExecutorUnavailable extends AgentError {
 }
 
 type RunSelection = {
+  internalOnly?: InternalLaunch;
   queueKey?: string;
   dispatchId?: string;
   requestId?: string;
@@ -191,6 +195,7 @@ export async function startItem(
   )
     throw new AgentError(t('takeoverRequired'), 409);
   signal.throwIfAborted();
+  const runtime = ctx.current();
   ctx.startingItems.set(key, launchId);
   const replaces = selection?.replaces ?? saved?.replaces;
   let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces };
@@ -214,7 +219,20 @@ export async function startItem(
       selection?.fallbackExecutor,
     );
     const runtime = ctx.current();
-    const selected = snapshot.endpoint === endpoint && runtime.endpoint === endpoint;
+    const selected =
+      snapshot.endpoint === endpoint &&
+      runtime.endpoint === endpoint &&
+      ctx.host.isCurrentRuntime(runtime);
+    // Disabling revokes the original queued intent even when the engine was
+    // offline until the user re-enabled it. Never route it to a fallback.
+    if (
+      selected &&
+      selection?.queueKey &&
+      latest?.recovery &&
+      snapshot.subagentDisabledAt !== undefined &&
+      latest.recovery.submittedAt <= snapshot.subagentDisabledAt
+    )
+      throw new AgentError(workExecutionDisabled(), 403);
     if (selection?.queueKey && (!selected || !snapshot.subagentReady))
       return Response.json(status, { status: 202, headers });
     if (!selected) throw new AgentError(t('beingChanged'), 409);
@@ -247,8 +265,27 @@ export async function startItem(
       snapshot.agents?.find((agent) => agent.available && agent.canExecute !== false)?.id;
     selectedExecutor = executor || '';
     if (!executor) throw new AgentError(t('noExecutorsAvailable'), 400);
+    if (
+      selection?.internalOnly &&
+      !internalRun(
+        current,
+        sceneId,
+        executor,
+        selection.fallbackExecutor,
+        rules,
+        selection.internalOnly.submission,
+        launchId,
+      )
+    )
+      throw new AgentError(t('connectionChanged'), 409);
     if (!ctx.host.sceneIds().includes(sceneId) && (selection?.replaces || selection?.queueKey))
       throw new AgentError(t('redispatchInCurrentChat'), 409);
+    if (
+      executor === 'internal'
+        ? snapshot.subagentEnabled === false
+        : ctx.host.bridge && !ctx.host.bridge.executionEnabled(executor)
+    )
+      throw new AgentError(workExecutionDisabled(), 403);
     if (selection?.fallbackExecutor) {
       const fallback = snapshot.agents?.find((row) => row.id === selection.fallbackExecutor);
       if (!fallback || fallback.id === executor) throw new AgentError(t('invalidFallback'), 400);
@@ -475,6 +512,7 @@ export async function startItem(
     if (executor !== 'internal')
       await saveLaunch(ctx, endpoint, id, launch, undefined, automatic?.key);
     // A confirmed launch continues if the caller stops waiting for its receipt.
+    let checkpointed = false;
     const response = await startSession(
       ctx,
       runtime,
@@ -492,6 +530,7 @@ export async function startItem(
       headers,
       {
         key: recovery.key,
+        submissionId: selection?.internalOnly?.submissionId,
         planVersion,
         goalRevision,
         deferCallback,
@@ -503,9 +542,12 @@ export async function startItem(
           await saveLaunch(ctx, endpoint, id, launch);
           submitted = true;
         },
-        onPortalSend: async (portalAdmission) => {
+        beforePortalSubmit: async (portalAdmission) => {
           launch = { ...launch, recovery: { ...recovery, portalAdmission } };
           await saveLaunch(ctx, endpoint, id, launch, undefined, automatic?.key);
+          checkpointed = true;
+        },
+        onSubmit: () => {
           submitted = true;
         },
       },
@@ -526,6 +568,27 @@ export async function startItem(
         ? Response.json(status, { status: 202, headers })
         : workErrorResponse(response, headers);
     if (!response.ok) {
+      // A switch during the durable checkpoint can still prevent the POST.
+      // Restore only this attempt, preserving concurrent edits or revocation.
+      if (
+        executor === 'internal' &&
+        !submitted &&
+        (checkpointed || !ctx.host.isCurrentRuntime(runtime))
+      ) {
+        if (checkpointed)
+          await ctx.items.update(endpoint, (state) => {
+            const item = state.items.find((row) => row.id === id);
+            const attempt = item?.launches?.find((row) => row.recovery?.key === recovery.key);
+            if (!item || attempt?.status !== 'starting') return;
+            item.launches = item.launches!.filter((row) => row !== attempt);
+            if (saved) item.launches.push(saved);
+            const rule = automatic && item[automatic.key];
+            if (rule?.id === launchId && rule.status === 'starting') rule.status = 'armed';
+          });
+        return automatic || selection?.queueKey
+          ? Response.json(status, { status: 202, headers })
+          : response;
+      }
       const failureStatus =
         submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
       const { reason, capacity } = await workFailure(response.clone());
@@ -573,6 +636,9 @@ export async function startItem(
       headers: { ...headers, 'Content-Type': 'application/json' },
     });
   } catch (error) {
+    // Snapshot reads can themselves detect the switch before any checkpoint.
+    if (!submitted && (selection?.queueKey || automatic) && !ctx.host.isCurrentRuntime(runtime))
+      return Response.json(status, { status: 202, headers });
     const switching = await failLaunch(
       ctx,
       endpoint,
@@ -707,6 +773,27 @@ async function finishLaunch(
     if (options.workflow && saved.handoff) saved.handoff.sceneId = options.sceneId;
     return saved;
   });
+}
+
+export async function readLaunch(
+  ctx: WorkState,
+  endpoint: string,
+  item: WorkItem,
+  lookup?: string,
+) {
+  const receipt = await recoverLaunch(ctx, endpoint, item, lookup);
+  if (receipt.status !== 'started' || !receipt.task_id) return receipt;
+  // A launch receipt stays valid even when the matching run has since paused.
+  const tasks = await taskReadStatuses(ctx, endpoint, [item], []);
+  const task = tasks.get(receipt.task_id);
+  return {
+    ...receipt,
+    execution_status: workRunState(task) ?? 'unknown',
+    ...(task?.waitingApproval && {
+      work_url: `beings://work/${item.id}`,
+      next_step: t('waitingForLocalApproval'),
+    }),
+  };
 }
 
 export async function recoverLaunch(

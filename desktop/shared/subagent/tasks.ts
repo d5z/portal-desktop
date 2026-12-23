@@ -38,11 +38,42 @@ export const PORTAL_TASK_STATUSES = [
 ] as const;
 export const SCENE_TASK_STATUSES = [...PORTAL_TASK_STATUSES, 'unknown'] as const;
 
+const FILE_OUTCOMES = [
+  'read',
+  'created',
+  'saved',
+  'copied',
+  'denied',
+  'cancelled',
+  'blocked',
+  'unverified',
+  'unavailable',
+] as const;
+export interface FileStep {
+  id: string;
+  name: string;
+  outcome: (typeof FILE_OUTCOMES)[number];
+}
+
+export function isFileStep(value: unknown): value is FileStep {
+  const step = value as Partial<FileStep> | null;
+  return (
+    typeof step?.id === 'string' &&
+    !!step.id &&
+    typeof step.name === 'string' &&
+    !!step.name &&
+    FILE_OUTCOMES.some((outcome) => step.outcome === outcome)
+  );
+}
+
 export interface SceneTask {
   id: string;
   runPolicy?: import('../work/executor').WorkRunPolicy;
   modelSelection?: import('../work/domain').WorkModelSelection;
   sceneId: string;
+  waitingApproval?: boolean;
+  canMoveWorkspace?: true;
+  fileProgress?: FileStep[];
   status: (typeof SCENE_TASK_STATUSES)[number];
   createdAt: number;
   endedAt?: number;
@@ -89,6 +120,7 @@ export interface SceneTaskSnapshot {
   subagentReady?: boolean;
   subagentConfigured?: boolean;
   subagentEnabled?: boolean;
+  subagentDisabledAt?: number;
 }
 export interface SubagentStep {
   at: number;

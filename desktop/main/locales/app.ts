@@ -1,6 +1,9 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  controllingWindow: { en: 'Controlling · {target}', zh: '正在控制 · {target}' },
+  pauseControl: { en: 'Pause control', zh: '暂停控制' },
+  stopControl: { en: 'Stop control', zh: '停止控制' },
   invalidDisplayLanguage: { en: 'Invalid display language.', zh: '无效的界面语言。' },
   invalidColorScheme: { en: 'Invalid color scheme.', zh: '无效的配色。' },
   invalidAppearanceSettings: { en: 'Invalid appearance settings.', zh: '无效的外观设置。' },
@@ -278,21 +281,13 @@ export const messages = {
     zh: '现有 Portal 配置文件不存在。',
   },
   invalidPortalPath: { en: 'Invalid Portal PATH.', zh: '无效的 Portal PATH。' },
+  workspaceChanged: {
+    en: 'The dedicated folder is missing or has changed. Access is paused.',
+    zh: '专属目录丢失或已被替换，已暂停访问。',
+  },
   directoryRequired: { en: 'The working path is not a directory.', zh: '工作路径不是目录。' },
   enterABeingLinkFirst: { en: 'Enter a Being link first.', zh: '请先输入 Being 链接。' },
   invalidCodexSessionId: { en: 'Invalid Codex session ID.', zh: 'Codex 会话 ID 无效。' },
-  thisApprovalExpiredOrNoLonger: {
-    en: 'This approval expired or no longer exists',
-    zh: '审批已过期或不存在',
-  },
-  approvalModeUnsupported: {
-    en: "This Portal version can't change permissions during approval. Finish this request first.",
-    zh: '此 Portal 版本不支持在审批中切换权限，请先完成本次审批',
-  },
-  invalidComputerAccessPermission: {
-    en: 'Invalid computer access permission',
-    zh: '无效的电脑操作权限',
-  },
   linkAnInstalledApp: { en: 'Link an installed app', zh: '关联已安装的 App' },
   applications: { en: 'Applications', zh: '应用程序' },
   clipboardLimit: { en: 'The selection is too long to copy.', zh: '复制内容过长。' },

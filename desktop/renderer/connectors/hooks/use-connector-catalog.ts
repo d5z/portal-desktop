@@ -16,6 +16,7 @@ export function useConnectorCatalog(
   model: AppModel,
   api: HomeConnectorAPI,
   onLoginChange: () => void,
+  initialRuntime: 'all' | 'local' | 'cloud' = 'all',
 ) {
   const town = useModel(model.town);
   const [authenticated, setAuthenticated] = useState(false);
@@ -31,7 +32,7 @@ export function useConnectorCatalog(
   const installationsRef = useRef<HomeConnectorInstallation[]>([]);
   const [query, setQuery] = useState('');
   const [catalogQuery, setCatalogQuery] = useState('');
-  const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'local' | 'cloud'>('all');
+  const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'local' | 'cloud'>(initialRuntime);
   const preparingSourceId = town.tools.preparingSourceId ?? town.tools.plan?.sourceId;
   const [selected, setSelected] = useState<HomeConnectorCatalogItem>();
   const catalogRequest = useRef(0);
