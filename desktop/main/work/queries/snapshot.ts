@@ -66,7 +66,7 @@ export async function dispatchSnapshot(
   const data = await ctx.items.read(endpoint);
   const projects = item.projectId ? await ctx.projects.list(endpoint, data) : [];
   if (await needsDispatchCatalog(ctx, endpoint, projects, [item.projectId]))
-    return workSnapshot(ctx);
+    return workSnapshot(ctx, 'dispatch');
   const project = projects.find((row) => row.id === item.projectId);
   const executor = preferred || project?.rules?.executor;
 
@@ -104,8 +104,10 @@ export async function dispatchSnapshot(
 
 export async function workSnapshot(
   ctx: WorkState,
-  readOnly: boolean | 'dispatch' = false,
+  mode: boolean | 'dispatch-preview' | 'dispatch' = false,
 ): Promise<WorkSnapshot> {
+  const readOnly = mode === true || mode === 'dispatch-preview';
+  const dispatch = mode === 'dispatch-preview' || mode === 'dispatch';
   const { connectionRevision, approvalRevision } = ctx.current();
   const snapshot = await ctx.host.readTasks();
   const [selection, data] = await Promise.all([
@@ -300,7 +302,7 @@ export async function workSnapshot(
   const itemProjections: NonNullable<WorkSnapshot['itemProjections']> = {};
   const items = savedItems.map((item) => {
     // Preview the same alias that dispatch will commit, without changing the ledger on denial.
-    const alias = readOnly === 'dispatch' && projectAlias(item, data);
+    const alias = mode === 'dispatch-preview' && projectAlias(item, data);
     if (alias) item = { ...item, projectId: alias };
     const savedDirectory = item.executionDirectory;
     const result = resultsById.get(item.executions?.at(-1)?.resultId || '');
@@ -495,7 +497,11 @@ export async function workSnapshot(
       },
       ...(external?.agents || []),
     ],
-    projects: projects.map((project) => namedWorkProject(project, savedData.projectNames)),
+    // A selected import needs its real directory. Keep unresolved placeholders visible
+    // in the UI, but never dispatch them as ordinary folderless projects.
+    projects: projects
+      .filter((project) => !dispatch || project.directory || !selectedProjects.has(project.id))
+      .map((project) => namedWorkProject(project, savedData.projectNames)),
     tasks: [...snapshot.tasks, ...tasks].map((task) => ({
       ...task,
       sceneId: task.sceneId || associated.get(task.id) || '',

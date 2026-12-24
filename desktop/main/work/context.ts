@@ -1,5 +1,5 @@
 import { t as workText } from '../../shared/locales/work';
-import { internalLaunches, workDeletions, type WorkReview } from './permissions';
+import { groupApprovals, internalLaunches, workDeletions, type WorkReview } from './permissions';
 import { t } from '../locales/work';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -33,10 +33,16 @@ import { workCommandPayload, workCommands } from './commands';
 import { subagentModels, workModelSelection } from './model-selection';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
-import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
+import {
+  launchStatus,
+  rootTaskId,
+  workTaskSummary,
+  openBlockers,
+  withCurrentLaunch,
+} from './queries/tasks';
 import { resultPage } from './queries/results';
 import { runRequestKey, runRequestStatus } from './runs/requests';
-import { launchStatus, recoverLaunch } from './runs/dispatch';
+import { recoverLaunch } from './runs/dispatch';
 import { runResultPhase } from './runs/collection';
 import { projectRuleFields, projectGoal } from './routes/projects';
 import { launchNativeSession } from './runs/sessions';
@@ -475,6 +481,7 @@ export async function workContext(
       body: hasBody ? JSON.stringify(body) : undefined,
       signal,
     });
+    if (review?.groupItems) groupApprovals.set(request, review.groupItems);
     if (review && spec.method === 'DELETE') workDeletions.set(request, review);
     if (review && (review.internalOnly || command === 'start'))
       internalLaunches.set(request, review);

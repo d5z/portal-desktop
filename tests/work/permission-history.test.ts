@@ -803,3 +803,149 @@ it.each([true, false])('rechecks the resolved directory for dispatch grants afte
     await rm(root, { recursive: true, force: true });
   }
 });
+
+async function dispatchFixture(root: string) {
+  const endpoint = 'https://example.org/reviewed', subject = 'current';
+  const current = () => ({ directory: root, workspace: root, endpoint, subject, pid: 12 });
+  const capability = { pid: current().pid, nonce: 'test', port: 4010, token: 'test', executorPermissions: true };
+  for (const file of ['.portal-work.json', '.portal-ready.json'])
+    await writeWorkJson(path.join(root, file), capability);
+  const submit = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+    Response.json({ task_id: 'sub_' + randomUUID() }, { status: 201 }),
+  );
+  const host = new WorkNetwork(() => 'beings://desktop/', current, submit, root);
+  host.sceneIds = () => ['source', 'review'];
+  host.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  // Seed and inspect the same ledger instance used by reviewWork and the launch routes.
+  const ctx = host['state'];
+  const command = async (name: string, input: object) =>
+    JSON.parse(await host.context(name + ' ' + JSON.stringify(input), undefined, 'source'));
+  const confirm = vi.fn(async (_message: string, _detail: string): Promise<boolean | 'always'> => true);
+  const reviewed = async (name: string, input: object) =>
+    JSON.parse(await host.reviewWork(name + ' ' + JSON.stringify(input), 'review',
+      new AbortController().signal, { submission: {}, current: () => true, confirm }));
+  return { ctx, host, submit, endpoint, command, reviewed, confirm };
+}
+
+it('blocks a reselected unresolved placeholder at approval and actual launch without changing ordinary empty projects', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-placeholder-')));
+  try {
+    const { ctx, host, submit, endpoint, command, reviewed, confirm } = await dispatchFixture(root);
+    const id = 'imported';
+    await ctx.projects.importHistory(endpoint, [{ id, name: 'Saved', directory: '', createdAt: 1 }], () => {});
+    const create = async () => command('create', { title: 'Task', projectId: id, executor: 'internal' });
+    const first = await create(), second = await create();
+    const run = (item_id: string) => ({ item_id, executor: 'internal' });
+    confirm.mockResolvedValueOnce('always');
+    await reviewed('run', run(first.id));
+    expect(submit).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(submit.mock.calls[0][1]?.body)).workdir).toContain(first.id);
+    host.bridge = { snapshot: async () => ({ projects: [], tasks: [] }) } as any;
+    await ctx.imports.save(endpoint, { projectIds: [id], taskIds: [] }, false);
+    await expect(reviewed('run', run(second.id))).rejects.toMatchObject({ status: 409 });
+    expect(confirm).toHaveBeenCalledOnce();
+    await expect(command('run', run(second.id))).rejects.toThrow();
+    expect(submit).toHaveBeenCalledOnce();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('isolates unresolved group members and preserves started receipts across retry and resume', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-group-scope-')));
+  try {
+    const { ctx, host, submit, endpoint, command, reviewed, confirm } = await dispatchFixture(root);
+    const parent = await command('create', { title: 'Parent' });
+    const child = (title: string) => command('create', { title, parentId: parent.id });
+    const a = await child('Available'), b = await child('Unavailable');
+    const group = { item_id: parent.id, request_id: 'group' };
+    const batch = { ...group, runs: [a, b].map(({ id }) => ({ item_id: id, executor: 'internal' })) };
+    const id = 'missing';
+    await ctx.items.update(endpoint, (data) => {
+      data.items.find((item) => item.id === b.id)!.projectId = id;
+    });
+    await ctx.imports.save(endpoint, { projectIds: [id], taskIds: [] }, false);
+    let available = false;
+    host.bridge = {
+      invalidate: vi.fn(),
+      snapshot: async () => ({ tasks: [], projects: available
+        ? [{ id, name: 'Restored', directory: root, createdAt: 2, executor: 'codex' }] : [] }),
+    } as any;
+    const parallel = () => reviewed('run-parallel', batch);
+    const resume = () => reviewed('resume-run-group', group);
+    confirm.mockResolvedValueOnce(false);
+    expect(await parallel()).toEqual({ cancelled: true });
+    expect(submit).not.toHaveBeenCalled();
+    expect(await parallel()).toMatchObject({ status: 'submitted' });
+    const readGroup = () => command('read-run-group', group);
+    await vi.waitFor(async () => {
+      expect((await readGroup()).runs).toMatchObject([{ status: 'running' }, { status: 'failed' }]);
+    });
+    const first = (await readGroup()).runs[0].run_id;
+    expect(first).toBeTruthy();
+    expect(submit).toHaveBeenCalledOnce();
+    await ctx.items.update(endpoint, (data) => {
+      data.items.find((item) => item.id === a.id)!.projectId = 'gone-after-launch';
+    });
+    expect((await resume()).runs[0].run_id).toBe(first);
+    expect(submit).toHaveBeenCalledOnce();
+    available = true;
+    confirm.mockResolvedValueOnce(false);
+    expect(await parallel()).toEqual({ cancelled: true });
+    expect(confirm.mock.calls.at(-1)?.[1]).toContain(root);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(await parallel()).toMatchObject({ status: 'submitted' });
+    await vi.waitFor(async () => {
+      expect((await readGroup()).runs).toMatchObject([{ run_id: first }, { status: 'running' }]);
+    });
+    expect((await parallel()).runs[0].run_id).toBe(first);
+    expect((await resume()).runs[0].run_id).toBe(first);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledTimes(4);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('resumes only reviewed group members when an unresolved project returns during confirmation', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-resume-')));
+  try {
+    const { ctx, host, submit, endpoint, command, reviewed, confirm } = await dispatchFixture(root);
+    const parent = await command('create', { title: 'Parent' });
+    const child = (title: string) => command('create', { title, parentId: parent.id });
+    const a = await child('Ready'), b = await child('Missing');
+    const group = { item_id: parent.id, request_id: 'resume' };
+    const id = 'imported';
+    await ctx.items.update(endpoint, (data) => {
+      data.items.find((item) => item.id === b.id)!.projectId = id;
+      data.items.find((item) => item.id === parent.id)!.runGroups = [{
+        id: group.request_id, sceneId: 'review', launchId: randomUUID(),
+        runs: [a, b].map((child) => ({ itemId: child.id, executor: 'internal' })),
+      }];
+    });
+    await ctx.imports.save(endpoint, { projectIds: [id], taskIds: [] }, false);
+    let directory = path.join(root, 'unavailable');
+    host.bridge = {
+      invalidate: vi.fn(),
+      snapshot: async () => ({
+        tasks: [], projects: [{ id, name: 'Imported', directory, createdAt: 1, executor: 'codex' }],
+      }),
+    } as any;
+    confirm.mockImplementationOnce(async () => {
+      directory = root;
+      return true;
+    });
+    const resume = () => reviewed('resume-run-group', group);
+    expect(await resume()).toMatchObject({ status: 'submitted' });
+    await vi.waitFor(async () => {
+      expect((await command('read-run-group', group)).runs).toMatchObject([
+        { status: 'running' }, { status: 'failed' },
+      ]);
+    });
+    expect((await resume()).runs[1].status).toBe('failed');
+    expect(submit).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1021,13 +1021,14 @@ it.each(['run-parallel', 'resume-run-group'])(
     try {
       const owner = { directory, endpoint: 'being', subject: 'owner', workspace: directory };
       const runs = ['work_11', 'work_22'].map((itemId) => ({ itemId }));
-      const parent = { id: 'work_01', projectId: '', runGroups: [{ id: 'first', runs }] };
+      const parent = { id: 'work_01', projectId: '', runGroups: [{ id: 'first', launchId: 'group-first', runs }] };
       const items = [
         parent,
         ...runs.map(({ itemId }) => ({ id: itemId, parentId: parent.id, projectId: '' })),
       ];
       const ctx = {
         items: { read: async () => ({ items }) },
+        startingItems: new Map(),
         projects: { list: async () => [] },
       } as unknown as WorkState;
       const permissions = new WorkPermissions(directory);

@@ -16,7 +16,7 @@ import { workStorageKey, writeWorkJson } from './persist';
 import type { WorkEndpoint, WorkState } from './runtime';
 import { prepareWorkProjectDirectory } from './projects';
 import { needsDispatchCatalog, workSnapshot } from './queries/snapshot';
-import { workRunGroupRuns } from './run-groups';
+import { pendingGroupRuns, workRunGroupRuns } from './run-groups';
 
 export interface SandboxRequest {
   confirmRequest?: boolean;
@@ -41,6 +41,7 @@ export interface WorkReview {
   // The current engine can consume a combined source and operation decision.
   combineReview?: boolean;
   internalOnly?: boolean;
+  groupItems?: readonly string[];
   current(): boolean;
   confirm(
     message: string,
@@ -57,6 +58,7 @@ export const workDeletions = new WeakMap<Request, WorkReview>();
 // Only the in-process review can restrict a launch to local orchestration.
 export type InternalLaunch = Pick<WorkReview, 'submission' | 'submissionId'>;
 export const internalLaunches = new WeakMap<Request, InternalLaunch>();
+export const groupApprovals = new WeakMap<Request, readonly string[]>();
 
 // A Work todo has no source scene before its first launch. Bind its run link
 // to the actual outgoing message, never to the tool arguments or relay summary.
@@ -366,27 +368,37 @@ async function dispatchTargets(
   operation: string,
   args: string,
   submission: object,
+  reviewedItems?: readonly string[],
 ) {
   const input = JSON.parse(args || '{}');
   const data = await ctx.items.read(owner.endpoint);
   const parent = data.items.find((item) => item.id === input.item_id);
   if (!parent) throw new AgentError(t('workItemNotFound'), 404);
-  const runs =
-    operation === 'run.parallel'
+  const resume = operation === 'run.resume-group';
+  const group =
+    resume || operation === 'run.parallel'
+      ? parent.runGroups?.find((row) => row.id === input.request_id)
+      : undefined;
+  if (resume && !group) throw new AgentError(t('groupNotFound'), 404);
+  const children = new Map<string, WorkItem>();
+  if (group || operation === 'run.parallel') {
+    for (const item of data.items) if (item.parentId === parent.id) children.set(item.id, item);
+  }
+  const pending = group
+    ? pendingGroupRuns(ctx, owner.endpoint, children, group, resume)
+    : operation === 'run.parallel'
       ? workRunGroupRuns(input.runs)
-      : operation === 'run.resume-group'
-        ? parent.runGroups?.find((group) => group.id === input.request_id)?.runs
-        : undefined;
-  if (operation === 'run.resume-group' && !runs) throw new AgentError(t('groupNotFound'), 404);
-  const items = runs
-    ? runs.map((run) =>
-        data.items.find((row) => row.id === run.itemId && row.parentId === parent.id),
-      )
-    : [parent];
+      : undefined;
+  // Confirmation can only cover members that were available when the card was shown.
+  const runs = reviewedItems
+    ? pending?.filter((run) => reviewedItems.includes(run.itemId))
+    : pending;
+  const groupItems: string[] | undefined = runs ? [] : undefined;
+  const items = runs ? runs.map((run) => children.get(run.itemId)) : [parent];
   const local = await ctx.projects.list(owner.endpoint, data);
   const projectIds = items.map((item) => item?.projectId ?? '');
   const view = (await needsDispatchCatalog(ctx, owner.endpoint, local, projectIds))
-    ? await workSnapshot(ctx, 'dispatch')
+    ? await workSnapshot(ctx, 'dispatch-preview')
     : undefined;
   if (view && view.endpoint !== owner.endpoint) throw changed();
   const projects = view?.projects ?? local;
@@ -400,7 +412,21 @@ async function dispatchTargets(
     if (!item) throw changed();
     const projectId = view?.items?.find((row) => row.id === item.id)?.projectId ?? item.projectId;
     const project = projects.find((row) => row.id === projectId);
-    if (projectId && !project) throw new AgentError(t('taskProjectUnavailable'), 409);
+    if (projectId && !project) {
+      if (groupItems) continue;
+      throw new AgentError(t('taskProjectUnavailable'), 409);
+    }
+    const folder = item.workspace?.directory || project?.directory;
+    let identity: string | undefined;
+    if (folder) {
+      try {
+        identity = (await prepareWorkProjectDirectory(folder, false, () => {})).object;
+      } catch (error) {
+        if (groupItems && error instanceof AgentError) continue;
+        throw error;
+      }
+    }
+    groupItems?.push(item.id);
     const run = runs?.[index];
     const fallback = run ? run.fallbackExecutor : input.fallback_executor;
     let executor =
@@ -418,10 +444,6 @@ async function dispatchTargets(
       submission,
       requestId,
     );
-    const folder = item.workspace?.directory || project?.directory;
-    const identity = folder
-      ? (await prepareWorkProjectDirectory(folder, false, () => {})).object
-      : undefined;
     const key = JSON.stringify([
       project?.id,
       project?.createdAt,
@@ -437,6 +459,7 @@ async function dispatchTargets(
   }
   return {
     internal,
+    groupItems,
     boundary: [...targets.keys()].sort(),
     target: [...targets.values()].join('\n'),
   };
@@ -618,6 +641,7 @@ export class WorkPermissions {
     let detail: string;
     let boundary: unknown;
     let canSave = !!owner.subject;
+    let reviewedGroup: WorkReview | undefined;
     let validateTargets: (() => Promise<void>) | undefined;
     let fullAccess = false;
     let mutation = false;
@@ -726,9 +750,12 @@ export class WorkPermissions {
           review.submission,
         );
         check();
+        if (targets.groupItems) reviewedGroup = { ...review, groupItems: targets.groupItems };
         if (trusted && targets.internal) {
-          return perform({ ...review, internalOnly: true });
+          return perform({ ...(reviewedGroup ?? review), internalOnly: true });
         }
+        if (trusted && !review.workflowOnly && reviewedGroup && !targets.boundary.length)
+          return perform(reviewedGroup);
         target = targets.target;
         boundary = targets.boundary;
         validateTargets = async () => {
@@ -739,6 +766,7 @@ export class WorkPermissions {
             policy.operation,
             policy.args,
             review.submission,
+            targets.groupItems,
           );
           if (JSON.stringify(latest) !== JSON.stringify(targets)) throw changed();
           check();
@@ -860,7 +888,7 @@ export class WorkPermissions {
         throw changed();
       check();
     }
-    const text = await execute(command);
+    const text = await execute(command, reviewedGroup);
     check();
     remember(text);
     if (

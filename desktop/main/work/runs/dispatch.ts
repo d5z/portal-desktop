@@ -4,7 +4,7 @@ import { workInputReceipt, workPromptStages } from '../../../shared/work/prompts
 import { internalRun, type InternalLaunch } from '../permissions';
 import { t } from '../../locales/work';
 import { t as sharedText } from '../../../shared/locales/work';
-import { rootTaskId, taskReadStatuses } from '../queries/tasks';
+import { launchStatus, rootTaskId, taskReadStatuses } from '../queries/tasks';
 import { workRunState } from '../reads';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -16,7 +16,6 @@ import {
   workPrerequisites,
   workBlockingQuestion,
   workFailure,
-  workQueueNotice,
   workGoalRevision,
   workLatestDelivery,
   workTitleFromMessage,
@@ -63,58 +62,6 @@ type RunSelection = {
   fallbackExecutor?: string;
   replaces?: string;
 };
-
-export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, lookup?: string) {
-  const launches = item.launches || [];
-  const index = lookup ? launches.findIndex((row) => row.id === lookup) : launches.length - 1;
-  const original = index >= 0 ? launches[index] : undefined;
-  // Retrying an ID appends a fresh primary receipt after the previous fallback.
-  const replacement =
-    original?.fallback &&
-    launches.find((row, position) => position > index && row.replaces === original.id);
-  const active = ctx.startingItems.get(endpoint + ':' + item.id);
-  // Preflight owns this request before the first durable launch record exists.
-  const saved = replacement || original;
-  const preparing =
-    active && (!lookup || active === lookup) && (active !== saved?.id || saved.status === 'failed');
-  const launch = preparing ? undefined : saved;
-  const existing =
-    (!launch && !lookup) ||
-    (!replacement &&
-      lookup === 'initial' &&
-      (!launch || (launch.status === 'failed' && !launch.fallback?.reason)))
-      ? item.runIds.at(-1)
-      : undefined;
-  const taskId = launch?.taskId || existing;
-  const switching =
-    !replacement &&
-    !!launch?.fallback?.reason &&
-    item.stage !== 'done' &&
-    item.stage !== 'cancelled';
-  const status =
-    preparing || switching
-      ? 'starting'
-      : launch?.status === 'starting' && active !== launch.id
-        ? 'unconfirmed'
-        : existing
-          ? 'started'
-          : launch?.status || 'not_started';
-  return {
-    work_id: item.id,
-    request_id: preparing ? active : launch?.id,
-    status,
-    stage: item.stage,
-    task_id: preparing || switching ? undefined : taskId,
-    error: launch?.error,
-    executor:
-      launch?.recovery?.executor ??
-      (launch?.replaces
-        ? launches.find((row) => row.id === launch.replaces)?.fallback?.executor
-        : undefined),
-    ...(status === 'queued' && { message: workQueueNotice() }),
-    fallback_executor: switching ? launch?.fallback?.executor : undefined,
-  };
-}
 
 export async function startItem(
   ctx: WorkState,
