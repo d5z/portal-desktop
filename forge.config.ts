@@ -23,7 +23,6 @@ const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-p
 const macWindowModule = path.resolve('resources/macos-window.node');
 const macContact = path.resolve('resources/macos-contact.node');
 const macCalendar = path.resolve('resources/macos-calendar.node');
-const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
 const extraResource = [
   binary,
   path.resolve('LICENSE'),
@@ -36,7 +35,7 @@ const extraResource = [
   path.resolve('resources/node-bin'),
   ...bundledPluginDirectories(path.resolve('plugins')).values(),
 ];
-if (process.platform === 'darwin') extraResource.push(macWindowModule, macFloatingWindow, macCalendar, macContact);
+if (process.platform === 'darwin') extraResource.push(macWindowModule, macCalendar, macContact);
 if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper), path.resolve('resources', windowsInstaller.desktopHelper));
 if (['win32', 'linux'].includes(process.platform)) extraResource.push(path.resolve('resources/portal-computer'));
 const rendererName = 'main_window';
@@ -107,7 +106,6 @@ const config: ForgeConfig = {
         '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-window.m', '-o', macWindowModule,
       ], { stdio: 'inherit' });
       for (const [source, framework, output] of [
-        ['desktop/main/app/macos-floating-window.m', 'AppKit', macFloatingWindow],
         ['desktop/main/portal/macos-contact.m', 'ContactsUI', macContact],
         ['desktop/main/portal/macos-calendar.m', 'EventKit', macCalendar],
       ]) execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
