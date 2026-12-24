@@ -634,6 +634,10 @@ export const messages = {
     en: 'When requested, choose one photo or exported file in the system picker. Review the draft and send it yourself. No direct access to accounts or libraries.',
     zh: '任务需要时，用系统选择器手选一张照片或一份导出副本。加入草稿后由你核对并发送，不直接访问应用账号或资料库。',
   },
+  windowsSystemPicker: {
+    en: 'Enabled · Choose a file manually when needed',
+    zh: '已启用 · 使用时需手动选择文件',
+  },
   systemUnverified: {
     en: 'System permission not checked.',
     zh: '未检测系统权限。',

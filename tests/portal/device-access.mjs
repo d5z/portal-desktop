@@ -551,6 +551,8 @@ export async function verifyDevices({
   await change('日历');
   if (process.platform === 'darwin')
     await panel.getByText(/系统(允许读写|未允许读取|已限制|状态尚未确认)/).waitFor();
+  else if (process.platform === 'win32')
+    await panel.getByText('已启用 · 使用时需手动选择文件', { exact: true }).waitFor();
   else await panel.getByText('暂无授权 · 未检测系统权限。').waitFor();
   assert.equal(await toggle('剪贴板').count(), 0);
   assert.equal(await toggle('浏览器').count(), 0);
