@@ -596,8 +596,6 @@ html[data-platform='darwin'] .workspace-stage .topbar {
 .rail-navigation,
 .workspace-rail .rail-being {
   background: var(--rail-surface);
-  outline: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
-  outline-offset: -1px;
   box-shadow: var(--control-shadow);
 }
 

@@ -93,8 +93,10 @@
   cursor: pointer;
 }
 
-.desktop-theme-file:focus-within {
-  outline: 2px solid var(--accent);
+@media (forced-colors: active) {
+  .desktop-theme-file:focus-within {
+    outline: 2px solid Highlight;
+  }
 }
 
 .desktop-theme-file input {

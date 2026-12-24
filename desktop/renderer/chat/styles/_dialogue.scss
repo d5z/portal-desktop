@@ -172,7 +172,7 @@
     @media (forced-colors: active), (prefers-contrast: more) {
       border-color: var(--dialogue-ink);
       &:focus-within {
-        outline: 2px solid var(--dialogue-focus);
+        outline: var(--focus-outline, 2px solid var(--dialogue-focus));
       }
     }
   }
@@ -698,7 +698,7 @@
         pointer-events: none;
       }
       &:focus-within {
-        outline: 2px solid var(--chat-link);
+        outline: var(--focus-outline, 2px solid var(--chat-link));
         outline-offset: -3px;
       }
       :is(

@@ -202,7 +202,7 @@
   transition: opacity 120ms;
 }
 
-.iui-diagram-part:focus-visible {
+:where([data-web-chat]) .iui-diagram-part:focus-visible {
   outline: none;
   filter: drop-shadow(0 0 3px var(--accent));
 }

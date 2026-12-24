@@ -165,10 +165,23 @@ try {
     }
     await stop.waitFor({state:'hidden'});
   }
+  const assertApprovalFocus = async control => {
+    assert.deepEqual(await control.evaluate(button => {
+      const style = getComputedStyle(button);
+      return {
+        focused: button === document.activeElement,
+        outline: style.outlineStyle,
+        decoration: style.textDecorationLine,
+      };
+    }), { focused: true, outline: 'none', decoration: 'underline' });
+  };
   const focusByTab = async (control, key = 'Tab') => {
     for (let step = 0; step < 8; step++) {
       await page.keyboard.press(key);
-      if (await control.evaluate(button => button === document.activeElement)) return;
+      if (await control.evaluate(button => button === document.activeElement)) {
+        await assertApprovalFocus(control);
+        return;
+      }
     }
     assert.fail('Tab did not reach approval button');
   };
@@ -177,11 +190,7 @@ try {
     await allow.waitFor();
     const id = await pendingId();
     assert(id);
-    const focus = await allow.evaluate(button => ({
-      action: document.activeElement?.getAttribute('data-approval-action') ?? document.activeElement?.tagName,
-      outline: getComputedStyle(button).outlineStyle,
-    }));
-    assert.deepEqual(focus, { action: 'allow', outline: 'solid' });
+    await assertApprovalFocus(allow);
     await act();
     assert.deepEqual(await response, { text });
     await dialog.waitFor({ state: 'hidden' });

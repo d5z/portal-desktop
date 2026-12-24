@@ -215,10 +215,10 @@
     }
   }
 
-  &:has(> input:focus) {
-    border-color: var(--work-focus);
-    box-shadow: 0 0 0 3px var(--field-highlight);
-    outline: 2px solid transparent;
+  @media (forced-colors: active) {
+    &:has(> input:focus) {
+      outline: 2px solid Highlight;
+    }
   }
 }
 .work .searchField > .searchClear {
@@ -270,15 +270,11 @@
       border-color var(--ui-motion-fast),
       box-shadow var(--ui-motion-fast);
   }
-  &:hover:enabled:not(:read-only, :focus) {
+  &:hover:enabled:not(:read-only, [aria-invalid='true']) {
     --work-field-edge: color-mix(in srgb, var(--field-edge) 68%, var(--secondary));
   }
   &:focus {
-    --work-field-edge: var(--work-focus);
-
     background: var(--bg);
-    box-shadow: 0 0 0 3px var(--field-highlight);
-    outline: 2px solid transparent;
   }
   &[aria-invalid='true'] {
     --work-field-edge: var(--error);

@@ -45,13 +45,19 @@
   transition-delay: 60ms;
 }
 
-.handle:is(:focus-visible, [data-resizing='true'])::before {
+.handle[data-resizing='true']::before {
   opacity: 0.5;
   transition-delay: 0ms;
 }
 
 .handle[data-resizing='true'] {
   user-select: none;
+}
+
+@media (forced-colors: active) {
+  .handle:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -198,7 +198,11 @@ try{
   await page.mouse.wheel(400,0);
   await page.waitForFunction(() => document.querySelector('iframe').contentDocument.querySelector('.pending-files-list').scrollLeft > 0);
   const secondRemove = frame.getByRole('button',{name:'移除 第二份附件.txt'});
-  await secondRemove.focus();
+  await secondRemove.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await secondRemove.evaluate(el => [
+    el === document.activeElement, getComputedStyle(el, '::before').outlineStyle,
+  ]), [true, 'none']);
   assert.ok(await secondRemove.evaluate(button => {
     const list = button.closest('.pending-files-list').getBoundingClientRect();
     const rect = button.getBoundingClientRect();
@@ -211,12 +215,16 @@ try{
   await questions.nth(4).click();
   // Wrapping must never rewrite the copyable source.
   assert.equal(await frame.locator('.message.being .code-block code').textContent(),'const result = "'+long+'";');
-  const keyboardCopy = frame.locator('[data-history-seq="9"]').getByRole('button', {name:'复制正文',exact:true});
+  const keyboardRow = frame.locator('[data-history-seq="9"]');
+  const keyboardCopy = keyboardRow.getByRole('button', {name:'复制正文',exact:true});
   await page.mouse.move(0, 0);
-  await page.keyboard.press('Tab');
-  await keyboardCopy.focus();
+  await keyboardRow.getByRole('button', {name:'更多消息操作'}).press('Shift+Tab');
+  assert.ok(await keyboardCopy.evaluate(el => el === document.activeElement));
   assert.equal(await keyboardCopy.evaluate(el => getComputedStyle(el).opacity), '1', 'Keyboard focus reveals Copy without hovering');
+  assert.equal(await keyboardCopy.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+  await page.emulateMedia({forcedColors:'active'});
   assert.equal(await keyboardCopy.evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+  await page.emulateMedia({forcedColors:'none'});
   // A light accent in a dark theme gives sent messages a light code surface.
   await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({
     type: 'beings:appearance', theme: 'dark',

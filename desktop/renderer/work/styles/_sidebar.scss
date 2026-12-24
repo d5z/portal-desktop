@@ -28,8 +28,7 @@
     border-left-color: color-mix(in srgb, var(--secondary) 35%, var(--panel-border));
   }
 
-  &:has(> [data-slot='panel-resize-handle']:is(:focus-visible, [data-resizing='true']))
-    + .workMain {
+  &:has(> [data-slot='panel-resize-handle'][data-resizing='true']) + .workMain {
     border-left-color: var(--work-focus);
   }
 

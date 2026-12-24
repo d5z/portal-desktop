@@ -18,7 +18,7 @@
 }
 
 /* Shared feed selection never changes the message geometry or hugs its text. */
-#place-panel .social-message:is(.scene-selected, :focus-visible) {
+#place-panel .social-message.scene-selected {
   background: var(--feed-tint, var(--selection-row));
   border-radius: var(--radius-card);
   box-shadow: inset 3px 0 0 var(--feed-action, var(--selection-mark));

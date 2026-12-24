@@ -323,12 +323,6 @@
     font-size: var(--font-body);
     line-height: var(--chat-message-line-height);
     padding: 9px 11px;
-
-    &:focus {
-      outline: 2px solid transparent;
-      border-color: var(--focus-ring);
-      box-shadow: 0 0 0 3px var(--field-highlight);
-    }
   }
 
   .fields {

@@ -86,12 +86,23 @@ try {
   });
   // Finish the dialog's initial focus/layout effects before testing manual Tab navigation.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await settings.getByRole('searchbox', { name: '搜索设置' }).fill('应用');
+  const search = settings.getByRole('searchbox', { name: '搜索设置' });
+  const searchEdges = () => search.evaluate(input => [input, input.closest('label')].map(el => {
+    const {border, boxShadow, outlineStyle} = getComputedStyle(el);
+    return {border, boxShadow, outlineStyle};
+  }));
+  await settings.locator('#close-client-settings').focus();
+  const idleEdges = await searchEdges();
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await search.evaluate(el => el === document.activeElement));
+  assert.deepEqual(await searchEdges(), idleEdges, 'Focusing search preserves both field and wrapper edges');
+  await search.fill('应用');
   const filteredTab = settings.getByRole('tab', { name: '应用', exact: true });
   assert.equal(await filteredTab.getAttribute('tabindex'), '0', 'Filtered settings remain reachable when the selected tab is hidden');
   await settings.locator('#close-client-settings').focus();
   await page.keyboard.press('Tab');
   assert(await filteredTab.evaluate(el => el === document.activeElement));
+  assert.equal(await filteredTab.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
   await page.keyboard.press('Enter');
   await settings.getByRole('tab', { name: 'Portal', exact: true }).click();
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();

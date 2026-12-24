@@ -19,6 +19,16 @@ export async function runMessageLayout(page, output) {
   const chat = page.locator('#chat-frame');
   const reply = chat.locator('.message.being .chat-message-body');
   await reply.locator('pre').waitFor();
+  const messages = chat.locator('#messages');
+  const copy = messages.locator('.message.user [data-copy-message]');
+  await messages.press('Tab');
+  const focused = el => [el === document.activeElement, getComputedStyle(el).outlineStyle];
+  const sentBubble = messages.locator('.message.user .message-bubble-body');
+  assert.deepEqual(await sentBubble.evaluate(focused), [true, 'none']);
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await copy.evaluate(focused), [true, 'none']);
+  await page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await sentBubble.evaluate(focused), [true, 'none']);
   const draft = chat.locator('#input');
   await draft.fill('补一个回归测试');
   const bubbleColors = (el) => {

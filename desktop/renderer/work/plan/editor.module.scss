@@ -125,6 +125,7 @@
   padding: 25px;
 }
 .node {
+  position: relative;
   text-align: start;
   padding: 10px 14px;
   display: flex;
@@ -136,9 +137,13 @@
   border: 1px solid var(--line);
   color: var(--text);
   font: inherit;
-  &[aria-pressed='true'] {
-    outline: 2px solid var(--graph-ink);
-    outline-offset: -2px;
+  &[aria-pressed='true']::after {
+    position: absolute;
+    inset: -1px;
+    border: 2px solid var(--graph-ink);
+    border-radius: inherit;
+    content: '';
+    pointer-events: none;
   }
   > * {
     display: block;

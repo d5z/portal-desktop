@@ -238,7 +238,7 @@
 }
 
 .iui-choice > label:focus-within {
-  outline: 2px solid var(--accent, #427db0);
+  outline: var(--focus-outline, 2px solid var(--accent, #427db0));
   outline-offset: 3px;
 }
 

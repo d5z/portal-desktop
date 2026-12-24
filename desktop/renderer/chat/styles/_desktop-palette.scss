@@ -442,11 +442,8 @@
     }
   }
 
-  .audio-waveform:focus-within {
-    outline: none;
-  }
   &:not([data-pointer-focus]) .audio-waveform:has(> input:focus-visible) {
-    outline: 1px solid var(--chat-secondary);
+    outline: var(--focus-outline, 1px solid var(--chat-secondary));
     outline-offset: 2px;
   }
 

@@ -15,9 +15,6 @@
   box-shadow: var(--selection-shadow);
 }
 
-:root:not([data-pointer-focus]) .composerFrame:has(:global(#work-message):focus-visible) {
-  border-color: color-mix(in srgb, var(--chat-link) 65%, var(--chat-edge));
-}
 .composerContext {
   display: flex;
   align-items: center;

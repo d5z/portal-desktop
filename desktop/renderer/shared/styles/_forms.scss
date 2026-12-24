@@ -132,8 +132,11 @@ input::placeholder {
   }
 
   &:focus {
-    border-color: var(--focus-ring);
     background: var(--surface-card, var(--bg));
+  }
+
+  :where(:root:not([data-chat-host='desktop'])) &:focus {
+    border-color: var(--focus-ring);
     box-shadow: 0 0 0 3px var(--field-highlight);
     outline: 2px solid transparent;
   }

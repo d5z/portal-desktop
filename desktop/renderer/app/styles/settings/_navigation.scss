@@ -30,9 +30,6 @@
   border-radius: 12px;
   background: var(--settings-card);
   color: var(--secondary);
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
 }
 
 /* Grouped cards keep related controls together and let dividers carry the rhythm. */
@@ -174,13 +171,6 @@
   outline: none;
 }
 
-:root:not([data-pointer-focus])
-  #client-settings-dialog
-  .settings-nav-search:has(> input:focus-visible) {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
 /* Final compact rhythm overrides keep the row sizing consistent with the Cue reference. */
 #client-settings-dialog .settings-item {
   min-height: 50px;
@@ -238,11 +228,6 @@
   .client-settings-content {
     grid-template-rows: 68px minmax(0, 1fr);
   }
-  .settings-nav-search {
-    &:focus-within {
-      border-color: var(--dialogue-glow);
-    }
-  }
   .settings-tabs {
     gap: 3px;
     padding: 2px 12px 16px;
@@ -268,7 +253,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .settings-nav-search,
     .settings-tabs button {
       transition: none;
     }

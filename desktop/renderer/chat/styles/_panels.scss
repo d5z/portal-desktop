@@ -115,9 +115,9 @@
   font: inherit;
 }
 
-#cfg-model:focus,
-.settings-group select:focus,
-.settings-group input:focus {
+:where([data-web-chat]) #cfg-model:focus,
+:where([data-web-chat]) .settings-group select:focus,
+:where([data-web-chat]) .settings-group input:focus {
   border-color: var(--text-muted);
 }
 
@@ -370,7 +370,7 @@
   box-sizing: border-box;
 }
 
-.field-input:focus {
+:where([data-web-chat]) .field-input:focus {
   border-color: var(--accent);
   outline: none;
 }

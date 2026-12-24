@@ -379,8 +379,11 @@ html[data-theme='dark'] .viewer[data-gallery] {
   }
   .thumbnails button[aria-current='true'] {
     opacity: 1;
-    outline: 2px solid var(--dialogue-primary, currentColor);
-    outline-offset: 0;
+    box-shadow: 0 0 0 2px var(--dialogue-primary, currentColor);
+    @media (forced-colors: active) {
+      outline: 2px solid Highlight;
+      outline-offset: 0;
+    }
     &::after {
       display: none;
     }

@@ -100,10 +100,20 @@
 }
 
 @media (forced-colors: none) {
-  // Chromium keeps :focus-visible when clicking an already focused control and
-  // also matches it on text fields. Override component outlines for pointer input.
-  // Approval buttons always indicate the action that Enter will activate.
-  :root[data-pointer-focus] :focus-visible:not([data-approval-action]) {
+  // The Web conversation shares the desktop layout but keeps keyboard focus rings.
+  :root[data-pointer-focus] :focus-visible {
     outline: none !important;
+  }
+
+  :root[data-chat-host='desktop']:not([data-web-chat]) {
+    // Wrappers and the letter's shadow tree draw their own focus indicators.
+    --focus-outline: none;
+    --focus-shadow: none;
+
+    :focus,
+    :focus::before,
+    :focus::after {
+      outline: none !important;
+    }
   }
 }
