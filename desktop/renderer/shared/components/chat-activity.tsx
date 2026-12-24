@@ -19,6 +19,12 @@ import type {
 } from '../models/chat-activity';
 import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
 import { ChatStatusRow } from './chat-status-row';
+import bubble from '../assets/being/being-bubble.svg';
+import bubbleStill from '../assets/being/being-bubble-still.svg';
+
+// The standalone chat can inline SVGs. Whitespace ends a URL in srcset.
+const bubbleSource = bubble.replace(/\s/g, encodeURIComponent);
+
 const duration = (seconds: number) =>
   seconds < 60
     ? t('durationSeconds', { seconds })
@@ -406,11 +412,10 @@ export function ChatActivity({
               role="status"
               aria-label={CHAT_SCENE_ACTIVITY_LABELS[status]}
             >
-              <span className="thinking-dots" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
+              <picture aria-hidden="true">
+                <source media="(prefers-reduced-motion: no-preference)" srcSet={bubbleSource} />
+                <img src={bubbleStill} alt="" width={42} height={42} draggable={false} />
+              </picture>
             </div>
           </div>
         )

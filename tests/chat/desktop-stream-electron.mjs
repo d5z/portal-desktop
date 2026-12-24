@@ -148,11 +148,11 @@ try {
   };
   const first = await submit('请介绍一下雨后的花园。');
   first.event('thinking', { text: '先整理花园里的观察记录。' });
-  const dots = panel.locator('.thinking-bubble');
-  await dots.waitFor();
-  assert.equal(await dots.locator('i').count(), 3);
+  const bubble = panel.locator('.thinking-bubble');
+  await bubble.waitFor();
+  assert.equal(await bubble.locator('picture img').count(), 1);
   assert.equal(await panel.locator('.run-activity').count(), 0);
-  assert.equal(await dots.getAttribute('aria-label'), '思考中');
+  assert.equal(await bubble.getAttribute('aria-label'), '思考中');
   for (const [language, label] of [['en', 'Thinking'], ['zh', '思考中']]) {
     await page.evaluate(value => window.beings.language(value), language);
     await panel.locator(`.thinking-bubble[aria-label="${label}"]`).waitFor();
@@ -166,24 +166,19 @@ try {
   assert.equal(await page.locator('iframe[src*="legacy-storage"], iframe#chat-frame').count(), 0);
   assert.ok(!docs.some((url) => url === 'beings://chat/' || url.endsWith('/chat.html')));
   console.log('PASS direct desktop conversation, waiting and stop controls', docs);
-  const animated = await dots
-    .locator('i')
-    .evaluateAll((nodes) =>
-      nodes.every((n) => n.getAnimations().some((a) => a.playState === 'running')),
-    );
-  assert.ok(animated, 'Each waiting dot is animated');
+  const waitForButterfly = (still) =>
+    page.waitForFunction((still) => {
+      const image = document.querySelector('#chat-frame .thinking-bubble img');
+      return image?.complete && image.naturalWidth === 42 && (image.currentSrc === image.src) === still;
+    }, still);
+  await waitForButterfly(false);
   await capture('01-waiting');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(
-    await dots
-      .locator('i')
-      .first()
-      .evaluate((n) => getComputedStyle(n).animationName),
-    'none',
-  );
+  await waitForButterfly(true);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await waitForButterfly(false);
   await delay(650);
-  await dots.waitFor();
+  await bubble.waitFor();
   const text =
     '雨停了，阳光穿过云层，落在花园的小径上。🌱叶尖的水珠慢慢滑下来，藏在草丛中的小蜗牛也探出了头。';
   const ending =
@@ -200,7 +195,7 @@ try {
   });
   first.delta(text);
   await panel.getByText(text, { exact: true }).waitFor();
-  await dots.waitFor({ state: 'hidden' });
+  await bubble.waitFor({ state: 'hidden' });
   await delay(150);
   first.delta(ending);
   first.finish();
@@ -240,7 +235,7 @@ try {
     assert.ok(group.length >= 3, 'Both packets should be revealed gradually');
   }
   assert.equal(await reply.count(), 1);
-  assert.equal(await panel.locator('.run-activity.running,.thinking-dots').count(), 0);
+  assert.equal(await panel.locator('.run-activity.running,.thinking-bubble').count(), 0);
   await capture('02-completed');
   const question = panel.locator('.message.user').last();
   await question.locator('.message-bubble-body').hover();

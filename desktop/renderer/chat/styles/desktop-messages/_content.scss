@@ -42,9 +42,8 @@
   }
 
   .thinking-bubble {
-    border: 0;
-    border-radius: var(--chat-bubble-radius);
-    box-shadow: none;
+    border-radius: var(--radius-pill);
+    box-shadow: var(--reply-shadow);
   }
 
   .message .content {

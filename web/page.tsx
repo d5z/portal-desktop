@@ -941,8 +941,6 @@ function Workspace({
             <BeingOrb
               key={sceneGroup?.active}
               name={beingName}
-              initial={monogram.initial}
-              palette={monogram.palette}
               connection={connectionLabel}
               status={beingStatus}
               visible

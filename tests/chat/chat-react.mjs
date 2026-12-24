@@ -783,17 +783,25 @@ try {
     `A reply boundary must split continuation bubbles: ${JSON.stringify(continuationReplies.slice(-4))}`);
   await post({type:'beings:reasoning-display',show:false});
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
-  await frame.locator('.thinking-dots').waitFor();
+  const waitingButterfly = frame.locator('.thinking-bubble img');
+  await waitingButterfly.waitFor();
+  assert.ok(await waitingButterfly.evaluate(async img => {
+    await img.decode();
+    return img.currentSrc !== img.src && img.naturalWidth === 42;
+  }));
   assert.equal(await frame.locator('.run-activity').count(), 0);
   assert.equal(await frame.locator('.quiet-activity').textContent(), 'Desktop', 'Quiet progress shows the scene beside the thinking indicator');
-  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots.png'});
+  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-bubble.png'});
   const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
   await post({type:'beings:appearance',theme:'dark'});
   await child().waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.notEqual(await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor),lightBubble);
-  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots-dark.png'});
+  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-bubble-dark.png'});
   await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await frame.locator('.thinking-dots i').first().evaluate(el => getComputedStyle(el).animationName),'none');
+  await child().waitForFunction(() => {
+    const img = document.querySelector('.thinking-bubble img');
+    return img?.complete && img.naturalWidth === 42 && img.currentSrc === img.src;
+  });
   await page.emulateMedia({reducedMotion:'no-preference'});
   await post({type:'beings:appearance',theme:'light'});
 
