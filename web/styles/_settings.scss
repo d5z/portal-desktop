@@ -343,7 +343,7 @@
     }
   }
 
-  .web-app-back,
+  button.web-app-back,
   .connector-detail-heading .connector-detail-actions > .connector-refresh {
     display: grid;
     place-items: center;
@@ -353,6 +353,7 @@
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 50%;
+    line-height: 0;
     color: var(--text);
     background: var(--settings-card);
 
@@ -402,7 +403,7 @@
       }
     }
 
-    .web-app-back,
+    button.web-app-back,
     .connector-detail-heading .connector-detail-actions > .connector-refresh {
       width: 44px;
       height: 44px;

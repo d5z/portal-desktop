@@ -37,13 +37,7 @@ export function AppBack({ onClick, disabled }: { onClick: () => void; disabled?:
       onClick={onClick}
       disabled={disabled}
     >
-      <Icon
-        className="connector-line-icon"
-        name="chevron-left-20"
-        width="22"
-        height="22"
-        aria-hidden="true"
-      />
+      <Icon name="back" width="16" height="16" aria-hidden="true" />
     </button>
   );
 }
