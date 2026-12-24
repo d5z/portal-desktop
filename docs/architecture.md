@@ -225,7 +225,7 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 任务状态和回复组成与输入栏等宽的详情区，跟随悬浮栏移动，底部空间不足时移至上方。状态栏允许鼠标事件穿透，回复区独立接收滚动和点击。点击回复正文或旁边的「×」只收起回复。点击输入栏最右侧的「×」退出整个悬浮栏。
 
-执行模型默认使用 `qwen4-35b-a3b`，规划模型默认使用 `deepseek-v4.1-flash`，规划思考关闭，画面分辨率为中档。齿轮中的两个下拉框分别读取上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES`，均支持 `gpt-6.1-terra`。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，只读写允许的两个模型名。更改模型不会触发桌面授权。
+执行模型默认使用 `qwen4-35b-a3b`，规划模型默认使用 `deepseek-v4.1-flash`，规划思考关闭，画面分辨率为中档。`parent.py` 从上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES` 中排除 `gpt-6.1-terra`，设置窗口和本地配置共用过滤后的列表。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，加载时仅将不可用的选项恢复为对应的默认模型。更改模型不会触发桌面授权。
 
 用户打开麦克风后，悬浮栏优先用 16 kHz 单声道采音，设备不支持时按原生采样率采集并重采样。[打包配置](../scripts/skydive/being-skydive.spec)随程序分发 Silero VAD 模型和 ONNX Runtime，在本地检测人声。若模型不可用，引擎会按音量检测。WSS 转写开启双遍识别和文本规范化，仅附带本次悬浮栏最近的对话文本，最多 8 条、每条 200 字、总计 800 字。建立连接或发送配置超时可重试一次，语音缓冲区最多容纳 80 个分包。主对话历史和输入框草稿不参与转写。
 

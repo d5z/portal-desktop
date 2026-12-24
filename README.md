@@ -42,7 +42,7 @@ The bar opens at the top center of the screen with the microphone off. Click the
 
 When the microphone is on, the bar uses the bundled Silero VAD model to detect speech locally. The transcription service receives speech and up to eight recent messages from this bar session, capped at 800 characters in total. Your main chat history and unsent draft stay out of transcription requests. Click the square stop button to turn off the microphone and bring the settings gear back.
 
-Click the gear to choose separate execution and planning models. Both lists include `gpt-6.1-terra`. The defaults are `qwen4-35b-a3b` for execution and `deepseek-v4.1-flash` for planning. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
+Click the gear to choose between `qwen4-35b-a3b` and `deepseek-v4.1-flash` separately for execution and planning. Execution defaults to Qwen and planning to DeepSeek. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
 
 Task status and replies move with the bar. They appear below the input, or above it if space is tight. Click a reply or its **×** to dismiss just that reply. The bar stays open so you can keep talking or start another task.
 

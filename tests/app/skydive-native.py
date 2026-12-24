@@ -89,27 +89,47 @@ class NativeSession(unittest.TestCase):
                         self.assertGreaterEqual(combo.width(), combo.fontMetrics().horizontalAdvance("deepseek-v4.1-flash") + 24)
                 dialog.reject()
 
-    def test_model_choices_are_scoped_and_do_not_authorize_control(self):
+    def test_terra_is_unavailable_and_only_affected_choices_fall_back(self):
         terra = "gpt-6.1-terra"
+        qwen, deepseek = "qwen4-35b-a3b", "deepseek-v4.1-flash"
+        for model, plan, expected in (
+            (terra, terra, {"model": qwen, "plan_model": deepseek}),
+            (terra, qwen, {"model": qwen, "plan_model": qwen}),
+            (deepseek, terra, {"model": deepseek, "plan_model": deepseek}),
+        ):
+            self.control.models.write_text(json.dumps({"model": model, "plan_model": plan}))
+            with self.subTest(model=model, plan=plan), self.session(self.control) as bridge:
+                bridge.panel.gear.click()
+                for key, value in expected.items():
+                    combo = bridge.panel.models[key]
+                    self.assertEqual(combo.findText(terra), -1)
+                    self.assertEqual(combo.currentText(), value)
+                    with self.assertRaises(UserError):
+                        bridge.engine.save_settings({key: terra})
+                    self.assertEqual(bridge.settings[key], value)
+                bridge.panel.settings_window.reject()
+
+    def test_model_choices_are_scoped_and_do_not_authorize_control(self):
+        changed = {"model": "deepseek-v4.1-flash", "plan_model": "qwen4-35b-a3b"}
         with self.session(self.control) as bridge:
             panel = bridge.panel
             panel.gear.click()
             for key, combo in panel.models.items():
                 self.assertEqual(combo.currentText(), self.settings[key])
-                combo.setCurrentText(terra)
+                combo.setCurrentText(changed[key])
             panel.settings_window.reject()
             panel.gear.click()
             self.assertEqual(panel.models["model"].currentText(), self.settings["model"])
-            panel.models["plan_model"].setCurrentText(terra)
+            panel.models["plan_model"].setCurrentText(changed["plan_model"])
             save = panel.settings_window.findChild(QPushButton, "save")
             save.click()
             self.assertFalse(self.control.path.exists())
             self.assertEqual(bridge.settings["model"], self.settings["model"])
-            self.assertEqual(bridge.settings["plan_model"], terra)
+            self.assertEqual(bridge.settings["plan_model"], changed["plan_model"])
             if self.host:
                 self.host.call.assert_not_called()
             panel.gear.click()
-            panel.models["model"].setCurrentText(terra)
+            panel.models["model"].setCurrentText(changed["model"])
             panel.allow.click()
             with patch.object(Path, "touch", side_effect=OSError):
                 save.click()
@@ -118,11 +138,11 @@ class NativeSession(unittest.TestCase):
             self.assertFalse(self.control.path.exists())
             save.click()
             self.assertEqual(bridge.settings["fast_key"], self.settings["fast_key"])
-            self.assertEqual(json.loads(self.control.models.read_text()), {"model": terra, "plan_model": terra})
+            self.assertEqual(json.loads(self.control.models.read_text()), changed)
         with self.session(self.control) as bridge:
             self.assertTrue(bridge.settings["control_enabled"])
-            self.assertEqual(bridge.settings["model"], terra)
-            self.assertEqual(bridge.settings["plan_model"], terra)
+            for key, value in changed.items():
+                self.assertEqual(bridge.settings[key], value)
         with self.session(DesktopControl(self.control.path.parent, "b" * 64)) as bridge:
             self.assertEqual(bridge.settings["model"], self.settings["model"])
         self.control.models.write_text('{"model":"invalid","fast_url":"https://example.org","fast_key":"x"}')

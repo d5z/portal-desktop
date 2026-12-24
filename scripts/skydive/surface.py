@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout,
 )
 
-from being_cu.config import MODEL_CHOICES, PLAN_MODEL_CHOICES
 from being_cu.diagnostics import KEEP_TASKS
 from being_cu.notices import TakeoverBar, _Body, _Surface
 from being_cu.ui import Overlay, _button, _icon
@@ -298,8 +297,9 @@ class TownOverlay(Overlay):
     # Match the desktop floating composer, plus transparent space for the shadow.
     WIDTH, HEIGHT = 352 + 16, 44 + 8
 
-    def __init__(self, being, options, theme):
+    def __init__(self, being, options, theme, model_choices):
         self.theme = theme
+        self.model_choices = model_choices
         super().__init__(options)
         area = self.screen().availableGeometry()
         self.setFixedWidth(min(self.WIDTH, area.width() - 16))
@@ -507,13 +507,12 @@ class TownOverlay(Overlay):
         note.setObjectName("secondary")
         form.addWidget(note)
         self.models = {}
-        for key, label, choices in (("model", "执行模型", MODEL_CHOICES),
-                                    ("plan_model", "规划模型", PLAN_MODEL_CHOICES)):
+        for key, label in (("model", "执行模型"), ("plan_model", "规划模型")):
             row = QHBoxLayout()
             row.addWidget(QLabel(label), 1)
             combo = self.models[key] = ModelSelector()
             combo.setAccessibleName(label)
-            combo.addItems(choices)
+            combo.addItems(self.model_choices[key])
             combo.setMinimumHeight(32)
             row.addWidget(combo)
             form.addLayout(row)

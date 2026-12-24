@@ -52,7 +52,10 @@ def read_login(reader):
     return being, scope, settings, Theme(data["theme"])
 
 
-MODELS = {"model": MODEL_CHOICES, "plan_model": PLAN_MODEL_CHOICES}
+MODELS = {
+    key: tuple(model for model in choices if model != "gpt-6.1-terra")
+    for key, choices in (("model", MODEL_CHOICES), ("plan_model", PLAN_MODEL_CHOICES))
+}
 
 
 class DesktopControl:
@@ -116,7 +119,7 @@ class TownBridge(BarBridge):
             engine.runtime.device.desktop.connect(control.host)
             app = QApplication.instance()
             control.host.start(engine.stop, lambda: QMetaObject.invokeMethod(app, "quit", Qt.QueuedConnection))
-        panel = TownOverlay(being, options, theme)
+        panel = TownOverlay(being, options, theme, MODELS)
         super().__init__(panel, control, engine.settings, engine=engine)
 
     @Slot(dict)
