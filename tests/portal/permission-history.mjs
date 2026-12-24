@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {waitForChatReady} from '../support/desktop.mjs';
@@ -36,12 +36,19 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   const legacy=file(endpoint);
   const taskId='sub_'+randomUUID().replaceAll('-','');
   const oldId='work_'+randomUUID();
+  const managed='agent_codex_'+randomUUID();
+  const selected='agent_codex_'+randomUUID();
+  const selections=path.join(folder,'..','imports');
+  const importsFor=ledger=>path.join(selections,path.basename(ledger));
   page=await restart(async()=>{
     const data=JSON.parse(await readFile(active,'utf8'));
     const work=data.items.find(row=>row.id===item.id);
     await writeFile(legacy,JSON.stringify({items:[{...work,id:oldId,title:'Historical item'}],results:[],pending:[],since:1}));
+    await mkdir(selections,{recursive:true});
+    await writeFile(importsFor(active),JSON.stringify({projectIds:[],taskIds:[selected]}));
+    data.items.push({...work,id:'work_'+randomUUID(),title:'Archived session',runIds:[managed]});
     const run={resultId:taskId,taskId,executor:'internal',status:'done',at:Date.now(),planVersion:1,deliveryVersion:1,files:[]};
-    Object.assign(work,{stage:'review',runIds:[taskId],executions:[run],handoff:{id:randomUUID(),status:'armed',sceneId:scene,executor:'being',instruction:'verify'}});
+    Object.assign(work,{stage:'review',activeRun:{taskId},runIds:[taskId],executions:[run],handoff:{id:randomUUID(),status:'armed',sceneId:scene,executor:'being',instruction:'verify'}});
     data.results.push({...run,id:taskId,workItemId:work.id,sceneId:scene,title:'Check current delivery',summary:'ready for review'});
     await writeFile(active,JSON.stringify(data));
   });
@@ -70,6 +77,7 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   assert(JSON.stringify(read(await get(item.id))).includes(item.id));
   const data=JSON.parse(await readFile(active,'utf8'));
   assert.equal(data.items.find(row=>row.id===item.id).stage,'done');
+  assert.equal(data.items.find(row=>row.id===item.id).activeRun.taskId,taskId);
   assert.equal(data.items.filter(row=>row.id===oldId).length,1);
   assert.equal(JSON.parse(await readFile(legacy,'utf8')).items.length,1);
   console.log('PASS explicit history claim, held attachment draft and task-bound v2 callback review');
@@ -86,6 +94,14 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   }
   const history=JSON.parse(await readFile(imported,'utf8'));
   assert(history.items.some(row=>row.id===item.id && row.stage==='done' && !row.handoff && !row.activeRun));
+  assert(history.items.some(row=>row.archivedRunIds?.includes(managed) && !row.runIds.includes(managed)));
+  assert(history.archivedTaskIds.includes(selected));
+  assert(JSON.parse(await readFile(importsFor(active),'utf8')).taskIds.includes(selected));
+  const live=await readFile(importsFor(imported),'utf8').then(JSON.parse).catch(error=>{
+    if(error.code!=='ENOENT')throw error;
+    return {taskIds:[]};
+  });
+  assert(!live.taskIds.includes(selected));
   assert(history.results.find(row=>row.id===taskId).deferCallback);
   assert(JSON.parse(await readFile(active,'utf8')).items.find(row=>row.id===item.id).handoff);
   page=await restart();

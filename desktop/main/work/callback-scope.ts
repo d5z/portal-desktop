@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { workQuestionMatchesRun } from '../../shared/work/domain';
 import type { WorkData } from './items';
 import type { WorkEndpoint } from './runtime';
+import { awaitingResult } from './runs/lifecycle';
 import { workCommandPayload } from './commands';
 
 type Event =
@@ -74,7 +75,7 @@ export class WorkCallback {
     if (!item || item.stage === 'cancelled') return;
     const sameItem = input.item_id === item.id;
     const readItem = sameItem && (name === 'read-item' || name === 'item');
-    if (item.stage === 'done') {
+    if (item.stage === 'done' && !('review' in event && event.review)) {
       if (
         'ruleId' in event &&
         event.ruleId &&
@@ -111,17 +112,26 @@ export class WorkCallback {
     }
     const result = data.results.find((r) => r.id === event.resultId && r.taskId === event.taskId);
     const review = event.review;
+    const latest = item.executions?.at(-1);
+    const expected = review ?? event;
+    // Dispatch retains activeRun after collection. Only the collected latest turn can be reviewed.
     if (
       !result ||
       (result.workItemId && result.workItemId !== item.id) ||
-      item.activeRun ||
-      item.executions?.at(-1)?.resultId !== (review?.resultId ?? event.resultId)
+      !['review', 'blocked', 'done'].includes(item.stage) ||
+      (item.stage === 'done' && item.acceptedResultId !== event.resultId) ||
+      latest?.resultId !== expected.resultId ||
+      latest.taskId !== expected.taskId ||
+      (item.activeRun && item.activeRun.taskId !== expected.taskId) ||
+      awaitingResult(item, data)
     )
       return;
     if (
       review &&
       (item.workflow?.reviewTaskId !== review.taskId ||
-        !item.executions?.some((run) => run.resultId === result.id) ||
+        !item.executions?.some(
+          (run) => run.taskId === result.taskId && run.resultId === result.id,
+        ) ||
         !data.results.some(
           (row) =>
             row.taskId === review.taskId &&
@@ -145,8 +155,14 @@ export class WorkCallback {
       return;
     if (
       readItem ||
-      history ||
-      (review && name === 'read-run-log' && input.task_id === review.taskId) ||
+      (item.stage !== 'done' &&
+        name === 'read-run-log' &&
+        [event, review].some(
+          (run) =>
+            run &&
+            input.task_id === run.taskId &&
+            (input.turn_id === undefined || input.turn_id === run.resultId),
+        )) ||
       (name === 'read-item-deliveries' && sameItem) ||
       (name === 'read-delivery' &&
         (input.result_id === event.resultId || (review && input.result_id === review.resultId)))

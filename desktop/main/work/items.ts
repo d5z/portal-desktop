@@ -75,6 +75,8 @@ export interface WorkData {
   results: WorkResult[];
   pending: PendingWorkResult[];
   nativeSessionIds?: string[];
+  // Historical import choices are never live session membership.
+  archivedTaskIds?: string[];
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];
   since: number;
@@ -109,6 +111,7 @@ export function managedNativeSessions(data: WorkData) {
 export function nativeSourceScenes(data: WorkData) {
   const scenes = new Map<string, string>();
   for (const row of [...data.results, ...data.pending]) {
+    if ('archivedSession' in row && row.archivedSession) continue;
     if (row.taskId.startsWith('agent_') && row.sceneId && !scenes.has(row.taskId))
       scenes.set(row.taskId, row.sceneId);
   }

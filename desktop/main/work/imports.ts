@@ -26,14 +26,14 @@ export class WorkImports {
   read(endpoint: string) {
     return this.accessFile(() => this.load(endpoint));
   }
-  importHistory(endpoint: string, history: WorkImportSelection, current: () => void) {
+  importProjects(endpoint: string, projectIds: string[], current: () => void) {
     return this.accessFile(async () => {
       const selected = await this.load(endpoint);
       await writeWorkJson(
         this.file(endpoint),
         {
-          projectIds: [...new Set([...selected.projectIds, ...history.projectIds])],
-          taskIds: [...new Set([...selected.taskIds, ...history.taskIds])],
+          projectIds: [...new Set([...selected.projectIds, ...projectIds])],
+          taskIds: selected.taskIds,
         },
         current,
       );

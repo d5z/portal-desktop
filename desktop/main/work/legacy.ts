@@ -16,9 +16,20 @@ function append<T extends { id: string }>(target: T[], source: T[], removed: str
     }
 }
 
-export function mergeHistory(data: WorkData, previous: WorkData) {
+export function mergeHistory(data: WorkData, previous: WorkData, selectedTasks: string[] = []) {
   const history = structuredClone(previous);
+  const archived = [...(history.archivedTaskIds ?? []), ...selectedTasks];
+  if (archived.length)
+    data.archivedTaskIds = [...new Set([...(data.archivedTaskIds ?? []), ...archived])];
   for (const item of history.items) {
+    // Live run membership lets the host read and control the native executor session.
+    const native = item.runIds?.filter((id) => id.startsWith('agent_'));
+    if (native?.length) {
+      item.archivedRunIds = [...new Set([...(item.archivedRunIds ?? []), ...native])];
+      item.runIds = item.runIds.filter((id) => !id.startsWith('agent_'));
+    }
+    for (const [id, root] of Object.entries(item.runRoots ?? {}))
+      if (id.startsWith('agent_') || root.startsWith('agent_')) delete item.runRoots![id];
     delete item.workspace;
     delete item.executionDirectory;
     delete item.dispatch;
@@ -33,6 +44,7 @@ export function mergeHistory(data: WorkData, previous: WorkData) {
     for (const question of item.questions ?? []) delete question.resume;
   }
   for (const row of history.results) {
+    if (row.taskId.startsWith('agent_')) row.archivedSession = true;
     row.archivedWorkdir ??= row.workdir;
     delete row.workdir;
     row.deferCallback = true;
@@ -108,11 +120,12 @@ export async function claimHistory(
   }
   current();
   if (projects.length) await ctx.projects.importHistory(endpoint, projects, current);
-  if (selection) await ctx.imports.importHistory(endpoint, selection, current);
+  if (selection?.projectIds.length)
+    await ctx.imports.importProjects(endpoint, selection.projectIds, current);
   await ctx.items.update(
     endpoint,
     (target) => {
-      mergeHistory(target, data);
+      mergeHistory(target, data, selection?.taskIds);
       for (const task of ledger ?? []) {
         // No live task ID, file capability, session handle or resumable launch.
         const digest = workStorageKey(JSON.stringify([key, task.id]));

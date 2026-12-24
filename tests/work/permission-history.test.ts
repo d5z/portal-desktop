@@ -7,6 +7,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {WorkPermissions} from '../../desktop/main/work/permissions';
 import {WorkNetwork} from '../../desktop/main/work/network';
+import {nativeSourceScenes} from '../../desktop/main/work/items';
+import {recordedTaskStatus} from '../../desktop/main/work/queries/tasks';
 import {WorkState} from '../../desktop/main/work/runtime';
 import {WorkCallbacks} from '../../desktop/main/work/callback-scope';
 import {claimHistory} from '../../desktop/main/work/legacy';
@@ -51,7 +53,8 @@ it('claims history once without carrying grants, pending launches, callback retr
  expect(data.items[1].executionDirectory).toBeUndefined();
  expect(await ctx.projects.permitsWorkdir(endpoint,root)).toBe(false);
  expect((await ctx.projects.list(endpoint))[0].rules).toBeUndefined();
- expect(await ctx.imports.read(endpoint)).toMatchObject({taskIds:['task']});
+ expect(await ctx.imports.read(endpoint)).toEqual({projectIds:['project'],taskIds:[]});
+ expect(data.archivedTaskIds).toEqual(['task']);
  expect(JSON.parse(await readFile(file,'utf8'))).toEqual(old);
  const from=path.join(root,'items',workStorageKey(endpoint,'one')+'.json');
  const original=await readFile(from,'utf8');
@@ -69,6 +72,126 @@ it('claims history once without carrying grants, pending launches, callback retr
  }finally{await rm(root,{recursive:true,force:true})}
 });
 
+it('keeps old native runs and selections historical when rotating identities', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'work-native-history-'));
+  try {
+    const endpoint = 'https://example.org/work';
+    const owner = { directory: root, endpoint, subject: 'new', pid: 1 };
+    const file = (folder: string, subject: string) =>
+      path.join(root, folder, workStorageKey(endpoint, subject) + '.json');
+    const managed = 'agent_codex_managed',
+      selected = 'agent_codex_selected',
+      current = 'agent_codex_current';
+    const old = {
+      items: [
+        {
+          id: 'old',
+          stage: 'review',
+          runIds: [managed],
+          runRoots: { [managed]: managed },
+          activeRun: { taskId: managed },
+          executions: [{ taskId: managed, resultId: 'report' }],
+        },
+      ],
+      pending: [],
+      results: [
+        { id: 'report', taskId: managed, sceneId: 'old-scene', summary: 'saved', status: 'done' },
+      ],
+      since: 1,
+    };
+    await writeWorkJson(file('items', 'old'), old);
+    await writeWorkJson(file('imports', 'old'), { projectIds: [], taskIds: [selected] });
+    await writeWorkJson(file('items', 'new'), {
+      items: [],
+      pending: [],
+      since: 1,
+      results: [{ id: 'current', taskId: current, sceneId: 's' }],
+    });
+    await writeWorkJson(file('imports', 'new'), { projectIds: [], taskIds: [current] });
+    const host = new WorkNetwork(
+      () => 'beings://desktop/',
+      () => owner,
+      fetch,
+      root,
+    );
+    const bridge = {
+      read: vi.fn(),
+      selectedTasks: vi.fn(async () => []),
+      invalidate: vi.fn(),
+      snapshot: vi.fn(async () => ({ tasks: [{ id: managed, workdir: root }] })),
+    };
+    host.bridge = bridge as unknown as WorkNetwork['bridge'];
+    await host.recoverHistory(
+      async () => true,
+      async () => undefined,
+      'old',
+    );
+    const request = (id: string, action = '') =>
+      host.handle(
+        new Request('beings://desktop/api/subagent/tasks/' + id + action, {
+          method: action.startsWith('/') ? 'POST' : 'GET',
+          headers: {
+            'X-Being-Endpoint': endpoint,
+            'X-Work-Scene': 's',
+            'Content-Type': 'application/json',
+          },
+          body: action.startsWith('/')
+            ? JSON.stringify({ message: 'continue', request_id: 'next' })
+            : undefined,
+        }),
+      );
+    for (const id of [managed, selected])
+      for (const action of ['', '/messages', '/cancel'])
+        expect((await request(id, action)).status, id + action).toBe(404);
+    expect(bridge.read).not.toHaveBeenCalled();
+    expect(bridge.selectedTasks).not.toHaveBeenCalled();
+    expect((await request(current, '?view=source')).status).toBe(200);
+    const imported = JSON.parse(await readFile(file('items', 'new'), 'utf8'));
+    expect(imported.items[0]).toMatchObject({
+      runIds: [],
+      archivedRunIds: [managed],
+      executions: old.items[0].executions,
+    });
+    expect(imported.items[0].runRoots?.[managed]).toBeUndefined();
+    expect(imported.results.find((row: any) => row.id === 'report')).toMatchObject(old.results[0]);
+    expect(imported.archivedTaskIds).toEqual([selected]);
+    // Selecting the same native session later cannot revive its previous identity's scene or status.
+    expect(nativeSourceScenes(imported).has(managed)).toBe(false);
+    imported.pending.push({ taskId: managed, sceneId: 'current-scene' });
+    expect(nativeSourceScenes(imported).get(managed)).toBe('current-scene');
+    expect(
+      recordedTaskStatus(imported.results)({
+        id: managed,
+        latestTurnId: 'report',
+        status: 'unknown',
+      } as any).status,
+    ).toBe('unknown');
+    expect(JSON.parse(await readFile(file('items', 'old'), 'utf8'))).toEqual(old);
+    const select = (id: string) =>
+      host.handle(
+        new Request('beings://desktop/api/work/imports', {
+          method: 'PATCH',
+          headers: {
+            'X-Being-Endpoint': endpoint,
+            'X-Work-Scene': 's',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ add: { taskIds: [id], projectIds: [] } }),
+        }),
+      );
+    expect((await select(selected)).status).toBe(400);
+    expect((await select(managed)).status).toBe(200);
+    expect(bridge.snapshot).toHaveBeenCalledWith([managed]);
+    expect((await request(managed, '?view=source')).status).toBe(404);
+    expect(JSON.parse(await readFile(file('imports', 'new'), 'utf8')).taskIds).toEqual([
+      current,
+      managed,
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('requires the exact live task, scene, owner, result and review rule or unanswered continuation',()=>{
  const callbacks=new WorkCallbacks();
  const owner={endpoint:'one',subject:'a',directory:''};
@@ -77,7 +200,7 @@ it('requires the exact live task, scene, owner, result and review rule or unansw
  expect(callbacks.resolve(id,'other',()=>true)).toBeUndefined();
  expect(callbacks.resolve(id,'s',()=>false)).toBeUndefined();
  const scope=callbacks.resolve(id,'s',o=>o===owner)!;
- const item:any={id:'i',stage:'review',executions:[{resultId:'r'}],handoff:{id:'rule',sceneId:'s',executor:'being',status:'armed'}};
+ const item:any={id:'i',stage:'review',executions:[{taskId:'t',resultId:'r'}],handoff:{id:'rule',sceneId:'s',executor:'being',status:'armed'}};
  const data:any={items:[item],results:[{id:'r',taskId:'t',status:'done'}]};
  const call=(name:string,input:any)=>scope.authorize(data,reviewedWorkCommand(name,input));
  expect(call('read-item',{item_id:'i'})).toBe('read');
@@ -95,6 +218,41 @@ it('requires the exact live task, scene, owner, result and review rule or unansw
  expect(answer.authorize(data,send)).toBe('continue');
  item.questions[0].resume.resumedTaskId='next';
  expect(answer.authorize(data,send)).toBeUndefined();
+});
+
+it('does not reuse a review while another turn of the same native session is pending', () => {
+  const callbacks = new WorkCallbacks();
+  const owner = { endpoint: 'one', subject: 'a', directory: '' };
+  const taskId = 'agent_codex_managed',
+    resultId = taskId + ':first';
+  const event = { scene: 's', itemId: 'i', taskId, resultId, ruleId: 'rule' };
+  const scope = callbacks.resolve(callbacks.register(owner, event), 's', () => true)!;
+  const item = {
+    id: 'i',
+    stage: 'review',
+    activeRun: { taskId, submittedAt: 2 },
+    executions: [{ taskId, resultId }],
+    handoff: { id: 'rule', sceneId: 's', executor: 'being', status: 'started' },
+  };
+  const data: any = {
+    items: [item],
+    pending: [{ taskId, submittedAt: 2 }],
+    results: [{ id: resultId, taskId, workItemId: 'i', status: 'done' }],
+  };
+  const accept = () =>
+    scope.authorize(data, reviewedWorkCommand('accept', { item_id: 'i', resultId }));
+  expect(accept()).toBeUndefined();
+  data.pending = [];
+  item.stage = 'in_progress';
+  expect(accept()).toBeUndefined();
+  item.stage = 'review';
+  expect(accept()).toBe('review');
+  const log = (turn_id: string) =>
+    scope.authorize(data, reviewedWorkCommand('read-run-log', { task_id: taskId, turn_id }));
+  expect(log(resultId)).toBe('read');
+  expect(log(taskId + ':other')).toBeUndefined();
+  item.executions.push({ taskId, resultId: taskId + ':second' });
+  expect(accept()).toBeUndefined();
 });
 
 it('continues only the verified internal question without an extra approval',async()=>{
@@ -143,14 +301,14 @@ it('pins the exact parent group, ordinary task and worker plus reviewer across n
      data.items.push(...[
        {id:'parent',runGroups:[{id:'group',launchId:'launch',runs:[{itemId:'child'}]}]},
        {id:'child',parentId:'parent',launches:[{id:'launch',taskId:'parallel'}],executions:[run('parallel')]},
-       {id:'flow',executions:[run('worker'),run('reviewer')],workflow:{workerTaskId:'worker',reviewTaskId:'reviewer',sceneId:'s'}}
+       {id:'flow',activeRun:{taskId:'reviewer'},executions:[run('worker'),run('reviewer')],workflow:{workerTaskId:'worker',reviewTaskId:'reviewer',sceneId:'s'}}
      ].map(item=>({...item,title:item.id,stage:'review',runIds:[]} as any)));
      data.results.push(result('ordinary'),result('parallel','child'),result('worker','flow'),result('reviewer','flow'));
    });
    await publishResults(ctx,owner);
    expect(requests).toHaveLength(3);
    const snapshot=await ctx.items.read(owner.endpoint);
-   const read=(id:string,op:string,args:object)=>{
+   const read=(id:string,op:string,args:Record<string,unknown>)=>{
      const req=requests.find(r=>r.body.task_id===id)!;
      expect(req.id).toBeTruthy();
      return host.callbackSubmission(req.id,'s')!.authorize(snapshot,reviewedWorkCommand(op,args));
@@ -162,6 +320,17 @@ it('pins the exact parent group, ordinary task and worker plus reviewer across n
    expect(read('worker','read-item-deliveries',{item_id:'flow'})).toBe('read');
    expect(read('worker','read-delivery',{result_id:'reviewer:result'})).toBe('read');
    expect(read('worker','accept',{item_id:'flow',resultId:'worker:result'})).toBeUndefined();
+   const flow=snapshot.items.find(row=>row.id==='flow')!;
+   flow.stage='done';
+   flow.acceptedResultId='worker:result';
+   expect(read('worker','read-item-deliveries',{item_id:'flow'})).toBe('read');
+   expect(read('worker','read-delivery',{result_id:'reviewer:result'})).toBe('read');
+   expect(read('worker','accept',{item_id:'flow',resultId:'worker:result'})).toBeUndefined();
+   flow.acceptedResultId='other';
+   expect(read('worker','read-item-deliveries',{item_id:'flow'})).toBeUndefined();
+   flow.acceptedResultId='worker:result';
+   flow.workflow!.reviewTaskId='other';
+   expect(read('worker','read-item-deliveries',{item_id:'flow'})).toBeUndefined();
    const first=requests.splice(0);
    initializeLocale('en');
    lost=false;
@@ -184,7 +353,7 @@ it('waits for the matching receipt before review-start and rechecks the owner on
   try {
     const owner={directory:root,subject:'subject',endpoint:'owner'};
     const event={scene:'s',itemId:'i',taskId:'worker',resultId:'result',ruleId:'rule'};
-    const item={id:'i',stage:'review',executions:[{resultId:'result'}],
+    const item={id:'i',stage:'review',executions:[{taskId:'worker',resultId:'result'}],
       handoff:{id:'rule',sceneId:'s',executor:'being',status:'started'}};
     const read=vi.fn(async()=>({items:[item],results:[{id:'result',taskId:'worker',status:'done'}]}));
     const ctx={items:{read}} as unknown as WorkState;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as deliveries from '../../desktop/main/work/deliveries';
 import { recordWorkExecution } from '../../desktop/main/work/execution';
+import { reviewedWorkCommand } from '../../desktop/main/work/commands';
 import * as portal from '../../desktop/main/work/portal';
 import {
   workAcceptedDelivery,
@@ -10,6 +11,55 @@ import {
   workRunExecution,
 } from '../../desktop/shared/work/domain';
 import { createDeliveryFixture } from './delivery-fixture';
+
+it('authorizes the collected Being review without discarding the last dispatched run', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Deliver a report');
+  await f.api('work/items/' + item.id + '/automation', {
+    scene_id: f.scene,
+    handoff: { executor: 'being', instruction: 'Check the report' },
+  });
+  await f.run(item);
+  await f.finish('Report ready');
+  const data = await f.ledger();
+  const current = data.items.find((row) => row.id === item.id)!;
+  const execution = current.executions!.at(-1)!;
+  expect(current).toMatchObject({ stage: 'review', activeRun: { taskId: execution.taskId } });
+  const scope = f.network.callbackSubmission(f.submissions[0], f.scene)!;
+  const input = { item_id: item.id, resultId: execution.resultId, expectedVersion: 1 };
+  for (const operation of ['review-start', 'review-criterion', 'accept'])
+    expect(scope.authorize(data, reviewedWorkCommand(operation, input))).toBe('review');
+  current.activeRun = { taskId: 'sub_replacement' };
+  expect(scope.authorize(data, reviewedWorkCommand('accept', input))).toBeUndefined();
+});
+
+it('keeps the matching delivery readable after an independent review automatically passes', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Review a report');
+  await f.api(
+    'subagent/projects/' + item.projectId,
+    {
+      executor: 'internal',
+      handoff: { executor: 'internal', instruction: 'Check the report' },
+      portalCallback: true,
+    },
+    'PATCH',
+  );
+  await f.run(item);
+  await f.finish('Report ready');
+  const worker = (await f.get(item)).executions![0];
+  await f.finish('WORK_REVIEW_PASS ' + worker.resultId);
+  const data = await f.ledger();
+  const current = data.items.find((row) => row.id === item.id)!;
+  expect(current).toMatchObject({ stage: 'done', acceptedResultId: worker.resultId });
+  const scope = f.network.callbackSubmission(f.submissions[0], f.scene)!;
+  const query = (name: string, input: Record<string, unknown>) =>
+    scope.authorize(data, reviewedWorkCommand(name, input));
+  expect(query('read-item-deliveries', { item_id: item.id })).toBe('read');
+  expect(query('read-delivery', { result_id: worker.resultId })).toBe('read');
+  expect(query('read-delivery', { result_id: 'other' })).toBeUndefined();
+  expect(query('accept', { item_id: item.id, resultId: worker.resultId })).toBeUndefined();
+});
 
 async function report(name = 'report.txt') {
   const f = await createDeliveryFixture();

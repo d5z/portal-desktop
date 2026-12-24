@@ -332,6 +332,7 @@ export interface WorkItem extends WorkItemFields {
   createdAt: number;
   updatedAt: number;
   runIds: string[];
+  archivedRunIds?: string[];
   artifacts: string[];
   notes: { text: string; at: number }[];
   questions?: WorkQuestion[];
@@ -926,6 +927,8 @@ export interface WorkBlocker {
 }
 
 export interface WorkResult {
+  /** Imported receipts cannot supply the scene or status of a live external session. */
+  archivedSession?: true;
   runPolicy?: import('./executor').WorkRunPolicy;
   workdir?: string;
   /** Original base for absolute links embedded in an immutable delivery. */

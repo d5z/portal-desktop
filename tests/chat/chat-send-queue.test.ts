@@ -22,7 +22,7 @@ it.each([
   const state:any = {items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
   const runtime = createSceneRuntime(state, {}, (local:any) => ({
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
-    captureActivity:()=>null,reconcileActivity:async()=>{},reconcileHistory:async()=>{},settleHistoryReply:()=>{},
+    captureActivity:()=>({epoch:0,request:0,reply:null,seq:0,progress:0,streamId:null,busy:false}),reconcileActivity:async()=>{},reconcileHistory:async()=>0,settleHistoryReply:()=>{},
     request:async()=>new Response(null,{status:204}),send:sent,
     stageQueuedSend(text:string,files:any[]=[],sendOptions:any={}) {
       const message = {kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};

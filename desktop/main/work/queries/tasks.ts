@@ -51,7 +51,8 @@ export function recordedTaskStatus(results: WorkResult[]) {
   const byTurn = new Map(results.map((row) => [row.id, row]));
   return (task: SceneTask): SceneTask => {
     const recorded = byTurn.get(task.latestTurnId || task.id);
-    if (!recorded || (task.status !== 'unknown' && !recorded.runPolicy)) return task;
+    if (!recorded || recorded.archivedSession || (task.status !== 'unknown' && !recorded.runPolicy))
+      return task;
     return {
       ...task,
       runPolicy: recorded.runPolicy,
