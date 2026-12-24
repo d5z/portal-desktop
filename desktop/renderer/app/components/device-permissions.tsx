@@ -279,10 +279,16 @@ export function DeviceSettings({ api }: { api: AppModel['api'] }) {
                 ? t('contactStatus')
                 : t('systemUnverified');
             const records = data.appGrants?.filter((g) => g.source === key);
-            if (!records?.length) return toggle(key, t('appNoGrants') + ' · ' + system);
+            const description =
+              api.platform === 'win32' && !status
+                ? t('windowsSystemPicker')
+                : records?.length
+                  ? system
+                  : t('appNoGrants') + ' · ' + system;
+            if (!records?.length) return toggle(key, description);
             return (
               <Fragment key={key}>
-                {toggle(key, system, key)}
+                {toggle(key, description, key)}
                 {managed === key && (
                   <section className={styles.sites} id={id + '-' + key + '-grants'}>
                     <h4>
