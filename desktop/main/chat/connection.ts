@@ -9,6 +9,7 @@ export interface Connection {
   homeAccountId?: string;
   /** Main-process consent, stored inside the encrypted direct credential only. */
   previousWorkSubject?: string;
+  earlierWorkSubjects?: string[];
   sharedWorkspace?: { path: string; identity: string; inode: string };
 }
 

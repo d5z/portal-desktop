@@ -19,6 +19,29 @@ export const messages = {
     en: "Couldn't check the background Portal. Try again later.",
     zh: '后台 Portal 状态读取失败，请稍后重试。',
   },
+  externalCredentialChange: {
+    en: 'The workspace comes from an external Portal configuration. Continue with this folder or cancel and edit that configuration first.',
+    zh: '工作目录由外部 Portal 配置指定。可以沿用原目录，或取消后先修改外部配置。',
+  },
+  reviewImportedLinks: { en: 'Review previous imports', zh: '核对早期导入记录' },
+  reviewImportedSession: {
+    en: 'This external session also appears in an earlier identity. Keep it connected here? Archiving preserves history and requires selecting it again before use.',
+    zh: '此外部会话也出现在旧身份中。当前身份要继续使用吗？仅归档会保留历史，再次使用前需要重新选择。',
+  },
+  reviewImportedProject: {
+    en: 'This external project also appears in an earlier identity. Keep its directory selected here? Archiving keeps the project name and requires selecting its folder again.',
+    zh: '此外部项目也出现在旧身份中。当前身份要保留目录选择吗？仅归档会保留项目名称，使用前需要重新选择目录。',
+  },
+  archiveLink: { en: 'Archive only', zh: '仅归档' },
+  keepLink: { en: 'Keep selected', zh: '保留选择' },
+  claimEarlierWork: {
+    en: 'Import projects, tasks and results from earlier direct identity #{position} (most recent first)?',
+    zh: '是否导入更早直连身份的项目、任务和成果？按最近使用顺序，这是第 {position} 个旧身份。',
+  },
+  claimEarlierTasks: {
+    en: 'Import executor records from earlier direct identity #{position} (most recent first) as task summaries?',
+    zh: '是否将更早直连身份的执行器记录导入为历史任务摘要？按最近使用顺序，这是第 {position} 个旧身份。',
+  },
   claimPreviousWork: {
     en: 'Import projects, tasks and results from the previous direct connection into this identity?',
     zh: '是否将上一个直连身份的项目、任务和成果导入当前身份？',

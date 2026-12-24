@@ -179,6 +179,15 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
         !workspaceDirs.has(workDirectoryKey(project.directory)),
     ),
   );
+  // A historical project remains visible until explicitly selected, without
+  // contributing its discovered directory to execution or workspace matching.
+  for (const id of data.archivedProjectIds ?? []) {
+    if (projects.some((row) => row.id === id) || data.removedProjects?.some((row) => row.id === id))
+      continue;
+    const source = imported.find((row) => row.id === id);
+    if (source)
+      projects.push({ id, name: source.name, directory: '', createdAt: source.createdAt });
+  }
   const projectByDirectory = new Map(
     projects
       .filter((project) => project.directory)

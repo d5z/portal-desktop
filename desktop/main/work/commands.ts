@@ -668,7 +668,15 @@ export function workOperation(command: string) {
   // The resource comes from the registered route, not arbitrary input fields.
   const field = spec?.path.match(/:(\w+)/)?.[1];
   const resource = !metadata && field ? { field, id: input[field] } : undefined;
-  if (spec?.confirm) return { kind: 'impact' as const, resource };
+  if (spec?.confirm)
+    return {
+      kind: 'impact' as const,
+      resource,
+      // Asking for confirmation does not make a read or a reversible setting idempotent.
+      replayable:
+        spec.method === 'DELETE' ||
+        (!!spec.execute && typeof input.request_id === 'string' && !!input.request_id.trim()),
+    };
   const required =
     name === 'create-goal' || name === 'create' ? 'title' : name === 'start' ? 'brief' : undefined;
   if (required && (typeof input[required] !== 'string' || !input[required].trim()))

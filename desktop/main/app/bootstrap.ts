@@ -503,6 +503,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         return deviceAction(request, signal);
       },
       callbackSubmission: workNetwork.callbackSubmission.bind(workNetwork),
+      bindCompletion: workNetwork.bindCompletion.bind(workNetwork),
       activeSubmission: (id, scene, manual) => {
         const active = proxy.submissions.get(id);
         if (!active || active.scene !== scene || active.connection !== store.connection) return;
@@ -842,17 +843,23 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     workNetwork.internalExecutionEnabled = () =>
       readSubagentExecutionEnabled(directory, store.settings);
-    store.confirmWorkspaceReuse = async (folder) => {
+    store.confirmWorkspaceReuse = async (folder, external) => {
       const owner = lifecycle.window;
       if (!owner || owner.isDestroyed()) throw new Error(t('workspaceChanged'));
       const choice = await showConfirmation(owner, {
         title: t('workspaceChoice'),
-        message: t('changedCredential'),
+        message: t(external ? 'externalCredentialChange' : 'changedCredential'),
         detail: folder,
-        buttons: [t('cancel'), t('useIdentityFolder'), t('reuseFolder')],
+        buttons: external
+          ? [t('cancel'), t('reuseFolder')]
+          : [t('cancel'), t('useIdentityFolder'), t('reuseFolder')],
       });
-      if (choice.response === 1) return false;
-      if (choice.response === 2 && owner === lifecycle.window && !owner.isDestroyed()) {
+      if (!external && choice.response === 1) return false;
+      if (
+        choice.response === (external ? 1 : 2) &&
+        owner === lifecycle.window &&
+        !owner.isDestroyed()
+      ) {
         const consent = await showConfirmation(owner, {
           title: t('workspaceChoice'),
           message: t('confirmReuseFolder'),
@@ -1036,17 +1043,20 @@ export function createDesktopApplication(options: DesktopOptions) {
       )
         void workNetwork
           .recoverHistory(
-            async (ledger, rotated) => {
+            async (ledger, rotated, position) => {
               if (owner !== lifecycle.window || owner.isDestroyed()) return false;
               const answer = await showConfirmation(owner, {
                 title: t('claimHistory'),
-                message: rotated
-                  ? ledger
-                    ? t('claimPreviousTasks')
-                    : t('claimPreviousWork')
-                  : ledger
-                    ? t('claimLegacyTasks')
-                    : t('claimLegacyWork'),
+                message:
+                  position > 1
+                    ? t(ledger ? 'claimEarlierTasks' : 'claimEarlierWork', { position })
+                    : rotated
+                      ? ledger
+                        ? t('claimPreviousTasks')
+                        : t('claimPreviousWork')
+                      : ledger
+                        ? t('claimLegacyTasks')
+                        : t('claimLegacyWork'),
                 detail: t('claimHistoryDetail', { endpoint: store.settings.endpoint }),
                 buttons: [t('cancel'), t('claimHistory')],
               });
@@ -1054,6 +1064,18 @@ export function createDesktopApplication(options: DesktopOptions) {
             },
             chatIpc.legacyTasks,
             store.connection?.previousWorkSubject,
+            store.connection?.earlierWorkSubjects,
+            async (kind, id) => {
+              if (owner !== lifecycle.window || owner.isDestroyed()) return 'cancel';
+              const answer = await showConfirmation(owner, {
+                title: t('reviewImportedLinks'),
+                message: t(kind === 'task' ? 'reviewImportedSession' : 'reviewImportedProject'),
+                detail: id,
+                buttons: [t('cancel'), t('archiveLink'), t('keepLink')],
+              });
+              if (owner !== lifecycle.window || owner.isDestroyed()) return 'cancel';
+              return answer.response === 1 ? 'archive' : answer.response === 2 ? 'keep' : 'cancel';
+            },
           )
           .catch((error) => errorLog.report('work-history', error));
     };

@@ -89,10 +89,24 @@ navigation: try {
     await settings.waitFor({state: 'hidden'});
     await page.locator('.client-settings-backdrop').waitFor({state: 'detached'});
   }
+  if(process.argv.includes('--executor-settings')){
+    await page.evaluate(()=>fixtureApp.openConnectionSettings('portal'));
+    await verifyExecutorSettings(page,settings);
+    break navigation;
+  }
   await page.evaluate(()=>{
     Object.assign(fixtureApp.snapshot.settings,{portalConfigPath:'/fixture/home-portal-managed.toml',managedPortalConfig:true});
-    const choices = [null, '/Users/example/Projects'];
-    fixtureApp.api.choose = async kind => kind !== 'workspace' ? null : choices.length ? choices.shift() : '/fixture/新 工作目录';
+    const choices = [null, fixtureApp.snapshot.settings.workspace, '/fixture/新 工作目录'];
+    fixtureApp.api.selectWorkspace = async () => {
+      const path=choices.length?choices.shift():'/fixture/retained-draft';
+      return path && {path,revision:5,object:'chosen'};
+    };
+    window.previousSettingsSave=fixtureApp.api.save;
+    window.migrations=[];
+    fixtureApp.api.save=async form=>{
+      window.migrations.push(form);
+      throw new Error('Simulated startup failure');
+    };
     fixtureApp.openConnectionSettings('portal');
   });
   // Finish the dialog's initial focus/layout effects before testing manual Tab navigation.
@@ -116,30 +130,42 @@ navigation: try {
     assert.equal(await prompt.count(),0,action);
     assert.equal(await directory.inputValue(),'/Users/example/Projects');
   }
+  assert(await directory.evaluate(input=>input.readOnly));
   await pickWorkspace.click();
+  const saveWorkspace=settings.locator('#save-settings');
+  assert.equal(await directory.inputValue(),'/fixture/新 工作目录');
+  await saveWorkspace.click();
   await prompt.waitFor();
   await page.keyboard.press('Tab');
   assert(await prompt.evaluate(node => node.contains(document.activeElement)));
   assert.match(await prompt.innerText(), /旧工作目录\n\/Users\/example\/Projects/);
   assert.match(await prompt.innerText(), /新工作目录\n\/fixture\/新 工作目录/);
-  assert.equal(await directory.inputValue(),'/Users/example/Projects');
   await mkdir('test-results/work',{recursive:true});
   await prompt.screenshot({path:'test-results/work/portal-workspace-migration.png',animations:'disabled'});
   await page.keyboard.press('Escape');
   await prompt.waitFor({state:'hidden'});
-  assert.equal(await directory.inputValue(),'/Users/example/Projects');
-  await pickWorkspace.click();
-  await prompt.getByRole('button',{name:'仅更改目录'}).click();
+  assert.equal(await page.evaluate(()=>window.migrations.length),0);
   assert.equal(await directory.inputValue(),'/fixture/新 工作目录');
-  assert.deepEqual(await page.evaluate(()=>fixtureApp.form.workspaceChange),{from:'/Users/example/Projects',copy:false});
+  for(const copy of [false,true]){
+    if(copy)await pickWorkspace.click();
+    assert.equal(await page.evaluate(()=>fixtureApp.form.workspaceChange),undefined);
+    await saveWorkspace.click();
+    await prompt.getByRole('button',{name:copy?'迁移内容':'仅更改目录'}).click();
+    await page.waitForFunction(count=>window.migrations.length===count&&!fixtureApp.saving,copy?2:1);
+    const submitted=await page.evaluate(()=>window.migrations.at(-1));
+    assert.deepEqual(submitted.workspaceChange,{from:'/Users/example/Projects',copy});
+    assert.deepEqual(submitted.workspaceSelection,{path:await directory.inputValue(),revision:5,object:'chosen'});
+    assert.equal(submitted.workspace,submitted.workspaceSelection.path);
+  }
+  await page.evaluate(()=>{
+    fixtureApp.api.save=window.previousSettingsSave;
+    fixtureApp.api.selectWorkspace=async()=>({path:'/fixture/third',revision:6,object:'another'});
+  });
   await pickWorkspace.click();
-  await prompt.getByRole('button',{name:'迁移内容'}).click();
-  assert.deepEqual(await page.evaluate(()=>fixtureApp.form.workspaceChange),{from:'/Users/example/Projects',copy:true});
-  await directory.fill('/fixture/retained-draft');
   assert.equal(await page.evaluate(()=>fixtureApp.form.workspaceChange),undefined);
-  await settings.locator('#save-settings').click();
+  await saveWorkspace.click();
   await prompt.getByRole('button',{name:'取消'}).click();
-  assert.equal(await directory.inputValue(),'/fixture/retained-draft');
+  assert.equal(await directory.inputValue(),'/fixture/third');
   const access=settings.getByRole('combobox',{name:'工作目录权限'});
   await settings.locator('#workspace-input').waitFor();
   assert.equal(await access.count(),0);
@@ -426,41 +452,7 @@ navigation: try {
   if(!await settings.locator('#workspace-input').isVisible())await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   await settings.locator('#workspace-input').waitFor();
   console.log('PASS: local permissions, scoped settings, failed save, cancellation, blocking, revocation and return navigation');
-  await page.evaluate(()=>{
-    const originalFetch=window.fetch;
-    const rows=['internal','codex','deepseek','agv'].map((id,i)=>({id,name:'Executor '+i,
-      enabled:i!==1,available:i!==2,canExecute:i===0,canInstall:i===2}));
-    window.executorRows=rows;
-    window.fetch=async(url,options)=>{
-      if(!String(url).startsWith('beings://desktop/api/work/agents'))return originalFetch(url,options);
-      if(options.method==='PATCH'){
-        const row=rows.find(item=>item.id===String(url).split('/').at(-1));
-        row.enabled=JSON.parse(options.body).enabled;
-        return Response.json(row);
-      }
-      return Response.json(rows);
-    };
-  });
-  await settings.locator('#settings-tab-work-agents').click();
-  const toggle=settings.getByRole('switch',{name:'允许执行',exact:true});
-  for(const i of [0,1,2,3]){
-    const row=settings.getByRole('button',{name:new RegExp('Executor '+i)});
-    await row.click();
-    await settings.getByText('执行时仍受本机权限限制。',{exact:true}).waitFor();
-    assert.equal(await toggle.isChecked(),i!==1);
-    await toggle.click();
-    await page.waitForFunction(i=>window.executorRows[i].enabled===(i===1),i);
-    assert.equal(await settings.getByRole('button',{name:'本机权限',exact:true}).count(),0);
-    await settings.locator('#settings-tab-permissions').click();
-    await settings.getByRole('heading',{name:'本机权限',exact:true}).waitFor();
-    await settings.locator('#exec-input').waitFor();
-    await settings.locator('#settings-tab-work-agents').click();
-    await toggle.waitFor();
-    assert.equal(await row.getAttribute('aria-pressed'),'true');
-    assert.equal(await toggle.isChecked(),i===1);
-  }
-  assert.deepEqual(await page.evaluate(()=>window.executorRows.map(item=>item.enabled)),[false,true,false,false]);
-  console.log('PASS: independent executor switches and sidebar navigation preserves the selected executor');
+  await verifyExecutorSettings(page,settings);
   await settings.locator('#settings-tab-portal').click();
   if(!await settings.locator('#workspace-input').isVisible())await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   await chooseWorkspace('/fixture/retained-draft');
@@ -716,4 +708,85 @@ navigation: try {
 } finally {
   await browser?.close();
   server.kill();
+}
+
+async function verifyExecutorSettings(page,settings){
+  await page.evaluate(()=>{
+    const originalFetch=window.fetch;
+    const rows=['internal','codex','deepseek','agv'].map((id,i)=>({id,name:'Executor '+i,
+      enabled:i!==1,available:i!==2,canExecute:i===0,canInstall:i===2}));
+    window.executorRows=rows;
+    window.fetch=async(url,options)=>{
+      if(!String(url).startsWith('beings://desktop/api/work/agents'))return originalFetch(url,options);
+      if(options.method==='PATCH'){
+        const row=rows.find(item=>item.id===String(url).split('/').at(-1));
+        row.enabled=JSON.parse(options.body).enabled;
+        return Response.json(row);
+      }
+      return Response.json(rows);
+    };
+  });
+  await settings.locator('#settings-tab-work-agents').click();
+  const toggle=settings.getByRole('switch',{name:'允许执行',exact:true});
+  for(const i of [0,1,2,3]){
+    const row=settings.getByRole('button',{name:new RegExp('Executor '+i)});
+    await row.click();
+    await settings.getByText('执行时仍受本机权限限制。',{exact:true}).waitFor();
+    assert.equal(await toggle.count(),1);
+    assert.equal(await toggle.isChecked(),i!==1);
+    await toggle.click();
+    await page.waitForFunction(i=>window.executorRows[i].enabled===(i===1),i);
+    assert.equal(await settings.getByRole('button',{name:'本机权限',exact:true}).count(),0);
+    await settings.locator('#settings-tab-permissions').click();
+    await settings.getByRole('heading',{name:'本机权限',exact:true}).waitFor();
+    await settings.locator('#exec-input').waitFor();
+    await settings.locator('#settings-tab-work-agents').click();
+    await toggle.waitFor();
+    assert.equal(await row.getAttribute('aria-pressed'),'true');
+    assert.equal(await toggle.isChecked(),i===1);
+  }
+  assert.deepEqual(await page.evaluate(()=>window.executorRows.map(item=>item.enabled)),[false,true,false,false]);
+  console.log('PASS: independent executor switches and sidebar navigation preserves the selected executor');
+  await page.evaluate(()=>{
+    const app=fixtureApp;
+    const {pid}=app.snapshot.portal;
+    const {deliveryScope}=app.snapshot;
+    window.resetExecutorIdentity=()=>{
+      Object.assign(app.snapshot,{deliveryScope});
+      app.snapshot.portal.pid=pid;
+      delete app.api.accessMode;
+      delete app.api.onAccessModeChanged;
+      app.changed();
+    };
+    window.executorRows[3].permissionOptions=['follow','supervised'];
+    window.executorRows[3].installing=true;
+    app.api.accessMode=async()=>({full:false,scope:app.snapshot.deliveryScope,revision:1});
+    app.api.onAccessModeChanged=load=>{window.reloadMode=load;return ()=>{delete window.reloadMode}};
+    app.snapshot.deliveryScope='first';
+    app.snapshot.portal.pid=(pid??0)+1;
+    app.changed();
+  });
+  const followMode=text=>settings.locator('#work-agent-permission option[value=follow]').filter({hasText:text}).waitFor({state:'attached'});
+  await followMode('每次询问');
+  assert(await toggle.isDisabled());
+  await page.evaluate(()=>{
+    window.executorRows[3].installing=false;
+    fixtureApp.api.accessMode=async()=>({full:true,scope:'first',revision:2});
+    window.reloadMode();
+  });
+  await followMode('完全访问');
+  await page.waitForFunction(()=>!document.querySelector('#work-agent-enabled')?.disabled);
+  await page.evaluate(()=>{
+    fixtureApp.api.accessMode=()=>new Promise(resolve=>{window.finishOldMode=()=>resolve({full:true,scope:'first',revision:3})});
+    window.reloadMode();
+    fixtureApp.snapshot.deliveryScope='second';
+    fixtureApp.api.accessMode=async()=>({full:false,scope:'second',revision:1});
+    fixtureApp.changed();
+  });
+  await followMode('每次询问');
+  await page.evaluate(()=>window.finishOldMode());
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await followMode('每次询问');
+  await page.evaluate(()=>window.resetExecutorIdentity());
+  console.log('PASS: installation, live access changes and late responses after an identity change');
 }

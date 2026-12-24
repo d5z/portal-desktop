@@ -1,6 +1,8 @@
+import { t } from '../locales/work';
+import type { WorkImportSelection } from '../../shared/work/types';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type WorkData, WorkItems, newWorkItem } from './items';
+import { type WorkData, WorkItems, newWorkItem, managedNativeSessions } from './items';
 import { WorkProjects } from './projects';
 import { WorkImports } from './imports';
 import { workStorageKey, writeWorkJson } from './persist';
@@ -16,20 +18,38 @@ function append<T extends { id: string }>(target: T[], source: T[], removed: str
     }
 }
 
-export function mergeHistory(data: WorkData, previous: WorkData, selectedTasks: string[] = []) {
+export type ReviewHistoryLink = (
+  kind: 'task' | 'project',
+  id: string,
+) => Promise<'keep' | 'archive' | 'cancel'>;
+
+function archiveRuns(item: WorkData['items'][number], archive: (id: string) => boolean) {
+  const ids = item.runIds?.filter(archive);
+  if (ids?.length) {
+    item.archivedRunIds = [...new Set([...(item.archivedRunIds ?? []), ...ids])];
+    item.runIds = item.runIds.filter((id) => !archive(id));
+  }
+  for (const [id, root] of Object.entries(item.runRoots ?? {}))
+    if (archive(id) || archive(root)) delete item.runRoots![id];
+}
+
+function archiveChoices(data: WorkData, selection: WorkImportSelection) {
+  if (selection.taskIds.length)
+    data.archivedTaskIds = [...new Set([...(data.archivedTaskIds ?? []), ...selection.taskIds])];
+  if (selection.projectIds.length)
+    data.archivedProjectIds = [
+      ...new Set([...(data.archivedProjectIds ?? []), ...selection.projectIds]),
+    ];
+}
+
+export function mergeHistory(data: WorkData, previous: WorkData) {
   const history = structuredClone(previous);
-  const archived = [...(history.archivedTaskIds ?? []), ...selectedTasks];
-  if (archived.length)
-    data.archivedTaskIds = [...new Set([...(data.archivedTaskIds ?? []), ...archived])];
+  archiveChoices(data, {
+    taskIds: history.archivedTaskIds ?? [],
+    projectIds: history.archivedProjectIds ?? [],
+  });
   for (const item of history.items) {
-    // Live run membership lets the host read and control the native executor session.
-    const native = item.runIds?.filter((id) => id.startsWith('agent_'));
-    if (native?.length) {
-      item.archivedRunIds = [...new Set([...(item.archivedRunIds ?? []), ...native])];
-      item.runIds = item.runIds.filter((id) => !id.startsWith('agent_'));
-    }
-    for (const [id, root] of Object.entries(item.runRoots ?? {}))
-      if (id.startsWith('agent_') || root.startsWith('agent_')) delete item.runRoots![id];
+    archiveRuns(item, (id) => id.startsWith('agent_'));
     delete item.workspace;
     delete item.executionDirectory;
     delete item.dispatch;
@@ -67,6 +87,7 @@ export async function claimHistory(
   current: () => void,
   ledger?: SceneTask[],
   previousSubject?: string,
+  reviewLink?: ReviewHistoryLink,
 ) {
   const subject = ctx.subject;
   if (!subject) return;
@@ -83,7 +104,12 @@ export async function claimHistory(
       if (err.code !== 'ENOENT') throw err;
     },
   );
-  if (claim && (claim.subject !== subject || claim.complete)) return;
+  if (
+    claim &&
+    (claim.subject !== subject ||
+      (claim.complete && (ledger || claim.linksReviewed || !reviewLink)))
+  )
+    return;
   const data: WorkData = ledger
     ? { items: [], results: [], pending: [], since: Date.now() }
     : await new WorkItems(path.join(root, 'items'), undefined, previousSubject).read(endpoint);
@@ -101,6 +127,60 @@ export async function claimHistory(
         async () => {},
         previousSubject,
       ).read(endpoint);
+  // Older imports merged external IDs into the live lists. An overlap is
+  // ambiguous: the current user may have selected the same session separately.
+  if (claim?.complete && selection && reviewLink) {
+    const active = await ctx.items.readAfterWrites(endpoint);
+    const chosen = await ctx.imports.read(endpoint);
+    const live = managedNativeSessions(active);
+    const archive: WorkImportSelection = { taskIds: [], projectIds: [] };
+    const priorRuns = new Set(data.items.flatMap((item) => item.runIds ?? []));
+    const owned = (d: WorkData, id: string) =>
+      d.nativeSessionIds?.includes(id) ||
+      d.pending.some((turn) => turn.taskId === id) ||
+      d.items.some((item) => item.activeRun?.taskId === id);
+    const candidates = new Set([...selection.taskIds, ...priorRuns]);
+    for (const id of candidates) {
+      if (
+        !id.startsWith('agent_') ||
+        (!live.has(id) && !chosen.taskIds.includes(id)) ||
+        owned(active, id)
+      )
+        continue;
+      current();
+      const answer = await reviewLink('task', id);
+      if (answer === 'cancel') return;
+      if (answer === 'archive') archive.taskIds.push(id);
+    }
+    for (const id of selection.projectIds) {
+      if (!chosen.projectIds.includes(id)) continue;
+      current();
+      const answer = await reviewLink('project', id);
+      if (answer === 'cancel') return;
+      if (answer === 'archive') archive.projectIds.push(id);
+    }
+    current();
+    if (archive.taskIds.length || archive.projectIds.length) {
+      await ctx.items.update(
+        endpoint,
+        (target) => {
+          current();
+          if (archive.taskIds.some((id) => owned(target, id)))
+            throw new Error(t('connectionChanged'));
+          archiveChoices(target, archive);
+          const removing = new Set(archive.taskIds);
+          for (const item of target.items) archiveRuns(item, (id) => removing.has(id));
+          target.removedItemRunIds = target.removedItemRunIds?.filter((id) => !removing.has(id));
+          for (const row of target.results)
+            if (removing.has(row.taskId)) row.archivedSession = true;
+        },
+        current,
+      );
+      await ctx.imports.archiveHistory(endpoint, archive, current);
+    }
+    await writeWorkJson(file, { subject, complete: true, linksReviewed: true }, current);
+    return;
+  }
   if (
     !ledger?.length &&
     !data.items.length &&
@@ -120,12 +200,11 @@ export async function claimHistory(
   }
   current();
   if (projects.length) await ctx.projects.importHistory(endpoint, projects, current);
-  if (selection?.projectIds.length)
-    await ctx.imports.importProjects(endpoint, selection.projectIds, current);
   await ctx.items.update(
     endpoint,
     (target) => {
-      mergeHistory(target, data, selection?.taskIds);
+      mergeHistory(target, data);
+      if (selection) archiveChoices(target, selection);
       for (const task of ledger ?? []) {
         // No live task ID, file capability, session handle or resumable launch.
         const digest = workStorageKey(JSON.stringify([key, task.id]));
@@ -168,5 +247,5 @@ export async function claimHistory(
     },
     current,
   );
-  await writeWorkJson(file, { subject, complete: true }, current);
+  await writeWorkJson(file, { subject, complete: true, linksReviewed: true }, current);
 }

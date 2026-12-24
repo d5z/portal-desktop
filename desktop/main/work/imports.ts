@@ -26,17 +26,12 @@ export class WorkImports {
   read(endpoint: string) {
     return this.accessFile(() => this.load(endpoint));
   }
-  importProjects(endpoint: string, projectIds: string[], current: () => void) {
+  archiveHistory(endpoint: string, archive: WorkImportSelection, current: () => void) {
     return this.accessFile(async () => {
       const selected = await this.load(endpoint);
-      await writeWorkJson(
-        this.file(endpoint),
-        {
-          projectIds: [...new Set([...selected.projectIds, ...projectIds])],
-          taskIds: selected.taskIds,
-        },
-        current,
-      );
+      for (const key of ['taskIds', 'projectIds'] as const)
+        selected[key] = selected[key].filter((id) => !archive[key].includes(id));
+      await writeWorkJson(this.file(endpoint), selected, current);
     });
   }
   private async load(endpoint: string): Promise<WorkImportSelection> {

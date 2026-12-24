@@ -49,6 +49,7 @@ function validBoundary(
 export async function createDesktopCommands(options: {
   deviceAction?(request: ClientCommandRequest, signal: AbortSignal): Promise<string>;
   callbackSubmission?(id: string, scene: string): object | undefined;
+  bindCompletion?: import('../work/network').WorkNetwork['bindCompletion'];
   activeSubmission?(id: string, scene?: string, manual?: boolean): object | undefined;
   reviewWork?: import('../work/network').WorkNetwork['reviewWork'];
   sandboxActive?: import('../work/network').WorkNetwork['sandboxActive'];
@@ -341,10 +342,12 @@ export async function createDesktopCommands(options: {
       )
         throw new Error(t('invalidToolApprovalRequest'));
       const resolveSubmission = () =>
-        options.activeSubmission?.(id, request.sceneId, manual) ??
-        (!manual && !shell && !workflowOnly
+        !shell && body.completion
           ? options.callbackSubmission?.(id, request.sceneId!)
-          : undefined);
+          : (options.activeSubmission?.(id, request.sceneId, manual) ??
+            (!manual && !shell && !workflowOnly
+              ? options.callbackSubmission?.(id, request.sceneId!)
+              : undefined));
       const submission = resolveSubmission();
       if (!submission) throw new Error(t('approvalCancelled'));
       const confirmRequest = shell && manual && body.chatSource.confirmRequest === true;
@@ -427,6 +430,13 @@ export async function createDesktopCommands(options: {
                   if (!source) return options.workContext!(command, signal, sceneId, input);
                   const endpoint = store.connection?.endpoint;
                   if (!endpoint || !sceneId) throw new Error(t('approvalCancelled'));
+                  if (source.completion) {
+                    if (!options.bindCompletion || source.manual)
+                      throw new Error(t('approvalCancelled'));
+                    await options.bindCompletion(source.id, sceneId, source.completion);
+                    if (signal.aborted || endpoint !== store.connection?.endpoint)
+                      throw new Error(t('approvalCancelled'));
+                  }
                   const text = await localCommand(
                     {
                       endpoint,

@@ -177,10 +177,36 @@ it('pins a shared workspace only on confirmed direct credential rotation and lea
  expect(loaded.connection?.sharedWorkspace?.path).toBe(await realpath(original));
  store.confirmWorkspaceReuse=async()=>false;
  await save('third');
+ const history=new SettingsStore(dir,storage,process.execPath);
+ await history.load();
+ expect(history.connection?.earlierWorkSubjects).toEqual([loaded.connection!.previousWorkSubject]);
+ expect(history.connection?.previousWorkSubject).not.toBe(loaded.connection!.previousWorkSubject);
  expect(store.settings.workspace).not.toBe(original);
  expect(store.connection?.sharedWorkspace).toBeUndefined();
  await save('first');
  expect(store.settings.workspace).toBe(original);
  expect(await readFile(path.join(original,'kept'),'utf8')).toBe('original');
  }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+it('requires explicit reuse of an external config directory on direct rotation without changing the TOML',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'external-reuse-'));
+ try {
+   const store=new SettingsStore(dir,{isEncryptionAvailable:()=>true,encryptString:(v:string)=>Buffer.from(v),decryptString:(v:Buffer)=>v.toString()},process.execPath);
+   const config=path.join(dir,'external.toml');
+   const document='workspace = "./"\n';
+   await writeFile(config,document);
+   const save=(value:string)=>store.save({...store.settings,portalConfigPath:config,portalName:'external',connectionLink:'https://example.org/external/?token='+value});
+   await save('first');
+   const previous={...store.settings};
+   const connection=store.connection;
+   store.confirmWorkspaceReuse=async()=>false;
+   await expect(save('second')).rejects.toThrow();
+   expect(store.connection).toBe(connection);
+   expect(store.settings).toEqual(previous);
+   store.confirmWorkspaceReuse=async(folder,external)=>{expect(external).toBe(true);expect(folder).toBe(await realpath(previous.workspace));return true};
+   await save('second');
+   expect(store.settings.workspace).toBe(previous.workspace);
+   expect(await readFile(config,'utf8')).toBe(document);
+ } finally {await rm(dir,{recursive:true,force:true})}
 });

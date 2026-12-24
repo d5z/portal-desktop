@@ -22,6 +22,44 @@ type Event =
       resultId: string;
       group?: { parentId: string; requestId: string; childId: string };
     };
+export function notificationGroup(items: WorkData['items'], result: WorkData['results'][number]) {
+  const child = items.find((item) => item.id === result.workItemId);
+  const parent = items.find((item) => item.id === child?.parentId);
+  const launch = child?.launches?.find((row) => row.taskId === result.taskId);
+  const group =
+    launch && parent?.runGroups?.find((row) => row.launchId === (launch.replaces || launch.id));
+  if (
+    !child ||
+    !parent ||
+    !group ||
+    child?.executions?.find((row) => row.taskId === result.taskId)?.resultId !== result.id
+  )
+    return;
+  return { parentId: parent.id, requestId: group.id, childId: child.id };
+}
+
+// An earlier invitation may inspect revisions of that delivery, never another
+// run or plan. Walk backwards through actual parent links, not just task IDs.
+function deliveryChain(item: WorkData['items'][number], resultId: string, taskId: string) {
+  const runs = item.executions ?? [];
+  const latest = runs.at(-1);
+  if (
+    !latest?.supplementOf ||
+    (latest.planVersion ?? 1) !== (item.planHistory?.at(-1)?.version ?? 1)
+  )
+    return;
+  const ids = new Set<string>();
+  let parent: string | undefined = latest.resultId;
+  for (let i = runs.length - 1; i >= 0 && parent; i--) {
+    const run = runs[i];
+    if (run.resultId !== parent) continue;
+    if (run.taskId !== taskId || run.planVersion !== latest.planVersion) return;
+    ids.add(parent);
+    if (parent === resultId) return ids;
+    parent = run.supplementOf;
+  }
+}
+
 export class WorkCallback {
   constructor(
     readonly owner: WorkEndpoint,
@@ -42,6 +80,8 @@ export class WorkCallback {
         result.id !== event.resultId ||
         result.sceneId !== event.scene ||
         result.deferCallback ||
+        result.archivedSession ||
+        result.internalCallback === 'suppressed' ||
         result.status === 'cancelled'
       )
         return;
@@ -114,13 +154,18 @@ export class WorkCallback {
     const review = event.review;
     const latest = item.executions?.at(-1);
     const expected = review ?? event;
+    const revisions =
+      event.ruleId && latest?.resultId !== expected.resultId
+        ? deliveryChain(item, event.resultId, event.taskId)
+        : undefined;
     // Dispatch retains activeRun after collection. Only the collected latest turn can be reviewed.
     if (
       !result ||
       (result.workItemId && result.workItemId !== item.id) ||
       !['review', 'blocked', 'done'].includes(item.stage) ||
       (item.stage === 'done' && item.acceptedResultId !== event.resultId) ||
-      latest?.resultId !== expected.resultId ||
+      !latest ||
+      (latest.resultId !== expected.resultId && !revisions) ||
       latest.taskId !== expected.taskId ||
       (item.activeRun && item.activeRun.taskId !== expected.taskId) ||
       awaitingResult(item, data)
@@ -165,11 +210,14 @@ export class WorkCallback {
         )) ||
       (name === 'read-item-deliveries' && sameItem) ||
       (name === 'read-delivery' &&
-        (input.result_id === event.resultId || (review && input.result_id === review.resultId)))
+        (input.result_id === event.resultId ||
+          (review && input.result_id === review.resultId) ||
+          (typeof input.result_id === 'string' && revisions?.has(input.result_id))))
     )
       return 'read';
     if (
       event.ruleId &&
+      !revisions &&
       item.stage === 'review' &&
       result.status === 'done' &&
       sameItem &&
@@ -183,10 +231,10 @@ export class WorkCallback {
 
 export class WorkCallbacks {
   private active = new Map<string, WorkCallback>();
-  register(owner: WorkEndpoint, event: Event) {
+  register(owner: WorkEndpoint, event: Event, id: string = randomUUID()) {
     const now = Date.now();
     for (const [id, row] of this.active) if (row.expires <= now) this.active.delete(id);
-    const id = randomUUID();
+    if (this.active.has(id)) return id;
     this.active.set(id, new WorkCallback(owner, event, now + 15 * 60 * 1000));
     return id;
   }

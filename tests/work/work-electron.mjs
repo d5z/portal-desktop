@@ -3213,6 +3213,7 @@ workTest: try {
   assert.equal(await reportLink.getByRole('img',{name:'内置 Subagent',exact:true}).getAttribute('data-executor'),'internal');
   await reportLink.click();
   await page.getByText('反馈整理完成',{exact:true}).waitFor();
+  const themedBubbles=await page.locator(':root[data-dialogue-theme] [data-chat-layout="bubble"] .chat-message-body').count()>0;
   for (const [label, rich] of [['你的消息',false],['Subagent 的消息',true]]) {
     const bubble = page.getByLabel(label,{exact:true}).locator('.chat-message-body');
     assert.deepEqual(await bubble.evaluate((element, rich) => {
@@ -3223,7 +3224,12 @@ workTest: try {
         usesReadingSize: parseFloat(style.fontSize) === size,
         usesChatLineHeight: Math.abs(parseFloat(style.lineHeight) - size * (rich ? 1.6 : 1.5)) < 0.01,
       };
-    }, rich), {radius:'22px',padding:'10px 16px',maxWidth:'70%',usesReadingSize:true,usesChatLineHeight:true});
+    }, rich), {
+      radius:themedBubbles?'20px':'22px',
+      padding:themedBubbles&&rich?'14px 18px 16px':'10px 16px',
+      maxWidth:themedBubbles?(rich?'100%':'86%'):'70%',
+      usesReadingSize:true,usesChatLineHeight:true,
+    });
   }
   const chevron=page.locator('.run-chevron svg').first();
   assert.equal(await chevron.evaluate(el=>el.getBoundingClientRect().width),16);
@@ -4243,7 +4249,7 @@ workTest: try {
   const deletion=page.waitForResponse(response=>response.url()===`beings://desktop/api/work/items/${createdItem.id}`&&response.request().method()==='DELETE');
   await confirmDelete.getByRole('button',{name:'删除 1 条本机记录',exact:true}).click();
   const deleted=await deletion;
-  assert.equal(deleted.status(),200);
+  assert.equal(deleted.status(),200,await deleted.text());
   assert.equal(deleted.request().postData(),null);
   assert.match(deleted.headers()['content-type'],/^application\/json/);
   assert.deepEqual(await deleted.json(),{id:createdItem.id});

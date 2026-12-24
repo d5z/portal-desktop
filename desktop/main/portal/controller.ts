@@ -168,7 +168,7 @@ export async function createPortalController(options: {
       else await background.unload(target.service!);
     },
   });
-  const startClientPortal = async (replacing = false, restart = false) => {
+  const startClientPortal = async (replacing = false, restart = false, restoredConfig = false) => {
     const connection = store.connection;
     if (!connection) throw new Error(t('connectFirst'));
     if (connection.homeAccountId) {
@@ -207,7 +207,7 @@ export async function createPortalController(options: {
         (service.generatedConfig ||
           (path.dirname(path.dirname(configPath)) === background.runtimeDirectory &&
             path.basename(configPath) === 'portal.toml')));
-    if (ownsGeneratedConfig) {
+    if (ownsGeneratedConfig && !restoredConfig) {
       try {
         subagentChanged = await syncSubagentModel(
           directory,
@@ -343,7 +343,8 @@ export async function createPortalController(options: {
       await store.save(store.settings, true, connection);
     };
     let configBackup: { path: string; contents: string | null } | undefined;
-    let workspaceWritten = false,
+    let rotatedDirect = false,
+      workspaceWritten = false,
       modelWritten = false,
       restartAttempted = false;
     let resumeService: BackgroundPortal['installedService'] = null;
@@ -356,9 +357,10 @@ export async function createPortalController(options: {
       }
       // A credential rotation can select a new root even when the input path
       // was unchanged. Stage it while the previous connection is still current.
-      await store.save(input, false, undefined, async () => {
+      await store.save(input, false, undefined, async (moved) => {
         releaseWork = await options.pauseWork?.();
-        changesWorkspace = true;
+        rotatedDirect = true;
+        changesWorkspace = moved;
         if (options.migrateWork) await store.resumeWorkspaceChange(options.migrateWork);
         store.stageWorkspace();
       });
@@ -413,7 +415,7 @@ export async function createPortalController(options: {
           await options.checkWorkMigration?.(connection.endpoint, from, to);
         }
       }
-      if (changesModel || changesWorkspace) {
+      if (changesModel || changesWorkspace || (rotatedDirect && store.managedPortalConfig)) {
         const file = store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
         const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
@@ -468,7 +470,11 @@ export async function createPortalController(options: {
         };
         // The settings transaction owns the TOML. Keep the old job stopped
         // until either the candidate is ready or the old TOML is back in place.
-        if (configBackup && background.installedService && (await background.refresh()).enabled) {
+        if (
+          (configBackup || rotatedDirect) &&
+          background.installedService &&
+          (await background.refresh()).enabled
+        ) {
           resumeService = background.installedService;
           await background.disable();
         }
@@ -484,7 +490,7 @@ export async function createPortalController(options: {
         await startClientPortal(replacing, true);
       });
       await publishCurrentPortal();
-      if (changesWorkspace && previousConnection) {
+      if ((changesWorkspace || rotatedDirect) && previousConnection) {
         if (!started) throw new Error(t('startupPaused'));
         await commit(connection);
       }
@@ -526,7 +532,8 @@ export async function createPortalController(options: {
       );
       if (
         configBackup &&
-        (workspaceWritten ||
+        ((rotatedDirect && restartAttempted) ||
+          workspaceWritten ||
           (changesWorkspace && configBackup.contents === null) ||
           modelWritten ||
           input.subagentEnabled !== undefined)
@@ -549,12 +556,12 @@ export async function createPortalController(options: {
         restartAttempted &&
         previousPortalRunning &&
         previousConnection &&
-        (previousConnection.homeAccountId || change)
+        (previousConnection.homeAccountId || change || (rotatedDirect && !resumeService))
       ) {
         try {
           if (previousConnection.homeAccountId)
             await launchHomePortal(previousConnection, !!configBackup?.contents);
-          else await startClientPortal(false, true);
+          else await startClientPortal(false, true, rotatedDirect && !!configBackup?.contents);
           if (await takeover.clearRuntimeFailure(previousConnection)) startupNotice = undefined;
         } catch (restoreError) {
           errorLog.report('subagent-model-rollback', restoreError);
@@ -566,7 +573,7 @@ export async function createPortalController(options: {
       }
       throw error;
     } finally {
-      if (changesWorkspace && previousConnection) store.endWorkspaceChange();
+      if ((changesWorkspace || rotatedDirect) && previousConnection) store.endWorkspaceChange();
       releaseWork?.();
       if (committedEndpoint) options.workspaceChanged?.(committedEndpoint);
     }

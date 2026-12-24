@@ -77,6 +77,7 @@ export interface WorkData {
   nativeSessionIds?: string[];
   // Historical import choices are never live session membership.
   archivedTaskIds?: string[];
+  archivedProjectIds?: string[];
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];
   since: number;

@@ -115,6 +115,8 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   assert.notEqual(separate.settings.workspace,workspace);
   await page.getByText(/上一个直连身份的项目/).waitFor();
   await page.getByRole('button',{name:'取消',exact:true}).click();
+  await page.getByText(/更早直连身份的项目/).waitFor();
+  await page.getByRole('button',{name:'取消',exact:true}).click();
   page=await restart();
   await waitForChatReady(page);
   const loaded=await page.evaluate(()=>window.beings.snapshot());

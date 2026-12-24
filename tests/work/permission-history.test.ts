@@ -1,3 +1,4 @@
+import {deletionPlan} from '../../desktop/shared/work/deletion';
 import {publishResults} from '../../desktop/main/work/runs/callbacks';
 import {initializeLocale,getLocale} from '../../desktop/shared/i18n';
 import {randomUUID} from 'node:crypto';
@@ -53,7 +54,8 @@ it('claims history once without carrying grants, pending launches, callback retr
  expect(data.items[1].executionDirectory).toBeUndefined();
  expect(await ctx.projects.permitsWorkdir(endpoint,root)).toBe(false);
  expect((await ctx.projects.list(endpoint))[0].rules).toBeUndefined();
- expect(await ctx.imports.read(endpoint)).toEqual({projectIds:['project'],taskIds:[]});
+ expect(await ctx.imports.read(endpoint)).toEqual({projectIds:[],taskIds:[]});
+ expect(data.archivedProjectIds).toEqual(['project']);
  expect(data.archivedTaskIds).toEqual(['task']);
  expect(JSON.parse(await readFile(file,'utf8'))).toEqual(old);
  const from=path.join(root,'items',workStorageKey(endpoint,'one')+'.json');
@@ -377,4 +379,101 @@ it('waits for the matching receipt before review-start and rechecks the owner on
     }
     expect(execute).toHaveBeenCalledOnce();
   } finally {await rm(root,{recursive:true,force:true})}
+});
+
+it('reviews only ambiguous old import links and never removes independently owned runs',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'work-links-'));
+ try{
+ const endpoint='https://example.org/link',subject='new';
+ const current=()=>({endpoint,directory:root,subject,pid:1});
+ const ctx=new WorkState(new WorkNetwork(()=>'',current,fetch,root),current,fetch,root,subject);
+ const file=(folder:string,owner?:string)=>path.join(root,folder,workStorageKey(endpoint,owner)+'.json');
+ const archive='agent_archive',keep='agent_keep',own='agent_own',active='agent_active';
+ const selection={taskIds:[archive,keep,own,active],projectIds:['shared']};
+ const data={items:[{id:'old',runIds:[archive,own],runRoots:{[archive]:archive,[own]:own}}],results:[{id:'turn',taskId:archive}],pending:[],since:1};
+ await writeWorkJson(file('history-claims'),{subject,complete:true});
+ await writeWorkJson(file('items'),data);
+ await writeWorkJson(file('items',subject),{...data,nativeSessionIds:[own],pending:[{taskId:active}]});
+ await writeWorkJson(file('imports'),selection);
+ const before={...selection,projectIds:['shared','mine']};
+ await writeWorkJson(file('imports',subject),before);
+ const claim=(review:NonNullable<Parameters<typeof claimHistory>[7]>)=>claimHistory(ctx,endpoint,endpoint,async()=>false,()=>{},undefined,undefined,review);
+ await claim(async(_,id)=>id===archive?'archive':'cancel');
+ expect(await ctx.imports.read(endpoint)).toEqual(before);
+ expect((await ctx.items.read(endpoint)).items[0].runIds).toEqual([archive,own]);
+ const answers:string[]=[];
+ const choose=async(_:string,id:string)=>{answers.push(id);return id===keep?'keep' as const:'archive' as const};
+ await claim(choose);
+ await claim(choose);
+ expect(answers).toEqual([archive,keep,'shared']);
+ expect(await ctx.imports.read(endpoint)).toEqual({taskIds:[keep,own,active],projectIds:['mine']});
+ const after=await ctx.items.read(endpoint);
+ expect(after.items[0]).toMatchObject({runIds:[own],archivedRunIds:[archive],runRoots:{[own]:own}});
+ expect(after.items[0].runRoots?.[archive]).toBeUndefined();
+ expect(after.results[0].archivedSession).toBe(true);
+ expect(after.archivedProjectIds).toEqual(['shared']);
+ expect(JSON.parse(await readFile(file('items'),'utf8'))).toEqual(data);
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+
+it('displays an imported project without its directory until explicitly selected',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'archived-project-'));
+ try{
+ const endpoint='https://example.org/project',subject='new',id='project';
+ const current=()=>({endpoint,directory:root,subject,pid:1});
+ const host=new WorkNetwork(()=>'',current,fetch,root);
+ const file=(owner:string)=>path.join(root,'imports',workStorageKey(endpoint,owner)+'.json');
+ const selection={taskIds:[],projectIds:[id]};
+ await writeWorkJson(file('old'),selection);
+ host.readTasks=async()=>({endpoint,tasks:[]} as any);
+ host.bridge={snapshot:async()=>({tasks:[],projects:[{id,name:'example',directory:root,createdAt:1,executor:'codex'}]})} as any;
+ await host.recoverHistory(async()=>true,async()=>undefined,'old');
+ const project=async()=>(await host.snapshot()).projects.find(row=>row.id===id);
+ expect(await project()).toMatchObject({id,name:'example',directory:''});
+ await writeWorkJson(file(subject),selection);
+ expect(await project()).toMatchObject({id,directory:root});
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+
+it('binds engine completion to its current identity, scene, terminal result and exact group',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'work-completion-'));
+ try{
+ const endpoint='https://example.org/internal',subject='new',taskId='sub_task',scene='s';
+ let owner={endpoint,directory:root,subject,pid:1};
+ const host=new WorkNetwork(()=>'',()=>owner,fetch,root);
+ const file=path.join(root,'items',workStorageKey(endpoint,subject)+'.json');
+ const data={items:[{id:'parent',runGroups:[{id:'group',launchId:'launch',runs:[{itemId:'child'}]}]},{id:'child',parentId:'parent',launches:[{id:'launch',taskId}],executions:[{resultId:taskId,taskId}]}],results:[{id:taskId,taskId,workItemId:'child',sceneId:scene,status:'done',executor:'internal',internalCallback:'sent'}],pending:[],since:1};
+ await writeWorkJson(file,data);
+ const id=randomUUID();
+ await expect(host.bindCompletion(id,scene,{taskId,subject:'wrong'})).rejects.toThrow();
+ await expect(host.bindCompletion(id,'other',{taskId,subject})).rejects.toThrow();
+ await host.bindCompletion(id,scene,{taskId,subject});
+ const scope=host.callbackSubmission(id,scene)!;
+ const check=(name:string,input:Record<string,string>)=>scope.authorize(data as any,reviewedWorkCommand(name,input));
+ expect(check('read-run-log',{task_id:taskId})).toBe('read');
+ expect(check('read-run-log',{task_id:'sub_other'})).toBeUndefined();
+ expect(check('read-run-group',{item_id:'parent',request_id:'group'})).toBe('read');
+ expect(check('read-run-group',{item_id:'parent',request_id:'other'})).toBeUndefined();
+ expect(check('accept',{item_id:'child',result_id:taskId})).toBeUndefined();
+ data.results[0].internalCallback='suppressed';
+ await writeWorkJson(file,data);
+ const reloaded=new WorkNetwork(()=>'',()=>owner,fetch,root);
+ await expect(reloaded.bindCompletion(randomUUID(),scene,{taskId,subject})).rejects.toThrow();
+ owner={...owner,subject:'other'};
+ expect(host.callbackSubmission(id,scene)).toBeUndefined();
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+
+it('compares deletion consent against stored deliveries even when the view decorates them',()=>{
+ const item={id:'task',title:'result',parentId:'',runIds:['run'],executions:[{resultId:'report',files:[{name:'output',path:'file',sha256:'original'}]}]};
+ const source={items:[item],projects:[],approvalRevision:'initial',connectionRevision:'first'};
+ const version=(input:unknown)=>deletionPlan({kind:'item',id:item.id,cascade:false},input as any)!.version;
+ const view=structuredClone(source);
+ Object.assign(view.items[0],{latestCallback:'sent',reason:'display'});
+ Object.assign(view.items[0].executions[0].files[0],{snapshotUrl:'beings://preview'});
+ expect(version(view)).toBe(version(source));
+ expect(version({...view,approvalRevision:'next'})).not.toBe(version(source));
+ expect(version({...view,connectionRevision:'next'})).not.toBe(version(source));
+ view.items[0].executions[0].files[0].sha256='changed';
+ expect(version(view)).not.toBe(version(source));
 });

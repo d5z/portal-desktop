@@ -489,6 +489,7 @@ it('polls live status and separates repeated edits and unkeyed calls from identi
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-receipts-'));
   const owner = { endpoint: 'being', subject: 'owner', directory };
   const ctx = {
+    projects: { list: async () => [] },
     items: { read: async () => ({ items: [{ id: 'work_1' }] }) },
     host: { readTasks: async () => ({ endpoint: owner.endpoint, tasks: [{ id: 'sub_1' }] }) },
   } as unknown as WorkState;
@@ -516,6 +517,22 @@ it('polls live status and separates repeated edits and unkeyed calls from identi
       'send {"task_id":"sub_1","message":"test"}',
       'steer {"task_id":"sub_1","message":"test"}',
     ]) expect(await run(command)).not.toBe(await run(command));
+    for (const operation of ['imports', 'set-imports {"taskIds":[],"projectIds":[]}', 'set-agent {"agent_id":"executor","enabled":true}']) {
+      expect(await run(operation)).not.toBe(await run(operation));
+    }
+    for(const operation of [
+      (value:boolean)=>'set-agent '+JSON.stringify({agent_id:'executor',enabled:value}),
+      (value:boolean)=>'set-imports '+JSON.stringify({taskIds:[],projectIds:[value?'first':'other']}),
+    ]){
+      const first=await run(operation(true));
+      await run(operation(false));
+      expect(await run(operation(true))).not.toBe(first);
+    }
+    const launch = 'run {"item_id":"work_1","request_id":"job"}';
+    const states = ['starting', 'queued', 'unconfirmed', 'started'];
+    const request = () => permissions.run(owner, 'scene', launch, review, ctx,
+      async () => JSON.stringify({status: states.shift()}));
+    for (const status of [...states, 'started']) expect(JSON.parse(await request()).status).toBe(status);
     const identified = 'send {"task_id":"sub_1","message":"test","request_id":"one"}';
     expect(await run(identified)).toBe(await run(identified));
   } finally {

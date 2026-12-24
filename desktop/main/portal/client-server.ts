@@ -137,6 +137,12 @@ export class ClientCommandServer {
               typeof submission?.id !== 'string' ||
               !submission.id ||
               typeof submission.manual !== 'boolean' ||
+              (submission.completion !== undefined &&
+                (submission.manual ||
+                  typeof submission.completion?.taskId !== 'string' ||
+                  !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(submission.completion.taskId) ||
+                  typeof submission.completion.subject !== 'string' ||
+                  !submission.completion.subject)) ||
               typeof submission.summary !== 'string' ||
               !submission.summary.trim() ||
               Array.from(submission.summary).length > 160)) ||

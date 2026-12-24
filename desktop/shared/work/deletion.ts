@@ -60,7 +60,8 @@ export function deletionPlan(
   for (const item of children) describe(t('moveChildRecord'), item.title, item.id);
   for (const item of dependents) describe(t('missingPrerequisite'), item.title, item.id);
 
-  // Snapshot-only blocker text is not part of the stored task.
+  // The snapshot decorates stored tasks with blocker text, callback state and preview URLs.
+  // Preserve the actual delivery files, their digests and all approval revisions.
   const affected = [...new Set([...members, ...removed, ...unlinked, ...children, ...dependents])];
   const version = JSON.stringify([
     source.connectionRevision,
@@ -70,7 +71,15 @@ export function deletionPlan(
     cascade,
     goal,
     projects,
-    affected.map((item) => ({ ...item, reason: undefined })),
+    affected.map((item) => ({
+      ...item,
+      reason: undefined,
+      latestCallback: undefined,
+      executions: item.executions?.map((run) => ({
+        ...run,
+        files: run.files?.map((file) => ({ ...file, snapshotUrl: undefined })),
+      })),
+    })),
   ]);
   return {
     goal,

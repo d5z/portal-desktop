@@ -1,5 +1,5 @@
-import { WorkCallbacks } from './callback-scope';
-import { claimHistory } from './legacy';
+import { WorkCallbacks, notificationGroup } from './callback-scope';
+import { claimHistory, type ReviewHistoryLink } from './legacy';
 import { realpath } from 'node:fs/promises';
 import { WorkPermissions, type WorkReview, type SandboxRequest } from './permissions';
 import { t } from '../locales/work';
@@ -87,6 +87,53 @@ export class WorkNetwork {
   readonly callbacks = new WorkCallbacks();
   callbackSubmission(id: string, scene: string) {
     return this.callbacks.resolve(id, scene, (owner) => this.isCurrentRuntime(owner));
+  }
+  // Only the authenticated engine can supply this metadata. The ledger may
+  // still be one poll behind the notification. Collect without publishing.
+  async bindCompletion(id: string, scene: string, completion: { taskId: string; subject: string }) {
+    const ctx = this.state;
+    const owner = ctx.current();
+    if (
+      !owner.endpoint ||
+      !owner.subject ||
+      owner.subject !== completion.subject ||
+      this.workspacePaused
+    )
+      throw new AgentError(t('connectionChanged'), 409);
+    const { taskId } = completion;
+    let data = await ctx.items.read(owner.endpoint);
+    if (!data.results.some((row) => row.id === taskId)) {
+      await runResultPhase(ctx, owner, 'collect');
+      data = await ctx.items.readAfterWrites(owner.endpoint);
+    }
+    const result = data.results.find((row) => row.id === taskId && row.taskId === taskId);
+    if (
+      !result ||
+      result.sceneId !== scene ||
+      result.executor !== 'internal' ||
+      result.status === 'cancelled' ||
+      result.internalCallback === 'suppressed' ||
+      result.archivedSession ||
+      result.deferCallback ||
+      ctx !== this.state ||
+      this.workspacePaused ||
+      !this.isCurrentRuntime(owner)
+    )
+      throw new AgentError(t('connectionChanged'), 409);
+    this.callbacks.register(
+      owner,
+      {
+        notification: true,
+        scene,
+        taskId,
+        resultId: result.id,
+        group: notificationGroup(data.items, result),
+      },
+      id,
+    );
+    const scope = this.callbackSubmission(id, scene);
+    if (!scope || !('notification' in scope.event) || scope.event.taskId !== taskId)
+      throw new AgentError(t('connectionChanged'), 409);
   }
   bridge?: AgentBridge;
   internalExecutionEnabled?: () => Promise<boolean>;
@@ -423,11 +470,13 @@ export class WorkNetwork {
 
   private historyChecks = new Set<string>();
   async recoverHistory(
-    confirm: (ledger: boolean, rotated: boolean) => Promise<boolean>,
+    confirm: (ledger: boolean, rotated: boolean, position: number) => Promise<boolean>,
     legacyTasks: (
       source?: string,
     ) => Promise<{ directory: string; tasks: SceneTask[] } | undefined>,
     previousSubject?: string,
+    earlierSubjects: string[] = [],
+    reviewLink?: ReviewHistoryLink,
   ) {
     const ctx = this.state;
     const owner = ctx.current();
@@ -441,18 +490,21 @@ export class WorkNetwork {
     if (this.historyChecks.has(key)) return;
     this.historyChecks.add(key);
     try {
-      const sources =
-        previousSubject && previousSubject !== subject ? [undefined, previousSubject] : [undefined];
+      const sources = new Set([undefined, previousSubject, ...earlierSubjects]);
+      sources.delete(subject);
+      let position = 0;
       for (const from of sources) {
+        if (from) position++;
         check();
         await claimHistory(
           ctx,
           endpoint,
           endpoint,
-          () => confirm(false, !!from),
+          () => confirm(false, !!from, position),
           check,
           undefined,
           from,
+          reviewLink,
         );
         check();
         const source = await legacyTasks(from);
@@ -462,7 +514,7 @@ export class WorkNetwork {
             ctx,
             endpoint,
             JSON.stringify(['ledger', source.directory, ...(from ? [endpoint] : [])]),
-            () => confirm(true, !!from),
+            () => confirm(true, !!from, position),
             check,
             source.tasks,
             from,

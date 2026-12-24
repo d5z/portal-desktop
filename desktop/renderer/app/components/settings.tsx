@@ -562,6 +562,12 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             >
               {open && activeTab === 'work-agents' && (
                 <WorkAgentSettings
+                  key={JSON.stringify([
+                    app.snapshot?.deliveryScope,
+                    app.snapshot?.settings.endpoint,
+                    app.snapshot?.settings.being,
+                    app.snapshot?.portal.pid,
+                  ])}
                   app={app}
                   selected={executor}
                   onSelect={setExecutor}

@@ -251,6 +251,36 @@ it('rejects a supplement if acceptance commits while its file is being archived'
   expect(await f.get(item)).toMatchObject({ stage: 'done', artifacts: [], executions: [first] });
 });
 
+it.each([false, true])('keeps the original invitation read-only after supplements (review started: %s)', async (started) => {
+  const { f, item, base, extra } = await report();
+  await f.api(base + '/automation', { scene_id: f.scene, handoff: { executor: 'being', instruction: 'Review' } });
+  await f.run(item);
+  await f.finish('Report ready');
+  const before = workLatestDelivery(await f.get(item))!;
+  const old = f.network.callbackSubmission(f.submissions[0], f.scene)!;
+  if (started) await f.api(base + '/review-start', {resultId:before.resultId, expectedVersion:1});
+  await f.api(base + '/artifacts', {value:extra});
+  await writeFile(extra, 'TWO');
+  await f.api(base + '/artifacts', {value:extra});
+  await f.network.collectResults();
+  await f.network.collectResults();
+  const current = workLatestDelivery(await f.get(item))!;
+  const data = await f.ledger();
+  const query = reviewedWorkCommand('read-delivery', {result_id:current.resultId});
+  expect(old.authorize(data, query)).toBe('read');
+  const accept = (resultId: string) => reviewedWorkCommand('accept', {item_id:item.id,resultId});
+  expect(old.authorize(data, accept(before.resultId))).toBeUndefined();
+  expect(old.authorize(data, accept(current.resultId))).toBeUndefined();
+  expect(f.callbacks).toHaveLength(started ? 1 : 2);
+  if (!started) {
+    expect(f.callbacks[1].event_id).toBe(current.resultId + ':workflow');
+    const fresh=f.network.callbackSubmission(f.submissions[1], f.scene)!;
+    expect(fresh.authorize(data,accept(current.resultId))).toBe('review');
+  }
+  data.items.find(row=>row.id===item.id)!.executions!.at(-1)!.supplementOf='other';
+  expect(old.authorize(data,query)).toBeUndefined();
+});
+
 it('keeps a late Being acknowledgement on the old version without sending a duplicate event', async () => {
   const { f, item, base, extra } = await report();
   await f.api(base + '/automation', {

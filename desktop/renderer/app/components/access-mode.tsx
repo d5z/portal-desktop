@@ -1,12 +1,5 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { AccessModeContext as Mode } from '../../shared/hooks/access-mode';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DeviceNotices } from '../../shared/components/device-permission-notice';
 import type { AccessMode, StopReport } from '../../../shared/security';
 import { t } from '../../locales/app';
@@ -17,14 +10,6 @@ import type { AppModel } from '../models/app';
 import styles from './access-mode.module.scss';
 
 type Change = { current: AccessMode; approval?: string };
-interface ModeState {
-  current?: AccessMode;
-  busy: boolean;
-  unavailable: boolean;
-  change(full: boolean, approval?: string): void;
-}
-const Mode = createContext<ModeState | null>(null);
-
 export function stopFeedback(notice: string, report?: StopReport | void) {
   return [
     notice,

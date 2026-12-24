@@ -126,7 +126,7 @@ export const PortalConfiguration = memo(function PortalConfiguration({
                 <button
                   type="button"
                   data-pick="workspace"
-                  disabled={!app.api.selectWorkspace || !app.hasToken}
+                  disabled={imported || !app.api.selectWorkspace || !app.hasToken}
                   onClick={() =>
                     void app.run(async () => {
                       const revision = app.connectionFormRevision;

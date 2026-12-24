@@ -614,6 +614,16 @@ export class WorkPermissions {
     let fullAccess = false;
     let mutation = false;
     let receipt: string | undefined;
+    const remember = (text: string) => {
+      if (!receipt || text === JSON.stringify({ cancelled: true })) return;
+      // The launch/request ledger, not a cached intermediate reply, owns progress and retries.
+      if (text.startsWith('{')) {
+        const result = JSON.parse(text);
+        if (['pending', 'starting', 'queued', 'unconfirmed', 'unknown'].includes(result.status))
+          return;
+      }
+      decisions.receipts.set(receipt, text);
+    };
     if (typeof command !== 'string') {
       operation = 'sandbox';
       target = sandboxDescription(command.boundary);
@@ -627,7 +637,7 @@ export class WorkPermissions {
       fullAccess =
         trusted && policy.kind === 'action' && !!review.fullAccess && !review.workflowOnly;
       mutation = policy.kind !== 'read' && policy.kind !== 'directory';
-      if (policy.kind === 'impact' || (policy.kind === 'action' && policy.replayable))
+      if ((policy.kind === 'impact' || policy.kind === 'action') && policy.replayable)
         receipt = key(command);
       const previous = receipt ? decisions.receipts.get(receipt) : undefined;
       if (!review.workflowOnly && previous !== undefined) return previous;
@@ -684,7 +694,7 @@ export class WorkPermissions {
           }));
         check();
         const cancelled = text === JSON.stringify({ cancelled: true });
-        if (receipt && !cancelled && previous === undefined) decisions.receipts.set(receipt, text);
+        if (previous === undefined) remember(text);
         if (!review.workflowOnly) return text;
         return JSON.stringify(
           cancelled ? { denied: true } : { text, confirmed: confirmed || undefined },
@@ -844,7 +854,7 @@ export class WorkPermissions {
     }
     const text = await execute(command);
     check();
-    if (receipt) decisions.receipts.set(receipt, text);
+    remember(text);
     if (
       !mutation &&
       grantId &&

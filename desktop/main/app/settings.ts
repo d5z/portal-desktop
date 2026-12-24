@@ -76,7 +76,7 @@ async function workspaceIdentity(folder: string) {
 }
 
 export class SettingsStore {
-  confirmWorkspaceReuse?: (folder: string) => Promise<boolean>;
+  confirmWorkspaceReuse?: (folder: string, external: boolean) => Promise<boolean>;
   private workspaceChange?: { id: string; subject: string; path: string; previous: Settings };
   stagePermissionWorkspace(path: string) {
     if (!this.connection || this.workspaceChange) throw new Error(t('invalidSettings'));
@@ -288,6 +288,10 @@ export class SettingsStore {
       connection.relaySecret = secrets.relaySecret || connection.token;
       if (typeof secrets.previousWorkSubject === 'string')
         connection.previousWorkSubject = secrets.previousWorkSubject;
+      if (Array.isArray(secrets.earlierWorkSubjects))
+        connection.earlierWorkSubjects = secrets.earlierWorkSubjects.filter(
+          (id: unknown) => typeof id === 'string' && id,
+        );
       if (secrets.sharedWorkspace) connection.sharedWorkspace = secrets.sharedWorkspace;
     }
     const settings: Settings = {
@@ -432,7 +436,7 @@ export class SettingsStore {
     input: SaveSettings,
     persist = true,
     candidate?: Connection,
-    beforeIdentityWorkspace?: () => Promise<void>,
+    beforeIdentityWorkspace?: (moved: boolean) => Promise<void>,
   ) {
     if (!input || typeof input !== 'object') throw new Error(t('invalidSettings'));
     const connection = candidate ?? this.resolveConnection(input);
@@ -447,24 +451,34 @@ export class SettingsStore {
       !connection.homeAccountId &&
       !!input.connectionLink?.trim() &&
       previous.endpoint === connection.endpoint;
-    if (directChange) connection.previousWorkSubject = permissionSubject(previous);
-    else if (!newSubject && previous?.previousWorkSubject)
+    if (directChange) {
+      connection.previousWorkSubject = permissionSubject(previous);
+      const current = permissionSubject(connection);
+      connection.earlierWorkSubjects = [
+        ...new Set([previous.previousWorkSubject, ...(previous.earlierWorkSubjects ?? [])]),
+      ].filter(
+        (id): id is string => !!id && id !== current && id !== connection.previousWorkSubject,
+      );
+    } else if (!newSubject && previous?.previousWorkSubject) {
       connection.previousWorkSubject = previous.previousWorkSubject;
+      connection.earlierWorkSubjects = previous.earlierWorkSubjects;
+    }
     let reuse = false;
     if (
       directChange &&
       input.workspace &&
       input.workspace === this.settings.workspace &&
-      this.managedPortalConfig &&
       input.portalConfigPath === this.settings.portalConfigPath &&
-      this.confirmWorkspaceReuse
+      (this.confirmWorkspaceReuse || !this.managedPortalConfig)
     ) {
       const before = await workspaceIdentity(input.workspace).catch(
         (error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;
         },
       );
-      reuse = await this.confirmWorkspaceReuse(before?.path ?? input.workspace);
+      const external = !this.managedPortalConfig;
+      reuse = !!(await this.confirmWorkspaceReuse?.(before?.path ?? input.workspace, external));
+      if (external && !reuse) throw new Error(t('externalCredentialChange'));
       if (previous !== this.savedConnection || input.workspace !== this.settings.workspace)
         throw new Error(t('workspaceChanged'));
       if (reuse) {
@@ -535,12 +549,10 @@ export class SettingsStore {
     }
     if (
       directChange &&
-      initial &&
-      workspace !== this.settings.workspace &&
-      this.managedPortalConfig &&
+      input.workspace === this.settings.workspace &&
       input.portalConfigPath === this.settings.portalConfigPath
     ) {
-      await beforeIdentityWorkspace?.();
+      await beforeIdentityWorkspace?.(workspace !== this.settings.workspace);
       if (previous !== this.savedConnection) throw new Error(t('workspaceChanged'));
     }
     if (newSubject)
@@ -600,6 +612,7 @@ export class SettingsStore {
                 directLoom: this.directLoom,
                 sharedWorkspace: connection.sharedWorkspace,
                 previousWorkSubject: connection.previousWorkSubject,
+                earlierWorkSubjects: connection.earlierWorkSubjects,
               },
         ),
       )

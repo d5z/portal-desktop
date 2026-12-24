@@ -61,11 +61,26 @@ async function fixture(contents?: string, installed = false, run?: Command) {
     window: () => null, isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: changed,
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
   });
-  return { controller, store, file, start, stop, ready, changed, background, migrateWork, checkWorkMigration };
+  return { controller, store, file, portal, start, stop, ready, changed, background, migrateWork, checkWorkMigration };
 }
 
 const original = '[subagent]\nenabled=true\nmodel_source="custom"\n[subagent.model]\nprovider="openai"\nmodel="old-model"\napi_key="old-key"\n';
 const custom = { provider: 'openai', model: 'new-model', api_key: 'new-key', thinking: 'off' };
+
+it('restarts the previous foreground identity after a same-folder rotation fails',async()=>{
+ const {controller,store,portal,file,start,ready}=await fixture(original);
+ const previous={...store.settings};
+ const token=store.connection!.token;
+ vi.spyOn(portal,'managing','get').mockReturnValue(true);
+ store.confirmWorkspaceReuse=async()=>true;
+ ready.mockRejectedValueOnce(new Error('candidate failed'));
+ await expect(controller.save({...previous,connectionLink:'https://example.org/alice/?token=rotated'})).rejects.toThrow('candidate failed');
+ expect(store.connection!.token).toBe(token);
+ expect(store.settings).toEqual(previous);
+ expect(start).toHaveBeenCalledTimes(2);
+ expect(start.mock.calls.at(-1)?.[1].token).toBe(token);
+ expect(await readFile(file,'utf8')).toBe(original);
+});
 
 it.each([original, undefined])('rolls back the model file if readiness fails (previous=%s)', async contents => {
   const { controller, store, file, ready, changed } = await fixture(contents);
@@ -84,6 +99,7 @@ it.each([original, undefined])('rolls back the model file if readiness fails (pr
 
 it.each([
   { subagentEnabled: true }, { subagentSetup: custom },
+  {connectionLink:'https://example.org/alice/?token=rotated'},
 ])('resumes the legacy job with its original TOML after a failed settings migration (%o)', async input => {
   const contents = original.replace('enabled=true', 'enabled=false');
   let loaded = false;
@@ -101,6 +117,7 @@ it.each([
     return '';
   };
   const { controller, store, file, background } = await fixture(contents, true, run);
+  store.confirmWorkspaceReuse=async()=>true;
   await store.save({ ...store.settings, backgroundEnabled: true });
   const ready = vi.spyOn(background, 'waitReady').mockImplementation(async service => { await background.refresh(service); });
   await background.enable(store.settings, store.connection!);

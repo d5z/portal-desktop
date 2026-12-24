@@ -9,7 +9,12 @@ export interface InvocationContext {
   readonly endpoint: string;
   readonly sceneId?: string;
   readonly taskId?: string;
-  readonly submission?: { id: string; summary: string; manual: boolean };
+  readonly submission?: {
+    id: string;
+    summary: string;
+    manual: boolean;
+    completion?: { taskId: string; subject: string };
+  };
   readonly generation: number;
   readonly signal: AbortSignal;
   readonly caller: 'heart' | 'subagent';

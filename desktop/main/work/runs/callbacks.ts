@@ -1,3 +1,4 @@
+import { notificationGroup } from '../callback-scope';
 import { beingReviewPrompt } from '../prompts';
 import { t } from '../../locales/work';
 import { createHash } from 'node:crypto';
@@ -179,8 +180,8 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       if (workRunQuestions(item).length) return [];
       const run = item.executions?.at(-1);
       if (!run || run.status === 'cancelled') return [];
-      // Portal accepts only one workflow event per built-in run. A supplement can
-      // join an unsent request, but it cannot inherit or resend an earlier review.
+      // A started review never transfers to a supplement. An explicitly
+      // rearmed invitation gets its own event and a fresh result binding.
       if (run.supplementOf && !workReviewing(item)) return [];
       if (
         run.status === 'done'
@@ -215,7 +216,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             summary,
             id:
               worker.executor === 'internal'
-                ? worker.taskId + ':workflow'
+                ? worker.id + ':workflow'
                 : worker.id + ':being-review',
           },
           reviewTaskId: undefined,
@@ -234,22 +235,12 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
     group?: { parentId: string; requestId: string; childId: string };
   }[] = [
     ...scheduled.map((result) => {
-      const child = items.find((item) => item.id === result.workItemId);
-      const parent = items.find((item) => item.id === child?.parentId);
-      const launch = child?.launches?.find((row) => row.taskId === result.taskId);
-      const group =
-        launch && parent?.runGroups?.find((row) => row.launchId === (launch.replaces || launch.id));
-      if (
-        !child ||
-        !parent ||
-        !group ||
-        child?.executions?.find((row) => row.taskId === result.taskId)?.resultId !== result.id
-      )
-        return { result };
+      const group = notificationGroup(items, result);
+      if (!group) return { result };
       // i18n-ignore: Workflow callback instructions for Being.
-      const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。按整组运行状态核对交付，关闭完成通知的子任务不会单独发送回执。`;
+      const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: group.parentId, request_id: group.requestId })}。按整组运行状态核对交付，关闭完成通知的子任务不会单独发送回执。`;
       return {
-        group: { parentId: parent.id, requestId: group.id, childId: child.id },
+        group,
         result: {
           ...result,
           summary: [result.summary.slice(-1600), hint].filter(Boolean).join('\n\n'),
