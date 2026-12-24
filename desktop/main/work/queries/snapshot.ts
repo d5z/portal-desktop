@@ -276,7 +276,9 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
   const runDirectories = new Map(
     [...snapshot.tasks, ...tasks].map((task) => [task.id, task.workdir]),
   );
+  const itemProjections: NonNullable<WorkSnapshot['itemProjections']> = {};
   const items = savedItems.map((item) => {
+    const savedDirectory = item.executionDirectory;
     const result = resultsById.get(item.executions?.at(-1)?.resultId || '');
     // Earlier ledgers first recorded a workdir when collecting the outcome.
     if (!item.executionDirectory && item.runIds.length) {
@@ -285,7 +287,6 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
       if (directory)
         item = {
           ...item,
-          inferredExecutionDirectory: true,
           executionDirectory: {
             directory,
             source: item.workspace
@@ -318,7 +319,11 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
         }),
       };
     const view = withCurrentLaunch(ctx, snapshot.endpoint, item);
-    return view === item ? item : { ...view, interruptedLaunch: true as const };
+    const inferredDirectory = !savedDirectory && !!view.executionDirectory;
+    const interruptedLaunch = view.launches !== item.launches;
+    if (inferredDirectory || interruptedLaunch)
+      itemProjections[item.id] = { inferredDirectory, interruptedLaunch };
+    return view;
   });
   const internalReady = !!snapshot.subagentReady;
   const runtime = ctx.current();
@@ -428,6 +433,7 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
     connectionRevision,
     approvalRevision,
     items,
+    itemProjections: Object.keys(itemProjections).length ? itemProjections : undefined,
     splits: workSplitViews(
       data.splits?.filter((row) => row.targetIds.length),
       savedItems,

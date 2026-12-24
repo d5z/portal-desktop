@@ -320,9 +320,6 @@ export interface WorkAssignee {
 export interface WorkItem extends WorkItemFields {
   /** Last admitted directory, retained across executor catalog cleanup. */
   executionDirectory?: WorkDirectory;
-  /** Snapshot-only projections of a missing directory or interrupted start. */
-  inferredExecutionDirectory?: true;
-  interruptedLaunch?: true;
   /** Snapshot of the most recently finished run, independent of result pagination. */
   latestCallback?: WorkResult['portalCallback'];
   /** Derived from the open blocker when reading a snapshot. */

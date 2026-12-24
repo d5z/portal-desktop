@@ -547,7 +547,7 @@ it('matches the stored deletion version for inferred directories and interrupted
     expect(interrupted.items?.[0].launches?.[0].status).toBe('unconfirmed');
     const target = { kind: 'item' as const, id, cascade: false };
     expect(deletionPlan(target, interrupted)?.version).toBe(
-      deletionPlan(target, { ...interrupted, items: [{ ...item, launches }] })?.version,
+      deletionPlan(target, { projects: [], items: [{ ...item, launches }] })?.version,
     );
     expect((await reviewedDelete(open(), interrupted, 'item', id)).status).toBe(409);
     await write({});

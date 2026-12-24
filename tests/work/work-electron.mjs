@@ -613,7 +613,7 @@ workTest: try {
       network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workI18n || workFallback ? 'full-access' : 'supervised')};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
-      network.confirmCommand=(title,detail,signal,count)=>commands.confirmOperation({title,removal:count===undefined?undefined:{kind:'work',count},message:'允许 Being 执行此事项操作？',detail,signal});
+      network.confirmCommand=(title,detail,signal,livePermissionMode,sceneId,count)=>commands.confirmOperation({title,livePermissionMode,sceneId,removal:count===undefined?undefined:{kind:'work',count},message:'允许 Being 执行此事项操作？',detail,signal});
       const registration=JSON.parse(await (await import('node:fs/promises')).readFile(${JSON.stringify(path.join(root,'.portal-client.json'))},'utf8'));
       globalThis.beingWorkCommand=async (args, sceneId='scene-main', verb='work')=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{

@@ -1,6 +1,6 @@
 import { t } from '../locales/common';
 import { workDependencyIds, type WorkItem, type WorkGoal } from './domain';
-import type { WorkProject } from './types';
+import type { WorkProject, WorkSnapshot } from './types';
 
 export type WorkDeletion = { kind: 'goal' | 'project' | 'item'; id: string; cascade: boolean };
 
@@ -14,6 +14,7 @@ export function deletionPlan(
     projects: WorkProject[];
     goals?: WorkGoal[];
     items?: WorkItem[];
+    itemProjections?: WorkSnapshot['itemProjections'];
     connectionRevision?: string;
     approvalRevision?: string;
   },
@@ -73,10 +74,10 @@ export function deletionPlan(
     projects,
     affected.map((item) => ({
       ...item,
-      inferredExecutionDirectory: undefined,
-      interruptedLaunch: undefined,
-      executionDirectory: item.inferredExecutionDirectory ? undefined : item.executionDirectory,
-      launches: item.interruptedLaunch
+      executionDirectory: source.itemProjections?.[item.id]?.inferredDirectory
+        ? undefined
+        : item.executionDirectory,
+      launches: source.itemProjections?.[item.id]?.interruptedLaunch
         ? item.launches?.map((launch, index, all) =>
             index === all.length - 1 ? { ...launch, status: 'starting' } : launch,
           )

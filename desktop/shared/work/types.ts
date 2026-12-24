@@ -28,6 +28,8 @@ export interface WorkSnapshot extends SceneTaskSnapshot {
   projects: WorkProject[];
   goals?: import('./domain').WorkGoal[];
   items?: import('./domain').WorkItem[];
+  /** Display-only changes to undo when comparing a deletion against the ledger. */
+  itemProjections?: Record<string, { inferredDirectory: boolean; interruptedLaunch: boolean }>;
   importedTaskIds?: string[];
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];
