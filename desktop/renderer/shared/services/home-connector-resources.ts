@@ -2,6 +2,9 @@ import { t } from '../locales/common';
 import { rememberConnectorImport } from './connector-workspace-store';
 import {
   connectorImport,
+  feishuBotPath,
+  botReadTools,
+  feishuBotStates,
   connectorResourceMethods,
   isWeixinAutoChannelPath,
   weixinAutoChannelStates,
@@ -48,7 +51,12 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
       if (response.ok) throw new Error(t('invalidConnectorResponse'));
     }
     if (!response.ok) {
-      const code = typeof value?.error === 'string' ? value.error : undefined;
+      const code =
+        typeof value?.error === 'string'
+          ? value.error
+          : path === feishuBotPath
+            ? value?.error?.code
+            : undefined;
       const message = path.includes('/weixin-qr')
         ? `HTTP ${response.status}${code && /^[a-zA-Z0-9_.-]{1,80}$/.test(code) ? ` · ${code}` : ''}`
         : code || t('requestFailedHttpStatus', { status: response.status });
@@ -60,6 +68,68 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
         throw new Error(t('invalidWorkspaceSaveStatusResponse'));
       rememberConnectorImport(context, parsed);
       return parsed as unknown as T;
+    }
+    if (path === feishuBotPath) {
+      if (
+        typeof value?.being_id !== 'string' ||
+        !value.being_id ||
+        !feishuBotStates.includes(value.state)
+      )
+        throw new Error(t('invalidMessagingResponse'));
+      if (value.state === 'pending') {
+        const u = new URL(value.verification_url);
+        if (
+          !['https://accounts.feishu.cn', 'https://open.feishu.cn'].includes(u.origin) ||
+          u.protocol !== 'https:' ||
+          u.username ||
+          u.password
+        )
+          throw new Error(t('invalidMessagingResponse'));
+        return { being_id: value.being_id, state: value.state, verification_url: u.href } as T;
+      }
+      const settings = value.settings;
+      if (
+        settings !== undefined &&
+        (typeof settings?.private_chat !== 'boolean' ||
+          typeof settings?.group_mention !== 'boolean' ||
+          typeof settings?.proactive !== 'boolean' ||
+          (settings.allow_other_mentions !== undefined &&
+            typeof settings.allow_other_mentions !== 'boolean') ||
+          (settings.owner_verified !== undefined && typeof settings.owner_verified !== 'boolean') ||
+          (settings.pairing_receipt !== undefined &&
+            (typeof settings.pairing_receipt !== 'string' ||
+              !/^[a-f0-9]{32}$/.test(settings.pairing_receipt))) ||
+          (settings.pairing_code !== undefined &&
+            (typeof settings.pairing_code !== 'string' ||
+              !/^[a-f0-9]{32}$/.test(settings.pairing_code))))
+      )
+        throw new Error(t('invalidMessagingResponse'));
+      const appId = value.app_id;
+      if (
+        appId !== undefined &&
+        (typeof appId !== 'string' || !/^cli_[a-zA-Z0-9_]{4,76}$/.test(appId))
+      )
+        throw new Error(t('invalidMessagingResponse'));
+      const tools = value.tools;
+      if (
+        tools !== undefined &&
+        (value.state !== 'connected' ||
+          typeof tools?.channel_id !== 'string' ||
+          !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(tools.channel_id) ||
+          (tools.installation_id != null &&
+            (typeof tools.installation_id !== 'string' ||
+              !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(tools.installation_id))) ||
+          !Array.isArray(tools.items) ||
+          tools.items.length > botReadTools.length ||
+          !tools.items.every(
+            (item: any) => botReadTools.includes(item?.tool) && typeof item.enabled === 'boolean',
+          ) ||
+          new Set(tools.items.map((item: any) => item.tool)).size !== tools.items.length ||
+          (tools.output !== undefined &&
+            (!tools.output || typeof tools.output !== 'object' || Array.isArray(tools.output))))
+      )
+        throw new Error(t('invalidMessagingResponse'));
+      return { being_id: value.being_id, state: value.state, settings, app_id: appId, tools } as T;
     }
     if (isWeixinAutoChannelPath(path)) {
       if (

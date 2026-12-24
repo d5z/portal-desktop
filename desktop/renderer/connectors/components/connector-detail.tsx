@@ -118,7 +118,7 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
   );
 });
 
-function ConnectorToolList<T>({
+export function ConnectorToolList<T>({
   tools,
   searchText,
   renderTool,

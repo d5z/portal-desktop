@@ -1,0 +1,62 @@
+.group {
+  margin: 0 0 4px 12px;
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 14px;
+}
+.identity,
+.actions,
+.command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.identity {
+  color: var(--secondary);
+  padding: 4px 0 8px;
+}
+.identity button {
+  flex-shrink: 0;
+}
+.modal {
+  margin: auto;
+  width: min(430px, 90vw);
+  max-height: 88vh;
+  padding: 22px;
+  background: var(--settings-card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  font-size: var(--font-sm);
+  line-height: 1.6;
+  box-shadow: 0 12px 50px #0002;
+  &::backdrop {
+    background: #0004;
+  }
+  h3 {
+    margin: 0 0 12px;
+  }
+  p {
+    margin: 12px 0;
+  }
+  small {
+    color: var(--secondary);
+    font-variant-numeric: tabular-nums;
+  }
+}
+.command {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--settings-page);
+  code {
+    flex: 1;
+    min-width: 140px;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+}
+.actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}

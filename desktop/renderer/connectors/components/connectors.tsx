@@ -3,6 +3,8 @@ import { t as commonText } from '../../shared/locales/common';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { Dialog } from '../../shared/components/dialog';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
+import { ConnectorIcon } from '../../shared/components/connector-icon';
+import { FeishuBot } from './feishu-bot';
 import { WeixinPairing } from './weixin-pairing';
 import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -58,6 +60,10 @@ function ConnectorManager({
     );
   });
   const { resources } = session;
+  const [botPage, setBotPage] = useState<{
+    icon?: string | null;
+    legacy?: HomeConnectorCatalogItem[];
+  }>();
   const {
     authenticated,
     authenticating,
@@ -238,6 +244,7 @@ function ConnectorManager({
   }, [session, poll]);
 
   const back = () => {
+    setBotPage(undefined);
     resetTools();
     navigation.current++;
     setDisconnectConfirmation(undefined);
@@ -257,6 +264,7 @@ function ConnectorManager({
   };
 
   const enter = useMemoizedFn((kit: HomeConnectorCatalogItem) => {
+    setBotPage(undefined);
     select(kit);
     onDetailChange?.({ id: kit.release_id, title: t('appDetails'), back });
   });
@@ -692,6 +700,41 @@ function ConnectorManager({
       </section>
     );
 
+  if (botPage)
+    return (
+      <section className="connector-settings" aria-label={t('apps')}>
+        <div className="connector-detail">
+          <div className="connector-detail-heading">
+            <ConnectorIcon name={t('feishuBotName')} iconURL={botPage.icon} />
+            <div className="connector-detail-name">
+              <h3>{t('feishuBotName')}</h3>
+              <div className="connector-runtime-tabs" aria-label={t('runtime')}>
+                <span className="connector-runtime-tab">{t('cloud')}</span>
+              </div>
+            </div>
+          </div>
+          <FeishuBot api={api} resources={resources} />
+          <section className="connector-info-section" aria-label={t('feishuPersonal')}>
+            <h4>
+              {t('feishuPersonal')} · {t('feishuLater')}
+            </h4>
+            <div className="connector-app-summary connector-auto-channel">
+              <div className="connector-auto-channel-copy">
+                <p>{t('feishuPersonalHelp')}</p>
+                <p className="field-help">{t('feishuCloudPlan')}</p>
+                <p className="field-help">{t('feishuLocalPlan')}</p>
+              </div>
+            </div>
+            {botPage.legacy?.map((kit) => (
+              <button key={kit.release_id} type="button" onClick={() => void openKit(kit)}>
+                {t('feishuLegacy')} · {kit.version}
+              </button>
+            ))}
+          </section>
+        </div>
+      </section>
+    );
+
   const weixinSelected =
     detail?.pairing === 'weixin_qr' ||
     tools?.some(
@@ -889,6 +932,12 @@ function ConnectorManager({
       ) : (
         <ConnectorCatalog
           {...list}
+          resources={resources}
+          onBot={(icon, legacy) => {
+            navigation.current++;
+            setBotPage({ icon, legacy });
+            onDetailChange?.({ id: 'feishu-bot', title: t('appDetails'), back });
+          }}
           pendingConnection={pendingConnection}
           onOpen={openKit}
           onConnect={connect}

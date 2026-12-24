@@ -16,6 +16,10 @@ export const isLocalKit = (kit: HomeConnectorCatalogItem) =>
   kit.local_install === undefined
     ? hasLocalRuntime(kit) && !hasRemoteRuntime(kit)
     : kit.local_install?.kind === 'town';
+export const isFeishu = (kit: HomeConnectorCatalogItem) =>
+  !isLocalKit(kit) &&
+  kit.account_providers?.includes('feishu') &&
+  kit.kit_id.split('/').at(-1)?.toLowerCase() === 'feishu';
 export const localSourceId = (kit: HomeConnectorCatalogItem) =>
   kit.local_install?.source_id ||
   (kit.local_install === undefined && hasLocalRuntime(kit) ? kit.kit_id : undefined);

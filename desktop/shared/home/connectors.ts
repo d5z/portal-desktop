@@ -77,6 +77,54 @@ export interface ConnectorResources {
     signal?: AbortSignal,
   ): Promise<T>;
 }
+export const feishuBotPath = '/v1/me/feishu-bot';
+export const feishuBotStates = [
+  'pending',
+  'expired',
+  'check_app',
+  'connected',
+  'not_connected',
+  'starting',
+  'offline',
+  'disabled',
+] as const;
+export interface FeishuBotSettings {
+  private_chat: boolean;
+  group_mention: boolean;
+  allow_other_mentions?: boolean;
+  owner_verified?: boolean;
+  pairing_code?: string;
+  pairing_receipt?: string;
+  proactive: boolean;
+}
+
+export const botReadTools = [
+  'list_chats',
+  'search_chats',
+  'list_messages',
+  'get_message',
+  'get_wiki_node',
+  'fetch_document',
+] as const;
+export type BotReadTool = (typeof botReadTools)[number];
+export type BotToolCommand =
+  | { install: Record<string, never> }
+  | { set: { tool: BotReadTool; enabled: boolean } }
+  | { read: { tool: BotReadTool; target?: string; page_token?: string } };
+export interface BotTools {
+  installation_id?: string | null;
+  channel_id: string;
+  items: { tool: BotReadTool; enabled: boolean }[];
+  output?: Record<string, unknown>;
+}
+export interface FeishuBotView {
+  tools?: BotTools;
+  app_id?: string;
+  settings?: FeishuBotSettings;
+  verification_url?: string;
+  being_id: string;
+  state: (typeof feishuBotStates)[number];
+}
 export const weixinAutoChannelPath = (connectionId: string) =>
   `/v1/me/connector-connections/${encodeURIComponent(connectionId)}/auto-channel`;
 export const isWeixinAutoChannelPath = (path: string) =>
@@ -85,7 +133,7 @@ export const isWeixinAutoChannelPath = (path: string) =>
   );
 /** These fixed resources preserve the Home paths; no arbitrary forwarding. */
 export function connectorResourceMethods(path: string): readonly string[] | undefined {
-  if (isWeixinAutoChannelPath(path)) return ['GET', 'PUT'];
+  if (path === feishuBotPath || isWeixinAutoChannelPath(path)) return ['GET', 'PUT'];
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/weixin-qr$/.test(path))
     return ['GET', 'POST', 'DELETE'];
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/weixin-qr\/(advance|verify)$/.test(path))

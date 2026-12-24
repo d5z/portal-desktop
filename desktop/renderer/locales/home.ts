@@ -1,6 +1,210 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  feishuBotName: { en: 'Feishu', zh: '飞书' },
+  feishuBotSearch: { en: 'Feishu Bot', zh: '飞书机器人 飞书Bot Feishu Bot CLI' },
+  feishuPersonal: { en: 'My Feishu account', zh: '连接我的飞书账号' },
+  feishuLater: { en: 'Coming later', zh: '暂未开放' },
+  feishuCloudPlan: {
+    en: 'Cloud · Being will store credentials and renew access for you.',
+    zh: '云端托管 · 由 Being 保管凭据并续期，电脑离线时也能使用。',
+  },
+  feishuLocalPlan: {
+    en: 'Local · Credentials stay on this computer. Keep it online to use this option.',
+    zh: '本地连接 · 凭据保存在这台电脑上，使用时需要电脑在线。',
+  },
+  feishuPersonalHelp: {
+    en: 'Read documents and manage calendars as yourself. Requires separate authorization.',
+    zh: '以你的身份读取文档、管理日程。需要单独授权，接入机器人不会自动开启。',
+  },
+  feishuLegacy: { en: 'Manage existing Feishu connection', zh: '管理已有的飞书连接' },
+  botPrivate: { en: 'Private messages', zh: '私聊收发' },
+  botPrivateHelp: {
+    en: 'Reply when you message the bot directly.',
+    zh: '接收并回复发给机器人的私聊消息。',
+  },
+  botGroup: { en: 'Group mentions', zh: '群聊 @ 回复' },
+  botGroupHelp: { en: 'Reply in the same group when mentioned.', zh: '在群里被 @ 时回复到原群。' },
+  botGuests: { en: 'Allow others to @ my bot', zh: '允许其他人 @ 我的机器人' },
+  botGuestsHelp: {
+    en: 'When off, only your verified Feishu account can get group replies.',
+    zh: '关闭后，只回复你本人在群里的 @。',
+  },
+  botGuestsTitle: {
+    en: 'Allow other group members to use your bot?',
+    zh: '允许其他群成员使用你的机器人？',
+  },
+  botGuestsRisk: {
+    en: 'Anyone in a group with this bot can mention it and may use enabled tools. Answers may reveal private information or data from other groups.',
+    zh: '机器人所在群的其他成员也能通过 @ 唤醒它，并可能使用已开启的工具。回复可能包含私人信息或其他群的内容。',
+  },
+  botGuestsConfirm: { en: 'Allow others', zh: '确认开启' },
+  botVerify: { en: 'Verify my identity', zh: '验证本人身份' },
+  botVerifyAgain: { en: 'Verify again', zh: '重新验证' },
+  botVerified: { en: 'Feishu identity verified', zh: '已验证本人身份' },
+  botNeedsOwner: {
+    en: 'Group replies paused until you verify your Feishu account.',
+    zh: '尚未验证飞书身份，群聊回复暂未生效。',
+  },
+  botVerifyTitle: { en: 'Verify your Feishu identity', zh: '验证飞书身份' },
+  botVerifyHelp: {
+    en: 'Copy this command, then paste and send it in a private chat with this bot. This page will close automatically once verified.',
+    zh: '复制指令，在飞书里私聊当前机器人，粘贴并发送。验证成功后此窗口会自动关闭。',
+  },
+  botVerifySame: {
+    en: 'Use the previously verified Feishu account. To change accounts, unlink first.',
+    zh: '请使用原来验证的飞书账号。如需更换账号，请先解绑。',
+  },
+  botVerifySecret: {
+    en: 'Valid for 5 minutes. Do not forward or post in a group.',
+    zh: '指令 5 分钟内有效，请勿转发或发送到群里。',
+  },
+  botVerifyWaiting: { en: 'Waiting for verification', zh: '等待验证' },
+  botVerifyExpired: { en: 'Command expired', zh: '验证指令已过期' },
+  botVerifyRenew: { en: 'Get a new command', zh: '重新生成指令' },
+  botVerifyOpen: { en: 'Copy and open Feishu', zh: '复制并打开飞书' },
+  botVerifyCopyFailed: {
+    en: 'Copy failed. Select and copy the command manually.',
+    zh: '复制失败，请选中指令手动复制。',
+  },
+  botVerifyCopied: { en: 'Copied', zh: '已复制' },
+  botVerifyRetry: {
+    en: 'Unable to check verification. Retrying…',
+    zh: '暂时无法确认验证结果，正在重试…',
+  },
+  botPush: { en: 'Proactive messages', zh: '主动推送' },
+  botPushHelp: {
+    en: 'Send new updates from Being to your private chat. Earlier updates are skipped.',
+    zh: '将 Being 的新动态推送到飞书私聊，不补发关闭期间的消息。',
+  },
+  botNoSettings: {
+    en: 'This gateway does not support message settings yet.',
+    zh: '当前网关暂不支持单独设置消息收发。',
+  },
+  feishuAuto: { en: 'Create a new Feishu app', zh: '创建新的飞书应用' },
+  feishuCreateConfirm: {
+    en: 'Create a new app? If you already applied, cancel and connect your existing app.',
+    zh: '确定要去飞书创建新应用吗？如果已经申请或审批通过，请取消并选择「接入已有飞书应用」。',
+  },
+  feishuManual: { en: 'Use existing app credentials', zh: '接入已有飞书应用' },
+  botKitError: {
+    en: 'Unable to load bot tools. Refresh and retry.',
+    zh: '暂时无法加载机器人工具，请刷新重试。',
+  },
+  botScopeHint: {
+    en: 'Anyone who can message this bot can use enabled tools. Replies may include data from other groups. Writes and deletions start off.',
+    zh: '能与机器人对话的人都可以使用已开启的工具，回复可能包含其他群的数据。写入和删除默认关闭。',
+  },
+  botListChats: { en: 'List groups the bot has joined', zh: '查询机器人加入的群' },
+  botSearchChats: { en: 'Search groups by name', zh: '按群名搜索机器人可见的群' },
+  botListMessages: { en: 'Read recent group messages', zh: '读取群历史消息' },
+  botGetMessage: { en: 'Get a message by ID', zh: '获取单条消息' },
+  botWiki: { en: 'Get a shared wiki node', zh: '查询已分享的知识库节点' },
+  botDoc: { en: 'Read a shared document', zh: '读取已分享的文档' },
+  botRead: { en: 'Query', zh: '查询' },
+  botRun: { en: 'Run query', zh: '执行查询' },
+  botMore: { en: 'Next page', zh: '下一页' },
+  botEmpty: { en: 'No results', zh: '未查到数据' },
+  botPermission: {
+    en: 'Check bot permissions, resource access and published version in Feishu.',
+    zh: '飞书拒绝了读取，请检查机器人的应用权限、资源访问范围和发布版本。',
+  },
+  botToggleError: {
+    en: 'Could not confirm the change. Refresh the bot status.',
+    zh: '未能确认开关状态，请刷新机器人状态。',
+  },
+  botQueryError: {
+    en: 'Could not read. Check the ID, bot permissions and connection.',
+    zh: '读取失败，请检查输入、机器人权限和连接状态。',
+  },
+  botAppPermissions: { en: 'Manage Feishu app permissions', zh: '管理飞书应用权限' },
+  botChatName: { en: 'Group name', zh: '群名称' },
+  botHistory: { en: 'Read history', zh: '查看群消息' },
+  botChatId: { en: 'Chat ID (oc_…)', zh: '群 ID（oc_…）' },
+  botMessageId: { en: 'Message ID (om_…)', zh: '消息 ID（om_…）' },
+  botWikiId: { en: 'Wiki node token', zh: '知识库节点 Token' },
+  botDocId: { en: 'Document ID', zh: '文档 ID' },
+  feishuChat: { en: 'Open bot chat', zh: '打开飞书会话' },
+  feishuFinishing: {
+    en: 'Home will complete setup in the background. You can leave this page.',
+    zh: 'Home 将在后台完成接入，可以离开此页面。',
+  },
+  feishuReview: { en: 'Open Feishu again', zh: '重新打开飞书' },
+  feishuWait: { en: 'Waiting for confirmation in Feishu', zh: '等待飞书确认' },
+  feishuWaitHelp: {
+    en: 'Confirm the organization and create the bot in Feishu. Home will finish connecting in the background. If approval is required, contact your administrator.',
+    zh: '请在飞书确认组织并创建机器人。确认后 Home 会在后台自动接入，可以离开此页面。若需审批，请联系企业管理员。',
+  },
+  feishuExpired: {
+    en: 'Setup ended. Connect any existing app with its App ID and App Secret.',
+    zh: '本次接入已超时或取消。已创建的应用无需重新申请，请用原应用的 App ID 和 App Secret 接入。',
+  },
+  feishuCheck: {
+    en: 'Check for an existing app in Feishu before continuing.',
+    zh: '请先到飞书开放平台核对是否已创建应用。已有应用可手动接入。',
+  },
+  feishuAutoHelp: {
+    en: 'Being stores the bot credentials for messages and tools. Your personal account stays separate.',
+    zh: '确认创建后，Being 将托管机器人应用凭据，用于收发消息和调用工具。不会授权个人账号。',
+  },
+  feishuAppId: { en: 'App ID', zh: 'App ID' },
+  feishuAppSecret: { en: 'App Secret', zh: 'App Secret' },
+  feishuSetup: { en: 'Connect bot', zh: '接入机器人' },
+  feishuUnlink: { en: 'Unlink bot', zh: '解除机器人绑定' },
+  feishuUnlinkPrompt: {
+    en: 'Disconnect this bot and revoke its tool connection? The Feishu app will remain.',
+    zh: '解除后将停止收发并撤销此机器人的工具授权。飞书开放平台上的应用会保留。',
+  },
+  feishuStop: { en: 'Disable bot', zh: '停用机器人' },
+  feishuResume: { en: 'Resume bot', zh: '恢复机器人' },
+  feishuRefresh: { en: 'Refresh bot status', zh: '刷新机器人状态' },
+  feishuStopped: { en: 'Bot disabled', zh: '机器人已停用' },
+  feishuOnline: { en: 'Bot online', zh: '机器人在线' },
+  feishuOffline: {
+    en: 'Bot offline. Check the app and event subscription.',
+    zh: '机器人离线，请检查飞书应用和消息事件配置。',
+  },
+  feishuPending: { en: 'Bot starting', zh: '机器人连接中' },
+  feishuNone: { en: 'Bot not connected', zh: '机器人未接入' },
+  feishuUnavailable: {
+    en: 'Bot management is unavailable in this environment.',
+    zh: '当前环境暂不支持管理飞书机器人。',
+  },
+  feishuNoBeing: { en: 'Connect a Being in Home first.', zh: '请先在 Home 绑定 Being。' },
+  feishuChanged: {
+    en: 'The Being or bot changed. Refresh before continuing.',
+    zh: 'Being 或机器人状态已变化，请刷新后再操作。',
+  },
+  feishuCredentials: {
+    en: 'Check the App ID and App Secret in Feishu.',
+    zh: '请核对飞书应用的 App ID 和 App Secret。',
+  },
+  feishuInUse: { en: 'This app is linked to another Being.', zh: '此飞书应用已绑定其他 Being。' },
+  feishuProfile: {
+    en: 'Unable to restore the saved bot. Contact your administrator.',
+    zh: '无法恢复原机器人配置，请联系管理员。',
+  },
+  feishuStartFailed: {
+    en: 'The bot setup service is unavailable. Refresh and check for an existing app in Feishu. Your personal account is unchanged.',
+    zh: '机器人接入服务暂时不可用，请刷新并核对飞书中是否已有应用。个人账号授权未变更。',
+  },
+  feishuError: {
+    en: 'Unable to verify bot status. Refresh before trying again.',
+    zh: '暂时无法核实机器人状态，请刷新后再试。',
+  },
+  feishuSetupHint: {
+    en: 'Use a custom Feishu app with bot capability and message events enabled. Ask your administrator if needed.',
+    zh: '请使用已启用机器人和接收消息事件的飞书自建应用。没有凭据时请联系企业管理员。',
+  },
+  feishuConfirmStop: {
+    en: 'Stop receiving messages for this Being in Feishu? Your personal account stays connected.',
+    zh: '停用后，这个 Being 将不再通过飞书机器人收发消息。个人账号连接不受影响。',
+  },
+  feishuBot: { en: 'Add Being to Feishu', zh: '让 Being 加入飞书' },
+  feishuBotHelp: {
+    en: 'Chat privately or mention Being in a group. No personal account authorization required.',
+    zh: '在飞书里私聊 Being，或在群里 @ 它。无需授权个人账号。',
+  },
   couldntCompleteTheActionTryAgain: {
     en: "Couldn't complete the action. Try again.",
     zh: '无法完成操作，请重试。',
