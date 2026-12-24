@@ -545,7 +545,7 @@ export async function createPortalController(options: {
           modelWritten ||
           input.subagentEnabled !== undefined);
       const replacedService = resumeService && background.installedService !== resumeService;
-      if (restartAttempted && (restoreConfig || replacedService)) {
+      if (restartAttempted && (rotatedDirect || restoreConfig || replacedService)) {
         if (portal.managing) await portal.stop();
         if (background.state.enabled) await background.disable();
       }
@@ -554,8 +554,18 @@ export async function createPortalController(options: {
         else await writeFileAtomically(configBackup.path, configBackup.contents);
       }
       store.directLoom = previousDirectLoom;
-      if (previousConnection) await store.save(previous, true, previousConnection);
-      else {
+      if (previousConnection) {
+        try {
+          await store.save(previous, true, previousConnection);
+        } catch (restoreError) {
+          if (!rotatedDirect) throw restoreError;
+          // The failed rotation never committed. A second write failure must not
+          // leave the candidate published or prevent restarting the previous service.
+          store.connection = previousConnection;
+          store.settings = previous;
+          errorLog.report('portal-settings-rollback', restoreError);
+        }
+      } else {
         store.connection = null;
         store.settings = previous;
       }

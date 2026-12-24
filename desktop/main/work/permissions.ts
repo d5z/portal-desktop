@@ -15,7 +15,7 @@ import { workOperation, workOperationDescription } from './commands';
 import { workStorageKey, writeWorkJson } from './persist';
 import type { WorkEndpoint, WorkState } from './runtime';
 import { prepareWorkProjectDirectory } from './projects';
-import { workSnapshot } from './queries/snapshot';
+import { hasSelectedPlaceholder, workSnapshot } from './queries/snapshot';
 import { workRunGroupRuns } from './run-groups';
 
 export interface SandboxRequest {
@@ -383,7 +383,20 @@ async function dispatchTargets(
         data.items.find((row) => row.id === run.itemId && row.parentId === parent.id),
       )
     : [parent];
-  const projects = await ctx.projects.list(owner.endpoint, data);
+  let projects = await ctx.projects.list(owner.endpoint, data);
+  const projectIds = new Set(items.map((item) => item?.projectId));
+  if (
+    await hasSelectedPlaceholder(
+      ctx,
+      owner.endpoint,
+      projects.filter((row) => projectIds.has(row.id)),
+    )
+  ) {
+    // Approval and the post-confirmation check must resolve the same folder as dispatch.
+    const view = await workSnapshot(ctx, true);
+    if (view.endpoint !== owner.endpoint) throw changed();
+    projects = view.projects;
+  }
   const targets = new Map<string, string>();
   const requestId = operation === 'run.start' ? (input.request_id ?? 'initial') : undefined;
   let internal =

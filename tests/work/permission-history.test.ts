@@ -5,7 +5,7 @@ import {publishResults} from '../../desktop/main/work/runs/callbacks';
 import {initializeLocale,getLocale} from '../../desktop/shared/i18n';
 import {createHash,randomUUID} from 'node:crypto';
 import {it, expect,vi} from 'vitest';
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {WorkPermissions} from '../../desktop/main/work/permissions';
@@ -632,3 +632,147 @@ it.each([false, true])(
     }
   },
 );
+
+it('registers a reselected directory once through built-in dispatch and recovers an older duplicate', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-registered-')));
+  try {
+    const endpoint = 'https://example.org/project',
+      subject = 'current',
+      id = 'external';
+    const current = () => ({ endpoint, subject, directory: root, pid: 1 });
+    const submit = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body)).workdir).toBe(root);
+      return Response.json({ task_id: 'sub_' + randomUUID() });
+    });
+    const host = new WorkNetwork(() => 'beings://desktop/', current, submit, root);
+    host.sceneIds = () => ['room'];
+    host.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+    host.bridge = {
+      invalidate: vi.fn(),
+      snapshot: async () => ({
+        tasks: [],
+        projects: [{ id, name: 'Imported', directory: root, createdAt: 2, executor: 'codex' }],
+      }),
+    } as any;
+    const ctx = new WorkState(host, current, submit, root, subject);
+    const saved = { id, name: 'Local name', goalId: 'goal', directory: '', createdAt: 1 };
+    await ctx.projects.importHistory(endpoint, [saved], () => {});
+    const rules = { executor: 'internal', instruction: 'Use local rules' };
+    await ctx.projects.setRules(endpoint, saved, () => rules);
+    await ctx.imports.save(endpoint, { taskIds: [], projectIds: [id] }, false);
+    const key = workStorageKey(endpoint, subject) + '.json';
+    const local = path.join(root, key);
+    const post = (route: string, body: object) =>
+      host.handle(
+        new Request('beings://desktop/api/work/items' + route, {
+          method: 'POST',
+          headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    const launch = async () => {
+      const created = await post('', { title: 'Build', projectId: id, executor: 'internal' });
+      expect(created.status, await created.clone().text()).toBe(201);
+      const item = await created.json();
+      const result = await post('/' + item.id + '/runs', { scene_id: 'room', request_id: 'build' });
+      expect(result.ok, await result.text()).toBe(true);
+    };
+    await writeWorkJson(path.join(root, '.portal-ready.json'), { pid: 1, nonce: 'fixture' });
+    await writeWorkJson(path.join(root, '.portal-work.json'), {
+      pid: 1,
+      nonce: 'fixture',
+      port: 4321,
+      token: 'fixture',
+      executorPermissions: true,
+    });
+    await launch();
+    const registered = { ...saved, directory: root, rules };
+    expect(JSON.parse(await readFile(local, 'utf8'))).toEqual([registered]);
+    await launch();
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect((await host.snapshot()).projects).toEqual([registered]);
+    await writeWorkJson(local, [
+      { ...saved, rules },
+      { id, name: 'Imported', directory: root, createdAt: 2 },
+    ]);
+    const reopened = await host.snapshot();
+    expect(reopened.projects).toEqual([registered]);
+    expect((await reviewedDelete(host, reopened, 'project', id)).status).toBe(200);
+    expect((await host.snapshot()).projects).toEqual([]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('rechecks the resolved directory for dispatch grants after project reselection', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-grant-')));
+  try {
+    const endpoint = 'https://example.org/project',
+      subject = 'current',
+      id = 'external';
+    const current = () => ({ endpoint, subject, directory: root });
+    const host = new WorkNetwork(() => 'beings://desktop/', current, fetch, root);
+    host.readTasks = async () => ({ endpoint, tasks: [] });
+    let directory = root;
+    host.bridge = {
+      snapshot: async () => ({
+        tasks: [],
+        projects: [{ id, name: 'Imported', directory, createdAt: 2, executor: 'codex' }],
+      }),
+    } as any;
+    const ctx = new WorkState(host, current, fetch, root, subject);
+    const item = {
+      id: 'work_item',
+      projectId: id,
+      runIds: [],
+      executor: 'codex',
+      title: 'Example',
+      stage: 'todo',
+      parentId: '',
+    };
+    await writeWorkJson(path.join(root, 'items', workStorageKey(endpoint, subject) + '.json'), {
+      items: [item],
+      pending: [],
+      results: [],
+      since: 1,
+    });
+    await ctx.projects.importHistory(
+      endpoint,
+      [{ id, name: 'Saved', directory: '', createdAt: 1 }],
+      () => {},
+    );
+    const permissions = new WorkPermissions(root);
+    const confirm = vi.fn(
+      async (_message: string, _detail: string): Promise<boolean | 'always'> => 'always',
+    );
+    const execute = vi.fn(async () => JSON.stringify({ status: 'done' }));
+    const run = () =>
+      permissions.run(
+        current(),
+        'room',
+        'run {"item_id":"work_item","executor":"codex"}',
+        { submission: {}, current: () => true, confirm },
+        ctx,
+        execute,
+      );
+    expect(JSON.parse(await run())).toEqual({ status: 'done' });
+    expect(JSON.parse(await run())).toEqual({ status: 'done' });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    await ctx.imports.save(endpoint, { taskIds: [], projectIds: [id] }, false);
+    confirm.mockResolvedValueOnce(false);
+    expect(JSON.parse(await run())).toEqual({ cancelled: true });
+    expect(confirm.mock.calls.at(-1)?.[1]).toContain(root);
+    confirm.mockImplementationOnce(async () => {
+      directory = path.join(root, 'items');
+      return true;
+    });
+    await expect(run()).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(await run())).toEqual({ status: 'done' });
+    expect(confirm.mock.calls.at(-1)?.[1]).toContain(directory);
+    expect(JSON.parse(await run())).toEqual({ status: 'done' });
+    expect(confirm).toHaveBeenCalledTimes(4);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

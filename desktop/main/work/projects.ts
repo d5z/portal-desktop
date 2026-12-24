@@ -256,8 +256,22 @@ export class WorkProjects {
       data ??= await this.workData?.(endpoint);
       const removed = new Set(data?.removedProjects?.map((project) => project.id));
       const removedGoals = new Set(data?.removedGoalIds);
-      return (value as (WorkProject & { registration?: Registration })[])
+      const rows = value as (WorkProject & { registration?: Registration })[];
+      // Earlier built-in launches appended a directory row beside the same
+      // historical ID. Preserve its local organization, never transplant a grant.
+      const folders = new Map(rows.filter((row) => row.directory).map((row) => [row.id, row]));
+      const placeholders = new Set(rows.filter((row) => !row.directory).map((row) => row.id));
+      return rows
+        .filter((row) => !row.directory || !placeholders.has(row.id))
         .map(({ registration, ...project }) => {
+          const folder = !project.directory && folders.get(project.id);
+          if (folder)
+            return {
+              ...project,
+              directory: folder.directory,
+              goalId: project.goalId ?? folder.goalId,
+              rules: project.rules ?? folder.rules,
+            };
           if (grants && registration?.id && registration.project === projectVersion(project))
             grants.set(project.id, registration);
           return project;
@@ -373,6 +387,12 @@ export class WorkProjects {
               workDirectoryKey(project.directory) === workDirectoryKey(directory),
           );
         checkProject(prepared, existing || undefined);
+        const local = existingId && projects.find((row) => row.id === existingId);
+        if (local && local !== existing) {
+          if (local.directory || existing) throw new AgentError(t('projectDirectoryChanged'), 409);
+          local.directory = directory;
+          return local;
+        }
         if (existing) {
           if (goalId && existing.goalId && existing.goalId !== goalId)
             throw new AgentError(t('projectAlreadyLinked'), 409);

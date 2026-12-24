@@ -796,7 +796,7 @@ it('commits the chosen identity folder to managed TOML only after startup and ro
  expect(await readdir(path.dirname(file))).not.toContain('workspace-change.json');
 });
 
-it.each(['managed', 'legacy', 'external'])(
+it.each(['managed', 'legacy', 'external', 'both writes fail'])(
   'restores the previous background identity after the ready replacement fails to commit (%s)',
   async (config) => {
     let loaded = false;
@@ -837,7 +837,10 @@ it.each(['managed', 'legacy', 'external'])(
         expect(loaded).toBe(true);
         throw new Error('commit failed');
       }
-      if (persist && candidate?.token === connection.token) stoppedBeforeRestore = !loaded;
+      if (persist && candidate?.token === connection.token) {
+        stoppedBeforeRestore = !loaded;
+        if (config === 'both writes fail') throw new Error('restore write failed');
+      }
       return save(input, persist, candidate, before);
     });
     await expect(
@@ -849,5 +852,63 @@ it.each(['managed', 'legacy', 'external'])(
     expect(background.installedService?.fingerprint).toBe(previous.fingerprint);
     expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
     expect(await readFile(file, 'utf8')).toBe(original);
+  },
+);
+
+it.each([false, true])(
+  'stops a ready external-config candidate on failed rotation with no previous process (background=%s)',
+  async (useBackground) => {
+    let loaded = false;
+    const run: Command = async (_file, args) => {
+      if (args[0] === 'bootstrap') loaded = true;
+      if (args[0] === 'bootout') loaded = false;
+      if (args[0] === 'print') {
+        if (!loaded) throw new Error('not loaded');
+        return 'state = running';
+      }
+      return '';
+    };
+    const { controller, store, background, portal, file, start, stop } = await fixture(
+      original,
+      false,
+      run,
+    );
+    const external = path.join(path.dirname(file), 'imported.toml');
+    await writeFile(external, original);
+    store.confirmWorkspaceReuse = async () => true;
+    await store.save({ ...store.settings, portalConfigPath: external, backgroundEnabled: useBackground });
+    let managing = false;
+    vi.spyOn(portal, 'managing', 'get').mockImplementation(() => managing);
+    start.mockImplementation(async () => {
+      managing = true;
+      return portal.state;
+    });
+    stop.mockImplementation(async () => {
+      managing = false;
+      return portal.state;
+    });
+    vi.spyOn(background, 'waitReady').mockImplementation(async (service) => {
+      await background.refresh(service);
+    });
+    const connection = store.connection!;
+    const previous = { ...store.settings };
+    const save = store.save.bind(store);
+    let runningAtRestore = false;
+    vi.spyOn(store, 'save').mockImplementation(async (input, persist, candidate, before) => {
+      if (persist && candidate && candidate.token !== connection.token) {
+        expect(useBackground ? loaded : managing).toBe(true);
+        throw new Error('commit failed');
+      }
+      if (persist && candidate?.token === connection.token) runningAtRestore = loaded || managing;
+      return save(input, persist, candidate, before);
+    });
+    await expect(
+      controller.save({ ...previous, connectionLink: 'https://example.org/alice/?token=other' }),
+    ).rejects.toThrow('commit failed');
+    expect(runningAtRestore).toBe(false);
+    expect(loaded || managing).toBe(false);
+    expect(store.connection).toEqual(connection);
+    expect(store.settings).toEqual(previous);
+    expect(await readFile(external, 'utf8')).toBe(original);
   },
 );

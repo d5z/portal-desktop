@@ -2,7 +2,7 @@ import { workResultFileUrl } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import path from 'node:path';
 import type { SceneTask } from '../../../shared/subagent/tasks';
-import type { WorkSnapshot } from '../../../shared/work/types';
+import type { WorkProject, WorkSnapshot } from '../../../shared/work/types';
 import {
   workAwaitingContinuation,
   workDirectoryKey,
@@ -35,6 +35,18 @@ export async function hasWorkProject(ctx: WorkState, endpoint: string, id: strin
   return snapshot.projects.some((project) => project.id === id);
 }
 
+/** A selected historical project can resolve its folder only through the live catalog. */
+export async function hasSelectedPlaceholder(
+  ctx: WorkState,
+  endpoint: string,
+  projects: WorkProject[],
+) {
+  const ids = projects.filter((row) => row.directory === '').map((row) => row.id);
+  return (
+    ids.length > 0 && (await ctx.imports.read(endpoint)).projectIds.some((id) => ids.includes(id))
+  );
+}
+
 /** Local dispatch needs executor capabilities and the task's prior runs, never a session catalog. */
 export async function dispatchSnapshot(
   ctx: WorkState,
@@ -47,12 +59,7 @@ export async function dispatchSnapshot(
   const projects = item.projectId ? await ctx.projects.list(endpoint, data) : [];
   const project = projects.find((row) => row.id === item.projectId);
   const executor = preferred || project?.rules?.executor;
-  if (
-    item.projectId &&
-    (!project ||
-      (!project.directory &&
-        (await ctx.imports.read(endpoint)).projectIds.includes(item.projectId)))
-  )
+  if (item.projectId && (!project || (await hasSelectedPlaceholder(ctx, endpoint, [project]))))
     return workSnapshot(ctx);
 
   const selected = new Set(executor ? [executor] : ctx.host.bridge?.executorIds());
