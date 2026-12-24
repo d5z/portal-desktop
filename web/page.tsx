@@ -248,11 +248,14 @@ function Workspace({
     (message: unknown) => setToast(message instanceof Error ? message.message : String(message)),
     [setToast],
   );
-  const navigate = (view: string, id?: string) => {
-    if (!townEnabled && view !== 'chat' && view !== 'settings') return;
-    if (!places().some(([key]) => key === view)) return;
-    location.hash = view + (id ? '/' + encodeURIComponent(id) : '');
-  };
+  const navigate = useCallback(
+    (view: string, id?: string) => {
+      if (!townEnabled && view !== 'chat' && view !== 'settings') return;
+      if (!places().some(([key]) => key === view)) return;
+      location.hash = view + (id ? '/' + encodeURIComponent(id) : '');
+    },
+    [townEnabled],
+  );
   const post = (message: unknown) => {
     if (!revisionRef.current || !message || typeof message !== 'object') return;
     frame.current?.contentWindow?.postMessage(
@@ -399,7 +402,7 @@ function Workspace({
       transport.dispose();
       setResources(undefined);
     };
-  }, [phone, connection, notify, townEnabled]);
+  }, [phone, connection, notify, townEnabled, navigate]);
   const town = phone ? undefined : resources?.town;
   useModel(town ?? inactiveTown);
   const beingId = connection.beingId ?? connection.name;
