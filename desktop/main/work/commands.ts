@@ -721,15 +721,18 @@ export function workOperation(command: string) {
       'move',
       'add-project',
     ].includes(name);
-    const run = ['run', 'run-parallel', 'resume-run-group'].includes(name);
+    const group = name === 'run-parallel' || name === 'resume-run-group';
+    const run = name === 'run' || group;
     return {
       kind: 'action' as const,
       // A task launch has an implicit initial dispatch. Independent session
       // starts and sends without IDs get fresh request IDs in context.ts.
+      // The group ledger decides which members still need a launch after a 202.
       replayable:
-        run ||
-        ['create-goal', 'create', 'add-project'].includes(name) ||
-        (typeof input.request_id === 'string' && !!input.request_id.trim()),
+        !group &&
+        (run ||
+          ['create-goal', 'create', 'add-project'].includes(name) ||
+          (typeof input.request_id === 'string' && !!input.request_id.trim())),
       resource,
       internal,
       operation,

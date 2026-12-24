@@ -1013,3 +1013,47 @@ it('shares saved access by effect, isolates subjects and scenes and rechecks aft
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it.each(['run-parallel', 'resume-run-group'])(
+  'rechecks the group ledger after a submitted receipt for %s in the same message',
+  async (name) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'work-group-'));
+    try {
+      const owner = { directory, endpoint: 'being', subject: 'owner', workspace: directory };
+      const runs = ['work_11', 'work_22'].map((itemId) => ({ itemId }));
+      const parent = { id: 'work_01', projectId: '', runGroups: [{ id: 'first', runs }] };
+      const items = [
+        parent,
+        ...runs.map(({ itemId }) => ({ id: itemId, parentId: parent.id, projectId: '' })),
+      ];
+      const ctx = {
+        items: { read: async () => ({ items }) },
+        projects: { list: async () => [] },
+      } as unknown as WorkState;
+      const permissions = new WorkPermissions(directory);
+      const review = {
+        current: () => true,
+        submission: {},
+        confirm: vi.fn(async () => true),
+        fullAccess: true,
+      };
+      const command =
+        name +
+        ' ' +
+        JSON.stringify({
+          item_id: parent.id,
+          request_id: 'first',
+          runs: name === 'run-parallel' ? runs.map(({ itemId }) => ({ item_id: itemId })) : undefined,
+        });
+      const execute = vi
+        .fn(async () => JSON.stringify({ status: 'running' }))
+        .mockResolvedValueOnce(JSON.stringify({ status: 'submitted' }));
+      const run = () => permissions.run(owner, 'scene', command, review, ctx, execute);
+      expect(JSON.parse(await run())).toEqual({ status: 'submitted' });
+      expect(JSON.parse(await run())).toEqual({ status: 'running' });
+      expect(execute).toHaveBeenCalledTimes(2);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);

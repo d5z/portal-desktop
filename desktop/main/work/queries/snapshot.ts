@@ -47,7 +47,13 @@ export async function dispatchSnapshot(
   const projects = item.projectId ? await ctx.projects.list(endpoint, data) : [];
   const project = projects.find((row) => row.id === item.projectId);
   const executor = preferred || project?.rules?.executor;
-  if (item.projectId && !project) return workSnapshot(ctx);
+  if (
+    item.projectId &&
+    (!project ||
+      (!project.directory &&
+        (await ctx.imports.read(endpoint)).projectIds.includes(item.projectId)))
+  )
+    return workSnapshot(ctx);
 
   const selected = new Set(executor ? [executor] : ctx.host.bridge?.executorIds());
   if (fallback) selected.add(fallback);
@@ -130,6 +136,8 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
   const registered = local.filter((project) => !project.executor && project.directory);
   const removed = (data.removedProjects || []).filter((project) => project.directory);
   const removedDirs = new Set(removed.map((row) => workDirectoryKey(row.directory)));
+  for (const row of data.removedProjects ?? [])
+    if (!row.directory) projectIds.delete(aliases.get(row.id) || row.id);
   const registeredRoots = [...registered, ...removed];
   const inferredParents = new Map<string, string>();
   for (const project of imported) {
@@ -168,16 +176,36 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
         if (parent) worktreeParents.set(project.id, parent);
       }),
     );
+  const visible = imported.filter(
+    (project) =>
+      projectIds.has(project.id) &&
+      !inferredParents.has(project.id) &&
+      !worktreeParents.has(project.id) &&
+      !removedDirs.has(workDirectoryKey(project.directory)) &&
+      !workspaceDirs.has(workDirectoryKey(project.directory)),
+  );
+  // Resolve a historical placeholder only for the duration of an explicit selection.
+  const byId = new Map(visible.map((row) => [row.id, row]));
   const projects = mergeProjects(
-    local,
-    imported.filter(
-      (project) =>
-        projectIds.has(project.id) &&
-        !inferredParents.has(project.id) &&
-        !worktreeParents.has(project.id) &&
-        !removedDirs.has(workDirectoryKey(project.directory)) &&
-        !workspaceDirs.has(workDirectoryKey(project.directory)),
-    ),
+    local.map((row) => {
+      const source = byId.get(row.id);
+      if (!source || row.directory) return row;
+      byId.delete(row.id);
+      if (
+        !selectedProjects.has(row.id) ||
+        registered.some(
+          (project) => workDirectoryKey(project.directory) === workDirectoryKey(source.directory),
+        )
+      )
+        return row;
+      return {
+        ...row,
+        directory: source.directory,
+        executor: source.executor,
+        nativeId: source.nativeId,
+      };
+    }),
+    [...byId.values()],
   );
   // A historical project remains visible until explicitly selected, without
   // contributing its discovered directory to execution or workspace matching.
@@ -257,6 +285,7 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
       if (directory)
         item = {
           ...item,
+          inferredExecutionDirectory: true,
           executionDirectory: {
             directory,
             source: item.workspace
@@ -288,7 +317,8 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
           };
         }),
       };
-    return withCurrentLaunch(ctx, snapshot.endpoint, item);
+    const view = withCurrentLaunch(ctx, snapshot.endpoint, item);
+    return view === item ? item : { ...view, interruptedLaunch: true as const };
   });
   const internalReady = !!snapshot.subagentReady;
   const runtime = ctx.current();

@@ -79,8 +79,16 @@ export async function deleteWorkRecord(
   checkSource();
   const saved = await ctx.items.read(endpoint);
   let projects = kind === 'item' ? [] : await ctx.projects.list(endpoint, saved);
-  const native = kind === 'project' && !projects.some((row) => row.id === id);
-  if (native) {
+  const relevant = (row: (typeof projects)[number]) =>
+    kind === 'project' ? row.id === id : row.goalId === id;
+  const localProjects = projects.filter(relevant);
+  const catalog =
+    (kind === 'project' && !localProjects.length) ||
+    (localProjects.some((row) => !row.directory) &&
+      (await ctx.imports.read(endpoint)).projectIds.some((key) =>
+        localProjects.some((row) => row.id === key && !row.directory),
+      ));
+  if (catalog) {
     const view = await workSnapshot(ctx, true);
     if (view.endpoint !== endpoint) throw changed();
     projects = view.projects;
@@ -140,7 +148,7 @@ export async function deleteWorkRecord(
   }
 
   let tasks: SceneTask[] = [];
-  if (kind === 'project' || (kind === 'goal' && cascade)) {
+  if (catalog || kind === 'project' || (kind === 'goal' && cascade)) {
     ctx.host.bridge?.invalidate();
     const view = await workSnapshot(ctx, true);
     if (view.endpoint !== endpoint) throw changed();
@@ -164,7 +172,11 @@ export async function deleteWorkRecord(
       endpoint,
       (data) => {
         checkSource();
-        const current = (native && !local.some((row) => row.id === id) ? projects : local)
+        // The catalog supplies the selected directory, but local goal/rule changes
+        // must still invalidate consent inside the project transaction.
+        if (catalog && JSON.stringify(local.filter(relevant)) !== JSON.stringify(localProjects))
+          throw changed();
+        const current = (catalog ? projects : local)
           .filter((row) => !data.removedProjects?.some((removed) => removed.id === row.id))
           .map((row) => namedWorkProject(row, data.projectNames));
         const actual = deletionPlan(target, {

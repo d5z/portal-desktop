@@ -168,6 +168,21 @@ export async function createPortalController(options: {
       else await background.unload(target.service!);
     },
   });
+  const generatedConfigPath = path.join(directory, 'desktop-portal.toml');
+  const ownsGeneratedConfig = (configPath: string) => {
+    const service = background.installedService;
+    // Upgrades can retain a generated TOML under an older service directory.
+    // Its model settings still belong to Desktop even after the file is edited.
+    return (
+      configPath === generatedConfigPath ||
+      (service?.configPath === configPath &&
+        !service.existing &&
+        service.label === background.label &&
+        (service.generatedConfig ||
+          (path.dirname(path.dirname(configPath)) === background.runtimeDirectory &&
+            path.basename(configPath) === 'portal.toml')))
+    );
+  };
   const startClientPortal = async (replacing = false, restart = false, restoredConfig = false) => {
     const connection = store.connection;
     if (!connection) throw new Error(t('connectFirst'));
@@ -194,20 +209,8 @@ export async function createPortalController(options: {
     await store.save(store.settings);
     // Default inference uses the current Loom identity, independently of the Being's main model.
     let subagentChanged = false;
-    const generatedConfigPath = path.join(directory, 'desktop-portal.toml');
     const configPath = store.settings.portalConfigPath || generatedConfigPath;
-    const service = background.installedService;
-    // Upgrades can retain a generated TOML under an older service directory.
-    // Its model settings still belong to Desktop even after the file is edited.
-    const ownsGeneratedConfig =
-      configPath === generatedConfigPath ||
-      (service?.configPath === configPath &&
-        !service.existing &&
-        service.label === background.label &&
-        (service.generatedConfig ||
-          (path.dirname(path.dirname(configPath)) === background.runtimeDirectory &&
-            path.basename(configPath) === 'portal.toml')));
-    if (ownsGeneratedConfig && !restoredConfig) {
+    if (ownsGeneratedConfig(configPath) && !restoredConfig) {
       try {
         subagentChanged = await syncSubagentModel(
           directory,
@@ -415,8 +418,12 @@ export async function createPortalController(options: {
           await options.checkWorkMigration?.(connection.endpoint, from, to);
         }
       }
-      if (changesModel || changesWorkspace || (rotatedDirect && store.managedPortalConfig)) {
-        const file = store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
+      const file = store.settings.portalConfigPath || generatedConfigPath;
+      if (
+        changesModel ||
+        changesWorkspace ||
+        (rotatedDirect && (store.managedPortalConfig || ownsGeneratedConfig(file)))
+      ) {
         const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
           throw error;
@@ -530,18 +537,19 @@ export async function createPortalController(options: {
           restartAttempted,
         }),
       );
-      if (
+      const restoreConfig =
         configBackup &&
         ((rotatedDirect && restartAttempted) ||
           workspaceWritten ||
           (changesWorkspace && configBackup.contents === null) ||
           modelWritten ||
-          input.subagentEnabled !== undefined)
-      ) {
-        if (restartAttempted) {
-          if (portal.managing) await portal.stop();
-          if (background.state.enabled) await background.disable();
-        }
+          input.subagentEnabled !== undefined);
+      const replacedService = resumeService && background.installedService !== resumeService;
+      if (restartAttempted && (restoreConfig || replacedService)) {
+        if (portal.managing) await portal.stop();
+        if (background.state.enabled) await background.disable();
+      }
+      if (restoreConfig && configBackup) {
         if (configBackup.contents === null) await rm(configBackup.path, { force: true });
         else await writeFileAtomically(configBackup.path, configBackup.contents);
       }
@@ -556,7 +564,8 @@ export async function createPortalController(options: {
         restartAttempted &&
         previousPortalRunning &&
         previousConnection &&
-        (previousConnection.homeAccountId || change || (rotatedDirect && !resumeService))
+        !resumeService &&
+        (previousConnection.homeAccountId || change || rotatedDirect)
       ) {
         try {
           if (previousConnection.homeAccountId)
@@ -567,7 +576,16 @@ export async function createPortalController(options: {
           errorLog.report('subagent-model-rollback', restoreError);
         }
       }
-      if (resumeService && background.installedService === resumeService) {
+      if (replacedService && previousConnection) {
+        // The ready replacement may already have pruned the old service files.
+        await background.enable(
+          previous,
+          previousConnection,
+          true,
+          installIntent?.services.map((item) => item.service),
+        );
+        await publishBackground();
+      } else if (resumeService) {
         await background.load(resumeService);
         await background.waitReady(resumeService);
       }

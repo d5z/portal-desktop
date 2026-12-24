@@ -102,22 +102,18 @@ export async function importRequest(
           (project) => !ctx.projects.isManagedDirectory(project.directory),
         ) || [];
       const aliases = codexProjectAliases(catalog);
-      const selected = new Set(added.map((id) => aliases.get(id) || id));
-      const restored = new Set(
-        catalog
-          .filter((project) => selected.has(project.id))
-          .map((project) => workDirectoryKey(project.directory)),
-      );
-      if (
-        removed.some(
-          (project) => project.directory && restored.has(workDirectoryKey(project.directory)),
-        )
-      ) {
+      const resolve = (id: string) => aliases.get(id) || id;
+      const selected = new Set(selection.projectIds.map(resolve));
+      const addedIds = new Set(added.map(resolve));
+      const restored = catalog.filter((row) => selected.has(row.id) && addedIds.has(row.id));
+      const directories = new Set(restored.map((row) => workDirectoryKey(row.directory)));
+      const ids = new Set(restored.map((row) => row.id));
+      const isRestored = (row: { id: string; directory: string }) =>
+        row.directory ? directories.has(workDirectoryKey(row.directory)) : ids.has(resolve(row.id));
+      if (removed.some(isRestored)) {
         await ctx.projects.pruneRemoved(runtime.endpoint);
         await ctx.items.update(runtime.endpoint, (data) => {
-          data.removedProjects = data.removedProjects?.filter(
-            (project) => !project.directory || !restored.has(workDirectoryKey(project.directory)),
-          );
+          data.removedProjects = data.removedProjects?.filter((row) => !isRestored(row));
         });
       }
     }
@@ -147,8 +143,11 @@ export async function importRequest(
       .filter((project) => removedDirs.has(workDirectoryKey(project.directory)))
       .map((project) => project.id),
   );
+  const aliases = codexProjectAliases(projects);
+  for (const row of data.removedProjects ?? [])
+    if (!row.directory) removedIds.add(aliases.get(row.id) || row.id);
   const projectIds = (
-    await ctx.imports.reconcileProjects(runtime.endpoint, selection, codexProjectAliases(projects))
+    await ctx.imports.reconcileProjects(runtime.endpoint, selection, aliases)
   ).filter((id) => !removedIds.has(id));
   const tasks =
     external?.tasks.filter(

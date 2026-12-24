@@ -795,3 +795,59 @@ it('commits the chosen identity folder to managed TOML only after startup and ro
  expect(migrateWork).not.toHaveBeenCalled();
  expect(await readdir(path.dirname(file))).not.toContain('workspace-change.json');
 });
+
+it.each(['managed', 'legacy', 'external'])(
+  'restores the previous background identity after the ready replacement fails to commit (%s)',
+  async (config) => {
+    let loaded = false;
+    const run: Command = async (_file, args) => {
+      if (args[0] === 'bootstrap') loaded = true;
+      if (args[0] === 'bootout') loaded = false;
+      if (args[0] === 'print') {
+        if (!loaded) throw new Error('not loaded');
+        return 'state = running';
+      }
+      return '';
+    };
+    const {
+      controller,
+      store,
+      background,
+      file: generated,
+    } = await fixture(original, config === 'legacy', run);
+    const file = config === 'external' ? path.join(path.dirname(generated), 'imported.toml') : generated;
+    if (config === 'external') {
+      await writeFile(file, original);
+      await store.save({ ...store.settings, portalConfigPath: file });
+    }
+    store.confirmWorkspaceReuse = async () => true;
+    await store.save({ ...store.settings, backgroundEnabled: true });
+    vi.spyOn(background, 'waitReady').mockImplementation(async (service) => {
+      await background.refresh(service);
+    });
+    await background.enable(store.settings, store.connection!);
+    const previous = background.installedService!;
+    const connection = store.connection!;
+    const settings = { ...store.settings };
+    const save = store.save.bind(store);
+    let stoppedBeforeRestore = false;
+    vi.spyOn(store, 'save').mockImplementation(async (input, persist, candidate, before) => {
+      if (persist && candidate && candidate.token !== connection.token) {
+        expect(background.installedService?.fingerprint).not.toBe(previous.fingerprint);
+        expect(loaded).toBe(true);
+        throw new Error('commit failed');
+      }
+      if (persist && candidate?.token === connection.token) stoppedBeforeRestore = !loaded;
+      return save(input, persist, candidate, before);
+    });
+    await expect(
+      controller.save({ ...settings, connectionLink: 'https://example.org/alice/?token=rotated' }),
+    ).rejects.toThrow('commit failed');
+    expect(stoppedBeforeRestore).toBe(true);
+    expect(store.connection).toEqual(connection);
+    expect(store.settings).toEqual(settings);
+    expect(background.installedService?.fingerprint).toBe(previous.fingerprint);
+    expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
+    expect(await readFile(file, 'utf8')).toBe(original);
+  },
+);

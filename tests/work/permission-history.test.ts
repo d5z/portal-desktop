@@ -1,7 +1,9 @@
+import {dispatchSnapshot} from '../../desktop/main/work/queries/snapshot';
+import {codexDirectoryProjectId} from '../../desktop/main/agent-bridge/project-identity';
 import {deletionPlan} from '../../desktop/shared/work/deletion';
 import {publishResults} from '../../desktop/main/work/runs/callbacks';
 import {initializeLocale,getLocale} from '../../desktop/shared/i18n';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {it, expect,vi} from 'vitest';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -477,3 +479,156 @@ it('compares deletion consent against stored deliveries even when the view decor
  view.items[0].executions[0].files[0].sha256='changed';
  expect(version(view)).not.toBe(version(source));
 });
+
+function reviewedDelete(
+  host: WorkNetwork,
+  view: Awaited<ReturnType<WorkNetwork['snapshot']>>,
+  kind: 'item' | 'project',
+  id: string,
+) {
+  const plan = deletionPlan({ kind, id, cascade: kind === 'project' }, view)!;
+  const route = kind === 'item' ? 'work/items/' + id : 'subagent/projects/' + id + '?deleteTasks=true';
+  return host.handle(
+    new Request('beings://desktop/api/' + route, {
+      method: 'DELETE',
+      headers: {
+        'X-Being-Endpoint': view.endpoint,
+        'If-Match': '"' + createHash('sha256').update(plan.version).digest('hex') + '"',
+      },
+    }),
+  );
+}
+
+it('matches the stored deletion version for inferred directories and interrupted launches', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'work-delete-'));
+  try {
+    const endpoint = 'https://example.org/project',
+      subject = 'new';
+    const task = {
+      id: 'sub_test',
+      workdir: root,
+      status: 'done' as const,
+      brief: 'Tracked',
+      sceneId: 'room',
+      createdAt: 1,
+      endedAt: 2,
+    };
+    const open = () => {
+      const host = new WorkNetwork(
+        () => 'beings://desktop/',
+        () => ({ endpoint, directory: root, subject, pid: 1 }),
+        fetch,
+        root,
+      );
+      host.readTasks = async () => ({ endpoint, tasks: [task] });
+      return host;
+    };
+    const tracked = await open().handle(
+      new Request('beings://desktop/api/work/sessions/' + task.id + '/track', {
+        method: 'POST',
+        headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: task.id, turnId: '' }),
+      }),
+    );
+    expect(tracked.status).toBe(200);
+    const { id } = await tracked.json();
+    const file = path.join(root, 'items', workStorageKey(endpoint, subject) + '.json');
+    const data = JSON.parse(await readFile(file, 'utf8'));
+    const [item] = data.items;
+    expect(item.executionDirectory).toBeUndefined();
+    const write = (extra: object) => writeWorkJson(file, { ...data, items: [{ ...item, ...extra }] });
+    const view = await open().snapshot();
+    expect(view.items?.[0].executionDirectory?.directory).toBe(root);
+    await write({ executionDirectory: view.items?.[0].executionDirectory });
+    expect((await reviewedDelete(open(), view, 'item', id)).status).toBe(409);
+    const launches = [{ id: 'launch', status: 'starting' }];
+    await write({ launches });
+    const interrupted = await open().snapshot();
+    expect(interrupted.items?.[0].launches?.[0].status).toBe('unconfirmed');
+    const target = { kind: 'item' as const, id, cascade: false };
+    expect(deletionPlan(target, interrupted)?.version).toBe(
+      deletionPlan(target, { ...interrupted, items: [{ ...item, launches }] })?.version,
+    );
+    expect((await reviewedDelete(open(), interrupted, 'item', id)).status).toBe(409);
+    await write({});
+    expect((await reviewedDelete(open(), view, 'item', id)).status).toBe(200);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([false, true])(
+  'restores only an explicitly reselected archived project (local=%s)',
+  async (local) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'work-reselect-'));
+    try {
+      const endpoint = 'https://example.org/project',
+        subject = 'new',
+        id = 'project';
+      const current = () => ({ endpoint, directory: root, subject, pid: 1 });
+      const host = new WorkNetwork(() => 'beings://desktop/', current, fetch, root);
+      const old = workStorageKey(endpoint, 'old') + '.json';
+      const selection = { taskIds: [], projectIds: [id] };
+      await writeWorkJson(path.join(root, 'imports', old), selection);
+      if (local)
+        await writeWorkJson(path.join(root, old), [
+          { id, name: 'Saved', directory: root, createdAt: 1, goalId: 'goal' },
+        ]);
+      host.readTasks = async () => ({ endpoint, tasks: [] }) as any;
+      host.bridge = {
+        invalidate: vi.fn(),
+        snapshot: async () => ({
+          tasks: [],
+          projects: [
+            {
+              id,
+              name: 'Discovered',
+              directory: root,
+              createdAt: 2,
+              executor: 'codex',
+              nativeId: 'native',
+            },
+          ],
+        }),
+      } as any;
+      await host.recoverHistory(
+        async () => true,
+        async () => undefined,
+        'old',
+      );
+      const request = (route: string, method: string, input: object) =>
+        host.handle(
+          new Request('beings://desktop/api/work/' + route, {
+            method,
+            headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+            body: JSON.stringify(input),
+          }),
+        );
+      const view = await host.snapshot();
+      expect(view.projects).toMatchObject([{ id, directory: '' }]);
+      if (!local) expect((await reviewedDelete(host, view, 'project', id)).status).toBe(200);
+      const add = { ...selection, projectIds: [codexDirectoryProjectId(root)] };
+      const select = async () => expect((await request('imports', 'PATCH', { add })).status).toBe(200);
+      await select();
+      const selected = await host.snapshot();
+      expect(selected.projects).toMatchObject([
+        { id, directory: root, ...(local ? { goalId: 'goal', name: 'Saved' } : {}) },
+      ]);
+      if (local) {
+        expect((await request('imports', 'PATCH', { remove: selection })).status).toBe(200);
+        expect((await host.snapshot()).projects).toMatchObject([{ id, directory: '' }]);
+        await select();
+      }
+      const created = await request('items', 'POST', { title: 'After selection', projectId: id });
+      expect(created.ok, await created.text()).toBe(true);
+      const ctx = new WorkState(host, current, fetch, root, subject);
+      const [item] = (await ctx.items.read(endpoint)).items;
+      const dispatch = await dispatchSnapshot(ctx, endpoint, item, 'internal');
+      expect(dispatch.projects).toMatchObject([{ id, directory: root }]);
+      expect((await reviewedDelete(host, await host.snapshot(), 'project', id)).status).toBe(200);
+      expect((await host.snapshot()).projects).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

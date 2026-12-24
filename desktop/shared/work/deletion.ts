@@ -73,6 +73,14 @@ export function deletionPlan(
     projects,
     affected.map((item) => ({
       ...item,
+      inferredExecutionDirectory: undefined,
+      interruptedLaunch: undefined,
+      executionDirectory: item.inferredExecutionDirectory ? undefined : item.executionDirectory,
+      launches: item.interruptedLaunch
+        ? item.launches?.map((launch, index, all) =>
+            index === all.length - 1 ? { ...launch, status: 'starting' } : launch,
+          )
+        : item.launches,
       reason: undefined,
       latestCallback: undefined,
       executions: item.executions?.map((run) => ({
