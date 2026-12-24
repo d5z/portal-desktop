@@ -54,12 +54,16 @@ export async function claimHistory(
   confirm: () => Promise<boolean>,
   current: () => void,
   ledger?: SceneTask[],
+  previousSubject?: string,
 ) {
   const subject = ctx.subject;
   if (!subject) return;
   const root = ctx.projectDirectory;
   const folder = path.join(root, 'history-claims');
-  const key = workStorageKey(source);
+  if (previousSubject === subject) return;
+  const key = previousSubject
+    ? workStorageKey(JSON.stringify(['rotation', previousSubject, subject, source]))
+    : workStorageKey(source);
   const file = path.join(folder, key + '.json');
   const claim = await readFile(file, 'utf8').then(
     (raw) => JSON.parse(raw),
@@ -70,14 +74,20 @@ export async function claimHistory(
   if (claim && (claim.subject !== subject || claim.complete)) return;
   const data: WorkData = ledger
     ? { items: [], results: [], pending: [], since: Date.now() }
-    : await new WorkItems(path.join(root, 'items')).read(endpoint);
-  const projects = ledger ? [] : await new WorkProjects(root).list(endpoint, data);
+    : await new WorkItems(path.join(root, 'items'), undefined, previousSubject).read(endpoint);
+  const projects = ledger
+    ? []
+    : await new WorkProjects(root, undefined, undefined, undefined, previousSubject).list(
+        endpoint,
+        data,
+      );
   const selection = ledger
     ? undefined
     : await new WorkImports(
         path.join(root, 'imports'),
         async () => new Map(),
         async () => {},
+        previousSubject,
       ).read(endpoint);
   if (
     !ledger?.length &&

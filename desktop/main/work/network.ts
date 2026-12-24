@@ -423,8 +423,11 @@ export class WorkNetwork {
 
   private historyChecks = new Set<string>();
   async recoverHistory(
-    confirm: (ledger: boolean) => Promise<boolean>,
-    legacyTasks: () => Promise<{ directory: string; tasks: SceneTask[] } | undefined>,
+    confirm: (ledger: boolean, rotated: boolean) => Promise<boolean>,
+    legacyTasks: (
+      source?: string,
+    ) => Promise<{ directory: string; tasks: SceneTask[] } | undefined>,
+    previousSubject?: string,
   ) {
     const ctx = this.state;
     const owner = ctx.current();
@@ -438,19 +441,33 @@ export class WorkNetwork {
     if (this.historyChecks.has(key)) return;
     this.historyChecks.add(key);
     try {
-      await claimHistory(ctx, endpoint, endpoint, () => confirm(false), check);
-      check();
-      const source = await legacyTasks();
-      check();
-      if (source?.tasks.length)
+      const sources =
+        previousSubject && previousSubject !== subject ? [undefined, previousSubject] : [undefined];
+      for (const from of sources) {
+        check();
         await claimHistory(
           ctx,
           endpoint,
-          JSON.stringify(['ledger', source.directory]),
-          () => confirm(true),
+          endpoint,
+          () => confirm(false, !!from),
           check,
-          source.tasks,
+          undefined,
+          from,
         );
+        check();
+        const source = await legacyTasks(from);
+        check();
+        if (source?.tasks.length)
+          await claimHistory(
+            ctx,
+            endpoint,
+            JSON.stringify(['ledger', source.directory, ...(from ? [endpoint] : [])]),
+            () => confirm(true, !!from),
+            check,
+            source.tasks,
+            from,
+          );
+      }
     } catch (error) {
       if (!this.isCurrentRuntime(owner)) this.historyChecks.delete(key);
       throw error;

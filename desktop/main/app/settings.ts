@@ -286,6 +286,8 @@ export class SettingsStore {
     if (!connection) throw new Error(t('couldntReadTheSavedBeingConnection'));
     if (!connection.homeAccountId) {
       connection.relaySecret = secrets.relaySecret || connection.token;
+      if (typeof secrets.previousWorkSubject === 'string')
+        connection.previousWorkSubject = secrets.previousWorkSubject;
       if (secrets.sharedWorkspace) connection.sharedWorkspace = secrets.sharedWorkspace;
     }
     const settings: Settings = {
@@ -426,34 +428,48 @@ export class SettingsStore {
       return;
     }
   }
-  async save(input: SaveSettings, persist = true, candidate?: Connection) {
+  async save(
+    input: SaveSettings,
+    persist = true,
+    candidate?: Connection,
+    beforeIdentityWorkspace?: () => Promise<void>,
+  ) {
     if (!input || typeof input !== 'object') throw new Error(t('invalidSettings'));
     const connection = candidate ?? this.resolveConnection(input);
     if (!this.storage.isEncryptionAvailable())
       throw new Error(t('theSystemKeychainIsUnavailableEnable'));
     const previous = this.savedConnection;
     const newSubject = previous && permissionSubject(previous) !== permissionSubject(connection);
-    let reuse = false;
-    if (
+    const directChange =
       !candidate &&
       newSubject &&
       !previous.homeAccountId &&
       !connection.homeAccountId &&
-      input.connectionLink?.trim() &&
-      previous.endpoint === connection.endpoint &&
+      !!input.connectionLink?.trim() &&
+      previous.endpoint === connection.endpoint;
+    if (directChange) connection.previousWorkSubject = permissionSubject(previous);
+    else if (!newSubject && previous?.previousWorkSubject)
+      connection.previousWorkSubject = previous.previousWorkSubject;
+    let reuse = false;
+    if (
+      directChange &&
       input.workspace &&
       input.workspace === this.settings.workspace &&
       this.managedPortalConfig &&
       input.portalConfigPath === this.settings.portalConfigPath &&
       this.confirmWorkspaceReuse
     ) {
-      const before = await workspaceIdentity(input.workspace);
-      reuse = await this.confirmWorkspaceReuse(before.path);
+      const before = await workspaceIdentity(input.workspace).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        },
+      );
+      reuse = await this.confirmWorkspaceReuse(before?.path ?? input.workspace);
       if (previous !== this.savedConnection || input.workspace !== this.settings.workspace)
         throw new Error(t('workspaceChanged'));
       if (reuse) {
         const after = await workspaceIdentity(input.workspace);
-        if (before.path !== after.path || before.identity !== after.identity)
+        if (!before || before.path !== after.path || before.identity !== after.identity)
           throw new Error(t('workspaceChanged'));
         if (after.path.startsWith(path.join(this.directory, 'workspaces') + path.sep))
           connection.sharedWorkspace = after;
@@ -517,6 +533,16 @@ export class SettingsStore {
         throw new Error(t('workspaceChanged'));
       if (initial) workspace = root;
     }
+    if (
+      directChange &&
+      initial &&
+      workspace !== this.settings.workspace &&
+      this.managedPortalConfig &&
+      input.portalConfigPath === this.settings.portalConfigPath
+    ) {
+      await beforeIdentityWorkspace?.();
+      if (previous !== this.savedConnection) throw new Error(t('workspaceChanged'));
+    }
     if (newSubject)
       await writeFileAtomically(
         this.commandFile(previous),
@@ -573,6 +599,7 @@ export class SettingsStore {
                 relaySecret: connection.relaySecret,
                 directLoom: this.directLoom,
                 sharedWorkspace: connection.sharedWorkspace,
+                previousWorkSubject: connection.previousWorkSubject,
               },
         ),
       )

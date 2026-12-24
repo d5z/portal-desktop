@@ -749,3 +749,32 @@ it('preserves an invalid Home TOML during rollback recovery and rebuilds from co
   const backup = (await readdir(root)).find(name => name.startsWith(path.basename(config)) && name.endsWith('.bak'));
   expect(await readFile(path.join(root, backup!), 'utf8')).toBe(invalid);
 });
+
+
+it('commits the chosen identity folder to managed TOML only after startup and rolls it back on failure', async()=>{
+ const {controller,store,file,ready,migrateWork}=await fixture('workspace = "./"\n'+original);
+ const previous={...store.settings};
+ const saved=await readFile(file,'utf8');
+ store.confirmWorkspaceReuse=vi.fn(async()=>false);
+ const rotate=()=>controller.save({...store.settings,connectionLink:'https://example.org/alice/?token=next-identity'});
+ ready.mockImplementationOnce(async()=>{
+   expect(store.snapshotSettings.workspace).toBe(previous.workspace);
+   expect(store.settings.workspace).not.toBe(previous.workspace);
+   expect(parse(await readFile(file,'utf8')).workspace).toBe(store.settings.workspace);
+   throw Error('restart failed');
+ });
+ await expect(rotate()).rejects.toThrow('restart failed');
+ expect(await readFile(file,'utf8')).toBe(saved);
+ await store.load();
+ expect(store.settings.workspace).toBe(previous.workspace);
+ expect(store.connection?.previousWorkSubject).toBeUndefined();
+ await rotate();
+ const next=store.settings.workspace;
+ expect(next).not.toBe(previous.workspace);
+ expect(parse(await readFile(file,'utf8')).workspace).toBe(next);
+ await store.load();
+ expect(store.settings.workspace).toBe(next);
+ expect(store.connection?.previousWorkSubject).toBeTruthy();
+ expect(migrateWork).not.toHaveBeenCalled();
+ expect(await readdir(path.dirname(file))).not.toContain('workspace-change.json');
+});

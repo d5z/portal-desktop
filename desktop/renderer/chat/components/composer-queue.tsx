@@ -234,7 +234,9 @@ export function QueueEditActions({
 
 function canEditQueuedMessage(item: Message) {
   return (
-    (!item.queuePhase || item.queuePhase === 'queued') &&
+    (!item.queuePhase ||
+      item.queuePhase === 'queued' ||
+      (item.queuePhase === 'failed' && item.queuedDraft !== undefined)) &&
     !hasAttachmentMessage(item) &&
     !!item.editQueued
   );

@@ -1,6 +1,8 @@
+import {publishResults} from '../../desktop/main/work/runs/callbacks';
+import {initializeLocale,getLocale} from '../../desktop/shared/i18n';
 import {randomUUID} from 'node:crypto';
 import {it, expect,vi} from 'vitest';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {WorkPermissions} from '../../desktop/main/work/permissions';
@@ -51,6 +53,19 @@ it('claims history once without carrying grants, pending launches, callback retr
  expect((await ctx.projects.list(endpoint))[0].rules).toBeUndefined();
  expect(await ctx.imports.read(endpoint)).toMatchObject({taskIds:['task']});
  expect(JSON.parse(await readFile(file,'utf8'))).toEqual(old);
+ const from=path.join(root,'items',workStorageKey(endpoint,'one')+'.json');
+ const original=await readFile(from,'utf8');
+ const rotate=(confirm:()=>Promise<boolean>)=>claimHistory(other,endpoint,endpoint,confirm,()=>{},undefined,'one');
+ await rotate(async()=>false);
+ expect((await other.items.read(endpoint)).items).toEqual([]);
+ const allow=vi.fn(async()=>true);
+ await rotate(allow);
+ await rotate(allow);
+ expect(allow).toHaveBeenCalledOnce();
+ expect((await other.items.read(endpoint)).items.map(item=>item.id)).toEqual(['same','old']);
+ expect(await other.projects.permitsWorkdir(endpoint,root)).toBe(false);
+ expect((await other.items.read(endpoint)).results[0].deferCallback).toBe(true);
+ expect(await readFile(from,'utf8')).toBe(original);
  }finally{await rm(root,{recursive:true,force:true})}
 });
 
@@ -103,4 +118,94 @@ it('continues only the verified internal question without an extra approval',asy
  expect(await run().catch(()=>false)).toBe(false);
  expect(confirm).not.toHaveBeenCalled();
  }finally{await rm(root,{recursive:true,force:true})}
+});
+
+it('pins the exact parent group, ordinary task and worker plus reviewer across notification retries',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'work-events-'));
+ const locale=getLocale();
+ const owner={directory:root,subject:'owner',endpoint:'endpoint',pid:9};
+ const requests:{id:string,body:any}[]=[];
+ let lost=true;
+ const post:typeof fetch=async(_,init)=>{
+   requests.push({id:new Headers(init?.headers).get('X-Work-Submission')!,body:JSON.parse(String(init?.body))});
+   return lost?new Response(null,{status:503}):Response.json({delivered:true});
+ };
+ const host=new WorkNetwork(()=>'',()=>owner,post,root);
+ const open=()=>new WorkState(host,()=>owner,post,root,owner.subject);
+ try{
+   initializeLocale('zh');
+   await writeFile(path.join(root,'.portal-ready.json'),JSON.stringify({pid:owner.pid,nonce:'ready'}));
+   await writeFile(path.join(root,'.portal-work.json'),JSON.stringify({pid:owner.pid,nonce:'ready',port:4321,token:'fixture'}));
+   const ctx=open();
+   const result=(id:string,item?:string)=>({id:id+':result',taskId:id,sceneId:'s',workItemId:item,title:id,status:'done' as const,at:1,executor:'codex',summary:'text',deferCallback:item==='flow'});
+   const run=(id:string)=>({resultId:id+':result',taskId:id,status:'done'});
+   await ctx.items.update(owner.endpoint,data=>{
+     data.items.push(...[
+       {id:'parent',runGroups:[{id:'group',launchId:'launch',runs:[{itemId:'child'}]}]},
+       {id:'child',parentId:'parent',launches:[{id:'launch',taskId:'parallel'}],executions:[run('parallel')]},
+       {id:'flow',executions:[run('worker'),run('reviewer')],workflow:{workerTaskId:'worker',reviewTaskId:'reviewer',sceneId:'s'}}
+     ].map(item=>({...item,title:item.id,stage:'review',runIds:[]} as any)));
+     data.results.push(result('ordinary'),result('parallel','child'),result('worker','flow'),result('reviewer','flow'));
+   });
+   await publishResults(ctx,owner);
+   expect(requests).toHaveLength(3);
+   const snapshot=await ctx.items.read(owner.endpoint);
+   const read=(id:string,op:string,args:object)=>{
+     const req=requests.find(r=>r.body.task_id===id)!;
+     expect(req.id).toBeTruthy();
+     return host.callbackSubmission(req.id,'s')!.authorize(snapshot,reviewedWorkCommand(op,args));
+   };
+   expect(read('ordinary','read-run-log',{task_id:'ordinary'})).toBe('read');
+   expect(read('ordinary','read-run-log',{task_id:'parallel'})).toBeUndefined();
+   expect(read('parallel','read-run-group',{item_id:'parent',request_id:'group'})).toBe('read');
+   expect(read('parallel','read-run-group',{item_id:'parent',request_id:'other'})).toBeUndefined();
+   expect(read('worker','read-item-deliveries',{item_id:'flow'})).toBe('read');
+   expect(read('worker','read-delivery',{result_id:'reviewer:result'})).toBe('read');
+   expect(read('worker','accept',{item_id:'flow',resultId:'worker:result'})).toBeUndefined();
+   const first=requests.splice(0);
+   initializeLocale('en');
+   lost=false;
+   const restarted=open();
+   await restarted.items.update(owner.endpoint,data=>{
+     data.items.find(row=>row.id==='flow')!.title='Edited title';
+     for(const row of data.results)if(row.delivery)row.delivery.retryAt=0;
+     data.items.find(row=>row.id==='flow')!.workflow!.callback!.retryAt=0;
+   });
+   await publishResults(restarted,owner);
+   expect(requests.map(r=>r.body)).toEqual(expect.arrayContaining(first.map(r=>r.body)));
+   expect((await restarted.items.read(owner.endpoint)).callbackMessages).toEqual({});
+   await publishResults(restarted,owner);
+   expect(requests).toHaveLength(3);
+ }finally{initializeLocale(locale);await rm(root,{recursive:true,force:true})}
+});
+
+it('waits for the matching receipt before review-start and rechecks the owner on wakeup', async()=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'work-review-start-'));
+  try {
+    const owner={directory:root,subject:'subject',endpoint:'owner'};
+    const event={scene:'s',itemId:'i',taskId:'worker',resultId:'result',ruleId:'rule'};
+    const item={id:'i',stage:'review',executions:[{resultId:'result'}],
+      handoff:{id:'rule',sceneId:'s',executor:'being',status:'started'}};
+    const read=vi.fn(async()=>({items:[item],results:[{id:'result',taskId:'worker',status:'done'}]}));
+    const ctx={items:{read}} as unknown as WorkState;
+    const command=reviewedWorkCommand('review-start',{item_id:'i',resultId:'result',expectedVersion:1});
+    const execute=vi.fn(async()=> 'started');
+    const callbacks=new WorkCallbacks();
+    for(const stale of [true,false]){
+      let release!:()=>void;
+      const receipt=new Promise<void>(resolve=>{release=resolve;});
+      const binding=callbacks.resolve(callbacks.register(owner,{...event,receipt}),'s',o=>o===owner)!;
+      let current=true;
+      const review={submission:binding,current:()=>current,confirm:vi.fn(async()=>false)};
+      const result=new WorkPermissions(root).run(owner,'s',command,review,ctx,execute);
+      await Promise.resolve();
+      expect(read).not.toHaveBeenCalled();
+      current=!stale;
+      release();
+      if(stale)await expect(result).rejects.toThrow();
+      else expect(await result).toBe('started');
+      expect(review.confirm).not.toHaveBeenCalled();
+    }
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {await rm(root,{recursive:true,force:true})}
 });

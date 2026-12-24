@@ -4,9 +4,23 @@ import type { WorkData } from './items';
 import type { WorkEndpoint } from './runtime';
 import { workCommandPayload } from './commands';
 
-type Event = { scene: string; itemId: string; taskId: string } & (
-  { questionId: string } | { resultId: string; ruleId?: string }
-);
+type Event =
+  | ({ scene: string; itemId: string; taskId: string } & (
+      | { questionId: string }
+      | {
+          resultId: string;
+          ruleId?: string;
+          review?: { taskId: string; resultId: string };
+          receipt?: Promise<void>;
+        }
+    ))
+  | {
+      notification: true;
+      scene: string;
+      taskId: string;
+      resultId: string;
+      group?: { parentId: string; requestId: string; childId: string };
+    };
 export class WorkCallback {
   constructor(
     readonly owner: WorkEndpoint,
@@ -15,13 +29,62 @@ export class WorkCallback {
   ) {}
   authorize(data: WorkData, command: string) {
     const event = this.event;
-    const item = data.items.find((row) => row.id === event.itemId);
     const at = command.indexOf(' ');
-    if (!item || at < 0 || item.stage === 'cancelled' || item.stage === 'done') return;
+    if (at < 0) return;
     const name = command.slice(0, at);
     const input = workCommandPayload(command.slice(at + 1));
+    const history = name === 'read-run-log' && input.task_id === event.taskId;
+    if ('notification' in event) {
+      const result = data.results.findLast((row) => row.taskId === event.taskId);
+      if (
+        !result ||
+        result.id !== event.resultId ||
+        result.sceneId !== event.scene ||
+        result.deferCallback ||
+        result.status === 'cancelled'
+      )
+        return;
+      if (history) return 'read';
+      const scope = event.group;
+      if (
+        !scope ||
+        name !== 'read-run-group' ||
+        input.item_id !== scope.parentId ||
+        input.request_id !== scope.requestId ||
+        result.workItemId !== scope.childId
+      )
+        return;
+      const child = data.items.find((row) => row.id === scope.childId);
+      const launch = child?.launches?.find((row) => row.taskId === event.taskId);
+      const group = data.items
+        .find((row) => row.id === scope.parentId)
+        ?.runGroups?.find((row) => row.id === scope.requestId);
+      if (
+        child?.parentId === scope.parentId &&
+        launch &&
+        group &&
+        group.launchId === (launch.replaces || launch.id) &&
+        group.runs.some((run) => run.itemId === child.id) &&
+        child.executions?.some((run) => run.taskId === event.taskId && run.resultId === result.id)
+      )
+        return 'read';
+      return;
+    }
+    const item = data.items.find((row) => row.id === event.itemId);
+    if (!item || item.stage === 'cancelled') return;
     const sameItem = input.item_id === item.id;
     const readItem = sameItem && (name === 'read-item' || name === 'item');
+    if (item.stage === 'done') {
+      if (
+        'ruleId' in event &&
+        event.ruleId &&
+        readItem &&
+        item.acceptedResultId === event.resultId &&
+        data.results.some((row) => row.id === event.resultId && row.taskId === event.taskId)
+      )
+        return 'read';
+      return;
+    }
     if ('questionId' in event) {
       const question = item.questions?.find((q) => q.id === event.questionId);
       const resume = question?.resume;
@@ -47,7 +110,26 @@ export class WorkCallback {
       return;
     }
     const result = data.results.find((r) => r.id === event.resultId && r.taskId === event.taskId);
-    if (!result || item.executions?.at(-1)?.resultId !== event.resultId || item.activeRun) return;
+    const review = event.review;
+    if (
+      !result ||
+      (result.workItemId && result.workItemId !== item.id) ||
+      item.activeRun ||
+      item.executions?.at(-1)?.resultId !== (review?.resultId ?? event.resultId)
+    )
+      return;
+    if (
+      review &&
+      (item.workflow?.reviewTaskId !== review.taskId ||
+        !item.executions?.some((run) => run.resultId === result.id) ||
+        !data.results.some(
+          (row) =>
+            row.taskId === review.taskId &&
+            row.id === review.resultId &&
+            (!row.workItemId || row.workItemId === item.id),
+        ))
+    )
+      return;
     if (event.ruleId) {
       if (
         item.handoff?.id !== event.ruleId ||
@@ -63,8 +145,11 @@ export class WorkCallback {
       return;
     if (
       readItem ||
+      history ||
+      (review && name === 'read-run-log' && input.task_id === review.taskId) ||
       (name === 'read-item-deliveries' && sameItem) ||
-      (name === 'read-delivery' && input.result_id === event.resultId)
+      (name === 'read-delivery' &&
+        (input.result_id === event.resultId || (review && input.result_id === review.resultId)))
     )
       return 'read';
     if (

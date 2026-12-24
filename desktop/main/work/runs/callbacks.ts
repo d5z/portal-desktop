@@ -231,6 +231,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
     reviewRuleId?: string;
     workerResultId?: string;
     resultIds?: string[];
+    group?: { parentId: string; requestId: string; childId: string };
   }[] = [
     ...scheduled.map((result) => {
       const child = items.find((item) => item.id === result.workItemId);
@@ -239,6 +240,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       const group =
         launch && parent?.runGroups?.find((row) => row.launchId === (launch.replaces || launch.id));
       if (
+        !child ||
         !parent ||
         !group ||
         child?.executions?.find((row) => row.taskId === result.taskId)?.resultId !== result.id
@@ -247,6 +249,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       // i18n-ignore: Workflow callback instructions for Being.
       const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。按整组运行状态核对交付，关闭完成通知的子任务不会单独发送回执。`;
       return {
+        group: { parentId: parent.id, requestId: group.id, childId: child.id },
         result: {
           ...result,
           summary: [result.summary.slice(-1600), hint].filter(Boolean).join('\n\n'),
@@ -256,50 +259,151 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
     ...callbacks,
     ...beingReviews,
   ];
-  const deliveries = await Promise.all(
+  // Save only the display fields. Rebuild and verify routing, task identities
+  // and version bindings against the live ledger on each retry.
+  const outgoing = events.map(
+    ({ result, itemId, reviewTaskId, reviewRuleId, workerResultId, resultIds, group }) => {
+      const route = {
+        task_id: result.taskId,
+        event_id: result.id,
+        scene_id: result.sceneId,
+        executor: result.executor,
+        status: result.status,
+        ...(itemId && (!reviewRuleId || result.executor === 'internal')
+          ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } }
+          : {}),
+      };
+      const scope = JSON.stringify([route, itemId, reviewRuleId, workerResultId, resultIds, group]);
+      return {
+        route,
+        scope,
+        title: result.title.slice(0, 200),
+        summary: itemId ? result.summary : result.summary.slice(-2000),
+      };
+    },
+  );
+  if (outgoing.length)
+    await ctx.items.update(
+      endpoint,
+      (current) => {
+        const messages = (current.callbackMessages ??= {});
+        for (const event of outgoing) {
+          const { route, scope, title, summary } = event;
+          const previous = messages[route.event_id];
+          if (!previous) messages[route.event_id] = { scope, title, summary };
+          else if (previous.scope === scope) {
+            event.title = previous.title;
+            event.summary = previous.summary;
+          } else event.scope = '';
+        }
+      },
+      false,
+    );
+  await Promise.all(
     events.map(
-      async ({ result, itemId, reviewTaskId, reviewRuleId, workerResultId, resultIds }) => {
-        const payload = {
-          task_id: result.taskId,
-          event_id: result.id,
-          scene_id: result.sceneId,
-          executor: result.executor,
-          title: result.title.slice(0, 200),
-          status: result.status,
-          summary: itemId ? result.summary : result.summary.slice(-2000),
-          ...(itemId && (!reviewRuleId || result.executor === 'internal')
-            ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } }
-            : {}),
-        };
-        const { delivered, error, retryAt, retryBeforeSend } = await sendPortalCallback(
-          ctx,
-          runtime,
-          '/api/subagent/results',
-          payload,
-          itemId && (workerResultId || resultIds?.[0])
-            ? ctx.host.callbacks.register(runtime, {
-                itemId,
-                scene: result.sceneId,
-                taskId: result.taskId,
-                ruleId: reviewRuleId,
-                resultId: workerResultId || resultIds![0],
-              })
-            : undefined,
-        );
-        return {
-          itemId,
-          reviewRuleId,
-          workerResultId,
-          id: result.id,
-          resultIds: resultIds || [workerResultId || result.id],
-          delivered,
-          delivery: error ? { error, retryAt, retryBeforeSend } : undefined,
-        };
+      async (
+        { result, itemId, reviewTaskId, reviewRuleId, workerResultId, resultIds, group },
+        index,
+      ) => {
+        const { route, scope, title, summary } = outgoing[index];
+        const id = result.id;
+        const ids = resultIds || [workerResultId || id];
+        const source = { scene: result.sceneId, taskId: result.taskId };
+        let release!: () => void;
+        const receipt = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        try {
+          const { delivered, error, retryAt, retryBeforeSend } = scope
+            ? await sendPortalCallback(
+                ctx,
+                runtime,
+                '/api/subagent/results',
+                { ...route, title, summary },
+                ctx.host.callbacks.register(
+                  runtime,
+                  itemId
+                    ? {
+                        ...source,
+                        itemId,
+                        ruleId: reviewRuleId,
+                        resultId: ids[0],
+                        review:
+                          reviewTaskId && ids[1]
+                            ? { taskId: reviewTaskId, resultId: ids[1] }
+                            : undefined,
+                        receipt: reviewRuleId ? receipt : undefined,
+                      }
+                    : { ...source, notification: true, resultId: id, group },
+                ),
+              )
+            : {
+                delivered: false,
+                error: t('theTaskOrOriginalRunChanged'),
+                retryAt: undefined,
+                retryBeforeSend: undefined,
+              };
+          const delivery = {
+            delivered,
+            delivery: error ? { error, retryAt, retryBeforeSend } : undefined,
+          };
+          await ctx.items.update(endpoint, (current) => {
+            if (!retryAt && current.callbackMessages) delete current.callbackMessages[id];
+            for (const resultId of ids) {
+              const result = current.results.find((row) => row.id === resultId);
+              if (result && !result.delivered) Object.assign(result, delivery);
+            }
+            if (reviewRuleId && workerResultId) {
+              const owner = current.items.find((row) => row.id === itemId);
+              const rule = owner?.handoff;
+              const latest = owner?.executions?.at(-1);
+              if (
+                !rule ||
+                rule.id !== reviewRuleId ||
+                !latest ||
+                (rule.callback?.resultId === workerResultId && rule.callback.delivered)
+              )
+                return;
+              if (latest.resultId !== workerResultId) {
+                // An addition can commit while Portal is acknowledging the original
+                // review. Record that acknowledgement against the original ID only.
+                const sent = owner.executions?.find((row) => row.resultId === workerResultId);
+                if (!delivery.delivered || !latest.supplementOf || sent?.taskId !== latest.taskId)
+                  return;
+              }
+              rule.callback = {
+                resultId: workerResultId,
+                delivered: delivery.delivered,
+                deliveredAt: delivery.delivered ? Date.now() : undefined,
+                ...delivery.delivery,
+              };
+              if (delivery.delivered) rule.status = 'started';
+              else if (!delivery.delivery?.retryAt) {
+                rule.status = 'failed';
+                rule.error = delivery.delivery?.error;
+                queueBlocker(current, {
+                  itemId,
+                  title: owner.title,
+                  executor: 'being',
+                  rule: 'handoff',
+                  sceneId: rule.sceneId,
+                  reason: rule.error || t('couldNotSendReviewRequest'),
+                });
+              }
+            } else if (itemId) {
+              const flow = current.items.find((item) => item.id === itemId)?.workflow;
+              if (flow && !flow.callback?.delivered && `${flow.workerTaskId}:workflow` === id)
+                flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
+            }
+          });
+        } finally {
+          release();
+        }
       },
     ),
   );
   const answers = await answerDeliveries;
-  if (deliveries.length || answers.length)
+  if (answers.length)
     await ctx.items.update(endpoint, (current) => {
       for (const { itemId, questionId, taskId, sceneId, receipt } of answers) {
         const question = current.items
@@ -311,61 +415,6 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           !question.resume.callback?.delivered
         )
           question.resume.callback = receipt;
-      }
-      for (const {
-        itemId,
-        reviewRuleId,
-        workerResultId,
-        id,
-        resultIds,
-        ...delivery
-      } of deliveries) {
-        for (const resultId of resultIds) {
-          const result = current.results.find((row) => row.id === resultId);
-          if (result && !result.delivered) Object.assign(result, delivery);
-        }
-        if (reviewRuleId && workerResultId) {
-          const owner = current.items.find((row) => row.id === itemId);
-          const rule = owner?.handoff;
-          const latest = owner?.executions?.at(-1);
-          if (
-            !rule ||
-            rule.id !== reviewRuleId ||
-            !latest ||
-            (rule.callback?.resultId === workerResultId && rule.callback.delivered)
-          )
-            continue;
-          if (latest.resultId !== workerResultId) {
-            // An addition can commit while Portal is acknowledging the original
-            // review. Record that acknowledgement against the original ID only.
-            const sent = owner.executions?.find((row) => row.resultId === workerResultId);
-            if (!delivery.delivered || !latest.supplementOf || sent?.taskId !== latest.taskId)
-              continue;
-          }
-          rule.callback = {
-            resultId: workerResultId,
-            delivered: delivery.delivered,
-            deliveredAt: delivery.delivered ? Date.now() : undefined,
-            ...delivery.delivery,
-          };
-          if (delivery.delivered) rule.status = 'started';
-          else if (!delivery.delivery?.retryAt) {
-            rule.status = 'failed';
-            rule.error = delivery.delivery?.error;
-            queueBlocker(current, {
-              itemId,
-              title: owner.title,
-              executor: 'being',
-              rule: 'handoff',
-              sceneId: rule.sceneId,
-              reason: rule.error || t('couldNotSendReviewRequest'),
-            });
-          }
-        } else if (itemId) {
-          const flow = current.items.find((item) => item.id === itemId)?.workflow;
-          if (flow && !flow.callback?.delivered && `${flow.workerTaskId}:workflow` === id)
-            flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
-        }
       }
     });
 }

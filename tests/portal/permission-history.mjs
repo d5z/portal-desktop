@@ -24,6 +24,8 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
       const tx=db.transaction('sends','readwrite');
       tx.objectStore('sends').put({id:crypto.randomUUID(),endpoint,scene:{sceneId:scene},text:name,
         files:[{name:'legacy.png',size:1,type:'image/png',base64:'eA==',blob:new Blob(['x'])}],createdAt:Date.now(),phase:'sending'});
+      tx.objectStore('sends').put({id:crypto.randomUUID(),endpoint,scene:{sceneId:scene},text:'Original paused text',editText:'',
+        files:[],createdAt:Date.now(),phase:'queued',order:0});
       tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
     });
     db.close();
@@ -48,6 +50,9 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   await page.getByRole('button',{name:'将旧版待发送记录恢复为草稿'}).click();
   await page.getByRole('dialog').getByRole('button',{name:'将旧版待发送记录恢复为草稿'}).click();
   await page.locator('.composer-queue-item').filter({hasText:name}).waitFor();
+  const paused=page.locator('.composer-queue-item').filter({hasText:'Original paused text'});
+  await paused.locator('[data-queue-edit]').waitFor();
+  assert.equal(await paused.locator('.composer-queue-steer').count(),0);
   assert.equal(sendCount(),before);
   for(let n=0;n<100 && !callbacks.length;n++)await delay(100);
   assert.equal(callbacks.length,1);
@@ -62,6 +67,7 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   const input={item_id:item.id,resultId:taskId,expectedVersion:1};
   read(await call('','portal_work',{operation:'delivery.review-start',input},meta));
   read(await call('','portal_work',{operation:'delivery.accept',input},meta));
+  assert(JSON.stringify(read(await get(item.id))).includes(item.id));
   const data=JSON.parse(await readFile(active,'utf8'));
   assert.equal(data.items.find(row=>row.id===item.id).stage,'done');
   assert.equal(data.items.filter(row=>row.id===oldId).length,1);
@@ -70,11 +76,36 @@ export async function verifyHistory({page,chat,call,callbacks,directory,sendCoun
   const rotated=await change('another-token');
   assert.notEqual(rotated.deliveryScope,initial.deliveryScope);
   assert.equal(rotated.settings.workspace,workspace);
+  const imported=file(JSON.stringify([rotated.deliveryScope.slice('direct:'.length),endpoint]));
+  await page.getByText(/上一个直连身份的项目/).waitFor();
+  await page.getByRole('button',{name:'确认归属并导入',exact:true}).click();
+  for(let n=0;n<100;n++){
+    const rows=await readFile(imported,'utf8').then(JSON.parse).catch(()=>null);
+    if(rows?.items.some(row=>row.id===item.id))break;
+    await delay(100);
+  }
+  const history=JSON.parse(await readFile(imported,'utf8'));
+  assert(history.items.some(row=>row.id===item.id && row.stage==='done' && !row.handoff && !row.activeRun));
+  assert(history.results.find(row=>row.id===taskId).deferCallback);
+  assert(JSON.parse(await readFile(active,'utf8')).items.find(row=>row.id===item.id).handoff);
   page=await restart();
   await waitForChatReady(page);
   assert.equal((await page.evaluate(()=>window.beings.snapshot())).settings.workspace,workspace);
   assert.equal(await page.locator('.composer-queue-item').count(),0);
   assert.equal(sendCount(),before);
   assert.equal(callbacks.length,1);
-  console.log('PASS explicit shared dedicated workspace, independent new owner and no replay');
+  console.log('PASS explicit shared dedicated workspace, confirmed prior Work import and no replay');
+  const separate=await change('third-token',false);
+  assert.notEqual(separate.settings.workspace,workspace);
+  await page.getByText(/上一个直连身份的项目/).waitFor();
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  page=await restart();
+  await waitForChatReady(page);
+  const loaded=await page.evaluate(()=>window.beings.snapshot());
+  assert.equal(loaded.settings.workspace,separate.settings.workspace);
+  assert.equal(loaded.deliveryScope,separate.deliveryScope);
+  const declined=file(JSON.stringify([loaded.deliveryScope.slice('direct:'.length),endpoint]));
+  assert(!(await readFile(declined,'utf8').then(JSON.parse).catch(()=>null))?.items.some(row=>row.id===item.id));
+  assert.equal(callbacks.length,1);
+  console.log('PASS dedicated directory and identity survive managed TOML reload, declined import stays isolated');
 }

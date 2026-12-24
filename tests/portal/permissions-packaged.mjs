@@ -311,12 +311,13 @@ validation: try {
   if(historyTest){
     const {verifyHistory}=await import('./permission-history.mjs');
     await verifyHistory({page,chat,call,callbacks,directory,sendCount:()=>sentMessages,
-      change:async token=>{
+      change:async (token,reuse=true)=>{
         expectedToken=token;
         const before=relayGeneration;
         const result=page.evaluate(async link=>window.beings.save({... (await window.beings.snapshot()).settings,connectionLink:link}),
           'http://127.0.0.1:'+server.address().port+'/fixture/?token='+token);
-        for (let i=0;i<2;i++) {
+        if(!reuse) await page.getByRole('button',{name:'使用该身份的独立目录',exact:true}).click();
+        else for (let i=0;i<2;i++) {
           await page.getByRole('button',{name:'沿用原目录',exact:true}).click();
           if(!i)await page.getByText(/确认允许新身份使用此目录/).waitFor();
         }

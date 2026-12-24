@@ -319,7 +319,7 @@ export async function createPortalController(options: {
     }
     const previous = { ...store.settings };
     const previousRoot = store.workspaceRoot;
-    const changesWorkspace = input.workspace !== previous.workspace;
+    let changesWorkspace = input.workspace !== previous.workspace;
     if (changesWorkspace && !store.managedPortalConfig) throw new Error(t('externalWorkspace'));
     if (
       input.workspaceChange !== undefined &&
@@ -334,7 +334,7 @@ export async function createPortalController(options: {
     const previousConnection = store.savedConnection;
     const previousDirectLoom = store.directLoom;
     const previousPortalRunning = portal.managing;
-    const releaseWork =
+    let releaseWork =
       changesWorkspace && previousConnection ? await options.pauseWork?.() : undefined;
     let change: WorkspaceChange | undefined;
     let committedEndpoint: string | undefined;
@@ -354,7 +354,14 @@ export async function createPortalController(options: {
       if (changesWorkspace && previousConnection) {
         store.stageWorkspace();
       }
-      await store.save(input, false);
+      // A credential rotation can select a new root even when the input path
+      // was unchanged. Stage it while the previous connection is still current.
+      await store.save(input, false, undefined, async () => {
+        releaseWork = await options.pauseWork?.();
+        changesWorkspace = true;
+        if (options.migrateWork) await store.resumeWorkspaceChange(options.migrateWork);
+        store.stageWorkspace();
+      });
       const { allowExec } = store.settings;
       errorLog.info(
         'portal-settings',

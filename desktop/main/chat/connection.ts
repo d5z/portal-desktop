@@ -8,6 +8,7 @@ export interface Connection {
   authMode?: 'loom_token' | 'relay_header';
   homeAccountId?: string;
   /** Main-process consent, stored inside the encrypted direct credential only. */
+  previousWorkSubject?: string;
   sharedWorkspace?: { path: string; identity: string; inode: string };
 }
 

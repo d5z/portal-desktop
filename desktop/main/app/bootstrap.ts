@@ -1035,16 +1035,26 @@ export function createDesktopApplication(options: DesktopOptions) {
         portal.state.phase === 'connected'
       )
         void workNetwork
-          .recoverHistory(async (ledger) => {
-            if (owner !== lifecycle.window || owner.isDestroyed()) return false;
-            const answer = await showConfirmation(owner, {
-              title: t('claimHistory'),
-              message: ledger ? t('claimLegacyTasks') : t('claimLegacyWork'),
-              detail: t('claimHistoryDetail', { endpoint: store.settings.endpoint }),
-              buttons: [t('cancel'), t('claimHistory')],
-            });
-            return owner === lifecycle.window && !owner.isDestroyed() && answer.response === 1;
-          }, chatIpc.legacyTasks)
+          .recoverHistory(
+            async (ledger, rotated) => {
+              if (owner !== lifecycle.window || owner.isDestroyed()) return false;
+              const answer = await showConfirmation(owner, {
+                title: t('claimHistory'),
+                message: rotated
+                  ? ledger
+                    ? t('claimPreviousTasks')
+                    : t('claimPreviousWork')
+                  : ledger
+                    ? t('claimLegacyTasks')
+                    : t('claimLegacyWork'),
+                detail: t('claimHistoryDetail', { endpoint: store.settings.endpoint }),
+                buttons: [t('cancel'), t('claimHistory')],
+              });
+              return owner === lifecycle.window && !owner.isDestroyed() && answer.response === 1;
+            },
+            chatIpc.legacyTasks,
+            store.connection?.previousWorkSubject,
+          )
           .catch((error) => errorLog.report('work-history', error));
     };
     const chatIpc = registerChatIpc({

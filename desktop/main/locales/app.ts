@@ -19,6 +19,14 @@ export const messages = {
     en: "Couldn't check the background Portal. Try again later.",
     zh: '后台 Portal 状态读取失败，请稍后重试。',
   },
+  claimPreviousWork: {
+    en: 'Import projects, tasks and results from the previous direct connection into this identity?',
+    zh: '是否将上一个直连身份的项目、任务和成果导入当前身份？',
+  },
+  claimPreviousTasks: {
+    en: 'Import executor records from the previous direct connection as task summaries?',
+    zh: '是否将上一个直连身份的执行器记录导入为历史任务摘要？',
+  },
   claimLegacyWork: {
     en: 'Import older Work projects, tasks and results?',
     zh: '是否导入旧版事项中的项目、任务和成果？',

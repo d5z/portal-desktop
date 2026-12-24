@@ -588,6 +588,12 @@ export class WorkPermissions {
     if (review.submission instanceof WorkCallback) {
       if (typeof command !== 'string' || !owner.subject || review.submission.event.scene !== scene)
         throw changed();
+      const event = review.submission.event;
+      // A fast reviewer can arrive before the local delivery receipt commits.
+      if ('receipt' in event && command.startsWith('review-start ')) {
+        await event.receipt;
+        check();
+      }
       callback = review.submission.authorize(await ctx.items.read(owner.endpoint), command);
       check();
       if (!callback) throw changed();

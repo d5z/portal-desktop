@@ -179,7 +179,7 @@ export function createSceneOutbox(
         queued.claimed ||
         queued.cancelled ||
         !queued.persisted ||
-        saved.phase !== 'queued' ||
+        (saved.phase !== 'queued' && !(saved.recovered && saved.editText !== undefined)) ||
         saved.attachment ||
         !sendQueue.includes(queued)
       )
@@ -213,8 +213,13 @@ export function createSceneOutbox(
         saved.sendOptions = entry.sendOptions = sendOptions;
         entry.text = entry.message.text = saved.text = text;
         onUserTextChanged(entry.message);
-        entry.message.queueNotice = undefined;
-        entry.message.retry = undefined;
+        if (saved.recovered) {
+          offerAttachmentRetry(queued);
+          entry.message.retryLabel = t('sendRecoveredDraft');
+        } else {
+          entry.message.queueNotice = undefined;
+          entry.message.retry = undefined;
+        }
         return true;
       } catch {
         entry.message.queueNotice = t('unableToSaveEditsTryAgain');
@@ -890,7 +895,7 @@ export function createSceneOutbox(
             ? t('queueAttachmentDiagnostic', { detail: row.error })
             : row.error || t('queueAttachmentFailed');
 
-        offerAttachmentRetry(queued);
+        if (row.editText === undefined) offerAttachmentRetry(queued);
         if (row.recovered) {
           entry.message.queueNotice =
             row.recovered === 'uncertain' ? t('legacySendUnknown') : t('legacySendDraft');

@@ -8,17 +8,21 @@ it.each([
   ['replacement', 'save', 'final'],
   ['replacement', 'cancel', 'final'],
   ['', 'cancel', 'original'],
+  ['', 'recover', 'original'],
+  ['  ', 'recover', 'updated'],
 ])('keeps a restored edit (%j) paused after a failed %s until confirming %s', async (editText, failure, confirmed) => {
   vi.useFakeTimers();
-  const read = vi.spyOn(SceneQueueStore.prototype, 'read').mockResolvedValue([{
+  const paused = {
     id: 'paused', endpoint: 'fixture', scene: {sceneId: 'a'}, text: 'original',
-    editText, files: [], createdAt: 1, phase: 'queued',
-  }]);
+    editText, files: [], createdAt: 1, phase: 'queued' as const,
+  };
+  const read = vi.spyOn(SceneQueueStore.prototype, 'read').mockResolvedValue([failure==='recover'?recoverSend(paused,'new'):paused]);
   const write = vi.spyOn(SceneQueueStore.prototype, 'write').mockResolvedValue();
   const sent = vi.fn(async () => {});
   const state:any = {items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
   const runtime = createSceneRuntime(state, {}, (local:any) => ({
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
+    captureActivity:()=>null,reconcileActivity:async()=>{},reconcileHistory:async()=>{},settleHistoryReply:()=>{},
     request:async()=>new Response(null,{status:204}),send:sent,
     stageQueuedSend(text:string,files:any[]=[],sendOptions:any={}) {
       const message = {kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};
@@ -53,6 +57,12 @@ it.each([
     // The editor confirms the original text on Escape and the new text on save.
     expect(await item.editQueued(confirmed)).toBe(true);
     await vi.advanceTimersByTimeAsync(2100);
+    if(failure==='recover'){
+      expect(sent).not.toHaveBeenCalled();
+      expect(item.retry).toBeTypeOf('function');
+      await item.retry();
+      await vi.advanceTimersByTimeAsync(2100);
+    }
     expect(sent).toHaveBeenCalledExactlyOnceWith(confirmed, [], expect.any(Object));
   } finally {
     runtime.dispose();

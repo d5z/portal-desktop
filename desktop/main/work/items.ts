@@ -60,6 +60,8 @@ export interface PendingWorkResult {
   deferCallback?: boolean;
 }
 export interface WorkData {
+  // Localized text must not change under an outstanding event ID.
+  callbackMessages?: Record<string, { scope: string; title: string; summary: string }>;
   runRequests?: Record<string, RunReceipt>;
   creations?: Record<string, { id: string; fingerprint: string }>;
   splits?: WorkSplitRecord[];

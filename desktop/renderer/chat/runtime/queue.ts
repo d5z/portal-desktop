@@ -30,6 +30,21 @@ function draftKey(row: SavedSceneSend, revision: number) {
   );
 }
 
+function pendingEdit(row: SavedSceneSend) {
+  const key = draftKey(row, row.revision ?? 0);
+  let pending: string | null = null;
+  try {
+    pending = sessionStorage.getItem(key);
+  } catch {
+    // Continue with the durable draft if session storage is disabled.
+  }
+  return { key, pending };
+}
+
+function sendOrder(a: SavedSceneSend, b: SavedSceneSend) {
+  return (a.order ?? a.createdAt) - (b.order ?? b.createdAt);
+}
+
 /** Keeps pending sends and acknowledged image bytes awaiting local preview storage. */
 export class SceneQueueStore {
   private database?: Promise<IDBDatabase>;
@@ -111,6 +126,7 @@ export class SceneQueueStore {
       const tx = db.transaction('sends', claim ? 'readwrite' : 'readonly');
       const cursor = tx.objectStore('sends').openCursor();
       const drafts: SavedSceneSend[] = [];
+      const restored: string[] = [];
       cursor.onsuccess = () => {
         const c = cursor.result;
         if (!c || !active()) {
@@ -119,6 +135,13 @@ export class SceneQueueStore {
         }
         const row: SavedSceneSend = c.value;
         if (row.endpoint === source && row.attachment?.delivery !== 'accepted') {
+          if (claim && row.editText !== undefined) {
+            const { key, pending } = pendingEdit(row);
+            if (pending !== null) {
+              row.editText = pending;
+              restored.push(key);
+            }
+          }
           const draft = recoverSend(row, this.endpoint);
           drafts.push(draft);
           if (!claim) return;
@@ -129,7 +152,8 @@ export class SceneQueueStore {
       tx.onabort = () => reject(tx.error);
       tx.oncomplete = () => {
         if (claim) for (const row of drafts) this.revisions.set(row.id, row.revision!);
-        resolve(drafts);
+        for (const key of restored) sessionStorage.removeItem(key);
+        resolve(drafts.sort(sendOrder));
       };
     });
   }
@@ -137,7 +161,7 @@ export class SceneQueueStore {
     if (!(globalThis as typeof globalThis & { indexedDB?: IDBFactory }).indexedDB)
       return [...this.memory.values()]
         .filter((row) => row.endpoint === this.endpoint)
-        .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt));
+        .sort(sendOrder);
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const transaction = db.transaction('sends', 'readwrite');
@@ -150,13 +174,7 @@ export class SceneQueueStore {
           if (row.endpoint !== this.endpoint) continue;
           let revision = row.revision ?? 0;
           if (row.editText !== undefined) {
-            const key = draftKey(row, revision);
-            let pending: string | null = null;
-            try {
-              pending = sessionStorage.getItem(key);
-            } catch {
-              // Continue with the durable draft if session storage is disabled.
-            }
+            const { key, pending } = pendingEdit(row);
             if (pending !== null) {
               row.editText = pending;
               row.revision = ++revision;
@@ -170,7 +188,7 @@ export class SceneQueueStore {
       };
       transaction.oncomplete = () => {
         for (const key of restored) sessionStorage.removeItem(key);
-        resolve(rows.sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt)));
+        resolve(rows.sort(sendOrder));
       };
       transaction.onabort = () => reject(transaction.error);
     });
@@ -257,7 +275,8 @@ export function recoverSend(row: SavedSceneSend, endpoint: string): SavedSceneSe
     order: row.order,
     commandVersion: row.commandVersion,
     revision: (row.revision ?? 0) + 1,
-    text: row.editText ?? row.text,
+    text: row.text,
+    editText: row.editText,
     // A recovered draft is never part of automatic dispatch. Drop old
     // permission plans, Work dispatches and in-flight delivery state.
     phase: 'failed',
