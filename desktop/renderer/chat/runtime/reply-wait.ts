@@ -443,6 +443,15 @@ export function createReplyWait(
     logReplyWait(pending ? 'replied' : 'late-reply', reply);
     changed();
   }
+  function hasRequestEcho(reply: PendingReply) {
+    return state.items.some(
+      (item) =>
+        item.kind === 'message' &&
+        item.role === 'user' &&
+        item.id === reply.requestMessageId &&
+        item.historySeq,
+    );
+  }
   function startCatchUpWatcher() {
     stopCatchUpWatcher();
     if (!turn.pendingReply || turn.pendingReply.phase === 'processing') return;
@@ -490,13 +499,7 @@ export function createReplyWait(
       if (tracked ? settleReply() : settlePendingReply()) return;
       if (ended && !state.historyLoadFailed && !turn.streaming && !transport.inFlight) {
         // EOF alone is not a receipt. Require server evidence for a tracked send.
-        const echoed = state.items.some(
-          (item) =>
-            item.kind === 'message' &&
-            item.role === 'user' &&
-            item.id === reply.requestMessageId &&
-            item.historySeq,
-        );
+        const echoed = hasRequestEcho(reply);
         if (!tracked || echoed || reply.workLoopStopped) {
           if (echoed && turn.delivery?.reply === reply && !turn.delivery.attachment)
             turn.delivery.confirm();
@@ -697,6 +700,7 @@ export function createReplyWait(
     timeoutReply,
     isFinalReplyFor,
     findPendingReply,
+    hasRequestEcho,
     settleReply,
     settleHistoryReply,
     interruptPendingReply,

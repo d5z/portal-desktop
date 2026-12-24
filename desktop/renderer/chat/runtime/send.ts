@@ -880,16 +880,20 @@ export function createMessageSender(
       )
         confirm();
       if (result === 'done' && turn.pendingReply) {
+        const pending = turn.pendingReply;
+        const bare = !pending.diagnostics.lastEvent && !pending.diagnostics.boundary;
+        // Empty responses and heartbeats alone cannot keep the composer busy.
+        // Only wait for a history marker when this question actually reached history.
+        if (state.desktop && !confirmed && bare && receipt && !attachmentDelivery) {
+          await history.refreshHistory();
+          if (lifetime.aborted || turn.pendingReply !== pending) return;
+        }
         if (
           state.desktop &&
           !confirmed &&
-          (turn.pendingReply.directReply?.replyStreamConflict ||
-            (!receipt &&
-              !turn.pendingReply.diagnostics.lastEvent &&
-              !turn.pendingReply.diagnostics.boundary))
+          (pending.directReply?.replyStreamConflict ||
+            (bare && (!receipt || attachmentDelivery || !wait.hasRequestEcho(pending))))
         ) {
-          // Keep tracked text waiting for history, even on a bare EOF. A conflicting
-          // stream or an unconfirmed attachment still requires manual reconciliation.
           markUnconfirmed();
         } else {
           // Reasoning/tool events are not a final reply. Every unresolved EOF
