@@ -191,9 +191,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     finalizeReplayStream: async () => {
       // Metadata alone cannot turn the prefix from the disconnected reader
       // into a final receipt. Reconcile it against the original question.
-      if (turn.delivery && replayPrefixId && transcript.message?.id === replayPrefixId) {
+      if (hasUnchangedReplayPrefix()) {
         options.finishRoutes?.();
-        turn.streaming = false;
         await recoverViaHistory();
       } else finalizeReplayStream();
     },
@@ -301,6 +300,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     pollActiveStream(streamId, fromSeq);
   }
 
+  function hasUnchangedReplayPrefix() {
+    return !!turn.delivery && !!replayPrefixId && transcript.message?.id === replayPrefixId;
+  }
+
   // A vanished stream may have a persisted reply. Preserve visible partial
   // text while waiting for history to confirm the final reply.
   async function recoverViaHistory(source?: 'checked' | 'restart') {
@@ -309,7 +312,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     const recoveryRequest = transport.revision;
 
     turn.reader?.abort();
-    const disconnected = !turn.streaming;
+    // A retired or replaced replay can end without a final event, just like
+    // a finished replay that supplied no new text.
+    const disconnected = !turn.streaming || hasUnchangedReplayPrefix();
     const streamId =
       turn.pendingReply?.streamId || turn.delivery?.reply.streamId || turn.recoveryId;
     const tracked = turn.pendingReply?.directReply !== undefined || !!turn.delivery;

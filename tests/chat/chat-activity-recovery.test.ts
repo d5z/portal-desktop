@@ -2698,6 +2698,56 @@ it.each(
   },
 );
 
+it.each(['retired', 'superseded'])('keeps an unconfirmed desktop prefix when replay is %s', async end => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room', stream_id = 'human-1';
+    f.emit('content_block_delta', {scene_id, delta: {text: 'part'}});
+    await vi.advanceTimersByTimeAsync(20);
+    const replies = () => f.state.items.filter(i => i.kind === 'message' && i.role === 'being');
+    const bubble = replies()[0];
+    f.setActive({stream_id, scene_id, origin: 'human', finished: false, next_seq: 2, events: []});
+    f.failStream();
+    await vi.advanceTimersByTimeAsync(100);
+    f.history.push(
+      {seq: 1, role: 'user', scene_id, content: f.attempt.text},
+      {seq: 2, role: 'assistant', scene_id, from: 'final', content: 'part two'},
+    );
+    f.setActive(end === 'retired' ? null :
+      {stream_id: 'other', scene_id, origin: 'human', finished: true, next_seq: 2, events: []});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(replies()).toEqual([bubble]);
+    expect(bubble).toMatchObject({text: 'part two', historySeq: 2, streaming: false});
+    await checkDesktopReceipt(f, false);
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({outcome: 'done'});
+    f.history.push({seq: 3, role: 'assistant', scene_id, from: 'final', stream_id, content: 'part two'});
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(50);
+    await checkDesktopReceipt(f, true);
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps a desktop prefix separate when the stop names a different stream than the initial meta', async () => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room', stream_id = 'other';
+    f.emit('content_block_delta', {scene_id, delta: {text: 'part'}});
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('message_stop', {scene_id, stream_id});
+    f.setActive(null);
+    f.closeStream();
+    await vi.advanceTimersByTimeAsync(50);
+    f.history.push(
+      {seq: 1, role: 'user', scene_id, content: f.attempt.text},
+      {seq: 2, role: 'assistant', scene_id, from: 'final', stream_id, content: 'part elsewhere'},
+    );
+    await f.runtime.refreshHistory();
+    expect(replyBubbles(f.state.items).filter(i => i.kind === 'message' && i.role === 'being'))
+      .toMatchObject([{text: 'part'}, {text: 'part elsewhere', historySeq: 2}]);
+    expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+  } finally { f.runtime.dispose(); }
+});
+
 it('does not treat replay metadata as completion of a disconnected desktop prefix', async () => {
   const f = await desktopAttempt();
   try {

@@ -122,9 +122,7 @@ function ActivityStep({
             </>
           ) : (
             <div className="run-tool-details">
-              {(entry.arg || entry.result) && (
-                <p>{[entry.arg, entry.result].filter(Boolean).join('\n')}</p>
-              )}
+              {(entry.arg || result) && <p>{[entry.arg, result].filter(Boolean).join('\n')}</p>}
               {payload.nextAction && <p role="note">{payload.nextAction}</p>}
               {(entry.exitCode !== undefined ||
                 entry.durationMs !== undefined ||

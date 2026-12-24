@@ -143,6 +143,15 @@ try {
           result: 'failed',
           resultDetail: 'Tool error: Tool approval denied by user',
         },
+        {
+          type: 'tool',
+          name: 'portal_exec',
+          arg: 'command-brief',
+          done: true,
+          error: true,
+          result: 'failed',
+          resultDetail: 'Tool error: Tool approval denied by user',
+        },
       ],
     });
     state.changed();
@@ -197,15 +206,29 @@ try {
   await tool.locator('summary').click();
   await tool.locator('pre').last().waitFor();
   assert.equal(await page.evaluate(() => window.stepReads), 2);
+  const noArg = toolSteps.nth(1);
+  await noArg.locator(':scope > summary').click();
+  await noArg.locator('.run-tool-details details').waitFor();
+  assert.match(await noArg.locator('.run-entry-chip').innerText(), /你已拒绝此请求/);
+  await noArg.locator(':scope > summary').click();
+  assert.equal(await page.evaluate(() => window.stepReads), 3);
   const denied = toolSteps.last();
   await denied.locator(':scope > summary').click();
   const errorDetails = denied.locator('.run-tool-details details');
   await errorDetails.waitFor();
   assert.equal(await errorDetails.evaluate((el) => el.open), false);
-  assert.match(await denied.locator('.run-entry-chip').innerText(), /你已拒绝此请求/);
+  assert.equal(await denied.locator('.run-entry-chip').innerText(), 'command-brief');
+  assert.match(await denied.locator('.run-tool-details > p').first().innerText(), /你已拒绝此请求/);
   await errorDetails.locator('summary').click();
   assert.equal(await errorDetails.locator('pre').innerText(), 'Tool error: Tool approval denied by user');
-  assert.equal(await page.evaluate(() => window.stepReads), 3);
+  assert.equal(await page.evaluate(() => window.stepReads), 4);
+  await denied.locator(':scope > summary').click();
+  await errorDetails.waitFor({ state: 'detached' });
+  await denied.locator(':scope > summary').click();
+  await errorDetails.waitFor();
+  assert.equal(await errorDetails.evaluate((el) => el.open), false);
+  assert.match(await denied.locator('.run-tool-details > p').first().innerText(), /你已拒绝此请求/);
+  assert.equal(await page.evaluate(() => window.stepReads), 5);
   await page.evaluate(() => {
     navigator.clipboard.writeText = async (text) => {
       window.copied = JSON.parse(text);

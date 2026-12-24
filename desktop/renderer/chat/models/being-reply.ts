@@ -7,7 +7,10 @@ export function savedReplyFor(items: ChatItem[], message: Message) {
     !message.requestMessageId ||
     message.proactive ||
     message.historySeq ||
-    message.replyStreamConflict
+    message.replyStreamConflict ||
+    (message.textStreamId &&
+      message.replyStreamId &&
+      message.textStreamId !== message.replyStreamId)
   )
     return;
   const request = items.findLast((item) => item.id === message.requestMessageId);
