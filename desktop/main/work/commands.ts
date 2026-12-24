@@ -652,7 +652,17 @@ export function workOperation(command: string) {
           'result-page',
           'read-delivery',
         ].includes(name))) ||
-    ['goals', 'goal', 'projects', 'project', 'status', 'results', 'result'].includes(name);
+    [
+      'goals',
+      'goal',
+      'projects',
+      'project',
+      'status',
+      'create-status',
+      'request-status',
+      'results',
+      'result',
+    ].includes(name);
   const input =
     args && (spec || name === 'models' || name === 'context') ? workCommandPayload(args) : {};
   // The resource comes from the registered route, not arbitrary input fields.
@@ -680,6 +690,8 @@ export function workOperation(command: string) {
   const transient = [
     'context',
     'status',
+    'create-status',
+    'request-status',
     'result',
     'results',
     'sessions',
@@ -704,6 +716,12 @@ export function workOperation(command: string) {
     const run = ['run', 'run-parallel', 'resume-run-group'].includes(name);
     return {
       kind: 'action' as const,
+      // A task launch has an implicit initial dispatch. Independent session
+      // starts and sends without IDs get fresh request IDs in context.ts.
+      replayable:
+        run ||
+        ['create-goal', 'create', 'add-project'].includes(name) ||
+        (typeof input.request_id === 'string' && !!input.request_id.trim()),
       resource,
       internal,
       operation,

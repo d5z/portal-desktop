@@ -406,7 +406,32 @@ export function createSceneOutbox(
       entry.message.createdAt = row.createdAt;
       return attachQueued(target, entry, row);
     }
+    function clearReceipt(received: SavedSceneSend) {
+      const { id } = received;
+      void queueStore.write(id).then(
+        () => {
+          if (disposed) return;
+          const review = sendQueue.find((row) => row.saved.id === id);
+          if (!review || !detachQueued(review)) return;
+          state.items = state.items.filter((item) => item !== review.entry.message);
+          publish();
+        },
+        () => {
+          // Storage failed, not delivery. Keep the exact row removable without resending.
+          const review = showReview(received);
+          if (!review) return;
+          review.entry.message.queueNoticeTone = 'error';
+          review.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
+          publish();
+        },
+      );
+    }
     return {
+      // Bind the exact attempt before any later retry gets its own ID.
+      historyReceipt() {
+        const row = attempt;
+        return () => clearReceipt(row);
+      },
       async beforePost() {
         const first = initial;
         initial = false;
@@ -425,25 +450,7 @@ export function createSceneOutbox(
         )
           return;
         if (!disposed && status >= 200 && status < 500 && status !== 408 && status !== 204) {
-          const received = attempt;
-          const { id } = received;
-          void queueStore.write(id).then(
-            () => {
-              if (disposed) return;
-              const review = sendQueue.find((row) => row.saved.id === id);
-              if (!review || !detachQueued(review)) return;
-              state.items = state.items.filter((item) => item !== review.entry.message);
-              publish();
-            },
-            () => {
-              // Storage failed, not delivery. Keep the exact row removable without resending.
-              const review = showReview(received);
-              if (!review) return;
-              review.entry.message.queueNoticeTone = 'error';
-              review.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
-              publish();
-            },
-          );
+          clearReceipt(attempt);
         }
       },
     };

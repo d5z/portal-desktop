@@ -485,6 +485,44 @@ it('does not associate a draft by scene, title, or a handle from another connect
   expect(confirmed.scope.confirmed).toBe(named.scope.plan);
 });
 
+it('polls live status and separates repeated edits and unkeyed calls from identified replays', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-receipts-'));
+  const owner = { endpoint: 'being', subject: 'owner', directory };
+  const ctx = {
+    items: { read: async () => ({ items: [{ id: 'work_1' }] }) },
+    host: { readTasks: async () => ({ endpoint: owner.endpoint, tasks: [{ id: 'sub_1' }] }) },
+  } as unknown as WorkState;
+  const permissions = new WorkPermissions(directory);
+  const confirm = vi.fn(async () => true);
+  const review = { current: () => true, submission: {}, confirm };
+  let calls = 0;
+  const run = (command: string) =>
+    permissions.run(owner, 'scene', command, review, ctx, async () => String(++calls));
+  try {
+    for (const query of [
+      'create-status {"request_id":"create"}',
+      'request-status {"request_id":"send","operation":"run.send"}',
+    ]) {
+      expect(workOperation(query).kind).toBe('read');
+      expect(await run(query)).not.toBe(await run(query));
+    }
+    expect(confirm).not.toHaveBeenCalled();
+    const edit = (title: string) => run('update ' + JSON.stringify({ item_id: 'work_1', title }));
+    const first = await edit('A');
+    await edit('B');
+    expect(await edit('A')).not.toBe(first);
+    for (const command of [
+      'start {"brief":"test"}',
+      'send {"task_id":"sub_1","message":"test"}',
+      'steer {"task_id":"sub_1","message":"test"}',
+    ]) expect(await run(command)).not.toBe(await run(command));
+    const identified = 'send {"task_id":"sub_1","message":"test","request_id":"one"}';
+    expect(await run(identified)).toBe(await run(identified));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('binds a standalone Work launch to the run reference in the live submission', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-todo-'));
   const owner = { endpoint: 'being', subject: 'owner', directory };
@@ -735,6 +773,8 @@ it('checks every advertised action through its public parser and review, without
             'run.list',
             'run.group',
             'run.status',
+            'task.create-status',
+            'run.request-status',
             'delivery.list',
             'delivery.for-task',
             'delivery.get',

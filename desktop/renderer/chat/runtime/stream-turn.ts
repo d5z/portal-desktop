@@ -36,7 +36,12 @@ export class StreamTurn {
   pendingReply: PendingReply | null = null;
   // A timeout or disconnected reader releases the queue, not the identity of the last wait.
   // A timeout or a tool loop cutoff releases the queue without discarding a late answer.
-  unresolvedReply: { reply: PendingReply; run: Run; sendTimeoutNoticeId?: string } | null = null;
+  unresolvedReply: {
+    reply: PendingReply;
+    run: Run;
+    sendTimeoutNoticeId?: string;
+    historyConfirmed?: () => void;
+  } | null = null;
   releasedReply: { reply: PendingReply; run: Run } | null = null;
   settled = false;
   stopped = false;

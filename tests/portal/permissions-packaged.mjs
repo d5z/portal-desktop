@@ -601,6 +601,13 @@ validation: try {
       }else assert(result.error||result.result.isError,JSON.stringify(result));
       return result.result;
     };
+    const idleScene = await page.evaluate(async () => (await window.beings.snapshot()).chatScene.scene_id);
+    const idle = { scene_id: idleScene };
+    await help('portal_work', { operation: 'task' }, idle, /task\.get/);
+    await help('portal_work', { operation: 'goal.plan' }, idle, /work-plan/);
+    await help('portal_exec', { command: 'heart-portal work task --help' }, idle, /task\.get/);
+    const inactive = await help('portal_work', { operation: 'task.list' }, idle);
+    assert.match(JSON.stringify(inactive), /No active submission/);
     for(const message of ['Review my build plan','继续']){
       await chat.step(page,message,async meta=>{
         const manual={scene_id:meta.scene_id};

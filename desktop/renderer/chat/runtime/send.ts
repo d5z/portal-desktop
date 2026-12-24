@@ -44,6 +44,7 @@ type StreamSendOptions = ChatSendOptions & {
   isManualRetry?: boolean;
   beforePost?: () => Promise<void>;
   received?: (status: number) => void;
+  historyReceipt?: () => () => void;
   unconfirmed?: () => void;
   attachmentDelivery?(status: 'sending' | 'accepted' | 'failed' | 'unknown'): Promise<void>;
 };
@@ -169,6 +170,7 @@ export function createMessageSender(
       return send(text, files, {
         beforePost: delivery?.beforePost,
         received: delivery?.received,
+        historyReceipt: delivery?.historyReceipt,
         unconfirmed: delivery?.unconfirmed,
         isManualRetry: true,
         feedbackDraftId: target?.feedbackDraftId,
@@ -191,8 +193,8 @@ export function createMessageSender(
       removeMessage(message);
       if (revision === transport.revision) await retryTimedOutReply();
     };
-    return message;
     changed();
+    return message;
   }
 
   function finalizeSendCleanup() {
@@ -605,7 +607,12 @@ export function createMessageSender(
       setStatus('error');
       releasePost();
       if (!reply || !notice || !turn.run?.end || turn.run.outcome !== 'error') return;
-      const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id };
+      const unresolved = {
+        reply,
+        run: turn.run,
+        sendTimeoutNoticeId: notice.id,
+        historyConfirmed: sendOptions.historyReceipt?.(),
+      };
       turn.unresolvedReply = unresolved;
       void history.refreshHistory().then(() => {
         if (!lifetime.aborted && turn.unresolvedReply === unresolved) wait.settleHistoryReply();
@@ -775,6 +782,8 @@ export function createMessageSender(
       return;
     }
 
+    if (failure === 'timeout' && !sendOptions.attachmentDelivery && !workRequest)
+      return reconcileTimeout();
     if (state.desktop && !homeChat && !sendOptions.attachmentDelivery && outcome === 'unknown') {
       res.body?.cancel().catch(() => {});
       turn.pendingReply = null;
@@ -794,8 +803,6 @@ export function createMessageSender(
       return;
     }
     if (!res.ok) {
-      if (failure === 'timeout' && !sendOptions.attachmentDelivery && !workRequest)
-        return reconcileTimeout();
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {

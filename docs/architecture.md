@@ -162,7 +162,7 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 [场景协调器](../desktop/renderer/chat/runtime/scenes.ts)在首次恢复、切换场景和手动刷新时读取场景缓存。空闲轮询只检查活动流和增量历史，空结果不重载旧正文。初次向空时间线插入历史时，直接追加已排序去重的记录。已有消息时仍按序号和本地回显合并。
 
-顶部状态表示自主活动，单次回复结束即收起，即使同一连接仍在等待后续事件。侧栏状态表示当前对话，失败提示保留 6 秒，消息和对话列表仍保留失败记录。普通发送请求超时后释放输入并主动读取历史，仅在历史中确认原问题和对应回复后撤销超时提示，恢复查询不重发请求。
+顶部状态表示自主活动，单次回复结束即收起，即使同一连接仍在等待后续事件。侧栏状态表示当前对话，失败提示保留 6 秒，消息和对话列表仍保留失败记录。普通发送请求超时后释放输入并主动读取历史，仅在历史中确认原问题和对应回复后撤销超时提示并清理对应发送记录。恢复查询不重发请求，也不清理其他尝试。
 
 [对话图片](../desktop/renderer/chat/styles/_media.scss)按 `--chat-image-tile-size` 预留 80 × 80 CSS 像素，加载占位、直传图片和附件缩略图共用尺寸。缩略图用 `object-fit: cover` 居中裁切，点击查看原图。宽度与容器上限分别声明，避免按内容收窄的气泡受原图比例影响。运行 `node tests/attachments/chat-media-layout.mjs` 核对横竖图加载前后的尺寸和文字位置。
 
@@ -194,7 +194,7 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 桌面和网页对普通聊天请求沿用自动重试。Work、Computer Use 和附件使用各自的送达确认流程。恢复附件时核对场景、消息标识和正文，引用其他附件的历史消息不能确认本次发送。
 
-[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。普通审批收起后仍等待确认，可恢复的任务、媒体和原生审批使用各自的期限。切换到「完全访问」仅影响后续请求。队列中的审批重新生成 ID，仍需逐项确认。停止任务、退出或切换连接时取消，客户端不重放操作。
+[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。收起普通审批或隐藏主窗口后仍等待确认，可恢复的任务、媒体和原生审批使用各自的期限。切换到「完全访问」仅影响后续请求。队列中的审批重新生成 ID，仍需逐项确认。停止任务、退出或切换连接时取消，客户端不重放操作。
 
 执行器通过 [AgentAdapter](../desktop/main/agent-bridge/types.ts) 的 `confirmApproval` 请求人工确认，负责撤回调用、核对待执行操作与权限范围。Portal 在执行前重新解析文件目标，DeepSeek 重新读取工具参数。新建通过 `onCreated`，续跑通过 `AgentTurn` 返回可选的 `WorkRunPolicy`，仅供显示实际策略。
 
@@ -240,7 +240,7 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 给 `task.note` 和 `task.ask` 传 `request_id` 时，写入和请求回执在同一事务中保存。同一 Being 和来源会话内，原参数重试复用已有结果，改动参数需换新 ID。
 
-事项请求缺少提交标识时，只有当前对话中恰好有一条正在处理的消息，才可弹窗确认来源。在确认前不得读取事项记录或执行写入。拒绝后，同一条消息不能通过重试绕过决定。静态帮助不读取事项记录。等待事项审批时暂停执行计时，审批结束后沿用剩余时限。断开连接仍会取消等待。
+事项请求缺少提交标识时，只有当前对话中恰好有一条正在处理的消息，才可弹窗确认来源。在确认前不得读取事项记录或执行写入。拒绝后，同一条消息不能通过重试绕过决定。通过已认证中转请求 `portal_work` 的静态目录、帮助和规划说明，无需活动消息，也不读取事项记录。等待事项审批时暂停执行计时，审批结束后沿用剩余时限。断开连接仍会取消等待。
 
 普通对话和 `/work` 共用 `portal_work`。用 `{}` 查目录，`{"operation":"task"}` 查分组，`{"operation":"task.create.help"}` 查单项。帮助调用允许空对象，不能带业务参数。[分组索引](../desktop/main/work/commands.ts)仅展示操作名、简述和必填字段。单项帮助返回完整的 `inputSchema`、`toolExample` 和适用的审批、分页与场景说明。每项的 [JSON Schema](../desktop/main/work/tool-schemas.ts) 描述内层 `input`。客户端用 [Ajv](../desktop/main/work/tool-input.ts) 在审批和派发前按同一份定义校验，拒绝未知字段，不自动转换类型。日期允许空字符串清除，`maxUtf8Bytes` 按 UTF-8 字节计。执行端仍核对权限、资源归属、模型可用性和版本。字段错误返回 `invalid_parameter`，按 `field`（如 `runs[1].item_id`）、`expected`、`allowed` 和 `suggested_call` 改正。创建和修改任务时，`project_id`、`parent_id`、`goal_ids` 分别映射到 `projectId`、`parentId`、`goalIds`。同一字段的两种写法值不一致时拒绝写入。
 
@@ -272,7 +272,7 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 独立开会话用 `run.start-session`。续发用 `run.send`，`task_id` 取自 `task.get` 返回的 `latest_run.id`（`agent_…` 或 `sub_…`），新要求放入 `message`。每次新操作指定独立的 `request_id`，由 1–80 个英文字母、数字、下划线或连字符组成。同一次重试保持 ID、对话和参数一致。独立开会话和续发省略 ID 时客户端为本次调用生成一个，分别发起的无 ID 请求仍算两次操作。
 
-独立会话与续发在[提交前登记请求](../desktop/main/work/runs/requests.ts)，确认后保存执行标识。等待约 6 秒仍未收到最终回执时，只有请求意图已落盘且通过最后一次取消检查，工具才能返回 `pending`。预检期间仍受调用方超时限制。可用 `portal_work` 传 `{"operation":"run.request-status","input":{"operation":"run.send","request_id":"follow-up-1"}}`，开会话时把内层操作改为 `run.start-session`。查询只读，按 Being、来源对话、操作和请求 ID 隔离。
+独立会话与续发在[提交前登记请求](../desktop/main/work/runs/requests.ts)，确认后保存执行标识。等待约 6 秒仍未收到最终回执时，只有请求意图已落盘且通过最后一次取消检查，工具才能返回 `pending`。预检期间仍受调用方超时限制。可用 `portal_work` 传 `{"operation":"run.request-status","input":{"operation":"run.send","request_id":"follow-up-1"}}`，开会话时把内层操作改为 `run.start-session`。查询只读，按 Being、来源对话、操作和请求 ID 隔离。`task.create-status` 和 `run.request-status` 每次读取最新状态。同一消息内重复修改事项或发送无 ID 的运行指令时，每次都执行并沿用该操作的权限检查。
 
 | 状态 | 客户端已知事实 | 调用方操作 |
 | --- | --- | --- |

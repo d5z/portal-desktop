@@ -280,17 +280,16 @@ it('expires a suspended prompt before a late reply or mode change can use it', a
   } finally { vi.useRealTimers(); }
 });
 
-it('denies the active request on native window close and rejects its late reply', async () => {
+it('interrupts active and queued approvals on quit and rejects late replies', async () => {
   const publish = vi.fn();
-  const log = vi.fn();
-  const dialogs = new ApprovalDialogs(publish, log);
-  const prompt = { title: 'test', message: 'run', detail: 'command', signal: new AbortController().signal };
-  const first = dialogs.request(prompt);
-  const firstId = dialogs.current()!.id;
-  dialogs.denyForWindowClose();
-  expect(await first).toBe(false);
+  const dialogs = new ApprovalDialogs(publish);
+  const first = expect(dialogs.request(prompt())).rejects.toThrow();
+  const id = dialogs.current()!.id;
+  const second = expect(dialogs.request(prompt())).rejects.toThrow();
+  dialogs.cancel('quit');
+  await Promise.all([first, second]);
   expect(publish).toHaveBeenLastCalledWith(null);
-  expect(log).toHaveBeenLastCalledWith({ event: 'settled', id: firstId, source: 'window-close', outcome: 'denied', elapsedMs: expect.any(Number) });
+  expect(() => dialogs.answer(id, true)).toThrow();
 });
 
 it('saving full access leaves both computer operations pending', async () => {
@@ -310,7 +309,7 @@ it('saving full access leaves both computer operations pending', async () => {
   expect(await other).toBe(false);
 });
 
-it('leaves durable decisions unresolved on dismissal or window close and preserves explicit denial',async()=>{
+it('leaves durable decisions unresolved on deferral or quit and preserves explicit denial',async()=>{
   const dialogs=new ApprovalDialogs(()=>{});
   const input={title:'file',message:'create',detail:'target',signal:new AbortController().signal,resumable:true};
   const first=expect(dialogs.request(input)).rejects.toThrow();
@@ -319,7 +318,7 @@ it('leaves durable decisions unresolved on dismissal or window close and preserv
   await first;
   const second=expect(dialogs.request(input)).rejects.toThrow();
   expect(()=>dialogs.answer(id,true)).toThrow();
-  dialogs.denyForWindowClose();
+  dialogs.cancel('quit');
   await second;
   const last=dialogs.request(input);
   dialogs.answer(dialogs.current()!.id,false);

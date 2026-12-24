@@ -180,17 +180,26 @@ it.each(['lost','cut','empty','heartbeat','no-content','timeout'])('offers local
     if(kind==='no-content'||kind==='timeout')return new Response(null,{status:kind==='timeout'?504:204});
     return new Response(kind==='heartbeat'?': keepalive\n\nevent: usage\ndata: {}\n\n':'');
   });
-  vi.stubGlobal('fetch',async (url:string)=>url.endsWith('/api/chat/stream')?post():Response.json({messages:[]}));
+  const history = vi.fn(() => Response.json({ messages: [] }));
+  vi.stubGlobal('fetch', async (url: string) => url.endsWith('/api/chat/stream') ? post() :
+    new URL(url).pathname === '/api/history' ? history() : Response.json({ messages: [] }));
   const {state,runtime,streams}=historySession();
   try {
     const create=vi.spyOn(SceneQueueStore.prototype,'create');
     await runtime.send('本机核实');
+    history.mockClear();
     const retryable=kind==='lost'||kind==='timeout';
     await vi.advanceTimersByTimeAsync(retryable?8000:100);
+    if (kind === 'timeout') expect(history).toHaveBeenCalled();
     const text=state.items.map((item:any)=>item.text).join(' ');
-    expect(text).toContain('发送结果待确认');
-    expect(text).toContain('原对话核对历史');
-    expect(text).toContain('不会自动重发');
+    if (kind === 'timeout') {
+      expect(text).toContain('发送请求超时');
+      expect(text).toContain('确认消息未送达后再重发');
+    } else {
+      expect(text).toContain('发送结果待确认');
+      expect(text).toContain('原对话核对历史');
+      expect(text).toContain('不会自动重发');
+    }
     expect(streams[0].isBusy()).toBe(false);
     const pending=state.items.filter((item:any)=>item.queued) as Message[];
     expect(pending).toHaveLength(1);
@@ -204,5 +213,27 @@ it.each(['lost','cut','empty','heartbeat','no-content','timeout'])('offers local
     expect(store).toHaveBeenLastCalledWith((record as {id:string}).id);
     expect(state.items).not.toContain(pending[0]);
     expect(post).toHaveBeenCalledTimes(kind==='lost'?4:kind==='timeout'?2:1);
+  } finally { runtime.dispose(); }
+});
+
+it('settles a desktop gateway timeout when history confirms both sides of the same turn', async () => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=a&history_scope=fixture&delivery_scope=partition'));
+  const post = vi.fn(() => new Response(null, { status: 504 }));
+  const text = 'check late receipt';
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/api/chat/stream')) return post();
+    if (new URL(url).pathname !== '/api/history') return Response.json({});
+    return Response.json({ messages: [
+      { seq: 1, role: 'user', scene_id: 'a', content: text },
+      { seq: 2, role: 'assistant', scene_id: 'a', content: 'late reply' },
+    ] });
+  });
+  const { state, runtime } = historySession();
+  try {
+    await runtime.send(text);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(state.items.find(item => item.kind === 'run')).toMatchObject({ outcome: 'done', replyConfirmed: true });
+    expect(state.items.filter(item => item.kind === 'message' && item.queued)).toHaveLength(0);
   } finally { runtime.dispose(); }
 });

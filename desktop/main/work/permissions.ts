@@ -593,6 +593,7 @@ export class WorkPermissions {
     let boundary: unknown;
     let canSave = !!owner.subject;
     let validateTargets: (() => Promise<void>) | undefined;
+    let mutation = false;
     let receipt: string | undefined;
     if (typeof command !== 'string') {
       operation = 'sandbox';
@@ -604,7 +605,9 @@ export class WorkPermissions {
     } else {
       const policy = workOperation(command);
       const trusted = !!owner.subject && !!scene;
-      if (policy.kind !== 'read' && policy.kind !== 'directory') receipt = key(command);
+      mutation = policy.kind !== 'read' && policy.kind !== 'directory';
+      if (policy.kind === 'impact' || (policy.kind === 'action' && policy.replayable))
+        receipt = key(command);
       const previous = receipt ? decisions.receipts.get(receipt) : undefined;
       if (!review.workflowOnly && previous !== undefined) return previous;
       if (
@@ -800,7 +803,7 @@ export class WorkPermissions {
     }
     check();
     if (typeof command !== 'string') return grantId ?? 'allow-once';
-    if (grantId && receipt) {
+    if (grantId && mutation) {
       await this.writing;
       if (
         !(await this.load(owner)).some(
@@ -814,7 +817,7 @@ export class WorkPermissions {
     check();
     if (receipt) decisions.receipts.set(receipt, text);
     if (
-      !receipt &&
+      !mutation &&
       grantId &&
       !(await this.load(owner)).some(
         (row) => row.id === grantId && row.scope === (saved?.scope ?? scope),

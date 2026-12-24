@@ -637,6 +637,7 @@ export function createReplyWait(
       if (answer.kind === 'separator') return interruptPendingReply(answer);
       if (sendTimeoutNoticeId) {
         if (!answer.historySeq) return;
+        turn.unresolvedReply.historyConfirmed?.();
         state.items = state.items.filter((item) => item.id !== sendTimeoutNoticeId);
       }
       // Only reconcile the latest unresolved request. A newer send clears

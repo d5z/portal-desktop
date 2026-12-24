@@ -447,7 +447,10 @@ try {
       await page.keyboard.press('Enter');
     } else {
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
-      await waitFor(async () => (await pendingId()) !== firstId, 'Window close did not settle the active approval');
+      await waitFor(() => app.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows()[0].isVisible()),
+        'Closing the window did not hide it');
+      assert.equal(await pendingId(), firstId);
+      await page.evaluate(key => window.beings.answerToolApproval(key, false), firstId);
     }
     assert.deepEqual(await first, { text: 'deny' });
     if (!next) {

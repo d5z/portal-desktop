@@ -22,7 +22,6 @@ interface LifecycleOptions {
   cancelPairing(): void;
   closePluginSessions(): void;
   closeComputerPreview(): void;
-  onWindowClose?(): void;
   recoverPlugins(): Promise<unknown> | undefined;
   matchesPlugin(pathname: string): boolean;
 }
@@ -279,7 +278,6 @@ export class DesktopLifecycle {
     window.webContents.on('destroyed', closeComputerPreview);
     // Closing on macOS can hide the window without a native hide event.
     window.on('close', closeComputerPreview);
-    window.on('close', () => this.options.onWindowClose?.());
     window.on('hide', closeComputerPreview);
     window.on('minimize', closeComputerPreview);
   }

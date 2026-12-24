@@ -9,7 +9,7 @@ import {
 } from '../../shared/security';
 
 type Cancellation = 'quit' | 'settings-change';
-type Settlement = Cancellation | 'renderer' | 'window-close' | 'timeout' | 'aborted';
+type Settlement = Cancellation | 'renderer' | 'timeout' | 'aborted';
 const approvalIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 type Pending = {
@@ -273,15 +273,6 @@ export class ApprovalDialogs {
     for (const entry of this.queue)
       entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };
     if (this.pending) this.publish(this.pending.view);
-  }
-  denyForWindowClose() {
-    if (!this.active()) return;
-    for (const entry of this.queue)
-      entry.finish(
-        'window-close',
-        entry.view.resumable ? new Error(t('approvalInterrupted')) : false,
-      );
-    this.publish(null);
   }
   cancel(source: Cancellation) {
     if (!this.pending) return;

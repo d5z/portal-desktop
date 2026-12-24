@@ -105,7 +105,6 @@ export function createDesktopApplication(options: DesktopOptions) {
   const connectorNetwork = new ConnectorNetwork(shellURL);
   let closePluginSessions = () => {};
   let closeComputerPreview = () => {};
-  let denyPendingApproval = () => {};
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -164,7 +163,6 @@ export function createDesktopApplication(options: DesktopOptions) {
     cancelPairing: () => cancelTownPairing?.(),
     closePluginSessions: () => closePluginSessions(),
     closeComputerPreview: () => closeComputerPreview(),
-    onWindowClose: () => denyPendingApproval(),
     recoverPlugins: () => dshPlugins?.disableAll(),
     matchesPlugin: (pathname) => Boolean(dshPlugins?.matches(pathname)),
     finishServices: () => {
@@ -533,7 +531,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
-    denyPendingApproval = () => approvalDialogs.denyForWindowClose();
     closeComputerPreview = () => commands.preview.close();
     workNetwork.chooseFiles = async (mode, title) => {
       showWindow();
