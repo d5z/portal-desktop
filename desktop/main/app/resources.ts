@@ -25,6 +25,22 @@ export function macWindowModule(): {
   layoutWindowButtons(handle: Buffer): void;
   configureFloatingWindow(handle: Buffer): void;
   requestScreenCaptureAccess(): void;
+  skydiveInputMonitoring(request: boolean): boolean;
+  skydiveDisplay(): [number, number];
+  skydiveCanType(childPid: number): boolean;
+  skydiveCapture(
+    childPid: number,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+    maxWidth: number,
+    quality: number,
+  ): Promise<Buffer>;
+  skydiveEscape(): boolean;
+  skydiveKey(key: string, down: boolean, flags: number): void;
+  skydivePointer(kind: string, x: number, y: number, dx: number, dy: number, flags: number): void;
+  skydivePasteboard(text: string | null): void;
 } {
   return require(nativeResource('macos-window.node'));
 }

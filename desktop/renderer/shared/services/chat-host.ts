@@ -4,6 +4,7 @@ import type { ChatEditCommand } from '../../../shared/host/window';
 interface ConversationActions {
   hasScene?(id: string): boolean;
   ready(): void;
+  openSkydive?(sceneId?: string): Promise<string | null>;
   feedback?(text: string): void;
   requestFeedbackDraft?(fromFloatingComposer: boolean): string | undefined;
   editFeedbackDraft?(

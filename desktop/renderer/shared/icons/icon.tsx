@@ -53,6 +53,7 @@ const glyphs = {
   'chat-plus': beingGlyphs.plus,
   'chat-retry': beingGlyphs.retry,
   'chat-screen': beingGlyphs.monitor,
+  'chat-skydive': beingGlyphs.skydive,
   'chat-spark': beingGlyphs.spark,
   'chat-upload': beingGlyphs.upload,
   'chat-wrench': Wrench,

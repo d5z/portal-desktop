@@ -1,0 +1,586 @@
+"""Exercise the staged Town adapter against the pinned engine without a desktop or gateway."""
+
+import asyncio
+import base64
+import io
+import json
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
+
+sys.path.insert(0, str(Path.cwd()))
+from being_cu import voice
+from being_cu.asr import _recent_context
+from being_cu.brain import Run
+from being_cu.config import UserError
+from being_cu.desktop import Rejected
+from being_cu.diagnostics import task_trace, trace
+from being_cu.runtime import Conversation, Devices
+from parent import Channel, DesktopControl, TownBridge, read_login
+
+
+class NativeSession(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication([])
+        cls.app.setQuitOnLastWindowClosed(False)
+
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        frame = {"being": "fixture", "token": "fixture-session-token", "controlScope": "a" * 64}
+        frame["theme"] = {"preset": "light", "surface": "#FAFAFA", "ink": "#191919", "accent": "#656AD9"}
+        self.being, scope, self.settings, self.theme = read_login(io.BytesIO((json.dumps(frame) + "\n").encode()))
+        self.host = Mock() if sys.platform == "darwin" else None
+        self.control = DesktopControl(directory, scope, self.host)
+        self.enterContext(patch.object(Devices, "prepare_input"))
+        self.enterContext(patch("being_cu.engine.validate_desktop_access"))
+        self.listen = self.enterContext(patch("being_cu.voice.listen"))
+
+    @contextmanager
+    def session(self, control):
+        bridge = TownBridge(self.being, control, self.settings, self.theme)
+        try:
+            bridge.panel.show()
+            yield bridge
+        finally:
+            bridge.shutdown()
+            bridge.panel.hide()
+            bridge.panel.deleteLater()
+            self.app.processEvents()
+
+    def test_permission_dialog_fits_at_screen_edges(self):
+        with self.session(self.control) as bridge:
+            panel = bridge.panel
+            dialog = panel.settings_window
+            area = panel.screen().availableGeometry()
+            for width, y in ((408, area.top() + 8), (304, area.bottom() - panel.height() - 8)):
+                panel.move(area.right() - panel.width() - 8, y)
+                dialog.setFixedWidth(width)
+                panel.gear.click()
+                self.assertEqual(dialog.windowType(), Qt.Tool)
+                self.assertTrue(dialog.isModal())
+                for message in ("", "键盘初始化失败，请检查输入法和输入权限后重新保存设置。"):
+                    panel.error.setText(message)
+                    self.app.processEvents()
+                    dialog.layout().activate()
+                    self.assertTrue(area.contains(dialog.frameGeometry()))
+                    self.assertFalse(dialog.frameGeometry().intersects(panel.frameGeometry()))
+                    bounds = dialog.layout().contentsRect()
+                    for label in dialog.findChildren(QLabel):
+                        if label.text():
+                            self.assertTrue(bounds.contains(label.geometry()))
+                            self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+                    for button in dialog.findChildren(QPushButton):
+                        self.assertTrue(bounds.contains(button.geometry()))
+                        self.assertGreaterEqual(button.height(), button.sizeHint().height())
+                    for combo in panel.models.values():
+                        self.assertTrue(bounds.contains(combo.geometry()))
+                        self.assertGreaterEqual(combo.width(), combo.fontMetrics().horizontalAdvance("deepseek-v4.1-flash") + 24)
+                dialog.reject()
+
+    def test_model_choices_are_scoped_and_do_not_authorize_control(self):
+        terra = "gpt-6.1-terra"
+        with self.session(self.control) as bridge:
+            panel = bridge.panel
+            panel.gear.click()
+            for key, combo in panel.models.items():
+                self.assertEqual(combo.currentText(), self.settings[key])
+                combo.setCurrentText(terra)
+            panel.settings_window.reject()
+            panel.gear.click()
+            self.assertEqual(panel.models["model"].currentText(), self.settings["model"])
+            panel.models["plan_model"].setCurrentText(terra)
+            save = panel.settings_window.findChild(QPushButton, "save")
+            save.click()
+            self.assertFalse(self.control.path.exists())
+            self.assertEqual(bridge.settings["model"], self.settings["model"])
+            self.assertEqual(bridge.settings["plan_model"], terra)
+            if self.host:
+                self.host.call.assert_not_called()
+            panel.gear.click()
+            panel.models["model"].setCurrentText(terra)
+            panel.allow.click()
+            with patch.object(Path, "touch", side_effect=OSError):
+                save.click()
+            self.assertTrue(panel.settings_window.isVisible())
+            self.assertEqual(self.control.load()["model"], self.settings["model"])
+            self.assertFalse(self.control.path.exists())
+            save.click()
+            self.assertEqual(bridge.settings["fast_key"], self.settings["fast_key"])
+            self.assertEqual(json.loads(self.control.models.read_text()), {"model": terra, "plan_model": terra})
+        with self.session(self.control) as bridge:
+            self.assertTrue(bridge.settings["control_enabled"])
+            self.assertEqual(bridge.settings["model"], terra)
+            self.assertEqual(bridge.settings["plan_model"], terra)
+        with self.session(DesktopControl(self.control.path.parent, "b" * 64)) as bridge:
+            self.assertEqual(bridge.settings["model"], self.settings["model"])
+        self.control.models.write_text('{"model":"invalid","fast_url":"https://example.org","fast_key":"x"}')
+        with self.session(self.control) as bridge:
+            self.assertEqual(bridge.settings["model"], self.settings["model"])
+            self.assertEqual(bridge.settings["fast_key"], self.settings["fast_key"])
+            self.assertEqual(bridge.settings["fast_url"], self.settings["fast_url"])
+
+    def test_permission_and_login(self):
+        with self.session(self.control) as bridge:
+            self.assertFalse(bridge.engine.auto_voice)
+            self.listen.assert_not_called()
+            panel = bridge.panel
+            panel.gear.click()
+            dialog = panel.settings_window
+            self.assertTrue(dialog.isVisible())
+            self.assertFalse(dialog.findChildren(QLineEdit))
+            self.assertFalse(panel.allow.isChecked())
+            QTest.mouseClick(panel.allow, Qt.LeftButton)
+            self.assertTrue(panel.allow.isChecked())
+            dialog.reject()
+            panel.gear.click()
+            self.assertFalse(panel.allow.isChecked())
+            panel.allow.click()
+            save = dialog.findChild(QPushButton, "save")
+            with patch.object(self.control, "save", side_effect=OSError):
+                save.click()
+            self.assertTrue(dialog.isVisible())
+            self.assertTrue(panel.error.text())
+            self.assertFalse(bridge.settings["control_enabled"])
+            save.click()
+            self.assertFalse(dialog.isVisible())
+            self.assertTrue(bridge.settings["control_enabled"])
+            self.assertEqual(self.control.path.read_bytes(), b"")
+            self.assertEqual(bridge.trace_dir, self.control.path.parent / "diagnostics")
+            self.assertNotIn("fast_key", panel._settings)
+            self.assertNotIn("asr_key", panel._settings)
+            for service in ("fast", "asr"):
+                self.assertEqual(bridge.settings[service + "_key"], "fixture-session-token")
+                self.assertEqual(bridge.settings[service + "_url"], self.settings[service + "_url"])
+
+        with self.session(DesktopControl(self.control.path.parent, "b" * 64)) as bridge:
+            self.assertFalse(bridge.settings["control_enabled"])
+        with self.session(self.control) as bridge:
+            bridge.panel.gear.click()
+            self.assertTrue(bridge.panel.allow.isChecked())
+            bridge.panel.allow.click()
+            bridge.panel.settings_window.findChild(QPushButton, "save").click()
+            self.assertFalse(bridge.settings["control_enabled"])
+            self.assertFalse(self.control.path.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "Being owns macOS device permissions")
+    def test_being_permission_requested_only_when_saving(self):
+        with self.session(self.control) as bridge:
+            self.host.call.assert_not_called()
+            panel = bridge.panel
+            panel.gear.click()
+            panel.allow.click()
+            save = panel.settings_window.findChild(QPushButton, "save")
+            self.host.call.side_effect = UserError("请先为 Being 开启辅助功能。")
+            save.click()
+            self.host.call.assert_called_once_with("authorize")
+            self.assertEqual(panel.error.text(), "请先为 Being 开启辅助功能。")
+            self.assertFalse(self.control.path.exists())
+            self.assertFalse(bridge.settings["control_enabled"])
+            self.host.call.side_effect = None
+            save.click()
+        self.host.reset_mock()
+        with self.session(self.control) as bridge:
+            self.host.call.assert_called_once_with("check")
+            self.assertTrue(bridge.settings["control_enabled"])
+
+    def test_talk_and_type_are_separate_inputs(self):
+        async def recognize(asr, emit, submit, **kwargs):
+            context.extend(_recent_context(asr.context))
+            emit("voice", True)
+            emit("level", .6)
+            submit("整理本月报表", True)
+            await asyncio.Event().wait()
+
+        def wait_for(condition):
+            for _ in range(200):
+                if condition():
+                    return
+                QTest.qWait(10)
+            self.fail("Timed out waiting for Skydive input")
+
+        context = []
+        self.listen.side_effect = recognize
+        self.enterContext(patch.object(Devices, "__call__"))
+        request = self.enterContext(patch.object(Conversation, "_request"))
+        with self.session(self.control) as bridge, tempfile.TemporaryFile() as output:
+            panel = bridge.panel
+            channel = Channel(self.app, bridge, None, output.fileno())
+            channel.focus()
+            self.app.processEvents()
+            area = panel.screen().availableGeometry()
+            self.assertLessEqual(abs(panel.frameGeometry().center().x() - area.center().x()), 1)
+            self.assertLess(panel.y() - area.top(), 16)
+            self.assertTrue(panel.quit.isVisible())
+            self.assertTrue(panel.entry.isVisible())
+            self.assertFalse(panel.transcript.isVisible())
+            self.listen.assert_not_called()
+            wait_for(lambda: bridge.runtime.chat is not None)
+            bridge.runtime.chat.history.append({"role": "assistant", "text": "请确认报表月份"})
+            panel.entry.setText("按地区分组")
+            panel.entry.setCursorPosition(2)
+            QTest.mouseClick(panel.mode, Qt.LeftButton)
+            wait_for(lambda: panel.transcript.isVisible() and request.await_count == 1)
+            self.assertEqual(context, ["请确认报表月份"])
+            self.assertTrue(panel.entry.isVisible() and panel.send.isEnabled())
+            self.assertEqual(panel.entry.text(), "按地区分组")
+            self.assertEqual(panel.entry.cursorPosition(), 2)
+            self.assertGreater(panel.transcript.y(), panel.entry.geometry().bottom())
+            self.assertEqual(panel.transcript.toPlainText(), "整理本月报表")
+            QTest.keyClick(panel.entry, Qt.Key_Return)
+            wait_for(lambda: request.await_count == 2 and not panel.transcript.isVisible())
+            self.assertTrue(panel._voice)
+            self.assertEqual(panel.entry.text(), "")
+            self.assertEqual(request.await_args_list, [call("整理本月报表", True), call("按地区分组", False)])
+            self.assertEqual(output.tell(), 0)
+            panel.entry.setText("未发送的草稿")
+            panel.mode.click()
+            wait_for(lambda: bridge.runtime.chat.mic is None)
+            self.assertFalse(panel._voice)
+            self.assertTrue(panel.gear.isVisible())
+            self.assertEqual(panel.entry.text(), "未发送的草稿")
+
+    def test_voice_error_leaves_draft_editable(self):
+        with self.session(self.control) as bridge:
+            panel = bridge.panel
+            panel.entry.setText("继续编辑")
+            panel.voice_state(True)
+            panel.message("system", "无法打开麦克风。")
+            panel.voice_state(False)
+            self.assertTrue(panel.notice.isVisible())
+            self.assertTrue(panel.entry.isVisible() and panel.entry.isEnabled())
+            self.assertEqual(panel.entry.text(), "继续编辑")
+            self.assertTrue(panel.send.isEnabled())
+            self.assertTrue(panel.gear.isVisible())
+
+    def test_theme_and_composer(self):
+        dark = {"preset": "dark", "surface": "#1C1C1C", "ink": "#E8E8E8", "accent": "#8C8FE2"}
+        with self.session(self.control) as bridge, tempfile.TemporaryFile() as output:
+            panel = bridge.panel
+            panel.entry.setText("整理报表")
+            self.assertTrue(panel.send.isEnabled())
+            panel.message("summary", "已整理。")
+            def card_color():
+                image = panel.grab().toImage()
+                return image.pixelColor(image.width() // 3, image.height() // 3).name()
+
+            self.assertEqual(card_color(), "#ffffff")
+            reader = io.BytesIO((json.dumps({"theme": dark}) + "\nfocus\n").encode())
+            channel = Channel(self.app, bridge, reader, output.fileno())
+            channel.listen()
+            self.app.processEvents()
+            self.assertEqual(card_color(), "#232323")
+            self.assertEqual(panel.entry.text(), "整理报表")
+            self.assertTrue(panel.notice.isVisible())
+            self.assertGreater(panel.notice.y(), panel.frameGeometry().bottom())
+            self.assertLessEqual(abs(panel.notice.frameGeometry().center().x() - panel.frameGeometry().center().x()), 1)
+            with patch.object(bridge.runtime, "send") as send:
+                QTest.mouseClick(panel.send, Qt.LeftButton)
+                send.assert_called_once_with("submit", "整理报表")
+                self.assertFalse(panel.send.isEnabled())
+                QTest.keyClick(panel, Qt.Key_Escape)
+                send.assert_called_with("stop")
+
+    def test_takeover_reflows_around_live_keys(self):
+        with self.session(self.control) as bridge:
+            panel = bridge.panel
+            screen = self.app.primaryScreen().availableGeometry()
+            panel.move(screen.center().x() - panel.width() // 2, screen.top() + 8)
+            panel.begin_takeover("核对本周会议纪要" * 6)
+            bar = panel.takeover
+            self.app.processEvents()
+            self.assertFalse(bar.frameGeometry().intersects(panel.frameGeometry()))
+            panel.message("assistant", "正在处理。")
+            self.assertGreater(panel.notice.y(), bar.frameGeometry().bottom())
+            before = bar.label.text()
+            bar.set_keys("Ctrl + Shift + S")
+            self.app.processEvents()
+            self.assertLess(len(bar.label.text()), len(before))
+            self.assertLessEqual(bar.label.fontMetrics().horizontalAdvance(bar.label.text()), bar.label.width())
+            bar.set_keys("")
+            self.app.processEvents()
+            self.assertEqual(bar.label.text(), before)
+            panel.end_takeover()
+
+    def test_overlay_keeps_input_and_feedback_aligned(self):
+        with self.session(self.control) as bridge:
+            panel = bridge.panel
+            bar, reply = panel.takeover, panel.notice
+            area = panel.screen().availableGeometry()
+            self.app.processEvents()
+            self.assertLess(panel.gear.x(), panel.entry.x())
+            self.assertGreater(panel.quit.x(), panel.mode.geometry().right())
+            self.assertEqual(panel.quit.geometry().center().y(), panel.mode.geometry().center().y())
+            initial = panel.frameGeometry()
+            panel.message("transcript", "往右滑。")
+            panel.begin_takeover("往右滑。")
+            panel.activity("观察画面")
+            panel.message("assistant", "好的，我往右滑一次。")
+            self.app.processEvents()
+            self.assertEqual(bar.label.text(), "观察画面")
+            self.assertTrue(bar.windowFlags() & Qt.WindowTransparentForInput)
+            self.assertFalse(reply.windowFlags() & Qt.WindowTransparentForInput)
+            self.assertEqual(bar.y(), panel.y() + panel.height())
+            self.assertEqual(reply.y(), bar.y() + bar.height())
+            for window in (bar, reply):
+                self.assertEqual(window.x(), panel.x())
+                self.assertEqual(window.width(), panel.width())
+            QTest.mouseClick(reply.dismiss, Qt.LeftButton)
+            self.assertFalse(reply.isVisible())
+            self.assertTrue(bar.isVisible() and bar.running)
+            self.assertEqual(panel.transcript.toPlainText(), "往右滑。")
+
+            panel.move(panel.x(), area.bottom() - panel.height())
+            panel.message("transcript", "从日历里查找本周的会议。" * 20)
+            panel.message("assistant", "会议时间和地点。\n" * 40)
+            self.app.processEvents()
+            self.assertGreater(panel.transcript.verticalScrollBar().maximum(), 0)
+            self.assertGreater(reply.body.verticalScrollBar().maximum(), 0)
+            self.assertEqual(reply.y(), bar.y() + bar.height())
+            self.assertLess(reply.frameGeometry().bottom(), panel.y())
+            for window in (panel, bar, reply):
+                self.assertTrue(area.contains(window.frameGeometry()))
+            panel.message("summary", "已整理本周的会议。")
+            panel.end_takeover()
+            self.app.processEvents()
+            self.assertTrue(reply.isVisible())
+            self.assertEqual(reply.body.accessibleName(), "任务完成")
+            self.assertEqual(reply.y() + reply.height(), panel.y())
+            QTest.mouseClick(reply.body.viewport(), Qt.LeftButton)
+            self.assertFalse(reply.isVisible())
+            panel.message("user", "查看日程")
+            self.assertEqual(panel.size(), initial.size())
+
+    def test_only_goals_and_verified_replies_cross_the_pipe(self):
+        with self.session(self.control) as bridge, tempfile.TemporaryFile() as output:
+            channel = Channel(self.app, bridge, None, output.fileno())
+            emit = bridge.runtime.emit
+            emit("message", "assistant", "普通对话")
+            emit("takeover", "检查报表。操作步骤：打开文件")
+            emit("activity", "操作过程")
+            emit("takeover_end")
+            emit("takeover", "整理报表")
+            emit("message", "summary", "已整理。\n屏幕证据")
+            emit("takeover_end")
+            output.seek(0)
+            self.assertEqual([json.loads(line) for line in output], [
+                {"type": "task", "goal": "检查报表。"},
+                {"type": "task", "goal": "整理报表"},
+                {"type": "done", "result": "已整理。"},
+            ])
+
+    def test_missing_reply_does_not_disclose_screen_evidence(self):
+        wire = AsyncMock()
+        wire.plan.return_value = {"decision": "done", "evidence": "仅供验收的画面内容"}
+        task = Run(wire, AsyncMock(return_value=(b"frame",)), lambda *args: None, "检查报表", {})
+        task.stream = AsyncMock(return_value=("done", "已完成"))
+        self.assertEqual(asyncio.run(task.execute()), "任务已完成。")
+
+
+class EngineUpdates(unittest.IsolatedAsyncioTestCase):
+    async def test_planner_text_is_not_stored_in_diagnostics(self):
+        with tempfile.TemporaryDirectory() as logs:
+            with task_trace(logs, "text"):
+                trace("planner_decision", decision="continue", directive="private", reply="private",
+                      guidance="private", hint="private")
+            log = next(Path(logs).glob("task-*.jsonl")).read_text(encoding="utf-8")
+            self.assertIn("continue", log)
+            self.assertNotIn("private", log)
+
+    async def test_game_batch_stops_on_replan_or_expired_frame(self):
+        ws = AsyncMock()
+        device = AsyncMock(return_value={"ok": True})
+        run = Run(Mock(), device, Mock(), "游戏", {})
+        run.stream_started = time.monotonic()
+        run.seq = 1
+        run.samples[1] = time.monotonic()
+        steps = [dict(action="key_hold", keys=k, duration_ms=200) for k in "wad"]
+
+        async def batch(actions):
+            await run._action(ws, dict(type="action", action=steps[0], actions=actions, frame_seq=run.seq), [])
+            return ws.send_json.await_args.args[0]
+
+        self.assertFalse((await batch(steps))["ok"])
+        run.scene.mode = "game"
+        self.assertFalse((await batch(steps + steps))["ok"])
+        self.assertFalse((await batch([steps[0], None]))["ok"])
+        device.assert_not_awaited()
+        self.assertEqual((await batch(steps))["executed_count"], 1)
+        run.samples[1] -= 2
+        await run._tail_task
+        self.assertEqual(device.await_count, 1)
+        run.samples[1] = time.monotonic()
+        await batch(steps)
+        await run._guidance(ws, {"decision": "replan", "directive": "重新规划"})
+        await run._tail_task
+        self.assertEqual(device.await_count, 2)
+        self.assertEqual(ws.send_json.await_args.args[0]["type"], "interrupt")
+
+    async def test_mic_fallback_and_speech_buffer_during_connect_retry(self):
+        # Queue 14 s of synthetic speech while the ASR socket is connecting.
+        ready, connected, submitted = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        first, second = Mock(), Mock()
+        first.start.side_effect = OSError
+        second.start.side_effect = ready.set
+        sd = Mock()
+        sd.RawInputStream.side_effect = [first, second]
+        sd.query_devices.return_value = {"default_samplerate": 48000}
+        self.enterContext(patch.dict(sys.modules, sounddevice=sd))
+        asr = Mock(streaming=True)
+        received = []
+
+        async def stream(packets):
+            await connected.wait()
+            async for pcm, last in packets:
+                received.append((len(pcm), last))
+            return "识别完成"
+
+        asr.stream = stream
+        submit = Mock(side_effect=lambda *_: submitted.set())
+        # The listener emits one level update per three microphone blocks.
+        levels = asyncio.Queue()
+        def emit(event, *_):
+            if event == "level":
+                levels.put_nowait(None)
+        listener = asyncio.create_task(voice.listen(asr, emit, submit, vad=None))
+        try:
+            await asyncio.wait_for(ready.wait(), 2)
+            first.close.assert_called_once()
+            options = sd.RawInputStream.call_args.kwargs
+            self.assertEqual(options["samplerate"], 48000)
+            tone = b"\x00\x04" * 960
+            async with asyncio.timeout(8):
+                for i in range(735):
+                    options["callback"](tone if i < 700 else bytes(1920), 960, None, None)
+                    if i % 3 == 2:
+                        await levels.get()
+            connected.set()
+            await asyncio.wait_for(submitted.wait(), 2)
+            submit.assert_called_once_with("识别完成", True)
+            self.assertEqual(sum(size for size, _ in received), 735 * 640)
+            self.assertTrue(received[-1][1])
+        finally:
+            listener.cancel()
+            await asyncio.gather(listener, return_exceptions=True)
+        second.close.assert_called_once()
+
+
+@unittest.skipUnless(sys.platform == "darwin", "Being owns macOS devices")
+class MacDevices(unittest.TestCase):
+    def setUp(self):
+        from mac_desktop import MacHost
+        client, peer = socket.socketpair()
+        self.peer = peer
+        self.host = MacHost(client)
+        self.stopped, self.closed = threading.Event(), threading.Event()
+        self.host.start(self.stopped.set, self.closed.set)
+        self.device = Devices(self.stopped.set)
+        self.desktop = self.device.desktop
+        self.desktop.connect(self.host)
+        self.device.prepare_input()
+        self.requests = []
+        self.delay = False
+        self.capturing = threading.Event()
+        threading.Thread(target=self.respond, daemon=True).start()
+
+    def respond(self):
+        with self.peer.makefile("rb") as stream:
+            for line in stream:
+                req = json.loads(line)
+                self.requests.append(req)
+                if self.delay and req["op"] == "capture":
+                    self.capture_id = req["id"]
+                    self.capturing.set()
+                    continue
+                results = {"arm": 3, "display": [1440, 900], "capture": base64.b64encode(b"mock").decode()}
+                self.send(id=req["id"], result=results.get(req["op"]))
+
+    def send(self, **message):
+        self.peer.sendall((json.dumps(message) + "\n").encode())
+
+    def tearDown(self):
+        asyncio.run(self.device.close())
+        self.host.close()
+        self.assertTrue(self.closed.wait(2))
+        self.peer.close()
+
+    def test_turn_can_observe_before_takeover_and_disarms_afterwards(self):
+        wire = MagicMock()
+        wire.config = {"control_enabled": True}
+        chat = Conversation(wire, self.device, Mock())
+
+        async def resolve(link, device, prior, source, text, enabled):
+            await device("capture")
+            return {"intent": "task"}
+
+        async def execute(runner):
+            await runner.device("execute", {"action": "type", "text": "测试"})
+            return "已完成。"
+
+        with patch("being_cu.runtime.resolve", resolve), patch.object(Run, "execute", execute):
+            asyncio.run(chat._turn("输入测试", False, 0))
+        self.assertEqual([r["op"] for r in self.requests],
+                         ["arm", "display", "capture", "takeover", "paste", "disarm"])
+
+    def test_host_capture_and_input(self):
+        asyncio.run(self.device.arm())
+        result = self.desktop.capture(960, (250, 200, 750, 900))
+        self.assertEqual(result, (b"mock", 1440, 900))
+        self.assertEqual(self.requests[-1], dict(id=3, op="capture", turn=3, left=360, top=180,
+                                                 width=720, height=630, maxWidth=960, quality=80))
+        self.host.device("takeover")
+        run = self.desktop.execute
+        self.assertTrue(run(dict(action="double_click", x=500, y=500))["ok"])
+        self.assertTrue(run(dict(action="drag", x=500, y=500, x2=700, y2=700, duration_ms=1))["ok"])
+        self.assertTrue(run(dict(action="scroll", delta_y=-5))["ok"])
+        pointers = [r for r in self.requests if r["op"] == "pointer"]
+        self.assertEqual([r["kind"] for r in pointers],
+                         ["move", "double_click", "move", "down", "drag", "drag", "up", "move", "scroll"])
+        self.assertEqual((pointers[0]["x"], pointers[0]["y"]), (720, 450))
+        self.assertEqual((pointers[-1]["dx"], pointers[-1]["dy"]), (0, -5))
+        self.assertTrue(run(dict(action="hotkey", keys="cmd+s"))["ok"])
+        self.assertEqual([(r["key"], r["down"]) for r in self.requests if r["op"] == "key"],
+                         [("cmd", True), ("s", True), ("s", False), ("cmd", False)])
+        self.assertTrue(run(dict(action="type", text="中文内容"))["ok"])
+        self.assertEqual(self.requests[-1]["op"], "paste")
+        self.assertEqual(self.requests[-1]["text"], "中文内容")
+        self.desktop.blocked_rect = (700, 400, 60, 60)
+        self.assertEqual(run(dict(action="click", x=500, y=500))["error"], "overlay_blocked")
+        for shortcut in ("cmd+q", "cmd+delete", "cmd+backspace", "cmd+shift+backspace"):
+            self.assertEqual(run(dict(action="hotkey", keys=shortcut))["error"], "protected_shortcut")
+        self.assertEqual(self.requests[-1]["op"], "display")
+        self.device.disarm()
+        self.assertEqual(self.requests[-1]["op"], "disarm")
+        self.assertTrue(all(r["turn"] == 3 for r in self.requests[1:]))
+
+    def test_escape_cancels_delayed_frames_without_stalling_input(self):
+        asyncio.run(self.device.arm())
+        self.delay = True
+        with ThreadPoolExecutor() as pool:
+            frame = pool.submit(self.desktop.capture)
+            self.assertTrue(self.capturing.wait(2))
+            self.send(escape=2)
+            self.host.device("takeover")
+            self.assertFalse(self.stopped.is_set())
+            self.send(escape=3)
+            self.assertTrue(self.stopped.wait(2))
+            self.send(id=self.capture_id, result=base64.b64encode(b"stale").decode())
+            with self.assertRaises(Rejected):
+                frame.result(2)
+        self.assertFalse(self.desktop.execute(dict(action="key_down", key="a"))["ok"])
+        self.assertNotIn("key", [r["op"] for r in self.requests])
+
+
+if __name__ == "__main__":
+    unittest.main()

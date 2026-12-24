@@ -197,6 +197,10 @@ const api: DesktopAPI = {
   downloadDirectory: (change) => invoke('beings:download-directory', change === true),
   registerAttachmentSource: (file) =>
     invoke('beings:attachment-source', webUtils.getPathForFile(file)),
+  openSkydive:
+    process.platform === 'darwin' || process.platform === 'win32'
+      ? (scope) => invoke('beings:open-skydive', scope)
+      : undefined,
   localApps: () => invoke('beings:local-apps'),
   associateApp: (entry) => invoke('beings:associate-app', entry),
   unlinkApp: (id) => invoke('beings:unlink-app', id),

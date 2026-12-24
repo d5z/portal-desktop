@@ -116,6 +116,7 @@ try {
   await step('desktop-history-migration', process.execPath, ['tests/chat/desktop-history-migration.mjs']);
   await step('desktop-stream', process.execPath, ['tests/chat/desktop-stream-electron.mjs']);
   await step('packaged-resources', process.execPath, ['tests/updates/packaged-resources.mjs']);
+  if (process.platform === 'darwin') await step('skydive', process.execPath, ['tests/app/skydive-electron.mjs']);
   await step('packaged-runtime', process.execPath, ['tests/updates/packaged-runtime.mjs']);
   await step('home-viewer-packaged', process.execPath, ['tests/home/home-viewer-electron.mjs', '--packaged']);
   await step('home-privacy', process.execPath, ['tests/home/privacy-electron.mjs']);

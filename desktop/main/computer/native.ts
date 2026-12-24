@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { windowsExecutable } from '../platform/windows';
-import { systemPreferences } from 'electron';
 import type { ComputerPermission, ComputerPermissionStatus } from '../../shared/host/portal';
-import { macWindowModule, nativeResource } from '../app/resources';
+import { nativeResource } from '../app/resources';
+import { macComputerAccess, requestMacComputerAccess } from './mac-access';
 import { ComputerError, ComputerDriver, type ComputerResult } from './driver';
 
 export function computerDriver(directory: string) {
@@ -43,8 +43,7 @@ class MacComputerDriver extends ComputerDriver {
       return super.call(operation, input, signal);
     const status = await super.call('computer.status', {}, signal);
     if (status.authorizedHost !== true) return status;
-    const accessibility = systemPreferences.isTrustedAccessibilityClient(false);
-    const screenRecording = systemPreferences.getMediaAccessStatus('screen') === 'granted';
+    const { accessibility, screenRecording } = macComputerAccess();
     status.accessibility = accessibility && status.accessibility === true;
     status.screenRecording = screenRecording && status.screenRecording === true;
     status.nextPermission = !status.accessibility
@@ -63,8 +62,7 @@ class MacComputerDriver extends ComputerDriver {
         'Unlock the Mac before requesting access.',
         'computer.permissions',
       );
-    if (permission === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true);
-    else macWindowModule().requestScreenCaptureAccess();
+    requestMacComputerAccess(permission);
     return this.call('computer.status', {}, signal);
   }
 }

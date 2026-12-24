@@ -1,0 +1,26 @@
+@use '../../shared/styles/chat-icon-control';
+
+.skydive {
+  @include chat-icon-control.feedback;
+
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--chat-prompt-control-size);
+  height: var(--chat-prompt-control-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: transparent;
+  color: var(--chat-secondary);
+  cursor: pointer;
+
+  > svg {
+    stroke-width: 2;
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--chat-link);
+    outline-offset: 2px;
+  }
+}

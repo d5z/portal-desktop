@@ -74,6 +74,8 @@ export interface ToolLibraryAPI {
     enabled: boolean,
     tools?: string[],
   ): Promise<LocalToolInventory>;
+  /** Only an explicitly approved task summary can be sent to the originating chat. */
+  openSkydive?(scope: string): Promise<string | null>;
   localApps?(): Promise<LocalApp[]>;
   associateApp?(entry: { id: string; name: string }): Promise<boolean>;
   unlinkApp?(id: string): Promise<void>;

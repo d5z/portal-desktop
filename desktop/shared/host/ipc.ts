@@ -41,6 +41,7 @@ export interface DesktopRequests {
   'beings:local-file-release': Desktop['releaseLocalFilePreview'];
   'beings:download-directory': Desktop['downloadDirectory'];
   'beings:attachment-source': (path: string) => ReturnType<Desktop['registerAttachmentSource']>;
+  'beings:open-skydive': Desktop['openSkydive'];
   'beings:local-apps': Desktop['localApps'];
   'beings:associate-app': Desktop['associateApp'];
   'beings:unlink-app': Desktop['unlinkApp'];

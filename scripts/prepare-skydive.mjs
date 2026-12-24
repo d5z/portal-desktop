@@ -1,0 +1,64 @@
+// Build the upstream desktop client once per platform. No downloads at application launch.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import signing from '../desktop/macos-signing.json' with { type: 'json' };
+import { download, extractPortalPython, portalPython } from './prepare-portal-runtime.mjs';
+import { useLocalMacSigning } from './release-tag.mjs';
+
+const commit = '1173d8537fa48aaa94254ef982b923e33b217182';
+const checksum = '478fb23a87865cc9f53f0663edc46e3bafc07e01c52379f2582af2c8f0612d7d';
+
+export async function prepareSkydive(development) {
+  const mac = process.platform === 'darwin';
+  const identity = mac && !development && !useLocalMacSigning() ? signing.identity : '';
+  const cache = path.resolve('output/skydive');
+  const name = mac ? 'being-skydive.app' : 'being-skydive';
+  const executable = mac ? 'Contents/MacOS/being-skydive' : 'being-skydive.exe';
+  const destination = path.resolve('resources', name);
+  const recipe = path.resolve('scripts/skydive');
+  const key = createHash('sha256')
+    .update(JSON.stringify([process.platform, process.arch, portalPython, identity, signing.skydiveIdentifier]))
+    .update(await readFile(fileURLToPath(import.meta.url)))
+    .update(await readFile(path.join(recipe, 'requirements.txt')))
+    .update(await readFile(path.join(recipe, 'Silero-VAD-LICENSE.txt')))
+    .update(await readFile(path.join(recipe, 'build.py')))
+    .update(await readFile(path.join(recipe, 'being-skydive.spec')))
+    .update(await readFile(path.join(recipe, 'parent.py')))
+    .update(await readFile(path.join(recipe, 'mac_desktop.py')))
+    .update(await readFile(path.join(recipe, 'surface.py')))
+    .update(await readFile('tests/app/skydive-native.py'))
+    .digest('hex');
+  const stamp = path.join(cache, 'built');
+  if (existsSync(path.join(destination, executable)) && existsSync(stamp) &&
+      (await readFile(stamp, 'utf8')) === key) return;
+
+  await mkdir(cache, { recursive: true });
+  const archive = await download(cache,
+    'https://codeload.github.com/wpyNJU/being-computer-use/tar.gz/' + commit,
+    checksum, commit + '.tar.gz');
+  const stage = await mkdtemp(path.join(cache, 'build-'));
+  const options = { cwd: stage, stdio: 'inherit' };
+  try {
+    // Keep venv's bytecode caches and build paths out of the shipped Portal runtime.
+    await extractPortalPython(stage);
+    execFileSync(path.join(stage, portalPython.path), ['-I', '-m', 'venv', 'env'], options);
+    const interpreter = path.join(stage, mac ? 'env/bin/python' : 'env/Scripts/python.exe');
+    execFileSync(interpreter, ['-I', '-m', 'pip', '--disable-pip-version-check', 'install',
+      '--only-binary=:all:', '--require-hashes', '-r', path.join(recipe, 'requirements.txt')], options);
+    execFileSync(interpreter, ['-I', path.join(recipe, 'build.py'), archive, signing.skydiveIdentifier, identity], options);
+    const bundle = path.join(stage, 'dist', name);
+    if (mac) execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], options);
+    execFileSync(path.join(bundle, executable), ['--smoke-test'], {
+      ...options, timeout: 60000, env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
+    });
+    await rm(destination, { force: true, recursive: true });
+    await rename(bundle, destination);
+    await writeFile(stamp, key);
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}

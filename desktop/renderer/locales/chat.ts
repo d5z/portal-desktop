@@ -1,6 +1,7 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  openSkydive: { en: 'Open being-skydive', zh: '打开 being-skydive' },
   nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
   readNow: { en: 'Read now', zh: '现在就看' },
   workReplyInstructions: {

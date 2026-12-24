@@ -114,15 +114,16 @@ export class SettingsStore {
 
   connectionRevision = randomUUID();
   private allowed = true;
+  onConnectionInvalidated?: () => void;
   get connectionAllowed() {
     return this.allowed;
   }
   set connectionAllowed(value: boolean) {
-    if (this.allowed !== value) {
-      this.connectionRevision = randomUUID();
-      this.access = undefined;
-    }
+    if (this.allowed === value) return;
+    this.connectionRevision = randomUUID();
+    this.access = undefined;
     this.allowed = value;
+    if (!value) this.onConnectionInvalidated?.();
   }
   private published?: { settings: Settings; root: string };
   stageWorkspace() {
@@ -170,11 +171,22 @@ export class SettingsStore {
       : ('supervised' as const);
   }
   set connection(value: Connection | null) {
-    if (value !== this.storedConnection) {
+    const previous = this.storedConnection;
+    if (value !== previous) {
       this.connectionRevision = randomUUID();
       this.access = undefined;
     }
     this.storedConnection = value;
+    if (
+      previous &&
+      (!value ||
+        previous.endpoint !== value.endpoint ||
+        previous.being !== value.being ||
+        previous.homeAccountId !== value.homeAccountId ||
+        previous.authMode !== value.authMode ||
+        previous.token !== value.token)
+    )
+      this.onConnectionInvalidated?.();
   }
   private pendingCommandStop?: Connection;
   get commandSavePending() {
