@@ -1,8 +1,15 @@
 import { siteBase } from '../desktop/shared/home/environment';
 import { t } from './locales';
+
+const loginSites = {
+  dev: 'https://dev.beings.town/being-home/',
+  pre: 'https://home.beings.town/',
+  cn: 'https://account.meetbeing.com/',
+};
+
 export interface WebDeployment {
   mode: 'server' | 'static';
-  environment?: 'dev' | 'pre' | 'cn';
+  environment?: keyof typeof loginSites;
   apiBase: string;
   townOrigin?: string | null;
   portal?: {
@@ -80,6 +87,13 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
       issuer: address(data.issuer),
       clientId: data.clientId,
     };
+    if (environment) {
+      // The issuer redirects to the login page and supplies its one-time challenge.
+      const account = loginSites[environment];
+      const issuer = environment === 'cn' ? 'https://api.meetbeing.com/oidc/' : account + 'oidc/';
+      if (portal.home !== account || portal.issuer !== issuer)
+        throw Error(t('invalidSiteConnectionSettings'));
+    }
   }
   return {
     ...(environment && { environment }),
