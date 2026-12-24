@@ -41,11 +41,6 @@ const root = createRoot(document.getElementById('root')!);
 function render() {
   root.render(
     <StrictMode>
-      {model && window.beings.platform === 'win32' && (
-        <header className={caption.bar} aria-hidden="true">
-          {document.title}
-        </header>
-      )}
       <ErrorBoundary>
         {window.beingsPluginWindow ? (
           <PluginWindow api={window.beingsPluginWindow} />
@@ -53,6 +48,12 @@ function render() {
           <App model={model!} />
         )}
       </ErrorBoundary>
+      {/* Electron applies drag regions in document order. Keep the caption after no-drag overlays. */}
+      {model && window.beings.platform === 'win32' && (
+        <header className={caption.bar} aria-hidden="true">
+          {document.title}
+        </header>
+      )}
     </StrictMode>,
   );
   // Town must remain usable while third-party resources or lifecycle hooks wait.
