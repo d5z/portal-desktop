@@ -704,7 +704,7 @@ it('registers a reselected directory once through built-in dispatch and recovers
   }
 });
 
-it('rechecks the resolved directory for dispatch grants after project reselection', async () => {
+it.each([true, false])('rechecks the resolved directory for dispatch grants after project reselection (local=%s)', async (local) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-grant-')));
   try {
     const endpoint = 'https://example.org/project',
@@ -717,7 +717,7 @@ it('rechecks the resolved directory for dispatch grants after project reselectio
     host.bridge = {
       snapshot: async () => ({
         tasks: [],
-        projects: [{ id, name: 'Imported', directory, createdAt: 2, executor: 'codex' }],
+        projects: [{ id, name: 'Imported', directory, createdAt: 2, executor: 'codex', nativeId: 'native' }],
       }),
     } as any;
     const ctx = new WorkState(host, current, fetch, root, subject);
@@ -732,15 +732,17 @@ it('rechecks the resolved directory for dispatch grants after project reselectio
     };
     await writeWorkJson(path.join(root, 'items', workStorageKey(endpoint, subject) + '.json'), {
       items: [item],
+      archivedProjectIds: [id],
       pending: [],
       results: [],
       since: 1,
     });
-    await ctx.projects.importHistory(
-      endpoint,
-      [{ id, name: 'Saved', directory: '', createdAt: 1 }],
-      () => {},
-    );
+    if (local)
+      await ctx.projects.importHistory(
+        endpoint,
+        [{ id, name: 'Saved', directory: '', createdAt: 1 }],
+        () => {},
+      );
     const permissions = new WorkPermissions(root);
     const confirm = vi.fn(
       async (_message: string, _detail: string): Promise<boolean | 'always'> => 'always',
@@ -772,6 +774,31 @@ it('rechecks the resolved directory for dispatch grants after project reselectio
     expect(confirm.mock.calls.at(-1)?.[1]).toContain(directory);
     expect(JSON.parse(await run())).toEqual({ status: 'done' });
     expect(confirm).toHaveBeenCalledTimes(4);
+    directory = root;
+    confirm.mockResolvedValueOnce(false);
+    expect(JSON.parse(await run())).toEqual({ cancelled: true });
+    expect(confirm).toHaveBeenCalledTimes(5);
+    expect(execute).toHaveBeenCalledTimes(4);
+    if (!local) {
+      const alias = codexDirectoryProjectId(root);
+      await ctx.items.update(endpoint, (data) => {
+        data.items[0].projectId = alias;
+      });
+      confirm.mockResolvedValueOnce(false);
+      expect(JSON.parse(await run())).toEqual({ cancelled: true });
+      expect(confirm.mock.calls.at(-1)?.[1]).toContain(root);
+      const saved = (await ctx.items.read(endpoint)).items[0];
+      expect(saved.projectId).toBe(alias);
+      const actual = await dispatchSnapshot(ctx, endpoint, saved, 'codex');
+      expect(actual.items?.[0].projectId).toBe(id);
+      expect(actual.projects.find((row) => row.id === id)?.directory).toBe(root);
+      await ctx.items.update(endpoint, (data) => {
+        data.items[0].projectId = 'unavailable';
+      });
+      await expect(run()).rejects.toMatchObject({ status: 409 });
+      expect(confirm).toHaveBeenCalledTimes(6);
+      expect(execute).toHaveBeenCalledTimes(4);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

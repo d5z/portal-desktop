@@ -15,7 +15,7 @@ import { workOperation, workOperationDescription } from './commands';
 import { workStorageKey, writeWorkJson } from './persist';
 import type { WorkEndpoint, WorkState } from './runtime';
 import { prepareWorkProjectDirectory } from './projects';
-import { hasSelectedPlaceholder, workSnapshot } from './queries/snapshot';
+import { needsDispatchCatalog, workSnapshot } from './queries/snapshot';
 import { workRunGroupRuns } from './run-groups';
 
 export interface SandboxRequest {
@@ -383,20 +383,13 @@ async function dispatchTargets(
         data.items.find((row) => row.id === run.itemId && row.parentId === parent.id),
       )
     : [parent];
-  let projects = await ctx.projects.list(owner.endpoint, data);
-  const projectIds = new Set(items.map((item) => item?.projectId));
-  if (
-    await hasSelectedPlaceholder(
-      ctx,
-      owner.endpoint,
-      projects.filter((row) => projectIds.has(row.id)),
-    )
-  ) {
-    // Approval and the post-confirmation check must resolve the same folder as dispatch.
-    const view = await workSnapshot(ctx, true);
-    if (view.endpoint !== owner.endpoint) throw changed();
-    projects = view.projects;
-  }
+  const local = await ctx.projects.list(owner.endpoint, data);
+  const projectIds = items.map((item) => item?.projectId ?? '');
+  const view = (await needsDispatchCatalog(ctx, owner.endpoint, local, projectIds))
+    ? await workSnapshot(ctx, 'dispatch')
+    : undefined;
+  if (view && view.endpoint !== owner.endpoint) throw changed();
+  const projects = view?.projects ?? local;
   const targets = new Map<string, string>();
   const requestId = operation === 'run.start' ? (input.request_id ?? 'initial') : undefined;
   let internal =
@@ -405,7 +398,9 @@ async function dispatchTargets(
   let defaultReady: boolean | undefined;
   for (const [index, item] of items.entries()) {
     if (!item) throw changed();
-    const project = projects.find((row) => row.id === item.projectId);
+    const projectId = view?.items?.find((row) => row.id === item.id)?.projectId ?? item.projectId;
+    const project = projects.find((row) => row.id === projectId);
+    if (projectId && !project) throw new AgentError(t('taskProjectUnavailable'), 409);
     const run = runs?.[index];
     const fallback = run ? run.fallbackExecutor : input.fallback_executor;
     let executor =
@@ -434,7 +429,7 @@ async function dispatchTargets(
       executor,
       fallback,
       item.isolated || !project ? item.id : undefined,
-      item.projectId,
+      projectId,
       folder,
       identity,
     ]);

@@ -8,6 +8,8 @@ import { app } from 'electron';
 import * as runtime from '../../desktop/main/updates/runtime';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
+import * as files from '../../desktop/main/platform/file-operations';
+import { savedConnection } from '../../desktop/main/app/workspace';
 import { SettingsStore } from '../../desktop/main/app/settings';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { kitLocation } from '../../desktop/main/kits/catalog';
@@ -796,7 +798,7 @@ it('commits the chosen identity folder to managed TOML only after startup and ro
  expect(await readdir(path.dirname(file))).not.toContain('workspace-change.json');
 });
 
-it.each(['managed', 'legacy', 'external', 'both writes fail'])(
+it.each(['managed', 'legacy', 'external', 'both writes fail', 'restart fails'])(
   'restores the previous background identity after the ready replacement fails to commit (%s)',
   async (config) => {
     let loaded = false;
@@ -835,6 +837,8 @@ it.each(['managed', 'legacy', 'external', 'both writes fail'])(
       if (persist && candidate && candidate.token !== connection.token) {
         expect(background.installedService?.fingerprint).not.toBe(previous.fingerprint);
         expect(loaded).toBe(true);
+        if (config === 'restart fails')
+          vi.spyOn(background, 'enable').mockRejectedValueOnce(new Error('restart failed'));
         throw new Error('commit failed');
       }
       if (persist && candidate?.token === connection.token) {
@@ -849,9 +853,14 @@ it.each(['managed', 'legacy', 'external', 'both writes fail'])(
     expect(stoppedBeforeRestore).toBe(true);
     expect(store.connection).toEqual(connection);
     expect(store.settings).toEqual(settings);
-    expect(background.installedService?.fingerprint).toBe(previous.fingerprint);
-    expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
     expect(await readFile(file, 'utf8')).toBe(original);
+    if (config === 'restart fails') {
+      expect(loaded).toBe(false);
+      expect(background.enable).toHaveBeenCalledOnce();
+    } else {
+      expect(background.installedService?.fingerprint).toBe(previous.fingerprint);
+      expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
+    }
   },
 );
 
@@ -912,3 +921,80 @@ it.each([false, true])(
     expect(await readFile(external, 'utf8')).toBe(original);
   },
 );
+
+it.each(['config', 'stop'])(
+  'restores the published identity without restarting when rotation rollback fails at %s',
+  async (failure) => {
+    const { controller, store, portal, file, start, stop, changed } = await fixture(original);
+    store.confirmWorkspaceReuse = async () => true;
+    vi.spyOn(portal, 'managing', 'get').mockReturnValue(true);
+    const connection = store.connection!;
+    const previous = { ...store.settings };
+    const record = path.join(path.dirname(file), savedConnection);
+    const before = await readFile(record);
+    const commitError = new Error('connection commit failed');
+    const write = files.writeFileAtomically;
+    let commitFailed = false;
+    let configAttempted = false;
+    vi.spyOn(files, 'writeFileAtomically').mockImplementation(async (target, contents, mode) => {
+      if (target === record) {
+        if (!commitFailed) {
+          commitFailed = true;
+          if (failure === 'stop') stop.mockRejectedValueOnce(new Error('stop unconfirmed'));
+        }
+        throw commitError;
+      }
+      if (commitFailed && target === file) {
+        configAttempted = true;
+        throw new Error('config restore failed');
+      }
+      return write(target, contents, mode);
+    });
+    await expect(
+      controller.save({ ...previous, connectionLink: 'https://example.org/alice/?token=rotated' }),
+    ).rejects.toBe(commitError);
+    expect(configAttempted).toBe(failure === 'config');
+    expect(store.connection).toEqual(connection);
+    expect(store.settings).toEqual(previous);
+    expect(store.directLoom).toBe(false);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+    expect(await readFile(record)).toEqual(before);
+  },
+);
+
+it('leaves the existing external-config service running when refresh fails before rotation', async () => {
+  let loaded = false;
+  const run: Command = async (_file, args) => {
+    if (args[0] === 'bootstrap') loaded = true;
+    if (args[0] === 'bootout') loaded = false;
+    if (args[0] === 'print') {
+      if (!loaded) throw new Error('not loaded');
+      return 'state = running';
+    }
+    return '';
+  };
+  const { controller, store, background, file } = await fixture(original, false, run);
+  const external = path.join(path.dirname(file), 'imported.toml');
+  await writeFile(external, original);
+  store.confirmWorkspaceReuse = async () => true;
+  await store.save({ ...store.settings, portalConfigPath: external, backgroundEnabled: true });
+  vi.spyOn(background, 'waitReady').mockImplementation(async (service) => {
+    await background.refresh(service);
+  });
+  const connection = store.connection!;
+  await background.enable(store.settings, connection);
+  const previous = background.installedService;
+  const disable = vi.spyOn(background, 'disable');
+  const load = vi.spyOn(background, 'load');
+  vi.spyOn(background, 'refresh').mockRejectedValueOnce(new Error('refresh failed'));
+  await expect(
+    controller.save({ ...store.settings, connectionLink: 'https://example.org/alice/?token=other' }),
+  ).rejects.toThrow('refresh failed');
+  expect(disable).not.toHaveBeenCalled();
+  expect(load).not.toHaveBeenCalled();
+  expect(background.installedService).toBe(previous);
+  expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
+  expect(store.connection).toEqual(connection);
+  expect(await readFile(external, 'utf8')).toBe(original);
+});

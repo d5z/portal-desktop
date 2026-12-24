@@ -467,7 +467,6 @@ export async function createPortalController(options: {
         return;
       }
       const started = await takeover.run(store.connection!, 'manual', async (replacing) => {
-        restartAttempted = true;
         // Discovery may import an old configuration during takeover. The switches
         // explicitly saved in this operation must take precedence over that file.
         store.settings = {
@@ -477,11 +476,13 @@ export async function createPortalController(options: {
         };
         // The settings transaction owns the TOML. Keep the old job stopped
         // until either the candidate is ready or the old TOML is back in place.
-        if (
+        const suspendService =
           (configBackup || rotatedDirect) &&
           background.installedService &&
-          (await background.refresh()).enabled
-        ) {
+          (await background.refresh()).enabled;
+        // A failed status query leaves the old process untouched, not a candidate to stop.
+        restartAttempted = true;
+        if (suspendService) {
           resumeService = background.installedService;
           await background.disable();
         }
@@ -545,13 +546,22 @@ export async function createPortalController(options: {
           modelWritten ||
           input.subagentEnabled !== undefined);
       const replacedService = resumeService && background.installedService !== resumeService;
-      if (restartAttempted && (rotatedDirect || restoreConfig || replacedService)) {
-        if (portal.managing) await portal.stop();
-        if (background.state.enabled) await background.disable();
-      }
-      if (restoreConfig && configBackup) {
-        if (configBackup.contents === null) await rm(configBackup.path, { force: true });
-        else await writeFileAtomically(configBackup.path, configBackup.contents);
+      let canRestart = true;
+      try {
+        if (restartAttempted && (rotatedDirect || restoreConfig || replacedService)) {
+          if (portal.managing) await portal.stop();
+          if (background.state.enabled) await background.disable();
+        }
+        if (restoreConfig && configBackup) {
+          if (configBackup.contents === null) await rm(configBackup.path, { force: true });
+          else await writeFileAtomically(configBackup.path, configBackup.contents);
+        }
+      } catch (restoreError) {
+        if (!rotatedDirect) throw restoreError;
+        // Restore the published identity even if cleanup fails. Never start a second
+        // process or launch the old identity with an unverified candidate config.
+        canRestart = false;
+        errorLog.report('portal-runtime-rollback', restoreError);
       }
       store.directLoom = previousDirectLoom;
       if (previousConnection) {
@@ -570,6 +580,7 @@ export async function createPortalController(options: {
         store.settings = previous;
       }
       options.connectionChanged();
+      if (!canRestart) throw error;
       if (
         restartAttempted &&
         previousPortalRunning &&
@@ -586,18 +597,23 @@ export async function createPortalController(options: {
           errorLog.report('subagent-model-rollback', restoreError);
         }
       }
-      if (replacedService && previousConnection) {
-        // The ready replacement may already have pruned the old service files.
-        await background.enable(
-          previous,
-          previousConnection,
-          true,
-          installIntent?.services.map((item) => item.service),
-        );
-        await publishBackground();
-      } else if (resumeService) {
-        await background.load(resumeService);
-        await background.waitReady(resumeService);
+      try {
+        if (replacedService && previousConnection) {
+          // The ready replacement may already have pruned the old service files.
+          await background.enable(
+            previous,
+            previousConnection,
+            true,
+            installIntent?.services.map((item) => item.service),
+          );
+          await publishBackground();
+        } else if (resumeService) {
+          await background.load(resumeService);
+          await background.waitReady(resumeService);
+        }
+      } catch (restoreError) {
+        if (!rotatedDirect) throw restoreError;
+        errorLog.report('portal-service-rollback', restoreError);
       }
       throw error;
     } finally {

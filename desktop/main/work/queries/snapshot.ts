@@ -35,15 +35,23 @@ export async function hasWorkProject(ctx: WorkState, endpoint: string, id: strin
   return snapshot.projects.some((project) => project.id === id);
 }
 
-/** A selected historical project can resolve its folder only through the live catalog. */
-export async function hasSelectedPlaceholder(
+/** Imported projects may have only an archive ID, or a local row without a directory. */
+export async function needsDispatchCatalog(
   ctx: WorkState,
   endpoint: string,
   projects: WorkProject[],
+  projectIds: string[],
 ) {
-  const ids = projects.filter((row) => row.directory === '').map((row) => row.id);
+  const placeholders = new Set<string>();
+  for (const id of projectIds) {
+    if (!id) continue;
+    const project = projects.find((row) => row.id === id);
+    if (!project) return true;
+    if (project.directory === '') placeholders.add(id);
+  }
   return (
-    ids.length > 0 && (await ctx.imports.read(endpoint)).projectIds.some((id) => ids.includes(id))
+    placeholders.size > 0 &&
+    (await ctx.imports.read(endpoint)).projectIds.some((id) => placeholders.has(id))
   );
 }
 
@@ -57,10 +65,10 @@ export async function dispatchSnapshot(
 ): Promise<WorkSnapshot> {
   const data = await ctx.items.read(endpoint);
   const projects = item.projectId ? await ctx.projects.list(endpoint, data) : [];
+  if (await needsDispatchCatalog(ctx, endpoint, projects, [item.projectId]))
+    return workSnapshot(ctx);
   const project = projects.find((row) => row.id === item.projectId);
   const executor = preferred || project?.rules?.executor;
-  if (item.projectId && (!project || (await hasSelectedPlaceholder(ctx, endpoint, [project]))))
-    return workSnapshot(ctx);
 
   const selected = new Set(executor ? [executor] : ctx.host.bridge?.executorIds());
   if (fallback) selected.add(fallback);
@@ -94,7 +102,10 @@ export async function dispatchSnapshot(
   };
 }
 
-export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<WorkSnapshot> {
+export async function workSnapshot(
+  ctx: WorkState,
+  readOnly: boolean | 'dispatch' = false,
+): Promise<WorkSnapshot> {
   const { connectionRevision, approvalRevision } = ctx.current();
   const snapshot = await ctx.host.readTasks();
   const [selection, data] = await Promise.all([
@@ -252,6 +263,10 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
     const id = resolvedProjectIds.get(native);
     if (id && id !== inferred) itemAliases.set(inferred, id);
   }
+  const projectAlias = (item: WorkItem, state: typeof data) => {
+    const id = itemAliases.get(item.projectId);
+    return id && !state.removedProjects?.some((project) => project.id === id) ? id : undefined;
+  };
   const renamedAliases =
     data.projectNames &&
     [...itemAliases].some(([from, to]) => data.projectNames?.[from] && !data.projectNames[to]);
@@ -259,9 +274,8 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
     !readOnly && (renamedAliases || data.items.some((item) => itemAliases.has(item.projectId)))
       ? await ctx.items.update(snapshot.endpoint, (state) => {
           for (const item of state.items) {
-            const id = itemAliases.get(item.projectId);
-            if (id && !state.removedProjects?.some((project) => project.id === id))
-              item.projectId = id;
+            const id = projectAlias(item, state);
+            if (id) item.projectId = id;
           }
           if (state.projectNames) {
             for (const [from, to] of itemAliases) {
@@ -285,6 +299,9 @@ export async function workSnapshot(ctx: WorkState, readOnly = false): Promise<Wo
   );
   const itemProjections: NonNullable<WorkSnapshot['itemProjections']> = {};
   const items = savedItems.map((item) => {
+    // Preview the same alias that dispatch will commit, without changing the ledger on denial.
+    const alias = readOnly === 'dispatch' && projectAlias(item, data);
+    if (alias) item = { ...item, projectId: alias };
     const savedDirectory = item.executionDirectory;
     const result = resultsById.get(item.executions?.at(-1)?.resultId || '');
     // Earlier ledgers first recorded a workdir when collecting the outcome.
